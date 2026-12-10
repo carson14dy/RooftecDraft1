@@ -86,7 +86,7 @@ const IN_LEADS = `(p.status <> 'retired' or p.retirement_reason is null)
 
 export function registerDashboardCardRoutes(api: express.Router, route: Route): void {
   api.get("/home/pipeline", route("project.read", async (_req, _a, c) => {
-    const { rows } = await c.query<{ id: string }>("select id from project");
+    const { rows } = await c.query<{ id: string }>("select id from project where deleted_at is null");
     const counted = countSteps((await stepsOf(c, rows.map((r) => r.id))).values());
     // Opportunity Leads is an unfiled inquiry with no job (A19): it counts inquiries, never a job.
     counted["opportunity-leads"] = (await c.query<{ n: number }>(`select count(*)::int as n from inquiry where ${OPEN_STORM}`)).rows[0]!.n;

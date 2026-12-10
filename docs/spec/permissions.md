@@ -96,6 +96,13 @@ An answer that carries a customer amount also needs the person's Customer amount
 
 **The permit fee** (W46): the Owner and Admin, the General contractor, and Sales with "Sees internal costs". The Project manager never, with or without the grant. This replaces A10's stand-in (the Estimator with the readiness grant).
 
+**The Costs tab (A35, 2026-12-10, our reading of dated line 2 and the access table's "cost" area).**
+- **Who sees it.** The job's costs open with `cost.read` or `purchase.read`: each state with its own total, never added together. The direct and recorded totals include the permit fee, so they need `permit.fee` too (see below). That is the Owner and an Admin, the General contractor, and a member with "Sees internal costs" or a stored Cost Read.
+- **The permit fee.** The fee, the card fee and the totals that include them still need `permit.fee`. Anyone else reads them as "withheld".
+- **The price paid** on a purchase goes only to `purchase.read`.
+- **What the General contractor never sees** in the answer: the contract amount (unless the Owner or an Admin adds Customer amounts for him, dated line 2), profit, realized margin, commission or the hold override.
+- **Where it is tested:** `tests/integration/a35-materials.test.ts` and the A15 sweep's named allowance.
+
 **Tests.** `tests/unit/authorize.test.ts`, `tests/unit/access.test.ts` (the matrix over every area that exists, the lists of pending and not-built cells, the locks against every stored row), `tests/integration/a14-roles.test.ts` (the seats, the Owner and Admin rules, approval and hand-over in the route and the database, the General contractor's writes, the permission store and the lock proof), and the extended t4, t5, t11, t14 and t15 files.
 
 ## Enforcement

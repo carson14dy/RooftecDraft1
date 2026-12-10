@@ -21,8 +21,11 @@ const SCAN = ["app/routes", "app/root.tsx", "app/routes.ts", "app/components", "
 const LET_IN = /^app\/ui\/generated\/_shell\/(Header|Nav|Foot|Rail|Symbols|Popups|ProjectFrame)$/;
 /** A6: the kit's generated blocks, and only from app/kit. */
 const LET_IN_KIT = /^app\/ui\/generated\/_shell\/(KitMap|KitPaper)$/;
-/** A25a: the Dashboard's generated page parts (A1b's _pages split), and only into app/pages/dashboard; tests/unit/client-bundle.test.ts checks that no sample text rides along. */
-const LET_IN_PAGE = /^app\/ui\/generated\/_pages\/Artboard-brj7$/;
+/** A25a, A27a: a page's generated parts (A1b's _pages split), and only into that page's own folder (app/pages/dashboard, app/pages/pipeline); tests/unit/client-bundle.test.ts checks that no sample text rides along. */
+const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
+  [/^app\/ui\/generated\/_pages\/Artboard-brj7$/, "app/pages/dashboard/"],
+  [/^app\/ui\/generated\/_pages\/Pipeline$/, "app/pages/pipeline/"],
+];
 /**
  * A49: the Settings page's generated parts, by exact file and only from the one file that draws them: its page parts (A1b's _pages
  * split) and the shell's sheet block for the Company edit sheet (P-60). tests/unit/client-bundle.test.ts checks that no settings
@@ -82,7 +85,7 @@ describe("production code does not import the ported design", () => {
         const r = resolved(s);
         if (LET_IN.test(r) && f.startsWith("app/shell/")) continue;
         if (LET_IN_KIT.test(r) && f.startsWith("app/kit/")) continue;
-        if (LET_IN_PAGE.test(r) && f.startsWith("app/pages/dashboard/")) continue;
+        if (LET_IN_PAGE.some(([re, dir]) => re.test(r) && f.startsWith(dir))) continue;
         if (LET_IN_SETTINGS[f]?.includes(r)) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }

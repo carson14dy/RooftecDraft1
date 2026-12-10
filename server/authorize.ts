@@ -127,6 +127,10 @@ export const ACTIONS = [
   "index.read", // A47: the Index lists (the `index` area's read): Owner/Admin, the Project manager and Sales (their own jobs, job-scoped in the lists), the General contractor read only; never Crew
   "index.export", // A47: "this list as CSV": Owner/Admin only. In no area and no extra, so no stored permission opens it (the Project manager's export is open for Carson)
   "index.manage", // A47: delete a retired job, restore a deleted one, delete for good, the Deleted tab: Owner/Admin only. In no area and no extra, like customer.manage
+  // A30 (2026-12-10, docs/briefs/a30-measure-engine.md decision 5):
+  "inspection.record", // checklist answers and findings (plan row :283, "change a measurement or a finding"): Measure's Full: Owner/Admin, Sales, the Project manager; the General contractor reads only
+  "waste.set", // the job's order waste (plan row :287, "waste for the order is entered on Materials"): Materials' Full: Owner/Admin and the General contractor (the "count" rule)
+  "hidden.report", // a hidden condition found under the roof (plan row :283): Owner/Admin, and the General contractor on a job assigned to him (the "assigned" rule)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -137,7 +141,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   leads: { read: [], full: ["lead.create"] },
   maps: { read: ["property.read", "storm.read"], full: [] },
   canvass: { read: ["canvass.read"], full: ["canvass.record"] },
-  measure: { read: ["measurement.read"], full: ["measurement.write"] },
+  measure: { read: ["measurement.read"], full: ["measurement.write", "inspection.record"] }, // A30: inspection.record (plan row :283, 2026-12-10)
   quote: { read: ["estimate.read"], full: ["estimate.prepare", "delivery.handover"] },
   cost: { read: ["purchase.read"], full: ["cost.record"] },
   margin: { read: ["cost.read", "rates.read"], full: [] },
@@ -145,7 +149,7 @@ export const AREA_ACTIONS: Readonly<Record<string, { read: readonly Action[]; fu
   agreement: { read: ["agreement.read"], full: [] },
   payments: { read: ["payment.read"], full: [] },
   paymentSchedule: { read: ["schedule.read"], full: [] },
-  materials: { read: ["material.read"], full: ["material.manage"] },
+  materials: { read: ["material.read"], full: ["material.manage", "waste.set"] }, // A30: waste.set (plan row :287, 2026-12-10)
   production: { read: ["permit.read"], full: ["schedule.manage", "sitereview.record"] },
   closeout: { read: ["closeout.read"], full: ["closeout.manage"] },
   pricebook: { read: ["pricebook.read"], full: ["pricebook.manage", "pricebook.price"] },
@@ -182,7 +186,7 @@ const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
   // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
   estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "customer.read", "customer.stop", "index.read", "calendar.office", "booking.decide"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
-  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price"],
+  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price", "hidden.report" /* A30: plan row :283, 2026-12-10; the route and the database hold it to a job assigned to him */],
   owner_admin: [],
   crew: [],
 };

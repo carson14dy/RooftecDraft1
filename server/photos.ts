@@ -2,6 +2,7 @@ import {
   PHOTO_CAP_BYTES,
   PHOTO_STAGES,
   type PhotoStage,
+  type UploadStage,
   parseContentRange,
   photoProblems,
   photoTypeMatches,
@@ -45,7 +46,7 @@ export const MAX_CHUNK_BYTES = 8 * 1024 * 1024;
 interface PhotoRow {
   id: string;
   project_id: string;
-  stage: PhotoStage;
+  stage: UploadStage;
   section_id: string | null;
   captured_by: string;
   captured_at: Date;
@@ -66,7 +67,7 @@ const PHOTO_COLS = `id, project_id, stage, section_id, captured_by, captured_at,
 export interface PhotoStatus {
   id: string;
   projectId: string;
-  stage: PhotoStage;
+  stage: UploadStage;
   state: "pending" | "synced";
   sizeBytes: number;
   /** Where an upload resumes. */
@@ -234,7 +235,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
       crew ? [actor.userId] : [],
     );
     const ids = jobs.map((j) => j.id);
-    const { rows: counts } = await c.query<{ project_id: string; stage: PhotoStage; synced: string }>(
+    const { rows: counts } = await c.query<{ project_id: string; stage: UploadStage; synced: string }>(
       `select project_id, stage, count(*) filter (where state = 'synced') as synced from photo where project_id = any($1) group by 1, 2`,
       [ids],
     );

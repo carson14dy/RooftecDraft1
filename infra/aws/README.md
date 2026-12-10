@@ -376,13 +376,20 @@ Settings that were on (switches, email) go back in `terraform.tfvars` before the
 - **A deploy fails at the fetch (`rclone` cannot read the package).** The deploy command reads the server's role through the
   metadata service, which is version 2 only. Not yet tried on a real server (the first deploy on the go-live stack, after Carson applies, does; the A53b rehearsal is dropped, superseded 2026-12-09): if `rclone` cannot read the role, the
   fix is one more package in `cloud-init.yaml`, at $0. The same first deploy is the first test of arm64 with 2 GB, the role at hop limit 2 and the bucket refusing wrong bytes. The local desktop rehearsal covers the app, the backup and the rollback, but not these. A server-size change is a stop and start of the instance, not a replacement; a role or bucket fix is an apply.
-- **A deploy fails at sign-in with "Not authorized to perform sts:AssumeRoleWithWebIdentity".** The repository was renamed to
-  `carson14dy/RooftecDraft1` on 2026-12-09, and the deploy role must trust that name. If the stack already exists:
-  1. Run `tofu plan`. It should show exactly one change, an in-place update to `aws_iam_role.deploy` (its trust policy), and
+- **A deploy fails at sign-in with "Not authorized to perform sts:AssumeRoleWithWebIdentity".** The token's subject does not
+  match the one the deploy role trusts. The role trusts exactly (`StringEquals`, `iam.tf`)
+  `repo:carson14dy@295004403/RooftecDraft1@1441473622:ref:refs/heads/main`: GitHub's ID form, with the owner and the
+  repository each followed by `@` and their GitHub number (Carson applied it live on 2026-12-10). The subject still holds
+  both names, so renaming the repository or its owner, or moving it to another owner, changes it and breaks sign-in again. To fix:
+  1. Find the subject AWS refused: the failed `AssumeRoleWithWebIdentity` event in CloudTrail shows it.
+  2. Put that exact value in `iam.tf` (the `sub` condition) and in `GITHUB_SUB` in `scripts/infra-check.mjs`, update the
+     tests in `tests/unit/infra-check.test.ts`, and merge on green.
+  3. Run `tofu plan`. It should show exactly one change, an in-place update to `aws_iam_role.deploy` (its trust policy), and
      nothing else.
-  2. Run `tofu apply`, then run the deploy workflow again.
+  4. Run `tofu apply`, then run the deploy workflow again.
 
-  Until then a deploy is refused, which is safe. If the stack does not exist yet, Step 6 creates the role with the new name.
+  Until then a deploy is refused, which is safe. Never widen the trust to `StringLike` or a wildcard to get past it. If the
+  stack does not exist yet, Step 6 creates the role with the subject in `iam.tf`.
 - **"InvalidParameterValue ... not supported in your requested Availability Zone".** Plan 3.6: the choice is a different
   zone of the same region, which needs Carson's word.
 - **`tofu destroy` on a go-live stack stops with "Instance cannot be destroyed" (`terraform_data.go_live_guard`).** That is the

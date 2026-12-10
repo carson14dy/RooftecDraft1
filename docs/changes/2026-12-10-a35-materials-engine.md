@@ -1,0 +1,24 @@
+## 2026-12-10: A35, the materials engine (price paid, Place order, Costs for the General contractor, delivery notices)
+
+- **Scope.** This is A35 of the app plan, engine only ([record](../tasks/A35.md), [brief](../briefs/a35-materials-engine.md)). The screen, `app/pages/project/materials/`, waits for A28. New:
+  - **Migration `120_material_price_paid.sql`.** A `purchase` event can now carry the price paid per unit that a person entered (`paid_unit_cents`, above zero), or the reason it is unknown. It can also carry the supplier's reference (`purchase_ref`). Neither field is allowed on any other kind of event. A purchase with neither price nor reason reads "price paid not entered": unknown, never zero. The line's pricebook price (`unit_cents`), the pricebook itself and every quote stay as they are.
+  - **`POST /material-orders/:id/purchase`: "Place order" (P-71).** It records one purchase per line, with the quantity and the price paid. While the order hold is on, it is refused in the route (409 `order_hold`) and in the database (030's `material_event_guard`), for the General contractor as for the Owner. The per-line event route takes the same optional price fields. Those fields enter `request_sha256` only when they are sent, so a key used before this change still replays.
+  - **Price paid in the views.** `pricePaid` and `purchaseRef` on each event, and the paid total and `pricePaidDiffers` on each line, are returned only with `purchase.read`. The pick list never shows them. The pure helper `paidTotal` in `packages/domain/src/materials.ts` keeps an unknown price unknown.
+  - **The Costs view for the General contractor.** `GET /projects/:id/materials` returns `costViews` and `jobCosts` to anyone with `cost.read` or `purchase.read` (the access table's "cost" area).
+    - Each state keeps its own total, and states are never added together.
+    - "Permit fee" reads "permit fee not entered" until a person types it, and is shown only with `permit.fee`. Without that right, the totals that include the fee read "withheld".
+    - There is no commission line in costs, and no cost total includes commission.
+    - The contract amount and profit stay behind their own rules, and the General contractor gets neither.
+  - **Delivery notices.** The notice kind `material_delivery` is labelled "Deliveries and delivery check-ins", and its words are in both languages. It is written in the same transaction as a delivered, wrong-item, short, supplier-cancelled, substitution or return event. It goes to every member with `material.manage` except the person who recorded the event. The text names the job only, and no amount is in the text or the payload.
+- **Dated decisions** (2026-12-10, coordinator, under "answer your own questions with the recommended option"):
+  - "Place order" is the design's P-71 sheet: an order-level purchase with each line's price paid. This is our reading of app/ui/legacy/Project-Materials.logic.ts:178 and :353.
+  - The price paid is optional. When it is missing it reads "not entered", never zero. A price paid is above zero; a free item stays a "no charge" cost entry, as before.
+  - Costs open with `cost.read` or `purchase.read`, so a member with a stored Cost Read sees the job's costs. The permit fee still needs `permit.fee`. `tests/integration/a14-roles.test.ts` is re-pointed on purpose: the General contractor now gets `jobCosts`, with no contract and no profit.
+  - Delivery notices go to everyone who manages Materials, not only the General contractor assigned to the job (an open item for Carson).
+- **Open items:**
+  - delivery notices only for the assigned General contractor (Carson);
+  - choosing the supplier and pickup or delivery inside Place order (an order has no update path; screen part);
+  - the canvas words item "fixed by A35" (`tests/e2e/canvas-gate/words.txt:110`), deferred to the screen part.
+- **Not done.** The optional reading of carson14dy/blender-skills (Roof Layer Studio material lists) was skipped. No supplier price, cost or vendor output entered git.
+- **Checks:** see the [record](../tasks/A35.md).
+- **Gates** (2026-12-10, advisor): the plan gate passed. The done gate passed on its second call. Its conditions: CI green on the final head, and the branch squashed so that no commit names a model.

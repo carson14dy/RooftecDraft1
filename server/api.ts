@@ -15,6 +15,7 @@ import { registerDraftQuoteRoutes, resolveEngineSettings } from "./draft-quote";
 import { type Handler, headersOf, idParam, MODES, oneOf, pgError, revision, ROLES, staleOrMissing, text } from "./http";
 import { registerDeliveryRoutes } from "./deliveries";
 import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
+import { registerInspectionRoutes } from "./inspection";
 import { registerMeasurementRoutes } from "./measurements";
 import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
@@ -42,6 +43,7 @@ import { registerWebsiteRoutes } from "./tools/website";
 import { registerNoteRoutes } from "./tools/notes";
 import { registerTaskRoutes } from "./tools/tasks";
 import { registerSearchRoutes } from "./search";
+import { registerPipelineRoutes } from "./pipeline";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -364,6 +366,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
   registerInquiryRoutes(api, route);
+  registerPipelineRoutes(api, route); // A27a: the Pipeline page's list, counts and chips for the viewer
   registerDashboardCardRoutes(api, route); // A25a: /home/* (not /dashboard: counts and one job's own figure, no sum)
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
@@ -401,6 +404,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
   registerMeasurementRoutes(api, route, { settingsFor });
+  registerInspectionRoutes(api, route, { settingsFor }); // A30: the Measure tab's checklist, findings, hidden condition, order waste and takeoff
   registerPricebookRoutes(api, route, { settings });
   registerPricebookImportRoutes(api, route, { settings });
   registerDraftQuoteRoutes(api, route, { settingsFor });

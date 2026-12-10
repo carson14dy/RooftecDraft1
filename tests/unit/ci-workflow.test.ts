@@ -1,6 +1,7 @@
 // A1c (question 26(b), Carson 2026-11-16: "CI can skip untouched files"). Two parts:
-// 1. Workflow lint of .github/workflows/ci.yml: it parses, the job graph and its needs are sound, every condition reads
-//    an output the change job really sets, and only the two actions already in use appear.
+// 1. Workflow lint of .github/workflows/ci.yml: it parses, the job graph and its needs are sound, every condition
+//    reads an output the change job really sets, and only GitHub's own actions appear. ci-shard (Carson, 2026-12-10): the
+//    slow suites run as matrix shards, and an aggregator job per suite keeps the old check name and proves coverage.
 // 2. The change detection (scripts/ci-changes.mjs): a pull request that changes only documents takes the short path,
 //    a server change runs the database job, and main runs every job.
 import { execFileSync } from "node:child_process";
@@ -28,7 +29,7 @@ type Job = {
   strategy?: { matrix?: Record<string, unknown> };
   env?: Record<string, string>;
   permissions?: Record<string, string>;
-  steps: { uses?: string; run?: string; if?: string; name?: string; with?: Record<string, unknown> }[];
+  steps: { uses?: string; run?: string; if?: string; name?: string; with?: Record<string, unknown>; env?: Record<string, string> }[];
 };
 type Plan = {
   checks: "full" | "docs";
@@ -48,6 +49,15 @@ const ROOT = process.cwd();
 const RAW = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
 const WF = parse(RAW) as { on: Record<string, unknown>; jobs: Record<string, Job>; concurrency: unknown };
 const JOBS = WF.jobs;
+/** ci-shard: each aggregator, the matrix job it waits for, its old check name and the change output it reads. */
+const AGGREGATORS: Record<string, string> = { "visual-all": "visual", "canvas-all": "canvas", "integration-all": "integration" };
+const OLD_NAMES: Record<string, string> = {
+  "visual-all": "Pixel gate (pinned browser image)",
+  "canvas-all": "Canvas checks (pinned browser image)",
+  "integration-all": "Integration (PostgreSQL 18 + PostGIS)",
+};
+const SHARDS: Record<string, number[]> = { visual: [1, 2], canvas: [1, 2, 3, 4], integration: [1, 2, 3] };
+const OUTPUT_OF: Record<string, string> = { visual: "visual", canvas: "canvas", integration: "database" };
 const needsOf = (j: Job) => (j.needs === undefined ? [] : Array.isArray(j.needs) ? j.needs : [j.needs]);
 
 /** The jobs of ci.yml that run for a plan, by their job-level `if`, which may only read the change job's outputs. */
@@ -56,7 +66,9 @@ function jobsThatRun(p: Plan): string[] {
   return Object.entries(JOBS)
     .filter(([, j]) => {
       if (j.if === undefined) return true;
-      const m = /^needs\.changes\.outputs\.([a-z0-9_]+) == 'true'$/.exec(j.if.trim());
+      // A matrix job reads the output bare; an aggregator wraps it so it runs after a failed shard too.
+      const bare = j.if.trim().replace(/^\$\{\{\s*!cancelled\(\) && (.*?)\s*\}\}$/, "$1");
+      const m = /^needs\.changes\.outputs\.([a-z0-9_]+) == 'true'$/.exec(bare);
       if (!m) throw new Error(`job condition not of the checked form: ${j.if}`);
       return out[m[1]!] === "true";
     })
@@ -72,10 +84,10 @@ describe("ci.yml: workflow lint", () => {
   });
 
   it("has the change job first and every other job needs it; the graph has no unknown job and no cycle", () => {
-    expect(Object.keys(JOBS)).toEqual(["changes", "checks", "e2e", "visual", "canvas", "integration", "infra", "stack"]);
+    expect(Object.keys(JOBS)).toEqual(["changes", "checks", "e2e", "sample", "visual", "visual-all", "canvas", "canvas-all", "integration", "integration-all", "infra", "stack"]);
     expect(needsOf(JOBS.changes!)).toEqual([]);
     for (const [id, j] of Object.entries(JOBS)) {
-      if (id !== "changes") expect(needsOf(j), id).toEqual(["changes"]);
+      if (id !== "changes") expect(needsOf(j), id).toEqual(AGGREGATORS[id] ? ["changes", AGGREGATORS[id]] : ["changes"]);
       for (const n of needsOf(j)) expect(Object.keys(JOBS)).toContain(n);
     }
     const seen = new Set<string>();
@@ -95,8 +107,21 @@ describe("ci.yml: workflow lint", () => {
     }
   });
 
-  it("the end-to-end job's cap leaves room above its measured 14 to 15 minutes", () => {
-    expect(JOBS.e2e!["timeout-minutes"]).toBe(25);
+  it("the end-to-end job keeps 15 minutes for its 4; the sample build and smoke are their own job on the same trigger (ci-shard)", () => {
+    expect(JOBS.e2e!["timeout-minutes"]).toBe(15);
+    expect(JOBS.sample!["timeout-minutes"]).toBe(25);
+    expect(JOBS.sample!.name).toBe("End-to-end: sample build smoke");
+    expect(JOBS.sample!.if).toBe(JOBS.e2e!.if);
+    const runs = (id: string) => JOBS[id]!.steps.map((s) => s.run).filter(Boolean);
+    expect(runs("e2e")).not.toContain("npm run sample:build");
+    expect(runs("e2e")).not.toContain("npm run sample:smoke");
+    expect(runs("sample")).toEqual(expect.arrayContaining(["npm run sample:build", "npm run sample:smoke"]));
+    // The smoke sees the environment the end-to-end job gives it: both secrets, generated into GITHUB_ENV.
+    const make = JOBS.sample!.steps.map((s) => s.run ?? "").join("\n");
+    expect(make).toContain('echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"');
+    expect(make).toContain('echo "ROOFTEC_DB_LOGIN_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"');
+    expect(JOBS.sample!.steps.find((s) => s.run === "npx playwright install chromium")).toMatchObject({ "timeout-minutes": 5 });
+    expect(JOBS.sample!.steps.find((s) => s.uses === "actions/setup-node@v5")!.with).toEqual({ "node-version": 26, cache: "npm" });
   });
 
   it("every needs.<job>.outputs.<name> it reads is a declared output of a job it needs, set by the script", () => {
@@ -117,9 +142,17 @@ describe("ci.yml: workflow lint", () => {
     expect(JOBS.changes!.if).toBeUndefined();
     expect(JOBS.checks!.if).toBeUndefined();
     expect(JOBS.e2e!.if).toBe("needs.changes.outputs.e2e == 'true'");
+    expect(JOBS.sample!.if).toBe("needs.changes.outputs.e2e == 'true'");
     expect(JOBS.integration!.if).toBe("needs.changes.outputs.database == 'true'");
     expect(JOBS.visual!.if).toBe("needs.changes.outputs.visual == 'true'");
     expect(JOBS.canvas!.if).toBe("needs.changes.outputs.canvas == 'true'");
+    // The aggregators carry the old check names and the same trigger as their matrix job, and run after a failed shard too.
+    for (const [id, matrixJob] of Object.entries(AGGREGATORS)) {
+      expect(JOBS[id]!.name, id).toBe(OLD_NAMES[id]);
+      expect(JOBS[id]!.if, id).toBe(`\${{ !cancelled() && needs.changes.outputs.${OUTPUT_OF[matrixJob]!} == 'true' }}`);
+      expect(JOBS[id]!["runs-on"], id).toBe("ubuntu-latest");
+      expect(JOBS[id]!["timeout-minutes"], id).toBe(10);
+    }
     expect(JOBS.infra!.if).toBe("needs.changes.outputs.infra == 'true'");
     expect(JOBS.stack!.if).toBe("needs.changes.outputs.stack == 'true'");
     expect(JOBS.checks!.strategy!.matrix!.node).toBe("${{ fromJSON(needs.changes.outputs.nodes) }}");
@@ -139,15 +172,31 @@ describe("ci.yml: workflow lint", () => {
     expect(JOBS.checks!.env!.FULL).toBe("${{ needs.changes.outputs.checks == 'full' }}");
   });
 
-  it("uses only GitHub's own checkout, setup-node and (on a visual failure only) upload-artifact, and the change step runs the script", () => {
+  it("uses only GitHub's own checkout, setup-node, upload-artifact and download-artifact, and the change step runs the script", () => {
     const uses = Object.values(JOBS).flatMap((j) => j.steps.map((s) => s.uses).filter(Boolean));
-    expect([...new Set(uses)].sort()).toEqual(["actions/checkout@v5", "actions/setup-node@v5", "actions/upload-artifact@v4"]);
-    // A3: the difference pictures of a failed pixel gate, uploaded only when the visual job fails.
+    expect([...new Set(uses)].sort()).toEqual(["actions/checkout@v5", "actions/download-artifact@v4", "actions/setup-node@v5", "actions/upload-artifact@v4"]);
+    // A3, ci-shard: each shard uploads its report whether it passed or failed, and its failure pictures on a failure only,
+    // under a name of its own (matrix.shard) so two shards never write the same artifact.
     for (const [id, j] of Object.entries(JOBS)) {
-      for (const s of j.steps.filter((x) => x.uses === "actions/upload-artifact@v4")) {
-        expect(["visual", "canvas"]).toContain(id);
-        expect(s.if).toBe("failure()");
-        expect(s.with).toMatchObject({ path: id === "visual" ? "test-results/visual/" : "test-results/", "retention-days": 7 });
+      const ups = j.steps.filter((x) => x.uses === "actions/upload-artifact@v4");
+      if (ups.length) expect(Object.keys(SHARDS), id).toContain(id);
+      for (const s of ups) {
+        expect(String(s.with!.name), id).toMatch(/-\$\{\{ matrix\.shard \}\}$/);
+        expect(s.with, id).toMatchObject({ "retention-days": 7 });
+        if (s.if === "failure()") {
+          expect(["visual", "canvas"], id).toContain(id);
+          expect(s.with, id).toMatchObject({ name: `${id === "visual" ? "visual-differences" : "canvas-results"}-\${{ matrix.shard }}`, path: id === "visual" ? "test-results/visual/" : "test-results/" });
+        } else {
+          expect(s.if, id).toBe("${{ !cancelled() }}");
+          expect(s.with, id).toMatchObject({ name: `${id}-report-\${{ matrix.shard }}`, path: "shard-reports/" });
+        }
+      }
+    }
+    // Only an aggregator downloads, and it takes every shard's report into one folder.
+    for (const [id, j] of Object.entries(JOBS)) {
+      for (const s of j.steps.filter((x) => x.uses === "actions/download-artifact@v4")) {
+        expect(Object.keys(AGGREGATORS), id).toContain(id);
+        expect(s.with, id).toEqual({ pattern: `${AGGREGATORS[id]}-report-*`, path: "shard-reports", "merge-multiple": true });
       }
     }
     const step = JOBS.changes!.steps.find((s) => s.name === "Which jobs this run needs")!;
@@ -159,7 +208,7 @@ describe("ci.yml: workflow lint", () => {
     expect(JOBS.changes!.steps[0]).toEqual({ uses: "actions/checkout@v5", with: { "fetch-depth": 2 } });
   });
 
-  it("the visual job runs the pixel gate and the canvas job the canvas checks, both in the pinned browser image (A3)", () => {
+  it("the visual and canvas jobs run the pixel gate and the canvas checks in shards, both in the pinned browser image (A3, ci-shard)", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
     expect(pkg.devDependencies["@playwright/test"]).toBe(PINNED.playwright);
     for (const id of ["visual", "canvas"]) {
@@ -168,26 +217,85 @@ describe("ci.yml: workflow lint", () => {
       expect(v.container!.image, id).toMatch(/^mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[0-9a-f]{64}$/);
       // The image's Playwright release is the one package.json pins, so the browser build is the same everywhere.
       expect(v.container!.image, id).toContain(`:v${PINNED.playwright}-`);
-      // The pixel gate keeps main's 30 minutes. The canvas job crawls twelve pages at top (A7b: 22.3 minutes on 2 cores,
-      // 2026-11-29) and the shell template at full (13.3 to 17.3), so its cap is 60, up from the 30 that three pages fitted in.
-      expect(v["timeout-minutes"], id).toBe(id === "canvas" ? 90 : 30);
+      // Each pixel shard keeps main's 30 minutes. Each canvas shard keeps the 60 of A7b: the install and sample build come on
+      // top of its crawl (the shell template at full alone took 7.4 minutes on PR 95; 13.3 to 17.3 in the 2026-11-29 measurements).
+      expect(v["timeout-minutes"], id).toBe(id === "canvas" ? 60 : 30);
     }
-    expect(JOBS.visual!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run visual", "actions/upload-artifact@v4"]);
-    expect(JOBS.canvas!.steps.map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v5", "npm ci --no-audit --no-fund", "npm run sample:build", "npm run canvas-gate", "actions/upload-artifact@v4"]);
+    const stepsOf = (id: string) => JOBS[id]!.steps.map((s) => s.uses ?? s.run?.replace(/^PLAYWRIGHT_JSON_OUTPUT_NAME="[^"]*" /, ""));
+    expect(stepsOf("visual")).toEqual([
+      "actions/checkout@v5",
+      "npm ci --no-audit --no-fund",
+      "npm run sample:build",
+      "npm run visual -- --fully-parallel --workers=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=list,json",
+      "actions/upload-artifact@v4",
+      "actions/upload-artifact@v4",
+    ]);
+    expect(stepsOf("canvas")).toEqual([
+      "actions/checkout@v5",
+      "npm ci --no-audit --no-fund",
+      "npm run sample:build",
+      "npm run canvas-gate -- --reporter=list,json",
+      "actions/upload-artifact@v4",
+      "actions/upload-artifact@v4",
+    ]);
     // Each page's crawl is capped at 25 minutes (tests/visual/README.md holds the measurements).
     const spec = readFileSync(join(ROOT, "tests/e2e/canvas-gate/canvas-gate.spec.ts"), "utf8");
     expect(spec).toContain("export const CRAWL_TIMEOUT_MS = 1_500_000;");
     expect(spec.match(/CRAWL_TIMEOUT_MS\b/g)).toHaveLength(3);
   });
 
+  it("the matrix jobs: shards are 1..N, the count is the matrix length, names say the shard, and nothing stops the others on a failure", () => {
+    for (const [id, shards] of Object.entries(SHARDS)) {
+      const j = JOBS[id]!;
+      expect(j.strategy, id).toEqual({ "fail-fast": false, matrix: { shard: shards } });
+      expect(shards, id).toEqual(Array.from({ length: shards.length }, (_, i) => i + 1));
+      // "Canvas checks 2 of 4 (pinned browser image)": the old name with the shard put in before the parenthesis.
+      expect(j.name, id).toBe(OLD_NAMES[`${id}-all`]!.replace(" (", " ${{ matrix.shard }} of " + shards.length + " ("));
+    }
+    // The shard count the process sees is GitHub's own job-total, so the matrix and the split cannot drift apart.
+    const canvas = JOBS.canvas!.steps.find((s) => s.run?.includes("npm run canvas-gate"))!;
+    expect(canvas.env).toEqual({ CANVAS_GATE_DEPTH: "full", CANVAS_GATE_SHARD: "${{ matrix.shard }}/${{ strategy.job-total }}" });
+    expect(canvas.run).toContain('PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/shard-reports/canvas-${{ matrix.shard }}.json"');
+    expect(JOBS.visual!.steps.find((s) => s.run?.includes("npm run visual"))!.run).toContain("--shard=${{ matrix.shard }}/${{ strategy.job-total }}");
+    const integ = JOBS.integration!.steps.find((s) => s.run?.includes("npm run test:integration"))!;
+    expect(integ.run).toBe("npm run test:integration -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=shard-reports/integration-${{ matrix.shard }}.json");
+    // Every shard builds its own PostGIS container and installs the backup tools, as the one job did.
+    const names = JOBS.integration!.steps.map((s) => s.name);
+    expect(names).toEqual(expect.arrayContaining(["Backup tools for the T9 backup tests (age, rclone)", "Start PostgreSQL with PostGIS from ops/postgis"]));
+  });
+
+  it("each aggregator fails unless its shards passed, then checks the union of their reports (ci-shard)", () => {
+    for (const [id, matrixJob] of Object.entries(AGGREGATORS)) {
+      const j = JOBS[id]!;
+      const first = j.steps[0] as unknown as { env: Record<string, string>; run: string };
+      expect(first.env, id).toEqual({ RESULT: `\${{ needs.${matrixJob}.result }}` });
+      expect(first.run, id).toContain('test "$RESULT" = success');
+      expect(j.steps.slice(1, 5).map((s) => s.uses ?? s.run), id).toEqual(["actions/checkout@v5", "actions/setup-node@v5", "npm ci --no-audit --no-fund --ignore-scripts", "actions/download-artifact@v4"]);
+      expect(j.steps.find((s) => s.uses === "actions/setup-node@v5")!.with, id).toEqual({ "node-version": 26, cache: "npm" });
+      expect(j.container, id).toBeUndefined();
+    }
+    const visual = JOBS["visual-all"]!.steps.at(-1)!.run!;
+    expect(visual).toContain("npx playwright test -c tests/visual/playwright.config.ts --project=gate --fully-parallel --list --reporter=json");
+    expect(visual).toContain("node scripts/ci-shards.mjs playwright");
+    const canvas = JOBS["canvas-all"]!.steps.at(-1)!;
+    expect(canvas.env).toEqual({ CANVAS_GATE_DEPTH: "full" });
+    expect(canvas.run).toContain("npx playwright test -c tests/e2e/canvas-gate/playwright.config.ts --list --reporter=json");
+    expect(canvas.run).not.toContain("CANVAS_GATE_SHARD");
+    expect(canvas.run).toContain("node scripts/ci-shards.mjs playwright");
+    const integ = JOBS["integration-all"]!.steps.at(-1)!.run!;
+    expect(integ).toBe('node scripts/ci-shards.mjs vitest "tests/integration/**/*.test.ts" shard-reports/integration-*.json');
+    // The glob the aggregator checks against is what the Vitest config includes.
+    expect(readFileSync(join(ROOT, "vitest.integration.config.ts"), "utf8")).toContain('include: ["tests/integration/**/*.test.ts"]');
+  });
+
   it("the canvas crawl runs at the same depth on a pull request and on main, for the visual group (ci-main-dedupe)", () => {
-    const gate = JOBS.canvas!.steps.find((s) => s.run === "npm run canvas-gate") as { env?: Record<string, string> };
+    const gate = JOBS.canvas!.steps.find((s) => s.run?.includes("npm run canvas-gate")) as { env?: Record<string, string> };
     // No event in the depth: a pull request that changed the visual group crawls at full, so main can skip it.
-    expect(gate.env).toEqual({ CANVAS_GATE_DEPTH: "full" });
+    expect(gate.env!.CANVAS_GATE_DEPTH).toBe("full");
     expect(JSON.stringify(JOBS.visual)).not.toContain("canvas-gate");
     for (const f of ["design/canvas/v1/_Shell.dc.html", "app/shell/Frame.tsx", "server/app.ts", "tests/e2e/canvas-gate/pages.ts"]) {
       expect(plan({ event: "pull_request", files: [f] }), f).toMatchObject({ visual: true, canvas: true });
-      expect(jobsThatRun(plan({ event: "pull_request", files: [f] })), f).toContain("canvas");
+      expect(jobsThatRun(plan({ event: "pull_request", files: [f] })), f).toEqual(expect.arrayContaining(["canvas", "canvas-all", "visual", "visual-all"]));
     }
     for (const f of ["app/routes/home.tsx", "docs/x.md", "db/migrations/030_x.sql"]) {
       expect(plan({ event: "pull_request", files: [f] }), f).toMatchObject({ visual: false, canvas: false });
@@ -265,7 +373,7 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
   it("a server change runs the database job, the end-to-end job and (A4: it serves the sample build) the visual job, not the Node 24 check or the stack", () => {
     const p = pr("server/app.ts");
     expect(p).toMatchObject({ checks: "full", nodes: [26], port: false, database: true, e2e: true, visual: true, stack: false });
-    expect(jobsThatRun(p)).toEqual(["canvas", "changes", "checks", "e2e", "integration", "visual"]);
+    expect(jobsThatRun(p)).toEqual(["canvas", "canvas-all", "changes", "checks", "e2e", "integration", "integration-all", "sample", "visual", "visual-all"]);
   });
 
   it("database, migration, rule, backup and fixture changes run the database job", () => {
@@ -334,7 +442,7 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
     for (const f of ["app/routes/home.tsx", "app/routes/crew.tsx", "app/lib/api.ts", "tests/e2e/smoke.spec.ts", "tests/unit/storm.test.ts", "db/migrations/030_x.sql", "docs/tasks/A3.md", "CHANGELOG.md"]) {
       expect(pr(f).visual, f).toBe(false);
     }
-    expect(jobsThatRun(pr("app/styles/tokens.css"))).toEqual(["canvas", "changes", "checks", "e2e", "visual"]);
+    expect(jobsThatRun(pr("app/styles/tokens.css"))).toEqual(["canvas", "canvas-all", "changes", "checks", "e2e", "sample", "visual", "visual-all"]);
   });
 
   it("the setup-file job (A52) runs on a pull request only when infra/, its check or a base-image file changed, and always on main", () => {
@@ -374,6 +482,7 @@ describe("scripts/ci-changes.mjs: which jobs a run needs", () => {
 
   it("a change to the workflow, the script or the packages runs every pull request job", () => {
     expect(EVERY_JOB).toContain("scripts/ci-main-dedupe.mjs");
+    expect(EVERY_JOB).toContain("scripts/ci-shards.mjs");
     for (const f of EVERY_JOB) {
       expect(pr("docs/x.md", f), f).toMatchObject({ checks: "full", nodes: [26], port: true, database: true, e2e: true, visual: true, stack: false });
     }

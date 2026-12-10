@@ -66,6 +66,11 @@ const TABLES: TableSpec[] = [
   // A member's own notes, tasks and lists on the Tools page (A21, migration 071); the lists come before the tasks that name them.
   { table: "tool_list", sql: "select id, company_id, membership_id, name, is_default, idempotency_key, request_sha256, revision, created_at, updated_at from tool_list order by created_at, id" },
   { table: "tool_task", sql: "select id, company_id, membership_id, list_id, project_id, title, due, done_at, idempotency_key, request_sha256, revision, created_at, updated_at from tool_task order by created_at, id" },
+  // The Calendar's own events, booking requests, availability and booking contact (A22, migration 090); no amount in any of them.
+  { table: "calendar_event", sql: "select id, company_id, membership_id, project_id, kind, title, starts_on, ends_on, starts_time, ends_time, state, cancel_reason, crew_member_id, notes, idempotency_key, request_sha256, revision, created_at, updated_at from calendar_event order by created_at, id" },
+  { table: "booking_request", sql: "select id, company_id, event_type, requested_start, requested_end, address_line, notes, state, decline_reason, earlier_start, earlier_end, reschedule_reason, project_id, decided_by_membership_id, decided_at, idempotency_key, request_sha256, revision, created_at, updated_at from booking_request order by created_at, id" },
+  { table: "booking_availability", sql: "select id, company_id, weekly, notice_hours, daily_cap, allow_inspection, allow_estimate_review, revision, updated_at from booking_availability order by company_id" },
+  { table: "company_booking_value", sql: "select seq, id, company_id, field, value, created_by, created_at from company_booking_value order by seq" },
   { table: "index_action", sql: "select id, company_id, idempotency_key, request_sha256, action, project_id, by_user_id, created_at from index_action order by created_at, id" },
   { table: "tool_note", sql: "select id, company_id, membership_id, project_id, title, body, pinned, idempotency_key, request_sha256, revision, created_at, updated_at from tool_note order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },

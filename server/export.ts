@@ -51,7 +51,10 @@ const TABLES: TableSpec[] = [
   // Typed settings and custom rates (A18, migrations 043 and 044): append-only; the latest row for a constant is the value in use.
   { table: "setting_value", sql: "select seq, id, company_id, constant_id, value, source, created_by, created_at from setting_value order by seq" },
   { table: "company_legal_value", sql: "select seq, id, company_id, field, value, generated, created_by, created_at from company_legal_value order by seq" },
-  { table: "custom_rate", sql: "select seq, id, company_id, constant_id, value_before, value_after, source, created_by, created_at from custom_rate order by seq" },
+  { table: "custom_rate", sql: "select seq, id, company_id, constant_id, value_before, value_after, source, price_import_id, created_by, created_at from custom_rate_visible order by seq" },
+  // The price import record and the standing prices (A43, migrations 053 and 054): append-only.
+  { table: "price_import", sql: "select seq, id, company_id, file_name, sha256, rows_read, rows_saved, rows_refused, rows_skipped, imported_by, imported_at from price_import order by seq" },
+  { table: "standing_price", sql: "select seq, id, company_id, label, amount_cents, note, created_by, created_at from standing_price_visible order by seq" },
   // Opportunity leads and business hours (A19).
   { table: "inquiry", sql: "select id, company_id, property_id, address_line, city, source_kind, received_at, notes, filed_project_id, dismissed_at, dismissed_by, dismissed_reason, revision, created_at, updated_at from inquiry order by received_at, id" },
   { table: "business_hours", sql: "select id, company_id, week, revision, updated_at from business_hours order by company_id" },
@@ -63,6 +66,7 @@ const TABLES: TableSpec[] = [
   // A member's own notes, tasks and lists on the Tools page (A21, migration 071); the lists come before the tasks that name them.
   { table: "tool_list", sql: "select id, company_id, membership_id, name, is_default, idempotency_key, request_sha256, revision, created_at, updated_at from tool_list order by created_at, id" },
   { table: "tool_task", sql: "select id, company_id, membership_id, list_id, project_id, title, due, done_at, idempotency_key, request_sha256, revision, created_at, updated_at from tool_task order by created_at, id" },
+  { table: "index_action", sql: "select id, company_id, idempotency_key, request_sha256, action, project_id, by_user_id, created_at from index_action order by created_at, id" },
   { table: "tool_note", sql: "select id, company_id, membership_id, project_id, title, body, pinned, idempotency_key, request_sha256, revision, created_at, updated_at from tool_note order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
   // The company's changed words (A39a, migration 039): append-only; the latest row for a key and language is the word shown.
@@ -105,7 +109,8 @@ const TABLES: TableSpec[] = [
     table: "project",
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, job_number,
-            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by
+            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by,
+            deleted_at, deleted_by, delete_note
           from project order by created_at, id`,
   },
   { table: "project_contact", sql: "select id, company_id, project_id, contact_id, role, is_primary, created_at from project_contact order by created_at, id" },
@@ -147,7 +152,7 @@ const TABLES: TableSpec[] = [
   {
     table: "price_event",
     sql: `select row_number() over (order by seq) as seq, id, company_id, product_id, kind, price_cents, source, observed_at, store_label, store_ref,
-            reason, outcome, idempotency_key, entered_by, entered_at from price_event order by seq`,
+            reason, outcome, idempotency_key, price_import_id, entered_by, entered_at from price_event order by seq`,
   },
   // Quote versions (T12): options, versions with every frozen and lifecycle column, their pins and the customer
   // documents. Money in integer cents, percentages numeric(7,4). The PDF bytes go in quotes/ beside the CSV, each
@@ -280,10 +285,22 @@ const TABLES: TableSpec[] = [
   { table: "audit_event", sql: "select id, company_id, at, actor_user_id, actor_link_id, action, table_name, record_id, before, after from audit_event order by id" },
 ];
 
+/** A number, with or without a sign, as the database writes one (a cent amount, a delta, a phone number with its plus): data, not a formula. */
+const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?$/;
+
+/**
+ * Text stored as typed (a price file's cell, a note) may begin like a spreadsheet formula. The export keeps the text and puts a single quote in front of a
+ * leading =, +, -, @, tab or carriage return, so a spreadsheet shows it and never runs it. A number is left as it is.
+ */
+function neutralised(s: string, value: unknown): string {
+  return typeof value === "string" && /^[=+\-@\t\r]/.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s;
+}
+
 function cell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const s =
+  const raw =
     value instanceof Date ? value.toISOString() : typeof value === "object" ? JSON.stringify(value) : String(value);
+  const s = neutralised(raw, value);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

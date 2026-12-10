@@ -35,7 +35,16 @@ export interface RefreshAttempt {
   readonly enteredAtMs: bigint;
 }
 
-export type PriceEvent = ObservedPrice | PriceFlagEvent | RefreshAttempt;
+/** "Restore the default" on a supplier price (A43): the price reads unknown from here; the history stays; any price entered after it brings a price back. */
+export interface RestoredDefault {
+  readonly id?: string;
+  readonly seq: bigint;
+  readonly kind: "restored_default";
+  readonly reason: string;
+  readonly enteredAtMs: bigint;
+}
+
+export type PriceEvent = ObservedPrice | PriceFlagEvent | RefreshAttempt | RestoredDefault;
 
 export interface PriceSnapshot {
   /** The latest observed price by observed time (seq breaks a tie), whatever order it was entered in. */
@@ -100,6 +109,12 @@ export function foldPriceEvents(events: readonly PriceEvent[]): PriceSnapshot {
       case "marked_stale":
       case "marked_unavailable":
         latestFlag = e;
+        break;
+      case "restored_default":
+        // The price is taken off: unknown, never $0 and never the last value. Only a price entered after this event (by entry order, whatever
+        // day it was observed) brings one back, and a hand flag from before it no longer applies.
+        lastGood = null;
+        latestFlag = null;
         break;
       case "refresh_attempt":
         lastAttempt = e; // never touches lastGood or the flag (CG7)

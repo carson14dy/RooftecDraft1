@@ -1,0 +1,27 @@
+# A47, the Index engine (2026-12-09)
+
+- Mission: A47 engine only (the Index lists, CSV with formula escape, soft delete and restore, delete for good); tier L; chain of command; branch `claude/a47-index-engine`.
+- Agents: Explore, builder, fixer, reviewer; advisor gates: plan and done.
+- Migrations: 073 (`index_soft_delete`, `index_action`) and 074 (`index_purge_project()`, the one way a job is erased).
+- Decisions (coordinator, 2026-12-09: engine first, migration 073, closeout and warranty held for A37):
+  - 90-day restore window is a setting, IDX-1 `restoreWindowDays` = 90 (Carson, 2026-11-17); constants 0.6, no other value changed.
+  - Only Owner or Admin delete, restore and purge (`index.manage`); restore works after 90 days, the window only decides the tab (ours, for Carson to overrule).
+  - Export is Owner/Admin only; Project manager left open (ours, for Carson to overrule).
+  - Delete for good refuses any record that is not draft-only, stricter than the design (ours, for Carson to overrule).
+  - Default deny on unclassified tables pointing at `project`, with a test (ours, plan gate).
+  - Purge erases the job's step log and lead-type history through one trigger case; audit keeps before images (ours, plan and done gates; invariant 5 does not name these tables).
+  - P-numbers are never reissued (`job_counter`).
+- Held back: the screen (waits for A49's office pattern); Warranties and completion or warranty documents (A37); merge (A45); blocking writes to deleted jobs (no central guard, separate task); retention after 90 days (undecided).
+- Checks (2026-12-09, after merging main `a8b69cc`):
+  - Typecheck clean; `npm test` 3,321 passed, 5 skipped, 1 to do.
+  - `npm run test:integration` 133 files, 1,769 tests passed (fresh PostGIS 18).
+  - Constants, licences, port and secret scan pass; `npm run build` passes.
+  - Exit lines: F.8 passed; W12 and W26 passed; S6 covered; B1.5 and W5 not run.
+- Cost: $0.
+- Open items:
+  - The screen.
+  - Warranties tab and closeout documents (A37).
+  - W5's refusal of a merge that would leave two open jobs of one kind on a property: not built or tested.
+  - Blocking writes to retired or deleted jobs.
+  - Three readings for Carson to overrule: only Owner/Admin delete, restore and delete for good; export Owner/Admin only (the Project manager open); delete for good refuses on any record that is not draft-only.
+- Record: docs/tasks/A47-engine.md; change note docs/changes/2026-12-09-A47-engine.md.

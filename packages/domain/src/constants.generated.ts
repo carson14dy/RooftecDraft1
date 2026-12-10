@@ -43,6 +43,9 @@ export const CONSTANTS = {
   },
   "PHO-5": {
     "linkLifeSeconds": "900"
+  },
+  "IDX-1": {
+    "restoreWindowDays": "90"
   }
 } as const;
 

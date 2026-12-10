@@ -124,6 +124,9 @@ export function generate({ verify = true } = {}) {
     out.set(rel, text);
   };
 
+  // A25a: the page parts' design links go through hr(v, file, hash), as the shell blocks' do (the office layout's $link gives the app address).
+  const PAGE_LINKS = { linkHelper: true };
+
   /** Convert the template text [from, to) of a file; `calls` are in template offsets and must lie inside the range. */
   const range = (d, from, to, calls = [], extra = {}) =>
     convertFragment(d.template.slice(from, to), {
@@ -292,7 +295,7 @@ export function generate({ verify = true } = {}) {
       const any = inside(c, mainFrom, mainTo) || inside(c, afterFrom, afterTo) || c.to <= mainFrom || (c.from >= mainTo && c.to <= afterFrom);
       if (!any) throw new PortError(d.file, 0, `shared block ${c.fn} crosses a page part`);
     }
-    const page = range(d, mainFrom, mainTo, calls.filter((c) => inside(c, mainFrom, mainTo)));
+    const page = range(d, mainFrom, mainTo, calls.filter((c) => inside(c, mainFrom, mainTo)), PAGE_LINKS);
     // A6: a project board's <main> opens with the project frame (FRAME:PROJECT) and nothing before it but white space;
     // PageBody is the rest, so the project frame (app/shell/ProjectFrame.tsx) can be drawn by the app around it. Page
     // stays as it was, so the whole board renders the same DOM.
@@ -300,9 +303,9 @@ export function generate({ verify = true } = {}) {
     if (layoutOf(d) === "project") {
       const fr = calls.find((c) => c.fn === "ProjectFrame" && inside(c, mainFrom, mainTo));
       if (!fr || t.slice(mainFrom, fr.from).trim() !== "") throw new PortError(d.file, 0, "a project board's <main> must open with the project frame");
-      body = range(d, fr.to, mainTo, calls.filter((c) => inside(c, fr.to, mainTo)));
+      body = range(d, fr.to, mainTo, calls.filter((c) => inside(c, fr.to, mainTo)), PAGE_LINKS);
     }
-    const after = range(d, afterFrom, afterTo, calls.filter((c) => inside(c, afterFrom, afterTo)));
+    const after = range(d, afterFrom, afterTo, calls.filter((c) => inside(c, afterFrom, afterTo)), PAGE_LINKS);
     const outer = calls.filter((c) => !inside(c, mainFrom, mainTo) && !inside(c, afterFrom, afterTo));
     const whole0 = convertFragment(t, {
       file: d.file,

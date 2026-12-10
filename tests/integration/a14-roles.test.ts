@@ -485,7 +485,9 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       expect((await post(w.ownerA, "/api/permissions/members", { membershipId: gabe.membershipId, area: "pricebook", level: "full" })).status).toBe(403);
       expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "insert into member_permission (company_id, membership_id, area, level) values (app_company_id(), $1, 'pricebook', 'full')", [gabe.membershipId]))).toMatch(/^42501/);
       expect((await post(w.ownerA, "/api/permissions/members", { membershipId: jaran.membershipId, area: "pricebook", level: "full" })).status).toBe(403);
-      for (const m of [gabe, allen, jaran]) expect((await price(m)).status, `${m.email} before`).toBe(403);
+      // Just above, the stored role-wide read on the pricebook narrowed Sales and the Project manager. It is the General contractor's own default level, so it takes nothing from him (A43 review round 2).
+      for (const m of [gabe, allen]) expect((await price(m)).status, `${m.email} before`).toBe(403);
+      expect((await price(jaran)).status, "jaran before").toBe(201);
       // With the grant and Full for the person: the write works. Take the grant away and the stored Full opens nothing.
       await grantCosts(allen, true);
       expect((await post(w.ownerA, "/api/permissions/members", { membershipId: allen.membershipId, area: "pricebook", level: "full" })).status).toBe(201);
@@ -499,9 +501,9 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       // The database floor: a price event by Sales or the Project manager without the grant, even from a stored row, is refused; with it, written.
       const raw = (m: Member) => asMember(w, m, (c) => attemptWithMessage(c,
         "insert into price_event (company_id, product_id, kind, price_cents, source, observed_at, store_label, entered_by) values (app_company_id(), $1, 'observed', 999, 'Synthetic', now(), 'Synthetic store', app_user_id())", [id]));
-      expect(await raw(gabe)).toMatch(/^42501: only an active Owner\/Admin, or Sales or a Project manager with "Sees internal costs"/);
+      expect(await raw(gabe)).toMatch(/^42501: only an active Owner\/Admin or General contractor, or Sales or a Project manager with "Sees internal costs"/);
       expect(await raw(allen)).toMatch(/^42501/);
-      expect(await raw(jaran)).toMatch(/^42501/);
+      expect(await raw(jaran)).toBe("no error"); // A43: the General contractor writes supplier prices (migration 055)
       await grantCosts(allen, true);
       expect(await raw(allen)).toBe("no error");
       expect(await raw(w.ownerA)).toBe("no error");
@@ -509,10 +511,10 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
       await clearStore();
     });
 
-    it("fix 1: the General contractor's pricebook write stays withheld, with a reason that no longer blames customer rates", async () => {
+    it("fix 1: A43 opens the General contractor's supplier-price write; adding a product stays refused to him", async () => {
       expect((await post(jaran, "/api/pricebook/products", { recipeLine: "drip_edge", packageUnit: "piece", name: "Synthetic gc" })).status).toBe(403);
       const { WITHHELD } = await import("../../server/authorize");
-      expect(WITHHELD.find((x) => x.role === "general_contractor" && x.action === "pricebook.manage")!.why).not.toMatch(/customer base rates/);
+      expect(WITHHELD.find((x) => x.role === "general_contractor" && x.action === "pricebook.manage")).toBeDefined(); // no role-wide Full; the narrow right is pricebook.price
     });
 
     it("fix 2: only the Owner brings a removed Admin back, in SQL (nothing in the routes does)", async () => {
@@ -641,6 +643,8 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
           const access = (await get(m, "/api/me/access")).body.areas as Array<{ area: string; level: string }>;
           const mismatches: string[] = [];
           for (const [area, need, method, path] of sample) {
+            // A43: the General contractor's pricebook cell is Full, but adding a product stays Owner/Admin and grant holders (product_role_guard); his supplier-price writes are tested in a43-pricebook-roles.
+            if (role === "general_contractor" && area === "pricebook" && need === "full") continue;
             const level = access.find((a) => a.area === area)!.level;
             const allowed = need === "read" ? level !== "none" : level === "full";
             const r = await w.request(m, method, path, method === "GET" ? undefined : {});

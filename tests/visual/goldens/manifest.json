@@ -2677,7 +2677,7 @@
    "pictureHeight": 2304,
    "sha256": "e3210d92370caf233f63ac1d530ac7dab7038b2e3adc4853c9e64792ff235bb3",
    "bytes": 433170,
-   "design": "331341254f39b1d39945ece3207260fedea2720c8d4786f9890ded5dc2f88c66"
+   "design": "85398b8096c26154c6117872697122a8658c7ce31634bb2676a434659f4d9a30"
   },
   "page-quote-390x844": {
    "file": "page-quote-390x844.png",
@@ -2687,7 +2687,7 @@
    "pictureHeight": 4932,
    "sha256": "5f9c0e1f2b862d632f1db79458dc64d4c1dacb236c6a1e4d05a04e96b127009d",
    "bytes": 347635,
-   "design": "331341254f39b1d39945ece3207260fedea2720c8d4786f9890ded5dc2f88c66"
+   "design": "85398b8096c26154c6117872697122a8658c7ce31634bb2676a434659f4d9a30"
   },
   "page-agreement-1440x900": {
    "file": "page-agreement-1440x900.png",
@@ -2917,7 +2917,7 @@
    "pictureHeight": 900,
    "sha256": "3060e55ab3884ea90353a9ff906f3997f90254e6ec363f990d6b4a2559dfb6b1",
    "bytes": 193973,
-   "design": "331341254f39b1d39945ece3207260fedea2720c8d4786f9890ded5dc2f88c66"
+   "design": "85398b8096c26154c6117872697122a8658c7ce31634bb2676a434659f4d9a30"
   },
   "payments-record": {
    "file": "payments-record.png",

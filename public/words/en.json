@@ -4464,6 +4464,7 @@
  "app.notice-backup-local-only": "Backups stay on this server only: no offsite copy yet.",
  "app.notice-backup-photos-stay-on-phones": "Photos stay on the crew phones until an offsite backup holds them.",
  "app.notice-backup-ok": "Last backup {1}, encrypted, with an offsite copy.",
+ "app.notice-material-delivery": "A delivery or delivery check-in was recorded on job {1}.",
  "app.notice-support-message": "A member sent a message to support.",
  "app.notice-booking-request": "A new booking request is waiting.",
  "app.notice-booking-accepted": "A booking request was accepted.",

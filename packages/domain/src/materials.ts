@@ -153,6 +153,13 @@ export interface PricedUnits {
   readonly price: PriceStatus | null;
 }
 
+export const PRICE_PAID_NOT_ENTERED = "price paid not entered";
+
+/** The paid total of a purchase: units x the price paid per unit. An unknown price paid keeps the total unknown (never zero). */
+export function paidTotal(units: bigint, paid: Maybe<Cents>): Maybe<Cents> {
+  return paid.known ? known(units * paid.value) : unknown(paid.reason);
+}
+
 export const PRICE_STALE = "price is stale (MAT-7)";
 export const PRICE_FRESHNESS_UNKNOWN = "price freshness unknown: the stale threshold is not set (MAT-7)";
 

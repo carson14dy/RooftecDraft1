@@ -263,6 +263,7 @@ const DB_WRITERS: Partial<Record<Action, readonly Role[]>> = {
   "estimate.prepare": ["estimator", "project_manager"],
   "delivery.handover": ["estimator", "project_manager"],
   "canvass.record": ["estimator", "project_manager"],
+  "inspection.record": ["estimator", "project_manager", "general_contractor"],
   "pricebook.manage": [],
   "pricebook.price": ["general_contractor"],
 };

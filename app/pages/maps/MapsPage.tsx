@@ -1,6 +1,6 @@
 import { directionsLinks } from "@rooftec/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { ApiError } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
@@ -9,7 +9,8 @@ import { Page, PageAfter } from "../../ui/generated/_pages/Maps";
 import { parseHash, useMapsData } from "./client";
 import { MapHost } from "./MapHost";
 import type { MapFailure, MapsActions, MapsData, MapsLayerKey, MapsState, MapsTab, StormPeriod, StormSize } from "./types";
-import { mapsValues, shownReports } from "./values";
+import { dropBlankQuotes } from "./unquote";
+import { mapsValues, newLeadTarget, shownReports } from "./values";
 
 // Maps (A41b): the live /maps page. The generated board (app/ui/generated/_pages/Maps.tsx) draws from the values builder (./values.ts) on the
 // server's own answers (./client.ts); the production map (./MapHost.tsx, MapView) is portalled into the board's map box. The frame bag and the
@@ -57,6 +58,7 @@ export function MapsPage() {
   const { bag, m } = useOffice();
   const viewer = useViewer();
   const location = useLocation();
+  const navigate = useNavigate();
   const [st, setSt] = useState<MapsState>(START);
   const patch = useCallback((p: Partial<MapsState> | ((s: MapsState) => Partial<MapsState>)) => setSt((s) => ({ ...s, ...(typeof p === "function" ? p(s) : p) })), []);
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
@@ -103,6 +105,7 @@ export function MapsPage() {
       if (p && p.lat !== null && p.lng !== null) setFocus({ lat: p.lat, lng: p.lng });
     },
     closeDrawer: () => patch({ selectedBuildingId: null, selectedPropertyId: null, tagOpen: false }),
+    newLead: () => navigate(newLeadTarget(st.selectedBuildingId)),
     watch: async (id) => { try { await watch(id); } catch (e) { say(e); } },
     unwatch: async (id) => { try { await unwatch(id); patch({ message: "" }); } catch (e) { say(e); } },
     chooseDay: (stormDay) => patch({ stormDay, reportId: null, message: "" }),
@@ -142,7 +145,7 @@ export function MapsPage() {
       <div data-sh-words="" style={{ display: "contents" }}>
         {Page(values)}
       </div>
-      {PageAfter(values)}
+      {dropBlankQuotes(PageAfter(values))}
       <style>{pageCss(Boolean(values.pgP?.hasPoint))}</style>
       {!st.mapFailure ? (
         <MapHost

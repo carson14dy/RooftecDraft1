@@ -4880,5 +4880,7 @@
  "app.maps-checked-sep-x": "checked Sep {1#}",
  "app.maps-checked-oct-x": "checked Oct {1#}",
  "app.maps-checked-nov-x": "checked Nov {1#}",
- "app.maps-checked-dec-x": "checked Dec {1#}"
+ "app.maps-checked-dec-x": "checked Dec {1#}",
+ "app.maps-no-description-on-the-city-record": "No description on the City record",
+ "app.maps-saved-property": "Saved property"
 }

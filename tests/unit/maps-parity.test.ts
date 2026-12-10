@@ -111,9 +111,9 @@ describe("the Maps values equal the design logic's on the registry's values (A41
       }
       expect(got.pgDateLine).toBe("Saturday, November 14 · 10:12 am Central");
       expect(got.pgAsOfText).toBe("As of 10:12 am");
-      // New lead is off on /maps for every role (review round 1): the design's own pgCanLead, pgFirstT, pgPinP and pgPin are not compared.
-      expect(got.pgCanLead).toBe(false);
-      expect(got.pgFirstT).toBe("No properties yet.");
+      // New lead is on for lead.create and hands off to /map (2026-12-10); no pin is placed here: the design's own pgPinP and pgPin are not compared.
+      expect(got.pgCanLead).toBe(true);
+      expect(got.pgFirstT).toBe(got.pgCanLead ? "No properties yet. New lead adds the first one." : "No properties yet.");
       const card = (c: Any) => ({ addr: noAddress(c.addr) ? "Address unknown" : c.addr, draft: c.draft, watch: c.watch, sel: c.sel, cls: c.cls, open: c.open });
       expect(got.pgCards.map(card)).toEqual(want.pgCards.map(card));
       // The step of a card whose job is open and whose address is on the list is the design's own.

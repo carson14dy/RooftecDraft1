@@ -5,8 +5,8 @@
 //
 // A part with no server source sets its has-flag false and draws no sample rows. Unknown is never zero or blank: it reads "unknown".
 // Stop watching is wired only for a viewer who holds lead.create (Owner/Admin, Project manager, Sales); the General contractor and Crew get none.
-// New lead, Place a pin and "New lead here" are not on /maps for anyone (review round 1, 2026-12-10): they need the New lead sheet of the A29 screen,
-// which is not on main, so pgCanLead is false and the board draws none of them. Nothing here calls, texts or mails: no phone, text or mail link is ever built.
+// New lead (and the board's "Place a pin", under the same switch) shows for lead.create and hands off to the old /map page, or /map?building=<id> with a
+// building's drawer open (2026-12-10: the A29 New lead sheet is not on main). Nothing is filed or pinned here; pgPin stays off. Nothing here calls, texts or mails: no phone, text or mail link is ever built.
 import { STEP_LABELS, type Step } from "@rooftec/domain";
 import { createElement, isValidElement, type ReactNode } from "react";
 
@@ -15,6 +15,8 @@ import type { Bag } from "../../ui/runtime";
 import type { DrawerBody, DrawerPermit, MapsActions, MapsData, MapsLoad, MapsProperty, MapsState, PipelineRowLite, StormDayRow, StormReportRow, WatchedRing } from "./types";
 
 const UNKNOWN = "unknown";
+/** A permit row with no description: plain words, never inside quotation marks (MapsPage drops the board's quotes around exactly this text). */
+export const NO_DESCRIPTION = "No description on the City record";
 const noop = () => {};
 // A design event handler gets a DOM event the builder does not model.
 type Ev = { key?: string; target?: { value?: string }; preventDefault?: () => void; stopPropagation?: () => void } | undefined;
@@ -64,6 +66,11 @@ function checkedText(iso: string | null, now: Date | null, zone?: string): strin
 }
 
 // ---------- the viewer's rights ----------
+
+/** Where New lead goes: the old map page, with the building's own panel (its "New lead at this building") when a building's drawer is open. */
+export function newLeadTarget(buildingId: string | null): string {
+  return buildingId ? `/map?building=${encodeURIComponent(buildingId)}` : "/map";
+}
 
 /** lead.create (server/authorize.ts): the Owner or an Admin, the Project manager and Sales. The General contractor and Crew hold none. */
 export function mayCreateLead(viewer: Pick<Viewer, "role">): boolean {
@@ -186,7 +193,7 @@ function permitRows(drawer: DrawerBody | null, canTag: boolean): Bag[] {
     const meta = [typeof p.record === "string" ? p.record : "City permit record", done, credit, ...p.flags].filter(Boolean).join(" · ");
     // The contractor's name arrives only for the Owner and Admins (the key is absent for everyone else): its line is built only when the key is there.
     const contractor = "contractorName" in p ? `Contractor on the permit: ${typeof p.contractorName === "string" && p.contractorName.trim() ? p.contractorName : UNKNOWN}` : "";
-    return { tag: typeof p.tag === "string" && p.tag ? p.tag : UNKNOWN, desc: typeof p.description === "string" && p.description.trim() ? p.description : UNKNOWN, meta, contractor, review: "", canTag };
+    return { tag: typeof p.tag === "string" && p.tag ? p.tag : UNKNOWN, desc: typeof p.description === "string" && p.description.trim() ? p.description : NO_DESCRIPTION, meta, contractor, review: "", canTag };
   });
 }
 
@@ -201,7 +208,7 @@ const SHELL_KEY = /^(sh|kitAnch$|kitChips$|\$link$)/;
  */
 export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, actions: MapsActions, office?: Readonly<Record<string, unknown>>): Bag {
   const zone = viewer.timeZone;
-  const canLead = mayCreateLead(viewer); // lead.create: Stop watching only (New lead and pins are off on /maps)
+  const canLead = mayCreateLead(viewer); // lead.create: New lead (hands off to /map) and Stop watching
   const now = state.now;
   const shell = Object.fromEntries(Object.entries(office ?? {}).filter(([k]) => SHELL_KEY.test(k)));
   const wxUnset = Boolean((office as { kitChips?: { WX1?: unknown } } | undefined)?.kitChips?.WX1);
@@ -306,7 +313,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
   const prov = hist ? [typeof hist.cityDataAsOfText === "string" ? hist.cityDataAsOfText : "", typeof hist.credit === "string" ? hist.credit : ""].filter(Boolean).join(" · ") : "";
   // The role-filtered lines, word for word as the drawer answer gives them: the key is absent for a role that may not read it.
   const ownerLines = [drawer?.owner?.line, drawer?.owner?.occupiedLine, drawer?.owner?.mailingLine].filter((x): x is string => typeof x === "string" && x !== "");
-  const ageSrc = [hist?.state === "unverified" && hist.message ? `${hist.message}.` : "", prov ? `From stored City data, ${prov}. Never printed on a customer paper.` : "", ...ownerLines.map((l) => (/[.]$/.test(l) ? l : `${l}.`))].filter(Boolean).join(" ");
+  const ageSrc = [hist?.state === "unverified" && hist.message ? `${hist.message}.` : "", prov ? `From stored City data, ${/[.]$/.test(prov) ? prov : `${prov}.`} Never printed on a customer paper.` : "", ...ownerLines.map((l) => (/[.]$/.test(l) ? l : `${l}.`))].filter(Boolean).join(" ");
   const first = jobs[0] ?? null;
   const km = ok(data.watched) ? data.watched.data.km : null;
   const dirPoint = drawer ? { lat: drawer.building.lat, lng: drawer.building.lng } : row && row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null;
@@ -382,8 +389,9 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
 
     // Header
     pgDateLine: now ? dateLine(now, zone) : "", pgAsOf: false, pgAsOfText: now ? `As of ${clockText(now, zone)}` : "",
-    // No New lead, Place a pin or "New lead here" on /maps for anyone: the board draws each of them under pgCanLead (the A29 New lead sheet is not on main).
-    pgCanLead: false, pgNewLead: noop, pgPlacePin: noop, pgPinP: "false",
+    // New lead (lead.create only) hands off to the old map page (A29 sheet is not on main). The board draws "Place a pin" under the same switch, so it hands off too.
+    // No pin is placed here: pgPin stays off and the pin overlay never draws.
+    pgCanLead: canLead, pgNewLead: canLead ? actions.newLead : noop, pgPlacePin: canLead ? actions.newLead : noop, pgPinP: "false",
 
     // Search
     pgQ: state.query, pgQIn: (e?: Ev) => actions.search(e?.target?.value ?? ""),
@@ -400,7 +408,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
 
     // Properties
     pgCount: ok(propsLoad) ? ` (${props.length})` : "", pgReady: ok(propsLoad) && props.length > 0, pgCards: cards, pgFirst: ok(propsLoad) && props.length === 0,
-    pgFirstT: "No properties yet.", pgLoading: propsLoad.status === "loading", pgUnavailable: failed(propsLoad),
+    pgFirstT: canLead ? "No properties yet. New lead adds the first one." : "No properties yet.", pgLoading: propsLoad.status === "loading", pgUnavailable: failed(propsLoad),
     pgRetry: actions.retry, pgMsg: state.message,
 
     // Storms

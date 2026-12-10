@@ -160,7 +160,7 @@ const INITIAL: MapsData = {
  * The page's data hook. The page holds the selection; this reads what it needs: the lists once and again on reload or a new period, the
  * day's reports, radar and ring once a day is chosen, the drawer once a building is. Before a day or a building is chosen those parts
  * read "idle". A reload of the same building or day keeps the last answer on screen until the new one comes; another building or day starts "loading". `reload` re-reads everything; `retry` is the same for the shell's retry button.
- * watch and unwatch write, then reload. (New lead is not on /maps: it needs the New lead sheet of the A29 screen, which is not on main.)
+ * watch and unwatch write, then reload. (New lead hands off to /map until the A29 New lead sheet is on main.)
  */
 export function useMapsData(selection: { stormDay: string | null; buildingId: string | null; period: string }): {
   data: MapsData;

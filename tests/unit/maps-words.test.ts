@@ -124,3 +124,13 @@ describe("Maps in Español: the sentences the page puts together", () => {
     for (const k of Object.keys(en).filter((k) => k.startsWith("app.maps-"))) expect(markers(es[k as keyof typeof es] as string), k).toBe(markers(en[k as keyof typeof en] as string));
   });
 });
+
+describe("Maps in Español: the drawer's fixed words", () => {
+  it("the heading reads Propiedad guardada, and a permit with no description reads in Spanish", () => {
+    const d = drawer();
+    d.history!.permits = [{ ...d.history!.permits[0]!, description: "" }];
+    const texts = esTexts(data({ drawer: okd(d) }), state({ selectedBuildingId: "b1", popup: "PG-PROP" }));
+    expect(texts).toContain("Propiedad guardada");
+    expect(texts).toContain("Sin descripción en el registro de la Ciudad");
+  });
+});

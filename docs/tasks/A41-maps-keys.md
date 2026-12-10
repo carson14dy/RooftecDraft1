@@ -24,10 +24,10 @@ T0 re-pin (2026-12-10, `design/canvas/v1/Maps.dc.html` sha256 `07ba49ad...` to `
 |---|---|---|---|
 | pgDateLine (hole) | the `p.pg-date` line under "Maps" | the page's clock, read after mount only (the A25a rule): "Thursday, December 10 · 10:12 am Central" in the company's zone (viewer record, America/Chicago fallback) | "" before mount |
 | pgAsOfText (hole) | the two "As of" stamps (Properties and Storms headers), drawn only when `pgAsOf` | not drawn in A41b (`pgAsOf` false); when A41c adds an offline cache: "As of <time>" | "" |
-| pgCanLead | New lead and Place a pin buttons | `viewer`: role holds lead.create (Owner/Admin, PM, Sales) | false: no buttons |
-| pgNewLead | New lead button (toggles pin mode; also in the empty state) | action `newLead` | no-op when not pgCanLead |
-| pgPinP | `aria-pressed` of New lead | page state `pinMode` ("true"/"false") | "false" |
-| pgPlacePin | "Place a pin" in the search-down / no-match / storms empty text | action `newLead` | hidden without pgCanLead |
+| pgCanLead | New lead and the board's Place a pin buttons | `viewer`: role holds lead.create (Owner/Admin, PM, Sales) | false: no buttons |
+| pgNewLead | New lead button (also in the empty state) | action `newLead`: hands off to `/map`, or `/map?building=<id>` when a building's drawer is open (2026-12-10, until the A29 sheet lands; no pin is placed on /maps) | no-op when not pgCanLead |
+| pgPinP | `aria-pressed` of New lead | always "false": no pin mode on /maps | "false" |
+| pgPlacePin | "Place a pin" in the search-down / no-match / storms empty text | action `newLead` (same hand-off to `/map`) | hidden without pgCanLead |
 | pgQ | search box value | page state `query` | "" |
 | pgQIn | typing | action `search(text)` | |
 | pgQKey | Enter picks the first result; Escape clears | page (calls `openProperty`/`search("")`) | |
@@ -125,7 +125,7 @@ T0 re-pin (2026-12-10, `design/canvas/v1/Maps.dc.html` sha256 `07ba49ad...` to `
 
 The board's drawer is keyed by property, the server's by building. A tap on a building reads the building drawer (`selectedBuildingId`):
 - With a company property at it (`drawer.properties` not empty): `pgP` is the first property's card (address, step, source, jobs from every property there) plus the building's sections (history, owner, storm, watched); "Open property" links the old `/properties/:id`.
-- With none: no property card. The title is the City parcel's address (`drawer.parcel.address`) or "Address unknown"; the building sections still draw; "New lead here" is offered by `lead.create` (`pgCanLead`; the drawer's `actions` has no lead entry), filed through `POST /api/projects` with the building. The General contractor sees no write.
+- With none: no property card. The title is the City parcel's address (`drawer.parcel.address`) or "Address unknown"; the building sections still draw; the board has no "New lead here"; the header New lead (`lead.create`) opens `/map?building=<id>`, where the old panel offers "New lead at this building". The General contractor sees no write.
 - A tap on a card or result selects the property (`selectedPropertyId`), reads `GET /api/properties/:id`, and opens the building drawer only if the property has a building the page can read; else the property card draws alone and the building sections read "unknown".
 
 ## Map mount (T0)

@@ -4880,5 +4880,7 @@
  "app.maps-checked-sep-x": "revisado sept {1#}",
  "app.maps-checked-oct-x": "revisado oct {1#}",
  "app.maps-checked-nov-x": "revisado nov {1#}",
- "app.maps-checked-dec-x": "revisado dic {1#}"
+ "app.maps-checked-dec-x": "revisado dic {1#}",
+ "app.maps-no-description-on-the-city-record": "Sin descripción en el registro de la Ciudad",
+ "app.maps-saved-property": "Propiedad guardada"
 }

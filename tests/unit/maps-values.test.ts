@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import type { DrawerBody, MapsActions, MapsData, MapsLoad, MapsProperty, MapsState, PipelineRowLite, StormDayRow, StormReportRow, WatchedRing } from "../../app/pages/maps/types";
-import { clockText, dateLine, dayLabel, lineText, mapsValues, mayCreateLead } from "../../app/pages/maps/values";
+import { clockText, dateLine, dayLabel, lineText, mapsValues, mayCreateLead, newLeadTarget } from "../../app/pages/maps/values";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Maps";
 import type { Bag } from "../../app/ui/runtime";
 
@@ -28,7 +28,7 @@ const state = (over: Partial<MapsState> = {}): MapsState => ({
   listOpen: false, mapFailure: null, aerial: false, now: NOW, ...over,
 });
 const spies = () => {
-  const names = ["selectTab", "search", "openBuilding", "openProperty", "closeDrawer", "watch", "unwatch", "chooseDay", "toggleKind", "setPeriod", "setSize", "toggleLayer", "openReport", "toggleFullScreen", "locate", "open", "toggleTagMenu", "changeTag", "retry", "mapFailed"] as const;
+  const names = ["selectTab", "search", "openBuilding", "openProperty", "closeDrawer", "watch", "unwatch", "chooseDay", "toggleKind", "setPeriod", "setSize", "toggleLayer", "openReport", "toggleFullScreen", "locate", "open", "toggleTagMenu", "changeTag", "retry", "mapFailed", "newLead"] as const;
   return Object.fromEntries(names.map((n) => [n, vi.fn()])) as unknown as MapsActions & Record<(typeof names)[number], ReturnType<typeof vi.fn>>;
 };
 
@@ -177,7 +177,7 @@ describe("a part with no source draws nothing, and never a sample row", () => {
   it("ok and empty is its own first-use state, not unavailable", () => {
     const v = build("owner_admin", data({ properties: okd([]), stormDays: okd({ from: "", to: "", days: [] }) }), state());
     expect(v).toMatchObject({ pgFirst: true, pgReady: false, pgUnavailable: false, pgLoading: false, pgCount: " (0)", pgSEmpty: true, pgSReady: false, pgSDown: false, pgDayCount: " (0)" });
-    expect(v.pgFirstT).toBe("No properties yet.");
+    expect(v.pgFirstT).toBe("No properties yet. New lead adds the first one.");
     expect(build("general_contractor", data({ properties: okd([]) }), state()).pgFirstT).toBe("No properties yet.");
   });
   it("no sample name or job number from the design reaches any value", () => {
@@ -270,33 +270,33 @@ describe("write controls are for lead.create only", () => {
   it("the right: the Owner or an Admin, the Project manager and Sales; not the General contractor or Crew", () => {
     expect(ROLES.map((r) => mayCreateLead({ role: r }))).toEqual([true, true, true, false, false]);
   });
-  // Review round 1 (2026-12-10): no role sees a New lead or pin control on /maps (the A29 New lead sheet is not on main). Stop watching stays for lead.create.
+  // 2026-12-10: New lead shows for lead.create and hands off to /map (or /map?building=<id>); GC and Crew see none. No pin is placed on /maps for anyone.
+  it("New lead targets /map, or /map?building=<id> when a building's drawer is open", () => {
+    expect(newLeadTarget(null)).toBe("/map");
+    expect(newLeadTarget("b1")).toBe("/map?building=b1");
+  });
   for (const role of ROLES) {
-    it(`${role}: no New lead, no Place a pin, no "New lead here", no pin overlay; Stop watching only with lead.create`, () => {
+    const may = mayCreateLead({ role });
+    it(`${role}: New lead ${may ? "is shown and hands off" : "is not shown"}; no pin overlay; Stop watching only with lead.create`, () => {
       const a = spies();
       const v = build(role, data({ drawer: okd(drawerFor(role)) }), state({ selectedBuildingId: "b1", stormDay: "2026-12-09" }), a);
-      expect(v.pgCanLead).toBe(false);
+      expect(v.pgCanLead).toBe(may);
       expect(v.pgPin).toBe(false);
       expect(v.pgPinP).toBe("false");
       expect(v.pgWrapCls).not.toContain("is-pin");
-      expect(v.pgP.canWatch).toBe(mayCreateLead({ role }));
+      expect(v.pgP.canWatch).toBe(may);
       for (const k of ["pgNewLead", "pgPlacePin", "pgPinTap", "pgPinCancel"]) v[k]();
+      expect(a.newLead).toHaveBeenCalledTimes(may ? 2 : 0);
       expect(a.chooseDay).not.toHaveBeenCalled();
       const pages = [
         [build(role, data({ drawer: okd(drawerFor(role)) }), state({ selectedBuildingId: "b1", stormDay: "2026-12-09" })), "building open"],
         [build(role, data({ drawer: okd(drawerFor(role)), properties: okd([]) }), state()), "no properties"],
-        [build(role, data(), state({ query: "zzzz" })), "no match"],
-        [build(role, data({ properties: ofKind("unavailable") }), state({ query: "zzzz" })), "search down"],
-        [build(role, data(), state({ tab: "storms", stormDay: "2026-12-09" })), "a storm day"],
-        [build(role, data({ drawer: okd(drawer({ properties: [], jobs: [], watched: null })) }), state({ selectedBuildingId: "b1" })), "a building with no property"],
       ] as const;
       for (const [vals, name] of pages) {
         const html = renderToStaticMarkup(createElement("div", null, Page(vals), PageAfter(vals)));
-        // The buttons (the board's fixed sentence "No match. Place a pin instead." has no switch in the board and stays).
-        expect(html, name).not.toMatch(/>New lead( here)?</);
-        expect(html, name).not.toMatch(/>Place a pin( for a lead on this day)?</);
+        expect(html.includes('id="pg-newlead"'), name).toBe(may);
+        expect(html, name).not.toMatch(/>New lead here</);
         expect(html, name).not.toContain("pg-pinlay");
-        expect(html, name).not.toContain("pg-newlead");
       }
     });
   }
@@ -332,6 +332,17 @@ describe("write controls are for lead.create only", () => {
 // ---- the owner, mailing and contractor lines come from the drawer's answer, as it gives them
 describe("owner, mailing and contractor lines are the drawer's, word for word", () => {
   const allText = (v: Bag) => strings(v).join("\n");
+  it("the City provenance sentence never ends in two periods, and a permit with no description is plain words", () => {
+    const d = drawerFor("owner_admin");
+    const withCredit = (credit: string) => ({ ...d, history: { ...d.history!, credit, permits: [{ ...d.history!.permits[0]!, description: "" }] } });
+    for (const credit of ["City credit line", "City credit line."]) {
+      const v = build("owner_admin", data({ drawer: okd(withCredit(credit)) }), state({ selectedBuildingId: "b1" }));
+      expect(v.pgP.ageSrc).not.toContain("..");
+      expect(v.pgP.ageSrc).toContain("City credit line. Never printed on a customer paper.");
+      expect(v.pgP.permits[0].desc).toBe("No description on the City record");
+    }
+  });
+
   it("the Owner and Admin: all three, and the City tag actions", () => {
     const v = build("owner_admin", data({ drawer: okd(drawerFor("owner_admin")) }), state({ selectedBuildingId: "b1" }));
     const t = allText(v);

@@ -66,14 +66,20 @@ export function watchForFailure(
   };
 }
 
-/** The credit lines, word for word from the page, inside the map area, as one link to /maps/credits. */
+/**
+ * The credit lines, word for word from the page, inside the map area: each distinct line once, joined with " · ", in one compact strip along the bottom
+ * (two lines tall; the whole strip opens on hover or focus) that is itself the link to /maps/credits. MapView's own attribution control is hidden in
+ * HOST_CSS, so this is the one credit area: every line the control shows is one of these lines.
+ */
 export function HostCredits({ credits }: { credits: MapHostProps["credits"] }): ReactNode {
-  if (credits.length === 0) return null;
+  const lines = credits.map((c) => c.credit).filter((c, i, all) => all.indexOf(c) === i);
+  if (lines.length === 0) return null;
   return (
-    <a href="/maps/credits" className="pg-mapcredits" style={{ position: "absolute", left: 0, bottom: 0, zIndex: 2, maxWidth: "calc(100% - 340px)", fontSize: 11, lineHeight: 1.3, padding: "2px 6px", background: "var(--well)", color: "inherit", pointerEvents: "auto" }}>
-      {credits.map((c) => (
-        <span key={c.id} style={{ display: "block" }}>
-          {c.credit}
+    <a href="/maps/credits" className="pg-mapcredits" style={{ position: "absolute", left: 0, bottom: 0, zIndex: 2, maxWidth: "calc(100% - 52px)" }}>
+      {lines.map((c, i) => (
+        <span key={c}>
+          {i > 0 ? " · " : ""}
+          {c}
         </span>
       ))}
     </a>
@@ -102,6 +108,9 @@ export const HOST_CSS = `
 .pg-maphost .map-layers-menu .check{display:flex;align-items:center;gap:6px;min-height:32px}
 .pg-maphost .map-caption,.pg-maphost .map-note{max-width:440px;margin:0;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.96);font-size:12px;line-height:1.35;color:var(--ink)}
 .pg-maphost .map-note.caution{position:absolute;left:10px;bottom:34px}
+.pg-maphost .maplibregl-ctrl-attrib{display:none}
+.pg-maphost .pg-mapcredits{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;box-sizing:border-box;padding:2px 6px;background:var(--well);color:var(--muted);font-size:11px;line-height:1.3;text-decoration:none;pointer-events:auto}
+.pg-maphost .pg-mapcredits:hover,.pg-maphost .pg-mapcredits:focus-visible{display:block;-webkit-line-clamp:unset;line-clamp:unset;max-height:60%;overflow:auto;color:var(--ink);text-decoration:underline}
 .pg-maphost .marker{position:relative;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;background:transparent;cursor:pointer}
 .pg-maphost .marker::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--navy-2);border:3px solid var(--white);box-shadow:0 0 0 1px var(--line-2)}
 .pg-maphost .marker.draft::before{border-style:dashed}

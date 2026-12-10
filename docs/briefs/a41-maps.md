@@ -146,7 +146,7 @@ Part 2 is A41b, the first live slice. What the draft's map does beyond it become
 - [ ] **Unit:** `maps-values` covers every key with no sample rows when a `has*` flag is off; "unknown" shows as unknown; no import from `app/ui/legacy`, `fixtures/canvas` or `draft/`.
 - [ ] **Guards:** `port-isolation`, `client-bundle` (with its one exemption), `design-leftovers` and `repin-text-nodes` pass. `npm run sample:build` passes.
 - [ ] **One head:** the pixel gate, the canvas checks and integration are all green on the same head. A third pixel-gate failure means stop and report.
-- [ ] **New lead** from the board uses the existing `POST /api/projects` through `lead.create`; the A29 screen is not needed.
+- [ ] **New lead** from the board (2026-12-10): shown for `lead.create` roles only (Owner/Admin, Project manager, Sales; never the General contractor or Crew); it hands off to the old `/map` page, or to `/map?building=<id>` when a building's drawer is open, where the old panel's "New lead at this building" files it through the existing `POST /api/projects`, until the A29 New lead sheet lands. No pin is placed on `/maps`.
 - [ ] **The storm-day notice** links `/maps#storms=<day>` again, and the page opens that day.
 
 ### Part 2 tickets (worktree `/home/user/a41-page`; the contract is `app/pages/maps/types.ts` and the key table)

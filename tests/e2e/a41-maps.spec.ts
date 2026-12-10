@@ -118,8 +118,8 @@ test("the Owner: the board, the map area with the credit lines word for word, an
   try {
     await page.goto("/maps");
     await expect(page.getByRole("heading", { name: "Maps", level: 1 })).toBeVisible();
-    // No New lead or pin control on /maps for anyone (review round 1: the A29 New lead sheet is not on main).
-    await expect(page.getByRole("button", { name: "New lead", exact: true })).toHaveCount(0);
+    // New lead shows for the Owner; no pin control is drawn (properties exist).
+    await expect(page.getByRole("button", { name: "New lead", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /Place a pin/ })).toHaveCount(0);
     // The board's map box holds the production map (not the design's sample art), with the credit lines inside it.
     const host = page.getByTestId("maphost");
@@ -146,6 +146,18 @@ test("the Owner: the board, the map area with the credit lines word for word, an
     // The drawer carries no City link, so the board's "Open on the City's site" is hidden, not a dead button.
     await expect(drawer.getByRole("button", { name: "Open on the City’s site" })).toBeHidden();
     expect(await page.content()).not.toMatch(NO_CONTACT_ACTIONS);
+    // With the building's drawer open, New lead hands off to the old map page on that building (its own "New lead at this building" is one press away).
+    // (The open drawer covers the header button on screen, so this press is by keyboard: focus and Enter.)
+    const newLead = page.getByRole("button", { name: "New lead", exact: true });
+    await newLead.focus();
+    await newLead.press("Enter");
+    await page.waitForURL((u) => u.pathname === "/map" && u.searchParams.get("building") === buildingId);
+    // The old panel opens on that building (this one already has a property, so it offers "Open your property"; an empty building offers "New lead at this building").
+    await expect(page.getByTestId("building-panel")).toBeVisible();
+    // With no drawer open it goes to /map.
+    await page.goto("/maps");
+    await page.getByRole("button", { name: "New lead", exact: true }).click();
+    await page.waitForURL((u) => u.pathname === "/map" && !u.searchParams.has("building"));
     expect(errors).toEqual([]);
   } finally {
     await ctx.close();
@@ -162,7 +174,7 @@ test("Sales see the owner line only; the General contractor sees none of the thr
     await expect(drawer).not.toContainText("Mailing address");
     await expect(drawer).not.toContainText("Contractor on the permit");
     await expect(drawer.getByRole("button", { name: "Change tag" })).toHaveCount(0);
-    await expect(sales.page.getByRole("button", { name: "New lead", exact: true })).toHaveCount(0);
+    await expect(sales.page.getByRole("button", { name: "New lead", exact: true })).toBeVisible();
     expect(await sales.page.content()).not.toMatch(NO_CONTACT_ACTIONS);
   } finally {
     await sales.ctx.close();

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { directionsLinks } from "@rooftec/domain";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import { hideUnder, trackBox } from "../../app/pages/maps/MapHost";
+import { HOST_CSS } from "../../app/pages/maps/MapHost";
 import { buildingFocus, directionsUrl, pageCss } from "../../app/pages/maps/MapsPage";
 import type { DrawerBody, MapsActions, MapsData, MapsState, StormDayRow, StormReportRow } from "../../app/pages/maps/types";
 import { mapsValues, shownReports } from "../../app/pages/maps/values";
@@ -86,6 +87,12 @@ describe("the two buttons the board has no switch for are hidden by the page's r
     expect(pageCss(true)).toContain('button[aria-controls="pg-tags"]+button{display:none}');
     expect(pageCss(true)).not.toContain("a.sv-pri~button");
     expect(pageCss(false)).toContain("#pg-prop .kit-row>a.sv-pri~button{display:none}");
+  });
+  it("the page's and the host's style rules reach only the page's own elements, and the sheets are elements, so they leave with the page", () => {
+    for (const css of [pageCss(true), pageCss(false)]) {
+      for (const rule of css.split("}").filter(Boolean)) expect(rule.startsWith("#pg-prop "), rule).toBe(true);
+    }
+    for (const rule of HOST_CSS.split("}").map((r) => r.trim()).filter(Boolean)) expect(rule.split("{")[0]!.split(",").every((sel) => sel.trim().startsWith(".pg-maphost")), rule).toBe(true);
   });
   it("the values say whether there is a point to open", () => {
     const has = (d: MapsData, st: MapsState) => mapsValues(owner, d, st, { ...noop, directions: () => {} } as MapsActions).pgP.hasPoint;

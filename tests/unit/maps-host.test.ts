@@ -73,6 +73,15 @@ describe("MapHost", () => {
     expect(renderToStaticMarkup(createElement(HostCredits, { credits: [] }))).toBe("");
   });
 
+  it("the credit strip is one block: each distinct line once, joined with a dot, MapView's own control hidden", () => {
+    const dup = [...credits, { id: "c", title: "A again", credit: credits[0]!.credit }];
+    const html = renderToStaticMarkup(createElement(HostCredits, { credits: dup }));
+    expect(html.split(credits[0]!.credit)).toHaveLength(2);
+    expect(html).toContain(" · ");
+    expect((html.match(/<a /g) ?? []).length).toBe(1);
+    expect(renderToStaticMarkup(createElement(HostBody, base()))).toContain(".maplibregl-ctrl-attrib{display:none}");
+  });
+
   it("a MapView failure panel calls onFail once (device or style)", () => {
     let text = "The map could not start on this device. Type the pin's coordinates instead.";
     let down = false;

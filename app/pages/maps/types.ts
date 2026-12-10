@@ -22,9 +22,8 @@ import type { RadarGrid } from "../../map/layers";
 // All inline styles: the page sheet is frozen. The portal is the draft's own pattern (draft/live-maps-view.ts withLiveMap puts its pieces into
 // #kit-map the same way); the design's rail, zoom cluster and pins are not drawn (A41c). When the engine fails the host calls onFail(reason), the
 // page sets mapFailure, kitMapShow turns false, the board's own "map could not start" panel (pgMapDown) replaces the box, and MapHost unmounts
-// (its effect cleanup calls map.remove()). New lead and pin
-// placement are not on /maps (review round 1, 2026-12-10): they need the New lead sheet of the A29 screen, which is not on main. The page sets pgCanLead
-// false for every role, so the board draws no New lead, Place a pin or "New lead here"; the host never picks a point.
+// (its effect cleanup calls map.remove()). New lead (2026-12-10) hands off to the old /map page
+// (or /map?building=<id>) for lead.create until the A29 New lead sheet is on main; pin placement is not on /maps and the host never picks a point.
 //
 // ---- Building and property (drawer keying, T0) ----
 // The board's drawer (pgP) is keyed by property; the server's (GET /api/maps/buildings/:id/drawer) by building (building_index uuid).
@@ -34,8 +33,7 @@ import type { RadarGrid } from "../../map/layers";
 //     owner, storm, watched). With several, the card shows the first and the rest are not hidden: pgP.jobs lists every job across them.
 //     Open property / Open job link to that property's page and job.
 //   - With none: pgP has no property card (no id, no address from a property); its title is the building's own address when the City parcel
-//     gives one (drawer.parcel.address), else "Address unknown". The building sections still draw. "New lead here" is not offered on /maps
-//     (review round 1: no New lead sheet on main yet); the General contractor is offered no write either.
+//     gives one (drawer.parcel.address), else "Address unknown". The building sections still draw. The General contractor is offered no write.
 //   - A tap on a Properties card or a search result selects the PROPERTY (selectedPropertyId) and reads GET /api/properties/:id; the page then
 //     opens the building drawer only when the property has a building_id the page can read; else the property card draws alone, no building
 //     sections, no history (unknown, never "none").
@@ -293,6 +291,8 @@ export interface MapsActions {
   /** A card in the Properties list: select it, fly to it, open its panel. */
   openProperty(propertyId: string): void;
   closeDrawer(): void;
+  /** New lead: hands off to the old map page (/map, or /map?building=<id> when a building's drawer is open) until the A29 New lead sheet lands. */
+  newLead(): void;
   watch(propertyId: string): Promise<void>;
   unwatch(watchedId: string): Promise<void>;
   chooseDay(day: string | null): void;

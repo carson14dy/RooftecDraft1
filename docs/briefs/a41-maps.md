@@ -79,12 +79,68 @@ A building in the index has no address and no owner (`022_building_index.sql`).
 - **Credits:** `docs/reference/map-sources.md` lists every map and data source with the exact credit line its licence requires, taken from the licence text. `GET /api/maps/credits` serves the same lines for the credits page.
 - **Lead from a building:** it goes through `createOrOpenProject` (`server/projects.ts`) as today. Only the Maps "do" right and the re-pointed mx2 tests change.
 
-## Scope, part 2: the live page (`claude/a41-maps-page`, after part 1 merges)
-- `/maps` in the office layout: `app/pages/maps/` with a pure values builder (the A49 and A25a pattern, `useOffice()`). The generated `Maps` board gets its data from the part 1 routes, and the MapLibre engine is `app/map/live-map.ts`. `draft/` is never imported.
-- Retire `app/routes/map.tsx`, `app/routes/property.tsx`, `MapView.tsx`, `BuildingPanel.tsx`, `PropertyPanel.tsx` and `StormPanel.tsx`, after checking their importers. The MapLibre code in `app/map/` is kept. Re-point `/map` and `/properties/:id`. Sales' front door moves from `/map` to `/maps`.
-- The credits page, and the credit lines inside the live map area.
-- The Dashboard's `pgMapOn` turns on.
-- Pixel rules (PR 95): run a hole audit for descendant, child and sibling rules ending in `span` or `*` that reach a hole's wrapper (`tests/unit/repin-text-nodes.test.ts`). The pixel gate, the canvas checks and integration must all be green on the same head. A third pixel-gate failure means stop and report.
+## Scope, part 2: the live page (`claude/a41-maps-page`; plan written 2026-12-10 after recon)
+Recon facts:
+- The generated board `app/ui/generated/_pages/Maps.tsx` (774 lines) reads 87 `v.*` keys: about 70 `pg*`, the `sh*` shell keys and the `kit*` keys.
+- The draft's live map, `draft/live-maps.ts` (2,830 lines), subclasses the design logic and is draft-only, so production never imports it.
+- The engine, `app/map/live-map.ts` `createLiveMap(options)`, is production code. It takes a container, a style (`rooftecStreetStyle` with aerial), the building index, the stored storm area, attribution lines and callbacks (`onTap`, `onPin`, `onReport`, `onFail`).
+- Old routes: `/map` and `/properties/:id` live under `_old-screens` in `app/routes.ts:24-33`. Front doors: `_office.tsx:45` and `planned.tsx:20` send Sales to `/map`, and `links.ts:70,73` point Field-Sales and Maps to `/map`.
+
+Part 2 is A41b, the first live slice. What the draft's map does beyond it becomes A41c, a split under the size rule:
+- **A41b (this part).** `/maps` in the office layout, drawn by the generated `Maps` board through a pure values builder; the A49 and A25a pattern with `useOffice()`.
+  - **The board's data:** the Properties list from `/api/properties`, the Storms tab's days and reports from `/api/storms/*`, the building drawer from `/api/maps/buildings/:id/drawer`, the watched block from `/api/maps/watched`, and the credit lines from `/api/maps/credits`.
+  - **The map:** the engine mounted in the board's map area with the production style, the server's building tiles, a tap that opens the drawer, and the credit lines inside the map area. A failure shows the design's "unavailable" state.
+  - **Board parts with no server source** (the rail's drawing tools, territories, note pins, the several-day calendar, opportunity leads): a `has*` flag is off, and the part draws nothing or the design's first-use state. No sample rows.
+  - **Retire:** nothing in A41b. See the re-scope below.
+  - **Links and doors:** unchanged in A41b. The storm-day notice gets its link `/maps#storms=<day>` back.
+  - **A credits page** at `/maps/credits`.
+  - **The sample build** stays on the design logic, as A25a did. A parity unit test feeds the values builder the design's values and compares the keys it sets. The Maps pixel cases and the canvas checks are unchanged. Holes are added only if a live string has no other path; if they are, the hole audit applies (`tests/unit/repin-text-nodes.test.ts`, PR 95).
+- **A41c (later).** The rail's drawing tools, saved territories and note pins, the several-day storm calendar, opportunity leads, and the Dashboard's leads map card (`app/pages/dashboard/bag.ts:198` `kitMapShow`).
+
+### Part 2 re-scope after recon and the spike (2026-12-10, the lane, under "recommended")
+- **Nothing is lost.** `/maps` is added beside the old screens. `/map` stays until A42, because it holds the canvass panels: assign, territories, licences, export and door results. `/properties/:id` stays until its writes (roof history, history sources, structures) have a home in a later task. The front doors, `links.ts` and the old routes do not change in A41b. A41b links the old property page from the drawer where the board offers "Open property".
+- **The map host follows the production map, not the draft engine.** `createLiveMap` has no production consumer. Production draws with `app/components/MapView.tsx:139-153`: MapLibre with `withAerial(rooftecStreetStyle())`, the building vector tiles of `app/map/layers.ts:39-53`, and a tap that gives the `building_index` uuid through `nearestFeature`. `MapHost.tsx` does the same in the board's map area and opens the drawer with that uuid. The draft engine stays for A41c.
+- **Design text (spike).** The board renders from a hand-written values object, and the build passes.
+  - `port-isolation` needs one allowlist entry for the Maps page, as Tools has.
+  - `client-bundle` finds the sample job numbers P-1029 and P-1024 only in the frozen `app/styles/pages/Maps.css`, in `data-watch` attribute selectors (l.90, l.93). The values builder never sets `data-watch`, so those selectors cannot match. The sentinel gets one named exemption for those two selectors in that file, with that reason; the A25a precedent is an exemption approved by the coordinator. The lane approves it under "answer your own questions with the recommended option" and records it as a dated line.
+  - Holes in `design/canvas/v1/Maps.dc.html`, re-pinned pixel-identical as the Dashboard did: the date line, the two "As of" lines, and any sample date the live page must change. Every hole gets the hole audit (`tests/unit/repin-text-nodes.test.ts`, PR 95).
+- **The keys:** see `docs/tasks/A41-maps-keys.md`. 74 of the 76 page keys are live. `pgAsOf` and `pgNoCol` are off. The rail's tools, territories, note pins, the several-day calendar and opportunity leads are A41c.
+  - The step and the accountable person on a card have no server source in `/api/properties`. T6 adds them to the client from `/api/pipeline` (A27a) if that route gives them, or else they read "unknown".
+  - The permit-tag change has no write route. It stays off in A41b and is offered only to the Owner and Admins when it arrives.
+
+### Acceptance checks (part 2)
+- [ ] **The drawer on the screen** (end-to-end, invented data), for each role.
+  - The Owner and an Admin see owner, mailing address and contractor name, plus "Change tag" or "Open on the City's site".
+  - The Project manager and Sales see the owner line only.
+  - The General contractor sees none of the three and gets no write control on the page: no New lead, no watch, no pin.
+  - Crew cannot open `/maps`.
+- [ ] **Credit lines,** word for word: inside the map area and on `/maps/credits`, as `/api/maps/credits` gives them.
+  - The word list still fails on a third-party name anywhere else.
+  - The allowed-differences list gets a dated line for those two places only.
+  - The D6/D7 credit-line conflict (map-toolbar spec) is settled by the line as built in `app/map/credits.ts`, with a dated line.
+- [ ] **No call or text:** the page has no call, text or mail action (`tel:`, `sms:` or `mailto:` in the rendered page fails the test).
+- [ ] **Unit:** `maps-values` covers every key with no sample rows when a `has*` flag is off; "unknown" shows as unknown; no import from `app/ui/legacy`, `fixtures/canvas` or `draft/`.
+- [ ] **Guards:** `port-isolation`, `client-bundle` (with its one exemption), `design-leftovers` and `repin-text-nodes` pass. `npm run sample:build` passes.
+- [ ] **One head:** the pixel gate, the canvas checks and integration are all green on the same head. A third pixel-gate failure means stop and report.
+- [ ] **New lead** from the board uses the existing `POST /api/projects` through `lead.create`; the A29 screen is not needed.
+- [ ] **The storm-day notice** links `/maps#storms=<day>` again, and the page opens that day.
+
+### Part 2 tickets (worktree `/home/user/a41-page`; the contract is `app/pages/maps/types.ts` and the key table)
+- **T5, the values builder.**
+  - Owns `app/pages/maps/values.ts` and `tests/unit/maps-values.test.ts`.
+  - Check: the unit file.
+- **T6, the client.**
+  - Owns `app/pages/maps/client.ts` and `tests/unit/maps-client.test.ts`.
+  - Check: the unit file.
+- **T7, the map host.**
+  - Owns `app/pages/maps/MapHost.tsx` and its unit test.
+  - It follows `MapView.tsx` and does not touch `MapView.tsx` itself.
+  - Check: the unit file and `tests/unit/map-layers.test.ts`.
+- **T8, the page, route, guards and holes.**
+  - Owns `app/pages/maps/MapsPage.tsx`, `app/routes/maps.tsx`, `app/routes/maps-credits.tsx`, the `app/routes.ts` entries, the port-isolation allowlist line, the client-bundle exemption, the holes and re-pin in `design/canvas/v1/Maps.dc.html` with its `SHA256SUMS`, the `server/notifications.ts` href with its test line, the words files, and `tests/e2e/a41-maps.spec.ts`.
+  - Check: `npm run typecheck`, `npm test`, `npm run words:check`, `npm run sample:build`, and the end-to-end spec.
+  - Depends on: T5 to T7.
+- **T5, T6 and T7 run in parallel.** Their files are disjoint.
 
 ## Seam scope, corrected at the done gate (2026-12-10)
 - Part 1 builds the seam's descriptor half: a typed list of sources with named fields, a credit line, a read right and a status (`GET /api/maps/layers`, `GET /api/maps/credits`). It has no `read` function yet, so nothing plugs in through it today.

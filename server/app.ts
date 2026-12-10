@@ -20,6 +20,7 @@ import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
 import { daysBetween, importMeshDay, importSpcDay, importSpcYear, SERVICE_AREA } from "./storm/import";
 import { importStructures } from "./buildings/import";
+import { noticeStormDay } from "./map/watched";
 import { type Runtime, startRuntime } from "./runtime";
 import { readViewer } from "./viewer";
 
@@ -208,26 +209,51 @@ export async function importBuildings(release: string, emit: (line: string) => v
   return importStructures(pool, SERVICE_AREA, release, fetch, emit);
 }
 
+/** What importStorms reaches out to; tests pass their own (the importers hit the network, the pool is the live owner pool). */
+export interface StormImportDeps {
+  pool?: pg.Pool;
+  importSpcDay?: typeof importSpcDay;
+  importMeshDay?: typeof importMeshDay;
+  importSpcYear?: typeof importSpcYear;
+}
+
 /**
  * Storm imports (MX3; server/cli.js storms-import): NOAA SPC daily reports and MRMS MESH daily maxima for each day
  * from `from` to `to`, and SPC database years, into the shared storm tables. One line per source and day.
+ * A41: after a daily-source day is stored, each company with a watched address near a hail report that day gets one
+ * notice (server/map/watched.ts noticeStormDay), unless `notify` is false (--no-notify). SPC database years are
+ * back-fills and never notify. A person starts this; no timer or queue entry does.
  */
-export async function importStorms(input: { from?: string; to?: string; years?: number[]; sources: string[] }, emit: (line: string) => void): Promise<void> {
-  const pool = livePool();
+export async function importStorms(
+  input: { from?: string; to?: string; years?: number[]; sources: string[]; notify?: boolean },
+  emit: (line: string) => void,
+  deps: StormImportDeps = {},
+): Promise<void> {
+  const pool = deps.pool ?? livePool();
   await migrate(pool);
-  for (const year of input.years ?? []) {
-    const r = await importSpcYear(pool, year);
+  const year = deps.importSpcYear ?? importSpcYear;
+  const spcDay = deps.importSpcDay ?? importSpcDay;
+  const meshDay = deps.importMeshDay ?? importMeshDay;
+  for (const y of input.years ?? []) {
+    const r = await year(pool, y);
     emit(`${r.source} ${r.day}: ${r.ok ? `${r.stored} reports in the service area` : `unavailable (${r.reason})`}`);
   }
   if (!input.from || !input.to) return;
   for (const day of daysBetween(input.from, input.to)) {
+    let stored = false;
     if (input.sources.includes("spc_daily")) {
-      const r = await importSpcDay(pool, day);
+      const r = await spcDay(pool, day);
+      stored ||= r.ok;
       emit(`${r.source} ${r.day}: ${r.ok ? `${r.stored} reports in the service area` : `unavailable (${r.reason})`}`);
     }
     if (input.sources.includes("mesh")) {
-      const r = await importMeshDay(pool, day);
+      const r = await meshDay(pool, day);
+      stored ||= r.ok;
       emit(`${r.source} ${r.day}: ${r.ok ? "stored" : `unavailable (${r.reason})`}`);
+    }
+    if (stored && input.notify !== false) {
+      const n = await noticeStormDay(pool, day);
+      if (n > 0) emit(`storm day ${day}: ${n} ${n === 1 ? "company" : "companies"} told`);
     }
   }
 }

@@ -21,9 +21,25 @@ Brief: `docs/briefs/a28-project-frame.md`. Pull request 112. The re-pin has its 
 - **Frame tabs follow the pinned design** (coordinator, done gate, 2026-12-10): every role sees all eight tabs, as `_shell.logic.ts:1395` (`hide = []`) and the `role-overview-gc` golden draw them, and a page a role cannot open refuses when the person lands. Review round 1 had hidden Payments for every role but the Owner or an Admin. That change was reverted at the done gate, because A29 to A35 inherit this frame and the design is the contract. Whether to hide such a tab is a question for Carson (`docs/plan/open-items.md`, A28 section).
 - **"The customer's" actions in history** are defined by table: acceptance evidence, an agreement's signers and signatures, and the returned signed files of agreements and change orders. A null actor is a system action and shows only to the Owner or an Admin. Tool notes, tasks, lists, notices and the step log are not the job's record and stay out of history and export. History holds the newest 1,000 rows and says when it is cut.
 - **Sample house** (re-pin): the drawn house's address, street label, photo count and section squares in labels and links are holes. The roof-plan drawing and the visible "14.60 sq" and "8.20 sq" texts stay in a branch the live page never draws.
-- **Photos tab upload is not drawn.** A browser file has no capture time, the photo flow has two store paths, and the Project manager and Sales hold no `photo.upload`, so the control is replaced by a plain line. The Photos tab otherwise follows the plan: full for the General contractor on a job assigned to him, read only on any other.
+- **Photos tab upload is not drawn.** A browser file has no capture time, the photo flow has two store paths, and the Project manager and Sales hold no `photo.upload`, so the control is replaced by a plain line. The plan's test is "full on a job assigned to him, read only on any other". Read only is met. Full is not met, because the add control is drawn for nobody; an open-items line owned by A28 tracks it.
 - **After a cancelled agreement** the page says "Agreement cancelled" for the clock line, the lien and the contract, and Collected reads that agreement's ledger.
 - **Retire "Other"** takes no typed words, because the route stores none.
+
+- **House-card photo tiles are hidden for the Project manager and Sales** (review round 1), and their Photos-tab tiles are flat. A photo's original needs `photo.read`, which those roles do not hold by default, so a tile they cannot open is not offered as a link.
+
+## Old hub tests removed with `project.tsx`
+
+The old hub's end-to-end tests asserted a page that no longer exists, so they were deleted with it (P1, `176f44d`):
+- **`tests/e2e/design-cream-7.spec.ts`**, four tests:
+  - "the hub and the tab bar hold at 1440 and 390 px" (layout, contrast, focus outline, current nav item);
+  - "each stage shows its own stored state; unknown stays unknown; no figure; trio and Planned tiles";
+  - "the loading state holds the request, then the hub appears";
+  - "the Estimator sees the hub with no amount, no Overview or Payments tab, and no permission panel".
+- **`tests/e2e/design-cream-review-R3.spec.ts`**, two tests:
+  - F23, "the hub's panels carry the page's one h1";
+  - F27, "a tracker connector is lit into a step that is done or in progress".
+
+What they guarded now sits in `tests/e2e/a28-project.spec.ts`: the frame and Overview at both sizes, no design sample, and History. It also sits in `tests/unit/a28-overview-bag.test.ts`: unknown never 0, no amount for the General contractor, and the trio words per role.
 
 ## Open items list
 
@@ -44,4 +60,4 @@ Brief: `docs/briefs/a28-project-frame.md`. Pull request 112. The re-pin has its 
 
 ## Checks
 
-Local checks were run at `ff247ee`; the results are in `docs/tasks/A28.md`. The pixel gate and the canvas checks run in CI.
+Local checks were run on several heads. The final results, with what was not run, are in `docs/tasks/A28.md`. The pixel gate, the canvas checks, Integration and End-to-end run in CI on the head that merges.

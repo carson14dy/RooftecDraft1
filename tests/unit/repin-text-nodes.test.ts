@@ -64,6 +64,13 @@ const BOARDS: Board[] = [
     literals: ['<span class="pg-mono">14.60 sq · 6.00/12</span>', '<span class="pg-mono">8.20 sq<br>4.00/12</span>'],
   },
   {
+    // A30 T1 re-pin (coordinator, 2026-12-10): "As of 10:12 am" (shown only offline) and the stale-edit alert in the page's seven sheets. Neither shows in
+    // the sample (pgAsOf and kitStale are false), so only the source guard sees them. The kit's and the shell's own copies of the alert stay the design's text.
+    file: "Project-Measure",
+    holes: ["pgAsOfText", "pgStaleText"],
+    lone: [],
+  },
+  {
     // A35a P2 re-pin (coordinator, 2026-12-10): the drawn sample job's own sentences, dates and times as holes. The two attribute holes (the sheets'
     // day placeholders pgPlDate and pgPlDay) are whole attribute values and are checked by the bundle test. The stale-edit banners are drawn only on a
     // conflict, and the Sales line, the Owner override note, "As of" and the price source note only in a story or role the sample board does not

@@ -334,7 +334,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
       secs: [{ t: UNKNOWN, lab: "", labT: "" }], // no property-detail read in the contract (types.ts MapsData): structures read unknown, never "none"
       href: first ? `/projects/${first.id}` : row ? `/properties/${row.id}` : "/maps",
       openLabel: first ? "Open job" : row ? "Open property" : "Back to Maps",
-      work: first !== null, measure: first ? `/projects/${first.id}/measurements` : "", quote: first ? `/projects/${first.id}/quote` : "",
+      work: first !== null, measure: first ? `/projects/${first.id}/measure` : "", quote: first ? `/projects/${first.id}/quote` : "",
       watched: drawerWatched !== null,
       // Not read by the board (it has no switch for Directions): the page hides the button when there is no point to open (MapsPage, pageCss).
       hasPoint: dirPoint !== null && Boolean(actions.directions),

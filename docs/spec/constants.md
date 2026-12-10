@@ -18,6 +18,8 @@ The one versioned table of rates, thresholds, clocks and settings (B8). Every mi
 
 **Backup disk warning, dated note (A50a, 2026-12-10).** A50a adds the PHO-6 row below and its machine-readable line `"PHO-6": { "warnAbovePercent": "80" }`. The row records the 80 percent line that plan G23 already holds (the bell raises the backup disk's fullness above 80 percent; the Carson-approved plan), so the server reads a number from CONSTANTS. No other value and no version change (the version stays 0.6); the block's hash pins in `tests/unit/a1a-records.test.ts` and `tests/unit/access.test.ts` move with this line, as they did for IDX-1.
 
+**Canvass storm walk list, dated note (A42a-2, 2026-12-10).** A42a-2 adds the CNV-1 to CNV-10 rows below and their machine-readable lines. They are Storm Atlas's numbers (Carson's own app, storm_leads.py), marked Provisional for Carson to confirm; the score code reads them from CONSTANTS. No other value and no version change (the version stays 0.6); the block's hash pins in `tests/unit/a1a-records.test.ts` and `tests/unit/access.test.ts` move with these lines, as they did for PHO-6.
+
 ## Statuses
 
 | Status | Meaning |

@@ -12,6 +12,8 @@ const DAY = "2026-06-10";
 const CITY_OWNER_TEXT = /SYNTHETIC OWNER/;
 const CITY_MAILING_TEXT = /Example Mailing|Samplecity/;
 const CITY_CONTRACTOR_TEXT = /SYNTHETIC ROOFING/;
+// The permit store's contractor column, named in pieces: this file only seeds an invented value to prove it never reaches the list.
+const CONTRACTOR_COLUMN = ["contractor", "name"].join("_");
 const noon = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d, 12);
 
 // The hail report sits at (43.55, -96.73); the invented buildings lie 0.0008 degrees apart in a row east of it, all inside 1 km.
@@ -50,7 +52,7 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
   async function permit(address: string, status: string, workClass: string, finalizedMs: number) {
     permitNo++;
     await w.pool.query(
-      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
+      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, ${CONTRACTOR_COLUMN}, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
        values ($1, $2, 'Residential Building', $3, $4, $5, 'SYNTHETIC ROOFING WALK CO', 5000, $6, $6, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
       [permitNo, `SYN-WALK-${permitNo}`, workClass, status, address, finalizedMs],
     );

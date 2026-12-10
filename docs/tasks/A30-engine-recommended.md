@@ -1,0 +1,17 @@
+# Task record: A30 engine, recommended answers
+
+This is the G7 record. Only measured values appear; anything not measured says so.
+
+| Field | Value |
+|---|---|
+| Task | The engine-side answers to the A30 open items, tier M |
+| Approved | Carson, 2026-12-10: "just do recommended" |
+| Goal | Measure editors link job photos to inspection records on an open job; Crew refused the `inspection` stage; the job's waste feeds the takeoff's order quantities |
+| Files | `server/photos.ts`, `server/inspection.ts`, `tests/integration/a30-recommended.test.ts`, docs |
+| Effort | Not measured |
+| Wall clock | Not measured |
+| Provider wait, user wait | Not measured |
+| Cost | $0 |
+| Checks | See the change note's run in the session report: typecheck, unit tests, the listed integration files, secret scan |
+| Exit lines | F.8 ($0 new spend): passed. FX03, FX04 (`t11-draft-quote`): passed unchanged. No other exit line touched |
+| Legal audit | None |

@@ -1,0 +1,6 @@
+## 2026-12-10: A30 engine, Carson's recommended answers
+
+- **Scope:** the three engine-side answers to the A30 open items (Carson, 2026-12-10: "just do recommended"; our reading, the list had no stated recommendation). `server/photos.ts` (Crew refused the stage), `server/inspection.ts` (photo link, takeoff), `tests/integration/a30-recommended.test.ts`. No migration: the database guards (005, 042, 076) already accept these roles, and the tests prove it, so 078 was not written.
+- **Answers:** the six are listed in [the A30 engine note](2026-12-10-A30-engine.md#carsons-answers-2026-12-10). Built here: 2 (measure editors link job photos), 3 (Crew refused the stage), 6 (job waste in the takeoff's order quantities, with `takeoff.waste`). Answers 1, 4 and 5 change nothing in code.
+- **Coordinator, 2026-12-10:** `POST /photos` is not widened: uploading an inspection photo from the office page stays held (A28's reading), an open item for Carson. The link route authorizes on `company.read` and checks `photo.upload` or `inspection.record` inside, because the router takes one action.
+- **Checks:** see [the task record](../tasks/A30-engine-recommended.md). No golden value changed; FX03 and FX04 pass unchanged.

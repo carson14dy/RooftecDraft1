@@ -13,6 +13,7 @@ import {
   draftQuote,
   formatDollars,
   mayReadJobAmounts,
+  percent,
   validateWaste,
 } from "@rooftec/domain";
 import type express from "express";
@@ -198,7 +199,17 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
   const facts = await jobFacts(c, actor, projectId);
   const amounts = mayReadJobAmounts(actor.role, facts.own, can(actor, "amounts.read"), actor.stored?.roleChanges?.amounts === "none");
   const prices = seesSupplierPrices(actor);
-  const q = draftQuote((await loadPricingInputs(c, propertyId, BigInt(Date.now()))).input, await settingsFor(c));
+  const settings = await settingsFor(c);
+  const input = (await loadPricingInputs(c, propertyId, BigInt(Date.now()))).input;
+  // The customer's prices come from the standard settings run; only the order quantities take the job's own waste.
+  const q = draftQuote(input, settings);
+  const jobWaste = (await loadWaste(c, projectId)).at(-1) ?? null;
+  const orderRun = jobWaste === null ? q : draftQuote(input, { ...settings, waste: percent(jobWaste.percent) });
+  const pct = (v: bigint) => `${v / 10_000n}.${(v % 10_000n).toString().padStart(4, "0")}`.replace(/\.?0+$/, "");
+  const wasteUsed =
+    jobWaste !== null
+      ? { source: "job" as const, known: true as const, percent: pct(percent(jobWaste.percent)) }
+      : { source: "company" as const, ...(settings.waste === null ? unknown("unknown: no waste entered for this job and the company waste (QTY-3) is not set") : { known: true as const, percent: pct(settings.waste) }) };
   const customer = (s: (typeof q.sections)[number]) =>
     s.customer === null
       ? unknown("not priced: excluded from the scope")
@@ -220,7 +231,8 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
     }),
     // The total is a customer amount only: absent for anyone who does not read the job's amounts.
     ...(amounts ? { total: { customerPrice: { cash: money(q.directRate.cash.total), insurance: money(q.directRate.insurance.total), scope: "before customer pitch add-ons, extras and tax" } } } : {}),
-    materials: q.takeoff.lines.map((l) => ({
+    waste: wasteUsed,
+    materials: orderRun.takeoff.lines.map((l) => ({
       key: l.key,
       label: l.label,
       basis: l.basis,
@@ -396,9 +408,13 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
     return { status: 201, body: { hiddenCondition: view } };
   }));
 
-  // Links a photo already made on this job to a checklist line, a finding or a hidden condition. Follows photo.upload and its assignment rule.
-  api.post("/projects/:id/inspection/photos", route("photo.upload", async (req, actor, c) => {
+  // Links a photo already made on this job to a checklist line, a finding or a hidden condition.
+  // A30 (Carson, 2026-12-10): photo.upload (the General contractor, by assignment) or inspection.record (a measure editor, while the job has no accepted version).
+  api.post("/projects/:id/inspection/photos", route("company.read", async (req, actor, c) => {
+    const uploads = can(actor, "photo.upload");
+    if (!uploads && !can(actor, "inspection.record")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
     const project = await requireJob(c, actor, req);
+    if (!uploads) await assertQuoteNotAccepted(c, project.id);
     // Crew hold photo.upload for their own captures; an inspection record is not theirs to write (decision 5, and the database says the same).
     if (actor.role === "crew") throw new HttpError(403, "forbidden", "Your role does not allow this.");
     await assertGcScope(c, actor, project.id, "assigned");

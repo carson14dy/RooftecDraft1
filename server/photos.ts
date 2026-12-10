@@ -278,6 +278,8 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
   // ---------- photos ----------
   api.post("/photos", route("photo.upload", async (req, actor, c) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
+    // A30 (Carson, 2026-12-10): Crew do not use the inspection stage.
+    if (actor.role === "crew" && b.stage === "inspection") throw new HttpError(403, "forbidden", "Crew do not use the inspection stage.");
     const id = typeof b.id === "string" && isUuid(b.id) ? b.id.toLowerCase() : null;
     if (!id) throw new HttpError(400, "invalid", "id must be the UUID the phone gave the photo.");
     const projectId = typeof b.projectId === "string" && isUuid(b.projectId) ? b.projectId : null;

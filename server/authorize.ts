@@ -60,8 +60,8 @@ export const ACTIONS = [
   "estimate.read", // the draft quote (T11): customer prices, quantities and warnings; costs only with cost.read
   "estimate.prepare", // freezing a quote version for approval (T12): Owner/Admin and Estimator (Dec. 15: Estimators prepare)
   "estimate.price_final", // typing the final selling price (PRC-11): Owner/Admin for now (provisional, T12)
-  "estimate.approve", // approving, returning or voiding a quote version (Dec. 15): Owner/Admin
-  "estimate.accept", // recording a customer's acceptance with its evidence (T12, before T13's signing): Owner/Admin
+  "estimate.approve", // approving or returning a quote version: Owner/Admin and Project manager (access.ts FIXED_LOCKS "quote-approve"); voiding is estimate.void, Owner/Admin
+  "estimate.accept", // recording a customer's acceptance with its evidence (T12, before T13's signing): Owner/Admin only
   "cost.read", // internal costs: labor amounts, supplier prices, materials, D, overhead, margin and the floor
   "pricebook.read", // the pricebook's products and price states; prices only with cost.read
   "pricebook.manage", // products and manual prices: Owner/Admin

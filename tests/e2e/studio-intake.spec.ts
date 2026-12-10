@@ -18,7 +18,8 @@ interface Login {
   password: string;
 }
 
-const SHOTS = "/tmp/claude-0/s/078807630523/scratchpad";
+/** Screenshots only when a folder is named (for a person checking the layout); CI writes none. */
+const SHOTS = process.env.STUDIO_SCREENSHOTS_DIR;
 const DETAIL = "fixtures/studio/synthetic-detail.json";
 const PRESET = "fixtures/studio/synthetic-v1-preset.rooftec.json";
 const PROJECT_FILE = "fixtures/studio/synthetic-v1.rooftec.json";
@@ -126,7 +127,7 @@ test("the Owner previews, saves and confirms a studio file; illustrative lines s
     const detail = setCard(page, "detail.json");
     await expect(detail.getByRole("heading", { level: 2 })).toHaveText(/^Roof Layer Studio v1, measured model, \S+/);
     await expect(detail.locator("tbody tr").first()).toContainText("Draft, not used for pricing until confirmed");
-    await page.screenshot({ path: `${SHOTS}/studio-1440.png`, fullPage: true });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/studio-1440.png`, fullPage: true });
 
     // 2. Pick the structure; confirm one edge line, then the hip as a studio zero.
     await detail.getByLabel("Structure", { exact: true }).selectOption({ label: "House" });
@@ -160,7 +161,7 @@ test("the Owner previews, saves and confirms a studio file; illustrative lines s
     // The lines and their Confirm buttons stay on a phone (the measurements page's phone rule hides `.table-wrap`).
     await expect(setCard(page, "detail.json").locator("table").first()).toBeVisible();
     await expect(setCard(page, "detail.json").getByTestId("studio-estimate")).toHaveCount(0);
-    await page.screenshot({ path: `${SHOTS}/studio-390.png`, fullPage: true });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/studio-390.png`, fullPage: true });
   } finally {
     await ctx.close();
   }

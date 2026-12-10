@@ -12,7 +12,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Effort | Not measured |
 | Tier | L (measurements feed pricing; a product rule on draft and measured values; migration 140) |
 | Agents | Explore x3; builder x4 tickets (T1 parser, T1b detail.json, T2a migration and action, T2a-2 widen, purge and export, T2b routes and tests, T3 screen, T3b words) plus a fixer x1; reviewer x2 passes; checker |
-| Gates | Advisor plan gate: done (2026-12-10). Done gate: see change note |
+| Gates | Advisor plan gate: done (2026-12-10). Done gate: passed (2026-12-10) after the records, the screenshot setting and a merge of main |
 | Checks | All local checks pass (below); database result from CI's PostgreSQL 18 shards |
 | Defects found in review | 7 SHOULD-FIX fixed, and 1 more (`savedOn`) fixed |
 | CI defect | The A15 sweep could not fill `:importId`; fixed by seeding a synthetic import |
@@ -42,3 +42,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Database tests, file by file on local PostgreSQL 16 + PostGIS 3.4 | Pass: studio-intake, t11-draft-quote (FX03, FX04 unchanged), t11-measurements, a30-inspection-api, a47-purge, t9-export-restore, a15-sweeps (19 of 19). The full local run printed no summary while sharing the database and is not counted; CI's three PostgreSQL 18 shards are the record |
 | `npm run secrets:check`, `npm run licenses:check`, `npm run constants:check`, `npm run build` | Pass |
 | Re-run | `npm run typecheck`; `npx vitest run tests/unit/studio-intake.test.ts`; `npm run test:integration` with `TEST_DATABASE_URL` set |
+
+## Late additions (2026-12-10)
+
+- `tests/e2e/studio-intake.spec.ts`: the Owner previews, saves and confirms; illustrative lines stay unconfirmable; the General contractor sees no estimate and cannot import; no sideways scroll at 1440 and 390 px. Passed locally (2 of 2) and in CI on 08c5e55.
+- Defects after review: lines tables hidden at 390 px (fixed); the export test still sent a file name (fixed). CI on 08c5e55: every job passed.

@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, and Settings, A49)", () => {
-    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings"]);
+  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, and Tools, A21)", () => {
+    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Tools"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");
@@ -81,7 +81,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(OLD["Artboard-brj7"]).toBe("/planned/dashboard"); // the old page still exists
     expect(shellHref("Canvass")).toBe("/map?tab=canvass");
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/map?tab=storms");
-    expect(shellHref("Tools", "#tool-inbox")).toBe("/planned/calendar");
+    expect(shellHref("Tools", "#tool-inbox")).toBe("/tools/inbox#tool-inbox"); // A21: the route sends a tool not yet live to OLD.Tools
+    expect(OLD.Tools).toBe("/planned/calendar");
   });
 
   it("sends a link to its new page once that page is replaced", () => {

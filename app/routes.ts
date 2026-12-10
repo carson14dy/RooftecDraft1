@@ -8,7 +8,7 @@ export default [
   // 1. Office: the one shared shell (A4, routes/_office.tsx) around every office page. It reads the viewer once for
   // every page beneath it. The Dashboard (A25a, routes/dashboard.tsx) is its first page, at /; the front door (routes/index.tsx) is not
   // routed any more. Settings (A49) is the second.
-  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx")]),
+  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx"), route("tools/:tool?", "routes/tools.tsx")]),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
     route("pipeline", "routes/pipeline.tsx"),

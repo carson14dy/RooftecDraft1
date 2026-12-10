@@ -181,7 +181,7 @@ function LogCall({ m, store, bag, role, viewing, online }: HostProps) {
   useEffect(() => {
     let live = true;
     if (online)
-      void openProjects(send).then((rows) => live && setJobs(rows.map((r) => ({ id: r.id, label: [r.jobNumber, r.address_line].filter(Boolean).join(" · ") || r.id }))));
+      void openProjects(send).then((rows) => live && setJobs(rows.filter((r) => r.mayLog !== false).map((r) => ({ id: r.id, label: [r.jobNumber, r.address_line].filter(Boolean).join(" · ") || r.id }))));
     return () => {
       live = false;
     };
@@ -197,7 +197,7 @@ function LogCall({ m, store, bag, role, viewing, online }: HostProps) {
     inflight.current = true;
     setBusy(true);
     setMsg("");
-    // The server decides who may log (project.manage); the Lead page opens this sheet only where its `may` says so.
+    // The server decides who may log (project.manage, or Sales on a job they own); the sheet lists only the jobs it says yes to, and the Lead page opens this sheet only where its `may` says so.
     const gate = { may: { logCall: true } as unknown as MayV, viewing, role };
     const r = await saveCall(send, gate, F);
     setBusy(false);

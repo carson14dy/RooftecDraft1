@@ -13,11 +13,11 @@ import type pg from "pg";
 
 import { orderGate } from "./agreements";
 import { type Auth, resolveActor } from "./auth";
-import { type Action, type Actor, authorize, HttpError } from "./authorize";
+import { type Action, type Actor, authorize, HttpError, mayListPhotos } from "./authorize";
 import { type BlobStore, HashMismatchError, photoKey, type UploadLink } from "./blob";
 import { isUuid, withTenant } from "./db";
 import { type Handler, headersOf, idParam } from "./http";
-import { assertGcScope, assertJobVisible } from "./job-scope";
+import { assertGcScope, assertJobVisible, jobFacts, SALES_NOT_YOURS } from "./job-scope";
 import { registerJobDocumentRoutes } from "./job-documents";
 import { registerCrewRecordRoutes } from "./crew-records";
 import { registerWorkOrderRoutes, workOrderStatuses } from "./work-orders";
@@ -557,10 +557,13 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
     return { body: await Promise.all(rows.filter((r) => visibleTo(actor, r)).map((r) => statusOf(actor.companyId, r))) };
   }));
 
-  api.get("/projects/:id/photos", route("photo.read", async (req, actor, c) => {
+  api.get("/projects/:id/photos", route("project.read", async (req, actor, c) => {
     const id = idParam(req);
     const { rows: project } = await c.query("select id from project where id = $1", [id]);
     if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
+    if (!mayListPhotos(actor, (await jobFacts(c, actor, id)).own)) {
+      throw new HttpError(403, actor.role === "estimator" ? "not_your_job" : "forbidden", actor.role === "estimator" ? SALES_NOT_YOURS : "Your role does not allow this.");
+    }
     const { rows } = await c.query<PhotoRow & { captured_by_name: string | null }>(
       `select ${PHOTO_COLS.replace(/(\w+)/g, "p.$1")}, n.name as captured_by_name
          from photo p left join company_member_names() n on n.user_id = p.captured_by

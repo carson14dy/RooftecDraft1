@@ -226,11 +226,13 @@ describe("the General contractor reads", () => {
     // On an unlocked job his Add photo follows linkPhoto alone.
     expect(jaran({ ...NO_MAY, linkPhoto: true })).toMatchObject({ pgCanCam: true, pgCanAnswer: false, pgEditOn: false });
   });
-  it("draws no Add photo and no hidden-condition button where the viewer cannot list the job's photos (no photo.read), though the server lets him link", () => {
+  it("draws no Add photo and no hidden-condition button where the server says the viewer cannot list the job's photos (canListPhotos), though it lets him link", () => {
     const unlocked = bag({ role: "estimator" }, { canListPhotos: false, inspection: body({ may: MAY }) });
     expect(unlocked).toMatchObject({ pgCanCam: false, pgCanAnswer: true });
     expect(bag({ role: "project_manager" }, { canListPhotos: undefined, inspection: body({ may: MAY }) }).pgCanCam).toBe(false);
     expect(bag({}, { inspection: body({ may: MAY }) }).pgCanCam).toBe(true);
+    // Carson, 2026-12-10: the server now says yes to the Project manager and to Sales on their own job, and the page follows the flag alone.
+    for (const role of ["project_manager", "estimator"] as const) expect(bag({ role }, { canListPhotos: true, inspection: body({ may: MAY }) }).pgCanCam).toBe(true);
     const lockedBody = body({ may: MAY, locked: LOCKED });
     expect(bag({ role: "estimator" }, { canListPhotos: false, inspection: lockedBody }).pgHcCan).toBe(false);
     expect(bag({}, { inspection: lockedBody }).pgHcCan).toBe(true);

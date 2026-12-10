@@ -129,6 +129,20 @@ describe("controls come from the server's `may` and from nothing else", () => {
   });
 });
 
+describe("Sales on a job they own work it (Carson, 2026-12-10: yes); on another job it reads only", () => {
+  it("logCall and bookVisit alone work the lead: calls, visits and no banner; the rest stays off", () => {
+    const own = bag({ role: "estimator" }, { head: head({ may: { ...NO_MAY, logCall: true, bookVisit: true, dnc: true } }) });
+    expect(own).toMatchObject({ pgRoOn: false, pgAct: true, pgCanDnc: true });
+    expect(own.pgV).toMatchObject({ canBook: true, canConfirm: true, canResched: true, canCancel: true });
+    expect(own.pgSl.can).toBe(false);
+    expect((own.pgCons as Array<Record<string, unknown>>).every((c) => c.ed === false)).toBe(true);
+    const other = bag({ role: "estimator" }, { head: head({ may: NO_MAY }) });
+    expect(other).toMatchObject({ pgRoOn: true, pgAct: false, pgCanDnc: false });
+    expect(other.pgRoT).toBe("Read only. This job is not yours. The Owner, the Project manager and the Sales person who sold it work its leads, calls and visits.");
+    expect(other.pgV).toMatchObject({ canBook: false, canConfirm: false });
+  });
+});
+
 describe("the General contractor reads, and nothing more", () => {
   const gcHead = (over: Partial<LeadHead> = {}) => head({ may: NO_MAY, calls: [{ id: "k9", at: "2026-12-01T16:20:00.000Z", outcome: "answered", byName: "Wren Tester" }], ...over });
   const jaran = (assigned: boolean | null, over: Partial<LeadHead> = {}) => bag({ role: "general_contractor" }, { head: gcHead(over), assignedToMe: assigned });

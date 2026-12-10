@@ -318,6 +318,25 @@ export function mayManageJobs(actor: Actor): boolean {
   return can(actor, "project.manage") && actor.role !== "general_contractor";
 }
 
+/**
+ * Carson, 2026-12-10 (A29 question 1: "yes"): Sales log calls, book and change visits and record outcomes on a job that is their own
+ * (sold_by or accountable, isOwnJob). The holders of project.manage keep every job; the General contractor stays refused. The job's flags
+ * (projects.ts mayOnJob), the six routes behind them and the New menu's Log a contact (permissions.ts, own = true: "some job") all ask this.
+ */
+export function mayWorkContacts(actor: Actor, own: boolean): boolean {
+  return mayManageJobs(actor) || (actor.role === "estimator" && own && can(actor, "project.read"));
+}
+
+/**
+ * Carson, 2026-12-10 (A29/A30 question 4: "yes"): the Project manager lists the photos of every job and Sales those of a job that is their
+ * own, to link them to inspection records. Reading the list only: no upload, no original (photo.read, the Owner's and the General
+ * contractor's, still decides who opens a file). GET /projects/:id/photos and the overview's canListPhotos ask this.
+ */
+export function mayListPhotos(actor: Actor, own: boolean): boolean {
+  if (can(actor, "photo.read")) return true;
+  return can(actor, "project.read") && (actor.role === "project_manager" || (actor.role === "estimator" && own));
+}
+
 /** Throws 401 without a session's actor and 403 when the role lacks the action. */
 export function authorize(actor: Actor | null, action: Action): Actor {
   if (!actor) throw new HttpError(401, "unauthenticated", "Sign in first.");

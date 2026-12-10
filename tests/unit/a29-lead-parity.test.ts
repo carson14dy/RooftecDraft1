@@ -33,13 +33,13 @@ async function design(who: Who, job: string, panelState = "ready") {
 const JOB = "11111111-1111-1111-1111-111111111111";
 const ALL: MayV = { manage: true, consent: true, leadFrom: true, language: true, historyConfirm: true, movePin: true, dnc: true, logCall: true, bookVisit: true };
 const NONE: MayV = { manage: false, consent: false, leadFrom: false, language: false, historyConfirm: false, movePin: false, dnc: false, logCall: false, bookVisit: false };
-// What mayOnJob (server/projects.ts, the A29 engine) answers for each role: project.manage is the Owner's, an Admin's and the Project manager's; Sales has none of it, and
-// his do-not-contact only on a job he sold; the General contractor has none.
+// What mayOnJob (server/projects.ts, the A29 engine) answers for each role: project.manage is the Owner's, an Admin's and the Project manager's; Sales has none of it, but on a
+// job he sold (Gabe) the server says logCall, bookVisit and dnc (Carson, 2026-12-10: "1. yes"), and on a job he did not (Eli) none; the General contractor has none.
 interface Role { who: Who; role: "owner_admin" | "project_manager" | "estimator" | "general_contractor"; may: MayV; leadFrom: boolean; assigned: boolean | null }
 const ROLES: Role[] = [
   { who: "owner", role: "owner_admin", may: ALL, leadFrom: true, assigned: null },
   { who: "pm", role: "project_manager", may: { ...ALL, consent: false, leadFrom: false, historyConfirm: false, movePin: false }, leadFrom: false, assigned: null },
-  { who: "sales-gabe", role: "estimator", may: { ...NONE, dnc: true }, leadFrom: false, assigned: null },
+  { who: "sales-gabe", role: "estimator", may: { ...NONE, dnc: true, logCall: true, bookVisit: true }, leadFrom: false, assigned: null },
   { who: "sales-eli", role: "estimator", may: NONE, leadFrom: false, assigned: null },
   { who: "gc", role: "general_contractor", may: NONE, leadFrom: false, assigned: false },
 ];
@@ -125,7 +125,7 @@ const DIFFERENCES: Record<string, string> = {
   pgAsOfText: "live is the moment the data was read, in the design's sentence; the design's is a sample time.",
   pgLogAsOfText: "same.",
   pgStaleText: "the design names a sample person and time; live is empty until a stale edit is answered (T4).",
-  pgRoT: "for Sales, live names the two roles that work leads, since `may.manage` is theirs; for the others the design's sentence.",
+  pgRoT: "for Sales on a job that is not his (Eli) live says the job is not his and names who works it; Gabe (his own job) and the others read the design's sentence or no banner.",
   pgRetT: "compared on a retired job in the bag test; the design's text carries a sample reason.",
   pgRestore: "a function of the page.",
   pgNudge: "the pin move is held (G10).",
@@ -151,21 +151,22 @@ describe("the Lead bag equals the design logic's on the sample lead P-1045 (A29 
       expect(got.pgSl.value).toBe(want.pgSl.value);
 
       // Where the server's `may` and the design's role agree (the Owner, the Project manager, Jaran).
-      const sales = r.role === "estimator";
+      const sales = r.who === "sales-eli"; // Gabe works his own job as the design says; Eli (not his job) reads only, where the design lets any Sales work it
       if (!sales) {
         for (const k of GATED) expect(got[k], `${r.who} ${k}`).toBe(want[k]);
-        expect(!!got.pgSl.can).toBe(!!want.pgSl.can);
+        if (r.who !== "sales-gabe") expect(!!got.pgSl.can).toBe(!!want.pgSl.can);
         expect(got.pgRoT).toBe(want.pgRoT);
         expect(pick(got.pgV, ["canConfirm", "canResched", "canCancel", "canArrive", "canBook"])).toEqual(pick(want.pgV, ["canConfirm", "canResched", "canCancel", "canArrive", "canBook"]));
         expect(got.pgCanDnc).toBe(!!want.pgCanDnc);
+        // Gabe: the design's Sales acts, so his Language is the one held key (`may.language` is not his; DIFFERENCES pgSl).
+        if (r.who === "sales-gabe") expect(got.pgSl.can).toBe(false);
       } else {
-        // Sales has none of project.manage on the server (his `may` is off): the lead reads as read only and every control is off, where the design lets him work it.
+        // Eli: no right on a job he does not own (his `may` is off): the lead reads as read only and every control is off, where the design lets him work it.
         expect(got).toMatchObject({ pgAct: false, pgRoOn: true, pgSrcRo: true, pgTextOff: true, pgOffB: false });
         expect(got.pgSl.can).toBe(false);
         expect(got.pgV).toMatchObject({ canConfirm: false, canResched: false, canCancel: false, canArrive: false, canBook: false });
-        expect(got.pgRoT).toBe("Read only. The Owner and the Project manager work leads, calls and visits.");
-        // His do-not-contact is `may.dnc` (his own job only): Gabe's job yes, Eli's no.
-        expect(got.pgCanDnc).toBe(r.who === "sales-gabe");
+        expect(got.pgRoT).toBe("Read only. This job is not yours. The Owner, the Project manager and the Sales person who sold it work its leads, calls and visits.");
+        expect(got.pgCanDnc).toBe(false);
       }
 
       // Lead from: the Owner's words and Change button; nobody else reads them.

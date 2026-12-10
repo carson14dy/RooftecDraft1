@@ -79,7 +79,18 @@ const wholeIn = (s: string | undefined): number | null | undefined => (trim(s) =
 
 // ---------- opening a sheet ----------
 
-const BLANK: Fields = { name: "", struct: "", pmode: "one", rise: "", rise2: "", how: HOW_GAUGE, area: AREA_ROOF, sqft: "", traced: "walls", eave: "", stories: "", layers: "", system: "", note: "", why: "", mode: "new", key: "", field: "sq", val: "", kind: "", vents: "", boots: "" };
+const BLANK: Fields = { name: "", struct: "", pmode: "one", rise: "", rise2: "", how: HOW_GAUGE, area: AREA_ROOF, sqft: "", traced: "walls", eave: "", stories: "", layers: "", system: "", note: "", why: "", mode: "new", key: "", field: "sq", val: "", kind: "", vents: "", boots: "", waste: "" };
+
+/**
+ * Whether the add-section sheet offers "This total includes waste": a roof area typed from a report, where the section has no area on file yet
+ * (a correction carries what the first one said, above). A deviation from the design, which has no such box: Carson, 2026-12-10, A30 question 3.
+ */
+export function wasteBoxOn(F: Fields, s0: SectionV | null): boolean {
+  return F.how === HOW_TYPED && F.area === AREA_ROOF && !(s0 && areaChain(s0).head);
+}
+
+/** The same question for the open sheet: the Measure page draws the box where this is true. */
+export const wasteBoxShown = (F: Fields, b: InspectionBody): boolean => wasteBoxOn(F, F.mode === "edit" ? findSection(b, F.key ?? "") : null);
 
 /** PG-SEC: a new section on a structure, or the fields of one on file. */
 export function secFields(b: InspectionBody, sectionId: string | null, structureId: string | null): Fields {
@@ -196,6 +207,8 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
         source: onFile && headId ? onFile.source : label === "entered" ? "Typed from a report" : "Measured on the roof",
         ...(kind === "plan_area" ? { footprintEdge: F.traced === "drip line" ? "drip_line" as const : "walls" as const } : {}),
         ...(onFile && headId && onFile.includesWaste ? { includesWaste: true } : {}),
+        // Carson, 2026-12-10 (A30 question 3: "yes"): a first area typed from a report may say its total already includes waste (the design has no such box).
+        ...(!(onFile && headId) && wasteBoxOn(F, s0) && F.waste === "yes" ? { includesWaste: true } : {}),
         ...(onFile && headId ? { supersedes: headId, reason: trim(F.why) } : {}),
       }
     : null;

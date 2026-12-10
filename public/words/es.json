@@ -5381,5 +5381,7 @@
  "app.use-x-as-typed": "Usar “{1}” como se escribió",
  "app.wrong-number": "Número equivocado",
  "app.set-on-the-map": "puesto en el mapa",
- "app.found-by-a-former-member": "Encontrado por un antiguo miembro"
+ "app.found-by-a-former-member": "Encontrado por un antiguo miembro",
+ "app.this-total-includes-waste": "Este total incluye el desperdicio",
+ "app.read-only-this-job-is-not-yours-the-owner-the-project-manager-and-the-sales-person-who-sol": "Solo lectura. Este trabajo no es suyo. El dueño, el gerente de proyecto y la persona de ventas que lo vendió trabajan sus prospectos, llamadas y visitas."
 }

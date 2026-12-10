@@ -1,0 +1,84 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { CASH, oneSection, prepared, synthetic } from "./quote-helpers";
+
+// A31a E1: the quote version's warnings follow cost.read. A role without it keeps every non-cost warning and loses the cost and margin
+// ones; the General contractor's raw answer holds no dollar figure, total or customer preview (plan A31a, brief E1).
+
+const COST_CODES = [
+  "overhead-unset",
+  "margin-unset",
+  "floor-not-checked",
+  "cost-scope",
+  "overhead-overridden",
+  "labor-overridden",
+  "steep-add-on",
+  "excise-unset",
+  "price-missing",
+  "price-unavailable",
+];
+
+const codesIn = (body: unknown): string[] => {
+  const out: string[] = [];
+  const walk = (v: unknown, key: string | null): void => {
+    if (Array.isArray(v)) {
+      if (key === "warnings") for (const w of v) if (w && typeof w === "object" && typeof (w as { code?: unknown }).code === "string") out.push((w as { code: string }).code);
+      for (const x of v) walk(x, null);
+    } else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(body, null);
+  return out;
+};
+
+describe.skipIf(!hasDatabase)("A31a E1: quote warnings follow cost.read", () => {
+  let w: World;
+  let pm: Member;
+  let gc: Member;
+  let versionId = "";
+  const read = async (m: Member) => {
+    const r = await w.request(m, "GET", `/api/quote-versions/${versionId}`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return r;
+  };
+
+  beforeAll(async () => {
+    w = await createWorld({ engineSettings: synthetic("a31a-roles") }); // overhead, margin and the hold days are unset, so cost warnings arise
+    pm = await w.addMember(w.companyA, "project_manager", "pm-e1@company-a.test");
+    gc = await w.addMember(w.companyA, "general_contractor", "gc-e1@company-a.test");
+    const built = await buildRoof(w, w.ownerA, "900 Roles Ave", oneSection("2500", "6.00"));
+    versionId = (await prepared(w, w.ownerA, built.projectId, { pricing: CASH })).version.id;
+  });
+  afterAll(async () => w?.close());
+
+  it("shows the Owner every warning, cost ones included", async () => {
+    const codes = codesIn((await read(w.ownerA)).body);
+    expect(codes).toContain("overhead-unset");
+    expect(codes).toContain("margin-unset");
+    expect(codes).toContain("valid-until-unset");
+  });
+
+  it("keeps the non-cost warnings and drops the cost ones for Sales and the Project manager", async () => {
+    for (const m of [w.estimatorA, pm]) {
+      const r = await read(m);
+      const codes = codesIn(r.body);
+      expect(codes, m.email).toContain("valid-until-unset");
+      for (const c of COST_CODES) expect(codes, `${m.email} ${c}`).not.toContain(c);
+      // the top-level list and the stored view's list agree
+      expect(r.body.warnings.map((x: { code: string }) => x.code), m.email).toContain("valid-until-unset");
+    }
+  });
+
+  it("gives the General contractor quantities and states, and no dollar figure, total, preview or cost warning", async () => {
+    const r = await read(gc);
+    const raw = JSON.stringify(r.body);
+    expect(r.body.amountsWithheld).toBe(true);
+    expect(r.body).not.toHaveProperty("customerPreview");
+    expect(JSON.stringify(r.body.view)).not.toMatch(/"total"/);
+    expect(raw).not.toMatch(/\$\s?\d/);
+    const codes = codesIn(r.body);
+    for (const c of COST_CODES) expect(codes, c).not.toContain(c);
+    expect(r.body.version.state).toBe("draft");
+    expect(r.body.view.draft.sections[0].area.squares).toEqual({ known: true, value: "25.00" }); // the section's quantity stays
+  });
+});

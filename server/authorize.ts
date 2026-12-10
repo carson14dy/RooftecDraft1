@@ -310,3 +310,16 @@ export function authorize(actor: Actor | null, action: Action): Actor {
   if (!can(actor, action)) throw new HttpError(403, "forbidden", "Your role does not allow this.");
   return actor;
 }
+
+/**
+ * A32: customer paper (a quote, an agreement, its notice and execution record, a change order, an invoice, a receipt, a credit memo) is not
+ * opened by the General contractor unless the Owner or an Admin adds the permission (plan 1.4, question 34: "Jaran does not see, unless the
+ * Owner or an Admin adds it"). Two groups, each lifted by its own stored grant, read through can(): the quote, agreement and change-order papers
+ * by Customer amounts (Read), the invoice, receipt and credit memo by Payments (Read). Called by the list and by the paper routes.
+ */
+export type CustomerPaperGroup = "amounts" | "payment";
+export const refusesCustomerPaper = (actor: Actor, group: CustomerPaperGroup): boolean =>
+  actor.role === "general_contractor" && !can(actor, group === "payment" ? "payment.read" : "amounts.read");
+export function refuseCustomerPaper(actor: Actor, group: CustomerPaperGroup): void {
+  if (refusesCustomerPaper(actor, group)) throw new HttpError(403, "forbidden", "Customer papers are not opened by a General contractor unless the Owner or an Admin adds the permission.");
+}

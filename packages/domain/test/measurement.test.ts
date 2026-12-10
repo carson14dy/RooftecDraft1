@@ -13,6 +13,7 @@ import {
   inferred,
   known,
   measurementKey,
+  ordinaryMethodFor,
   parseAreaSqFt,
   parseCount,
   parseEdge,
@@ -192,5 +193,18 @@ describe("parsers refuse extra precision", () => {
     expect(formatFeetInches(0n)).toBe("0 ft 0 in");
     expect(formatLinearFeet(2550n)).toBe("212.50");
     expect(formatLinearFeet(1n)).toBe("0.08");
+  });
+});
+
+describe("ordinaryMethodFor: a studio line is corrected or retracted by the ordinary route", () => {
+  it("swaps studio_model_total for the kind's ordinary measured method and leaves every other method alone", () => {
+    expect(ordinaryMethodFor("roof_area", "studio_model_total")).toBe("sloped_area_on_roof");
+    for (const k of ["eave", "rake", "hip", "ridge", "valley"] as const) expect(ordinaryMethodFor(k, "studio_model_total")).toBe("tape");
+    for (const k of ["roof_vent", "pipe_boot"] as const) expect(ordinaryMethodFor(k, "studio_model_total")).toBe("count");
+    expect(ordinaryMethodFor("roof_area", "typed_report_total")).toBe("typed_report_total");
+    expect(ordinaryMethodFor("eave", "tape")).toBe("tape");
+    expect(ordinaryMethodFor("plan_area", "footprint")).toBe("footprint");
+    expect(ordinaryMethodFor("pipe_boot", null)).toBe("count");
+    expect(ordinaryMethodFor("roof_area", null)).toBe("sloped_area_on_roof");
   });
 });

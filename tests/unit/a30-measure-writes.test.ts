@@ -280,6 +280,39 @@ describe("the correct, retract and structure sheets", () => {
     await run(planRetract({ ...corFields(front()), field: "pitch", why: "Wrong roof" }, body()), p.f);
     expect(p.calls[0]!.body).toEqual({ revision: 5, pitch: null, reason: "Wrong roof" });
   });
+  it("retracts or corrects a confirmed studio total with the area's ordinary method (only the studio confirm writes studio_model_total)", async () => {
+    const studio = (): InspectionBody => {
+      const b = body();
+      const sec = b.measure.structures[0]!.sections[0]!;
+      sec.roofArea = { current: ok({ ...head("roof_area", "1840", "studio_model_total"), source: "Synthetic studio file" }), headId: "area1", versions: 1 };
+      return b;
+    };
+    const r = fake({ body: {} });
+    await run(planRetract({ ...corFields(studio().measure.structures[0]!.sections[0]!), field: "sq", why: "Wrong roof" }, studio()), r.f);
+    expect(r.calls[0]!.body).toMatchObject({ retract: true, method: "sloped_area_on_roof", supersedes: "area1" });
+    const c = fake({ body: {} });
+    await run(planCorrect({ ...corFields(studio().measure.structures[0]!.sections[0]!), field: "sq", val: "19.00", why: "Re-measured" }, studio()), c.f);
+    expect(c.calls[0]!.body).toMatchObject({ kind: "roof_area", value: "1900", method: "sloped_area_on_roof", supersedes: "area1" });
+  });
+  it("the section sheet's correction and the edges sheet send ordinary methods for studio totals", async () => {
+    const studio = (): InspectionBody => {
+      const b = body();
+      const st = b.measure.structures[0]!;
+      st.sections[0]!.roofArea = { current: ok({ ...head("roof_area", "1840", "studio_model_total"), source: "Synthetic studio file" }), headId: "area1", versions: 1 };
+      st.edges = { eave: { current: ok({ ...head("eave", "510", "studio_model_total"), source: "Synthetic studio file" }), headId: "eaveHead", versions: 1 } };
+      return b;
+    };
+    const s = fake({ body: {} });
+    const F = { ...secFields(studio(), "s1", null), sqft: "1900", why: "Re-measured" };
+    await run(planSection(F, studio()), s.f);
+    const sent = s.calls.find((c) => c.path === "/api/projects/job1/measurements");
+    expect(sent?.body).toMatchObject({ kind: "roof_area", value: "1900", method: "sloped_area_on_roof", supersedes: "area1" });
+    // The edges sheet opens on "Taped and counted on the roof" whatever the head's method, so a studio eave is corrected with tape.
+    const e = fake({ body: {} });
+    const done = await saveSheet({ ...NO_SHEET, pop: "PG-EDGE", F: { ...edgeFields(studio()), eavesFt: "44" } }, studio(), e.f, "job1", W.newTicket(), "Re-taped the eaves");
+    expect(done.kind).toBe("ok");
+    expect(e.calls[0]!.body.items[0]).toMatchObject({ kind: "eave", method: "tape", supersedes: "eaveHead" });
+  });
   it("adds a structure to the job's property, and refuses a name already used", async () => {
     expect(planStructure({ ...secFields(body(), null, null), name: "house", kind: "House" }, body())).toMatchObject({ E: { name: "That structure is already on this job." } });
     const { f, calls } = fake({ status: 201, body: {} });

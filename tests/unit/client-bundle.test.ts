@@ -100,6 +100,33 @@ function moneyLeaks(files: Map<string, string>, set: Set<string>): string[] {
   return [...set].flatMap((url) => MONEY_MARKERS.filter(([, re]) => re.test(files.get(join(CLIENT, url))!)).map(([what]) => `${url}: ${what}`));
 }
 
+/** A card field or a payment service's host or SDK name, anywhere in a client file (A34a). Square is the chosen service (Carson, 2026-11-17); Stripe and Braintree are named so a swap cannot slip in. */
+const PAYMENT_SERVICE = /squareup|squarecdn|square\.js|web-?payments-?sdk|payments\.sdk|js\.stripe|stripe\.com|braintree|card-?number|cardnumber|cc-(?:number|exp|csc)/i;
+/** A pay button's text, in English and Spanish, in the code and pages and the word files. */
+// Capitalised, as a button reads: a lower-case "nothing to pay now" is a status line, not a button.
+const PAY_BUTTON = /\bPay [Nn]ow\b|\bPay (?:by|with) [Cc]ard\b|\bPagar [Aa]hora\b|\bPagar con [Tt]arjeta\b/;
+/** The two word-file keys whose sentences a printed invoice carries ("Pay now (bank or card) through the pay link" and its mortgage-company twin), not a button. Exempt by key name, in every language file; A34b must not print them until A38b switches the payment service on. */
+const INVOICE_SENTENCE_KEYS = ["payments.how-to-pay-on-every-invoice-pay-now-bank-or", "payments.while-the-mortgage-company-holds-a-payment"];
+
+/** A word file's text without its two exempt keys; any other file, or one that does not parse, as it is. */
+function withoutInvoiceSentences(file: string, text: string): string {
+  if (!/\/words\/[^/]+\.json$/.test(file)) return text;
+  try {
+    const words = JSON.parse(text) as Record<string, unknown>;
+    for (const k of INVOICE_SENTENCE_KEYS) delete words[k];
+    return JSON.stringify(words);
+  } catch {
+    return text;
+  }
+}
+
+function paymentServiceLeaks(files: Map<string, string>): string[] {
+  return [...files].flatMap(([file, text]) => {
+    const hit = PAYMENT_SERVICE.exec(text) ?? PAY_BUTTON.exec(withoutInvoiceSentences(file, text));
+    return hit ? [`${file}: ${hit[0]}`] : [];
+  });
+}
+
 function dollarLiterals(files: Map<string, string>, set: Set<string>): string[] {
   return [...set].flatMap((url) => literals(files.get(join(CLIENT, url))!).filter((l) => DOLLAR.test(l)).map((l) => `${url}: ${l.slice(0, 60)}`));
 }
@@ -191,6 +218,35 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     expect([...sources].some(([, t]) => t.includes("Record a payment"))).toBe(true);
   });
 
+  // A34a (plan A34 test line): the payment service is off by default, so no card field, pay button or call to a payment service is built
+  // into any client file. A38b adds the pay link and its states; until then none of these strings may appear. The helper works on any map
+  // of built files, so the last test shows it catches each string.
+  it("no client file holds a card field, a pay button or a payment service's host or SDK name (A34a)", () => {
+    expect(sources.size).toBeGreaterThan(0);
+    expect(paymentServiceLeaks(sources)).toEqual([]);
+  });
+
+  it("the payment-service check catches each string it looks for", () => {
+    for (const bad of ["https://web.squarecdn.com/v1/square.js", "connect.squareup.com", "https://js.stripe.com/v3", "payments.sdk", 'name="card-number"', 'autoComplete:"cc-number"', 'children:"Pay now"', "Pay by card", "Pay with card", 'children:"Pagar ahora"', "Pagar con tarjeta"]) {
+      expect(paymentServiceLeaks(new Map([["build/client/assets/x.js", `const a = '${bad}';`]])), bad).toHaveLength(1);
+    }
+    expect(paymentServiceLeaks(new Map([["build/client/assets/x.js", "Record a payment, Installment schedule"]]))).toEqual([]);
+  });
+
+  it("the pay-button check exempts exactly the two invoice sentences in the word files, by key, and catches any other word-file line, in English and Spanish", () => {
+    const [how, mortgage] = INVOICE_SENTENCE_KEYS as [string, string];
+    const words = (lang: string, lines: Record<string, string>) => new Map([[`build/client/words/${lang}.json`, JSON.stringify(lines)]]);
+    expect(paymentServiceLeaks(words("en", { [how]: "Pay now (bank or card) through the pay link", [mortgage]: "its invoice offers no Pay now" }))).toEqual([]);
+    expect(paymentServiceLeaks(words("es", { [how]: "Pagar ahora (banco o tarjeta) con el enlace de pago", [mortgage]: "su factura no ofrece Pagar ahora" }))).toEqual([]);
+    for (const bad of ["Pay now", "Pay by card", "Pagar ahora", "Pagar con tarjeta"]) {
+      expect(paymentServiceLeaks(words("en", { "payments.other": bad })), bad).toHaveLength(1);
+      expect(paymentServiceLeaks(words("es", { [how]: "x", "payments.other": bad })), bad).toHaveLength(1);
+    }
+    // The same sentence in code is not exempt, and a payment service's name is caught even under an exempt key.
+    expect(paymentServiceLeaks(new Map([["build/client/assets/x.js", "Pay now (bank or card) through the pay link"]]))).toHaveLength(1);
+    expect(paymentServiceLeaks(words("en", { [how]: "see js.stripe.com" }))).toHaveLength(1);
+  });
+
   it("the chunks Crew and the customer link page /l load carry no money module, screen or route (F34)", () => {
     const manifest = readManifest(sources);
     const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measure", "routes/project-studio-import", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline"];
@@ -254,6 +310,36 @@ export function sentinelHits(build: Map<string, string>, sentinels: string[]): s
   return [...build].flatMap(([file, text]) => sentinels.filter((w) => text.includes(w)).map((w) => `${file}: ${w}`));
 }
 
+/**
+ * The one exemption (A41b, 2026-12-10, the A41 lane; the first loosening of this guard, approved by the A41 lane). The Maps page's frozen sheet
+ * (app/styles/pages/Maps.css, built as assets/Maps-*.css) has two `data-watch` rules for the design's sample pins of KitMap, written with the sample
+ * job numbers P-1029 and P-1024. The live page draws no `.kit-pin` and its values never set `data-watch` to a job number, so they cannot match.
+ * Each exemption names the file, the sentinel, the exact selector forms and the exact occurrence count; any other sentinel, any other form and
+ * any other count in that file still fails, and so does the same text in any other file.
+ */
+export const EXEMPT_SENTINELS: ReadonlyArray<{ file: RegExp; sentinel: string; forms: RegExp[]; count: number; reason: string }> = ["P-1029", "P-1024"].map((sentinel) => ({
+  file: /(^|\/)assets\/Maps-[^/]*\.css$/,
+  sentinel,
+  forms: [new RegExp(`\\[data-watch~=${sentinel}\\]`, "g"), new RegExp(`\\.kit-pin(?:\\.is-sel)?\\[aria-label\\^=${sentinel}\\\\,\\]`, "g")],
+  count: 4,
+  reason: "design sample pins of KitMap; the live page draws no .kit-pin; first loosening of this guard, approved by the A41 lane 2026-12-10",
+}));
+
+/** `sentinelHits` less the exemptions above: a hit is dropped only when every occurrence of the sentinel in that file is in an exempt selector form, and their count is the named one. */
+export function unexemptedHits(build: Map<string, string>, sentinels: string[]): string[] {
+  return sentinelHits(build, sentinels).filter((hit) => {
+    const at = hit.indexOf(": ");
+    const file = hit.slice(0, at), sentinel = hit.slice(at + 2);
+    const ex = EXEMPT_SENTINELS.find((e) => e.sentinel === sentinel && e.file.test(file));
+    if (!ex) return true;
+    const text = build.get(file)!;
+    const occurrences = text.split(sentinel).length - 1;
+    let rest = text;
+    for (const form of ex.forms) rest = rest.replace(form, "");
+    return occurrences !== ex.count || rest.includes(sentinel);
+  });
+}
+
 /** The route manifest's entries that belong to the sample test build: its index page, the shell page, its screens. */
 export function testRoutes(manifest: { routes: Record<string, { id?: string; path?: string; module: string }> }): string[] {
   return Object.entries(manifest.routes)
@@ -279,7 +365,20 @@ describe("client bundle: no test page and no sample name in the production build
 
   it("no file of the production build (client and server) holds a sample name or job number", () => {
     expect(build.size).toBeGreaterThan(10);
-    expect(sentinelHits(build, sentinels)).toEqual([]);
+    expect(unexemptedHits(build, sentinels)).toEqual([]);
+  });
+
+  it("the Maps sheet exemption is narrow: exactly the two sample pin selectors in Maps-*.css, with their count", () => {
+    const css = (ids: string[]) => ids.map((id) => `.pg-maps.is-watch[data-watch~=${id}] .kit-pin[aria-label^=${id}\\,] svg{opacity:1}`).join("") + ids.map((id) => `.pg-maps.is-watch[data-watch~=${id}] .kit-pin.is-sel[aria-label^=${id}\\,] svg{opacity:1}`).join("");
+    const exact = css(["P-1029", "P-1024"]);
+    expect(sentinelHits(new Map([["build/client/assets/Maps-abc.css", exact]]), sentinels)).toEqual(expect.arrayContaining(["build/client/assets/Maps-abc.css: P-1029", "build/client/assets/Maps-abc.css: P-1024"]));
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.css", exact]]), sentinels)).toEqual([]);
+    // Another sample id, a stray use, another count or another file still fails.
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.css", exact + ".x[data-watch~=P-1039]{}"]]), sentinels)).toEqual(["build/client/assets/Maps-abc.css: P-1039"]);
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.css", exact + ".pg-note::after{content:'P-1029'}"]]), sentinels)).toEqual(["build/client/assets/Maps-abc.css: P-1029"]);
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.css", exact + ".x[data-watch~=P-1029]{}"]]), sentinels)).toEqual(["build/client/assets/Maps-abc.css: P-1029"]);
+    expect(unexemptedHits(new Map([["build/client/assets/Tools-abc.css", exact]]), sentinels).length).toBe(2);
+    expect(unexemptedHits(new Map([["build/client/assets/Maps-abc.js", "const j='P-1029'"]]), sentinels)).toEqual(["build/client/assets/Maps-abc.js: P-1029"]);
   });
 
   it("the production build has no test page: no /test or /shell route and no sample-build module", () => {

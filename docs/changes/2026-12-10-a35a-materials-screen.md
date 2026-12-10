@@ -5,7 +5,7 @@
 - **Reads.** The orders (`GET /projects/:id/materials`), the delivery day (`/readiness`), the access levels (`/me/access`) and, for the General contractor, his assignment (`/me`, `/gc-assignment`). The order's `effectiveSupplierId`, `effectiveFulfilment`, `settingId` and `complete` are read as the server sends them; the supplier's record only when it came with the order (purchase.read).
 - **Writes.** Every write has an idempotency key that stays the same for the same typed values and changes when they change.
   - Place order: the purchase (supplier, mode, reference, each known line's price paid, `expectedSettingId`), then a tentative delivery day. A failed day leaves the purchase and says so; Move delivery sets the day.
-  - Confirm delivery: the file (if any) as a `delivery_photo`, then a confirmed entry with the head's dates and crew.
+  - Confirm delivery: the file (if any) as a `delivery_photo`, then a confirmed entry with the head's dates and crew. (Corrected by A35b engine: the General contractor cannot file a `delivery_photo`, so his Confirm sends no file.)
   - Move delivery: new day and reason with the head's id (a first entry has neither head nor reason).
   - Pickup or delivery, the supplier, a new supplier, Record delivery (no `receivedAs`), wrong, short, cancelled, reorder, accept and refuse a substitution.
 - **Who sees a control.** The design's role rule, cut down by the person's Materials and Production levels; Move delivery for the Owner or the General contractor on his assigned job. An order's `complete` hides its supplier, mode and delivery-day controls. Unknown quantities and prices read unknown and are never sent as zero.

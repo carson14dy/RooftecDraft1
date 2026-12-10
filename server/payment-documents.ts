@@ -22,6 +22,7 @@ import type pg from "pg";
 import { companyIdentity, lockedAgreement, s49Block } from "./agreements";
 import { HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
+import { noticePayment } from "./notifications";
 import { renderPaymentPdf } from "./payment-pdf";
 import { customerContext, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
@@ -446,6 +447,11 @@ export async function createReceipt(c: pg.PoolClient, paymentEventId: string): P
 
 /** A manual settled payment gets its receipt in the same transaction; any other applied row gets nothing. */
 export async function receiptAfterApply(c: pg.PoolClient, p: { paymentEventId: string; kind: string; mode: string }): Promise<void> {
-  if (p.kind === "settled" && p.mode === "manual") await createReceipt(c, p.paymentEventId);
+  if (p.kind === "settled" && p.mode === "manual") {
+    await createReceipt(c, p.paymentEventId);
+    // A34a: tell the other Owner/Admin members, in this transaction; the notice holds the job and the installment, never the amount.
+    const e = (await c.query<{ project_id: string; installment_kind: string | null; recorded_by: string }>("select project_id, installment_kind, recorded_by from payment_event where id = $1", [p.paymentEventId])).rows[0];
+    if (e) await noticePayment(c, { kind: "payment_recorded", projectId: e.project_id, installment: e.installment_kind, byUserId: e.recorded_by, subject: { table: "payment_event", id: p.paymentEventId } });
+  }
 }
 

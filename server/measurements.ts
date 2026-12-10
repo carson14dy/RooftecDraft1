@@ -125,6 +125,8 @@ export interface MeasurementDbRow {
   recordedBy: string;
   recordedByName: string | null;
   recordedAt: string;
+  /** True when a confirmed Roof Layer Studio line produced this row (studio_import_confirmation), whatever its method. */
+  fromStudio?: boolean;
 }
 
 export interface DraftValueRow {
@@ -148,7 +150,8 @@ const MEASUREMENT_JSON = `json_build_object('id', m.id, 'structureId', m.structu
   'kind', m.kind, 'value', m.value::text, 'method', m.method, 'label', m.label, 'source', m.source, 'uncertainty', m.uncertainty::text,
   'includesWaste', m.includes_waste, 'footprintEdge', m.footprint_edge, 'retracted', m.retracted, 'supersedesId', m.supersedes_id,
   'reason', m.reason, 'measuredAt', m.measured_at, 'recordedBy', m.recorded_by,
-  'recordedByName', (select n.name from company_member_names() n where n.user_id = m.recorded_by), 'recordedAt', m.recorded_at)`;
+  'recordedByName', (select n.name from company_member_names() n where n.user_id = m.recorded_by), 'recordedAt', m.recorded_at,
+  'fromStudio', exists (select 1 from studio_import_confirmation sc where sc.company_id = m.company_id and sc.measurement_id = m.id))`;
 
 /** One query for the Property's structures, sections, measurements and draft values. Decimals come back as text. */
 export async function loadRoof(c: pg.PoolClient, propertyId: string): Promise<Roof> {
@@ -221,6 +224,7 @@ export interface RoofInput {
 /** The engine's input from the stored roof: current heads only, and the latest draft area beside each section. */
 export function roofToDraftInput(roof: Roof): RoofInput {
   const current = currentMeasurements(roof.measurements.map(domainRow));
+  const studioIds = new Set(roof.measurements.filter((m) => m.fromStudio === true).map((m) => m.id));
   const head = (key: string): MeasurementRow | null => {
     const cur = current.get(key);
     return cur === undefined || cur.retracted ? null : cur.head.value;
@@ -261,6 +265,7 @@ export function roofToDraftInput(roof: Roof): RoofInput {
             : draft(draftArea, latest.source, latest.producedAt),
       measurementIds: [...(roofHead ? [roofHead.id] : []), ...(planHead ? [planHead.id] : [])],
       ...(roofHead?.includesWaste ? { roofIncludesWaste: true } : {}),
+      ...(roofHead !== null && studioIds.has(roofHead.id) ? { roofWholeRoofStudio: true } : {}),
       // The ± recorded with each current area row: the engine warns on it and prices the value as recorded (Dec. 6).
       uncertainty: {
         ...(roofHead?.uncertainty ? { roof_area: roofHead.uncertainty } : {}),
@@ -383,6 +388,7 @@ const MEASUREMENT_WARNINGS = new Set<WarningCode>([
   "system-unsupported",
   "footprint-walls",
   "edges-scope-check",
+  "whole-roof-may-double-count",
   "primitive-missing",
   "two-mode-not-run",
   "two-mode-disagrees",

@@ -15,7 +15,7 @@ import { sha256Hex } from "./quote-pdf";
 /**
  * Roof Layer Studio intake, draft 1 (migration 140; docs/briefs/studio-intake-draft1.md). A studio file is kept unchanged as a blob and its
  * numbers become DRAFT lines, which are not measurements and price nothing. A person with measurement.write confirms a line, which writes one
- * real measurement row (typed report total, label entered) and the confirmation that says who and when. Nothing here logs the file's text: it
+ * real measurement row (method studio_model_total, label measured, from the follow-up of 2026-12-10; draft 1 wrote typed report total, entered) and the confirmation that says who and when. Nothing here logs the file's text: it
  * may hold a real address.
  */
 
@@ -451,7 +451,7 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       const { rows: made } = await c.query<{ id: string }>(
         `insert into measurement (company_id, property_id, structure_id, section_id, project_id, kind, value, method, label, source, uncertainty,
            includes_waste, retracted, supersedes_id, reason, measured_at, recorded_by)
-         values (app_company_id(), $1, $2, $3, $4, $5, $6, 'typed_report_total', 'entered', $7, $8, false, false, $9, $10, now(), $11)
+         values (app_company_id(), $1, $2, $3, $4, $5, $6, 'studio_model_total', 'measured', $7, $8, false, false, $9, $10, now(), $11)
          on conflict do nothing returning id`,
         [project.property_id, structure, section, project.id, kind, value, source, line.uncertainty, supersedes, why, actor.userId],
       );

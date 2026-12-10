@@ -12,7 +12,7 @@ import { type Maybe, known, unknown } from "./unknown";
 export type EdgeKind = "eave" | "rake" | "hip" | "ridge" | "valley";
 export type CountKind = "roof_vent" | "pipe_boot";
 export type MeasurementKind = "roof_area" | "plan_area" | EdgeKind | CountKind;
-export type MeasurementMethod = "sloped_area_on_roof" | "footprint" | "tape" | "count" | "typed_report_total";
+export type MeasurementMethod = "sloped_area_on_roof" | "footprint" | "tape" | "count" | "typed_report_total" | "studio_model_total";
 /** Which line a footprint was traced along. Walls leave the eave overhang out (W4). */
 export type FootprintEdge = "walls" | "drip_line";
 /** Only asphalt shingle has an automatic takeoff in the pilot; others show an unsupported state (Dec. 2). */

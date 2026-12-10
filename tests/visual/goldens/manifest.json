@@ -1657,7 +1657,7 @@
    "pictureHeight": 900,
    "sha256": "dcf6bdb71c6632c3e2ddad35aa94724107f1561ade5e542090cc03cddb03f4a7",
    "bytes": 214495,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-390x844": {
    "file": "maps-390x844.png",
@@ -1667,7 +1667,7 @@
    "pictureHeight": 1840,
    "sha256": "d2cb476cc7566d81ac4c1297b4b7a0ce71f837920bd95fd4b5f0f829f3c5b6a4",
    "bytes": 178344,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "canvass-1440x900": {
    "file": "canvass-1440x900.png",
@@ -1717,7 +1717,7 @@
    "pictureHeight": 844,
    "sha256": "532c5226565ac6753ab95f51e707c1e886f36bfaeaabbd38b39798cf770ddeb8",
    "bytes": 74775,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-storm-report": {
    "file": "maps-storm-report.png",
@@ -1727,7 +1727,7 @@
    "pictureHeight": 844,
    "sha256": "ce900184c0cafb320ea507e95a2c0d4cc9734d8d59334d51b5d3450a79c0d6a9",
    "bytes": 102010,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-storm-def": {
    "file": "maps-storm-def.png",
@@ -1737,7 +1737,7 @@
    "pictureHeight": 844,
    "sha256": "1bfac4967cde3bf566a94cfdf664569c19a4207422f698e350354d646e5a033f",
    "bytes": 86038,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-property": {
    "file": "maps-property.png",
@@ -1747,7 +1747,7 @@
    "pictureHeight": 900,
    "sha256": "8eba1f3811985a67a1ed489be339cf0840492a595bbf3979d3c1f4f2f6d713f9",
    "bytes": 209573,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-layers": {
    "file": "maps-layers.png",
@@ -1757,7 +1757,7 @@
    "pictureHeight": 844,
    "sha256": "e47882301a12c706e9f99737d50a8fb2378e07faaec545bb7349eee6f86be81b",
    "bytes": 78412,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-locate": {
    "file": "maps-locate.png",
@@ -1767,7 +1767,7 @@
    "pictureHeight": 844,
    "sha256": "b8644e4d66b38b80489875195cff97563bb4877eeb21bcedac02429c6816f4ed",
    "bytes": 95392,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-credits": {
    "file": "maps-credits.png",
@@ -1777,7 +1777,7 @@
    "pictureHeight": 844,
    "sha256": "30e2becd80de3c44ecec627524314b26c3d28f682478351ae5091e561ce0912c",
    "bytes": 91274,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-pin": {
    "file": "maps-pin.png",
@@ -1787,7 +1787,7 @@
    "pictureHeight": 844,
    "sha256": "b8809b8fbb9c6e0a13f27443cefa2e786d293206c5f3b880e400e5b9bd880820",
    "bytes": 90419,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-gabe": {
    "file": "maps-gabe.png",
@@ -1797,7 +1797,7 @@
    "pictureHeight": 844,
    "sha256": "8b46d8a127c30493bd156329e58890d3763c617a3711464da22713f1154f732c",
    "bytes": 101623,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-gc-property": {
    "file": "maps-gc-property.png",
@@ -1807,7 +1807,7 @@
    "pictureHeight": 900,
    "sha256": "ac74a221b511a7501d690a5b92cb241d0e83722a75285b4d97b6cc5004ab44f9",
    "bytes": 204785,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-first-use": {
    "file": "maps-first-use.png",
@@ -1817,7 +1817,7 @@
    "pictureHeight": 844,
    "sha256": "5f72b621c541aaa9ee41914292075997c72b336e8c167a01483e408392dfce75",
    "bytes": 79036,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-loading": {
    "file": "maps-loading.png",
@@ -1827,7 +1827,7 @@
    "pictureHeight": 844,
    "sha256": "ba58743701a84b078e0c480ccddeec3375f9394dba1350473dbca62c964cddc3",
    "bytes": 70658,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-unavailable": {
    "file": "maps-unavailable.png",
@@ -1837,7 +1837,7 @@
    "pictureHeight": 844,
    "sha256": "64452658bec8db6757f2450373b60fab933ae234ff97eee7eb9f9054adc0eb77",
    "bytes": 56596,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "maps-offline": {
    "file": "maps-offline.png",
@@ -1847,7 +1847,7 @@
    "pictureHeight": 844,
    "sha256": "ed452e4e15a2f53da7ffd1b1ba21782ca6528ec6100e4ffaeb1a9ec4654c2450",
    "bytes": 81860,
-   "design": "07ba49add09412e443256102c0aafb46e5b959475b3f97a05f44b77011e0b4f9"
+   "design": "cd95366f28133884132741af0cc817f691cbebc8ab2a244042a74ddce5024d14"
   },
   "canvass-storm": {
    "file": "canvass-storm.png",

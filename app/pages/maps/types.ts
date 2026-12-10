@@ -2,6 +2,38 @@
 // (MapHost.tsx). Shapes are copied from the server's answers (server/map/*.ts, server/storm/routes.ts, server/properties.ts,
 // packages/domain/src/map-drawer.ts), not imported, so the browser bundle holds no server code. Contract only: A41b builds the rest.
 // The key table is docs/tasks/A41-maps-keys.md.
+//
+// ---- MapHostMount (T0, 2026-12-10): how the production map sits in the board ----
+// The board draws `{KitMap(v)}` (app/ui/generated/_pages/Maps.tsx:376) when `kitMapShow` is true: div#kit-map.kit-mbox, which holds the design's
+// hand-drawn sample SVG, its labels, dots and pins. In production the page sets kitMapShow = (the engine has not failed) and passes NO other
+// kitMap* key, except `kitMap` = { hasTitle: false, title: "", summary, aria, cardCls: "", dragCls: "" } (the words for the box's label); the
+// pointer handlers (kitMapDown/Move/Up, kitMapKey) stay unset, so the design's drag/pan code never runs. The sample art is never seen: the host
+// below covers it and is opaque.
+// MapHost is a React component the page renders beside the board, not inside it. After mount it finds the box with
+// document.getElementById("kit-map") (a state set in useEffect, re-run when kitMapShow flips, so the server and first client render match) and
+// draws into it with createPortal(<div class="pg-maphost" style="position:absolute;inset:0;z-index:1;background:var(--well)">, box): one child
+// that holds the MapLibre canvas (the same code as app/components/MapView.tsx:139-153: setWorkerUrl, withAerial(rooftecStreetStyle()),
+// addBuildingLayers/addStormLayers on "load", a tap through nearestFeature -> onBuilding(id)), then the credit lines (a link to /maps/credits).
+// All inline styles: the page sheet is frozen. The portal is the draft's own pattern (draft/live-maps-view.ts withLiveMap puts its pieces into
+// #kit-map the same way); the design's rail, zoom cluster and pins are not drawn (A41c). When the engine fails the host calls onFail(reason), the
+// page sets mapFailure, kitMapShow turns false, the board's own "map could not start" panel (pgMapDown) replaces the box, and MapHost unmounts
+// (its effect cleanup calls map.remove()). pin mode: `picking` is true, a tap calls onPick (point plus the nearest building, if any, within a
+// finger's width) and the cursor is crosshair; the board's pin overlay (pgPin) is the instruction text only.
+//
+// ---- Building and property (drawer keying, T0) ----
+// The board's drawer (pgP) is keyed by property; the server's (GET /api/maps/buildings/:id/drawer) by building (building_index uuid).
+//   - A tap on a building opens the drawer for that building (selectedBuildingId). drawer.properties lists the company's properties at it
+//     (linked, inside the footprint, or within 15 m; up to 10, nearest first).
+//   - With one or more: pgP is the FIRST property's card (id, address, step, who, source, jobs) plus the building's sections (history,
+//     owner, storm, watched). With several, the card shows the first and the rest are not hidden: pgP.jobs lists every job across them.
+//     Open property / Open job link to that property's page and job.
+//   - With none: pgP has no property card (no id, no address from a property); its title is the building's own address when the City parcel
+//     gives one (drawer.parcel.address), else "Address unknown". The building sections still draw. "New lead here" is offered when the viewer
+//     holds lead.create (the page's pgCanLead; the drawer's `actions` carries no lead action), through POST /api/projects (lead.create) with
+//     the building id, and the General contractor is offered no write.
+//   - A tap on a Properties card or a search result selects the PROPERTY (selectedPropertyId) and reads GET /api/properties/:id; the page then
+//     opens the building drawer only when the property has a building_id the page can read; else the property card draws alone, no building
+//     sections, no history (unknown, never "none").
 
 /** One server answer: still loading, read, refused (403), or not readable (error, offline). Never "empty": unknown is not none (invariant 6). */
 export type MapsLoad<T> = { status: "loading" } | { status: "ok"; data: T } | { status: "denied" } | { status: "unavailable" };
@@ -142,6 +174,22 @@ export interface DrawerBody {
   actions: Array<{ id: string; label: string }>;
 }
 
+// ---- GET /api/pipeline (server/pipeline.ts PipelineRow, A27a). Per OPEN JOB, not per property: it carries the job's step and the accountable
+// user's ID. It has no property id (join by project id with drawer.jobs[].id, or by address line, unit and city for a card), and no person
+// name: /api/members gives no names either, so the accountable person reads "unknown" in A41b (never invented). Needs project.read.
+export interface PipelineRowLite {
+  /** The project id: equals DrawerJob.id. */
+  id: string;
+  jobNumber: string;
+  address: string | null;
+  unit: string | null;
+  city: string | null;
+  /** A key of STEP_LABELS in @rooftec/domain (e.g. "leads"); the page shows STEP_LABELS[step]. */
+  step: string;
+  accountableUserId: string | null;
+}
+export interface PipelineBody { rows: PipelineRowLite[]; today: string }
+
 /** What the page reads from the server, each answer on its own load state so one failure draws only its own part. */
 export interface MapsData {
   properties: MapsLoad<MapsProperty[]>;
@@ -155,6 +203,8 @@ export interface MapsData {
   watched: MapsLoad<WatchedRing>;
   /** The drawer of the selected building; absent until one is selected. */
   drawer: MapsLoad<DrawerBody>;
+  /** The open jobs' steps (see PipelineBody). "denied" or "unavailable": the step reads "unknown", and is never filled from a sample. */
+  pipeline: MapsLoad<PipelineBody>;
 }
 
 export type MapsTab = "props" | "storms";
@@ -198,6 +248,30 @@ export interface MapsState {
   aerial: boolean;
   /** The moment to read the clock at; null before mount (server and first client render must match). */
   now: Date | null;
+}
+
+/** What the page gives MapHost (see the MapHostMount section at the top). The host reads nothing from the server; the page does. */
+export interface MapHostProps {
+  /** A tap on a building: its building_index uuid and point. */
+  onBuilding(b: { id: string; lat: number; lng: number }): void;
+  /** The selected building, drawn selected; null for none. */
+  selectedBuildingId: string | null;
+  /** Pin mode: a tap places a pin (the nearest building within a finger's width, else null) instead of opening a drawer. */
+  picking: boolean;
+  onPick(at: { lat: number; lng: number; buildingId: string | null }): void;
+  /** Layers on or off (dots = building dots; props = company property points; colour has no source in A41b). */
+  layers: Readonly<Record<MapsLayerKey, boolean>>;
+  /** Street or aerial; the flight date is read by the page from the credits. */
+  aerial: boolean;
+  /** The chosen storm day's reports (reports layer) and what a tap on one does; the radar grid is read by the host's own caller when "radar" is on. */
+  reports: readonly StormReportRow[];
+  onReport(id: string): void;
+  /** Bring this place into view at roof zoom (a card, a result, a drawer). */
+  focus: { lat: number; lng: number } | null;
+  /** The credit lines drawn inside the map area, word for word from /api/maps/credits, with the link to /maps/credits. */
+  credits: readonly CreditLine[];
+  /** The engine could not start: the page shows the design's "unavailable" state and stops mounting the host. */
+  onFail(reason: Exclude<MapFailure, null>): void;
 }
 
 /** The callbacks the values builder wires into the board. Each is a plain function: the page decides what it does (state, fetch, navigate). */

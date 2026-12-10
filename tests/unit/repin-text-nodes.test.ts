@@ -52,6 +52,13 @@ const BOARDS: Board[] = [
     literals: [">Front end<", ">Back end<", ">All 12 steps<"],
   },
   {
+    // A41b re-pin (coordinator, 2026-12-10): the date line and the two "As of 10:12 am" stamps. The stamps show only offline (pgAsOf, off in A41b), so only the
+    // source guard sees them. Every other literal on the board is a fixed word of the design; its "14"s are svg sizes, not text.
+    file: "Maps",
+    holes: ["pgDateLine", "pgAsOfText"],
+    lone: ["Saturday, November 14 · 10:12 am Central"],
+  },
+  {
     // A28 P2 re-pin (coordinator, 2026-12-10): the drawn sample job's name, address and job number as holes. The attribute holes (the thumb's and the
     // two roof sections' aria-labels, the four hrefs) are whole attribute values and are checked by the bundle test. The two section sizes stay literal.
     file: "Survey2-Project",

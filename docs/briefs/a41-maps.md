@@ -104,9 +104,18 @@ Part 2 is A41b, the first live slice. What the draft's map does beyond it become
   - `port-isolation` needs one allowlist entry for the Maps page, as Tools has.
   - `client-bundle` finds the sample job numbers P-1029 and P-1024 only in the frozen `app/styles/pages/Maps.css`, in `data-watch` attribute selectors (l.90, l.93). The values builder never sets `data-watch`, so those selectors cannot match. The sentinel gets one named exemption for those two selectors in that file, with that reason; the A25a precedent is an exemption approved by the coordinator. The lane approves it under "answer your own questions with the recommended option" and records it as a dated line.
   - Holes in `design/canvas/v1/Maps.dc.html`, re-pinned pixel-identical as the Dashboard did: the date line, the two "As of" lines, and any sample date the live page must change. Every hole gets the hole audit (`tests/unit/repin-text-nodes.test.ts`, PR 95).
-- **The keys:** see `docs/tasks/A41-maps-keys.md`. 74 of the 76 page keys are live. `pgAsOf` and `pgNoCol` are off. The rail's tools, territories, note pins, the several-day calendar and opportunity leads are A41c.
+- **The keys:** see `docs/tasks/A41-maps-keys.md`. After T0's two holes the board reads 89 keys. Two page keys are off, `pgAsOf` and `pgNoCol`; every other page key is live. `pgAsOf` and `pgNoCol` are off. The rail's tools, territories, note pins, the several-day calendar and opportunity leads are A41c.
   - The step and the accountable person on a card have no server source in `/api/properties`. T6 adds them to the client from `/api/pipeline` (A27a) if that route gives them, or else they read "unknown".
   - The permit-tag change has no write route. It stays off in A41b and is offered only to the Owner and Admins when it arrives.
+
+### T0 results (2026-12-10)
+- **Holes and re-pin.** The two holes are `pgDateLine` (the date line) and `pgAsOfText` (both "As of" stamps). The pin moves from `07ba49ad…` to `cd95366f…`. The design logic returns the same strings, so the sample renders the same. The "14" nodes are svg attributes and need no holes. The hole audit's Maps entry has no exemptions.
+- **`data-watch`.** The board sets `data-watch` from `pgWatchIds`, which holds property ids. The two sample selectors match only the sample's own pins (`.kit-pin[aria-label^="P-1029,"]`), and the production map draws none, so nothing live can match them. A watched address is shown by `MapHost` as a ring layer.
+- **The client-bundle exemption.** `client-bundle.test.ts` has no per-file allowlist. T8 adds a narrow map of `file -> sentinels` for `Maps-*.css` with the two ids and the reason above, and a test that the live page never draws a `.kit-pin` with those labels.
+- **The mount.** `MapHost` is portalled into `#kit-map`, opaque and covering the design's sample svg. When it fails, `kitMapShow` is false and the board shows `pgMapDown`. The spec is in `types.ts`.
+- **The step on a card** comes from `/api/pipeline`, matched by address when the property has exactly one open job. The accountable person reads "unknown", because no route gives member names to the page.
+- **A tap on a building** with a company property shows that property's card and the building sections. A building with no company property shows the building sections only, with "New lead here" offered through `lead.create`.
+- **The radar grid** stays off in A41b (A41c). The Storms tab shows days and reports.
 
 ### Acceptance checks (part 2)
 - [ ] **The drawer on the screen** (end-to-end, invented data), for each role.

@@ -119,11 +119,12 @@ test("the Owner's /projects/:id is the frame and the Overview on the job's data,
     await expect(page.locator("#sv-main")).toContainText("Permit · added by A28 Owner");
     await sweep();
 
-    // The Photos tab: none yet, and the Owner may add.
+    // The Photos tab: none yet. Uploading from this page is not built (review round 1): the add control is not drawn and a plain line says so.
     await page.getByRole("link", { name: "Photos", exact: true }).first().click();
     await expect(page).toHaveURL(/\?tab=photos$/);
     await expect(page.getByText("0 photos on", { exact: false })).toBeVisible();
-    await expect(page.locator("#pg-ph-in")).toBeAttached();
+    await expect(page.locator("#pg-ph-in")).toHaveCount(0);
+    await expect(page.getByText("This page does not upload photos yet.", { exact: false })).toBeVisible();
     await sweep();
 
     // The History tab lists the job's rows (the Owner sees every one), and Export is offered.

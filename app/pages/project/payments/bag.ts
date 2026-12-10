@@ -170,7 +170,7 @@ function loaded(i: PaymentsInput, head: Exclude<PageData["head"], string>): Bag 
     kitFrTabsList: JOB_TABS.filter(([k]) => mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, jobId) }, "payments", [])),
     ...(o ? {} : { kitFrTrack: [], kitFrStepName: "" }),
   };
-  const funding = o?.funding ? tp("Funding: {1}", o.funding) : t("Funding: not chosen");
+  const funding = o?.funding ? `Funding: ${o.funding}` : t("Funding: not chosen");
   const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, pgOverHref: `/projects/${encodeURIComponent(jobId)}`, pgAgrHref: `/projects/${encodeURIComponent(jobId)}/agreement`, pgFunding: funding };
 
   if (!readsLedger(role)) return { ...common, ...otherRole(i, o?.funding ?? "", head.jobNumber) };
@@ -320,7 +320,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const byId = new Map(events.map((e) => [e.id, e]));
   const rowsList = shown.map((e) => {
     const root = e.relatesTo ? byId.get(e.relatesTo) : undefined;
-    const payer = PAYER[e.payerType] ? tp("from the {1}", PAYER[e.payerType]!) : "";
+    const payer = PAYER[e.payerType] ? tp("Received from the {1}", PAYER[e.payerType]!) : "";
     const meta = e.kind === "released_by_mortgagee" ? tp("Released by the mortgage company · {1}", payer) : e.kind === "refund" ? tp("Refunded to the {1}", PAYER[e.payerType] ?? "") + (e.tender ? ` · ${e.tender}` : "") : [payer, e.tender ?? "", e.reference ? tp("ref {1}", e.reference) : ""].filter(Boolean).join(" · ");
     return {
       kind: KIND[e.kind], pill: PILL[e.kind], amount: dollarText(e.amount), inst: INST_WORD[e.installment], on: dayText(e.occurredOn), meta: cap(meta), hasMeta: !!meta,
@@ -398,7 +398,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     pgWaiver: { ...chip("", t("Lien waiver wording"), t("counsel")), },
     pgCanPay: false, pgNoPay: manage && !sched, pgPayOpen: () => act.open("pay", { f: { date: today ?? "" } }), pgPayX: open === "pay" ? "true" : "false", pgPayTitle: tp("Record payment · {1}", jobNumber), pgPaySave: act.save, pgRecLabel: busy ? t("Recording…") : t("Record"),
     pgReady: !first, pgFirst: first, pgEmpty: !first && events.length === 0,
-    pgFiltered: !!label, pgFiltLabel: label, pgFiltCount: tp("{1} of {2} rows", shown.length, events.length), pgFiltClear: () => act.setFilter(""),
+    pgFiltered: !!label, pgFiltLabel: label, pgFiltCount: tp("{1} of {2} rows shown", shown.length, events.length), pgFiltClear: () => act.setFilter(""),
     pgHasRows: shown.length > 0, pgFiltNone: !!label && !shown.length && events.length > 0,
     pgFiltNoneText: filt === "payout" ? t("No pay-page payment has cleared, so no rows sit behind Payout.") : filt === "credited" ? t("Credits are credit memos, not ledger rows. They are listed with the documents.") : "", pgFiltNoneGen: filt !== "payout" && filt !== "credited",
     pgRowsList: rowsList, pgStats, pgF: F, pgIn, pgErr, pgBad, pgMsg: ui.msg,

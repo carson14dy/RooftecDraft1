@@ -1,0 +1,262 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
+import pg from "pg";
+
+// A34c: /projects/:id/payments-next on a seeded executed job, with the hold released. As the Owner the page draws the frame, the Order card and the
+// Pick list on the job's own orders, and nothing of the design's sample data. As the General contractor on his assigned job, Place order with a typed
+// price paid records the purchase (the price is read back from the server) and saves the delivery day. As Sales no price shows. Synthetic data only.
+// Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS).
+test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
+test.describe.configure({ mode: "serial", timeout: 240_000 });
+test.use({ actionTimeout: 15_000 });
+
+const RUN = 1 + Math.floor(Math.random() * 250);
+const client = (n: number) => ({ "x-forwarded-for": `10.98.${n}.${RUN}` });
+const stamp = Date.now();
+
+interface Login {
+  email: string;
+  password: string;
+}
+let baseURL = "";
+let owner: Login;
+let gc: Login;
+let sales: Login;
+let ownerApi: APIRequestContext;
+let ownerUserId = "";
+let db: pg.Pool;
+let projectId = "";
+let agreementId = "";
+const TYPED_PRICE = "41.37";
+const REF = "R-A35A-1";
+
+async function call(method: "GET" | "POST" | "PATCH", path: string, data?: unknown) {
+  const res = await ownerApi.fetch(path, { method, data });
+  return { status: res.status(), body: await res.json() };
+}
+async function ok(method: "GET" | "POST" | "PATCH", path: string, data?: unknown, expected = 201) {
+  const r = await call(method, path, data);
+  expect(r.status, `${method} ${path}: ${JSON.stringify(r.body)}`).toBe(expected);
+  return r.body;
+}
+const centralDay = (days = 0): string => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(Date.now() + days * 86_400_000)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+};
+
+/** What the design's registry samples: every customer name and job number, and every dollar figure its text holds. */
+function designSample(): { names: string[]; money: string[] } {
+  const text = readFileSync(new URL("../../fixtures/canvas/registry.ts", import.meta.url), "utf8");
+  const at = text.indexOf("const CUSTOMERS = [");
+  const block = text.slice(at, text.indexOf("];", at));
+  const names = [...block.matchAll(/name: '([^']+)'/g)].map((m) => m[1]!).filter((n) => n !== "DeYoung Contracting");
+  const jobIds = (text.match(/P-10\d\d/g) ?? []).filter((id) => id !== "P-1001");
+  return { names: [...new Set(["Lindgren", "Kestrel", "Larkspur", ...names, ...jobIds])], money: [...new Set(text.match(/\$\d[\d,]*(?:\.\d\d)?/g) ?? [])] };
+}
+
+/** A Project with one synthetic owner contact, a measured roof and an approved typed price. */
+async function approvedProject() {
+  const n = (stamp % 1000) * 10 + 300;
+  const created = await ok("POST", "/api/projects", {
+    idempotencyKey: randomUUID(), workType: "replacement", leadSource: "referral", nextAction: "Agreement", nextActionDue: "2026-12-20",
+    contact: { name: "Payments Example", phone: "605-555-0372", consentText: true, email: `materials.${n}@example.test`, consentEmail: true },
+    property: { addressLine: `${n} Pallet Ave`, city: "Sioux Falls", lat: 43.55, lng: -96.74, locationSource: "manual_pin" },
+  });
+  const id = created.project.id as string;
+  const m = await ok("GET", `/api/projects/${id}/measurements`, undefined, 200);
+  const house = (await ok("POST", `/api/properties/${m.property.id}/structures`, { name: "House", kind: "house" })).id as string;
+  const sec = (await ok("POST", `/api/structures/${house}/sections`, { name: "A main", pitch: "6.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", stories: 1, layers: 1, system: "asphalt_shingle" })).id as string;
+  await ok("POST", `/api/projects/${id}/measurements`, { kind: "roof_area", sectionId: sec, value: "2500", method: "sloped_area_on_roof", source: "synthetic tape" });
+  const v = (await ok("POST", `/api/projects/${id}/quote-versions`, { idempotencyKey: randomUUID(), expectedHeadVersionId: null, pricing: { mode: "final-entered", total: "9250.00" } })).version as { id: string };
+  const d = await ok("GET", `/api/quote-versions/${v.id}`, undefined, 200);
+  await ok("POST", `/api/quote-versions/${v.id}/approve`, { revision: d.version.revision, snapshotSha256: d.hashes.snapshotSha256 }, 200);
+  return id;
+}
+
+/** In the test database only: the triggers set aside for one transaction, as tests/integration does. */
+async function inTestDb(sql: string, params: unknown[] = []) {
+  const c = await db.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local session_replication_role = replica");
+    await c.query(sql, params);
+    await c.query("commit");
+  } catch (error) {
+    await c.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
+/** An executed agreement (signed paper, oral notice, synthetic valid-until day), then both windows put in the past and the hold released by the Owner's override. */
+async function executedAgreement(): Promise<{ projectId: string; agreementId: string }> {
+  const id = await approvedProject();
+  const page0 = await ok("GET", `/api/projects/${id}/agreement`, undefined, 200);
+  const contact = page0.contacts[0] as { projectContactId: string; contactId: string; points: { id: string; kind: string }[] };
+  const versionId = page0.eligibleVersions[0].id as string;
+  const prepared = await ok("POST", `/api/quote-versions/${versionId}/agreements`, { idempotencyKey: randomUUID(), signers: [{ projectContactId: contact.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf", ownerCheck: { source: "county_record", on: "2026-11-02" } });
+  const agreement = prepared.agreement as { id: string; versionId: string; hashes: { contract: string; notice: string } };
+  await ok("POST", `/api/contacts/${contact.contactId}/erecords-consent`, { idempotencyKey: randomUUID(), projectId: id, channel: "sms", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" });
+  const phone = contact.points.find((p) => p.kind === "phone")!;
+  const queued = await ok("POST", "/api/deliveries", { idempotencyKey: randomUUID(), mode: "manual", purpose: "agreement", versionId, agreementId: agreement.id, recipients: [{ projectContactId: contact.projectContactId, channel: "sms_carson_phone", contactPointId: phone.id }], linkExpiresOn: centralDay(7) });
+  const d = queued.deliveries[0] as { id: string };
+  const handed = await ok("POST", `/api/deliveries/${d.id}/handoff`, {}, 200);
+  await ok("POST", `/api/deliveries/${d.id}/outcome`, { outcome: "sent", sentAt: new Date().toISOString(), revision: handed.delivery.revision }, 200);
+  const bytes = Buffer.from(`%PDF-1.4\n% synthetic signed paper ${randomBytes(6).toString("hex")}\n%%EOF\n`, "latin1");
+  const up = await ownerApi.fetch(`/api/agreements/${agreement.id}/returns?purpose=signature`, { method: "POST", data: bytes, headers: { "content-type": "application/pdf", "x-rooftec-sha256": createHash("sha256").update(bytes).digest("hex") } });
+  expect([200, 201], `upload ${up.status()}`).toContain(up.status());
+  const now = new Date().toISOString();
+  const sig = await ok("POST", `/api/agreements/${agreement.id}/signatures`, { idempotencyKey: randomUUID(), projectContactId: contact.projectContactId, method: "pdf_returned", returnedFileId: (await up.json()).file.id, signedAtStated: now, noticeAcknowledgedAt: now, contractSha256: agreement.hashes.contract, noticeSha256: agreement.hashes.notice });
+  const noticed = await ok("POST", `/api/agreements/${agreement.id}/oral-notice`, { givenAt: new Date(Date.now() - 1000).toISOString(), givenBy: ownerUserId, revision: sig.agreement.revision }, 200);
+  await inTestDb("update estimate_version set hold_days = 30, valid_until = (now() at time zone 'America/Chicago')::date + 30 where id = $1", [agreement.versionId]);
+  const ran = await ok("POST", `/api/agreements/${agreement.id}/execute`, { idempotencyKey: randomUUID(), revision: noticed.agreement.revision, executedCopyTo: [{ projectContactId: contact.projectContactId, channel: "in_person" }] }, 200);
+  void ran;
+  // Both cancellation windows are in the past: the whole signing is moved 30 days back (test database only), then the Owner releases the hold by override.
+  const shift = "make_interval(days => 30)";
+  await inTestDb(`update agreement set approved_at = approved_at - ${shift}, executed_at = executed_at - ${shift}, oral_notice_at = oral_notice_at - ${shift}, oral_notice_recorded_at = oral_notice_recorded_at - ${shift} where id = $1`, [agreement.id]);
+  await inTestDb(`update agreement_signature set signed_at_stated = signed_at_stated - ${shift}, notice_acknowledged_at = notice_acknowledged_at - ${shift}, recorded_at = recorded_at - ${shift} where agreement_id = $1`, [agreement.id]);
+  await inTestDb("update deadline_clock set starts_at = starts_at - make_interval(days => 30), due_at = due_at - make_interval(days => 30), start_local_day = start_local_day - 30, due_local_day = due_local_day - 30 where agreement_id = $1", [agreement.id]);
+  const page = await ok("GET", `/api/projects/${id}/agreement`, undefined, 200);
+  await ok("POST", `/api/agreements/${agreement.id}/release-hold`, { revision: page.agreement.revision, override: { reason: "Synthetic: both windows ended; mail grace is not set" } }, 200);
+  return { projectId: id, agreementId: agreement.id };
+}
+
+test.beforeAll(async ({ baseURL: base }) => {
+  baseURL = base!;
+  db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  owner = { email: `a34c-owner-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-pass` };
+  const out = execFileSync("node", ["server/cli.js", "bootstrap", "--company", "E2E A34c Roofing", "--email", owner.email, "--name", "A34c Owner"], { env: { ...process.env, NODE_ENV: "production" }, encoding: "utf8" });
+  const anon = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(1) } });
+  expect((await anon.post("/api/auth/reset-password", { data: { token: out.trim().split("\n").at(-1)!, newPassword: owner.password } })).ok()).toBe(true);
+  ownerApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(2) } });
+  expect((await ownerApi.post("/api/auth/sign-in/email", { data: owner })).ok()).toBe(true);
+  ownerUserId = (await ok("GET", "/api/me", undefined, 200)).userId as string;
+  const company = await ok("GET", "/api/company", undefined, 200);
+  await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
+  const invite = async (role: "general_contractor" | "estimator"): Promise<{ login: Login; membershipId: string }> => {
+    const login = { email: `a34c-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
+    const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A34c ${role}`, role } });
+    expect(res.status()).toBe(201);
+    const invited = await res.json();
+    expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
+    return { login, membershipId: invited.member.id as string };
+  };
+  gc = (await invite("general_contractor")).login;
+  sales = (await invite("estimator")).login;
+  await anon.dispose();
+  ({ projectId, agreementId } = await executedAgreement());
+});
+
+
+test.afterAll(async () => {
+  await ownerApi?.dispose();
+  await db?.end();
+});
+
+async function signedIn(browser: Browser, who: Login, n: number, viewport = { width: 1440, height: 900 }) {
+  const ctx = await browser.newContext({ baseURL, viewport, extraHTTPHeaders: client(n), timezoneId: "America/Chicago" });
+  const res = await ctx.request.post("/api/auth/sign-in/email", { data: who, headers: { origin: baseURL } });
+  expect(res.ok(), `sign-in ${res.status()}`).toBe(true);
+  const page = await ctx.newPage();
+  await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+  return { ctx, page };
+}
+
+test("the Owner enters the schedule, records a payment, makes an invoice and a credit memo and hands a paper over, on the page's own bodies", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 3);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.goto(`/projects/${projectId}/payments-next`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Pallet Ave");
+    await expect(page.getByRole("heading", { name: "Installment schedule" })).toBeVisible();
+    await expect(page.getByText("No schedule entered yet, so every installment amount is unknown.")).toBeVisible();
+    // No design sample, no pay link, no send control.
+    const text = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
+    const sample = designSample();
+    expect(sample.names.filter((n) => text.includes(n))).toEqual([]);
+    expect(sample.money.filter((m) => m !== "$0" && text.includes(m))).toEqual([]);
+    // The schedule: three amounts that add up to the contract.
+    const contract = (await call("GET", `/api/projects/${projectId}/payments`)).body.summary.contract as string;
+    const cents = BigInt(contract.replace(".", ""));
+    const a = cents / 3n;
+    const b = cents / 3n;
+    const c = cents - a - b;
+    const fmt = (n: bigint) => `${n / 100n}.${String(n % 100n).padStart(2, "0")}`;
+    await page.getByRole("button", { name: "Enter the installment schedule…" }).click();
+    for (const [i, v] of [fmt(a), fmt(b), fmt(c)].entries()) {
+      await page.locator(`#pg-f-a${i}`).fill(v);
+      await page.locator(`#pg-f-u${i}`).fill(["Signed agreement", "Material delivery", "Completion"][i]!);
+    }
+    await page.getByRole("button", { name: "Save schedule" }).click();
+    await expect(page.getByText("Schedule 1")).toBeVisible();
+    const sched = (await call("GET", `/api/projects/${projectId}/payments`)).body.schedule;
+    expect(sched.known).toBe(true);
+    // Record a payment from the frame's button.
+    await page.getByRole("button", { name: "Record payment…" }).first().click();
+    await page.getByRole("button", { name: "Settled, money received" }).click();
+    await page.getByRole("button", { name: "Deposit", exact: true }).click();
+    await page.locator("#pg-f-amt").fill(fmt(a));
+    await page.getByRole("button", { name: "Homeowner", exact: true }).click();
+    await page.locator("#pg-f-tender").fill("check");
+    await page.locator("#pg-f-ref").fill("4502");
+    await page.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Ledger rows" })).toContainText("Settled");
+    const read = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    expect(read.events).toHaveLength(1);
+    expect(read.events[0]).toMatchObject({ kind: "settled", installment: "deposit", amount: fmt(a), tender: "check", reference: "4502" });
+    expect(read.documents.some((d: { kind: string }) => d.kind === "receipt")).toBe(true);
+    // An invoice for Progress, then a credit memo on it.
+    await page.getByRole("button", { name: "Create invoice…" }).first().click();
+    await page.getByRole("button", { name: /^Progress/ }).click();
+    await page.getByRole("button", { name: "Create invoice", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Documents" })).toContainText("Progress invoice");
+    await page.getByRole("button", { name: "Credit memo on the progress invoice" }).click();
+    await page.locator("#pg-f-amt").fill("10.00");
+    await page.locator("#pg-f-why").fill("Synthetic credit");
+    await page.getByRole("button", { name: "Create credit memo" }).click();
+    await expect(page.getByRole("list", { name: "Documents" })).toContainText("Credit memo");
+    // Hand the invoice over in person: a draft, approved, then marked handed.
+    await page.getByRole("button", { name: "Hand over in person…" }).click();
+    const sheet = page.locator("#pg-67");
+    await sheet.getByRole("button", { name: "Progress invoice" }).first().click();
+    await sheet.locator("button.kit-opt, [role=checkbox]").last().click();
+    await sheet.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByRole("list", { name: "Hand-overs" })).toContainText("Draft");
+    const hand = page.getByRole("list", { name: "Hand-overs" }).locator("li", { hasText: "Progress invoice" });
+    await hand.getByRole("button", { name: "Approve the hand-over" }).click();
+    await hand.getByRole("button", { name: "Mark the hand-over handed" }).click();
+    await expect(hand).toContainText("Handed");
+    // No send control, no pay link, no card field.
+    const after = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
+    for (const s of ["Send by email", "Send by text", "Pay now", "pay link", "Card number"]) expect(after, s).not.toContain(s);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the General contractor reads the line and no amount; Sales read the word", async ({ browser }) => {
+  const g = await signedIn(browser, gc, 4);
+  try {
+    await g.page.goto(`/projects/${projectId}/payments-next`);
+    await expect(g.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
+    const text = await g.page.locator("#sv-main").innerText();
+    expect(text).not.toMatch(/\$\d/);
+    expect(text).not.toContain("Payments recorded");
+  } finally {
+    await g.ctx.close();
+  }
+  const s = await signedIn(browser, sales, 5);
+  try {
+    await s.page.goto(`/projects/${projectId}/payments-next`);
+    await expect(s.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
+    await expect(s.page.locator("#sv-main")).not.toContainText("Payments recorded");
+  } finally {
+    await s.ctx.close();
+  }
+});

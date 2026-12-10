@@ -150,7 +150,7 @@ describe("the Owner's page on the job's own payments", () => {
     expect(sch.canEdit).toBe(false);
     const rows = b.pgRowsList as Array<{ kind: string; amount: string; inst: string; meta: string; by: string; acts: unknown[] }>;
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: "Settled", amount: "$3,000.00", inst: "Deposit", meta: "From the homeowner · check · ref 4502", acts: [] });
+    expect(rows[0]).toMatchObject({ kind: "Settled", amount: "$3,000.00", inst: "Deposit", meta: "Received from the homeowner · check · ref 4502", acts: [] });
     expect(rows[0]!.by).toMatch(/^Recorded Dec 2, 2026, 12:00 pm by Wren Tester$/);
     const stats = b.pgStats as Array<{ label: string; value: string; note: string }>;
     expect(Object.fromEntries(stats.map((s) => [s.label, s.value]))).toMatchObject({ Contract: "$9,250.00", Collected: "$3,000.00", Outstanding: "$6,250.00", "Remaining not invoiced": "$6,250.00", Payout: "unknown" });
@@ -180,7 +180,7 @@ describe("the Owner's page on the job's own payments", () => {
 
   it("Record payment and Create invoice are the frame's buttons, since the in-card button is behind pgCanPay", () => {
     const acts = bagOf(ownerData({ payments: full({ events: [] }) })).kitFrActs as Array<{ label: string; isBtn: boolean }>;
-    expect(acts.map((a) => a.label)).toEqual(["Record payment…"]);
+    expect(acts.map((a) => a.label)).toEqual(["Create invoice…", "Record payment…"]);
     expect(acts.every((a) => a.isBtn)).toBe(true);
   });
 
@@ -209,7 +209,7 @@ describe("the Owner's page on the job's own payments", () => {
     const all = bagOf(d);
     expect(all.pgRowsList as unknown[]).toHaveLength(2);
     const pending = bagOf(d, { ui: { ...NO_UI, filter: "pending" } });
-    expect(pending).toMatchObject({ pgFiltered: true, pgFiltLabel: "Pending", pgFiltCount: "1 of 2 rows" });
+    expect(pending).toMatchObject({ pgFiltered: true, pgFiltLabel: "Pending", pgFiltCount: "1 of 2 rows shown" });
     expect((pending.pgRowsList as Array<{ inst: string }>).map((r) => r.inst)).toEqual(["Progress"]);
     const failed = bagOf(d, { ui: { ...NO_UI, filter: "failed" } });
     expect(failed).toMatchObject({ pgHasRows: false, pgFiltNone: true, pgFiltNoneGen: true });

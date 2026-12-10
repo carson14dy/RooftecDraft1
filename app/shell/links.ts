@@ -74,7 +74,7 @@ export const OLD: Readonly<Record<string, string>> = {
   Canvass: "/map?tab=canvass",
   "Canvass-Phone": "/map?tab=canvass",
   Pricebook: "/pricebook",
-  Tools: "/planned/calendar",
+  Tools: "/tools",
   TeamHub: "/planned/team",
   "TeamHub-Customers": "/pipeline",
   "TeamHub-People": "/planned/team",

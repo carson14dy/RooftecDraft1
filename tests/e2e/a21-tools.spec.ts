@@ -5,7 +5,7 @@ import { expect, request as apiRequest, test } from "@playwright/test";
 
 // A21: Tools, Notes and Tasks, on the live app. The Owner adds a note, edits its title and body, reloads and sees it (the body as plain
 // text); the formatting buttons that cannot persist are not drawn; a task added with "tomorrow #P-n" sits under "Coming up" with a job
-// chip that leads to the job; done, Undo, and it is open again; a tool not live yet (/tools/inbox) lands on the old calendar address. (A22: /tools opens
+// chip that leads to the job; done, Undo, and it is open again; Activity (/tools/inbox) is live since A23. (A22: /tools opens
 // the Calendar, so this test goes to /tools/notes; the Calendar is tests/e2e/a22-calendar.spec.ts.)
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
@@ -147,8 +147,9 @@ test("the Owner keeps a note and a task on the Tools page", async ({ context, pa
   await page.keyboard.press("Escape");
   expect((await context.request.put("/api/me/language", { data: { language: "en" }, headers: { origin: baseURL! } })).ok()).toBe(true);
 
-  // The tools not live yet land on the old address; any other name is the 404.
+  // A23: Activity is live, so /tools/inbox stays; any other name is the 404.
   await page.goto("/tools/inbox");
-  await expect(page).toHaveURL(/\/planned\/calendar$/);
+  await expect(page).toHaveURL(/\/tools\/inbox$/);
+  await expect(page.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
   expect((await context.request.get("/tools/nonsense", { maxRedirects: 0 })).status()).toBe(404);
 });

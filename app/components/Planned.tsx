@@ -30,22 +30,6 @@ export const PLANNED: readonly PlannedItem[] = [
     note: "No plan task names a dashboard. Drive times and routing are not in the plan and would need a paid or licensed service.",
   },
   {
-    key: "calendar",
-    label: "Calendar",
-    icon: "calendar",
-    holds: "Install dates and deliveries on a calendar.",
-    task: "T15",
-    note: "Install scheduling is part of T15. Syncing with an outside calendar comes after the pilot.",
-  },
-  {
-    key: "planner",
-    label: "Planner",
-    icon: "clipboard",
-    holds: "Tasks, time blocks and crew capacity.",
-    task: null,
-    note: "The plan has no task, time-block or capacity model.",
-  },
-  {
     key: "aerial",
     label: "Aerial Imagery",
     icon: "drone",
@@ -112,8 +96,8 @@ export const PLANNED: readonly PlannedItem[] = [
   },
 ];
 
-/** The six sidebar items that are not built, in the sidebar's order. */
-export const PLANNED_NAV = ["dashboard", "calendar", "planner", "aerial", "documents", "productivity"] as const;
+/** The sidebar items that are not built (Calendar and Planner are the live Tools, A23), in the sidebar's order. */
+export const PLANNED_NAV = ["dashboard", "aerial", "documents", "productivity"] as const;
 
 export const plannedItem = (key: string | undefined): PlannedItem | undefined => PLANNED.find((p) => p.key === key);
 

@@ -5,7 +5,7 @@ import { STEP_LABELS, type Step } from "@rooftec/domain";
 
 import { api, newKey } from "../../lib/api";
 import { stageColor, type Stage } from "../../ui/runtime";
-import type { AvailabilityAnswer, BookingRecord, BookingsAnswer, CalEvent, CalFeed, CalendarData, JobRef, ListRecord, NoteRecord, TaskRecord, ToolsData } from "./values";
+import type { ActivityAnswer, ActivityData, ActivityFilter, AvailabilityAnswer, BookingRecord, BookingsAnswer, CalEvent, CalFeed, CalendarData, JobRef, ListRecord, NoteRecord, TaskRecord, ToolsData, WebsiteAnswer, WebsiteData } from "./values";
 
 /** An open job the member may link, with the id the job's address needs. */
 export interface ToolsJob extends JobRef {
@@ -151,4 +151,39 @@ export async function loadCalendar(range?: { from: string; to: string }): Promis
     availability: av.status === "fulfilled" ? av.value : null,
     contactText: ct.status === "fulfilled" && ct.value ? ct.value.text : null,
   };
+}
+
+// ---- Activity and Website (A23): the engine's routes under /api/tools (server/tools/activity.ts and website.ts)
+/** One page of the feed: the filter's rows, older than `before` when given. The engine's `nextBefore` says whether more are waiting. */
+export async function activity(filter: ActivityFilter | string, before?: string | null): Promise<ActivityAnswer> {
+  const q = new URLSearchParams({ filter });
+  if (before) q.set("before", before);
+  return api<ActivityAnswer>("GET", "/api/tools/activity?" + q.toString());
+}
+/** A read that fails is "unavailable" (never "none", invariant 6). */
+export async function loadActivity(filter: ActivityFilter | string): Promise<ActivityData> {
+  try {
+    return { state: "ready", answer: await activity(filter) };
+  } catch {
+    return { state: "unavailable", answer: null };
+  }
+}
+/** The next page, put after the rows already shown. A page that cannot be read leaves what is shown, and the caller says so. */
+export async function loadMoreActivity(have: ActivityAnswer): Promise<ActivityAnswer> {
+  const next = await activity(have.filter ?? "all", have.nextBefore);
+  return { ...next, rows: [...have.rows, ...next.rows] };
+}
+export async function website(): Promise<WebsiteAnswer> {
+  return api<WebsiteAnswer>("GET", "/api/tools/website");
+}
+export async function loadWebsite(): Promise<WebsiteData> {
+  try {
+    return { state: "ready", answer: await website() };
+  } catch {
+    return { state: "unavailable", answer: null };
+  }
+}
+/** File an inquiry as a lead (A19's route, lead.create). The engine makes the Project, or returns the one a first press made. */
+export async function fileInquiry(id: string, input: { workType: string; nextAction: string; nextActionDue: string }): Promise<{ created: boolean; reason: string }> {
+  return api("POST", `/api/inquiries/${encodeURIComponent(id)}/file`, input);
 }

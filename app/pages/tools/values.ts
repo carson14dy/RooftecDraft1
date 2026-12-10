@@ -155,7 +155,8 @@ export interface BookingRecord {
   outsideAvailability?: boolean;
   availabilityReasons?: readonly string[];
 }
-export interface BookingsAnswer { can?: CalRights; bookings: readonly BookingRecord[] }
+/** `seesJobs`: the viewer may read jobs, so a request with no job on it matches none (without it, a job may exist and be hidden). */
+export interface BookingsAnswer { can?: CalRights; seesJobs?: boolean; bookings: readonly BookingRecord[] }
 /** One day of the weekly hours: null is closed. Sunday first. */
 export type WeekHours = readonly ({ open: string; close: string } | null)[];
 export interface AvailabilityAnswer {
@@ -207,6 +208,8 @@ export interface ToolsUi {
   copy?: { state: "" | "copied" | "refused"; reason: string };
   /** The plain answer after accept or decline. */
   bkMsg?: string;
+  /** A Calendar write and its refetch are in flight: Accept, Decline and Confirm are held (drawn disabled) until it ends. */
+  calBusy?: boolean;
 }
 /**
  * The parts of the page left undrawn (single user; the engine stores plain text), found by their place in the pinned markup and
@@ -553,6 +556,7 @@ export function hoursRows(week: WeekHours | null): { d: string; t: string }[] {
   return rows;
 }
 
+const UNAVAILABLE = "The calendar cannot be shown right now. That is not the same as none.";
 const NO_RIGHTS: CalRights = { write: false, office: false, decide: false, settings: false };
 
 function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneFallback: string): { keys: Bag; panel: { ready: boolean; first: boolean; loading: boolean; unavailable: boolean } } {
@@ -603,7 +607,7 @@ function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneF
     });
     const isToday = d === today;
     return {
-      w: WEEKDAYS[dowOf(d)]!, n: String(Number(d.slice(8, 10))), hours: hoursText(week?.[dowOf(d)]), cls: isToday ? " is-today" : "", items, none: !items.length && !chips.length, chips, anyChip: chips.length > 0,
+      w: WEEKDAYS[dowOf(d)]!, n: String(Number(d.slice(8, 10))), hours: week ? hoursText(week[dowOf(d)]) : "", cls: isToday ? " is-today" : "", items, none: !items.length && !chips.length, chips, anyChip: chips.length > 0,
       label: FULL_DAYS[dowOf(d)] + ", " + dateWord(d) + (isToday ? ", today" : ""), on: i === dayIx ? "true" : "false", pick: () => { if (ui.calDay !== i) act.calDay?.(i); },
     };
   });
@@ -635,12 +639,14 @@ function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneF
   }
 
   // ---- event types, booking contact, availability
+  // A read that failed is null, and is never drawn as an answer: no "Bookable", no "Off", no "Not set" (invariant 6).
   const av = cal?.availability ?? null;
   const TYPES = [{ type: "inspection" as const, on: av?.allowInspection !== false }, { type: "estimate_review" as const, on: av?.allowEstimateReview !== false }];
   const copy = ui.copy ?? { state: "", reason: "" };
   const copyLabel = copy.state === "copied" ? "Copied" : copy.state === "refused" ? copy.reason : "Copy booking contact";
   const rows = hoursRows(week);
-  rows.push({ d: "Booking notice", t: av?.noticeHours != null ? plural(av.noticeHours, "hour", "hours") : "Not set" }, { d: "Most per day", t: av?.dailyCap != null ? String(av.dailyCap) : "Not set" });
+  if (av) rows.push({ d: "Booking notice", t: av.noticeHours != null ? plural(av.noticeHours, "hour", "hours") : "Not set" }, { d: "Most per day", t: av.dailyCap != null ? String(av.dailyCap) : "Not set" });
+  else rows.push({ d: UNAVAILABLE, t: "" });
 
   // ---- bookings: Upcoming and Past are the viewer's visit-like events from the feed; Pending is the requests
   const bk = ui.bkTab === "pend" || ui.bkTab === "past" ? ui.bkTab : "up";
@@ -652,29 +658,31 @@ function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneF
   const upcoming = isDay(today) ? visitLike.filter((e) => e.startsOn >= today).sort((a, b) => (a.startsOn + timed(a)).localeCompare(b.startsOn + timed(b))).map(line) : [];
   const past = isDay(today) ? visitLike.filter((e) => e.startsOn < today).sort((a, b) => (b.startsOn + timed(b)).localeCompare(a.startsOn + timed(a))).map(line) : [];
   const pending = (cal?.bookings?.bookings ?? []).filter((b) => b.state === "pending").sort((a, b) => a.requestedStart.localeCompare(b.requestedStart));
+  const seesJobs = cal?.bookings?.seesJobs === true;
   const pendLine = (b: BookingRecord) => {
     const at = localOf(b.requestedStart, zone);
     return {
       t: word(b.eventType) + (at ? " · " + dayWord(at.day) + ", " + clockText(at.time) : ""),
-      s: [b.addressLine ?? "", b.jobNumber ?? "matches no job", ...(b.availabilityReasons ?? []).map((r) => REASON_WORD[r] ?? "")].filter(Boolean).join(" · "), c: NEUTRAL,
+      s: [b.addressLine ?? "", b.jobNumber ?? (seesJobs ? "matches no job" : ""), ...(b.availabilityReasons ?? []).map((r) => REASON_WORD[r] ?? "")].filter(Boolean).join(" · "), c: NEUTRAL,
     };
   };
   const list = bk === "up" ? upcoming : bk === "past" ? past : pending.map(pendLine);
   const canAnswer = can.decide && can.write;
   const target = pending[0];
   const msg = ui.bkMsg ?? "";
+  const busy = ui.calBusy === true;
   const keys: Bag = {
     pgWkThis: wk === "this" ? "true" : "false", pgWkNext: wk === "next" ? "true" : "false", pgCvDay: cv === "day" ? "true" : "false", pgCvWeek: cv === "week" ? "true" : "false",
     pgPickThis: () => { if (wk !== "this") act.calWeek?.("this"); }, pgPickNext: () => { if (wk !== "next") act.calWeek?.("next"); },
     pgPickDay: () => { if (cv !== "day") act.calView?.("day"); }, pgPickWeek: () => { if (cv !== "week") act.calView?.("week"); },
     pgCols: cv === "day" && cols[dayIx] ? [cols[dayIx]] : cols, pgDays: cols, pgIsDay: cv === "day", pgWeekCls: cv === "day" ? " is-day" : "",
     pgCalRange: range, pgCalCount: count,
-    pgCalFirst: { first: "No appointments yet.", loading: "Loading the calendar…", un: "The calendar cannot be shown right now. That is not the same as none." },
+    pgCalFirst: { first: "No appointments yet.", loading: "Loading the calendar…", un: UNAVAILABLE },
     pgNewAppt: noop, pgCanAdd: false, pgE,
-    pgEConfirm: () => { if (ev) act.confirmEvent?.(ev); },
-    pgECancel: (e?: { currentTarget?: unknown }) => { if (ev) act.cancelEvent?.(ev, e?.currentTarget); },
+    pgEConfirm: () => { if (ev && !busy) act.confirmEvent?.(ev); },
+    pgECancel: (e?: { currentTarget?: unknown }) => { if (ev && !busy) act.cancelEvent?.(ev, e?.currentTarget); },
     pgEArrived: noop, pgERecord: noop, pgEResched: noop,
-    pgTypes: TYPES.map((t) => ({
+    pgTypes: !av ? [] : TYPES.map((t) => ({
       name: KIND_WORD[t.type]!, meta: t.on ? "Bookable" : "Off the booking page", c: NEUTRAL, on: t.on ? "true" : "false", aria: KIND_WORD[t.type] + " bookable",
       toggle: () => { if (can.settings) act.toggleType?.(t.type, !t.on); },
     })),
@@ -683,11 +691,11 @@ function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneF
     pgBkTabs: ([["up", "Upcoming"], ["pend", "Pending"], ["past", "Past"]] as const).map(([k, l]) => ({
       label: l + (k === "pend" && pending.length ? " · " + pending.length : ""), on: bk === k ? "true" : "false", pick: () => { if (bk !== k) act.bkTab?.(k); },
     })),
-    pgBkList: list, pgBkNone: list.length === 0, pgBkNoneText: bk === "pend" ? "No booking requests waiting." : "Nothing here.",
+    pgBkList: list, pgBkNone: list.length === 0, pgBkNoneText: bk === "pend" ? (cal?.bookings ? "No booking requests waiting." : UNAVAILABLE) : "Nothing here.",
     pgBkPend: bk === "pend", pgBkOpen: bk === "pend" && canAnswer && !!target && !msg, pgBkRo: bk === "pend" && !canAnswer, pgBkDone: bk === "pend" && !!msg, pgBkMsg: msg,
     pgBkAcc: false, pgBkFiled: "", pgBkFileShow: false, pgBkFile: noop,
-    pgBkAccept: () => { if (target) act.bkAccept?.(target); },
-    pgBkDecline: (e?: { currentTarget?: unknown }) => { if (target) act.bkDecline?.(target, e?.currentTarget); },
+    pgBkAccept: () => { if (target && !busy) act.bkAccept?.(target); },
+    pgBkDecline: (e?: { currentTarget?: unknown }) => { if (target && !busy) act.bkDecline?.(target, e?.currentTarget); },
     pgBkResched: noop,
   };
   return { keys, panel };

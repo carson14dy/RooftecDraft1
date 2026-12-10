@@ -187,7 +187,11 @@ test("the Owner works the Calendar: a chip and an event on the company's day, co
   await bookings.getByRole("button", { name: "Accept" }).click();
   await expect(page.locator(".sh-toasts")).toContainText("Booking request accepted.");
   await expect(page.locator(".sh-toasts button", { hasText: "Undo" })).toHaveCount(0);
-  await expect(bookings).not.toContainText(chicagoClock(first) + ", "); // gone from Pending; the next request is at the front
+  // The refetch after the accept has landed: Pending counts one request, and the first one's line is gone (the next is at the front).
+  // Declining before this would target the request just accepted (the engine answers 409 and the dialog stays open).
+  await expect(main.getByRole("button", { name: /^Pending/ })).toHaveText(/^Pending · 1$/);
+  await expect(bookings.getByText("301 Booking Ln")).toHaveCount(0);
+  await expect(bookings.getByText("302 Booking Ln")).toBeVisible();
   await bookings.getByRole("button", { name: "Decline" }).click();
   await expect(dlg).toBeVisible();
   await dlg.getByRole("button", { name: "Decline", exact: true }).click();

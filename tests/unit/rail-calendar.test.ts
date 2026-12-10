@@ -6,7 +6,7 @@ import { viewerFrom } from "../../app/lib/viewer";
 import type { CalEvent, CalFeed } from "../../app/pages/tools/values";
 import { LIVE_LOCAL, liveValues } from "../../app/shell/popups/live";
 import { PopupManager } from "../../app/shell/popups/manager";
-import { afterCalRead, NO_CAL_HELD, NO_RAIL_CAL, type RailCalState } from "../../app/shell/popups/rail-cal";
+import { afterCalRead, NO_CAL_HELD, NO_RAIL_CAL, onReopen, whenNoRead, type RailCalState } from "../../app/shell/popups/rail-cal";
 import { localStore } from "../../app/shell/popups/state";
 import { NO_PEOPLE, viewerRecord } from "../support/viewer-record";
 
@@ -79,6 +79,27 @@ describe("the rail's Calendar popup shows the feed's today and next events (A22)
     expect(afterCalRead(good, "c:u1", null).state).toMatchObject({ state: "ready", stale: true });
     expect(afterCalRead(good, "c:u2", null).state).toMatchObject({ state: "unavailable", feed: null });
     expect(afterCalRead(NO_CAL_HELD, "c:u1", null).state.state).toBe("unavailable");
+  });
+
+  it("the count counts events only: a legal date is a row, not an event", () => {
+    const chip = { kind: "ftc", category: "legal", label: "x", jobNumber: "P-0009", projectId: "p9", sourceId: "s", day: "2026-12-10" };
+    const v = values(ready(feed({ events: [ev("a")], chips: [chip, { ...chip, kind: "sd_signing", sourceId: "t" }] })));
+    expect(v.shCalItems).toHaveLength(3);
+    expect(v.shCalCount).toBe("1 event · Times are Central");
+    expect(values(ready(feed({ chips: [chip] }))).shCalCount).toBe("");
+  });
+
+  it("opening again marks the held feed out of date until the new read lands; offline with nothing read is unavailable, never Loading", () => {
+    const held = afterCalRead(NO_CAL_HELD, "c:u1", feed());
+    expect(onReopen(held, "c:u1").state).toMatchObject({ state: "ready", stale: true });
+    expect(onReopen(held, "c:u2")).toBe(held);
+    expect(onReopen(NO_CAL_HELD, "c:u1")).toBe(NO_CAL_HELD);
+    expect(afterCalRead(onReopen(held, "c:u1"), "c:u1", feed()).state.stale).toBe(false);
+    expect(whenNoRead(NO_RAIL_CAL, true)).toMatchObject({ state: "unavailable", feed: null });
+    expect(whenNoRead(NO_RAIL_CAL, false)).toBe(NO_RAIL_CAL);
+    const keep = ready(feed());
+    expect(whenNoRead(keep, true)).toBe(keep);
+    expect(values(whenNoRead(NO_RAIL_CAL, true)).shCalCount).toMatch(/cannot be shown/);
   });
 
   it("the pinned booking card (its sample line and address) stays undrawn", () => {

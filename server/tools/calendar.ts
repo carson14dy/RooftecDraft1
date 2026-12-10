@@ -217,12 +217,15 @@ async function rangeOf(c: pg.PoolClient, query: Record<string, unknown>): Promis
   return { from, to, timeZone };
 }
 
-/** Whether the company has any event, schedule entry, visit or booking at all, whatever the range (what the viewer may see of them). */
+/**
+ * Whether the company has any event, schedule entry, visit or booking at all, whatever the range (what the viewer may see of them).
+ * A cancelled appointment and a declined request are not "something on the calendar": a company with only those is still at first use.
+ */
 async function hasAnyOf(c: pg.PoolClient, a: Actor): Promise<boolean> {
   const jobs = seesJobs(a);
   const { rows } = await c.query<{ any: boolean }>(
-    `select exists (select 1 from calendar_event e left join project p on p.company_id = e.company_id and p.id = e.project_id where p.id is null or p.deleted_at is null)
-         or exists (select 1 from booking_request b left join project p on p.company_id = b.company_id and p.id = b.project_id where p.id is null or p.deleted_at is null)
+    `select exists (select 1 from calendar_event e left join project p on p.company_id = e.company_id and p.id = e.project_id where e.state <> 'cancelled' and (p.id is null or p.deleted_at is null))
+         or exists (select 1 from booking_request b left join project p on p.company_id = b.company_id and p.id = b.project_id where b.state <> 'declined' and (p.id is null or p.deleted_at is null))
          or ($1::boolean and exists (select 1 from schedule_entry e join project p on p.company_id = e.company_id and p.id = e.project_id
               where not exists (select 1 from schedule_entry n where n.company_id = e.company_id and n.supersedes_id = e.id) and e.status <> 'cancelled' and p.deleted_at is null))
          or ($1::boolean and exists (select 1 from appointment x join project p on p.company_id = x.company_id and p.id = x.project_id where x.state <> 'cancelled' and p.deleted_at is null)) as any`,
@@ -593,7 +596,7 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
   // ---------- bookings ----------
   api.get("/tools/bookings", route("calendar.read", async (_req, a, c) => {
     const { rows } = await c.query<BookingRow>(`select ${BOOKING_COLS} from booking_request b order by (b.state = 'pending') desc, b.requested_start, b.id limit 500`);
-    return { body: { bookings: await bookingView(c, a, rows, true), can: canOf(a) } };
+    return { body: { bookings: await bookingView(c, a, rows, true), can: canOf(a), seesJobs: seesJobs(a) } };
   }));
 
   api.post("/tools/bookings/:id/accept", route("calendar.write", async (req, a, c) => {

@@ -30,6 +30,16 @@ export function afterCalRead(held: RailCalHeld, who: string, feed: CalFeed | nul
   return { who, state: { state: "unavailable", feed: null, stale: false } };
 }
 
+/** A person opens the popup again: the feed held is what was read before, so it is marked out of date until the new read lands. */
+export function onReopen(held: RailCalHeld, who: string): RailCalHeld {
+  return held.who === who && held.state.state === "ready" && !held.state.stale ? { who, state: { ...held.state, stale: true } } : held;
+}
+
+/** What the popup shows when no read can be made (offline) or none has landed: the held feed, else "unavailable", never "Loading" for good. */
+export function whenNoRead(state: RailCalState, offline: boolean): RailCalState {
+  return offline && state.state === "loading" ? { state: "unavailable", feed: null, stale: false } : state;
+}
+
 export const CAL_LINK = "/tools/cal";
 const NEUTRAL = "#8A97A6";
 const KIND: Record<string, string> = {
@@ -54,6 +64,8 @@ export interface RailCalInput {
 
 /** One row of the list, with the day it belongs to and its sort time. */
 interface Row {
+  /** An event (counted) or a legal or money date (not an event). */
+  kind: "event" | "chip";
   day: string;
   at: string;
   time: string;
@@ -64,10 +76,10 @@ interface Row {
 const eventRow = (e: CalEvent, day: string, showDay: boolean): Row => {
   const title = e.source === "calendar" ? e.title : (KIND[e.kind] ?? "Office") + (e.jobNumber ? " " + e.jobNumber : "");
   const sub = [showDay ? WEEKDAY[dow(day)]!.slice(0, 3) + " " + dateWord(day) : "", e.state === "tentative" ? "Tentative" : "", e.addressLine ?? ""].filter(Boolean).join(" · ");
-  return { day, at: e.startTime ?? "99:99", time: e.startTime ? clockText(e.startTime) : "All day", title, sub };
+  return { kind: "event", day, at: e.startTime ?? "99:99", time: e.startTime ? clockText(e.startTime) : "All day", title, sub };
 };
 const chipRow = (c: CalChip, day: string, showDay: boolean): Row => ({
-  day, at: "99:99", time: "All day", title: (CHIP_WORD[c.kind] ?? "Deadline") + (c.jobNumber ? " · " + c.jobNumber : ""),
+  kind: "chip", day, at: "99:99", time: "All day", title: (CHIP_WORD[c.kind] ?? "Deadline") + (c.jobNumber ? " · " + c.jobNumber : ""),
   sub: showDay ? WEEKDAY[dow(day)]!.slice(0, 3) + " " + dateWord(day) : "",
 });
 
@@ -113,7 +125,7 @@ export function railCalValues(i: RailCalInput): Bag {
     }
     rows.sort((a, b) => (a.day + a.at).localeCompare(b.day + b.at));
   }
-  const events = feed ? rows.length : 0;
+  const events = feed ? rows.filter((r) => r.kind === "event").length : 0;
   const first = !!feed && !feed.hasAny;
   const count =
     state.state === "loading" ? "Loading the calendar…"

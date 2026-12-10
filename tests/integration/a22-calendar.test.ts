@@ -198,6 +198,24 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
       expect(r.body.events).toEqual([]);
     });
 
+    it("hasAny ignores a cancelled appointment and a declined booking request: those leave the company at first use", async () => {
+      const far = dayFrom(tz, 201);
+      const made = await api(w.ownerB, "POST", "calendar/events", event({ startsOn: far }));
+      expect(made.status).toBe(201);
+      expect((await api(w.ownerB, "GET", "calendar")).body.hasAny).toBe(true);
+      // Every event the company holds is cancelled: nothing live is left.
+      const live = await w.pool.query<{ id: string; revision: number }>("select id, revision from calendar_event where company_id = $1 and state <> 'cancelled'", [w.companyB]);
+      for (const e of live.rows) expect((await api(w.ownerB, "PATCH", `calendar/events/${e.id}`, { revision: e.revision, state: "cancelled", cancelReason: "Synthetic" })).status).toBe(200);
+      expect((await api(w.ownerB, "GET", "calendar")).body.hasAny).toBe(false);
+      // A pending request counts; once declined it does not.
+      const b = await withTenant(w.requests, { companyId: w.companyB, userId: w.ownerB.userId }, (c) =>
+        recordBookingRequest(c, w.companyB, { eventType: "inspection", requestedStart: new Date(Date.now() + 400 * DAY_MS).toISOString(), requestedEnd: new Date(Date.now() + 400 * DAY_MS + 3_600_000).toISOString(), addressLine: "7 Synthetic Rd", notes: "Synthetic request." }),
+      );
+      expect((await api(w.ownerB, "GET", "calendar")).body.hasAny).toBe(true);
+      expect((await api(w.ownerB, "POST", `bookings/${b.id}/decline`, { revision: 1, reason: "Synthetic no" })).status).toBe(200);
+      expect((await api(w.ownerB, "GET", "calendar")).body.hasAny).toBe(false);
+    });
+
     it("can follows the role, on the feed and on the booking list", async () => {
       const all = { write: true, office: true, decide: true, settings: true };
       const staff = { write: true, office: true, decide: true, settings: false };

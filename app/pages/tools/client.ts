@@ -130,7 +130,7 @@ export async function saveBookingContact(v: { bookingEmail?: string | null; book
 /**
  * The Calendar tab's reads. The week is the feed's: with no range, this week in the company's zone. A feed that fails is "unavailable"
  * (never "none", invariant 6); the booking requests, the availability and the contact are secondary, and a read that fails leaves them
- * out (null), which the board draws as no requests, "bookable" types and no contact.
+ * out (null). The board draws a null as "cannot be shown right now" (never as no requests, "Bookable", "Off" or "Not set"), and no contact.
  */
 export async function loadCalendar(range?: { from: string; to: string }): Promise<CalendarData> {
   let feed: CalFeed;

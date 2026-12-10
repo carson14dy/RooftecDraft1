@@ -119,6 +119,22 @@ export function ToolsPage() {
   const [data, setData] = useState<ToolsLoad>(EMPTY);
   const [cal, setCal] = useState<CalendarData | undefined>(undefined);
   const [reason, setReason] = useState<ReasonFor | null>(null);
+  // A Calendar write and the read that follows it are one step: until it ends, Accept, Decline and Confirm are held (a second press
+  // would quote the revision just used, or answer the request that is already answered).
+  // The hold is in the handlers only: pgOff stays for a real loss of connection (its markup says "needs a connection", false during a write).
+  const [calBusy, setCalBusy] = useState(false);
+  const calBusyRef = useRef(false);
+  const hold = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    if (calBusyRef.current) return undefined;
+    calBusyRef.current = true;
+    setCalBusy(true);
+    try {
+      return await fn();
+    } finally {
+      calBusyRef.current = false;
+      setCalBusy(false);
+    }
+  };
   const toolRef = useRef(tool);
   toolRef.current = tool;
   // The shown week: "this" asks the engine for its default (this week in the company's zone); "next" is that week's Sunday plus seven days.
@@ -450,7 +466,7 @@ export function ToolsPage() {
       m.toggle("PG-EV", { currentTarget: (anchor ?? null) as EventTarget | null });
     },
     confirmEvent: (event) => {
-      void (async () => {
+      void hold(async () => {
         if (!online) return toast(OFFLINE_CAL);
         try {
           await confirmEvent(event);
@@ -460,15 +476,16 @@ export function ToolsPage() {
           toast(e instanceof ApiError ? e.message : CAL_DOWN);
         }
         await refresh();
-      })();
+      });
     },
     cancelEvent: (event, anchor) => {
+      if (calBusyRef.current) return;
       setReason({ kind: "cancel", event });
       m.open("K6", (anchor ?? null) as Element | null);
     },
     bkTab: (tab) => setUi((u) => ({ ...u, bkTab: tab })),
     bkAccept: (b) => {
-      void (async () => {
+      void hold(async () => {
         if (!online) return toast(OFFLINE_CAL);
         try {
           await acceptBooking(b);
@@ -477,14 +494,15 @@ export function ToolsPage() {
           toast(e instanceof ApiError ? e.message : CAL_DOWN);
         }
         await refresh();
-      })();
+      });
     },
     bkDecline: (b, anchor) => {
+      if (calBusyRef.current) return;
       setReason({ kind: "decline", booking: b });
       m.open("K6", (anchor ?? null) as Element | null);
     },
     toggleType: (type, on) => {
-      void (async () => {
+      void hold(async () => {
         if (!online) return toast(OFFLINE_CAL);
         try {
           await setTypeAllowed(calRef.current?.availability?.revision ?? 0, type, on);
@@ -492,7 +510,7 @@ export function ToolsPage() {
           toast(e instanceof ApiError ? e.message : CAL_DOWN);
         }
         await refresh();
-      })();
+      });
     },
     copyContact: () => {
       void (async () => {
@@ -574,7 +592,7 @@ export function ToolsPage() {
   // ---- the board's values
   const open = bag.shp?.PGLISTS ? "PG-LISTS" : bag.shp?.PGLINKJOB ? "PG-LINKJOB" : bag.shp?.PGEV ? "PG-EV" : null;
   const values: Record<string, any> = (() => {
-    const v: Record<string, any> = { ...toolsValues({ viewer, tool, data: { ...data, cal }, ui: { ...ui, pop: open as Pop | null }, actions, office: bag }) };
+    const v: Record<string, any> = { ...toolsValues({ viewer, tool, data: { ...data, cal }, ui: { ...ui, pop: open as Pop | null, calBusy }, actions, office: bag }) };
     v.pgOff = !online;
     if (bag.shAnchStyle) v.pgMenuAnch = String(bag.shAnchStyle) + ";max-width:320px";
     v.pgTaskAddOff = !online;

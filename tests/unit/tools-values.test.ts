@@ -218,7 +218,7 @@ const booking = (id: string, over: Partial<BookingRecord> = {}): BookingRecord =
 });
 const calData = (f: CalFeed | null, over: Partial<CalendarData> = {}): ToolsData => data({
   cal: {
-    state: "ready", feed: f, bookings: { can: f?.can, bookings: [booking("r1")] }, contactText: "bookings@example.test · 605 555 0100",
+    state: "ready", feed: f, bookings: { can: f?.can, seesJobs: true, bookings: [booking("r1")] }, contactText: "bookings@example.test · 605 555 0100",
     availability: { weekly: [null, { open: "08:00", close: "17:30" }, { open: "08:00", close: "17:30" }, { open: "08:00", close: "17:30" }, { open: "08:00", close: "17:30" }, { open: "08:00", close: "17:30" }, { open: "09:00", close: "17:00" }], noticeHours: null, dailyCap: 4, allowInspection: true, allowEstimateReview: false, revision: 1, fallbackWeekly: null },
     ...over,
   },
@@ -374,6 +374,49 @@ describe("Calendar: event types, booking contact, availability", () => {
     const r = calBuild(calData(filledFeed()), { ui: { copy: { state: "refused", reason: why } } });
     expect(r.pgCopyLabel).toBe(why);
     expect(calBuild(calData(filledFeed({ can: NONE }))).pgLink).toBe("");
+  });
+});
+
+describe("Calendar: a read that failed is never drawn as an answer (invariant 6)", () => {
+  const UN = "The calendar cannot be shown right now. That is not the same as none.";
+  const pendTab = (d: ToolsData) => calBuild(d, { ui: { bkTab: "pend" } });
+  it("a failed bookings read is not 'No booking requests waiting.': the unavailable text, and nothing to accept or decline", () => {
+    const v = pendTab(calData(filledFeed(), { bookings: null }));
+    expect(v).toMatchObject({ pgBkNone: true, pgBkNoneText: UN, pgBkOpen: false, pgBkList: [] });
+    expect(v.pgBkNoneText).not.toBe("No booking requests waiting.");
+    expect(v.pgBkTabs[1].label).toBe("Pending");
+    // A read that worked and found none says so.
+    expect(pendTab(calData(filledFeed(), { bookings: { bookings: [] } })).pgBkNoneText).toBe("No booking requests waiting.");
+  });
+  it("a failed availability read is not 'Bookable', 'Off' or 'Not set': no type rows, no hours, the unavailable text", () => {
+    const v = calBuild(calData(filledFeed(), { availability: null }));
+    expect(v.pgTypes).toEqual([]);
+    expect(v.pgHours).toEqual([{ d: UN, t: "" }]);
+    expect(JSON.stringify([v.pgTypes, v.pgHours, v.pgCols.map((c: Bag) => c.hours)])).not.toMatch(/Bookable|Not set|Off/);
+    expect(v.pgCols.map((c: Bag) => c.hours)).toEqual(Array(7).fill(""));
+    // A read that worked and found nothing set does say "Not set".
+    const set = calBuild(calData(filledFeed(), { availability: { weekly: null, noticeHours: null, dailyCap: null, allowInspection: null, allowEstimateReview: null, revision: 0, fallbackWeekly: null } }));
+    expect(set.pgHours).toEqual([{ d: "Booking notice", t: "Not set" }, { d: "Most per day", t: "Not set" }]);
+  });
+  it("'matches no job' is said only when the viewer may read jobs: a hidden job is not no job", () => {
+    const line = (seesJobs: boolean | undefined) => pendTab(calData(filledFeed(), { bookings: { seesJobs, bookings: [booking("r1")] } })).pgBkList[0].s;
+    expect(line(true)).toBe("77 Pine Rd · matches no job · short notice");
+    expect(line(false)).toBe("77 Pine Rd · short notice");
+    expect(line(undefined)).toBe("77 Pine Rd · short notice");
+  });
+});
+
+describe("Calendar: a write in flight holds Accept, Decline and Confirm", () => {
+  it("busy makes the handlers do nothing and does not draw the offline line; idle calls them", () => {
+    const a = { bkAccept: vi.fn(), bkDecline: vi.fn(), confirmEvent: vi.fn(), cancelEvent: vi.fn() };
+    const busy = calBuild(calData(filledFeed()), { actions: a, ui: { bkTab: "pend", pop: "PG-EV", evKey: "calendar:c1", calBusy: true } });
+    expect(busy.pgOff).toBe(false); // the offline line ("needs a connection") is for a real loss of connection only
+    busy.pgBkAccept(); busy.pgBkDecline({ currentTarget: "x" }); busy.pgEConfirm(); busy.pgECancel({ currentTarget: "x" });
+    for (const f of Object.values(a)) expect(f).not.toHaveBeenCalled();
+    const idle = calBuild(calData(filledFeed()), { actions: a, ui: { bkTab: "pend", pop: "PG-EV", evKey: "calendar:c1" } });
+    expect(idle.pgOff).toBe(false);
+    idle.pgBkAccept(); idle.pgBkDecline(); idle.pgEConfirm(); idle.pgECancel();
+    for (const f of Object.values(a)) expect(f).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { calendar } from "../pages/tools/client";
-import { afterCalRead, NO_CAL_HELD, NO_RAIL_CAL, type RailCalHeld, type RailCalState } from "./popups/rail-cal";
+import { afterCalRead, NO_CAL_HELD, NO_RAIL_CAL, onReopen, whenNoRead, type RailCalHeld, type RailCalState } from "./popups/rail-cal";
 import { railWho } from "./popups/rail";
 
 /** `open` is the popup now open (m.state.open). */
@@ -40,8 +40,16 @@ export function useRailCal(who_: { userId: string; companyId: string }, open: st
     [],
   );
   useEffect(() => {
-    if (want) void read();
+    if (!want) return;
+    // What was read before is out of date until this read lands (a read that fails keeps it, marked).
+    const marked = onReopen(heldRef.current, whoRef.current);
+    if (marked !== heldRef.current) {
+      heldRef.current = marked;
+      setHeld(marked);
+    }
+    void read();
   }, [want, open, who, read]);
 
-  return held.who === who ? held.state : NO_RAIL_CAL;
+  // Offline there is no read: nothing held is "unavailable", not "Loading" for good.
+  return whenNoRead(held.who === who ? held.state : NO_RAIL_CAL, offline);
 }

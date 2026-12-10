@@ -4500,5 +4500,6 @@
  "app.activity-schedule-added": "Entrada de calendario añadida ({2}) · {1}",
  "app.needs-photo-pending": "Foto pendiente de subir · {1} · desde {2}",
  "app.needs-delivery-failed": "Entrega fallida · {1} · {2}",
- "app.needs-backup-failed": "Copia de seguridad fallida · {1}"
+ "app.needs-backup-failed": "Copia de seguridad fallida · {1}",
+ "app.website-revenue-unknown": "Los ingresos de los clientes potenciales del sitio web aún no están definidos: ninguna cifra vincula un trabajo ganado con la consulta de la que vino."
 }

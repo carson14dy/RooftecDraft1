@@ -4500,5 +4500,6 @@
  "app.activity-schedule-added": "Schedule entry added ({2}) · {1}",
  "app.needs-photo-pending": "Photo waiting to upload · {1} · since {2}",
  "app.needs-delivery-failed": "Hand-over failed · {1} · {2}",
- "app.needs-backup-failed": "Backup failed · {1}"
+ "app.needs-backup-failed": "Backup failed · {1}",
+ "app.website-revenue-unknown": "Revenue from website leads is not defined yet: no figure traces a won job back to the inquiry it came from."
 }

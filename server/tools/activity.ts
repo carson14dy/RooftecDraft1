@@ -19,7 +19,7 @@ import type { Route } from "./common";
  * the server. The amount is the separate `amountCents` field, present only for payment.read holders and never inside `params`.
  * Who sees which row (plan 1.4a): every row tied to a job needs project.read and a job that is not deleted; team rows are every reader's;
  * customer, approval, paperwork and money rows are the Owner's and an Admin's on every job and the Project manager's, and on a job in scope for
- * Sales (their own) and the General contractor (the count rule of gcMayWriteJob); the General contractor gets no approval or paperwork row.
+ * Sales (their own); the General contractor reads every job (only his writes are limited to assigned jobs) and gets no approval or paperwork row.
  */
 
 type Kind = "cust" | "team" | "appr" | "paper" | "money";
@@ -54,6 +54,7 @@ const REGISTRY: readonly Entry[] = [
 const FILTERS = { all: null, customers: "cust", team: "team", approvals: "appr", paperwork: "paper", money: "money" } as const;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
+const NEEDS_LIMIT = 200;
 
 const sqlOf = (e: Entry, f: (e: Entry) => string): string => `when a.table_name = '${e.table}' and a.action = '${e.action}' and (${e.when}) then ${f(e)}`;
 const KIND_CASE = `case ${REGISTRY.map((e) => sqlOf(e, (x) => `'${x.kind}'`)).join(" ")} end`;
@@ -90,15 +91,12 @@ const limitOf = (raw: unknown): number => {
   return n;
 };
 
-/** The SQL a role's rows must satisfy, over the registry row `r` and its job `p`; `$3` is the user id and `$4` the membership id. */
+/** The SQL a role's rows must satisfy, over the registry row `r` and its job `p`; `$3` is the user id. */
 function visibility(a: Actor): string {
   const scope =
     a.role === "estimator"
       ? "(p.sold_by = $3 or p.accountable_user_id = $3)"
-      : a.role === "general_contractor"
-        ? `((select count(*) from membership g where g.role = 'general_contractor' and g.revoked_at is null) < 2
-            or exists (select 1 from project_gc_assignment g where g.project_id = p.id and g.ended_at is null and g.membership_id = $4::uuid))`
-        : "true";
+      : "true"; // the General contractor reads every job (plan 1.4a); only his writes are limited to assigned jobs
   const kinds = a.role === "general_contractor" ? "('cust', 'money')" : "('cust', 'appr', 'paper', 'money')";
   return `(r.kind = 'team' or (r.kind in ${kinds} and ${scope}))`;
 }
@@ -116,9 +114,9 @@ async function feed(c: pg.PoolClient, a: Actor, kind: Kind | null, before: strin
                from audit_event a
               where (${MAPPED}) and ($1::bigint is null or a.id < $1::bigint)) r
        join project p on p.id = r.project_id::uuid
-      where p.deleted_at is null and $3::text is not null and $4::uuid is not null and ($5::text is null or r.kind = $5) and ${visibility(a)}
+      where p.deleted_at is null and $3::text is not null and ($4::text is null or r.kind = $4) and ${visibility(a)}
       order by r.id desc limit $2::int`,
-    [before, limit + 1, a.userId, a.membershipId, kind],
+    [before, limit + 1, a.userId, kind],
   );
   const page = rows.slice(0, limit);
   const names = await memberNames(c, page.map((r) => r.actor_user_id));
@@ -146,7 +144,7 @@ async function audit(c: pg.PoolClient, before: string | null, limit: number) {
 
 /**
  * What needs a person: photos still pending (the member's own; the Owner or an Admin sees all), hand-overs that failed (the member who made them;
- * the Owner or an Admin all) and the newest failed backup run (the Owner or an Admin only). No threshold is invented: a pending photo is listed from
+ * the Owner or an Admin all) and the newest failed backup run (the Owner or an Admin only; a failed copy outside AWS counts). Each list stops at 200 and `truncated` says so. No threshold is invented: a pending photo is listed from
  * the moment it is pending, with the time it began waiting. A row on a deleted job is left out, and a member without project.read gets no job.
  */
 async function needs(c: pg.PoolClient, a: Actor) {
@@ -155,18 +153,24 @@ async function needs(c: pg.PoolClient, a: Actor) {
   const photos = await c.query<{ id: string; project_id: string; job_number: number; user_id: string; at: string }>(
     `select ph.id, ph.project_id, p.job_number, ph.captured_by as user_id, ${ISO_US("ph.created_at")} as at
        from photo ph join project p on p.company_id = ph.company_id and p.id = ph.project_id
-      where ph.state = 'pending' and p.deleted_at is null and ($1::boolean or ph.captured_by = $2) order by ph.created_at, ph.id`,
+      where ph.state = 'pending' and p.deleted_at is null and ($1::boolean or ph.captured_by = $2) order by ph.created_at, ph.id limit ${NEEDS_LIMIT + 1}`,
     [all, a.userId],
   );
   const failed = await c.query<{ id: string; project_id: string; job_number: number; user_id: string; reason: string | null; at: string }>(
     `select d.id, d.project_id, p.job_number, d.created_by as user_id, d.failed_reason as reason, ${ISO_US("coalesce(d.outcome_at, d.created_at)")} as at
        from delivery d join project p on p.company_id = d.company_id and p.id = d.project_id
-      where d.status = 'failed' and p.deleted_at is null and ($1::boolean or d.created_by = $2) order by coalesce(d.outcome_at, d.created_at), d.id`,
+      where d.status = 'failed' and p.deleted_at is null and ($1::boolean or d.created_by = $2) order by coalesce(d.outcome_at, d.created_at), d.id limit ${NEEDS_LIMIT + 1}`,
     [all, a.userId],
   );
+  // Only the newest run counts: an older failure that a later run has passed is not listed. A run whose copy outside AWS failed counts too.
   const backup = !all ? { rows: [] as Array<{ id: string; reason: string | null; at: string }> } : await c.query<{ id: string; reason: string | null; at: string }>(
-    `select id, reason, ${ISO_US("coalesce(finished_at, started_at)")} as at from backup_run where status = 'failed' order by started_at desc limit 1`,
+    `select id, reason, at from (
+       select id, reason, status, second_copy, ${ISO_US("coalesce(finished_at, started_at)")} as at from backup_run order by started_at desc limit 1) newest
+      where status = 'failed' or second_copy = 'failed'`,
   );
+  const truncated = photos.rows.length > NEEDS_LIMIT || failed.rows.length > NEEDS_LIMIT;
+  photos.rows.length = Math.min(photos.rows.length, NEEDS_LIMIT);
+  failed.rows.length = Math.min(failed.rows.length, NEEDS_LIMIT);
   const names = await memberNames(c, [...photos.rows.map((r) => r.user_id), ...failed.rows.map((r) => r.user_id)]);
   const job = (r: { project_id: string; job_number: number }) => ({ jobNumber: jobs ? formatJobNumber(r.job_number) : null, projectId: jobs ? r.project_id : null });
   const rows: FeedRow[] = [
@@ -175,7 +179,7 @@ async function needs(c: pg.PoolClient, a: Actor) {
     ...backup.rows.map((r) => ({ id: r.id, kind: "needs", code: "app.needs-backup-failed", params: { reason: r.reason }, jobNumber: null, projectId: null, at: r.at, actorName: null })),
   ];
   rows.sort((x, y) => x.at.localeCompare(y.at) || x.id.localeCompare(y.id));
-  return { filter: "needs", rows, nextBefore: null };
+  return { filter: "needs", rows, nextBefore: null, truncated };
 }
 
 export function registerActivityRoutes(api: express.Router, route: Route): void {

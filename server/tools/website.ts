@@ -14,7 +14,7 @@ import { companyToday, jobNumbers, type Route } from "./common";
  * holds no figure. A missing figure is null, never zero, and a total over days with a missing figure is null too (invariant 6).
  * An inquiry's address and notes are the requester's own words: only lead.create holders see them (A22's rule for requester text).
  * The revenue line, a `revenueTotal` key, is present only when Show revenue totals is on for the role and the role holds Customer amounts; it is
- * `unknown` with a reason, because no server function yet defines revenue from website leads (an open item for Carson).
+ * `unknown` with a reason code (a word key), because no server function yet defines revenue from website leads (an open item for Carson).
  */
 
 const RANGES = { today: 1, "7d": 7, "30d": 30 } as const;
@@ -31,9 +31,9 @@ interface VisitRow {
   day: string; visitors: number | null; visits: number | null; views: number | null; bounce_rate: string | null; avg_duration_seconds: number | null; source_note: string | null;
 }
 
-/** The sum of a figure over days, or null when any day leaves it unknown. */
-const sumOf = (rows: VisitRow[], key: "visits" | "views" | "visitors"): number | null =>
-  rows.length === 0 || rows.some((r) => r[key] === null) ? null : rows.reduce((n, r) => n + (r[key] as number), 0);
+/** The sum of a figure over the range's days, or null unless every one of those days has a row holding that figure: a day with no row is unknown, not zero. */
+const sumOf = (rows: VisitRow[], key: "visits" | "views" | "visitors", daysInRange: number): number | null =>
+  rows.length < daysInRange || rows.some((r) => r[key] === null) ? null : rows.reduce((n, r) => n + (r[key] as number), 0);
 
 async function website(c: Parameters<Parameters<Route>[1]>[2], a: Actor, rangeText: unknown) {
   const range: Range = rangeText === undefined ? "7d" : (Object.keys(RANGES) as Range[]).find((k) => k === rangeText) ?? (() => { throw new HttpError(400, "invalid", "range is today, 7d or 30d."); })();
@@ -65,6 +65,7 @@ async function website(c: Parameters<Parameters<Route>[1]>[2], a: Actor, rangeTe
     today,
     inquiries: {
       count: inquiries.length,
+      truncated: inquiries.length > LIST_LIMIT,
       bySource: [...bySource.values()].sort((x, y) => x.source.localeCompare(y.source)),
       list: inquiries.slice(0, LIST_LIMIT).map((r) => ({
         id: r.id, source: r.source_kind, state: stateOf(r), inquiredAt: r.received_at,
@@ -90,14 +91,16 @@ async function website(c: Parameters<Parameters<Route>[1]>[2], a: Actor, rangeTe
         day: r.day, visitors: r.visitors, visits: r.visits, views: r.views, bounceRate: r.bounce_rate === null ? null : Number(r.bounce_rate),
         avgDurationSeconds: r.avg_duration_seconds, sourceNote: r.source_note,
       })),
-      sums: { visits: sumOf(rows, "visits"), views: sumOf(rows, "views") },
+      sums: { visits: sumOf(rows, "visits", days), views: sumOf(rows, "views", days) },
+      daysCovered: rows.length,
+      daysInRange: days,
     };
   }
 
   // The revenue line: its switch (A16a) and the role's Customer amounts decide whether the key exists at all; never zero.
   if ((await revenueTotalsOn(c, a.role)) && can(a, "amounts.read")) {
     body.revenueTotal = "unknown";
-    body.revenueTotalReason = "Revenue from website leads is not defined yet: no figure traces a won job back to the inquiry it came from.";
+    body.revenueTotalReasonCode = "app.website-revenue-unknown"; // words: no figure traces a won job back to the inquiry it came from
   }
   return body;
 }

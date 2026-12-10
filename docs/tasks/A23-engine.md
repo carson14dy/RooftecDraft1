@@ -33,7 +33,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npx vitest run --config vitest.integration.config.ts` on 10 files (a23-activity, a23-website, t9-export-restore, a15-sweeps, migrations, table-guard, t15-schema, a14-roles, a22-calendar, a47-purge) | 205 passed (`9d82e4b`; local PostgreSQL 16 + PostGIS 3.4; CI runs PostgreSQL 18) |
 | `secrets:check`, `licenses:check`, `constants:check`, `words:check` | Passed: 1,935 files clean; 182 production packages, no copyleft; constants match v0.6; 4,502 keys in each language |
 | CI on `9d82e4b` (before the fix round) | Success |
-| Fix round and CI on the final head | Pending when this record was written; see pull request 109 |
+| Fix round: `npm run typecheck`, `words:check`, `tests/unit/authorize.test.ts`, integration a23-activity, a23-website, table-guard, migrations, t9-export-restore | Clean; 4,503 keys each; 21 passed; 78 passed |
+| CI on the final head | See pull request 109 |
 
 ## Open questions for Carson
 

@@ -109,7 +109,9 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
     for (const m of [w.ownerA, pm]) {
       const b = (await website(m)).body;
       expect(b.revenueTotal, m.email).toBe("unknown");
-      expect(b.revenueTotalReason, m.email).toEqual(expect.any(String));
+      expect(b.revenueTotalReasonCode, m.email).toBe("app.website-revenue-unknown");
+      expect(b, m.email).not.toHaveProperty("revenueTotalReason");
+      expect(JSON.stringify(b)).not.toMatch(/not defined yet/);
     }
     expect(keys((await website(gc)).body)).toEqual([]);
     // Sales hold no Customer amounts, so their own switch changes nothing for them.
@@ -135,12 +137,35 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
     expect(seven.visits.days).toHaveLength(2);
     expect(seven.visits.days[1]).toMatchObject({ visitors: 30, visits: 41, views: null, bounceRate: null, avgDurationSeconds: null });
     expect(seven.visits.days[0]).toMatchObject({ visitors: 40, visits: 55, views: 120, bounceRate: 42.5, avgDurationSeconds: 95, sourceNote: "Synthetic note" });
-    expect(seven.visits.sums).toMatchObject({ visits: 96, views: null });
+    // 2 of the 7 days have a row: a day with no row is unknown, so no sum is given, however many figures are present
+    expect(seven.visits.sums).toEqual({ visits: null, views: null });
+    expect(seven.visits).toMatchObject({ daysCovered: 2, daysInRange: 7 });
     const thirty = (await website(gc, "30d")).body;
     expect(thirty.visits.days).toHaveLength(3);
-    expect(thirty.visits.sums).toMatchObject({ visits: 108 });
-    expect((await website(w.ownerA, "today")).body.visits.days).toHaveLength(1);
+    expect(thirty.visits.sums).toEqual({ visits: null, views: null });
+    expect(thirty.visits).toMatchObject({ daysCovered: 3, daysInRange: 30 });
+    // one day in the range, and it has a row: the sum is that day's figure (views are all there too)
+    const one = (await website(w.ownerA, "today")).body;
+    expect(one.visits.days).toHaveLength(1);
+    expect(one.visits.sums).toEqual({ visits: 55, views: 120 });
+    expect(one.visits).toMatchObject({ daysCovered: 1, daysInRange: 1 });
     expect((await website(w.ownerB, "30d")).body.firstUse).toBe(true);
+  });
+
+  it("the inquiry list says when it stops at 200", async () => {
+    expect((await website(w.ownerA, "30d")).body.inquiries.truncated).toBe(false);
+    await w.pool.query(
+      "insert into inquiry (company_id, address_line, city, source_kind, received_at) select $1, n || ' Bulk Test Ln', 'Sioux Falls', 'website_form', now() from generate_series(1, 205) n",
+      [w.companyA],
+    );
+    try {
+      const r = (await website(w.ownerA, "today")).body.inquiries;
+      expect(r.truncated).toBe(true);
+      expect(r.list).toHaveLength(200);
+      expect(r.count).toBeGreaterThan(200);
+    } finally {
+      await w.pool.query("delete from inquiry where address_line like '% Bulk Test Ln'");
+    }
   });
 
   it("the app role only selects the table, and a request cannot write it", async () => {

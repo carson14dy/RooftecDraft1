@@ -99,6 +99,20 @@ describe.skipIf(!hasDatabase)("A23: the Activity feed", () => {
     expect(sales.some((x) => x.kind === "appr")).toBe(true);
   });
 
+  it("with two General contractors, each still reads customer, team and money rows on a job not assigned to him (reads are not writes; no amount)", async () => {
+    await w.addMember(w.companyA, "general_contractor", "gc2@company-a.test");
+    expect((await w.pool.query("select count(*)::int n from project_gc_assignment where ended_at is null")).rows[0].n).toBe(0);
+    const r = await activity(gc, "?filter=all");
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const jobs = (kind: string) => rowsOf(r).filter((x) => x.kind === kind).map((x) => x.jobNumber);
+    expect(jobs("money")).toEqual(expect.arrayContaining([ownNo, theirsNo]));
+    expect(jobs("cust")).toContain(ownNo);
+    expect(jobs("team")).toContain(theirsNo);
+    expect(rowsOf(r).some((x) => x.kind === "appr" || x.kind === "paper")).toBe(false);
+    expect(JSON.stringify(r.body)).not.toMatch(/amount/i);
+    for (const t of AMOUNT_TEXTS) expect(JSON.stringify(r.body)).not.toContain(t);
+  });
+
   it("each filter gives its own kind; a bad filter, limit or cursor is 400", async () => {
     for (const [f, k] of [["customers", "cust"], ["team", "team"], ["approvals", "appr"], ["paperwork", "paper"], ["money", "money"]] as const) {
       const rows = rowsOf(await activity(w.ownerA, `?filter=${f}`));
@@ -192,10 +206,128 @@ describe.skipIf(!hasDatabase)("A23: the Activity feed", () => {
       await w.pool.query("update photo set state = 'synced', synced_at = now(), bytes_received = size_bytes, blob_key = 'k' where id = $1", [mine]).catch(() => undefined);
     });
 
+    // A delivery in the failed state, seeded as the table's owner with the triggers off (the real path needs a whole quote, link and hand-over).
+    const failedDelivery = async (projectId: string, by: string, reason = "the mail bounced"): Promise<string> => {
+      const c = await w.pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("set local session_replication_role = replica");
+        const id = (await c.query(
+          `insert into delivery (company_id, project_id, version_id, purpose, channel, capability_mode, project_contact_id, recipient_snapshot, files, message_text, message_sha256,
+             link_id, status, failed_reason, idempotency_key, request_sha256, created_by, created_xact, approved_by, approved_at, handed_by, handed_at, outcome_by, outcome_at)
+           values ($1, $2, gen_random_uuid(), 'quote', 'in_person', 'manual', gen_random_uuid(), '-', '[{}]', 'x', encode(sha256(convert_to('x', 'UTF8')), 'hex'),
+             gen_random_uuid(), 'failed', $4, 'a23-' || gen_random_uuid()::text, repeat('0', 64), $3, 0, $3, now(), $3, now(), $3, now()) returning id`,
+          [w.companyA, projectId, by, reason],
+        )).rows[0].id as string;
+        await c.query("commit");
+        return id;
+      } catch (error) {
+        await c.query("rollback");
+        throw error;
+      } finally {
+        c.release();
+      }
+    };
+
+    it("a failed hand-over is listed for its creator and the Owner, and not for another member", async () => {
+      const id = await failedDelivery(own, pm.userId);
+      const mineRow = rowsOf(await needs(pm)).find((x) => x.id === id)!;
+      expect(mineRow).toMatchObject({ kind: "needs", code: "app.needs-delivery-failed", jobNumber: ownNo, projectId: own, params: { job: ownNo, reason: "the mail bounced" } });
+      expect(rowsOf(await needs(w.ownerA)).map((x) => x.id)).toContain(id);
+      for (const m of [w.estimatorA, gc]) expect(rowsOf(await needs(m)).map((x) => x.id), m.email).not.toContain(id);
+    });
+
+    it("a member without project.read gets no job on a needs item", async () => {
+      const mine = await photo(own, w.estimatorA.userId);
+      expect((await setPipeline("none")).status).toBe(201);
+      try {
+        const row = rowsOf(await needs(w.estimatorA)).find((x) => x.id === mine);
+        expect(row, "the member's own pending photo is still listed").toBeDefined();
+        expect(row).toMatchObject({ code: "app.needs-photo-pending", jobNumber: null, projectId: null });
+        expect(row!.params.job).toBeNull();
+        expect(JSON.stringify(row)).not.toContain(ownNo);
+      } finally {
+        expect((await setPipeline("full")).status).toBe(201);
+      }
+    });
+
+    it("a pending photo and a failed hand-over on a soft-deleted job are not listed", async () => {
+      const gone = (await newProject(w, w.ownerA, "4 Activity Test Ln")).projectId;
+      const p = await photo(gone, pm.userId);
+      const d = await failedDelivery(gone, pm.userId);
+      const ids = async () => rowsOf(await needs(w.ownerA)).map((x) => x.id);
+      expect(await ids()).toEqual(expect.arrayContaining([p, d]));
+      await w.pool.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [gone, w.ownerA.userId]);
+      expect(rowsOf(await needs(pm)).map((x) => x.id)).not.toContain(p);
+      expect(await ids()).not.toContain(p);
+      expect(await ids()).not.toContain(d);
+    });
+
+    it("needs lists say when they stop at 200", async () => {
+      expect((await needs(w.ownerA)).body.truncated).toBe(false);
+      const c = await w.pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("set local session_replication_role = replica");
+        await c.query(
+          `insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256)
+           select gen_random_uuid(), $1, $2, 'before_work', $3, now(), 'image/jpeg', 100, repeat('b', 64) from generate_series(1, 205)`,
+          [w.companyA, own, pm.userId],
+        );
+        await c.query("commit");
+      } catch (error) {
+        await c.query("rollback");
+        throw error;
+      } finally {
+        c.release();
+      }
+      try {
+        const r = await needs(w.ownerA);
+        expect(r.body.truncated).toBe(true);
+        expect(rowsOf(r).filter((x) => x.code === "app.needs-photo-pending")).toHaveLength(200);
+      } finally {
+        const c = await w.pool.connect(); // photo is append-only: the seeded rows go with the triggers off
+        try {
+          await c.query("begin");
+          await c.query("set local session_replication_role = replica");
+          await c.query("delete from photo where sha256 = repeat('b', 64)");
+          await c.query("commit");
+        } finally {
+          c.release();
+        }
+      }
+    });
+
+    const backupRun = (status: string, minutesAgo: number, secondCopy: string | null = null, reason: string | null = null) =>
+      w.pool.query(
+        "insert into backup_run (started_at, finished_at, status, second_copy, reason) values (now() - make_interval(mins => $1::int), now() - make_interval(mins => $1::int - 1), $2, $3, $4)",
+        [minutesAgo, status, secondCopy, reason],
+      );
+    const backupRows = async (m: Member) => rowsOf(await needs(m)).filter((x) => x.code === "app.needs-backup-failed");
+
     it("a failed backup run is listed for the Owner only", async () => {
-      await w.pool.query("insert into backup_run (status, finished_at, reason) values ('failed', now(), 'the disk was full')");
-      expect(rowsOf(await needs(w.ownerA)).find((x) => x.code === "app.needs-backup-failed")).toMatchObject({ kind: "needs", params: { reason: "the disk was full" }, jobNumber: null });
-      for (const m of [pm, w.estimatorA, gc]) expect(rowsOf(await needs(m)).some((x) => x.code === "app.needs-backup-failed"), m.email).toBe(false);
+      await w.pool.query("delete from backup_run");
+      await backupRun("failed", 0, null, "the disk was full");
+      expect((await backupRows(w.ownerA))[0]).toMatchObject({ kind: "needs", params: { reason: "the disk was full" }, jobNumber: null });
+      for (const m of [pm, w.estimatorA, gc]) expect(await backupRows(m), m.email).toEqual([]);
+    });
+
+    it("an older failed backup run that a newer run passed is not listed", async () => {
+      await w.pool.query("delete from backup_run");
+      await backupRun("failed", 120, null, "the disk was full");
+      await backupRun("ok", 60, "ok");
+      expect(await backupRows(w.ownerA)).toEqual([]);
+    });
+
+    it("the newest run with a failed second copy is listed for the Owner only (the app role reads second_copy)", async () => {
+      await w.pool.query("delete from backup_run");
+      await backupRun("ok", 120, "ok");
+      await backupRun("ok", 60, "failed");
+      const rows = await backupRows(w.ownerA);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ kind: "needs", jobNumber: null, projectId: null });
+      for (const m of [pm, w.estimatorA, gc]) expect(await backupRows(m), m.email).toEqual([]);
+      await w.pool.query("delete from backup_run");
     });
   });
 });

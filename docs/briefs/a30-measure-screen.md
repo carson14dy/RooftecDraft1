@@ -67,3 +67,20 @@ Plan row A30 (`docs/plan/rooftec-app-plan.md:1642-1646`). The engine merged in P
 ## Open items carried
 - `docs/plan/open-items.md` lines 138, 140, 142, 145 and 229 stay open, so the "no open-items line" clause is not met.
 - The role and first-use pictures need the pinned image, and are not run locally.
+
+## Engine contract for the screen (coordinator, 2026-12-10)
+The engine follow-up PR (T0, off main, branch `claude/a30-engine-recommended`) adds the following to `GET /projects/:id/inspection`. The bag codes against these shapes.
+- **`locked`:** `null` while the job has no accepted version. Otherwise it is `{ versionNumber: number, acceptedAt: string, sections: Array<{ id, structureId, name, pitch: Known<string>, squares: Known<string>, customerPrice?: Money }>, total?: { customerPrice: Money } }`.
+  - These are the values the accepted version was priced from: its pinned measurements.
+  - `customerPrice` and `total` are present only for a reader of the job's amounts.
+- **`may`:** `{ editMeasure, recordInspection, linkPhoto, reportHidden, setWaste }`, booleans the server decides from the role, the assignment and the lock.
+  - `editMeasure` is false on a locked job (Carson's item 5).
+  - `recordInspection` is false on a locked job.
+  - `linkPhoto` follows A30's rules.
+  - `reportHidden` is for the Owner or an Admin, and for the General contractor on his own assigned job.
+  - `setWaste` is for the Owner or an Admin. On Measure the design shows the button to the Owner only.
+- **`takeoff.materialsTotal`:** `Money`, present only for a supplier-price reader. It is the sum of the known extended lines; unknown if any line is unknown. The client never adds money.
+- **409 `stale_revision` / `already_recorded`:** these carry `details: { changedBy: string, changedAt: string }`, read from the newest audit row, as A28 did.
+- **Pitch correction:** `PATCH /sections/:id` takes a `reason` and keeps it in history. Retracting a pitch takes a `reason` as well.
+- **Edges and counts:** `POST /projects/:id/measurements/batch` saves the six edge and count values atomically, each with its own supersedes and a shared reason.
+- **Structure scope** (out or in, with a reason): this is held. The control is not drawn live, and it is an open item.

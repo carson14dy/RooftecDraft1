@@ -1,5 +1,5 @@
 import {
-  addressMatches, CITY_CREDIT, distanceMetres, inCityExtent, isCompletedWork, layerDay, OPPORTUNITY_CAUTION, type OpportunityRadarGrid, type OpportunityReport, OPPORTUNITY_RULE,
+  addressMatches, distanceMetres, inCityExtent, isCompletedWork, layerDay, normalizeAddress, OPPORTUNITY_CAUTION, type OpportunityRadarGrid, type OpportunityReport, OPPORTUNITY_RULE,
   stormOpportunities, tagPermit,
 } from "@rooftec/domain";
 import {
@@ -9,7 +9,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { type Action, can, HttpError } from "../authorize";
-import { addressKey, type PermitDb, PERMIT_COLS, tagsFor } from "../city-routes";
+import { addressKey, type PermitDb, PERMIT_COLS, provenance, tagsFor } from "../city-routes";
 import { type Handler } from "../http";
 import { SELECTION_LIMIT } from "./routes";
 
@@ -24,6 +24,8 @@ import { SELECTION_LIMIT } from "./routes";
  * parcel under the building (a parcel's address is not an owner). It holds no owner, mailing address, contractor, phone or email, and it
  * makes no contact: a score is a reason to knock, never proof of damage. Unknown is not zero: a building with any unknown part has an
  * unknown score and no tier, and sorts after every scored building.
+ * The roof part reads the City permits store only when this company has a completed permits refresh run (the source was searched); without one it is
+ * unknown ("City permits not loaded"). The answer carries "City data as of" (that run's day) and the City credit line, as every City read does.
  * Left out and counted: Do-not-knock buildings, buildings with an open job, buildings inside a territory made for that storm day.
  */
 
@@ -174,8 +176,14 @@ export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddre
     return { inches: null, source: "unknown", why: unknownSize ? "a hail report of unknown size" : "wind report only" };
   };
 
-  // The roof, set-based: the parcels under all the buildings, then the Roof permits at those parcels' addresses.
-  const roofOf = await roofRecords(c, rows.map((o) => ({ id: candidates[o.building]!.id, lng: o.at[0], lat: o.at[1] })));
+  // The roof, set-based: the parcels under all the buildings, then the Roof permits at those parcels' addresses. "No City roof record" counts only
+  // when the City permits layer has been searched: the company has a completed permits refresh run (Storm Atlas gives +10 only for a searched source,
+  // storm_leads.py MIN_LINKED_RECORDS). Without one the roof part is unknown.
+  const run = (await c.query<{ d: string | null }>(
+    "select to_char(data_as_of, 'YYYY-MM-DD') as d from city_refresh_run where layer = 'permits' and state = 'done' and rows_read > 0 order by started_at desc limit 1",
+  )).rows[0];
+  const permitsSearched = run !== undefined;
+  const roofOf = await roofRecords(c, rows.map((o) => ({ id: candidates[o.building]!.id, lng: o.at[0], lat: o.at[1] })), day, permitsSearched);
 
   const scored = rows.map((o) => {
     const b = candidates[o.building]!;
@@ -194,6 +202,8 @@ export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddre
     counts: { opportunities: scored.length, tiers, leftOut: { doNotKnock: found.leftOut.doNotKnock, openJob: found.leftOut.openJob.length, inTerritory: territoryLeftOut } },
     radarStored: found.radarStored,
     reportsUsed: { hail: found.reports.hail.length, wind: found.reports.wind.length, unknownSize: found.unknown.hail.length + found.unknown.wind.length },
+    permitsSearched,
+    cityDataAsOf: run?.d ?? null,
   };
 }
 
@@ -204,9 +214,14 @@ interface RoofRecord {
 }
 
 /** The roof record of each building: the latest completed Roof permit at its one parcel's address and on that parcel, none at a known address, or unknown. */
-async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>): Promise<Map<string, RoofRecord>> {
+async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>, stormDay: string, permitsSearched: boolean): Promise<Map<string, RoofRecord>> {
   const out = new Map<string, RoofRecord>();
   if (!buildings.length) return out;
+  // The City permits layer has not been refreshed to the end by this company: nothing was searched, so no roof part is known (never "none", never 0).
+  if (!permitsSearched) {
+    for (const b of buildings) out.set(b.id, { input: { kind: "unknown", why: "City permits not loaded" }, address: null });
+    return out;
+  }
   // One query: the parcels' object_ids under every building (city_parcel_at, migration 151), then the role's own view by object_id.
   const parcelRows = (await c.query<{ building_id: string; object_id: string; parcel_id: string | null; address: string | null }>(
     `select a.id as building_id, v.object_id, v.parcel_id, v.address
@@ -258,6 +273,15 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     return [{ address: p.address, day: d ? d.day : null, point, parcels: permitParcels.get(p.object_id) ?? new Set<string>() }];
   });
 
+  // A permit can match an address only with the same first word of the normalized form (the house number), so the permits are grouped by it:
+  // each building tests its own few permits, not every permit (3,000 buildings by 1,000 permits took 5 s).
+  const firstWord = (a: string | null) => normalizeAddress(a)?.split(" ")[0] ?? null;
+  const byHouse = new Map<string, typeof dated>();
+  for (const p of dated) {
+    const k = firstWord(p.address);
+    if (k !== null) byHouse.set(k, [...(byHouse.get(k) ?? []), p]);
+  }
+
   for (const b of buildings) {
     const { count, one } = parcelOf(b.id);
     if (count > 1) out.set(b.id, { input: { kind: "unknown", why: "more than one parcel under the building" }, address: null });
@@ -266,11 +290,13 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     else {
       const mine = new Set((byBuilding.get(b.id) ?? []).map((r) => r.object_id));
       const onParcel = (p: (typeof dated)[number]) => p.point === null || (inCityExtent(p.point) !== false && [...p.parcels].some((o) => mine.has(o)));
-      const here = dated.filter((p) => addressMatches(one.address, p.address) && onParcel(p));
+      const here = (byHouse.get(firstWord(one.address) ?? "") ?? []).filter((p) => addressMatches(one.address, p.address) && onParcel(p));
       const latest = here.map((p) => p.day).filter((d): d is string => d !== null).sort().pop();
       const undated = here.some((p) => p.day === null);
+      // An undated on-parcel Roof permit may be newer than any dated one, so it makes the roof unknown, unless a dated one is already after the storm day (-40 stands whatever the undated one is).
+      const input: StormRoofInput = undated && !(latest && latest > stormDay) ? { kind: "unknown", why: "a City Roof permit with no date" } : latest ? { kind: "permit", date: latest } : { kind: "none" };
       out.set(b.id, {
-        input: undated && !latest ? { kind: "unknown", why: "a City Roof permit with no date" } : latest ? { kind: "permit", date: latest } : { kind: "none" },
+        input,
         address: one.address,
       });
     }
@@ -294,6 +320,7 @@ export function registerWalkListRoutes(api: express.Router, route: Route): void 
         counts: list.counts,
         radarStored: list.radarStored,
         reportsUsed: list.reportsUsed,
+        permitsSearched: list.permitsSearched,
         rows: shown.map((s, i) => ({
           rank: i + 1,
           buildingId: s.building,
@@ -307,7 +334,8 @@ export function registerWalkListRoutes(api: express.Router, route: Route): void 
           ...(list.withSiteAddress && s.roof.address !== null ? { siteAddress: s.roof.address } : {}),
         })),
         words: { caution: OPPORTUNITY_CAUTION, unknown: "A building with any unknown part has an unknown score and no tier; unknown is never 0." },
-        credit: CITY_CREDIT,
+        // The City data the roof part read, as every City read gives it (server/city-routes.ts provenance): its day and the City's credit line.
+        ...provenance(list.cityDataAsOf),
       },
     };
   }));

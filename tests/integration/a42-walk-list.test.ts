@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { CITY_CREDIT } from "@rooftec/domain";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
@@ -70,6 +72,9 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     pm = await w.addMember(w.companyA, "project_manager", "pm-walk@company-a.test");
     gc = await w.addMember(w.companyA, "general_contractor", "gc-walk@company-a.test");
     admin = await w.addMember(w.companyA, "owner_admin", "admin-walk@company-a.test");
+
+    // Company A has read the whole City permits layer (a completed run); company B has not. Only A's roof parts can be "no City roof record".
+    await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($1, 'permits', $2, 'done', 1, 1, 1, '2026-12-01', now())", [w.companyA, w.ownerA.userId]);
 
     await report("hail", 1.75, HAIL.lat, HAIL.lng);
     // Within the same day: a report of unknown size (never read as 0) and a small one elsewhere.
@@ -173,6 +178,32 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     expect(r.body.counts.tiers.unknown).toBe(3);
   });
 
+  it("gives +10 for no City roof record only when the permits layer was searched; the answer carries the City data day and the credit", async () => {
+    // Company A has a completed permits run: +10 as before, and the answer says which City data it read.
+    const a = await get(w.ownerA);
+    expect(a.body.permitsSearched).toBe(true);
+    expect(a.body.cityDataAsOf).toBe("2026-12-01");
+    expect(a.body.cityDataAsOfText).toBe("City data as of 2026-12-01");
+    expect(a.body.credit).toBe(CITY_CREDIT);
+    const none = a.body.rows.find((x: { buildingId: string }) => x.buildingId === ids.none);
+    expect(none).toMatchObject({ score: 63, tier: "A" });
+    // Company B has no completed run: nothing was searched, so every roof part is unknown (never +10, never 0) and no City day is claimed.
+    const b = await get(w.ownerB);
+    expect(b.status).toBe(200);
+    expect(b.body.permitsSearched).toBe(false);
+    expect(b.body.cityDataAsOf).toBeNull();
+    expect(b.body.credit).toBe(CITY_CREDIT);
+    expect(b.body.rows.length).toBeGreaterThan(0);
+    for (const row of b.body.rows as Array<{ score: number | null; tier: string | null; parts: Array<{ points: number | null; label: string }> }>) {
+      expect(row.score).toBeNull();
+      expect(row.tier).toBeNull();
+      expect(row.parts[1]).toMatchObject({ points: null, label: "roof record unknown: City permits not loaded" });
+    }
+    // A run that is only running or failed is not a search either.
+    await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, failure) values ($1, 'permits', $2, 'failed', 'synthetic')", [w.companyB, w.ownerB.userId]);
+    expect((await get(w.ownerB)).body.permitsSearched).toBe(false);
+  });
+
   it("leaves out Do not knock, open-job and territory-for-the-day buildings, and counts them; another company's events and jobs never count", async () => {
     const r = await get(w.ownerA);
     const listed = order(r.body);
@@ -226,6 +257,54 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     expect(row.tier).toBeNull();
     expect(row.parts[1]!.points).toBeNull();
     expect(row.parts.some((p) => p.label === "no City roof record since 2015")).toBe(false);
+  });
+
+  it("reads an undated City Roof permit beside a dated one as an unknown roof, unless the dated one is after the storm day", async () => {
+    const DAY4 = "2026-06-16";
+    const older = { lat: 43.4804, lng: -96.6392 };
+    const newer = { lat: 43.4804, lng: -96.6376 };
+    await report("hail", 1.25, 43.48, -96.64, `${DAY4}T22:00:00Z`);
+    await building("p-undated-old", older, { address: "2500 Walk Ave" });
+    await building("p-undated-after", newer, { address: "2600 Walk Ave" });
+    // An undated permit beside a permit from 2008: the undated one may be the newer, so the roof is unknown, not +15 from the dated one.
+    await permit("2500 Walk Ave", "Finaled", "Reshingle", noon(2008, 5, 1), older);
+    await permit("2500 Walk Ave", "Finaled", "Reshingle", null, older);
+    // An undated permit beside one dated after the storm day: the -40 stands whatever the undated one is.
+    await permit("2600 Walk Ave", "Finaled", "Reshingle", noon(2026, 8, 1), newer);
+    await permit("2600 Walk Ave", "Finaled", "Reshingle", null, newer);
+    const r = await get(w.ownerA, `day=${DAY4}`);
+    expect(r.status).toBe(200);
+    const row = (k: string) => r.body.rows.find((x: { buildingId: string }) => x.buildingId === ids[k]) as { score: number | null; tier: string | null; parts: Array<{ points: number | null; label: string }> };
+    expect(row("p-undated-old")).toMatchObject({ score: null, tier: null });
+    expect(row("p-undated-old").parts[1]).toMatchObject({ points: null, label: "roof record unknown: a City Roof permit with no date" });
+    expect(row("p-undated-after").parts[1]).toMatchObject({ points: -40 });
+    expect(row("p-undated-after").parts[1]!.label).toBe("Roof permit after the storm (2026-08-01)");
+  });
+
+  it("reads hail at a radar-only building from the stored radar estimate, and a no-echo cell as unknown hail, never 0", async () => {
+    const DAY5 = "2026-06-18";
+    // A 3 by 3 grid: its centre cell (43.39, -96.39) holds 30 mm (1.18 in); every other cell is -1 (no echo). The only report is a 65 mph wind report in the
+    // no-echo corner cell (43.40, -96.40). The radar-only building is more than 1 km from that report, and no hail report exists on the day.
+    const radar = { lat: 43.39, lng: -96.39 };
+    const noEcho = { lat: 43.4002, lng: -96.4002 };
+    await w.pool.query(
+      `insert into storm_grid (source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
+       values ('mrms_mesh_max_1440', '2026-06-19T12:00:00Z', 'synthetic/walk-grid-2.grib2', 43.40, -96.40, 3, 3, 0.01, 0.01, $1, 30)`,
+      [[-1, -1, -1, -1, 30, -1, -1, -1, -1]],
+    );
+    await report("wind", 65, 43.4002, -96.4002, `${DAY5}T22:00:00Z`);
+    await building("radar-only", radar, { address: "3100 Walk Ave" });
+    await building("no-echo", noEcho, { address: "3200 Walk Ave" });
+    const r = await get(w.ownerA, `day=${DAY5}`);
+    expect(r.status).toBe(200);
+    expect(r.body.reportsUsed.hail).toBe(0);
+    const row = (k: string) => r.body.rows.find((x: { buildingId: string }) => x.buildingId === ids[k]) as { score: number | null; tier: string | null; hailInches: number | null; parts: Array<{ points: number | null; label: string }> };
+    expect(row("radar-only")).toMatchObject({ score: 45, tier: "B", hailInches: 1.18 });
+    expect(row("radar-only").parts[0]).toMatchObject({ points: 35, label: "radar estimate 1.18 in (not a hail report)" });
+    expect(row("no-echo")).toMatchObject({ score: null, tier: null, hailInches: null });
+    expect(row("no-echo").parts[0]).toMatchObject({ points: null });
+    expect(row("no-echo").parts[1]).toMatchObject({ points: 10 });
+    expect(r.body.counts.tiers.unknown).toBeGreaterThanOrEqual(1);
   });
 
   it("gives the same list when run twice, and honours the limit (at most 500)", async () => {

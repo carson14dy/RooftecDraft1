@@ -54,3 +54,9 @@ Plan row A29 (`docs/plan/rooftec-app-plan.md:1635-1641`). The engine merged in P
 - [ ] Nobody but the Owner or an Admin changes "Lead from".
 - [ ] CI: the pixel gate (`page-lead-*`, `sales-new-lead-390x844`), the canvas checks and the full suites.
 - [ ] "Screen done" clauses recorded as passed or not run.
+
+## Found while building (coordinator, 2026-12-10)
+- **Sales cannot work a lead on main.** Logging a call, booking or changing a visit and recording an outcome all need `project.manage`. Sales get no level from the Pipeline area's "own" cell (`packages/domain/src/access.ts` `cellLevel`; A15's reading), so the A29 engine's `may.manage` is false for Sales. The Lead screen follows the server, which means Gabe and Eli read the page with the read-only banner.
+  - The design's role table has Sales "own" on Pipeline and "do" on Leads, and the plan says "Sales create leads" (1.4).
+  - **Question for Carson:** may Sales log calls, book and change visits and record outcomes on their own jobs? Recommended: yes, on their own jobs only (sold or accountable), through the same own-job rule A15 uses for quotes. It is a role widening, so it waits for his answer.
+- **View-as:** `may` answers for the viewed person, while every write is refused while viewing. The page reads "viewing" from the office session and draws no action controls then.

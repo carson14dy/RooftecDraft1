@@ -35,8 +35,8 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  // Changed in design draft 1: sign-in now lands on /pipeline (approved decision 6); these tests need the map.
-  await expect(page).toHaveURL(/\/pipeline/);
+  // A26: the Owner/Admin signs in to the Dashboard at /; these tests need the map.
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goto("/map");
 }
 

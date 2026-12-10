@@ -232,7 +232,7 @@ test("/ sends a visitor to sign-in, shows the owner the Dashboard and sends Crew
     await v.page.getByLabel("Email").fill(owner.email);
     await v.page.getByLabel("Password", { exact: true }).fill(owner.password);
     await v.page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(v.page).toHaveURL(/\/pipeline$/);
+    await expect(v.page).toHaveURL(/:\d+\/$/);
   } finally {
     await v.ctx.close();
   }

@@ -115,7 +115,7 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     await page.getByLabel("Email").fill(owner.email);
     await page.getByLabel("Password", { exact: true }).fill(owner.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/pipeline$/);
+    await expect(page).toHaveURL(/:\d+\/$/);
 
     await page.goto("/");
     await expect(page).toHaveURL(/:\d+\/$/);
@@ -191,7 +191,7 @@ test("picking a day in the strip shows that day's rows, in the day view and in t
     await page.getByLabel("Email").fill(owner.email);
     await page.getByLabel("Password", { exact: true }).fill(owner.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/pipeline$/);
+    await expect(page).toHaveURL(/:\d+\/$/);
     await page.goto("/");
     const main = page.locator("#sv-main");
     await expect(main.getByText("Zeta Install Crew").first()).toBeVisible();
@@ -234,7 +234,7 @@ test("the schedule box stays inside its card, clear of the Productivity card, fr
     await page.getByLabel("Email").fill(owner.email);
     await page.getByLabel("Password", { exact: true }).fill(owner.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/pipeline$/);
+    await expect(page).toHaveURL(/:\d+\/$/);
     for (const [width, height] of [[1440, 900], [1180, 820], [1024, 768], [820, 1180], [390, 844]] as const) {
       await page.setViewportSize({ width, height });
       await page.goto("/");

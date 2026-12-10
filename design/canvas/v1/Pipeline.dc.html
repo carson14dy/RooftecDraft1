@@ -1201,7 +1201,7 @@ button.pg-due{cursor:pointer}
 <!-- PAGE:CONTENT begin -->
 <div class="pg-top">
 <h1 id="pg-h1" tabindex="-1" style="margin:0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-0.02em">{{pgTitle}}</h1>
-<p style="margin:0;font-size:13px;font-weight:500;color:#4B5968">Saturday, November 14 · 10:12 am Central</p>
+<p style="margin:0;font-size:13px;font-weight:500;color:#4B5968">{{pgDateLine}}</p>
 </div>
 <p class="sv-vh" role="status">{{pgMsg}}</p>
 
@@ -1237,7 +1237,7 @@ button.pg-due{cursor:pointer}
 
 <section id="pg-jobs" class="sv-card sv-sf" aria-labelledby="jobs-h" data-s="jobs" style="scroll-margin-top:96px">
 <div class="sv-hdr pg-jh">
-<div class="pg-jt"><h2 id="jobs-h" class="sv-h2">{{pgJobsTitle}}</h2><span class="sv-sub">{{pgJobsSub}}</span><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="pg-jt"><h2 id="jobs-h" class="sv-h2">{{pgJobsTitle}}</h2><span class="sv-sub">{{pgJobsSub}}</span><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <div class="pg-jact">
 <sc-if value="{{pgStepOn}}" hint-placeholder-val="{{false}}"><button type="button" class="sv-pb sv-f" onClick="{{pgClearStep}}">Show all jobs</button></sc-if>
 <sc-if value="{{pgLostOn}}" hint-placeholder-val="{{false}}"><a class="pg-lnk sv-f" href="Index.dc.html#tab=archive">Archive</a></sc-if>
@@ -8838,7 +8838,7 @@ label26: owner || R === 'pm' ? 'Change person, next action or due…' : 'Change 
 return { pgTitle: 'Pipeline', pgMsg: st.pgMsg || '', pgTreeOn: true, pgTops, pgTreeF: pgTops.slice(0, 3), pgTreeB: pgTops.slice(3, 5), pgTreeCls: HL ? ' has-hl' : '',
 pgKidsF: STEPS.slice(0, 6).map((x, i) => kid(x, i)), pgKidsB: STEPS.slice(6, 12).map((x, i) => kid(x, i + 6)),
 pgJobsTitle: STEP ? 'Jobs in ' + stepName : board ? 'Jobs by stage' : 'Jobs',
-pgJobsSub: !rdy ? '' : STEP ? (lostOn ? listN + ' retired' : plural(listN) + ' in ' + stepName) : board ? '' : listN + ' open', pgAsOf: pn.offline,
+pgJobsSub: !rdy ? '' : STEP ? (lostOn ? listN + ' retired' : plural(listN) + ' in ' + stepName) : board ? '' : listN + ' open', pgAsOf: pn.offline, pgDateLine: NOW.line, pgAsOfText: NOW.asOf,
 pgStepOn: !!STEP, pgClearStep: () => this.setState({ pgStep: '', pgHl: '', pgMsg: 'Showing all jobs.' }), pgLostOn: lostOn,
 pgNewOn: leadsDo, pgNewLead: (e) => this.kitOpen('P-15', e),
 pgBarOn: !STEP, pgChipsOn: !board && rdy, pgChips, pgSegOn: true, pgListOn: board ? 'false' : 'true', pgBoardOn: board ? 'true' : 'false', pgBoardShow: board,

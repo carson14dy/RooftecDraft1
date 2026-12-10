@@ -79,6 +79,7 @@ describe("the templates are copies of the drafts (A32b)", () => {
     for (const row of DOCUMENT_WORDING_MANIFEST.filter((r) => r.language === "en")) {
       expect(row.version).toBe(1);
       expect(row.approvedOn).toBe("2026-11-17");
+      expect(row.translatedOn).toBeNull();
       expect(existsSync(row.source), row.source).toBe(true);
       expect(row.fingerprint, row.kind).toBe(sha256(DOCUMENT_TEMPLATES[row.kind]));
       const info = DOCUMENT_KINDS.find((k) => k.kind === row.kind);

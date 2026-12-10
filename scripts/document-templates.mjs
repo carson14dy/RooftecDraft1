@@ -13,7 +13,9 @@ const OUT = "packages/domain/src/document-templates.generated.ts";
 const APPROVED_ON = "2026-11-17";
 // A32c: the hand-written Spanish wording, one file per kind. Translation date, practice mode, pending counsel.
 const ES_DIR = "packages/domain/src/document-templates/es";
-const ES_APPROVED_ON = "2026-12-10";
+// A Spanish version is a translation, not an approved wording: it records the day it was written and carries no approval
+// date until counsel or Carson approves it (A32c, 2026-12-10).
+const ES_TRANSLATED_ON = "2026-12-10";
 
 // Markers are exact line starts and each must match exactly once (inside its "after" window, when one is given).
 // A segment runs from "from" to "to" (both lines included), "toBefore" (that line excluded) or the end of the file.
@@ -188,7 +190,10 @@ function build() {
     "  readonly docId: string;",
     '  readonly language: "en" | "es";',
     "  readonly version: 1;",
-    "  readonly approvedOn: string;",
+    "  /** The day Carson approved this wording (the English drafts, 2026-11-17); null for a translation nobody has approved yet. */",
+    "  readonly approvedOn: string | null;",
+    "  /** The day a translation was written; null for the approved English wording. */",
+    "  readonly translatedOn: string | null;",
     "  readonly source: string;",
     "  readonly fingerprint: string;",
     "}",
@@ -196,11 +201,11 @@ function build() {
     "/** One row per template: the stored wording version, with the sha256 of the template source as its fingerprint. */",
     "export const DOCUMENT_WORDING_MANIFEST: readonly WordingVersion[] = [",
     ...rows.map(({ entry, text }) => {
-      const row = { kind: entry.kind, docId: entry.docId, language: "en", version: 1, approvedOn: APPROVED_ON, source: `${DRAFTS}/${entry.file}`, fingerprint: sha256(text) };
+      const row = { kind: entry.kind, docId: entry.docId, language: "en", version: 1, approvedOn: APPROVED_ON, translatedOn: null, source: `${DRAFTS}/${entry.file}`, fingerprint: sha256(text) };
       return `  ${JSON.stringify(row)},`;
     }),
     ...es.map(({ entry, path, text }) => {
-      const row = { kind: entry.kind, docId: entry.docId, language: "es", version: 1, approvedOn: ES_APPROVED_ON, source: path, fingerprint: sha256(text) };
+      const row = { kind: entry.kind, docId: entry.docId, language: "es", version: 1, approvedOn: null, translatedOn: ES_TRANSLATED_ON, source: path, fingerprint: sha256(text) };
       return `  ${JSON.stringify(row)},`;
     }),
     "];",

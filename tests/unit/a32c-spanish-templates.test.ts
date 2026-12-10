@@ -89,7 +89,8 @@ describe("the Spanish wording versions are stored with fingerprints (A32c)", () 
     }
     for (const row of rows) {
       expect(row.version).toBe(1);
-      expect(row.approvedOn).toBe("2026-12-10");
+      expect(row.approvedOn).toBeNull();
+      expect(row.translatedOn).toBe("2026-12-10");
       expect(existsSync(row.source), row.source).toBe(true);
       expect(row.source.startsWith("packages/domain/src/document-templates/es/"), row.source).toBe(true);
       expect(row.source).toBe(`packages/domain/src/document-templates/es/${row.kind}.md`);

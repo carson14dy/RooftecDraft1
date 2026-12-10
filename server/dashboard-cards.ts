@@ -101,7 +101,7 @@ const PRODUCTIVITY: Array<{ key: string; id: string; from: string; ts: string; w
   { key: "leads", id: "p.id", from: "project p", ts: "p.created_at", where: "true", own: OWN_JOB },
   { key: "inspections", id: "e.project_id", from: "project_step_entered e join project p on p.company_id = e.company_id and p.id = e.project_id", ts: "e.entered_at", where: "e.step = 'inspection'", own: OWN_JOB },
   { key: "proposals", id: "v.id", from: "estimate_version v join project p on p.company_id = v.company_id and p.id = v.project_id", ts: "v.issued_at", where: "v.amends_id is null", own: "v.issued_by = $5" },
-  { key: "agreements", id: "a.id", from: "agreement a join estimate_version v on v.company_id = a.company_id and v.id = a.version_id join project p on p.company_id = a.company_id and p.id = a.project_id", ts: "a.executed_at", where: "a.state = 'executed' and v.amends_id is null", own: OWN_JOB },
+  { key: "agreements", id: "a.id", from: "agreement a join estimate_version v on v.company_id = a.company_id and v.id = a.version_id join project p on p.company_id = a.company_id and p.id = a.project_id", ts: "a.executed_at", where: "a.executed_at is not null and v.amends_id is null", own: OWN_JOB },
   { key: "installs", id: "e.project_id", from: "project_step_entered e join project p on p.company_id = e.company_id and p.id = e.project_id", ts: "e.entered_at", where: "e.step = 'install'", own: OWN_JOB },
   { key: "calls", id: "k.id", from: "call_activity k join project p on p.company_id = k.company_id and p.id = k.project_id", ts: "k.at", where: "true", own: "k.by_user_id = $5" },
 ];

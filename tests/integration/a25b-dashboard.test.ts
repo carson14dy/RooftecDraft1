@@ -127,6 +127,10 @@ describe.skipIf(!hasDatabase)("A25b: dashboard productivity", () => {
     const d = (k: string) => [after[k]!.thisMonth - before[k]!.thisMonth, after[k]!.lastMonth - before[k]!.lastMonth];
     expect(d("proposals")).toEqual([1, 0]);
     expect(d("agreements")).toEqual([0, 1]);
+    // An agreement signed last month and cancelled since still counts as signed in its month (executed_at is kept on a cancelled agreement).
+    await raw("update agreement set state = 'cancelled', cancelled_by = $2, cancelled_at = now(), cancelled_xact = txid_current(), cancellation_sent_at = now(), cancellation_received_at = now(), cancellation_method = 'email' where id = $1", [gabes.agreementId, w.ownerA.userId]);
+    const later = await rowsOf(w.ownerA);
+    expect([later.agreements!.thisMonth, later.agreements!.lastMonth]).toEqual([after.agreements!.thisMonth, after.agreements!.lastMonth]);
   });
 
   it("Sales also get Yours, by the job they sold or hold and by who issued the version and who made the call", async () => {

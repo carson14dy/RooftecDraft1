@@ -532,7 +532,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
         pitchSub: hasPitch(s.pitchText) ? (crosses(s) ? t("crosses the steep threshold") : pr !== null && pr >= STEEP ? t("steep") : t("not steep")) : sq === null ? t("not measured") : t("not entered"),
         sls: [s.stories === null ? t("stories unknown") : s.stories === 1 ? t("1 story") : tp("{1#} stories", s.stories), s.layers === null ? t("layers unknown") : s.layers === 1 ? t("1 layer") : tp("{1#} layers", s.layers), s.system ? (SYSTEM_WORD[s.system] ?? words(s.system)) : t("system not chosen")].join(" · "),
         labCls: !meas ? "kit-lab" : label === "entered" ? "kit-lab is-entered" : "kit-lab is-measured", lab: !meas ? t("not measured") : label === "entered" ? t("entered") : t("measured"),
-        how: !meas ? (draft !== null ? t("Not walked yet") : t("Nothing entered yet")) : [METHOD_WORD[s.area.method ?? ""] ?? "", dayWord(lab?.measuredAt, zone)].filter(Boolean).join(", ") + (lab?.recordedByName ? ` · ${lab.recordedByName}` : ""),
+        how: !meas ? (draft !== null ? t("Not walked yet") : t("Nothing entered yet")) : [lab?.method === "studio_model_total" ? t("Studio model total") : (METHOD_WORD[s.area.method ?? ""] ?? ""), dayWord(lab?.measuredAt, zone)].filter(Boolean).join(", ") + (lab?.recordedByName ? ` · ${lab.recordedByName}` : ""),
         // Photos of a section are not in the response: held.
         phBtn: false, phT: "", noEdit: !edit, ph: noop, phIdx: false,
         draftOn: draft !== null, draftT: draft ?? "", draftNone: draft === null, draftNoneT: t("no draft"),
@@ -576,7 +576,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       cards.push({ name: prefix + name, v: m ? m.display : t("unknown"), has: !!m, cls: m ? (m.label === "entered" ? "kit-lab is-entered" : "kit-lab is-measured") : "kit-lab", lab: m ? (m.label === "entered" ? t("entered") : t("measured")) : t("not entered") });
     }
   }
-  const edgeMeta = newest ? `${(newest.method === "tape" || newest.method === "count") ? t("Taped and counted on the roof") : t("Typed from a report")} · ${by(newest.recordedByName)}, ${momentText(newest.recordedAt, zone)}` : t("No edges or counts entered yet. A blank stays unknown.");
+  const edgeMeta = newest ? `${(newest.method === "tape" || newest.method === "count") ? t("Taped and counted on the roof") : newest.method === "studio_model_total" ? t("Studio model total") : t("Typed from a report")} · ${by(newest.recordedByName)}, ${momentText(newest.recordedAt, zone)}` : t("No edges or counts entered yet. A blank stays unknown.");
 
   // ---- waste
   const wasteCur = b.waste.current;

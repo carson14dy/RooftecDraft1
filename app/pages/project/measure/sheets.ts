@@ -8,6 +8,7 @@
 //   * Correcting an edge or count on file: the sheet has no reason field, so the page asks for the one shared reason in a dialog before it sends.
 //   * Edges and counts of a second structure: the sheet has no structure choice. It writes the first structure's. Held.
 //   * Leaving a whole structure out of scope: held (engine contract). The bag draws no control for it.
+import { ordinaryMethodFor } from "@rooftec/domain";
 import type { Bag } from "../../../ui/runtime";
 import { ANSWER_WORD, FINDING_WORD, fromHundredths, HIDDEN_WORD, hundredths, type InspectionBody, type MeasurementV, pitchOf, riseText, type SectionV, type StructureV } from "./bag";
 import { t, tp } from "./words";
@@ -203,7 +204,7 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
   const area: AreaIn | null = sqft && (!s0 || !onFile || cSq)
     ? {
         kind, value: sqft,
-        method: kind === "plan_area" ? "footprint" : onFile && headId ? (onFile.method as AreaIn["method"]) : label === "entered" ? "typed_report_total" : "sloped_area_on_roof",
+        method: kind === "plan_area" ? "footprint" : onFile && headId ? (ordinaryMethodFor(kind, onFile.method as AreaIn["method"]) as AreaIn["method"]) : label === "entered" ? "typed_report_total" : "sloped_area_on_roof",
         source: onFile && headId ? onFile.source : label === "entered" ? "Typed from a report" : "Measured on the roof",
         ...(kind === "plan_area" ? { footprintEdge: F.traced === "drip line" ? "drip_line" as const : "walls" as const } : {}),
         ...(onFile && headId && onFile.includesWaste ? { includesWaste: true } : {}),
@@ -280,7 +281,7 @@ export function planRetract(F: Fields, b: InspectionBody): Plan {
   const ar = areaChain(s);
   if (!ar.head || !ar.headId) return { E: {}, msg: t("This section has no area to retract.") };
   return {
-    run: (f, projectId, k) => retractArea(f, projectId, s.id, { kind: ar.kind, method: ar.head!.method, source: ar.head!.source, includesWaste: ar.head!.includesWaste, supersedes: ar.headId!, reason: why }, k),
+    run: (f, projectId, k) => retractArea(f, projectId, s.id, { kind: ar.kind, method: ordinaryMethodFor(ar.kind as "roof_area" | "plan_area", ar.head!.method as AreaIn["method"]) as AreaIn["method"], source: ar.head!.source, includesWaste: ar.head!.includesWaste, supersedes: ar.headId!, reason: why }, k),
     done: tp("Area retracted on {1}. It reads unknown now; the old value stays in the history.", s.name),
   };
 }

@@ -4242,6 +4242,8 @@
  "app.below-the-floor": "! Below the floor",
  "app.typed-report-total": "Typed report total",
  "app.measured-on-the-roof": "Measured on the roof",
+ "app.studio-model-total": "Studio model total",
+ "app.studio-model-total-measured": "studio model total (measured)",
  "app.eaves": "Eaves",
  "app.rakes": "Rakes",
  "app.ridge": "Ridge",

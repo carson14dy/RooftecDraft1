@@ -61,6 +61,8 @@ export interface DraftSectionInput {
    * prices no labor and no billable square (A2); the materials take it as it is and warn on double waste.
    */
   readonly roofIncludesWaste?: boolean;
+  /** True when the current roof area is linked from a confirmed Roof Layer Studio line (a whole-roof total). Warns beside other areas. */
+  readonly roofWholeRoofStudio?: boolean;
   /** The ± recorded with the current area rows, in sq ft as numeric text. Warns above 0; prices nothing (Dec. 6). */
   readonly uncertainty?: Readonly<Partial<Record<"roof_area" | "plan_area", string>>>;
 }
@@ -401,6 +403,21 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
       }
     }
     working.push({ input: sec, pitch, scope, area, roofWithWaste, method, exactSqFt, twoMode, laborBlock });
+  }
+  // A whole-roof studio total beside another section's area may count the same roof twice (Carson, 2026-12-10: warn it).
+  // State-based, so the order the areas were saved in does not matter; it blocks nothing.
+  for (const w of working) {
+    const sec = w.input;
+    if (sec.excluded !== null || sec.roof === null || sec.roofWholeRoofStudio !== true) continue;
+    const other = working.some((o) => o.input.id !== sec.id && o.input.excluded === null && (o.input.roof !== null || o.input.plan !== null));
+    if (other) {
+      warnings.push(
+        warn("whole-roof-may-double-count", "a whole-roof studio total sits beside another section's area; may double count the roof area", {
+          subject: sec.name,
+          sectionId: sec.id,
+        }),
+      );
+    }
   }
   // Edges and counts belong to a Structure; their ± warns where the takeoff uses them (an in-scope section).
   const carrying = new Set(working.filter((w) => w.scope.kind === "in-scope").map((w) => w.input.structureId));

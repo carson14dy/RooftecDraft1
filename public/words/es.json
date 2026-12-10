@@ -4242,6 +4242,8 @@
  "app.below-the-floor": "! Por debajo del mínimo",
  "app.typed-report-total": "Total escrito de un informe",
  "app.measured-on-the-roof": "Medido sobre el techo",
+ "app.studio-model-total": "Total del modelo del estudio",
+ "app.studio-model-total-measured": "total del modelo del estudio (medido)",
  "app.eaves": "Aleros",
  "app.rakes": "Bordes laterales",
  "app.ridge": "Cumbrera",

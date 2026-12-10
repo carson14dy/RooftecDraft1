@@ -16,3 +16,41 @@
   - Answer 5: the warning `whole-roof-may-double-count` is computed by the draft engine from state, not from the order of saving. It is raised when a section's current roof area came from a studio confirmation (draft-1 `entered` rows included) and another non-excluded section on the Property has a roof or plan area. The ordinary Measurements route saves and returns it; the draft quote shows it. It blocks no approval or sending.
   - Answer 5, "or vice versa": the studio confirm's own refusal (409 `would_double_count`, draft 1) stays. Carson's question was about the Measurements route, and the studio confirm is a bulk step where a refusal costs nothing. Because the warning depends only on state, relaxing that refusal later needs no engine change. Open item for Carson.
   - Answer 5: the ordinary Measurements route does not accept the method `studio_model_total` (400); only the studio confirm writes it.
+- **Compatibility check, result (local only, 2026-12-10):** after the parser change, all 11 copies of the first house's `detail.json` load as `property-model-pipeline-detail` v1 with house source `glb`. Ten of eleven lines are known. Hip is unknown because the file writes 0. Vents and pipe boots are not in that file. Nothing from the file is committed; `fixtures/studio/synthetic-detail-site.json` is made up.
+- **Tests added:** `packages/domain/test/whole-roof-double-count.test.ts`, the `ordinaryMethodFor` cases in `packages/domain/test/measurement.test.ts`, and additions to `tests/unit/studio-intake.test.ts`: the site variant, null as plain unknown, and the pitch-parser copy. `tests/integration/studio-intake.test.ts` adds or updates these cases:
+  - a confirm writes `studio_model_total`/`measured`;
+  - a draft-1 `typed_report_total`/`entered` confirmation still inserts;
+  - a studio total on A, then an ordinary area on B, gives 201 with the warning, and the draft quote carries it;
+  - an ordinary area on B first, then a studio confirm on A, still gives 409;
+  - `studio_model_total` on the ordinary route gives 400;
+  - a studio area corrected and a studio eave retracted through the ordinary route both give 201.
+- **Golden fixtures:** FX03 and FX04 are unchanged. No expected value changed.
+- **Exit lines touched:**
+  - **Passed:**
+    - B2.3: a studio 0 or null stays unknown (tests/unit/studio-intake.test.ts).
+    - C.1: unknown vs zero (as B2.3), and confirmed rows are append-only (draft-1 rows untouched).
+    - C.2: a draft line still gives an unknown customer line (tests/integration/studio-intake.test.ts).
+    - F.8: $0 new spend.
+  - **Not run here:** `tests/e2e/studio-intake.spec.ts`, which needs the login secrets; CI runs it.
+- **Review:** one pass found 2 SHOULD-FIX and 2 NIT.
+  - SHOULD-FIX: the Measure screen sent `studio_model_total` back on retract and correct (400). Fixed with `ordinaryMethodFor`.
+  - SHOULD-FIX: a studio roof area was shown as "Measured on the roof". Fixed to "Studio model total".
+  - NIT: `docs/spec/data-model.md` is updated. The studio confirm's 409 looks only at roof areas, not plan areas; the brief allows this.
+  - The re-check passed.
+- **Local checks (2026-12-10, head a6af291):**
+  - `npm run typecheck`: exit 0.
+  - `npm test`: 233 files passed, 1 skipped; 4196 tests passed.
+  - `npm run words:check`: ok.
+  - `npm run build`: built.
+  - `npm run licenses:check`: current, 182 packages, no copyleft (on 6c7613d; no package changed after).
+  - `npm run constants:check`: matches v0.6.
+  - `npm run secrets:check`: no credentials.
+  - Database tests ran on a local PostgreSQL 16 + PostGIS 3.4, 147 tests, all passed: studio-intake, t11-measurements, t11-draft-quote, t11-schema, a15-sweeps, t9-export-restore. a30-inspection-api and a47-purge passed on 6c7613d. CI's PostgreSQL 18 shards are the record.
+- **Open items for Carson:**
+  - Per-face areas and pitches, step flashing, headwall, drip edge and penetration counts wait for a final studio project.
+  - Whether the studio confirm should warn instead of refusing a whole-roof area beside another section's area.
+  - Merge carson14dy/Blender-Suite#2.
+  - blender-skills `layers.js` still writes 0 for the ice, nail and deck lines.
+  - No export of the second house was found on any branch.
+  - The Spanish for "Studio model total" was written in-session.
+- **Environment:** the local database tests ran on PostgreSQL 16 (CI uses 18). The checker installed PostGIS 3 for PostgreSQL 16 in this container only.

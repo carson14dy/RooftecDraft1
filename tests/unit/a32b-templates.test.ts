@@ -146,6 +146,15 @@ describe("the law's own words equal the saved statute text (1.4e, rule 3)", () =
     expect(existsSync("docs/reference/legal/statutes/cfr-16-429.1.txt")).toBe(true);
   });
 
+  it("the two allowed D07 differences and the buyer statement are the federal rule's own words (16 CFR 429.1)", () => {
+    const federal = words(statute("cfr-16-429.1")).toLowerCase();
+    // 429.1(b): "at your residence" and "or send a telegram"; 429.1(a): the buyer statement, in mixed case.
+    expect(federal).toContain("make available to the seller at your residence, in substantially as good condition");
+    expect(federal).toContain("or any other written notice, or send a telegram, to [name of seller]");
+    expect(federal).toContain(BUYER_STATUTE.toLowerCase());
+    expect(federal).not.toContain("at you residence");
+  });
+
   it("D07 form equals SDCL 37-24-5.4(1) apart from exactly two named differences", () => {
     // The two allowed differences (1.4e, rule 3): the federal rule's "YOUR RESIDENCE" for the State's misprint, and the
     // federal words "OR SEND A TELEGRAM". Nothing else may differ.

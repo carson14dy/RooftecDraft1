@@ -234,6 +234,50 @@ async function hasAnyOf(c: pg.PoolClient, a: Actor): Promise<boolean> {
   return rows[0]!.any;
 }
 
+export interface DeadlineClockRow {
+  id: string;
+  kind: string;
+  /** The clock's own local day, as stored (the agreement's zone); null while the clock is unknown. */
+  day: string | null;
+  unknown_reason: string | null;
+  agreement_id: string;
+  project_id: string;
+  job_number: number;
+  /** The stored due instant (ISO, UTC), when the clock has one. */
+  due_iso: string | null;
+  /** Whether the stored instant is still ahead of the database's now(); null without an instant. */
+  due_ahead: boolean | null;
+  /** Whether the clock's own local day is today or later in the company's zone; null while unknown. */
+  day_ahead: boolean | null;
+  agreement_state: string;
+  hold_released: boolean;
+}
+
+/**
+ * The stored SD, FTC, hold and refund clocks with their agreement and job, in the order the feed uses. The one query behind the Calendar's chips (A22)
+ * and the Dashboard's Paperwork dates (A26): both read the clocks as stored and compute no date. A voided agreement's SD, FTC and hold are left out, and
+ * so is a deleted job; the callers decide what else is not running. "Ahead" is decided in SQL time (the database's now(), the company's zone), never with the process clock.
+ */
+export async function deadlineClockRows(c: pg.PoolClient): Promise<DeadlineClockRow[]> {
+  // The query reads the company's zone in SQL; a zone that is not valid would be a database error there. companyToday answers it as the feed always did: 409 with a message.
+  await companyToday(c);
+  const { rows } = await c.query<DeadlineClockRow>(
+    `select k.id, k.kind::text as kind, k.unknown_reason, k.agreement_id, a.project_id, p.job_number,
+            to_char(coalesce(k.due_local_day, (k.due_at at time zone a.time_zone)::date), 'YYYY-MM-DD') as day,
+            ${ISO_US("k.due_at")} as due_iso,
+            (k.due_at > now()) as due_ahead,
+            (coalesce(k.due_local_day, (k.due_at at time zone a.time_zone)::date) >= (now() at time zone co.time_zone)::date) as day_ahead,
+            a.state::text as agreement_state, (a.hold_released_at is not null) as hold_released
+       from deadline_clock k
+       join agreement a on a.company_id = k.company_id and a.id = k.agreement_id
+       join project p on p.company_id = a.company_id and p.id = a.project_id
+       join company co on co.id = a.company_id
+      where p.deleted_at is null and (k.kind = 'refund' or a.state <> 'voided')
+      order by k.due_at nulls last, k.id`,
+  );
+  return rows;
+}
+
 interface ScheduleRow {
   id: string; kind: string; starts_on: string; ends_on: string; status: string; crew_member_id: string | null; project_id: string; job_number: number; crew_overlap: boolean;
 }
@@ -313,16 +357,7 @@ async function feed(c: pg.PoolClient, a: Actor, r: FeedRange) {
 
   // The legal and money dates, as the clocks store them. A voided agreement's SD, FTC and hold dates are left out. The hold is stored as an instant only,
   // so its day is that instant's local day in the agreement's own zone; an unknown clock is never placed on a day.
-  type ClockRow = { id: string; kind: string; day: string | null; unknown_reason: string | null; agreement_id: string; project_id: string; job_number: number };
-  const clocks = !showJobs ? { rows: [] as ClockRow[] } : await c.query<ClockRow>(
-    `select k.id, k.kind::text as kind, k.unknown_reason, k.agreement_id, a.project_id, p.job_number,
-            to_char(coalesce(k.due_local_day, (k.due_at at time zone a.time_zone)::date), 'YYYY-MM-DD') as day
-       from deadline_clock k
-       join agreement a on a.company_id = k.company_id and a.id = k.agreement_id
-       join project p on p.company_id = a.company_id and p.id = a.project_id
-      where p.deleted_at is null and (k.kind = 'refund' or a.state <> 'voided')
-      order by k.due_at nulls last, k.id`,
-  );
+  const clocks = { rows: showJobs ? await deadlineClockRows(c) : [] };
   const chips: Array<Record<string, unknown>> = [];
   const undated: Array<Record<string, unknown>> = [];
   for (const k of clocks.rows) {

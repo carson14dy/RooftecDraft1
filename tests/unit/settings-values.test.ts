@@ -2,6 +2,7 @@
 // Owner's role read only, no sample rows with a part off, the backup notice, and the one status-word mapping.
 import { createHash } from "node:crypto";
 
+import { LEAD_SOURCES } from "@rooftec/domain";
 import { describe, expect, it, vi } from "vitest";
 
 import { historyLines, settingsValues, type SettingsActions, type SettingsInput, type SettingsLine, type SettingsPageData } from "../../app/pages/settings/values";
@@ -403,18 +404,23 @@ describe("Getting ready, Lists, Notifications, Storm and map data, Words, Your p
     const v = build("ready", data({ company: { ...data().company!, city_license_no: "L-1", excise_license_no: null } }));
     expect(v.pgLic.map((l: { name: string; state: string }) => [l.name, l.state])).toEqual([["City contractor license", "No. L-1"], ["State excise license", "Not entered"]]);
     expect(v.hasPeddlerLicence).toBe(false);
+    expect(v.hasLicenceNotRequired).toBe(false);
     expect(text(v.pgLic)).not.toMatch(/peddler/i);
     expect([v.pgQc, v.pgQa, v.pgQcN, v.pgQaN]).toEqual([[], [], "", ""]);
     expect(build("ready", data({ company: null })).pgLic).toEqual([]);
   });
-  it("Lists: lead sources and task lists as the server sent them; unread draws no count; retire reasons are off", () => {
-    const v = build("lists", data({ leadSources: [{ id: "s1", namespace: "a", name: "Referral", enabled: true }, { id: "s2", namespace: "b", name: "Mailer", enabled: false }], toolLists: { lists: [{ id: "l1", name: "Tasks", isDefault: true, open: 2, done: 1, revision: 1 }] } } as Partial<SettingsPageData>));
-    expect(v.pgLists.map((l: { name: string; n: string }) => [l.name, l.n])).toEqual([["Lead sources", "1 in use, 1 retired"], ["Task lists", "1 in use"]]);
-    expect(v.pgLists[0].items.map((i: { t: string; retired: boolean }) => [i.t, i.retired])).toEqual([["Referral", false], ["Mailer", true]]);
-    expect(v.hasRetireReasons).toBe(false);
-    const un = build("lists", data());
-    expect(un.pgLists).toEqual([]);
-    expect(text(build("lists", data({ leadSources: [] } as Partial<SettingsPageData>)).pgLists)).toContain("0 in use");
+  it("Lists: the fixed lead sources from the domain list, read only and none retired; task lists, retire reasons and the default person are off", () => {
+    const withLists = { layout: { panes: ["company", "lists"] } };
+    const v = build("lists", data(), withLists);
+    expect(v.pgLists.map((l: { name: string; n: string }) => [l.name, l.n])).toEqual([["Lead sources", `${Object.keys(LEAD_SOURCES).length} in use`]]);
+    expect(v.pgLists[0].items.map((i: { t: string; retired: boolean }) => [i.t, i.retired])).toEqual(Object.values(LEAD_SOURCES).map((t) => [t, false]));
+    expect(v.pgLists[0].items.every((i: { live: boolean; dis: boolean }) => i.live && i.dis)).toBe(true);
+    expect(v.pgLists[0].dis).toBe(true);
+    // None of it is read from the public-data source list (/api/sources) or a person's own task lists.
+    expect(text(v.pgLists)).not.toMatch(/task list/i);
+    expect(v).toMatchObject({ hasRetireReasons: false, hasRetireNote: false, hasDefaultLeadPerson: false, pgLeadOpts: [] });
+    expect(build("lists", data({ leadSources: [{ id: "s1", name: "City permits feed", enabled: false }], toolLists: { lists: [] } } as unknown as Partial<SettingsPageData>), withLists).pgLists.map((l: { items: { t: string }[] }) => l.items.map((i) => i.t))).toEqual(v.pgLists.map((l: { items: { t: string }[] }) => l.items.map((i) => i.t)));
+    expect(build("company", data()).pgLists).toEqual([]);
   });
   it("Notifications: one column, the viewer's own choices, with the labels the caller gives; a toggle writes the opposite", () => {
     const a = { ...actions(), setNotice: vi.fn() };
@@ -433,7 +439,7 @@ describe("Getting ready, Lists, Notifications, Storm and map data, Words, Your p
   it("Storm and map data: credits from the server's own credit and source checks; the alert settings have no source and stay off", () => {
     const v = build("storm", data({ storm: { sources: [{ source: "reports", checkedAt: "2026-12-08T01:00:00Z", ok: true }, { source: "radar", checkedAt: null, ok: false }], credit: ["Credit one"] } } as Partial<SettingsPageData>));
     expect(v.pgCredits.map((c: { t: string }) => c.t)).toEqual(["Credit one", "reports · checked 2026-12-08", "radar · unavailable"]);
-    expect(v).toMatchObject({ pgAlertNow: "unknown", pgAlertVal: "", pgHailOpts: [], hasAlertSettings: false });
+    expect(v).toMatchObject({ pgAlertNow: "unknown", pgAlertVal: "", pgHailOpts: [], hasAlertSettings: false, hasStormRows: false });
     expect(build("storm", data()).pgCredits).toEqual([]);
   });
   it("Words: the word files and the company's changes; a changed word is marked, paperwork is read only; no author or date is invented", () => {
@@ -516,7 +522,7 @@ describe("review findings on T2", () => {
     // one of the hashed keys), so none of them shows on the A49 page. Everything else, 102 keys, must be what A49 built.
     // Recorded by running A49's builder (git show add6a80:app/pages/settings/values.ts) on this same input and hashing the
     // function-free JSON of those keys, sorted.
-    const NEW_OR_CHANGED = ["hasAccessRows", "hasAlertSettings", "hasDeviceAlerts", "hasEffectiveFrom", "hasLicenceExpiry", "hasPeddlerLicence", "hasProfileContact", "hasQuestionLists", "hasRetireReasons", "hasRoleNotices", "pgAlertBad", "pgAlertErr", "pgAlertIn", "pgAlertNow", "pgAlertSave", "pgAlertVal", "pgDiskLine", "pgHailLine", "pgHailOpts", "pgLeadOpts", "pgLic", "pgListSave", "pgLsS", "pgMyNoticesLine", "pgNx", "pgQaN", "pgQcN", "pgRestoreChecks", "pgRestoreLine", "pgSrcC", "pgSrcP", "pgWH", "pgWS", "pgWch", "pgWchToggle", "pgWcount", "pgWmore", "pgWmoreGo", "pgWmoreLabel", "pgWnoneLine", "pgWordSave", "pgWq", "pgWqIn"];
+    const NEW_OR_CHANGED = ["hasAccessRows", "hasAlertSettings", "hasDefaultLeadPerson", "hasDeviceAlerts", "hasEffectiveFrom", "hasLicenceExpiry", "hasLicenceNotRequired", "hasPeddlerLicence", "hasProfileContact", "hasQuestionLists", "hasRetireNote", "hasRetireReasons", "hasRoleNotices", "hasStormRows", "pgAlertBad", "pgAlertErr", "pgAlertIn", "pgAlertNow", "pgAlertSave", "pgAlertVal", "pgDiskLine", "pgHailLine", "pgHailOpts", "pgLeadOpts", "pgLic", "pgListSave", "pgLsS", "pgMyNoticesLine", "pgNx", "pgQaN", "pgQcN", "pgRestoreChecks", "pgRestoreLine", "pgSrcC", "pgSrcP", "pgWH", "pgWS", "pgWch", "pgWchToggle", "pgWcount", "pgWmore", "pgWmoreGo", "pgWmoreLabel", "pgWnoneLine", "pgWordSave", "pgWq", "pgWqIn"];
     const A49: Record<string, string> = { company: "5a5522b7682e8e3e", roles: "cf2a3345c3db79c4", rates: "ba2f6324cf1cfee5", paperwork: "5a8a630c56650fc1", documents: "2936ea49e6498b27", payments: "bf68af8365394744", "st-backup": "349331a4c6ede370" };
     for (const [pane, hash] of Object.entries(A49)) {
       const v = build(pane);

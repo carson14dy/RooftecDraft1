@@ -228,6 +228,7 @@ export function generate({ verify = true } = {}) {
   put(`${OUT.legacy}/_shell.logic.ts`, shellModule(shell, regNames));
   put(`${OUT.legacy}/_docs.logic.ts`, docsModule(docSrc, regNames));
 
+  gatedSeen.clear();
   // Each of the 29 files
   for (const d of files) {
     const { docs } = checkLogicSkeleton(d);
@@ -274,6 +275,12 @@ export function generate({ verify = true } = {}) {
     put(`${OUT.pagesCss}/${d.name}.css`, cssHeader(d, "the PAGE:STYLE block") + d.style.slice(pageCss.from, pageCss.to) + "\n");
     if (!Object.hasOwn(REWRITTEN, d.name)) put(`${OUT.legacy}/${d.name}.logic.ts`, pageModule(d, regNames, docs));
     stats[d.name] = { stats: r.stats, layout, docs, calls: r.stats.calls };
+  }
+  // A board named in GATED_PARTS that the tool never reached (renamed, made bare, split differently) would draw its parts ungated.
+  for (const [name, list] of Object.entries(GATED_PARTS)) {
+    for (const which of new Set(list.map((g) => g.in))) {
+      if (!gatedSeen.has(`${name}:${which}`)) throw new Error(`port: GATED_PARTS names ${name} (${which}) but the board was never processed`);
+    }
   }
 
   /**
@@ -367,12 +374,32 @@ export const GATED_PARTS = {
     { part: "storm alert", in: "page", flag: "hasAlertSettings",
       first: `<h3 className={"kit-h3"}>\n{"Storm alert for past customers"}\n</h3>\n`,
       last: `{"The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged."}\n</p>\n` },
+    { part: "licence Not required button", in: "page", flag: "hasLicenceNotRequired",
+      first: `<button type={"button"} className={"kit-act sv-f"} disabled={$l?.dis} onClick={$l?.none}>\n{"Not required"}\n</button>\n`,
+      last: `{"Not required"}\n</button>\n` },
+    { part: "counsel questions", in: "page", flag: "hasQuestionLists",
+      first: `<h3 className={"kit-h3"}>\n{"Counsel questions "}\n`,
+      last: `</Fragment>) : null}\n</ol>\n` },
+    { part: "CPA questions", in: "page", flag: "hasQuestionLists",
+      first: `<h3 className={"kit-h3"}>\n{"CPA questions "}\n`,
+      last: `</Fragment>) : null}\n</ol>\n` },
+    { part: "default person for new leads", in: "page", flag: "hasDefaultLeadPerson",
+      first: `<fieldset className={"kit-fs pg-blk"}>\n<legend className={"sv-lab"}>\n{"Default person for new leads"}\n</legend>\n`,
+      last: `</div>\n</fieldset>\n` },
+    { part: "retired value line", in: "page", flag: "hasRetireNote",
+      first: `<p className={"kit-p kit-muted"}>\n{"A retired value leaves the pick lists. Records that already use it keep it."}\n</p>\n`,
+      last: `{"A retired value leaves the pick lists. Records that already use it keep it."}\n</p>\n` },
+    { part: "hail, wind and pins heading", in: "page", flag: "hasStormRows",
+      first: `<h3 className={"kit-h3"}>\n{"Hail, wind and pins"}\n</h3>\n`,
+      last: `{"Hail, wind and pins"}\n</h3>\n` },
     { part: "applies-to date", in: "after", flag: "hasEffectiveFrom",
       first: `<label className={"sv-lab"}>\n{I(v.pgS?.effLabel)}\n<input id={"pg-f-eff"}`,
       last: `{I(v.pgErr?.eff)}\n</p>\n</> : null}\n` },
   ],
 };
+const gatedSeen = new Set();
 function gateParts(name, which, jsx) {
+  gatedSeen.add(`${name}:${which}`);
   for (const { part, flag, first, last } of (GATED_PARTS[name] ?? []).filter((g) => g.in === which)) {
     const at = jsx.indexOf(first);
     if (at < 0 || jsx.indexOf(first, at + 1) >= 0) throw new Error(`port: gated part "${part}" not found exactly once in ${name}`);

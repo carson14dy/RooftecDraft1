@@ -27,6 +27,11 @@ const NOTICES_OFF = [
   "In use now:",
   "Storm alert for past customers",
   "The alert goes to the bell of the Owner and an Admin",
+  "Default person for new leads",
+  "Counsel questions",
+  "CPA questions",
+  "A retired value leaves the pick lists",
+  "Hail, wind and pins",
 ];
 // The word-file keys of those parts, so the Español text is checked too (a key's `{1}` ends the string checked).
 const GATED_KEYS = [
@@ -39,6 +44,11 @@ const GATED_KEYS = [
   "settings.alert-distance-from-a-hail-report-in-km",
   "settings.in-use-now-x",
   "settings.the-alert-goes-to-the-bell-of-the",
+  "settings.default-person-for-new-leads",
+  "settings.counsel-questions",
+  "settings.cpa-questions",
+  "settings.a-retired-value-leaves-the-pick-lists-records",
+  "settings.hail-wind-and-pins",
 ];
 const PANE_NAV = ["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data sources", "Getting ready", "Lists", "Notifications", "Storm and map data", "Words", "Your profile", "Data and backups"];
 const PANE_ADDRESSES = ["company", "roles", "rates", "paperwork", "documents", "payments", "sources", "ready", "lists", "notices", "storm", "words", "profile", "st-backup"];
@@ -130,9 +140,17 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   await expect(main.getByRole("heading", { name: "Getting ready", exact: true })).toBeVisible();
   await expect(main.getByText("City contractor license", { exact: true })).toBeVisible();
   expect(await domText(page)).not.toMatch(/peddler/i);
+  await expect(main.getByRole("button", { name: "Not required" })).toHaveCount(0);
   await page.goto("/settings/lists");
   await expect(main.getByRole("heading", { name: "Lists", exact: true })).toBeVisible();
-  await expect(main.getByRole("button", { name: "Add a value…" }).first()).toBeDisabled();
+  // The lead sources are the app's fixed list (packages/domain LEAD_SOURCES), none retired; task lists are each person's own and are not drawn.
+  await expect(main.getByRole("heading", { name: /^Lead sources/ })).toBeVisible();
+  await expect(main.getByText("Phone call", { exact: true })).toBeVisible();
+  await expect(main.getByText("Retired", { exact: true })).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: /^Task lists/ })).toHaveCount(0);
+  const writes = main.getByRole("button", { name: /^(Add a value|Rename|Retire|Restore)/ });
+  expect(await writes.count()).toBeGreaterThan(1);
+  expect(await writes.evaluateAll((els) => els.filter((e) => !(e as HTMLButtonElement).disabled).length)).toBe(0);
   await page.goto("/settings/storm");
   await expect(main.getByRole("heading", { name: "Storm and map data", exact: true })).toBeVisible();
   await expect(main.locator("#pg-alert")).toHaveCount(0);
@@ -234,7 +252,7 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
     await expect(om.getByText("These are the notices you get.", { exact: true })).toBeVisible();
     const profileText = await domText(other.page);
     for (const s of [...SAMPLE, ...NOTICES_OFF]) expect(profileText, `${role} profile: ${s}`).not.toContain(s);
-    expect(asked.filter((p) => /^\/api\/(city|system\/backups|words\/history)/.test(p)), role).toEqual([]);
+    expect(asked.filter((p) => /^\/api\/(city|system\/backups|words\/history|sources|tools\/lists|storms\/sources)/.test(p)), role).toEqual([]);
     await other.context.close();
   }
   await context.close();
@@ -258,6 +276,8 @@ test("every pane renders for the Owner in English and Español, and the gated pa
       await page.goto("/settings/" + where);
       await expect(main.getByRole("heading").first(), `${lang} ${where}`).toBeVisible();
       await expect(page.locator("nav.pg-nav [aria-current=page]"), `${lang} ${where}`).toHaveCount(1);
+      // The page is read in the language asked for before an absence is checked, so an unread page cannot pass.
+      if (lang === "es") await expect(main.locator("nav.pg-nav").getByText("Fuentes de datos"), `es ${where}`).toBeVisible();
       const text = await domText(page);
       for (const s of [...SAMPLE, ...gated, "Peddler", "peddler"]) expect(text, `${lang} ${where}: ${s}`).not.toContain(s);
     }

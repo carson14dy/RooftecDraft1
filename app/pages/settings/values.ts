@@ -10,6 +10,7 @@
 // groups, the Time zone row, the other seats' pane list) are data the caller passes in `layout`; every default is what the live
 // page drew before, so passing nothing changes nothing. `layout.panes` says which panes are drawn (default: A49's six and the
 // app's own Data section). Every new field of the input, the data and the actions is optional.
+import { LEAD_SOURCES } from "@rooftec/domain";
 import { settingChip, type SettingRow } from "../../kit/SettingChip";
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
@@ -39,7 +40,7 @@ export type HistoryRow =
   | { value: string | null; created_at?: string };
 
 /** What a source's read is: arrived, not arrived yet, or failed. A null answer is never "none" (invariant 6). */
-export type SourceName = "company" | "legal" | "laborWarranty" | "backups" | "city" | "leadSources" | "toolLists" | "notices" | "storm" | "words" | "me";
+export type SourceName = "company" | "legal" | "laborWarranty" | "backups" | "city" | "notices" | "storm" | "words" | "me";
 
 /** GET /api/system/backups' `disk` (server/backups.ts DiskFigures): null when unknown, never 0. */
 export interface BackupDisk { freeBytes: number; totalBytes: number; usedPct: number }
@@ -58,10 +59,6 @@ export interface CityStatus {
   schedule?: unknown;
   credit?: string;
 }
-/** A row of GET /api/sources (the lead sources). */
-export interface LeadSourceRow { id: string; namespace?: string; name: string; enabled: boolean }
-/** A list of GET /api/tools/lists. */
-export interface ToolListRow { id: string; name: string; isDefault: boolean; open: number; done: number; revision: number }
 /** GET /api/notifications/choices: the kinds the caller may receive, each on or off. */
 export interface NoticeChoices { choices: { kind: string; on: boolean }[] }
 /** GET /api/storms/sources. */
@@ -97,8 +94,6 @@ export interface SettingsPageData {
   laborWarranty: { years: number | null; display: string; suggestion: { defaultYears: number; otherYears: number } } | null;
   /** A50 panes. Each is null or absent until read; `unavailable` says a read failed. */
   city?: CityStatus | null;
-  leadSources?: LeadSourceRow[] | null;
-  toolLists?: { lists: ToolListRow[] } | null;
   notices?: NoticeChoices | null;
   /** The notice kinds' words (the choices response carries only the kind); a kind without one is drawn by its key. */
   noticeLabels?: Record<string, string>;
@@ -468,26 +463,20 @@ export function settingsValues(i: SettingsInput): Bag {
 
   // Getting ready: the two licence numbers on the company record. The peddler licence has no source (W56 defers it) and the counsel and CPA
   // question lists have none: all off, with no sample row.
+  // "Not required" has no route that keeps it, so the board's button is wrapped by the port gate (hasLicenceNotRequired) and left off.
   const licRow = (name: string, v: string | null) => ({ name, state: v ? "No. " + v : "Not entered", warn: false, open: !v, dis: offline, cls: v ? "" : "pg-ns", add: (e?: unknown) => actions.editCompany(e), none: () => {}, undo: false, clear: () => {} });
   Object.assign(out, {
-    pgLic: c ? [licRow("City contractor license", lic1), licRow("State excise license", lic2)] : [], hasPeddlerLicence: false,
+    pgLic: c ? [licRow("City contractor license", lic1), licRow("State excise license", lic2)] : [], hasPeddlerLicence: false, hasLicenceNotRequired: false,
     hasQuestionLists: false, pgQc: [], pgQa: [], pgQcN: "", pgQaN: "",
   });
 
-  // Lists: the lead sources and the task lists, as the server sent them. A list not read draws its state, never a count. Retire reasons: no source.
-  const sLs = state("leadSources"), sTl = state("toolLists");
-  const listOf = (key: string, name: string, items: { t: string; retired: boolean }[] | null, st: string | null) => {
-    const retired = items?.filter((x) => x.retired).length ?? 0;
-    return {
-      key, name, n: items ? `${items.length - retired} in use${retired ? `, ${retired} retired` : ""}` : st!, dis: offline, add: () => {},
-      items: (items ?? []).map((x) => ({ t: x.t, retired: x.retired, live: !x.retired, renA: "Rename " + x.t, retA: "Retire " + x.t, resA: "Restore " + x.t, dis: offline, ren: () => {}, ret: () => {} })),
-    };
-  };
-  const leadItems = data.leadSources ? data.leadSources.map((x) => ({ t: x.name, retired: !x.enabled })) : null;
-  const taskItems = data.toolLists ? data.toolLists.lists.map((x) => ({ t: x.name, retired: false })) : null;
+  // Lists: the lead sources are the fixed list the app stores (LEAD_SOURCES in packages/domain: the database enum), read only, none retired.
+  // GET /api/sources is the public-data source list, not this one, and a task list is each person's own: neither is drawn. Every write on
+  // the pane is drawn but disabled until a route stands behind it. Retire reasons and the default person for new leads have no source.
+  const leadItems = Object.values(LEAD_SOURCES).map((t) => ({ t, retired: false, live: true, renA: "Rename " + t, retA: "Retire " + t, resA: "Restore " + t, dis: true, ren: () => {}, ret: () => {} }));
   Object.assign(out, {
-    pgLists: leadItems || taskItems ? [listOf("sources", "Lead sources", leadItems, sLs), listOf("tasks", "Task lists", taskItems, sTl)] : [],
-    hasRetireReasons: false, pgLeadOpts: [], pgLsS: { title: "", btn: "Add" }, pgListSave: () => {},
+    pgLists: !is.lists ? [] : [{ key: "sources", name: "Lead sources", n: `${leadItems.length} in use`, dis: true, add: () => {}, items: leadItems }],
+    hasRetireReasons: false, hasRetireNote: false, hasDefaultLeadPerson: false, pgLeadOpts: [], pgLsS: { title: "", btn: "Add" }, pgListSave: () => {},
   });
 
   // Notifications: one column, the viewer's own choices (the choices route answers for the caller only). The kind's words come from the caller.
@@ -504,7 +493,7 @@ export function settingsValues(i: SettingsInput): Bag {
   const sm = data.storm, smCredit = sm?.credit === undefined ? [] : typeof sm.credit === "string" ? [sm.credit] : [...sm.credit];
   Object.assign(out, {
     pgCredits: sm ? [...smCredit, ...sm.sources.map((x) => (x.ok ? `${x.source} \u00b7 checked ${x.checkedAt ? x.checkedAt.slice(0, 10) : "unknown"}` : `${x.source} \u00b7 unavailable`))].map((t) => ({ t })) : [],
-    hasAlertSettings: false, pgAlertNow: "unknown", pgAlertVal: "", pgAlertBad: "false", pgAlertErr: "", pgAlertIn: () => {}, pgAlertSave: () => {}, pgHailOpts: [], pgHailLine: "Not set up: no setting is kept for it yet.",
+    hasAlertSettings: false, hasStormRows: A.length > 0, pgAlertNow: "unknown", pgAlertVal: "", pgAlertBad: "false", pgAlertErr: "", pgAlertIn: () => {}, pgAlertSave: () => {}, pgHailOpts: [], pgHailLine: "Not set up: no setting is kept for it yet.",
   });
 
   // Words (Owner/Admin): every word of the files, the company's changed text over it. Paperwork is read only. The server keeps no author or date

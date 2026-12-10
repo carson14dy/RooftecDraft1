@@ -71,6 +71,32 @@ describe("page parts split from the board file (A49)", () => {
     expect(m).not.toBeNull();
     each('id={"pg-f-eff"}');
   });
+  // A gate holds the whole part: from its first line to its last, under its flag, and the text it names is in the board exactly once.
+  it("Settings: the licence Not required button draws only with hasLicenceNotRequired", () => {
+    expect(settings().match(gate("hasLicenceNotRequired", `<button type=\\{"button"\\} className=\\{"kit-act sv-f"\\} disabled=\\{\\$l\\?\\.dis\\} onClick=\\{\\$l\\?\\.none\\}>\\n\\{"Not required"\\}\\n</button>\\n`))).not.toBeNull();
+    each('{"Not required"}');
+  });
+  it("Settings: the Counsel and CPA question headings and lists draw only with hasQuestionLists", () => {
+    for (const [title, count] of [["Counsel", "pgQcN"], ["CPA", "pgQaN"]] as const) {
+      const m = settings().match(gate("hasQuestionLists", `<h3 className=\\{"kit-h3"\\}>\\n\\{"${title} questions "\\}\\n<span className=\\{"sv-num"\\}>\\n\\{I\\(v\\.${count}\\)\\}\\n</span>\\n</h3>\\n<ol className=\\{"pg-ol pg-q"\\}>\\n[\\s\\S]*?</Fragment>\\) : null\\}\\n</ol>\\n`));
+      expect(m, title).not.toBeNull();
+      each(`{"${title} questions "}`);
+    }
+  });
+  it("Settings: the Default person for new leads fieldset and its paragraph draw only with hasDefaultLeadPerson", () => {
+    const m = settings().match(gate("hasDefaultLeadPerson", `<fieldset className=\\{"kit-fs pg-blk"\\}>\\n<legend className=\\{"sv-lab"\\}>\\n\\{"Default person for new leads"\\}\\n</legend>\\n[\\s\\S]*?</div>\\n</fieldset>\\n`));
+    expect(m).not.toBeNull();
+    expect(m![0]).toContain("A lead with no maker in the field");
+    each('{"Default person for new leads"}');
+  });
+  it("Settings: the retired-value line draws only with hasRetireNote", () => {
+    expect(settings().match(gate("hasRetireNote", `<p className=\\{"kit-p kit-muted"\\}>\\n\\{"A retired value leaves the pick lists\\. Records that already use it keep it\\."\\}\\n</p>\\n`))).not.toBeNull();
+    each("A retired value leaves the pick lists.");
+  });
+  it("Settings: the Hail, wind and pins heading draws only with hasStormRows", () => {
+    expect(settings().match(gate("hasStormRows", `<h3 className=\\{"kit-h3"\\}>\\n\\{"Hail, wind and pins"\\}\\n</h3>\\n`))).not.toBeNull();
+    each('{"Hail, wind and pins"}');
+  });
   it("Settings: the peddler licence row and the retire reasons are data rows, with no fixed text in the board to wrap", () => {
     const t = settings();
     expect(t).not.toMatch(/peddler/i);

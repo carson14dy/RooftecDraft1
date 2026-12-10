@@ -84,7 +84,7 @@ async function read<T>(path: string): Promise<T | null> {
 }
 
 async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
-  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, leadSources, toolLists, storm] = await Promise.all([
+  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm] = await Promise.all([
     read<Record<string, unknown>>("/api/company"),
     read<{ values: any; contacts: any }>("/api/company/legal"),
     read<{ settings: SettingsLine[] }>("/api/settings"),
@@ -98,8 +98,6 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     read<NoticeChoices>("/api/notifications/choices"),
     owner ? read<Record<string, string>>("/words/en.json") : Promise.resolve(null),
     owner ? read<Record<string, string>>("/words/es.json") : Promise.resolve(null),
-    owner ? read<NonNullable<SettingsPageData["leadSources"]>>("/api/sources") : Promise.resolve(null),
-    owner ? read<NonNullable<SettingsPageData["toolLists"]>>("/api/tools/lists") : Promise.resolve(null),
     owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
   ]);
   const ids = new Set([...(rates?.custom ?? []), ...touched]);
@@ -110,8 +108,8 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
   }));
   const words = me && wordFileEn && wordFileEs ? { files: { en: wordFileEn, es: wordFileEs }, changes: me.changes } : null;
   return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, backups, laborWarranty,
-    city, notices, leadSources, toolLists, storm, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
-    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, leadSources: !leadSources, toolLists: !toolLists, storm: !storm } : {}) } };
+    city, notices, storm, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
+    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, storm: !storm } : {}) } };
 }
 
 const FORMAT = (id: string) => (id === "LAB-2" ? "a rise per 12, such as 6.50" : "dollars, such as 385.00");
@@ -445,15 +443,9 @@ export function SettingsPage() {
       pgSrcErr: up.err || srcErr,
       pgSrcU: { ...srcU, busy: up.busy, dis: !!srcU.dis || up.busy, ...(up.name ? { name: up.name } : {}), ...(up.res ? { res: up.res, hasRes: true } : {}) },
     } : {};
-    // Lists: no route renames, retires or adds a lead source (they change only through the source routes' own forms), and a task list is
-    // each person's own, so every write on the pane is drawn but disabled until a route stands behind it.
-    const lists = Array.isArray(v.pgLists)
-      ? { pgLists: v.pgLists.map((l: Record<string, any>) => ({ ...l, dis: true, items: (l.items ?? []).map((i: Record<string, unknown>) => ({ ...i, dis: true })) })) }
-      : {};
     return {
       ...bag,
       ...v,
-      ...lists,
       ...(v.pgIs?.words || bag.shp?.PGWORD || bag.shp?.PGWHIST ? wordBag : {}),
       ...city,
       // Notifications: the one column is the viewer's own choices, so it carries the viewer's role, not the design's Owner column.

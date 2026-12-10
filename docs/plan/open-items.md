@@ -127,6 +127,22 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 - The project frame draws all eight tabs for every role, as the pinned design does (`_shell.logic.ts`, `hide = []`). For the General contractor, Sales and the Project manager, Payments leads to a page that refuses them. Question for Carson: hide a tab whose access is "none", or keep the design's tabs and let each page show its permission panel?
 - `Survey2-Project.dc.html`, draft-reply panel stale alert: the design types "Carson changed this at 10:09 am" in the markup (never drawn live; the live alert names the person and time from the 409). Fixed by A44a.
 
+## A30 (2026-12-10, the Measure tab)
+
+- The Measure tab's held controls, each listed until its write exists:
+  - structure-level scope;
+  - hips in the "Ridge and hip" row (it records the ridge only);
+  - edges and counts of a second structure (the sheet has no structure picker);
+  - the section note (no server column);
+  - the footprint correction in "Correct a value" (it points to the section's Edit sheet);
+  - the Owner's waste button (the P-72 sheet lives in the shell template and belongs to A35).
+  Owner: an A30 follow-up.
+- The new sheets cannot mark a first typed report total as including waste. The old screen could. A correction keeps the flag the first record had. Question for Carson: add the checkbox to the add-section sheet? Recommended: yes, as an A30 follow-up.
+- Sales and the Project manager may link inspection photos (Carson, 2026-12-10, item 2), but they hold no photo read, so the Measure tab cannot list the job's photos for them and draws no Add photo. It needs an engine change that lets a holder of `inspection.record` list the job's photos. Question for Carson.
+- The old `/projects/:id/measurements` address has no redirect, so an old bookmark lands on "not found". Owner: an A30 follow-up if wanted.
+- The role and first-use pictures for Measure (Gabe, Eli, Jaran, first use, at both sizes) need golden pictures from the pinned image. The parity test covers them key by key in the meantime. Owner: the coordinator.
+- The lock card's per-section customer price is the section's direct-rate figure from the accepted version's snapshot, while the total is the version's stored total, so the rows need not sum to the total (PR 120).
+
 ## A35 (2026-12-10, the materials engine)
 
 - Delivery notices (`material_delivery`) go to every member who manages Materials. Should they go only to the General contractor assigned to the job? This is for Carson.

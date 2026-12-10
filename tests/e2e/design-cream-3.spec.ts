@@ -242,55 +242,6 @@ async function checkScreen(page: Page, path: string, nav: string, shotName: stri
   else await expect(page.locator(`#sidebar [data-nav=${nav}]`)).toHaveAttribute("aria-current", "page");
 }
 
-test("Measurements: empty, measured and steep projects hold at 1440 and 390 px, and carry the rules", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 3);
-  try {
-    for (const viewport of VIEWPORTS) {
-      await checkScreen(page, `/projects/${projects.empty}/measurements`, "pipeline", "3-measurements-empty", viewport, "Sections");
-      await checkScreen(page, `/projects/${projects.measured}/measurements`, "pipeline", "3-measurements-measured", viewport, "Sections");
-      await checkScreen(page, `/projects/${projects.steep}/measurements`, "pipeline", "3-measurements-steep", viewport, "Sections");
-    }
-    await page.setViewportSize(VIEWPORTS[0]!);
-    await page.goto(`/projects/${projects.steep}/measurements`);
-    await expect(page.getByRole("heading", { name: "Sections" })).toBeVisible();
-    const main = page.locator("main");
-    // the page head: crumbs, the address as the title, the Pricebook link and "Measure"
-    await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Pipeline" })).toHaveAttribute("href", "/pipeline");
-    await expect(main.getByRole("link", { name: "Pricebook" })).toBeVisible();
-    await expect(main.getByRole("link", { name: "Measure", exact: true })).toBeVisible();
-    // section above 7/12: labor and the pitch add-on stay unknown and name their constants
-    const table = page.getByTestId("sections-table");
-    const headers = await table.locator("thead th").allTextContents();
-    const col = (name: string) => headers.findIndex((h) => h.trim() === name);
-    expect(col("Labor")).toBeGreaterThan(-1);
-    const rowB = table.locator('tr[data-section="B · Front gable"]');
-    const labor = (await rowB.locator("td").nth(col("Labor")).innerText()).toLowerCase();
-    expect(labor).toContain("unknown");
-    expect(labor).toContain("lab-4");
-    const price = (await rowB.locator("td").nth(col("Customer price")).innerText()).toLowerCase();
-    expect(price).toContain("unknown");
-    expect(price).toContain("prc-3");
-    // no cell of the sections, takeoff or pricing tables reads $0 or 0.00
-    for (const sel of ['[data-testid="sections-table"] td, [data-testid="sections-table"] th', '[data-testid="takeoff"] td', '[data-testid="pricing"] dd']) {
-      for (const text of await main.locator(sel).allInnerTexts()) expect(text, `a cell reads zero money: ${text}`).not.toMatch(ZERO_MONEY);
-    }
-    // the pricing action is disabled with a visible reason beside it
-    const action = page.getByTestId("readiness").getByRole("button", { name: "Use in quote" });
-    await expect(action).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByTestId("readiness-state")).toContainText("Not ready:");
-    await expect(page.getByTestId("readiness-state")).toBeVisible();
-    await expect(page.getByTestId("finding")).toContainText("incomplete");
-    // the aerial draft is a Planned tile that leads to its page; nothing imported
-    const aerial = page.getByTestId("mode-tiles").getByRole("link", { name: /Aerial draft/ });
-    await expect(aerial).toHaveAttribute("href", "/planned/aerial");
-    await expect(aerial).toContainText("Planned");
-    await expect(main).not.toContainText("Imported report");
-    await expect(main).not.toContainText("$0.00");
-  } finally {
-    await ctx.close();
-  }
-});
-
 test("Pricebook: the Owner, an Estimator without the grant and an Estimator with it hold at 1440 and 390 px", async ({ browser }) => {
   for (const [who, tag, n] of [
     [owner, "owner", 4],

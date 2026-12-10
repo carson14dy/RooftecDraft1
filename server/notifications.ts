@@ -177,9 +177,8 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
       const km = typeof p.km === "number" ? p.km : undefined;
       return p.count === 1 ? w.wordFor("app.notice-storm-day-one", l, [day, km]) : w.wordFor("app.notice-storm-day", l, [day, typeof p.count === "number" ? p.count : undefined, km]);
     },
-    // No link until the live Maps page is registered (A41 part 2): /maps does not resolve yet, so the notice opens nothing, as A20c did.
-    // Part 2 restores `/maps#storms=<day>` (map-toolbar spec T24).
-    href: () => null,
+    // The live Maps page (A41b) opens that storm day: /maps#storms=<day> (map-toolbar spec T24). A payload with no day links nowhere.
+    href: (p) => (typeof p.day === "string" ? `/maps#storms=${p.day}` : null),
   },
   {
     // Computed at read time from backupNotice(); never stored, never marked read.

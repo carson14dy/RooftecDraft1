@@ -70,8 +70,9 @@ test("F1 and F6: the Estimator's Pipeline item states why it does not open, and 
     await est.page.goto("/map");
     await ready(est.page);
     const nav = est.page.getByRole("navigation", { name: "Main" });
-    // Nine items stay; Pipeline is not a link the Estimator could follow into a refusal, and it says why.
-    await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveCount(9);
+    // Eight items stay (A23 screen: Calendar and Planner became the one Tools item); Pipeline is not a link the Estimator could follow
+    // into a refusal, and it says why.
+    await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveCount(8);
     await expect(nav.locator('a[href="/pipeline"]')).toHaveCount(0);
     const item = nav.locator('[data-nav="pipeline"]');
     await expect(item).toContainText("Pipeline");

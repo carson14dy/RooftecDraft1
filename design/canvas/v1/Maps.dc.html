@@ -1122,7 +1122,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shPageOk}}" hint-placeholder-val="{{true}}">
 <!-- PAGE:CONTENT begin -->
 <div class="pg-head">
-<div class="pg-title"><h1 id="pg-h1" tabindex="-1">Maps</h1><p class="pg-date">Saturday, November 14 · 10:12 am Central</p></div>
+<div class="pg-title"><h1 id="pg-h1" tabindex="-1">Maps</h1><p class="pg-date">{{pgDateLine}}</p></div>
 <sc-if value="{{pgCanLead}}" hint-placeholder-val="{{true}}"><button type="button" id="pg-newlead" class="sv-btn sv-pri sv-f" aria-pressed="{{pgPinP}}" onClick="{{pgNewLead}}">New lead</button></sc-if>
 </div>
 <div class="pg-maps{{pgWrapCls}}" data-watch="{{pgWatchIds}}">
@@ -1137,7 +1137,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </div>
 <div class="pg-tabs" role="tablist" aria-label="Map lists"><button type="button" id="pg-tab-props" class="pg-tab sv-f" role="tab" aria-selected="{{pgTabP}}" tabindex="{{pgTabPi}}" aria-controls="pg-props" onClick="{{pgTabProps}}" onKeyDown="{{pgTabKey}}">Properties</button><button type="button" id="pg-tab-storms" class="pg-tab sv-f" role="tab" aria-selected="{{pgTabS}}" tabindex="{{pgTabSi}}" aria-controls="pg-storms" onClick="{{pgTabStorms}}" onKeyDown="{{pgTabKey}}">Storms</button></div>
 <div id="pg-props" class="pg-props" role="tabpanel" aria-labelledby="pg-tab-props" hidden="{{pgHideP}}">
-<div class="sv-hdr"><h2 id="pg-props-h" class="sv-h2">Property results{{pgCount}}</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-props-h" class="sv-h2">Property results{{pgCount}}</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <sc-if value="{{pgReady}}" hint-placeholder-val="{{true}}"><ul class="pg-cards" aria-labelledby="pg-props-h"><sc-for list="{{pgCards}}" as="c" hint-placeholder-count="10"><li class="pg-card{{c.cls}}">
 <button type="button" id="{{c.bid}}" class="pg-cardb sv-f" aria-pressed="{{c.sel}}" aria-haspopup="dialog" aria-label="{{c.aria}}" onClick="{{c.pick}}"><b class="pg-addr">{{c.addr}}</b><span class="pg-cmeta"><span class="pg-step"><svg aria-hidden="true"><use href="#rts-{{c.step}}"></use></svg>{{c.stepName}}</span><span class="sv-num">{{c.id}}</span><span>{{c.open}}</span></span><sc-if value="{{c.draft}}" hint-placeholder-val="{{false}}"><span class="pg-warn">Location is a draft</span></sc-if><sc-if value="{{c.watch}}" hint-placeholder-val="{{false}}"><span class="pg-watch">Watched since closeout</span></sc-if></button>
 <a class="kit-act sv-f pg-open" href="{{c.href}}" aria-label="{{c.openAria}}">{{c.openLabel}}</a>
@@ -1147,7 +1147,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgUnavailable}}" hint-placeholder-val="{{false}}"><div class="pg-empty" role="status"><p class="kit-p">The properties cannot be shown right now. That is not the same as none.</p><div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{pgRetry}}">Retry</button></div></div></sc-if>
 </div>
 <div id="pg-storms" class="pg-props" role="tabpanel" aria-labelledby="pg-tab-storms" hidden="{{pgHideS}}">
-<div class="sv-hdr"><h2 id="pg-storms-h" class="sv-h2">Storm days{{pgDayCount}}</h2><button type="button" id="pg-daydef-b" class="pg-info sv-f" aria-haspopup="dialog" aria-expanded="{{pgDefX}}" aria-label="What a storm day is" onClick="{{pgDayDef}}">i</button><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-storms-h" class="sv-h2">Storm days{{pgDayCount}}</h2><button type="button" id="pg-daydef-b" class="pg-info sv-f" aria-haspopup="dialog" aria-expanded="{{pgDefX}}" aria-label="What a storm day is" onClick="{{pgDayDef}}">i</button><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <div class="pg-tset" role="group" aria-labelledby="pg-kind-h"><p id="pg-kind-h" class="pg-tlab">Kind</p><div class="pg-tiles"><sc-for list="{{pgKindT}}" as="k" hint-placeholder-count="3"><button type="button" class="pg-tile sv-f" aria-pressed="{{k.on}}" onClick="{{k.go}}">{{k.label}}</button></sc-for></div></div>
 <div class="pg-tset" role="group" aria-labelledby="pg-per-h"><p id="pg-per-h" class="pg-tlab">Period</p><div class="pg-tiles"><sc-for list="{{pgPerT}}" as="k" hint-placeholder-count="3"><button type="button" class="pg-tile sv-f" aria-pressed="{{k.on}}" onClick="{{k.go}}">{{k.label}}</button></sc-for></div></div>
 <div class="pg-tset" role="group" aria-labelledby="pg-size-h"><p id="pg-size-h" class="pg-tlab">Reported hail size</p><div class="pg-tiles"><sc-for list="{{pgSizeT}}" as="k" hint-placeholder-count="3"><button type="button" class="pg-tile sv-f" aria-pressed="{{k.on}}" onClick="{{k.go}}">{{k.label}}</button></sc-for></div></div>
@@ -8694,7 +8694,7 @@ if (cur[k] && ['Hail', 'Wind', 'Tornado'].filter((x) => cur[x]).length === 1) { 
 this.pgFilter({ pgKinds: Object.assign({}, cur, { [k]: !cur[k] }) }); } }));
 const sizeNote = K.Hail && st.pgSize !== 'Any size' && STORMS.days.some((d) => d.hail && /unknown/.test(d.largest)) ? 'A day whose largest hail size is unknown shows under Any size only.' : '';
 const goTab = (t) => { this.setState({ pgTab: t, pgMsg: '' }); this.pgFocusLater('#pg-tab-' + t); };
-return { kitMapShow: !mapDown, pgCanLead: canLead, pgMapDown: mapDown, pgQ: st.pgQ || '', pgCount: listOk ? ' (' + props.length + ')' : '', pgCards: cards, pgReady: listOk, pgFirst: pn.first, pgFirstT: canLead ? 'No properties yet. New lead adds the first one.' : 'No properties yet.', pgLoading: pn.loading, pgUnavailable: false, pgAsOf: pn.offline, pgRetry: pn.retry,
+return { pgDateLine: NOW.line, pgAsOfText: NOW.asOf, kitMapShow: !mapDown, pgCanLead: canLead, pgMapDown: mapDown, pgQ: st.pgQ || '', pgCount: listOk ? ' (' + props.length + ')' : '', pgCards: cards, pgReady: listOk, pgFirst: pn.first, pgFirstT: canLead ? 'No properties yet. New lead adds the first one.' : 'No properties yet.', pgLoading: pn.loading, pgUnavailable: false, pgAsOf: pn.offline, pgRetry: pn.retry,
 pgRes: down ? [] : res, pgHasRes: !down && res.length > 0, pgNoRes: !down && !pn.loading && q.length >= 2 && !res.length, pgSearchDown: down,
 pgQIn: (e) => this.setState({ pgQ: e && e.target ? e.target.value : '' }),
 pgQKey: (e) => { if (e.key === 'Enter' && res.length && !down) { e.preventDefault(); this.pgSelect(res[0].id, e, true); } else if (e.key === 'Escape' && S().pgQ) { e.preventDefault(); e.stopPropagation(); this.setState({ pgQ: '' }); } },

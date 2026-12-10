@@ -26,6 +26,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Artboard-brj7$/, "app/pages/dashboard/"],
   [/^app\/ui\/generated\/_pages\/Pipeline$/, "app/pages/pipeline/"],
   [/^app\/ui\/generated\/_pages\/Survey2-Project$/, "app/pages/project/overview/"], // A28
+  [/^app\/ui\/generated\/_pages\/Project-Measure$/, "app/pages/project/measure/"], // A30
   [/^app\/ui\/generated\/_pages\/Project-Materials$/, "app/pages/project/materials/"], // A35a
 ];
 /**
@@ -47,6 +48,10 @@ const LET_IN_PIPELINE: Record<string, readonly string[]> = {
 /** A21: the Tools page's generated page parts, by exact file and only from the one file that draws them. A22: and the kit block that draws the reason dialog (K6). */
 const LET_IN_TOOLS: Record<string, readonly string[]> = {
   "app/pages/tools/ToolsPage.tsx": ["app/ui/generated/_pages/Tools", "app/ui/generated/_shell/Kit"],
+};
+/** A41b: the Maps page's generated page parts, by exact file and only from the one file that draws them. */
+const LET_IN_MAPS: Record<string, readonly string[]> = {
+  "app/pages/maps/MapsPage.tsx": ["app/ui/generated/_pages/Maps"],
 };
 /** A45: the Customers page's generated page parts (both boards), by exact file and only from the one file that draws them. */
 const LET_IN_CUSTOMERS: Record<string, readonly string[]> = {
@@ -106,6 +111,7 @@ describe("production code does not import the ported design", () => {
         if (LET_IN_PAGE.some(([re, dir]) => re.test(r) && f.startsWith(dir))) continue;
         if (LET_IN_SETTINGS[f]?.includes(r)) continue;
         if (LET_IN_TOOLS[f]?.includes(r)) continue;
+        if (LET_IN_MAPS[f]?.includes(r)) continue;
         if (LET_IN_PIPELINE[f]?.includes(r)) continue;
         if (LET_IN_CUSTOMERS[f]?.includes(r)) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);

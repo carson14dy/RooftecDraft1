@@ -263,12 +263,12 @@ test("the Owner works the Calendar: a chip and an event on the company's day, co
   await expect(page.locator('[data-s="types"] > .sv-hdr > .sv-sub')).toBeHidden();
   expect((await api.put("/api/me/language", { data: { language: "en" }, headers: { origin: baseURL! } })).ok()).toBe(true);
 
-  // The other tools stay; one not live goes to the old address; /tools/cal is the Calendar.
+  // The other tools stay; Activity is live (A23); /tools/cal is the Calendar.
   await page.goto("/tools/notes");
   await expect(page.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".pg-head > p")).toBeHidden();
   await page.goto("/tools/inbox");
-  await expect(page).toHaveURL(/\/planned\/calendar$/);
+  await expect(page).toHaveURL(/\/tools\/inbox$/);
 });
 
 test("a General contractor reads the Calendar: the read-only booking line, no Event types and no confirm or cancel on an office event", async ({ browser, baseURL }) => {

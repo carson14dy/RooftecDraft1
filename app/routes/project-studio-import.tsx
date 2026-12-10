@@ -394,7 +394,7 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
       {doubleCount ? (
         <p className="error" role="alert">
           Another section already has a roof area. Enter areas section by section on the{" "}
-          <Link to={`/projects/${projectId}/measurements`}>Measurements page</Link>.
+          <Link to={`/projects/${projectId}/measure`}>Measurements page</Link>.
         </p>
       ) : null}
       {error ? (
@@ -478,7 +478,7 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
           title="Roof Layer Studio import"
           sub="Studio numbers stay draft until a person confirms them. Draft lines never price a quote."
           actions={
-            <Link className="btn" to={`/projects/${id}/measurements`}>
+            <Link className="btn" to={`/projects/${id}/measure`}>
               Measurements
             </Link>
           }

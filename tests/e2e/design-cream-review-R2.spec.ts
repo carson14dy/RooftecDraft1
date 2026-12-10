@@ -5,10 +5,10 @@ import { join } from "node:path";
 
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
-// Design draft 1 (Cream), review fixes R2 on Measurements and Pricebook: F17 the Takeoff stat cards (a length or
-// "Unknown", never 0; a source chip in words), F21 the mode tiles count "entered this way", F28 the stale and unknown
-// price chips use the neutral and sand pills, F6 and F1 the crumbs link only for the Owner/Admin, F30 the title row
-// keeps the page's own actions, F29 the loading state is the state panel. Synthetic data only. Needs DATABASE_URL.
+// Design draft 1 (Cream), review fixes R2 on the Pricebook: F28 the stale and unknown price chips use the neutral and sand pills, F29 the
+// loading state is the state panel, and A15 an Estimator on a job another rep sold opens Measure, Quote and Agreement without a crash or a dollar
+// figure. (A30 retired the old Measurements screen, with its F17 Takeoff cards, F21 mode tiles, F6/F1 crumbs and F30 title row cases.)
+// Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial" });
 
@@ -134,70 +134,6 @@ async function shot(page: Page, name: string) {
 
 const card = (page: Page, name: string) => page.getByTestId("takeoff-cards").locator(`[data-edge="${name}"]`);
 
-test("F17: the Takeoff cards show the summed lengths with their source words", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 3);
-  try {
-    await page.goto(`/projects/${projects.full}/measurements`);
-    await expect(page.getByRole("heading", { name: "Sections" })).toBeVisible();
-    await expect(card(page, "eaves")).toContainText("100 ft");
-    await expect(card(page, "eaves")).toContainText("Field measured");
-    await expect(card(page, "rakes")).toContainText("40 ft 6 in");
-    await expect(card(page, "rakes")).toContainText("Entered");
-    await expect(card(page, "ridge")).toContainText("40 ft");
-    await expect(card(page, "valleys")).toContainText("20 ft");
-    // the cards sit above the Takeoff table
-    const cards = await page.getByTestId("takeoff-cards").boundingBox();
-    const table = await page.getByTestId("takeoff").boundingBox();
-    expect(cards!.y).toBeLessThan(table!.y);
-    for (const viewport of VIEWPORTS) {
-      await page.setViewportSize(viewport);
-      await page.goto(`/projects/${projects.full}/measurements`);
-      await expect(card(page, "eaves")).toBeVisible();
-      const m = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
-      expect(m.s, `scrolls sideways at ${viewport.width}`).toBeLessThanOrEqual(m.c);
-      const boxes = await Promise.all(["eaves", "rakes", "ridge", "valleys"].map((k) => card(page, k).boundingBox()));
-      const rows = new Set(boxes.map((b) => Math.round(b!.y)));
-      expect(rows.size, `rows of cards at ${viewport.width}`).toBe(viewport.width > 860 ? 1 : viewport.width > 340 ? 2 : 4);
-      await page.locator('[data-testid="takeoff-cards"]').scrollIntoViewIfNeeded();
-      await shot(page, `R2-cards-full-${viewport.width}`);
-      if (SHOTS) await page.getByTestId("takeoff-cards").screenshot({ path: join(SHOTS, `R2-cards-el-${viewport.width}.png`) });
-    }
-  } finally {
-    await ctx.close();
-  }
-});
-
-test("F17: a missing valley reads Unknown and Not entered, never 0", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 4);
-  try {
-    await page.goto(`/projects/${projects.noValley}/measurements`);
-    await expect(card(page, "valleys")).toContainText("Unknown");
-    await expect(card(page, "valleys")).toContainText("Not entered");
-    expect(await card(page, "valleys").innerText()).not.toMatch(/(^|[^0-9])0 ft/);
-    await expect(card(page, "eaves")).toContainText("100 ft");
-    await page.goto(`/projects/${projects.steep}/measurements`);
-    for (const k of ["eaves", "rakes", "ridge", "valleys"]) {
-      await expect(card(page, k)).toContainText("Unknown");
-      expect(await card(page, k).innerText()).not.toMatch(/(^|[^0-9])0 ft/);
-    }
-    await shot(page, "R2-cards-steep-1440");
-  } finally {
-    await ctx.close();
-  }
-});
-
-test("F21: no mode tile says priced this way", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 5);
-  try {
-    await page.goto(`/projects/${projects.steep}/measurements`);
-    await expect(page.getByTestId("mode-tiles")).toBeVisible();
-    expect(await page.getByTestId("mode-tiles").innerText()).not.toContain("priced this way");
-    await expect(page.getByTestId("mode-tiles")).toContainText("entered this way");
-  } finally {
-    await ctx.close();
-  }
-});
-
 test("F28: stale is the neutral pill and unknown price states are the sand pill", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 6);
   try {
@@ -230,48 +166,10 @@ test("F28: stale is the neutral pill and unknown price states are the sand pill"
   }
 });
 
-test("F6 and F1: the Estimator's crumbs on Measurements are plain text", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, estimatorPlain, 7);
-  try {
-    await page.goto(`/projects/${projects.steep}/measurements`);
-    await expect(page.getByRole("heading", { name: "Sections" })).toBeVisible();
-    const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(crumbs).toContainText("Pipeline");
-    await expect(crumbs.getByRole("link")).toHaveCount(0);
-  } finally {
-    await ctx.close();
-  }
-  const o = await signedIn(browser, owner, 8);
-  try {
-    await o.page.goto(`/projects/${projects.steep}/measurements`);
-    const crumbs = o.page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(crumbs.getByRole("link", { name: "Pipeline" })).toHaveAttribute("href", "/pipeline");
-    await expect(crumbs.getByRole("link")).toHaveCount(2);
-  } finally {
-    await o.ctx.close();
-  }
-});
-
-test("F30: the title row keeps only the page's own actions", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 9);
-  try {
-    await page.goto(`/projects/${projects.steep}/measurements`);
-    await expect(page.getByRole("heading", { name: "Sections" })).toBeVisible();
-    const actions = page.locator(".page-title .actions");
-    await expect(actions.getByRole("link", { name: "Measure", exact: true })).toBeVisible();
-    await expect(actions.getByRole("link", { name: "Pricebook" })).toBeVisible();
-    await expect(actions.getByRole("link", { name: /Payments/ })).toHaveCount(0);
-    await expect(actions.getByTestId("payments-link")).toHaveCount(0);
-  } finally {
-    await ctx.close();
-  }
-});
-
-test("F29: the loading state is the state panel on Measurements and the Pricebook", async ({ browser }) => {
+test("F29: the loading state is the state panel on the Pricebook", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 10);
   try {
     for (const [path, api, words] of [
-      [`/projects/${projects.steep}/measurements`, "**/api/projects/*/measurements", "Loading the measurements"],
       ["/pricebook", "**/api/pricebook", "Loading the pricebook"],
     ] as const) {
       await page.route(api, async (route) => {
@@ -290,7 +188,7 @@ test("F29: the loading state is the state panel on Measurements and the Priceboo
   }
 });
 
-test("A15: an Estimator on a job another rep sold opens Measurements, Quote and Agreement: no crash, no dollar figure, no console error", async ({ browser }) => {
+test("A15: an Estimator on a job another rep sold opens Measure, Quote and Agreement: no crash, no dollar figure, no console error", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, estimatorPlain, 9);
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -300,8 +198,8 @@ test("A15: an Estimator on a job another rep sold opens Measurements, Quote and 
   });
   try {
     const job = projects.full; // entered by the Owner, not sold by this Estimator
-    await page.goto(`/projects/${job}/measurements`);
-    await expect(page.getByRole("heading", { name: "Sections" })).toBeVisible();
+    await page.goto(`/projects/${job}/measure`);
+    await expect(page.getByRole("heading", { name: /^Sections · P-/ })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("$");
     for (const tab of ["quote", "agreement"]) {
       await page.goto(`/projects/${job}/${tab}`);

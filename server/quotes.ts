@@ -376,6 +376,7 @@ export interface VersionRow {
   total_unknown_reason: string | null;
   hold_days: number | null;
   valid_until: string | null;
+  withdrawn: boolean;
   document_sha256: string | null;
   snapshot_sha256: string;
   constants_version: string;
@@ -406,7 +407,7 @@ export interface VersionRow {
 
 const VERSION_SELECT = `
   select v.id, v.project_id, v.option_id, o.position as option_position, o.name as option_name, v.number, v.supersedes_id, v.amends_id, v.state,
-         v.state_reason, v.pricing_mode, v.price_basis, v.total_cents::text as total_cents, v.total_unknown_reason, v.hold_days,
+         v.state_reason, v.withdrawn, v.pricing_mode, v.price_basis, v.total_cents::text as total_cents, v.total_unknown_reason, v.hold_days,
          to_char(v.valid_until, 'YYYY-MM-DD') as valid_until, v.document_sha256, v.snapshot_sha256, v.constants_version, v.priced_at,
          v.prepared_by, (select n.name from company_member_names() n where n.user_id = v.prepared_by) as prepared_name, v.created_at,
          v.approved_by, (select n.name from company_member_names() n where n.user_id = v.approved_by) as approved_name, v.approved_at,

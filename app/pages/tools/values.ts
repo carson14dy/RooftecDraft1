@@ -9,11 +9,11 @@
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 
-/** The tools that are live, in tab order. A22 prepends "cal". Drives the tab strip, the default tool and the redirects. */
 /** The new-task box's hint (the design's hole pgTaskPh, A21 re-pin): an example with no sample name or job number. */
 export const TASK_PLACEHOLDER = "Add a task… try “Call the supplier tomorrow”";
 
-export const LIVE_TOOLS = ["notes", "tasks"] as const;
+/** The tools that are live, in tab order. Drives the tab strip, the default tool (the first) and the redirects. */
+export const LIVE_TOOLS = ["cal", "notes", "tasks"] as const;
 export type LiveTool = (typeof LIVE_TOOLS)[number];
 
 /** The design's tab labels and icons (Tools.logic.ts pgTools). Ids are "pg-tab-<tool>". */
@@ -92,9 +92,93 @@ export interface ToolsData {
   defaultListId: string | null;
   lists: readonly ListRecord[];
   jobs: readonly JobRef[];
+  /** The Calendar tab's reads (A22). Absent: the Calendar is still loading. */
+  cal?: CalendarData;
 }
 
-export type Pop = "PG-LISTS" | "PG-LINKJOB" | "PG-MENTION";
+// ---- Calendar (A22): the engine's answers, as server/tools/calendar.ts gives them
+export interface CalRights { write: boolean; office: boolean; decide: boolean; settings: boolean }
+export interface CalEvent {
+  source: "schedule" | "calendar" | "visit" | "booking";
+  id: string;
+  kind: string;
+  title: string;
+  startsOn: string;
+  endsOn: string;
+  startTime: string | null;
+  endTime: string | null;
+  state: string;
+  cancelReason?: string | null;
+  projectId: string | null;
+  jobNumber: string | null;
+  crewMemberId?: string | null;
+  notes?: string | null;
+  revision?: number;
+  canEdit?: boolean;
+  crewOverlap?: boolean;
+  addressLine?: string | null;
+  readOnly?: boolean;
+}
+export interface CalChip {
+  kind: string;
+  category: string;
+  label: string;
+  jobNumber: string;
+  projectId: string | null;
+  sourceId: string;
+  day?: string;
+  unknownReason?: string | null;
+}
+export interface CalFeed {
+  from: string;
+  to: string;
+  today: string;
+  timeZone: string;
+  hasAny: boolean;
+  can: CalRights;
+  events: readonly CalEvent[];
+  chips: readonly CalChip[];
+  undated: readonly CalChip[];
+}
+export interface BookingRecord {
+  id: string;
+  eventType: "inspection" | "estimate_review";
+  requestedStart: string;
+  requestedEnd: string;
+  addressLine: string | null;
+  notes: string | null;
+  state: "pending" | "accepted" | "declined";
+  declineReason?: string | null;
+  projectId: string | null;
+  jobNumber: string | null;
+  revision: number;
+  outsideAvailability?: boolean;
+  availabilityReasons?: readonly string[];
+}
+/** `seesJobs`: the viewer may read jobs, so a request with no job on it matches none (without it, a job may exist and be hidden). */
+export interface BookingsAnswer { can?: CalRights; seesJobs?: boolean; bookings: readonly BookingRecord[] }
+/** One day of the weekly hours: null is closed. Sunday first. */
+export type WeekHours = readonly ({ open: string; close: string } | null)[];
+export interface AvailabilityAnswer {
+  weekly: WeekHours | null;
+  noticeHours: number | null;
+  dailyCap: number | null;
+  allowInspection: boolean | null;
+  allowEstimateReview: boolean | null;
+  revision: number;
+  fallbackWeekly: WeekHours | null;
+}
+export interface CalendarData {
+  state: LoadState;
+  feed: CalFeed | null;
+  /** Null: not read (or refused): the Pending list is empty and the Types card shows the types as bookable. */
+  bookings: BookingsAnswer | null;
+  availability: AvailabilityAnswer | null;
+  /** The stored booking contact text (GET /api/tools/booking-contact), or null when not read, missing, or not for this role. */
+  contactText: string | null;
+}
+
+export type Pop = "PG-LISTS" | "PG-LINKJOB" | "PG-MENTION" | "PG-EV";
 
 /** What the person has typed or picked, kept by the page between renders. */
 export interface ToolsUi {
@@ -113,6 +197,19 @@ export interface ToolsUi {
   /** The saved list shown; null: the default list. */
   listId: string | null;
   pop: Pop | null;
+  /** Calendar: the day picked in the Day view (0 is Sunday of the shown week); null: today, or the first day. */
+  calDay?: number | null;
+  calView?: "day" | "week";
+  /** The Bookings card's tab. */
+  bkTab?: "up" | "pend" | "past";
+  /** The open event's key (eventKey), for the popover. */
+  evKey?: string | null;
+  /** The booking contact's copy: copied, or refused with the engine's reason. */
+  copy?: { state: "" | "copied" | "refused"; reason: string };
+  /** The plain answer after accept or decline. */
+  bkMsg?: string;
+  /** A Calendar write and its refetch are in flight: Accept, Decline and Confirm are held (drawn disabled) until it ends. */
+  calBusy?: boolean;
 }
 /**
  * The parts of the page left undrawn (single user; the engine stores plain text), found by their place in the pinned markup and
@@ -169,6 +266,18 @@ export interface ToolsActions {
   dueIn?(text: string): void;
   taskInput?(text: string): void;
   pickList?(id: string): void;
+  /** Calendar (A22): the page fetches the week and keeps the picks. */
+  calWeek?(week: "this" | "next"): void;
+  calView?(view: "day" | "week"): void;
+  calDay?(index: number): void;
+  openEvent?(event: CalEvent, anchor?: unknown): void;
+  confirmEvent?(event: CalEvent): void;
+  cancelEvent?(event: CalEvent, anchor?: unknown): void;
+  bkTab?(tab: "up" | "pend" | "past"): void;
+  bkAccept?(booking: BookingRecord): void;
+  bkDecline?(booking: BookingRecord, anchor?: unknown): void;
+  toggleType?(type: "inspection" | "estimate_review", on: boolean): void;
+  copyContact?(): void;
   listsOpen?(e?: unknown): void;
   linkOpen?(e?: unknown): void;
   linkJob?(jobNumber: string): void;
@@ -264,7 +373,7 @@ export function jobChip(number: string, jobs: readonly JobRef[]): { label: strin
 function shellKeys(office: Bag | undefined, pop: Pop | null, menuKey: (e: unknown) => void): Bag {
   return {
     shPageOk: true, shPageDenied: false, shPermTitle: "", shPermText: "", shPermLink: "", shPermHref: "",
-    shx: {}, shOpen: {}, shp: { PGLISTS: pop === "PG-LISTS", PGLINKJOB: pop === "PG-LINKJOB", PGMENTION: pop === "PG-MENTION" }, kitAnch: "", shMenuKey: menuKey,
+    shx: {}, shOpen: {}, shp: { PGLISTS: pop === "PG-LISTS", PGLINKJOB: pop === "PG-LINKJOB", PGMENTION: pop === "PG-MENTION", PGEV: pop === "PG-EV" }, kitAnch: "", shMenuKey: menuKey,
     ...Object.fromEntries(Object.entries(office ?? {}).filter(([k]) => /^(sh|kitAnch$|\$link$)/.test(k))),
   };
 }
@@ -281,9 +390,10 @@ export function toolsValues(input: ToolsInput): Bag {
   const nameOf = viewer.name;
 
   // ---- the panel's state (shared by both tabs, as the design's pn): ready, first use, loading, unavailable
-  const rowsHere = tool === "notes" ? data.notes.length : visibleTasks().length;
+  const cal = calendarValues(input, ui, act, zone);
+  const rowsHere = tool === "notes" ? data.notes.length : tool === "tasks" ? visibleTasks().length : 0;
   const loaded = data.state === "ready";
-  const pn = { ready: loaded && rowsHere > 0, first: loaded && rowsHere === 0, loading: data.state === "loading", unavailable: data.state === "unavailable" };
+  const pn = tool === "cal" ? cal.panel : { ready: loaded && rowsHere > 0, first: loaded && rowsHere === 0, loading: data.state === "loading", unavailable: data.state === "unavailable" };
 
   // ---- the tab strip, from LIVE_TOOLS
   const pgTabs = LIVE_TOOLS.map((t, i) => ({
@@ -301,12 +411,14 @@ export function toolsValues(input: ToolsInput): Bag {
   const out: Bag = {
     ...shellKeys(input.office, ui.pop, act.menuKey ?? noop),
     pgAsOf: false, pgTabs, pgTabId: "pg-tab-" + tool,
-    pgIsCal: false, pgIsNotes: tool === "notes", pgIsTasks: tool === "tasks", pgIsInbox: false, pgIsStats: false,
+    pgIsCal: tool === "cal", pgIsNotes: tool === "notes", pgIsTasks: tool === "tasks", pgIsInbox: false, pgIsStats: false,
     pgMenuAnch: "left:16px;top:120px;max-width:320px",
     pgXLink: ui.pop === "PG-LINKJOB" ? "true" : "false", pgXMention: "false", pgXLists: ui.pop === "PG-LISTS" ? "true" : "false",
     pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry ?? noop,
     pgLeads: false, pgOwner: owner, pgNotGc: !gc, pgOff: false,
   };
+
+  Object.assign(out, cal.keys);
 
   // ---- Notes
   const q = ui.noteQ.trim().toLowerCase();
@@ -381,4 +493,210 @@ export function toolsValues(input: ToolsInput): Bag {
     pgQTitle: "", pgQSub: "", pgQRows: [], pgQBack: noop, pgQWho: "",
   });
   return out;
+}
+
+// ======================================================================================================================================
+// Calendar (A22). Words: every label drawn here is an English phrase the word files carry (the words walk, app/shell/words.ts, turns it
+// into the person's language); kinds and states map to those phrases below, and the server's own English labels are never drawn. What a
+// person typed (an event's title and notes, a booking's address) is theirs and stays as typed.
+// ======================================================================================================================================
+
+/** The design's kinds, by the engine's kind. */
+const KIND_WORD: Record<string, string> = {
+  install: "Install", delivery: "Delivery", closeout: "Closeout walk", inspection: "Roof inspection", office: "Office", visit: "First visit",
+  estimate_review: "Estimate review",
+};
+const STATE_WORD: Record<string, string> = { confirmed: "Confirmed", tentative: "Tentative", proposed: "Proposed", cancelled: "Cancelled", pending: "Booking request", accepted: "Confirmed", declined: "Cancelled" };
+/** The legal and money chips' words, by the clock's kind. */
+export const CHIP_WORD: Record<string, string> = {
+  sd_signing: "SD signing window ends", ftc: "FTC cancellation window ends", hold: "Order hold releases", refund: "Refund due",
+};
+const REASON_WORD: Record<string, string> = { window: "outside your hours", notice: "short notice", daily_cap: "daily limit reached", event_type: "type is off" };
+const ZONE_NAME: Record<string, string> = {
+  "America/Chicago": "Central", "America/New_York": "Eastern", "America/Denver": "Mountain", "America/Phoenix": "Mountain", "America/Los_Angeles": "Pacific",
+  "America/Anchorage": "Alaska", "Pacific/Honolulu": "Hawaii",
+};
+/** The company's zone as a person says it ("Central"); a zone this cannot name reads as stored. */
+export function zoneName(zone: string): string { return ZONE_NAME[zone] ?? zone; }
+
+const FULL_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const addDays = (iso: string, n: number): string => new Date((dayNum(iso) + n) * 86_400_000).toISOString().slice(0, 10);
+const dowOf = (iso: string): number => (((dayNum(iso) + 4) % 7) + 7) % 7;
+const dateWord = (iso: string): string => { const m = Number(iso.slice(5, 7)); return MONTHS[m - 1] + " " + Number(iso.slice(8, 10)); };
+const dayWord = (iso: string): string => WEEKDAYS[dowOf(iso)] + " " + dateWord(iso);
+/** "14:30" to "2:30 pm". */
+export function clockText(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  return ((h! % 12) || 12) + ":" + String(m).padStart(2, "0") + " " + (h! < 12 ? "am" : "pm");
+}
+/** An instant as its day and time in the company's zone. */
+function localOf(iso: string, zone: string): { day: string; time: string } | null {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const p = new Map(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value]));
+  return { day: p.get("year") + "-" + p.get("month") + "-" + p.get("day"), time: p.get("hour") + ":" + p.get("minute") };
+}
+const plural = (n: number, one: string, many: string) => n + " " + (n === 1 ? one : many);
+const eventKey = (e: Pick<CalEvent, "source" | "id">) => e.source + ":" + e.id;
+
+function hoursText(w: { open: string; close: string } | null | undefined): string { return w ? clockText(w.open) + " to " + clockText(w.close) : "Off"; }
+/** The weekly hours (Sunday first) as rows: runs of equal days share a row ("Monday to Friday"). */
+export function hoursRows(week: WeekHours | null): { d: string; t: string }[] {
+  if (!week || week.length !== 7) return [];
+  const rows: { d: string; t: string }[] = [];
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  let i = 0;
+  while (i < 7) {
+    const t = hoursText(week[order[i]!]);
+    let j = i;
+    while (j + 1 < 7 && hoursText(week[order[j + 1]!]) === t) j++;
+    rows.push({ d: j === i ? FULL_DAYS[order[i]!]! : FULL_DAYS[order[i]!] + " to " + FULL_DAYS[order[j]!], t });
+    i = j + 1;
+  }
+  return rows;
+}
+
+const UNAVAILABLE = "The calendar cannot be shown right now. That is not the same as none.";
+const NO_RIGHTS: CalRights = { write: false, office: false, decide: false, settings: false };
+
+function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneFallback: string): { keys: Bag; panel: { ready: boolean; first: boolean; loading: boolean; unavailable: boolean } } {
+  const cal = input.data.cal;
+  const feed = cal?.feed ?? null;
+  const state: LoadState = !cal ? "loading" : cal.state;
+  const loaded = state === "ready" && !!feed;
+  const panel = { ready: loaded && feed!.hasAny, first: loaded && !feed!.hasAny, loading: state === "loading", unavailable: state === "unavailable" || (state === "ready" && !feed) };
+  const can = feed?.can ?? NO_RIGHTS;
+  const zone = validZone(feed?.timeZone ?? zoneFallback);
+  const today = feed?.today ?? "";
+  const from = feed?.from && isDay(feed.from) ? feed.from : "";
+  const thisSunday = isDay(today) ? addDays(today, -dowOf(today)) : "";
+  const wk: "this" | "next" = from && thisSunday && from === addDays(thisSunday, 7) ? "next" : "this";
+  const cv = ui.calView === "day" ? "day" : "week";
+  const days = from ? Array.from({ length: 7 }, (_, i) => addDays(from, i)) : [];
+  const todayIx = days.indexOf(today);
+  const dayIx = ui.calDay != null && ui.calDay >= 0 && ui.calDay < 7 ? ui.calDay : todayIx >= 0 ? todayIx : 0;
+  const week = cal?.availability?.weekly ?? cal?.availability?.fallbackWeekly ?? null;
+
+  const events = feed?.events ?? [];
+  const timed = (e: CalEvent) => (e.startTime ? e.startTime : "99:99");
+  const word = (kind: string) => KIND_WORD[kind] ?? "Office";
+  const label = (e: CalEvent): string => (e.source === "calendar" ? e.title : word(e.kind) + (e.jobNumber ? " " + e.jobNumber : ""));
+  const stateOf = (e: CalEvent) => STATE_WORD[e.state] ?? "Confirmed";
+  const overlapNote = "Crew has another install these days";
+  const toItem = (e: CalEvent) => {
+    const off = e.state === "cancelled";
+    const dash = e.state === "tentative" || e.state === "proposed";
+    const title = label(e);
+    const where = e.addressLine ?? "";
+    const sub = [e.source === "calendar" ? word(e.kind) : "", e.notes ?? "", where && !(e.notes ?? "").includes(where) ? where : "", e.crewOverlap ? overlapNote : ""].filter(Boolean).join(" · ");
+    const when = e.startTime ? clockText(e.startTime) : "All day";
+    const past = isDay(today) && e.endsOn < today && !off;
+    return {
+      time: when, title, parts: title.split(/(P-\d{4,})/).filter(Boolean).map((t) => ({ t, c: /^P-\d{4,}$/.test(t) ? "pg-nb" : "" })), sub, c: NEUTRAL, state: stateOf(e),
+      cls: (dash ? " is-dash" : "") + (off ? " is-off" : "") + (past ? " is-past" : ""),
+      aria: title + ", " + dayWord(e.startsOn) + (e.startTime ? ", " + clockText(e.startTime) + (e.endTime ? " to " + clockText(e.endTime) : "") : ", all day") + ", " + stateOf(e) + (e.crewOverlap ? ", " + overlapNote : ""),
+      open: (x?: { currentTarget?: unknown }) => act.openEvent?.(e, x?.currentTarget),
+    };
+  };
+  const cols = days.map((d, i) => {
+    const items = events.filter((e) => e.startsOn <= d && e.endsOn >= d).sort((a, b) => timed(a).localeCompare(timed(b))).map(toItem);
+    const chips = (feed?.chips ?? []).filter((c) => c.day === d).map((c) => {
+      const text = (CHIP_WORD[c.kind] ?? "Deadline") + (c.jobNumber ? " · " + c.jobNumber : "");
+      const link = !!c.projectId;
+      return { label: text, isClock: false, isLink: link, isText: !link, href: link ? "/projects/" + c.projectId : "", aria: text + ", " + FULL_DAYS[dowOf(d)] + " " + dateWord(d) + ", all day", go: noop };
+    });
+    const isToday = d === today;
+    return {
+      w: WEEKDAYS[dowOf(d)]!, n: String(Number(d.slice(8, 10))), hours: week ? hoursText(week[dowOf(d)]) : "", cls: isToday ? " is-today" : "", items, none: !items.length && !chips.length, chips, anyChip: chips.length > 0,
+      label: FULL_DAYS[dowOf(d)] + ", " + dateWord(d) + (isToday ? ", today" : ""), on: i === dayIx ? "true" : "false", pick: () => { if (ui.calDay !== i) act.calDay?.(i); },
+    };
+  });
+  const live = events.filter((e) => e.state !== "cancelled");
+  const nUndated = feed?.undated.length ?? 0;
+  const nChips = feed?.chips.length ?? 0;
+  const range = days.length === 0 ? "" : cv === "day"
+    ? (dayIx === todayIx ? "Today, " + FULL_DAYS[dowOf(days[dayIx]!)] + " " + dateWord(days[dayIx]!) : FULL_DAYS[dowOf(days[dayIx]!)] + ", " + dateWord(days[dayIx]!))
+    : "Week of " + dateWord(days[0]!) + " to " + (days[0]!.slice(5, 7) === days[6]!.slice(5, 7) ? String(Number(days[6]!.slice(8, 10))) : dateWord(days[6]!));
+  const count = plural(live.length, "event", "events") + (nChips ? " · " + plural(nChips, "date", "dates") : "") + (nUndated ? " · " + plural(nUndated, "date unknown", "dates unknown") : "") + " · Times are " + zoneName(zone);
+
+  // ---- the event popover (PG-EV): only what the engine supports
+  const ev = events.find((e) => eventKey(e) === ui.evKey) ?? null;
+  let pgE: Bag = { acts: {} };
+  if (ev) {
+    const off = ev.state === "cancelled";
+    const mine = ev.source === "calendar" && ev.canEdit === true && can.write;
+    const future = !isDay(today) || ev.endsOn >= today;
+    const acts = { confirm: mine && ev.state === "tentative" && future, cancel: mine && !off && future, arrived: false, record: false, resched: false };
+    pgE = {
+      title: label(ev),
+      when: dayWord(ev.startsOn) + (ev.startTime ? ", " + clockText(ev.startTime) + (ev.endTime ? " to " + clockText(ev.endTime) : "") + " " + zoneName(zone) : ""),
+      who: "", addr: ev.addressLine || "No address on file",
+      state: off ? "Cancelled" + (ev.cancelReason ? ": " + ev.cancelReason : "") : stateOf(ev) + (ev.crewOverlap ? " · " + overlapNote : ""),
+      stCls: "pg-st" + (off ? " is-off" : ev.state === "confirmed" ? " is-ok" : " is-dash"), kind: word(ev.kind),
+      hasJob: !!ev.projectId && !!ev.jobNumber, job: ev.jobNumber ?? "", jc: NEUTRAL, href: ev.projectId ? "/projects/" + ev.projectId : "",
+      delivery: "", arrivedLine: "", noActs: !Object.values(acts).some(Boolean), acts,
+    };
+  }
+
+  // ---- event types, booking contact, availability
+  // A read that failed is null, and is never drawn as an answer: no "Bookable", no "Off", no "Not set" (invariant 6).
+  const av = cal?.availability ?? null;
+  const TYPES = [{ type: "inspection" as const, on: av?.allowInspection !== false }, { type: "estimate_review" as const, on: av?.allowEstimateReview !== false }];
+  const copy = ui.copy ?? { state: "", reason: "" };
+  const copyLabel = copy.state === "copied" ? "Copied" : copy.state === "refused" ? copy.reason : "Copy booking contact";
+  const rows = hoursRows(week);
+  if (av) rows.push({ d: "Booking notice", t: av.noticeHours != null ? plural(av.noticeHours, "hour", "hours") : "Not set" }, { d: "Most per day", t: av.dailyCap != null ? String(av.dailyCap) : "Not set" });
+  else rows.push({ d: UNAVAILABLE, t: "" });
+
+  // ---- bookings: Upcoming and Past are the viewer's visit-like events from the feed; Pending is the requests
+  const bk = ui.bkTab === "pend" || ui.bkTab === "past" ? ui.bkTab : "up";
+  const visitLike = events.filter((e) => e.state !== "cancelled" && ((e.source === "calendar" && e.kind === "inspection") || e.source === "booking"));
+  const line = (e: CalEvent) => ({
+    t: word(e.kind) + " · " + dayWord(e.startsOn) + (e.startTime ? ", " + clockText(e.startTime) : ""),
+    s: [e.jobNumber ?? "", e.addressLine ?? "", e.source === "booking" ? "Confirmed" : stateOf(e)].filter(Boolean).join(" · "), c: NEUTRAL,
+  });
+  const upcoming = isDay(today) ? visitLike.filter((e) => e.startsOn >= today).sort((a, b) => (a.startsOn + timed(a)).localeCompare(b.startsOn + timed(b))).map(line) : [];
+  const past = isDay(today) ? visitLike.filter((e) => e.startsOn < today).sort((a, b) => (b.startsOn + timed(b)).localeCompare(a.startsOn + timed(a))).map(line) : [];
+  const pending = (cal?.bookings?.bookings ?? []).filter((b) => b.state === "pending").sort((a, b) => a.requestedStart.localeCompare(b.requestedStart));
+  const seesJobs = cal?.bookings?.seesJobs === true;
+  const pendLine = (b: BookingRecord) => {
+    const at = localOf(b.requestedStart, zone);
+    return {
+      t: word(b.eventType) + (at ? " · " + dayWord(at.day) + ", " + clockText(at.time) : ""),
+      s: [b.addressLine ?? "", b.jobNumber ?? (seesJobs ? "matches no job" : ""), ...(b.availabilityReasons ?? []).map((r) => REASON_WORD[r] ?? "")].filter(Boolean).join(" · "), c: NEUTRAL,
+    };
+  };
+  const list = bk === "up" ? upcoming : bk === "past" ? past : pending.map(pendLine);
+  const canAnswer = can.decide && can.write;
+  const target = pending[0];
+  const msg = ui.bkMsg ?? "";
+  const busy = ui.calBusy === true;
+  const keys: Bag = {
+    pgWkThis: wk === "this" ? "true" : "false", pgWkNext: wk === "next" ? "true" : "false", pgCvDay: cv === "day" ? "true" : "false", pgCvWeek: cv === "week" ? "true" : "false",
+    pgPickThis: () => { if (wk !== "this") act.calWeek?.("this"); }, pgPickNext: () => { if (wk !== "next") act.calWeek?.("next"); },
+    pgPickDay: () => { if (cv !== "day") act.calView?.("day"); }, pgPickWeek: () => { if (cv !== "week") act.calView?.("week"); },
+    pgCols: cv === "day" && cols[dayIx] ? [cols[dayIx]] : cols, pgDays: cols, pgIsDay: cv === "day", pgWeekCls: cv === "day" ? " is-day" : "",
+    pgCalRange: range, pgCalCount: count,
+    pgCalFirst: { first: "No appointments yet.", loading: "Loading the calendar…", un: UNAVAILABLE },
+    pgNewAppt: noop, pgCanAdd: false, pgE,
+    pgEConfirm: () => { if (ev && !busy) act.confirmEvent?.(ev); },
+    pgECancel: (e?: { currentTarget?: unknown }) => { if (ev && !busy) act.cancelEvent?.(ev, e?.currentTarget); },
+    pgEArrived: noop, pgERecord: noop, pgEResched: noop,
+    pgTypes: !av ? [] : TYPES.map((t) => ({
+      name: KIND_WORD[t.type]!, meta: t.on ? "Bookable" : "Off the booking page", c: NEUTRAL, on: t.on ? "true" : "false", aria: KIND_WORD[t.type] + " bookable",
+      toggle: () => { if (can.settings) act.toggleType?.(t.type, !t.on); },
+    })),
+    pgLink: can.decide ? cal?.contactText ?? "" : "", pgCopyLabel: copyLabel, pgCopyAria: copyLabel, pgCopy: () => act.copyContact?.(),
+    pgHours: rows,
+    pgBkTabs: ([["up", "Upcoming"], ["pend", "Pending"], ["past", "Past"]] as const).map(([k, l]) => ({
+      label: l + (k === "pend" && pending.length ? " · " + pending.length : ""), on: bk === k ? "true" : "false", pick: () => { if (bk !== k) act.bkTab?.(k); },
+    })),
+    pgBkList: list, pgBkNone: list.length === 0, pgBkNoneText: bk === "pend" ? (cal?.bookings ? "No booking requests waiting." : UNAVAILABLE) : "Nothing here.",
+    pgBkPend: bk === "pend", pgBkOpen: bk === "pend" && canAnswer && !!target && !msg, pgBkRo: bk === "pend" && !canAnswer, pgBkDone: bk === "pend" && !!msg, pgBkMsg: msg,
+    pgBkAcc: false, pgBkFiled: "", pgBkFileShow: false, pgBkFile: noop,
+    pgBkAccept: () => { if (target && !busy) act.bkAccept?.(target); },
+    pgBkDecline: (e?: { currentTarget?: unknown }) => { if (target && !busy) act.bkDecline?.(target, e?.currentTarget); },
+    pgBkResched: noop,
+  };
+  return { keys, panel };
 }

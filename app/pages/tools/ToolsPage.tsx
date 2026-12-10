@@ -3,13 +3,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
+import { Kit } from "../../ui/generated/_shell/Kit";
+import { useReasonDialog, type ReasonAsk } from "../../kit/ReasonDialog";
 import { ApiError } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Tools";
-import { createNote, createTask, loadTools, markDone, reopenTask, saveNote, type ToolsLoad } from "./client";
-import { afterFailedSave, keepaliveFits, NO_TOOLS_UI, TOOLS_UNDRAWN, toolOf, toolsValues, type Pop, type TaskRecord, type ToolsActions, type ToolsUi } from "./values";
+import { acceptBooking, bookingContact, cancelEvent, confirmEvent, createNote, createTask, declineBooking, loadCalendar, loadTools, markDone, reopenTask, saveNote, setTypeAllowed, type ToolsLoad } from "./client";
+import { afterFailedSave, keepaliveFits, NO_TOOLS_UI, TOOLS_UNDRAWN, toolOf, toolsValues, type BookingRecord, type CalEvent, type CalendarData, type Pop, type TaskRecord, type ToolsActions, type ToolsUi } from "./values";
 
 // Tools, Notes and Tasks (A21): the third live office page, built on A49's pattern. It sits inside the office layout, reads the frame
 // bag and the one popup manager through useOffice(), reads and writes through app/pages/tools/client.ts (the same client the shell
@@ -48,7 +50,61 @@ function ownPending(userId: string): Record<string, NotePatch> {
   return pendingDirty;
 }
 
+// The Calendar (A22): parts of the pinned markup the live page does not draw, found by their place and never by their label (in Español
+// the words walk rewrites every label). Page root: the sample date line under the title ("Saturday, November 14 · 10:12 am Central"), the
+// booking card's third button (Reschedule: the move sheet P-76 is not live), "public booking page" (the Types card's sub line) and
+// "Central time · 15 min buffer" (the Availability card's sub line: no hole carries the company's zone, and the 15 minute buffer is not
+// the engine's). The event popover (drawn outside the root): "Times are Central." (the When line already names the company's zone).
+const CAL_UNDRAWN = [
+  ".pg-head > p",
+  '[data-s="bookings"] > .pg-acts > .sv-btn:nth-child(3)',
+  '[data-s="types"] > .sv-hdr > .sv-sub',
+  '[data-s="availability"] > .sv-hdr > .sv-sub',
+] as const;
+const CAL_POP_UNDRAWN = ["#pg-ev > .kit-muted:last-child"] as const;
+const COPIED_MS = 3000;
+const OFFLINE_CAL = "This needs a connection. Nothing was saved.";
+const NO_CONTACT = "Could not read the booking contact.";
+const CAL_DOWN = "Could not save. Check the connection and try again.";
+
+/** What the reason sheet (K6) is for: cancelling an appointment, or declining a booking request. */
+type ReasonFor = { kind: "cancel"; event: CalEvent } | { kind: "decline"; booking: BookingRecord };
+
+/**
+ * The live reason dialog (K6, app/kit/ReasonDialog.ts) drawn with the kit's markup. A new one is mounted for each opening, so the
+ * words typed for one request are never there for the next. `done` throws when the engine refuses: the sheet stays open and says why.
+ */
+function ReasonSheet({ values, ask, closeAria, offline, done }: { values: Record<string, any>; ask: ReasonAsk; closeAria: string; offline: boolean; done: (text: string) => Promise<void> }) {
+  const [msg, setMsg] = useState("");
+  const d = useReasonDialog(ask, async (_reason, text) => {
+    setMsg("");
+    try {
+      await done(text);
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : CAL_DOWN);
+    }
+  });
+  useEffect(() => {
+    if (d.focus === "text") document.getElementById("kit-f-text")?.focus();
+  }, [d.focus, d.errors]);
+  const bad = (k: "list" | "text") => (d.errors[k] ? "true" : "false");
+  const v: Record<string, any> = {
+    ...values,
+    kitSheetK: true, kitSheetS: false, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: closeAria,
+    kitOn: { K6: true }, kitR: d.view, kitF: d.fields, kitStale: false,
+    kitIn: { text: (e?: { target?: { value?: string } }) => d.type(e?.target?.value ?? "") },
+    kitErr: d.errors, kitBad: { text: bad("text"), list: bad("list") }, kitMsg: msg,
+    kitRConfirm: () => void d.confirm(), kitOffHold: d.busy || offline,
+  };
+  return <>{Kit(v)}</>;
+}
+
 const jobKey = (n: string) => String(Number(n.replace(/\D/g, "")));
+/** A day, YYYY-MM-DD, moved by whole days (UTC day arithmetic: no clock, no zone). */
+const shiftDay = (iso: string, n: number): string => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + n)).toISOString().slice(0, 10);
+};
 
 export function ToolsPage() {
   const { bag, m } = useOffice();
@@ -61,6 +117,28 @@ export function ToolsPage() {
   const noteParam = search.get("note");
 
   const [data, setData] = useState<ToolsLoad>(EMPTY);
+  const [cal, setCal] = useState<CalendarData | undefined>(undefined);
+  const [reason, setReason] = useState<ReasonFor | null>(null);
+  // A Calendar write and the read that follows it are one step: until it ends, Accept, Decline and Confirm are held (a second press
+  // would quote the revision just used, or answer the request that is already answered).
+  // The hold is in the handlers only: pgOff stays for a real loss of connection (its markup says "needs a connection", false during a write).
+  const [calBusy, setCalBusy] = useState(false);
+  const calBusyRef = useRef(false);
+  const hold = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    if (calBusyRef.current) return undefined;
+    calBusyRef.current = true;
+    setCalBusy(true);
+    try {
+      return await fn();
+    } finally {
+      calBusyRef.current = false;
+      setCalBusy(false);
+    }
+  };
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
+  // The shown week: "this" asks the engine for its default (this week in the company's zone); "next" is that week's Sunday plus seven days.
+  const week = useRef<{ which: "this" | "next"; thisFrom: string | null }>({ which: "this", thisFrom: null });
   const [tries, setTries] = useState(0);
   const [ui, setUi] = useState<ToolsUi>(() => {
     // Titles typed on a page that has gone and not yet saved are drawn again.
@@ -71,7 +149,12 @@ export function ToolsPage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const root = useRef<HTMLDivElement | null>(null);
+  const after = useRef<HTMLDivElement | null>(null);
 
+  const calRef = useRef(cal);
+  calRef.current = cal;
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
   const dataRef = useRef(data);
   dataRef.current = data;
   const uiRef = useRef(ui);
@@ -84,6 +167,16 @@ export function ToolsPage() {
   const lastGood = useRef<ToolsLoad | null>(null);
   const refresh = useCallback(async () => {
     const mine = ++seq.current;
+    if (toolRef.current === "cal") {
+      const w = week.current;
+      const next = w.which === "next" && w.thisFrom ? { from: shiftDay(w.thisFrom, 7), to: shiftDay(w.thisFrom, 13) } : undefined;
+      const c = await loadCalendar(next);
+      if (mine !== seq.current) return;
+      // Today and the week's start are the engine's; the next week is counted from this week's first day.
+      if (c.feed && !next) week.current = { which: "this", thisFrom: c.feed.from };
+      setCal(c);
+      return;
+    }
     const d = await loadTools();
     if (mine !== seq.current) return;
     if (d.state === "ready") lastGood.current = d;
@@ -91,7 +184,7 @@ export function ToolsPage() {
   }, []);
   useEffect(() => {
     void refresh();
-  }, [tries, refresh]);
+  }, [tries, tool, refresh]);
 
   // A search result opens its note: /tools/notes?note=<id>.
   useEffect(() => {
@@ -210,10 +303,10 @@ export function ToolsPage() {
     gone.current = false;
     leaving.current = false;
     const mine = () => {
-      if (Object.keys(dirty.current).length) void refresh().then(() => flushRef.current());
+      // Notes wait while the Calendar is shown: they are saved when Notes or Tasks opens (the next effect).
+      if (toolRef.current !== "cal" && Object.keys(dirty.current).length) void refresh().then(() => flushRef.current());
     };
     pickUp = mine;
-    mine(); // edits a page that has gone left behind
     return () => {
       if (pickUp === mine) pickUp = null;
       gone.current = true;
@@ -222,6 +315,11 @@ export function ToolsPage() {
       if (Object.keys(dirty.current).length) void flushRef.current();
     };
   }, [refresh]);
+  useEffect(() => {
+    // Edits a page that has gone left behind are picked up when Notes or Tasks is shown.
+    if (tool !== "cal" && Object.keys(dirty.current).length) void refresh().then(() => flushRef.current());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool]);
   useEffect(() => {
     const go = () => {
       leaving.current = true;
@@ -355,6 +453,82 @@ export function ToolsPage() {
       void toggle(t, done);
     },
     menuKey: (e) => m.menuKey(e as Parameters<typeof m.menuKey>[0]),
+    // ---- Calendar (A22)
+    calWeek: (which) => {
+      week.current = { ...week.current, which };
+      setUi((u) => ({ ...u, calDay: null, evKey: null }));
+      void refresh();
+    },
+    calView: (view) => setUi((u) => ({ ...u, calView: view })),
+    calDay: (index) => setUi((u) => ({ ...u, calDay: index })),
+    openEvent: (event, anchor) => {
+      setUi((u) => ({ ...u, evKey: event.source + ":" + event.id }));
+      m.toggle("PG-EV", { currentTarget: (anchor ?? null) as EventTarget | null });
+    },
+    confirmEvent: (event) => {
+      void hold(async () => {
+        if (!online) return toast(OFFLINE_CAL);
+        try {
+          await confirmEvent(event);
+          m.close();
+          toast("Appointment confirmed.");
+        } catch (e) {
+          toast(e instanceof ApiError ? e.message : CAL_DOWN);
+        }
+        await refresh();
+      });
+    },
+    cancelEvent: (event, anchor) => {
+      if (calBusyRef.current) return;
+      setReason({ kind: "cancel", event });
+      m.open("K6", (anchor ?? null) as Element | null);
+    },
+    bkTab: (tab) => setUi((u) => ({ ...u, bkTab: tab })),
+    bkAccept: (b) => {
+      void hold(async () => {
+        if (!online) return toast(OFFLINE_CAL);
+        try {
+          await acceptBooking(b);
+          toast("Booking request accepted.");
+        } catch (e) {
+          toast(e instanceof ApiError ? e.message : CAL_DOWN);
+        }
+        await refresh();
+      });
+    },
+    bkDecline: (b, anchor) => {
+      if (calBusyRef.current) return;
+      setReason({ kind: "decline", booking: b });
+      m.open("K6", (anchor ?? null) as Element | null);
+    },
+    toggleType: (type, on) => {
+      void hold(async () => {
+        if (!online) return toast(OFFLINE_CAL);
+        try {
+          await setTypeAllowed(calRef.current?.availability?.revision ?? 0, type, on);
+        } catch (e) {
+          toast(e instanceof ApiError ? e.message : CAL_DOWN);
+        }
+        await refresh();
+      });
+    },
+    copyContact: () => {
+      void (async () => {
+        const set = (copy: ToolsUi["copy"]) => {
+          setUi((u) => ({ ...u, copy }));
+          clearTimeout(copyTimer.current);
+          copyTimer.current = setTimeout(() => setUi((u) => ({ ...u, copy: { state: "", reason: "" } })), COPIED_MS);
+        };
+        try {
+          // Read at the press: the engine says "missing" (409) with its reason, and then nothing is copied.
+          const c = await bookingContact();
+          await navigator.clipboard.writeText(c.text);
+          set({ state: "copied", reason: "" });
+        } catch (e) {
+          set({ state: "refused", reason: e instanceof ApiError ? e.message : NO_CONTACT });
+        }
+      })();
+    },
   };
 
   const addTask = async () => {
@@ -416,9 +590,10 @@ export function ToolsPage() {
   };
 
   // ---- the board's values
-  const open = bag.shp?.PGLISTS ? "PG-LISTS" : bag.shp?.PGLINKJOB ? "PG-LINKJOB" : null;
+  const open = bag.shp?.PGLISTS ? "PG-LISTS" : bag.shp?.PGLINKJOB ? "PG-LINKJOB" : bag.shp?.PGEV ? "PG-EV" : null;
   const values: Record<string, any> = (() => {
-    const v: Record<string, any> = { ...toolsValues({ viewer, tool, data, ui: { ...ui, pop: open as Pop | null }, actions, office: bag }) };
+    const v: Record<string, any> = { ...toolsValues({ viewer, tool, data: { ...data, cal }, ui: { ...ui, pop: open as Pop | null, calBusy }, actions, office: bag }) };
+    v.pgOff = !online;
     if (bag.shAnchStyle) v.pgMenuAnch = String(bag.shAnchStyle) + ";max-width:320px";
     v.pgTaskAddOff = !online;
     return { ...bag, ...v, shPageOk: true, shPageDenied: false };
@@ -430,7 +605,8 @@ export function ToolsPage() {
     if (!r) return;
     // The formatting that cannot persist (the engine stores plain text), and the team switch (single user), are not offered.
     // Found by place (TOOLS_UNDRAWN), never by label: in Español the words walk rewrites the labels.
-    for (const sel of TOOLS_UNDRAWN) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
+    for (const sel of [...TOOLS_UNDRAWN, ...CAL_UNDRAWN]) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
+    for (const sel of CAL_POP_UNDRAWN) after.current?.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
     // A job chip leads to its job.
     r.querySelectorAll<HTMLElement>(".rt-job").forEach((chip) => {
       const num = /P-\d+/.exec(chip.textContent ?? "")?.[0];
@@ -458,7 +634,18 @@ export function ToolsPage() {
     }
   });
 
+  // A link to a job (a date chip, the popover's "Open job") is followed inside the app, not by a new page load.
+  const onLink = (e: React.MouseEvent) => {
+    const a = (e.target as Element).closest?.<HTMLAnchorElement>("a.pg-chip[href], a.pg-jobl[href]");
+    const to = a?.getAttribute("href");
+    if (a && to && to.startsWith("/") && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      m.close();
+      navigate(to);
+    }
+  };
   const onClick = (e: React.MouseEvent) => {
+    onLink(e);
     const href = (e.target as Element).closest?.<HTMLElement>(".rt-job[data-href]")?.dataset.href;
     if (href) navigate(href);
   };
@@ -478,7 +665,45 @@ export function ToolsPage() {
         {Page(values)}
       </div>
       {/* The menus are drawn outside <main>, as the sample frame draws them (its `after`). */}
-      {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}</div>, document.body) : null}
+      {mounted
+        ? createPortal(
+            <div data-sh-words="" style={{ display: "contents" }} ref={after} onClick={onLink}>
+              {PageAfter(values)}
+              {reason && bag.shp?.K6 ? (
+                <ReasonSheet
+                  key={reason.kind + ":" + (reason.kind === "cancel" ? reason.event.id : reason.booking.id)}
+                  values={values}
+                  offline={!online}
+                  ask={reason.kind === "cancel" ? { title: "Cancel this appointment", label: "Reason", confirm: "Cancel appointment" } : { title: "Decline this request", label: "Reason", confirm: "Decline" }}
+                  closeAria={reason.kind === "cancel" ? "Close cancel this appointment" : "Close decline this request"}
+                  done={async (text) => {
+                    // The write and the read after it are one held step, as hold() makes them (hold itself answers undefined when busy,
+                    // which the sheet would take for success, so the flag is set here by hand).
+                    calBusyRef.current = true;
+                    setCalBusy(true);
+                    try {
+                      try {
+                        if (reason.kind === "cancel") await cancelEvent(reason.event, text);
+                        else await declineBooking(reason.booking, text);
+                      } catch (e) {
+                        if (e instanceof ApiError && e.status === 409) void refresh();
+                        throw e;
+                      }
+                      m.close();
+                      setReason(null);
+                      toast(reason.kind === "cancel" ? "Appointment cancelled." : "Booking request declined.");
+                      await refresh();
+                    } finally {
+                      calBusyRef.current = false;
+                      setCalBusy(false);
+                    }
+                  }}
+                />
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }

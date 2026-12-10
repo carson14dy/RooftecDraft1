@@ -66,6 +66,7 @@ export * from "./steps";
 export * from "./task-groups";
 export * from "./quick-task";
 export * from "./storm";
+export * from "./studio-intake";
 export * from "./units";
 export * from "./unknown";
 export * from "./warnings";

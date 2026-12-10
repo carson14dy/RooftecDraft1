@@ -23,8 +23,8 @@ import { Sheets } from "../../ui/generated/_shell/Sheets";
 // port gate and left off by values.ts. The Owner/Admin routes (City, Words, backups, storm) are read for the Owner/Admin only; every write
 // refetches the reads it changes.
 
-/** The company identity sheet (the design's P-60): the seven fields it draws, as typed. */
-const CO_KEYS = ["dname", "legal", "laddr", "phone", "email", "lic1", "lic2"] as const;
+/** The company identity sheet (the design's P-60): the seven fields it draws, as typed, and the two booking contact fields (A22) the page adds for the Owner and Admin. */
+const CO_KEYS = ["dname", "legal", "laddr", "phone", "email", "lic1", "lic2", "bkemail", "bkphone"] as const;
 type CoKey = (typeof CO_KEYS)[number];
 interface CoSheet {
   f: Record<CoKey, string>;
@@ -84,8 +84,18 @@ async function read<T>(path: string): Promise<T | null> {
   }
 }
 
+/** The booking contact: the engine says 409 booking_contact_missing when none is stored, which is a read that found nothing, not a failure. */
+async function readBooking(): Promise<SettingsPageData["booking"]> {
+  try {
+    const b = await api<{ email: string | null; phone: string | null }>("GET", "/api/tools/booking-contact");
+    return { email: b.email, phone: b.phone };
+  } catch (e) {
+    return e instanceof ApiError && e.status === 409 ? { email: null, phone: null } : undefined;
+  }
+}
+
 async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
-  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm] = await Promise.all([
+  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm, booking] = await Promise.all([
     read<Record<string, unknown>>("/api/company"),
     read<{ values: any; contacts: any }>("/api/company/legal"),
     read<{ settings: SettingsLine[] }>("/api/settings"),
@@ -100,6 +110,7 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     owner ? read<Record<string, string>>("/words/en.json") : Promise.resolve(null),
     owner ? read<Record<string, string>>("/words/es.json") : Promise.resolve(null),
     owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
+    owner ? readBooking() : Promise.resolve(undefined),
   ]);
   const ids = new Set([...(rates?.custom ?? []), ...touched]);
   const history: Record<string, HistoryRow[]> = {};
@@ -108,7 +119,7 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     if (h) history[id] = h.history;
   }));
   const words = me && wordFileEn && wordFileEs ? { files: { en: wordFileEn, es: wordFileEs }, changes: me.changes } : null;
-  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, backups, laborWarranty,
+  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, backups, laborWarranty, booking,
     city, notices, storm, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
     unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, storm: !storm } : {}) } };
 }
@@ -135,8 +146,24 @@ export function SettingsPage() {
   const [up, setUp] = useState<Upload>(NO_UPLOAD);
   const [srcErr, setSrcErr] = useState("");
   const [mounted, setMounted] = useState(false);
+  // The booking contact's two fields (A22) are drawn inside the open company sheet, above its buttons, for the Owner and Admin
+  // (data.booking is read only for them). The pinned sheet has no hole for them, so the page adds a host node by place.
+  const [bkHost, setBkHost] = useState<HTMLElement | null>(null);
   const people = usePeopleActions(viewer);
   useEffect(() => setMounted(true), []);
+
+  const bkOpen = !!(bag.shp?.P60 && co && data.booking);
+  useEffect(() => {
+    if (!bkOpen) {
+      if (bkHost) setBkHost(null);
+      return;
+    }
+    const acts = document.querySelector<HTMLElement>("#kit-s-P-60 .sh-acts");
+    if (!acts?.parentElement || (bkHost?.isConnected && bkHost.nextElementSibling === acts)) return;
+    const host = document.createElement("div");
+    acts.parentElement.insertBefore(host, acts);
+    setBkHost(host);
+  });
 
   const refresh = useCallback(async () => {
     setData(await loadPage(owner, touched.current));
@@ -304,7 +331,7 @@ export function SettingsPage() {
     editCompany: (e) => {
       const c = data.company, ct = data.legal?.contacts;
       const trigger = ((e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null) as Element | null;
-      setCo({ f: { dname: c?.name ?? "", legal: c?.legal_name ?? "", laddr: c?.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c?.city_license_no ?? "", lic2: c?.excise_license_no ?? "" }, err: "", msg: "", busy: false });
+      setCo({ f: { dname: c?.name ?? "", legal: c?.legal_name ?? "", laddr: c?.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c?.city_license_no ?? "", lic2: c?.excise_license_no ?? "", bkemail: data.booking?.email ?? "", bkphone: data.booking?.phone ?? "" }, err: "", msg: "", busy: false });
       m.open("P-60", trigger);
     },
     openSetting: (id, e) => {
@@ -374,7 +401,7 @@ export function SettingsPage() {
     if (!c) return;
     const t = (k: CoKey) => co.f[k].trim();
     if (!t("dname")) return setCo({ ...co, err: "Enter the display name.", msg: "Nothing was saved. Enter the display name." });
-    const was: Record<CoKey, string> = { dname: c.name, legal: c.legal_name ?? "", laddr: c.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c.city_license_no ?? "", lic2: c.excise_license_no ?? "" };
+    const was: Record<CoKey, string> = { dname: c.name, legal: c.legal_name ?? "", laddr: c.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c.city_license_no ?? "", lic2: c.excise_license_no ?? "", bkemail: data.booking?.email ?? "", bkphone: data.booking?.phone ?? "" };
     const changed = (k: CoKey) => t(k) !== was[k];
     const nul = (k: CoKey) => t(k) || null;
     const patch: Record<string, unknown> = {};
@@ -386,6 +413,9 @@ export function SettingsPage() {
     const put: Record<string, unknown> = {};
     if (changed("phone")) put.companyPhone = nul("phone");
     if (changed("email")) put.companyEmail = nul("email");
+    const bk: Record<string, unknown> = {};
+    if (data.booking && changed("bkemail")) bk.bookingEmail = nul("bkemail");
+    if (data.booking && changed("bkphone")) bk.bookingPhone = nul("bkphone");
     setCo({ ...co, busy: true, err: "", msg: "" });
     let patched = false;
     try {
@@ -398,6 +428,16 @@ export function SettingsPage() {
       const message = e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.";
       if (patched) await refresh();
       return setCo({ ...co, busy: false, err: "", msg: (patched ? "Part was saved; the phone and email were not. " : "Nothing was saved. ") + message });
+    }
+    if (Object.keys(bk).length) {
+      // The booking contact is its own store (PUT /api/tools/booking-contact, Owner and Admin): saved last, and what is left is said.
+      try {
+        await api("PUT", "/api/tools/booking-contact", bk);
+      } catch (e) {
+        const message = e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.";
+        await refresh();
+        return setCo({ ...co, busy: false, err: "", msg: "The company identity was saved; the booking contact was not. " + message });
+      }
     }
     m.close();
     setCo(null);
@@ -552,6 +592,24 @@ export function SettingsPage() {
     </div>
     {/* The sheets are drawn outside <main>, as the sample frame draws them (its `after`). */}
     {mounted ? createPortal(<div {...wordsRead} style={{ display: "contents" }}>{PageAfter(values)}{values.shp?.P60 ? Sheets(values) : null}</div>, document.body) : null}
+    {bkHost && bkOpen && co
+      ? createPortal(
+          <>
+            <div className="kit-grid">
+              <label className="sv-lab">
+                Booking email
+                <input id="kit-f-bkemail" className="sv-fld sv-f" type="email" autoComplete="off" value={co.f.bkemail} onChange={(e) => setCo((x) => (x ? { ...x, f: { ...x.f, bkemail: e.target.value }, err: "", msg: "" } : x))} />
+              </label>
+              <label className="sv-lab">
+                Booking phone
+                <input id="kit-f-bkphone" className="sv-fld sv-f" type="tel" autoComplete="off" value={co.f.bkphone} onChange={(e) => setCo((x) => (x ? { ...x, f: { ...x.f, bkphone: e.target.value }, err: "", msg: "" } : x))} />
+              </label>
+            </div>
+            <p className="kit-p kit-muted">The booking contact is what the office copies from Tools for a booking request. Clear both to remove it.</p>
+          </>,
+          bkHost,
+        )
+      : null}
     </>
   );
 }

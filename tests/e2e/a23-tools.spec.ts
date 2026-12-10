@@ -151,6 +151,45 @@ test("Activity and Website on the live app: amounts by role, the filters each ro
     await expect(act.getByRole("button", { name: /^Done/ })).toBeHidden();
     await expect(act).not.toContainText("Nothing new.");
 
+    // ---- paging under a filter that is not All: "Show older activity" asks with the filter the page asked for (the engine's answer echoes the
+    // rows' kind, "cust", which it refuses), and while a filter read is pending the older rows are not paged (it would discard that read).
+    const pager = await ownerCtx.newPage();
+    const asked: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    const reply = (kind: string, ids: string[], nextBefore: string | null) => ({
+      filter: kind, nextBefore, today: "2026-12-10", timeZone: "America/Chicago", can: { money: true, audit: true, filters: ["all", "customers", "approvals"] },
+      rows: ids.map((id) => ({ id, kind, code: "app.activity-delivery-sent", params: { job: `P-${id}` }, jobNumber: `P-${id}`, projectId: null, at: "2026-12-10T15:00:00.000000Z", actorName: null })),
+    });
+    await pager.route("**/api/tools/activity?**", async (route) => {
+      const u = new URL(route.request().url());
+      const f = u.searchParams.get("filter")!;
+      const older = u.searchParams.get("before");
+      asked.push(f + (older ? "<" + older : ""));
+      if (!["all", "customers", "approvals"].includes(f)) return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "invalid", message: "filter is refused" }) });
+      if (f === "customers" && !older) await gate;
+      const body = f === "customers" ? (older ? reply("cust", ["7001"], null) : reply("cust", ["7003", "7002"], "7002")) : older ? reply("all", ["9000"], null) : reply("all", ["9001"], "9001");
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await pager.goto("/tools/inbox");
+    const pmain = pager.locator("main");
+    await expect(pmain.getByRole("button", { name: /^Documents sent · P-9001/ })).toBeVisible();
+    // Customers' read is held: All's rows are still drawn, and "Show older activity" does nothing until the new read lands.
+    await chips(pager).filter({ hasText: "Customers" }).click();
+    await expect.poll(() => asked).toContain("customers");
+    await pmain.getByRole("button", { name: "Show older activity" }).click();
+    await pager.waitForTimeout(300);
+    expect(asked.filter((a) => a.includes("<"))).toEqual([]);
+    release();
+    await expect(pmain.getByRole("button", { name: /^Documents sent · P-7003/ })).toBeVisible();
+    await expect(pmain.getByRole("button", { name: /^Documents sent · P-9001/ })).toHaveCount(0);
+    // The next page of Customers is asked with "customers", not the echo "cust".
+    await pmain.getByRole("button", { name: "Show older activity" }).click();
+    await expect(pmain.getByRole("button", { name: /^Documents sent · P-7001/ })).toBeVisible();
+    expect(asked).toContain("customers<7002");
+    expect(asked.some((a) => a.startsWith("cust<") || a === "cust")).toBe(false);
+    await pager.close();
+
     // ---- the retired planned pages land on Tools
     await page.goto("/planned/calendar");
     await expect(page).toHaveURL(/\/tools\/cal$/);

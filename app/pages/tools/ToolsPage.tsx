@@ -182,10 +182,13 @@ export function ToolsPage() {
   // good read is kept (not drawn) so a note's revision is still known while a later read is unavailable.
   const seq = useRef(0);
   const lastGood = useRef<ToolsLoad | null>(null);
+  const actReading = useRef(0); // the number of the Activity read that is pending, or 0: older rows are not paged meanwhile
   const refresh = useCallback(async (filter?: string) => {
     const mine = ++seq.current;
     if (toolRef.current === "inbox") {
+      actReading.current = mine;
       const a = await loadActivity(filter ?? uiRef.current.actFilter ?? "all");
+      if (actReading.current === mine) actReading.current = 0;
       if (mine === seq.current) setActivity(a);
       return;
     }
@@ -547,13 +550,15 @@ export function ToolsPage() {
     actPick: (id) => setUi((u) => ({ ...u, actSel: id })),
     actMore: () => {
       const have = activityRef.current?.answer;
-      if (!have || have.nextBefore === null || have.nextBefore === undefined || moreBusy.current) return;
+      // A filter read in flight owns the screen: paging the old answer would discard it (seq) and draw the old filter's rows.
+      if (!have || have.nextBefore === null || have.nextBefore === undefined || moreBusy.current || actReading.current !== 0) return;
+      const asked = activityRef.current?.filter ?? "all";
       moreBusy.current = true;
       const mine = ++seq.current;
       void (async () => {
         try {
-          const next = await loadMoreActivity(have);
-          if (mine === seq.current) setActivity({ state: "ready", answer: next });
+          const next = await loadMoreActivity(have, asked);
+          if (mine === seq.current) setActivity({ state: "ready", answer: next, filter: asked });
         } catch (e) {
           toast(e instanceof ApiError ? e.message : MORE_FAILED);
         } finally {

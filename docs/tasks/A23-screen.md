@@ -27,7 +27,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | After merging main (`c83e98f`): typecheck; `npm test`; `words:check`; `port:check` | Clean; 3,986 passed; 4,774 keys each; 132 files match |
 | Local check: integration (6 files); `secrets:check`, `licenses:check`, `constants:check`; e2e (6 files) | 111 passed; passed (2,068 files clean, 182 packages, no copyleft); 12 passed and 1 failed. `design-cream-shell` waited for the legacy sidebar on `/tools`, an office page. On main the same spec passed 7 of 7, so the failure was this branch's. Fixed in the fix round |
 | Plan's named tests | Sales see "Payment recorded" without an amount: passed (e2e). The revenue line appears only with the switch on: passed in the engine's integration tests; on screen it is not drawn yet (first use). The Website tab is read-only for the General contractor: passed (no File without `can.file`). All ten canvas checks on `/tools`: not run (depth stays "top"; open item). The full seed carries the design's visit figures: not run (open item). The live app shows the first-use state: passed (e2e) |
-| Fix round and CI | See below and the pull request |
+| Fix round: typecheck; `npm test`; `words:check`; e2e a23-tools, design-cream-shell, a22-calendar, a21-tools (one worker) | Clean; 3,990 passed; 4,774 keys each; 11 passed. The paging blocker has a unit test and an e2e test (Customers pages without the echoed "cust"); the filter-switch race has an e2e that failed with the guard removed |
+| CI on the pull request's head | See the pull request |
 
 ## Open questions for Carson
 

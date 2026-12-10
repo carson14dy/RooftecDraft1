@@ -43,6 +43,17 @@ describe("the rail's Activity values (P-13)", () => {
     }
   });
 
+  it("a chip that empties the first page while an older page waits falls back to All, never 'Nothing new.'", () => {
+    const a = answer({ rows: [row({ id: "a", kind: "team" })], nextBefore: "2026-12-01T00:00:00Z" });
+    const v = values(ready(a), "cust");
+    expect(v.shActs).toHaveLength(1);
+    expect(v.shActNone).toBe(false);
+    expect((v.shActFilters as { label: string; on: string }[]).find((f) => f.on === "true")!.label).toBe("All");
+    // With nothing older, the chip is honest: the whole feed has no customer row.
+    const whole = values(ready(answer({ rows: [row({ id: "a", kind: "team" })] })), "cust");
+    expect(whole).toMatchObject({ shActs: [], shActNone: true });
+  });
+
   it("the chips pick rows by kind, and Mentions (no engine) is not offered", () => {
     const a = answer({ rows: [row({ id: "a", kind: "cust" }), row({ id: "b", kind: "team" })] });
     expect(values(ready(a), "team").shActs).toHaveLength(1);

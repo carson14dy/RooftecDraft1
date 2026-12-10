@@ -173,7 +173,6 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       [`/projects/${projectId}/payments`, "pipeline"],
       ["/pricebook", "settings"],
       ["/planned/dashboard", "dashboard"],
-      ["/tools", "tools"],
       ["/planned/productivity", "productivity"],
     ] as const) {
       await page.goto(path);
@@ -186,9 +185,12 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     await page.goto("/pipeline");
     await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
     await expect(nav.locator('[aria-current="page"]')).toHaveText("Pipeline");
+    // A23: /tools is an office page too (its nav has no data-nav): its Tools link is the one current item.
+    await page.goto("/tools");
+    await expect(nav.locator('[aria-current="page"]')).toHaveText("Tools");
     await page.goto("/map");
     await ready(page);
-    // Nine items in Carson's order; no Pricebook or Crew view among them.
+    // Eight items in Carson's order; no Pricebook or Crew view among them.
     await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Tools", "Aerial Imagery", "Documents", "Productivity", "Settings"]);
     await expect(nav.getByRole("link", { name: /Pricebook|Crew view/ })).toHaveCount(0);
     // "+ Project" leads to the new-project page; the pricebook drops it (template 18).

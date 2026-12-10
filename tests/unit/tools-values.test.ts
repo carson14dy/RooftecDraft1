@@ -527,6 +527,10 @@ describe("Activity: the filters, rows and detail", () => {
     const v = build("inbox", actData(answer()));
     expect(v).toMatchObject({ pgIsInbox: true, pgIsStats: false, pgIsCal: false, pgTabId: "pg-tab-inbox", pgAsOf: false, pgReady: true, pgFirst: false, pgActFeed: true, pgActNeed: false, pgActAudit: false });
   });
+  it("a step in a row's params is drawn as its step label, not the stored key", () => {
+    const v = build("inbox", actData(answer({ rows: [arow("1", { params: { job: "P-0042", step: "quote" } }), arow("2", { params: { job: "P-0042", step: "follow-up" } }), arow("3", { params: { job: "P-0042", step: "odd" } })] })));
+    expect(v.pgActRows.map((r: Bag) => r.title)).toEqual(["Job P-0042 moved to step Quote", "Job P-0042 moved to step Follow Up", "Job P-0042 moved to step odd"]);
+  });
   it("the chips come only from can.filters, in the design's words, with no Mentions and no Audit", () => {
     const v = build("inbox", actData(answer()));
     expect(v.pgActFilters.map((f: Bag) => f.label)).toEqual(["All", "Customers", "Team", "Approvals", "Paperwork", "Money", "Needs attention"]);
@@ -659,7 +663,9 @@ describe("Website: first use and the inquiry list", () => {
     const v = build("stats", siteData(site({ firstUse: false, visits: { sums: { visits: 9, views: null } }, revenueTotal: "unknown" })));
     expect(v.pgSiteOn).toBe(false);
     const out = html(v);
-    expect(out).toContain("No website is connected.");
+    // The first-use card is only for firstUse: a company with visit rows is not told no website is connected.
+    expect(v.pgFirst).toBe(false);
+    expect(out).not.toContain("No website is connected.");
     expect(out).not.toContain("Revenue from the website");
     expect(out).not.toMatch(/\$|>0</);
   });

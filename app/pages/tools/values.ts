@@ -6,6 +6,7 @@
 //
 // A part with no server source sets its flag false and draws no sample rows: "As of" (no offline cache), the Checklist, the counsel
 // and CPA question lists, mentions, and "shared with the team" (single user, Carson 2026-12-09).
+import { STEP_LABELS, type Step } from "@rooftec/domain";
 import { initials, type Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 
@@ -127,7 +128,8 @@ export interface ActivityAnswer {
   timeZone: string;
   can: { money: boolean; audit: boolean; filters: readonly string[] };
 }
-export interface ActivityData { state: LoadState; answer: ActivityAnswer | null }
+/** `filter` is the engine filter the read asked for. The answer's own `filter` is its rows' kind ("cust", "appr", "paper") for some filters, so paging never uses it. */
+export interface ActivityData { state: LoadState; answer: ActivityAnswer | null; filter?: string }
 export interface InquiryRecord {
   id: string;
   source: string;
@@ -831,6 +833,7 @@ export function say(code: string, params: Readonly<Record<string, unknown>>, tod
     if (v === null || v === undefined || v === "") return "";
     if (k === "since" && typeof v === "string") return stampOf(v, today, zone);
     if (k === "kind" && typeof v === "string") return (KIND_WORD[v] ?? v).toLowerCase();
+    if (k === "step" && typeof v === "string") return STEP_LABELS[v as Step] ?? v;
     return String(v);
   });
   const list = amount !== null ? [amount, vals[0] ?? ""] : vals;
@@ -913,8 +916,8 @@ function websiteValues(input: ToolsInput, act: ToolsActions): { keys: Bag; panel
       file: (e?: { currentTarget?: unknown }) => { if (canFile && open) act.fileInquiry?.(q, e?.currentTarget); }, reply: noop, handle: noop,
     };
   }) : [];
-  // No website is connected until a visit row is written (question 17): the first-use card shows, and no figure, chart or revenue line is drawn.
-  const panel = { ready: loaded, first: loaded, loading: state === "loading", unavailable: state === "unavailable" || (state === "ready" && !answer) };
+  // No website is connected until a visit row is written (question 17): the first-use card shows (the answer's firstUse), and no figure, chart or revenue line is drawn.
+  const panel = { ready: loaded, first: loaded && answer!.firstUse === true, loading: state === "loading", unavailable: state === "unavailable" || (state === "ready" && !answer) };
   const keys: Bag = {
     pgSiteOn: false, pgSiteName: "", pgSiteLive: "", pgSiteNext: noop, pgRanges: [], pgKpis: [],
     pgChartWeek: false, pgChartToday: false, pgChart30: false, pgBars: [], pgHourBars: [], pgChartAria: "",

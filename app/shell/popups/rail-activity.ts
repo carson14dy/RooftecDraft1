@@ -88,9 +88,13 @@ const rowOf = (r: ActivityRow, today: string, zone: string): Bag => {
 /** The keys P-13 reads. */
 export function railActivityValues(i: RailActivityInput): Bag {
   const a = i.state.state === "ready" ? i.state.data : null;
-  const chosen = ACT_CHIPS.some(([k]) => k === i.filter) ? i.filter : "all";
-  const kind = ACT_CHIPS.find(([k]) => k === chosen)?.[2] ?? null;
-  const rows = a ? a.rows.filter((r) => kind === null || r.kind === kind) : [];
+  const picked = ACT_CHIPS.some(([k]) => k === i.filter) ? i.filter : "all";
+  const kindOf = (k: string) => ACT_CHIPS.find(([c]) => c === k)?.[2] ?? null;
+  const pageRows = (k: string) => (a ? a.rows.filter((r) => kindOf(k) === null || r.kind === kindOf(k)) : []);
+  // A chip that empties the first page while an older page waits cannot say "none": the page's rows are shown under All, not "Nothing new."
+  const older = !!a && a.nextBefore !== null && a.nextBefore !== undefined;
+  const chosen = picked !== "all" && older && pageRows(picked).length === 0 ? "all" : picked;
+  const rows = pageRows(chosen);
   return {
     shActFilters: ACT_CHIPS.map(([k, label]) => ({ label, on: chosen === k ? "true" : "false", pick: () => i.onFilter(k) })),
     shActs: a ? rows.map((r) => rowOf(r, a.today, a.timeZone || i.fallbackZone)) : [],

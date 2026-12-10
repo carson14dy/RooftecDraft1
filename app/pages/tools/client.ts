@@ -163,14 +163,14 @@ export async function activity(filter: ActivityFilter | string, before?: string 
 /** A read that fails is "unavailable" (never "none", invariant 6). */
 export async function loadActivity(filter: ActivityFilter | string): Promise<ActivityData> {
   try {
-    return { state: "ready", answer: await activity(filter) };
+    return { state: "ready", answer: await activity(filter), filter };
   } catch {
-    return { state: "unavailable", answer: null };
+    return { state: "unavailable", answer: null, filter };
   }
 }
-/** The next page, put after the rows already shown. A page that cannot be read leaves what is shown, and the caller says so. */
-export async function loadMoreActivity(have: ActivityAnswer): Promise<ActivityAnswer> {
-  const next = await activity(have.filter ?? "all", have.nextBefore);
+/** The next page of the filter the read asked for (not the answer's echo of it), put after the rows already shown. A page that cannot be read leaves what is shown, and the caller says so. */
+export async function loadMoreActivity(have: ActivityAnswer, filter: ActivityFilter | string): Promise<ActivityAnswer> {
+  const next = await activity(filter, have.nextBefore);
   return { ...next, rows: [...have.rows, ...next.rows] };
 }
 export async function website(): Promise<WebsiteAnswer> {

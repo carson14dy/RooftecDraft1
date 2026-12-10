@@ -3,7 +3,7 @@
 
 /** The page a role opens first. */
 export function landingFor(role: string | undefined): string {
-  return role === "crew" ? "/crew" : role === "estimator" ? "/map" : "/pipeline";
+  return role === "crew" ? "/crew" : role === "estimator" ? "/map" : role === "owner_admin" ? "/" : "/pipeline";
 }
 
 /** `?next=` only when it is a path on this app: one slash, never `//host`, and no backslash or control character anywhere. */

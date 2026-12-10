@@ -93,7 +93,7 @@ async function noSideways(page: Page, label: string) {
 
 test("F1: each role lands on its own home from sign-in and from /", async ({ browser }) => {
   for (const [who, n, path, h1] of [
-    [owner, 3, "/pipeline", "Pipeline"], // A27a: the Pipeline page's own h1 (the design's), no longer the old "Projects at a glance"
+    [owner, 3, "/", "Dashboard"], // A26: the Owner/Admin signs in to the Dashboard (the Pipeline stays the Project manager's and General contractor's home)
     [estimator, 4, "/map", "Map and properties"],
   ] as const) {
     const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(n) });

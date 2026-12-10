@@ -144,6 +144,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "app_tenant_context()",
       "auth_first_company_id(text)",
       "auth_has_ended_access(text)",
+      "city_parcel_at(double precision,double precision)",
       "city_same_parcel(double precision,double precision,double precision,double precision)",
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)",
       "city_store_permit_page(uuid,jsonb,integer,boolean,date)",
@@ -162,6 +163,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "index_purge_project(uuid,text)": ["rooftec_app"], // A47: delete for good; checks the company and that the job is deleted inside, and the foreign keys refuse the rest
       "my_companies()": ["rooftec_app"], // A13: the person's own live memberships, by app_user_id()
       "project_take_job_number()": [], // A17: a trigger function, not executable by any request role
+      "city_parcel_at(double precision,double precision)": ["rooftec_app"], // A41: the object ids of the stored parcels that cover a point, nothing else; the four office roles only (checked inside)
       "city_same_parcel(double precision,double precision,double precision,double precision)": ["rooftec_app"], // A15d: whether two points sit on one stored parcel; no owner or parcel row is returned, the four office roles only (checked inside)
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: a page of the Owner/Admin's own running refresh, checked inside
       "city_store_permit_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: the same, for permits

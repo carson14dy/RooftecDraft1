@@ -1761,6 +1761,8 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 
 ### Stage 8. Maps, Canvass, Pricebook
 
+> **Port note (2026-12-10, Carson):** A41 and A42 port from Storm Atlas, Carson's local storm and property map ("implement what you want from that into our plan instead of starting from scratch. It can be for mapping and canvassing."). The source is `carson14dy/storm-atlas` `e969d5e` (Storm Atlas `6a338b0`), read only. The words and readings are in [the decision register, part I](../decisions/decision-register.md), and the briefs are `docs/briefs/a41-maps.md` and `docs/briefs/a42-canvass.md`.
+
 **A41 · Maps** — question 12 was answered yes and question 19 was answered (recommended) on 2026-11-17, so this task does not wait
 - Depends on: A29, A20c, A7c, A15d. Ports: `Maps`. Retires `map.tsx`, `property.tsx` and the old map panels (MapLibre code kept). Wires the Dashboard leads map card.
 - Files: `app/pages/maps/`; map style tuned toward the design's drawn map; `server/` watched ring and storm-day notice; a credits page; `docs/reference/` list of every map and data source with the exact credit line its licence requires, taken from the licence text.

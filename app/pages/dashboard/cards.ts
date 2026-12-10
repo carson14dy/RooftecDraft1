@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
 import type { LeadsBody, PipelineBody, ProductivityBody, ProjectsBody } from "../../../server/dashboard-cards";
+import type { ApprovalsBody } from "../../../server/approvals";
+import type { PaperworkBody } from "../../../server/paperwork-dates";
 import type { CalendarFeedBody } from "../../../server/tools/calendar";
 import type { CardData } from "./bag";
 
@@ -15,9 +17,12 @@ export interface DashboardCards {
   /** A25b: the Calendar feed for the week, and this month's counts. */
   schedule: CardData<CalendarFeedBody>;
   productivity: CardData<ProductivityBody>;
+  /** A26: what waits on the person, and the legal and money dates still running. */
+  approvals: CardData<ApprovalsBody>;
+  paperwork: CardData<PaperworkBody>;
 }
 
-export const LOADING_CARDS: DashboardCards = { pipeline: "loading", projects: "loading", leads: "loading", schedule: "loading", productivity: "loading" };
+export const LOADING_CARDS: DashboardCards = { pipeline: "loading", projects: "loading", leads: "loading", schedule: "loading", productivity: "loading", approvals: "loading", paperwork: "loading" };
 
 /** One card's data from its call: the answer, "denied" for a 403, "unavailable" for anything else. */
 export async function cardFrom<T>(call: Promise<T>): Promise<CardData<T>> {
@@ -41,6 +46,8 @@ export function useDashboardCards(who: { userId: string; companyId: string }, we
     void cardFrom(api<ProjectsBody>("GET", "/api/home/projects", undefined, ctl.signal)).then((projects) => set({ projects }));
     void cardFrom(api<LeadsBody>("GET", "/api/home/leads", undefined, ctl.signal)).then((leads) => set({ leads }));
     void cardFrom(api<ProductivityBody>("GET", "/api/home/productivity", undefined, ctl.signal)).then((productivity) => set({ productivity }));
+    void cardFrom(api<ApprovalsBody>("GET", "/api/home/approvals", undefined, ctl.signal)).then((approvals) => set({ approvals }));
+    void cardFrom(api<PaperworkBody>("GET", "/api/home/paperwork", undefined, ctl.signal)).then((paperwork) => set({ paperwork }));
     return () => ctl.abort();
   }, [userId, companyId]);
   // The week is read again when its first day changes (a new week), and never on a timer.

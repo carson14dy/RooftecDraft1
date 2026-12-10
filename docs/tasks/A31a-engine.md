@@ -12,7 +12,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Wall clock | Not measured |
 | Provider wait, user wait | Not measured |
 | Cost | $0: no paid service, purchase or package. Model usage is Carson's own |
-| Exit lines | F.8 ($0 new spend): passed. Invariant 2 (accepted versions stay as they are): passed (`a31a-quote-engine` test 5). Invariant 3 and R8 (only measured values reach the customer): not touched; the list is internal and never printed. Invariant 6 (unknown is not zero): passed (`quote-changes` unit tests: an unset default reads unknown with its reason). B1.5 (unauthorized access is denied server-side): passed for this route's new field (`a15-sweeps`, `a15-job-scope`, `a31a-quote-engine` test 7 and the withheld-amounts test). No other rev 17 exit line is touched |
+| Exit lines | F.8 ($0 new spend): passed. Invariant 2 (accepted versions stay as they are): passed (`a31a-quote-engine` test 5). Invariant 3 and R8 (only measured values reach the customer): not touched; the list is internal and never printed. Invariant 6 (unknown is not zero): passed (`quote-changes` unit tests: an unset default reads unknown with its reason). B1.5 (unauthorized access is denied server-side): passed for this route's new field (`a15-sweeps`, `a15-job-scope`, `a31a-quote-engine` test 7 and the withheld-amounts test). No other rev 17 exit line is touched. The plan's "re-pointed `t12`" test line: not run (it belongs to the screen half, after A28) |
 | Golden fixtures | FX05, FX06, FX07, `25-square`, `two-mode`, `stale-price` unchanged: no file under `fixtures/` or `docs/spec/acceptance-pack.md` changed |
 
 ## What was built
@@ -34,6 +34,11 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Integration after the fix (head cf8fbcd) | `a15-job-scope`, `a15-sweeps`, `a31a-quote-engine`, `t12-quote-api`: 4 files, 76 tests passed. Full suite `npm run test:integration` on a fresh database: 135 files, 1,788 tests passed (1,219 s) |
 | After merging main `e5cb610` (A29) | `npm run typecheck` clean; `npm test` 3,377 passed, 5 skipped, 1 to do; integration `a15-sweeps`, `a15-job-scope`, `a31a-quote-engine`, `t12-quote-api`, `a29-lead-engine`, `a47-purge`, `t9-export-restore`: 7 files, 190 tests passed |
 | Review | One review (no blocker; one should-fix for these records, three nits); the SQL cutoff and the role-refusal assertion fixed, the concurrent-write limit recorded as an open item |
+
+## Ours, for Carson to overrule
+
+- The plan's "preview equals stored PDF lines": the approved preview equals the stored PDF text; a draft preview differs only in the approval-dated lines (the date and valid-until line), which approval fills in.
+- Supplier prices are not listed (the pricebook is the company list); defaults are read as of preparation for the company list and custom prices only. See the change note.
 
 ## Defects
 

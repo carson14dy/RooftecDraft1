@@ -45,8 +45,8 @@ Plan A31a ("Project: quote, the version life on the new screen") and plan 1.4c p
 ## Dated readings (coordinator, 2026-12-10)
 - "Default" is the constants.md value or the company list value, never the previous version; the list holds only prices used on the version's lines (approved by the coordinator 2026-12-10).
 - (A31a lane, 2026-12-10, recommended option) A supplier price on a version is the pricebook's price, and the pricebook is the company list: it is its own default and is not listed. A per-version supplier override does not exist; if one is added later it joins the list.
-- (A31a lane, 2026-12-10, recommended option) Defaults are read as of the version's preparation time (`setting_value` and `custom_rate` are append-only), so the list of an approved or accepted version does not drift.
-- (A31a lane, 2026-12-10) Customer-price lines (PRC-1, PRC-2, PRC-11, PRC-4) add no exposure: the detail route already refuses a non-owner read without amounts (`server/job-scope.ts:139`), and the view carries those amounts already.
+- (A31a lane, 2026-12-10, recommended option) Defaults are read as of the version's preparation time (`setting_value` and `custom_rate` are append-only), so a company-list or custom-price change after preparation does not move an old version's list. A constants.md version change still does (the constants are read as they are now).
+- (A31a lane, 2026-12-10, corrected after the integration run) Customer-price lines (PRC-1, PRC-2, PRC-11, PRC-4) carry customer amounts: the route's `stripAmounts` (`server/job-scope.ts`) withholds them by key, so every amount on the list is withheld where customer amounts are (the General contractor, Sales on another rep's job). The first reading, "no extra exposure", was wrong and leaked; fixed in cf8fbcd.
 
 ## Acceptance checks
 - [ ] `npm run typecheck` exits 0 (apart from the known `virtual:react-router/server-build` line when no build exists)

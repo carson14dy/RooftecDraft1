@@ -92,7 +92,46 @@ A27a covered the list only. A28 and the project screens link back into the Pipel
 - [ ] typecheck, `npm test`, words, port:check, port:verify-canvas, secrets, constants, licences, and build + `draft:check:prod` exit 0.
 - [ ] `tests/integration/a27b-pipeline.test.ts` and the domain move test pass. The A15, A16a and A27a database tests still pass.
 - [ ] The end-to-end test passes. As the Owner: a board drop asks for a confirm, and on confirm the card moves; on cancel nothing changes. The lead list shows wait timers. Retire with a reason moves the job to the Archive.
-- [ ] `app/ui/legacy/Pipeline.logic.ts` is gone, and `port:check` does not bring it back. The pixel gate and canvas checks are green on the same head (Pipeline cases at 0 pixels).
+- [ ] The pixel gate and canvas checks are green on the same head. The legacy file stays (see Plan state).
 
 ## Open questions
 - None blocking. Readings to record: what a move to each step writes; inquiries' missing last-contact and next-visit fields; New lead if the shell's sheet is not live.
+
+## Plan state (2026-12-10)
+- **Plan gate:** passed (advisor, 2026-12-10) after the read-only checks and the spike. Tickets run in this order: (1) domain move function and server; (2) the bag; (3) the sheets; (4) end-to-end.
+- **Spike result: the legacy logic stays, and "screen done" is not met.**
+  - The sample build was routed through the live bag. All 11 Pipeline golden cases then differed, by 9,494 to 1,304,640 pixels. The bag has no source for "entered this period", and the golden counts include opportunity leads.
+  - Per-row blocker text, money text, 3D thumbnails and avatar colours have no data either.
+  - The attempt was reverted. The legacy file is not deleted and `REWRITTEN` is unchanged.
+  - Record the spike's table under open items. Sort its list into:
+    - fixture artefacts;
+    - cheap bag fixes, done in this task (two-letter initials);
+    - gaps with no data, each with an owning task.
+  - Check what `tests/unit/pipeline-parity.test.ts` excludes, correct A27a's "list view matches on both seeds" line, and extend the parity test to the board and lead rows, naming its exclusions.
+- **Moves (readings, 2026-12-10):**
+  - A pure domain function takes the whole `deriveStep` input and a target step. It returns stage writes, or a refusal naming the reason.
+  - Refused targets:
+    - Proposal (needs an issued quote).
+    - Follow Up (a retire with reason completed, or a closed job).
+    - Opportunity Leads.
+    - Any step a record already pins the job past (re-derive inside the transaction; anything but the target rolls back).
+    - A backward move that would reset a `done` or `held` stage (name the stage).
+  - Lost & Dead opens Retire.
+  - A drop on Paid follows whatever guard the stage route has for paid `done`.
+  - `POST /api/pipeline/:id/move {step, revision}` applies the writes in one transaction. Every write passes the same gate function the stage route uses, not a copy. It writes one step-log entry per move. The 409 token is returned per row.
+  - "Creates no evidence" means: row counts before and after show that only stage status, the step log and audit change.
+- **Role gates:**
+  - Sales are refused past Agreement by an explicit gate beside `server/job-scope.ts:136`, tested with Sales' `pipeline` area at Full. At default permissions Sales still move nothing. A27a's reading "Sales move no stage" holds only at default permissions; correct it in A27a's record.
+  - The General contractor moves only between Materials, Install and Closeout.
+  - **For Carson:** the design says "Only Carson moves a job past Agreement" (`Pipeline.logic.ts:74`). The server lets a Project manager move past Agreement today, and `docs/spec/permissions.md` is silent; see also open-items :197. The server stays as it is until Carson decides.
+- **Lead work list:**
+  - Inquiry rows offer File (`lead.create`) only. Log call, Text and Book visit are hidden: an inquiry has no project, and no new send or call route is built.
+  - Job rows offer Log call (P-17, if live and clean) and Open.
+  - A role without `lead.create` sees the opportunity list as "not shown for your role", never as empty.
+  - Retired jobs stay out of the default rows and chip counts; the Archive is a separate list.
+- **Sheets:**
+  - Before wiring, scan the P-23, P-26 and P-17 markup in `app/ui/generated/_shell/Sheets.tsx` for typed sample text, and trace whether each is live. A sheet with sample text stays off.
+  - If P-23 fails the scan, the board ships display-only with no drag. No hand-built confirm.
+  - Retire uses the live reason dialog (K6). Use a port-isolation allowance like A49's `LET_IN_SETTINGS`.
+  - Run `npm run build && npm run draft:check:prod` right after the sheets ticket.
+- **New lead** stays off (A29 owns the New lead sheet; open-items :271).

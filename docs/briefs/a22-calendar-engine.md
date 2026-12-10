@@ -3,84 +3,119 @@
 Project: Rooftec
 Tier: L. New schema, a new role rule, and the feed carries legal and money clock dates.
 Skill stack: Feature build
+Plan gate: passed 2026-12-10, round 2.
 
 ## Goal
-The server keeps one Calendar feed. It holds the visits, installs and deliveries, office events and closeout events, plus the legal and money dates as all-day chips, and each role sees only its share. Booking requests can be accepted, declined, rescheduled and matched to a job. The booking control copies the booking contact held in Settings, and it is refused with a reason when none is set.
+The server keeps one Calendar feed, and each role sees only its share. It holds:
+- the job schedule (read-only);
+- the Calendar's own events: install, delivery, closeout, inspection and office;
+- accepted booking requests, shown as visits;
+- the legal and money dates as all-day chips.
+
+Booking requests can be accepted, declined, rescheduled and matched to a job. The booking control copies the booking contact held in Settings, and it is refused with a reason when none is set.
 
 ## Why
-Plan A22 (`docs/plan/rooftec-app-plan.md`, "A22 · Tools: Calendar and bookings"). The screen half (`app/pages/tools/` Calendar tab, the mini popup, the rail) waits for the A21 screen, which waits for A49 (Settings). The engine can land now, so the screen only has to draw it.
+Plan A22 (`docs/plan/rooftec-app-plan.md:1485`). The screen half (`app/pages/tools/` Calendar tab, the mini popup, the rail) waits for the A21 screen, which waits for A49. The engine lands now, so the screen only has to draw it.
 
 ## Scope
 - In:
-  - migration `db/migrations/090_calendar_bookings.sql`;
-  - `server/tools/calendar.ts` and its routes;
-  - the new actions in `server/authorize.ts`;
-  - the booking notice kinds in `server/notifications.ts`;
-  - database tests `tests/integration/a22-calendar.test.ts`;
-  - the lists every new table must join (export, index purge, the schema tests);
+  - `db/migrations/090_calendar_bookings.sql`;
+  - `server/tools/calendar.ts`, registered in `server/api.ts`;
+  - the actions in `server/authorize.ts`;
+  - two notice kinds in `server/notifications.ts`, with words in `public/words/en.json` and `es.json`;
+  - the lists a new table joins (`server/export.ts`, `server/index-delete.ts`, purge in 074's pattern, the schema tests);
+  - `tests/integration/a22-calendar.test.ts`;
+  - the unit test updates the new actions need;
   - task record, change note, CURRENT_STATE.
 - Out:
-  - every screen (`app/pages/tools/`, the mini popup, the shell rail);
-  - the Tools default picture;
-  - the Settings pane that types the booking contact (A49 renders it; this task stores it and gives an Owner/Admin write route);
-  - any public intake route (question 17: no website, so booking requests are only seeded in tests);
-  - any change to how a clock is computed.
+  - every screen and picture;
+  - the Settings pane that types the booking contact (A49 draws it; this task stores it and gives an Owner/Admin write route);
+  - any public intake route (question 17);
+  - any change to how a clock is computed;
+  - any write to `schedule_entry`, readiness or work days;
+  - installment due dates and the lien day (A26's paperwork dates).
 
-## Design (recommended readings, each recorded as a dated line in the change note)
-1. **One record per thing.**
-   - Installs and deliveries stay in A10's `schedule_entry` chain, and the Calendar writes them through the existing `POST /api/projects/:id/schedule-entries` route (`schedule.manage`). No second install table.
-   - Visits are A2's `appointment` rows that are not cancelled, plus accepted booking requests.
-   - Only closeout events and office events are new rows (`calendar_event`).
-2. **Clock chips are read, never computed.**
-   - The legal chips come from `deadline_clock` rows (sd_signing, ftc, hold, refund): `due_local_day`, or `undated` with its `unknown_reason`.
-   - The money chips come from the payment schedule's `due_on` dates (016).
-   - The lien "File before this date" chip is included only if an existing server reader returns it. No arithmetic is done here.
-   - A chip carries a label, a day, the job number and its source id, and never an amount, for every role.
-3. **Who sees and does what.** The Tools area's read is the feed.
-   - Crew has no Tools at all.
-   - The General contractor reads every event and chip. He may add or change install and delivery events (the schedule route), and closeout events (`closeout.manage`). Office events and booking decisions are refused to him, and a booking request is read-only for him.
-   - Sales and the Project manager add office events and decide bookings.
-   - Each chip family needs the action that reads its source on the job page. A role without it gets no chip of that family, and the family is not reported as empty.
-4. **Booking request.**
-   - States: pending, accepted, declined. A reschedule moves the requested time and records the earlier one and a reason, and the request stays pending until it is accepted.
-   - Match links the request to a job the caller may read.
-   - Each change is optimistic on `revision`. Decisions are append-safe, with who and when.
-   - Notices: a new request notifies the people who decide bookings. A decision notifies the other deciders.
-5. **Availability.** Weekly windows when the company takes bookings, set by the Owner or an Admin. Without rows it falls back to the company's business hours (041). An accept or reschedule outside the windows is allowed, with `outsideAvailability: true`, a warning and never a block.
+## Design (recommended readings; each is a dated line in the change note)
+1. **Tables (090).**
+   - `calendar_event`:
+     - fields: company, optional job, kind (install, delivery, closeout, inspection, office), title, start and end as all-day dates or times, state (tentative, confirmed, cancelled; cancelled needs a reason), optional crew member, notes;
+     - created by, revision, and an idempotency key with its request hash, in 071's pattern;
+     - row-level security, audit, and the A21 grant pattern.
+   - `booking_request`: requested start and end, event type (inspection or estimate review), address line, notes, state (pending, accepted, declined), the decline reason (required), the earlier requested start and the reschedule reason, the matched job, who decided and when, and revision. It is its own table, not an `inquiry` row, because the inquiry holds no time (041).
+   - `booking_availability`: one row per company with the design's fields, all nullable and never seeded: the weekly windows (seven days of open and close, or closed), notice hours, the daily cap, and the event-type switches. An empty value falls back to the company's business hours (041).
+   - `company_booking_value`: in the 063 support-contact pattern, with booking_email and booking_phone, append-only, Owner/Admin writes. It starts unset and nothing seeds it.
+   - Purge: the job links on `calendar_event` and `booking_request` follow `074_index_purge.sql`, whether that means delete or null, as 074 does for similar rows.
+2. **Actions.**
+   - `calendar.read` is under the Tools area's read. `calendar.write` is under its full.
+   - Two narrow extras sit on top of `calendar.write`, and both are needed:
+     - `calendar.office` lets a member write inspection and office events: the Project manager and Sales;
+     - `booking.decide` lets a member accept, decline, reschedule and match: the Project manager and Sales, the same people as `lead.create`.
+   - The General contractor holds `calendar.write` without the extras. So he adds and changes install, delivery and closeout events only, and a booking is read-only for him. On a linked job he also passes the job-scope rule (`server/job-scope.ts:136`).
+   - Sales may write install events. The plan limits only the General contractor.
+   - `booking.settings` covers availability and the booking contact write. It is Owner/Admin only, in no area and no extra.
+   - A stored Tools level of Read closes every write, as it does for A21. Crew has none of these.
+3. **The feed.** `GET /api/tools/calendar?from=&to=` covers at most 62 days and returns `events`, `chips` and `undated`.
+   - Events are:
+     - the head `schedule_entry` rows that are not cancelled (`source: "schedule"`, read-only, with `crewOverlap` set on a confirmed install whose crew has another confirmed install on an overlapping day; W9, a warning, never a block);
+     - `calendar_event` rows (`source: "calendar"`);
+     - `appointment` rows that are not cancelled (`source: "visit"`);
+     - accepted booking requests (`source: "booking"`; no appointment row is made, so a visit is never shown twice).
+   - A job can have both a schedule install and a Calendar install. Both are shown, each with its source, and neither changes the other.
+   - Soft-deleted jobs are left out through the job-scope visibility rule (`server/job-scope.ts:99`).
+4. **Chips.**
+   - Read from `deadline_clock`: sd_signing, ftc and hold are legal; refund is money. Each is on its `due_local_day`. An unknown one goes in `undated` with its `unknown_reason`.
+   - A voided agreement's SD, FTC and hold chips are left out.
+   - A chip is a label, a day, the job number and the source id, with no amount for any role. Every Tools reader gets them, because plan 1.4a gives the General contractor clock dates.
+   - Nothing is computed.
+5. **Bookings.**
+   - `GET /api/tools/bookings` lists the requests to every Tools reader.
+   - Accept, decline (a reason is required), reschedule (a new time and a reason, the earlier time kept, the state stays pending) and match (a job the caller may read). Each is optimistic on `revision` and needs `booking.decide`.
+   - An accept or reschedule outside the availability windows is allowed, with `outsideAvailability: true`.
 6. **Booking contact.**
-   - `company_booking_value` follows the 063 support-contact pattern (booking_email, booking_phone; append-only; Owner/Admin writes).
-   - `GET /api/tools/booking-contact` returns the text to copy, for the people who decide bookings.
-   - With neither value set it answers 409 `booking_contact_missing`, with a sentence saying where to set it.
+   - `GET /api/tools/booking-contact` returns `{ text, email, phone }` to the people with `booking.decide`.
+   - With neither value set it answers 409 `booking_contact_missing`: "No booking contact is set. The Owner or an Admin sets it in Settings."
+   - `PUT` is Owner/Admin only.
+7. **Notices.** Registered like `support_message` (`server/notifications.ts:98-108`):
+   - `booking_request`: a new request, sent to the people who hold `booking.decide`;
+   - `booking_decided`: sent to the other holders.
+
+   No intake exists, so a test helper records a request through one server function (`recordBookingRequest`) that also sends its notice.
 
 ## Context pointers
 - Pattern: `db/migrations/071_tool_notes_tasks.sql`, `server/tools/common.ts`, `server/tools/notes.ts`, `server/tools/tasks.ts`, `tests/integration/a21-notes-tasks.test.ts`, `tests/integration/helpers.ts:128`.
-- Clocks: `db/migrations/013_agreements.sql:925` (`deadline_clock`), `server/clocks.ts`, `packages/domain/src/clocks.ts`.
-- Schedule: `db/migrations/029_production.sql:20`, `server/production.ts:211`.
+- Clocks: `db/migrations/013_agreements.sql:925`, `server/agreements.ts:338` (`clocksOf`), `:454` (voided).
+- Schedule (read only): `db/migrations/029_production.sql:20`, `server/production.ts:56-58` (`ENTRY_COLS`, `ENTRY_HEAD`).
 - Visits: `db/migrations/002_leads_projects.sql:207`.
-- Money dates: `db/migrations/016_payment_schedule.sql:163`.
-- Notices: `server/notifications.ts:67` (`NOTICE_KINDS`), `:176` (`notify`).
-- Support contact pattern: `db/migrations/063_support.sql:36`, `server/support.ts:67`.
-- Roles and actions: `server/authorize.ts` (`ACTIONS`, `AREA_ACTIONS`, `EXTRAS`), `packages/domain/src/access.ts:125`.
-- Business hours: `db/migrations/041_inquiries_business_hours.sql`.
+- Job scope: `server/job-scope.ts:99` and `:136-146`.
+- Notices: `server/notifications.ts:67`, `:98-108`, `:164-176`; `tests/unit/notifications.test.ts`, `tests/integration/a20c-support.test.ts`.
+- Contact pattern: `db/migrations/063_support.sql:36`, `server/support.ts:60-70`.
+- Actions: `server/authorize.ts:116-117`, `:148`, `EXTRAS`; `tests/unit/authorize.test.ts`, `tests/unit/access.test.ts`, `tests/integration/a14-roles.test.ts`.
+- Design: `app/ui/legacy/Tools.logic.ts:63-92`, `:310-330`.
+- Purge: `db/migrations/074_index_purge.sql`, `server/index-delete.ts:45`; export: `server/export.ts:245`.
 
 ## Constraints
-- Migration block 090 to 099 only.
+- Migrations 090 to 099 only.
 - No new dependency.
-- Money never leaks: no amount in any feed row.
-- Unknown is not zero: an unknown clock day is `undated`, never placed on a guessed day.
-- No phone number or email in a fixture beyond invented example values.
+- No amount in any feed or booking row.
+- An unknown day is never placed on a guessed day.
+- Only invented example values in tests: no real phone or email.
 
 ## Acceptance checks
 - [ ] `npm run typecheck` exits 0
 - [ ] `npm test` exits 0
-- [ ] `TEST_DATABASE_URL=… npm run test:integration` passes, including the new `a22-calendar.test.ts`, which covers:
-  - the feed per role: Owner, Project manager, Sales and General contractor read it, and Crew gets 403;
-  - the General contractor may add and change closeout events and write installs and deliveries, and is refused office events and every booking decision;
-  - chips show the seeded clock days, never an amount, and an unknown clock is `undated`;
-  - booking accept, decline, reschedule and match on seeded requests, with the revision conflict and the notices;
-  - the booking contact is copied, and is refused with `booking_contact_missing` when none is set.
-- [ ] `npm run secrets:check` and `npm run licenses:check` exit 0
+- [ ] `TEST_DATABASE_URL=… npm run test:integration` passes, including `a22-calendar.test.ts`, which covers:
+  - the feed per role: the Owner, the Project manager, Sales and the General contractor read it, and Crew gets 403;
+  - the General contractor adds and changes install, delivery and closeout events, and is refused inspection and office events and every booking decision;
+  - Sales with a stored Tools level of Read are refused event writes and booking decisions;
+  - a Calendar install leaves `schedule_entry` untouched, and both installs show in the feed;
+  - the chips show the seeded clock days and never an amount, an unknown clock is in `undated`, and a voided agreement and a soft-deleted job give no chips;
+  - accept, decline (the reason is required), reschedule and match on seeded requests, with the revision conflict, `outsideAvailability`, and both notices reaching the right bells;
+  - the booking contact is copied when set, and refused with `booking_contact_missing` when not;
+  - `crewOverlap` on two confirmed installs of one crew;
+- [ ] `npm run secrets:check`, `npm run licenses:check` and `npm run constants:check` exit 0
 - [ ] CI is green on the PR head
 
-## Open questions
-- None block the build. Every reading above is the recommended one, and each is recorded in the change note for Carson to overrule.
+## Open items for Carson (not blocking)
+- The General contractor holds `schedule.manage` at the server, but the `schedule_entry` guard admits only the Owner or an Admin. Should a Calendar install write the production chain? That is A36a's or Carson's call.
+- "File as lead" from a booking (the design's button) waits for the screen task, through A19's inquiry route.
+- Installment due dates and the lien day go on the Calendar only through A26's paperwork dates.

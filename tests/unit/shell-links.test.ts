@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while its page is not replaced (production today: only the Dashboard, A25a)", () => {
-    expect([...REPLACED]).toEqual(["Artboard-brj7"]);
+  it("sends every link of the office frame to an old screen while its page is not replaced (production today: the Dashboard, A25a, and the Pipeline, A27a)", () => {
+    expect([...REPLACED]).toEqual(["Artboard-brj7", "Pipeline"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");
@@ -78,6 +78,10 @@ describe("the address map (app/shell/links.ts)", () => {
       expect(seg === "" || routes.includes(`route("${seg}`) || routes.includes(`route("${seg}/`), `${href} -> ${to}`).toBe(true);
     }
     expect(shellHref("Artboard-brj7")).toBe("/"); // A25a: the Dashboard is replaced, its link leads to /
+    // A27a: the Pipeline is replaced; the Dashboard strip's links keep their fragment, which the page reads (app/pages/pipeline/Pipeline.tsx, readHash).
+    expect(shellHref("Pipeline")).toBe("/pipeline");
+    expect(shellHref("Pipeline", "#stage-install")).toBe("/pipeline#stage-install");
+    expect(shellHref("Pipeline", "#step=quote")).toBe("/pipeline#step=quote");
     expect(OLD["Artboard-brj7"]).toBe("/planned/dashboard"); // the old page still exists
     expect(shellHref("Canvass")).toBe("/map?tab=canvass");
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/map?tab=storms");

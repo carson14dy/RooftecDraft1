@@ -24,7 +24,7 @@ export type Flag = "manage" | "consent" | "leadFrom" | "language" | "historyConf
 export function allowed(g: Gate, flag: Flag): boolean {
   if (g.viewing || !g.may) return false;
   if (flag === "leadFrom") return (g.may.leadType ?? g.may.leadFrom) === true && g.role === "owner_admin";
-  if (flag === "dnc") return g.may.dnc === true && g.may.manage === true;
+  if (flag === "dnc") return g.may.dnc === true && (g.may.manage === true || g.may.logCall === true); // the opt-out outcome is the visit-and-call right: Sales on a job they own have it
   return g.may[flag] === true;
 }
 
@@ -140,7 +140,7 @@ export async function rescheduleVisit(f: Fetch, g: Gate, visit: VisitRef, v: { s
   return send(f, "POST", `/api/appointments/${visit.id}/reschedule`, { revision: visit.revision, ...at });
 }
 
-/** Do not contact: an opt_out outcome on the job (the do-not-contact stop on a whole customer is customers.ts, not this page). It needs both the dnc and manage flags. */
+/** Do not contact: an opt_out outcome on the job (the do-not-contact stop on a whole customer is customers.ts, not this page). It needs the dnc flag and the right to record an outcome on the job (manage, or logCall for Sales on their own job). */
 export async function doNotContact(f: Fetch, g: Gate, jobId: string, v: { note?: string }): Promise<Done> {
   if (!allowed(g, "dnc")) return denied(g);
   const note = clean(v.note);

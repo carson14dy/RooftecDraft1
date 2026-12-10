@@ -324,6 +324,39 @@ test("correcting a typed report total that includes waste keeps 'includes waste'
   }
 });
 
+test("a first typed report total can be marked as including waste on the add-section sheet (Carson, 2026-12-10): stored with includes_waste, shown as 'includes waste'", async ({ browser }) => {
+  const typed = await roofedJob("TypedWaste");
+  const { ctx, page } = await signedIn(browser, owner, 9);
+  try {
+    await page.goto(measure(typed.projectId));
+    await page.getByRole("button", { name: /^Add section/ }).first().click();
+    const sec = page.getByRole("dialog").filter({ has: page.locator("#pg-f-name") });
+    // Not offered for a gauge area.
+    await expect(sec.locator("#pg-f-waste")).toHaveCount(0);
+    await sec.locator("#pg-f-name").fill("Rear roof");
+    await sec.locator("#pg-f-struct").getByRole("button", { name: /House/ }).click();
+    await sec.locator("#pg-f-rise").fill("5");
+    await sec.getByRole("button", { name: "Typed from a report" }).click();
+    await sec.locator("#pg-f-sqft").fill("2100");
+    const box = sec.getByLabel("This total includes waste");
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await expect(box).toBeChecked();
+    await sec.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sec).toHaveCount(0);
+    const m = await ok("GET", `/api/projects/${typed.projectId}/measurements`, undefined, 200);
+    const rear = m.structures[0].sections.find((x: { name: string }) => x.name === "Rear roof");
+    expect(rear.roofArea.current.value).toMatchObject({ value: "2100", method: "typed_report_total", includesWaste: true });
+    const stored = await db.query("select includes_waste from measurement where project_id = $1 and section_id = $2 and kind = 'roof_area'", [typed.projectId, rear.id]);
+    expect(stored.rows).toEqual([{ includes_waste: true }]);
+    await page.getByRole("button", { name: "More for Rear roof" }).click();
+    await page.getByRole("menuitem", { name: "Correct a value…" }).click();
+    await expect(page.getByRole("dialog").filter({ has: page.locator("#pg-cor-h") })).toContainText("includes waste");
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("Jaran on an UNLOCKED job assigned to him links a photo to a checklist line, with no measurement edit control", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, jaran, 9);
   try {

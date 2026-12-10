@@ -322,7 +322,10 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   const retired = h.status === "retired" || step === "lost-dead";
   const idx = (id: string) => TRACK.findIndex((x) => x.id === id);
   const past = !retired && idx(step) >= 0 && idx(step) > idx("inspection");
-  const work = may.manage && !retired; // the lead is worked: the design's `act`
+  // The lead is worked (the design's `act`): by whoever the server lets log a call or book a visit on this job. Carson, 2026-12-10: Sales work a job they own,
+  // so `manage` alone no longer says it; each control below follows its own flag.
+  const works = may.manage || may.logCall === true || may.bookVisit === true;
+  const work = works && !retired;
   const pgAct = work && !past;
   const address = h.address_line ? [h.address_line, h.unit].filter(Boolean).join(", ") : "";
   const src = sourceLabel(h);
@@ -330,10 +333,10 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
 
   // ---- Retired, read only, offline
   const reason = h.retirement_reason ? (RETIREMENT_REASONS as Record<string, string>)[h.retirement_reason] ?? wordOf(h.retirement_reason) : "";
-  const roT = i.role === "estimator" ? t("Read only. The Owner and the Project manager work leads, calls and visits.") : t("Read only. The Owner, the Project manager and Sales work leads, calls and visits.");
+  const roT = i.role === "estimator" && !works ? t("Read only. This job is not yours. The Owner, the Project manager and the Sales person who sold it work its leads, calls and visits.") : t("Read only. The Owner, the Project manager and Sales work leads, calls and visits.");
   const out: Bag = {
     shPageOk: true, kitFrFull: true, pgAct, pgOff: offline, pgOffB: work && offline, pgOwner: owner,
-    pgRoOn: !may.manage, pgRoT: roT,
+    pgRoOn: !works, pgRoT: roT,
     pgRet: retired, pgRetT: tp("Retired {1}. The lead is in Lost & Dead and the Archive.", reason),
     pgAsOfText: tp("{1}. Calls, visits and changes on this lead need a connection. Nothing is saved until you are back online.", asOfText(i.asOf, zone)),
     pgLogAsOf: offline, pgLogAsOfText: asOfText(i.asOf, zone), pgRetry: act.retry,

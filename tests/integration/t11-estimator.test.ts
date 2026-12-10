@@ -121,7 +121,6 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
       ["POST", `/api/history/${historyEntry.id}/select`, { sourceId: historyEntry.sourceId, reason: "x", revision: 1 }],
       ["GET", "/api/audit"],
       ["GET", "/api/system/backups"],
-      ["GET", `/api/projects/${roof.projectId}/photos`],
       // T12: an Estimator prepares quote versions but never types a final price, approves, returns, voids or accepts.
       ["POST", `/api/projects/${roof.projectId}/quote-versions`, { idempotencyKey: "estimator-typed-1", pricing: { mode: "final-entered", total: "9999.99" }, expectedHeadVersionId: null }],
       ["POST", `/api/quote-versions/${randomUUID()}/approve`, { revision: 1, snapshotSha256: "0".repeat(64) }],
@@ -132,6 +131,14 @@ describe.skipIf(!hasDatabase)("T11: the Estimator", () => {
     for (const [method, path, body] of denied) {
       expect((await w.request(w.estimatorA, method, path, body)).status, `${method} ${path}`).toBe(403);
     }
+    // Carson, 2026-12-10: Sales list the photos of a job that is their own and no other (the original and the upload stay refused).
+    const was = (await w.pool.query<{ sold_by: string | null; accountable_user_id: string }>("select sold_by, accountable_user_id from project where id = $1", [roof.projectId])).rows[0]!;
+    const setOwner = (soldBy: string | null, accountable: string) => w.pool.query("update project set sold_by = $2, accountable_user_id = $3 where id = $1", [roof.projectId, soldBy, accountable]);
+    await setOwner(null, w.ownerA.userId);
+    expect((await w.request(w.estimatorA, "GET", `/api/projects/${roof.projectId}/photos`)).status, "a job not theirs").toBe(403);
+    await setOwner(w.estimatorA.userId, w.ownerA.userId);
+    expect((await w.request(w.estimatorA, "GET", `/api/projects/${roof.projectId}/photos`)).status, "a job of their own").toBe(200);
+    await setOwner(was.sold_by, was.accountable_user_id);
   });
 
   it("sees internal costs at the next request once granted, and stops at the next request once revoked", async () => {

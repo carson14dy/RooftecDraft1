@@ -211,6 +211,8 @@ export interface ProjectRow {
   property_id: string;
   jobNumber?: string;
   address_line?: string | null;
+  /** GET /api/projects: the server's answer for "may this person log a call on this job" (Sales: only a job they own). Absent reads as yes. */
+  mayLog?: boolean;
 }
 const withJob = (rows: ProjectRow[], propertyId: string | null | undefined) => {
   const r = propertyId ? rows.find((p) => p.property_id === propertyId) : undefined;

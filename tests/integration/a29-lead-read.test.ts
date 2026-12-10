@@ -91,7 +91,8 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
     // A write is allowed when the role gate and the job scope let it reach its own validation: anything but 401, 403 or 404.
     const allowed = (r: { status: number }) => ![401, 403, 404].includes(r.status);
     const attempts = (m: Member): Record<(typeof KEYS)[number], () => Promise<{ status: number }>> => ({
-      manage: () => w.request(m, "POST", `/api/projects/${id}/outcomes`, { kind: "bogus" }),
+      // project.manage itself: a lead-class move (Sales log calls, book visits and record outcomes on their own jobs without it, 2026-12-10).
+      manage: () => w.request(m, "POST", `/api/projects/${id}/lead-class`, { leadClass: "bogus" }),
       consent: () => w.request(m, "POST", `/api/contact-points/${pointId}/consent`, { consentCall: true, revision: 999 }),
       leadType: () => w.request(m, "POST", `/api/projects/${id}/lead-type`, { leadType: "company", reason: "same" }),
       // The real revision and a different language, so a refusal can only come from the role gate or the database trigger (058), not validation.
@@ -118,12 +119,12 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
       });
     }
 
-    it("the Owner may do everything; the General contractor nothing here; Sales their own do-not-contact only", async () => {
+    it("the Owner may do everything; the General contractor nothing here; Sales on their own job log a call, book a visit and stop contact, not manage (Carson, 2026-12-10)", async () => {
       const may = async (m: Member) => (await read(m, id)).body.may;
       expect(Object.values(await may(w.ownerA)).every(Boolean)).toBe(true);
       expect(Object.values(await may(gc)).some(Boolean)).toBe(false);
-      expect((await may(w.estimatorA)).dnc).toBe(true);
-      expect((await may(seller2)).dnc).toBe(false);
+      expect(await may(w.estimatorA)).toMatchObject({ manage: false, dnc: true, logCall: true, bookVisit: true, consent: false, language: false });
+      expect(await may(seller2)).toMatchObject({ manage: false, dnc: false, logCall: false, bookVisit: false });
       expect((await may(pm)).consent).toBe(false);
       expect(who()).toHaveLength(5);
     });
@@ -140,17 +141,18 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
       expect(may.language).toBe(false);
       // The New menu's Log a contact reads the person's own answer, GET /api/me/access may.logCall: plain Sales no, Sales with a stored Pipeline Full yes.
       expect((await w.request(seller3, "GET", "/api/me/access")).body.may).toEqual({ logCall: true });
-      expect((await w.request(seller2, "GET", "/api/me/access")).body.may).toEqual({ logCall: false });
+      // Plain Sales: yes too (Carson, 2026-12-10); the Log a contact sheet then lists only the jobs the server accepts (GET /api/projects mayLog).
+      expect((await w.request(seller2, "GET", "/api/me/access")).body.may).toEqual({ logCall: true });
       const r = await w.request(seller3, "POST", `/api/projects/${id}/sales-language`, { salesLanguage: cur.sales_language === "en" ? "es" : "en", note: "x", revision: cur.revision });
       expect([401, 403, 404]).toContain(r.status);
       expect((await read(w.ownerA, id)).body.sales_language).toBe(cur.sales_language);
     });
 
-    it("GET /api/me/access may.logCall equals the job's may.logCall for every role (the General contractor: never)", async () => {
+    it("GET /api/me/access may.logCall equals the job's may.logCall for every role but Sales, who are yes for some job (the General contractor: never)", async () => {
       for (const [label, m] of who()) {
         const job = (await read(m, id)).body.may.logCall === true;
         const mine = (await w.request(m, "GET", "/api/me/access")).body.may.logCall;
-        expect({ label, mine }).toEqual({ label, mine: job });
+        expect({ label, mine }).toEqual({ label, mine: label.startsWith("estimator") ? true : job });
       }
       expect((await w.request(gc, "GET", "/api/me/access")).body.may.logCall).toBe(false);
     });

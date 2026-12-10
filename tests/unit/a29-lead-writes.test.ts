@@ -78,10 +78,14 @@ describe("the gate", () => {
     expect(W.allowed({ may: NONE, viewing: false, role: "owner_admin" }, "leadFrom")).toBe(false);
   });
 
-  it("asks for both the do-not-contact flag and the manage flag (the route is project.manage)", async () => {
+  it("asks for the do-not-contact flag and the right to record an outcome on the job (manage, or logCall for Sales on a job they own)", async () => {
     const { f, calls } = fake({ status: 201, body: {} });
-    expect((await W.doNotContact(f, { may: { ...ALL, manage: false }, viewing: false, role: "estimator" }, JOB, {})).ok).toBe(false);
+    expect((await W.doNotContact(f, { may: { ...ALL, manage: false, logCall: false }, viewing: false, role: "estimator" }, JOB, {})).ok).toBe(false);
+    expect((await W.doNotContact(f, { may: { ...ALL, dnc: false }, viewing: false, role: "estimator" }, JOB, {})).ok).toBe(false);
     expect(calls).toEqual([]);
+    // Carson, 2026-12-10: Sales on a job they own record the outcome (the server answers manage false, logCall true).
+    expect((await W.doNotContact(f, { may: { ...ALL, manage: false }, viewing: false, role: "estimator" }, JOB, {})).ok).toBe(true);
+    calls.length = 0;
     expect((await W.doNotContact(f, owner, JOB, { note: " asked on the phone " })).ok).toBe(true);
     expect(calls[0]).toEqual({ method: "POST", path: `/api/projects/${JOB}/outcomes`, body: { kind: "opt_out", note: "asked on the phone" } });
   });

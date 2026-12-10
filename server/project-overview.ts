@@ -3,7 +3,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { memberNames } from "./agreements";
-import { type Action, type Actor, can, HttpError } from "./authorize";
+import { type Action, type Actor, can, HttpError, mayListPhotos } from "./authorize";
 import { type Handler, idParam } from "./http";
 import { mayOpenProjectFile } from "./job-documents";
 import { jobFacts } from "./job-scope";
@@ -232,6 +232,8 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
     canAddFile: owner || actor.role === "project_manager" || (actor.role === "estimator" && f.own) || (gc && gcMayWriteAssigned(f)),
     canAddSupplierFile: owner,
     canOpenPhotos: can(actor, "photo.read"),
+    // canListPhotos: GET /projects/:id/photos (Carson, 2026-12-10): photo.read holders, the Project manager on every job, Sales on a job they own. No original, no upload.
+    canListPhotos: mayListPhotos(actor, f.own),
   };
 }
 

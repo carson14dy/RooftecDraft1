@@ -6,7 +6,7 @@ import { StaticRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import type { InspectionBody, MeasurementV, SectionV, StructureV } from "../../app/pages/project/measure/bag";
-import { corFields, edgeFields, HOW_TYPED, NO_SHEET, planCorrect, planEdges, planRetract, planSection, planStructure, refillFields, saveSheet, secFields, sheetBag, staleText } from "../../app/pages/project/measure/sheets";
+import { corFields, edgeFields, HOW_TYPED, NO_SHEET, planCorrect, planEdges, planRetract, planSection, planStructure, refillFields, saveSheet, secFields, sheetBag, staleText, wasteBoxShown } from "../../app/pages/project/measure/sheets";
 import { Measure } from "../../app/pages/project/measure/Measure";
 import * as W from "../../app/pages/project/measure/writes-measure";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Measure";
@@ -236,6 +236,24 @@ describe("the section sheet", () => {
     expect(calls[1]!.body).not.toHaveProperty("supersedes");
     expect(planSection({ ...secFields(body(), "s1", null), rise: "" }, body())).toMatchObject({ E: { rise: expect.stringContaining("never cleared") } });
     expect(planSection({ ...secFields(body(), "s1", null), sqft: "" }, body())).toMatchObject({ E: { sqft: expect.stringContaining("never cleared") } });
+  });
+  it("a first area typed from a report may say its total includes waste (Carson, 2026-12-10): sent as includesWaste on the first area only", async () => {
+    const base = { ...secFields(body(), null, "st1"), name: "Rear", rise: "6", how: HOW_TYPED, sqft: "2100" };
+    expect(wasteBoxShown(base, body())).toBe(true);
+    const sent = async (F: Record<string, string>) => {
+      const { f, calls } = fake({ status: 201, body: { id: "s9", revision: 1 } }, { body: {} });
+      await run(planSection(F as never, body()), f);
+      return calls.find((c) => c.path.endsWith("/measurements"))!.body;
+    };
+    expect(await sent({ ...base, waste: "yes" })).toMatchObject({ method: "typed_report_total", includesWaste: true });
+    expect(await sent(base)).not.toHaveProperty("includesWaste");
+    // Not offered, and never sent, for a gauge area, a footprint, or a section whose area is on file.
+    const gauge = { ...base, how: "Gauge on the roof", waste: "yes" };
+    expect(wasteBoxShown(gauge, body())).toBe(false);
+    expect(await sent(gauge)).not.toHaveProperty("includesWaste");
+    expect(wasteBoxShown({ ...base, area: "Footprint" }, body())).toBe(false);
+    expect(wasteBoxShown({ ...secFields(body(), "s1", null), how: HOW_TYPED }, body())).toBe(false);
+    expect(wasteBoxShown({ ...secFields(body(), "s2", null), how: HOW_TYPED }, body())).toBe(true); // a section with no area yet
   });
   it("refuses what the server would drop or refuse: a used name, a pitch with decimals past two, a typed system that is not one, whole feet only for a sloped area", () => {
     const base = secFields(body(), null, "st1");

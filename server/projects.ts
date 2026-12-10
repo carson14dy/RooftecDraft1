@@ -1,6 +1,7 @@
 import type express from "express";
 import type pg from "pg";
 
+import { isOwnJob } from "@rooftec/domain";
 import {
   DUPLICATE_RADIUS_METERS,
   formatJobNumber,
@@ -18,9 +19,9 @@ import {
   WORK_TYPES,
 } from "@rooftec/domain/server";
 
-import { type Action, type Actor, can, canSeeCommission, HttpError, mayManageJobs } from "./authorize";
+import { type Action, type Actor, can, canSeeCommission, HttpError, mayManageJobs, mayWorkContacts } from "./authorize";
 import { isUuid } from "./db";
-import { assertStageWrite, jobFacts } from "./job-scope";
+import { assertStageWrite, jobFacts, SALES_NOT_YOURS } from "./job-scope";
 import { recordStep, stepsOf } from "./steps";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { registerProductionRoutes } from "./production";
@@ -169,9 +170,24 @@ export function mayOnJob(actor: Actor, own: boolean) {
     historyConfirm: can(actor, "history.confirm"),
     movePin: can(actor, "property.manage"),
     dnc: can(actor, "customer.stop") && can(actor, "customer.read") && (actor.role !== "estimator" || own),
-    logCall: manage,
-    bookVisit: manage,
+    logCall: mayWorkContacts(actor, own),
+    bookVisit: mayWorkContacts(actor, own),
   };
+}
+
+/** The route's side of mayWorkContacts: a job named by its id, refused 403 with the plain reason where the person may not. */
+async function assertWorkContacts(c: pg.PoolClient, actor: Actor, projectId: string): Promise<void> {
+  const f = await jobFacts(c, actor, projectId);
+  if (mayWorkContacts(actor, f.own)) return;
+  if (actor.role === "estimator") throw new HttpError(403, "not_your_job", SALES_NOT_YOURS);
+  throw new HttpError(403, "forbidden", "Your role does not allow this.");
+}
+
+/** The same for a visit named by its own id: the job it belongs to decides. A missing visit is a 404. */
+async function assertWorkContactsOfVisit(c: pg.PoolClient, actor: Actor, appointmentId: string): Promise<void> {
+  const { rows } = await c.query<{ project_id: string }>("select project_id from appointment where id = $1", [appointmentId]);
+  if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+  await assertWorkContacts(c, actor, rows[0].project_id);
 }
 
 /** The create-or-open action. */
@@ -371,14 +387,16 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     return { status: out.created ? 201 : 200, body: out };
   }));
 
-  api.get("/projects", route("project.read", async (req, _a, c) => {
+  api.get("/projects", route("project.read", async (req, a, c) => {
     const status = req.query.status === "retired" ? "retired" : "open";
     const { rows } = await c.query(
-      `select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.status = $1 and p.deleted_at is null
+      `select ${PROJECT_COLUMNS}, p.sold_by from project p join property pr on pr.id = p.property_id where p.status = $1 and p.deleted_at is null
        order by p.next_action_due, p.created_at`,
       [status],
     );
-    return { body: withStep(rows, await stepsOf(c, rows.map((r) => r.id))) };
+    // mayLog: the job's logCall flag (mayWorkContacts), so the New menu's Log a contact lists only the jobs the server would accept a call on.
+    // sold_by is read for that and left out of the answer (the list never named the seller).
+    return { body: withStep(rows.map(({ sold_by, ...r }) => ({ ...r, mayLog: mayWorkContacts(a, isOwnJob(a.role, a.userId, { soldBy: sold_by, accountableUserId: r.accountable_user_id })) })), await stepsOf(c, rows.map((r) => r.id))) };
   }));
 
   // "Entered this period": how many jobs entered each step from the start of `from` up to the start of `to`, both YYYY-MM-DD,
@@ -527,8 +545,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   }));
 
   // Call activity is a log (append-only); the first answered call stamps first contact (W1).
-  api.post("/projects/:id/calls", route("project.manage", async (req, a, c) => {
+  api.post("/projects/:id/calls", route("project.read", async (req, a, c) => {
     const id = idParam(req);
+    await assertWorkContacts(c, a, id);
     const b = obj(req.body);
     const outcome = oneOf(b, "outcome", CALL_OUTCOMES);
     await getProject(c, id);
@@ -543,8 +562,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   }));
 
   // Appointments and encounter outcomes are separate records (CG1).
-  api.post("/projects/:id/appointments", route("project.manage", async (req, _a, c) => {
+  api.post("/projects/:id/appointments", route("project.read", async (req, a, c) => {
     const id = idParam(req);
+    await assertWorkContacts(c, a, id);
     const b = obj(req.body);
     await getProject(c, id);
     const { rows } = await c.query(
@@ -554,8 +574,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     );
     return { status: 201, body: rows[0] };
   }));
-  api.post("/appointments/:id/confirm", route("project.manage", async (req, _a, c) => {
+  api.post("/appointments/:id/confirm", route("project.read", async (req, a, c) => {
     const id = idParam(req);
+    await assertWorkContactsOfVisit(c, a, id);
     const b = obj(req.body);
     const { rows } = await c.query(
       "update appointment set state = 'confirmed', confirm_note = $3 where id = $1 and revision = $2 and state = 'proposed' returning id, state, confirm_note, revision",
@@ -567,8 +588,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   // never changes. A second press changes nothing and returns the first answer. The revision is optional because the answer cannot differ.
   // Legal audit: the arrived time is a server timestamp that may later be used as evidence of the day of the visit; it records the press,
   // not that the person was at the address (no location is taken).
-  api.post("/appointments/:id/arrived", route("project.manage", async (req, _a, c) => {
+  api.post("/appointments/:id/arrived", route("project.read", async (req, a, c) => {
     const id = idParam(req);
+    await assertWorkContactsOfVisit(c, a, id);
     const b = obj(req.body);
     const cur = (await c.query<{ state: string; arrived_at: Date | null; arrived_by: string | null; revision: number }>(
       "select state, arrived_at, arrived_by, revision from appointment where id = $1 for update",
@@ -583,8 +605,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const { rows } = await c.query("update appointment set arrived_at = now() where id = $1 returning arrived_at, arrived_by, revision", [id]);
     return { status: 201, ...view(rows[0], true) };
   }));
-  api.post("/appointments/:id/cancel", route("project.manage", async (req, _a, c) => {
+  api.post("/appointments/:id/cancel", route("project.read", async (req, a, c) => {
     const id = idParam(req);
+    await assertWorkContactsOfVisit(c, a, id);
     const b = obj(req.body);
     await refuseIfArrived(c, id);
     const { rows } = await c.query(
@@ -594,8 +617,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "appointment", id);
   }));
   // A reschedule cancels the old time and links the new one, so anything tied to the old time can be suppressed.
-  api.post("/appointments/:id/reschedule", route("project.manage", async (req, _a, c) => {
+  api.post("/appointments/:id/reschedule", route("project.read", async (req, a, c) => {
     const id = idParam(req);
+    await assertWorkContactsOfVisit(c, a, id);
     const b = obj(req.body);
     const startsAt = isoTime(b.startsAt, "startsAt");
     if (!startsAt) throw new HttpError(400, "invalid", "startsAt is required.");
@@ -612,8 +636,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     );
     return { status: 201, body: rows[0] };
   }));
-  api.post("/projects/:id/outcomes", route("project.manage", async (req, a, c) => {
+  api.post("/projects/:id/outcomes", route("project.read", async (req, a, c) => {
     const id = idParam(req);
+    await assertWorkContacts(c, a, id);
     const b = obj(req.body);
     await getProject(c, id);
     const appointmentId = b.appointmentId === undefined ? null : b.appointmentId;

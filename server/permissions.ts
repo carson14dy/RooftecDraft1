@@ -2,7 +2,7 @@ import { ACCESS_AREAS, areaCell, defaultLevel, effectiveLevel, FIXED_LOCKS, type
 import type express from "express";
 import type pg from "pg";
 
-import { type Action, type Actor, AREA_ACTIONS, can, HttpError, mayManageJobs } from "./authorize";
+import { type Action, type Actor, AREA_ACTIONS, can, HttpError, mayWorkContacts } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, oneOf } from "./http";
 
@@ -108,7 +108,7 @@ export function registerPermissionRoutes(api: express.Router, route: Route): voi
     body: {
       role: a.role,
       // What the screens ask of the server instead of a role name: may the person log a call (the New menu's Log a contact).
-      may: { logCall: mayManageJobs(a) },
+      may: { logCall: mayWorkContacts(a, true) },
       areas: ACCESS_AREAS.map((x) => ({ area: x.area, label: x.label, cell: areaCell(a.role, x.area), level: effectiveAccess(a, x.area), partial: partialRights(a, x.area) })),
     },
   })));

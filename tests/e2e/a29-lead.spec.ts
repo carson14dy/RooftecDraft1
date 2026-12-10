@@ -125,6 +125,22 @@ test("the General contractor reads the Lead page with no action control", async 
   }
 });
 
+test("Sales work a lead they sold and read one that is not theirs (Carson, 2026-12-10)", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, sales, 23);
+  try {
+    await page.goto(`/projects/${sold.id}/lead`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(sold.address);
+    await expect(page.getByText(/^Read only\./)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Log call", exact: true }).first()).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Book visit", exact: true }).first()).toBeEnabled();
+    await page.goto(`/projects/${consented.id}/lead`);
+    await expect(page.getByText(/^Read only\. This job is not yours\./)).toBeVisible();
+    for (const name of ["Log call", "Book visit"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("Lead from: the Owner changes it with a reason, Sales see no control", async ({ browser }) => {
   const own = await signedIn(browser, owner, 5);
   try {
@@ -212,8 +228,8 @@ async function newMenuItems(page: Page) {
   return (await menu.getByRole("menuitem").allTextContents()).map((s) => s.trim());
 }
 
-test("the New menu offers Log a contact from the server's answer: the Owner yes, plain Sales and the General contractor no", async ({ browser }) => {
-  for (const [who, n, yes] of [[owner, 20, true], [sales, 21, false], [gc, 22, false]] as const) {
+test("the New menu offers Log a contact from the server's answer: the Owner and Sales yes (Carson, 2026-12-10), the General contractor no", async ({ browser }) => {
+  for (const [who, n, yes] of [[owner, 20, true], [sales, 21, true], [gc, 22, false]] as const) {
     const { ctx, page } = await signedIn(browser, who, n);
     try {
       const items = await newMenuItems(page);

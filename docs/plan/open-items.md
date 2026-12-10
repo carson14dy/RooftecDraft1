@@ -133,7 +133,9 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
   - the Owner's waste button (the P-72 sheet lives in the shell template and belongs to A35).
   Owner: an A30 follow-up.
 - The new sheets cannot mark a first typed report total as including waste. The old screen could. A correction keeps the flag the first record had. Question for Carson: add the checkbox to the add-section sheet? Recommended: yes, as an A30 follow-up.
+  **Answered by Carson, 2026-12-10: "3. yes".** Built: "This total includes waste" on the add-section sheet for a first area typed from a report, sent as `includesWaste`. A dated deviation from the design, which has no such box. Closed.
 - Sales and the Project manager may link inspection photos (Carson, 2026-12-10, item 2), but they hold no photo read, so the Measure tab cannot list the job's photos for them and draws no Add photo. It needs an engine change that lets a holder of `inspection.record` list the job's photos. Question for Carson.
+  **Answered by Carson, 2026-12-10: "4. yes".** Built: `GET /api/projects/:id/photos` is open to the Project manager on every job and to Sales on a job they own (a list of words, no original, no upload); the overview answers `canListPhotos`. Closed.
 - The old `/projects/:id/measurements` address has no redirect, so an old bookmark lands on "not found". Owner: an A30 follow-up if wanted.
 - The role and first-use pictures for Measure (Gabe, Eli, Jaran, first use, at both sizes) need golden pictures from the pinned image. The parity test covers them key by key in the meantime. Owner: the coordinator.
 - The lock card's per-section customer price is the section's direct-rate figure from the accepted version's snapshot, while the total is the version's stored total, so the rows need not sum to the total (PR 120).
@@ -370,6 +372,8 @@ Held controls (drawn by the design, not live), each waiting on the item named:
 Questions for Carson:
 
 1. **Sales lead writes.** May Sales log calls, book and change visits and record outcomes on their own jobs? Today they cannot: those writes need `project.manage`, and Sales get no level from the Pipeline "own" cell (`packages/domain/src/access.ts`), so Gabe and Eli read the Lead page with the read-only banner. The design draws Sales as "own" on Pipeline and "do" on Leads, and plan 1.4 says "Sales create leads". Recommended: yes, on their own jobs only (sold or accountable), by the same own-job rule A15 uses for quotes. It widens a role, so it waits for his answer.
+   **Answered by Carson, 2026-12-10: "1. yes".** Built: the six routes (calls, visits and their confirm, arrived, cancel and reschedule, outcomes) take Sales on a job they sold or are accountable for; `may.logCall` and `may.bookVisit` follow; the General contractor stays refused. Closed. See docs/changes/2026-12-10-carson-answers-a29-a30.md.
 2. **Typed text for the General contractor.** Call notes are typed sentences, and plan row 299 keeps typed threads from him because they can carry an amount; plan row 282 and main today let him read the lead. The engine did not withhold them (G1 dropped). Should the General contractor read call notes on a job that is not his? Recommended: no.
+   **Answered by Carson, 2026-12-10: "2.no, he can read it if he wants but cant change some stuff".** So the General contractor keeps reading call notes and typed text; his lead writes stay refused. No code change. Closed.
 
 Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads the office outlet context as a `Bag` (`useOutletContext<Bag>()`), while `app/routes/_office.tsx` passes `{ bag, m, ...openers }`. The Pipeline therefore reads the context object, not the frame bag, for its shell values.

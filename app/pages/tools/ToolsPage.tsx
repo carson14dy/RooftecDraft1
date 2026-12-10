@@ -23,6 +23,10 @@ const HIDE_LABELS = ["Bold", "Italic", "Strikethrough", "Heading", "Mention a te
 const SAVE_MS = 700;
 const CONFLICT = "This note changed somewhere else. Your last edit was not saved, and the note now shows the saved version.";
 const FAILED = "Could not save. Check the connection and try again.";
+const OFFLINE_ADD = "Adding a task needs a connection. Nothing was saved.";
+const RETRY_MS = 5000;
+/** A save that failed for a reason that may pass (no answer, a server fault, a busy server, a lapsed session) is kept and tried again. */
+const retryable = (e: unknown) => !(e instanceof ApiError) || e.status >= 500 || e.status === 401 || e.status === 408 || e.status === 429;
 
 const jobKey = (n: string) => String(Number(n.replace(/\D/g, "")));
 
@@ -49,16 +53,20 @@ export function ToolsPage() {
   uiRef.current = ui;
   const toast = (t: string, undo?: () => void) => m.toast.show(t, undo ?? null);
 
+  // Every read takes a number; only the newest answer is drawn, so a slower older read never overwrites a newer one. The last
+  // good read is kept (not drawn) so a note's revision is still known while a later read is unavailable.
+  const seq = useRef(0);
+  const lastGood = useRef<ToolsLoad | null>(null);
   const refresh = useCallback(async () => {
-    setData(await loadTools());
+    const mine = ++seq.current;
+    const d = await loadTools();
+    if (mine !== seq.current) return;
+    if (d.state === "ready") lastGood.current = d;
+    setData(d);
   }, []);
   useEffect(() => {
-    let alive = true;
-    void loadTools().then((d) => alive && setData(d));
-    return () => {
-      alive = false;
-    };
-  }, [tries]);
+    void refresh();
+  }, [tries, refresh]);
 
   // A search result opens its note: /tools/notes?note=<id>.
   useEffect(() => {
@@ -76,6 +84,8 @@ export function ToolsPage() {
   const busy = useRef(false);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const leaving = useRef(false);
+  const warned = useRef(false);
 
   const flush = useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
@@ -84,27 +94,40 @@ export function ToolsPage() {
       return;
     }
     busy.current = true;
+    const keep = leaving.current; // the page is going: the saves must outlive it (fetch keepalive)
     let wrote = false;
+    const failed = new Set<string>();
     try {
       for (const id of Object.keys(dirty.current)) {
         const patch = dirty.current[id]!;
         delete dirty.current[id];
-        const known = dataRef.current.notes.find((n) => n.id === id);
-        const rev = revs.current[id] ?? known?.revision;
-        if (rev === undefined) continue;
+        // What could not be saved goes back under anything typed since, and is tried again; it is never dropped.
+        const restore = () => {
+          dirty.current[id] = { ...patch, ...dirty.current[id] };
+          failed.add(id);
+        };
+        const rev =
+          revs.current[id] ??
+          dataRef.current.notes.find((n) => n.id === id)?.revision ??
+          lastGood.current?.notes.find((n) => n.id === id)?.revision;
+        if (rev === undefined) {
+          restore();
+          continue;
+        }
         const body = { ...patch, ...(patch.title !== undefined ? { title: patch.title.trim() || "Untitled note" } : {}) };
         try {
-          const n = await saveNote(id, rev, body);
+          const n = await saveNote(id, rev, body, keep);
           revs.current[id] = n.revision;
           wrote = true;
+          warned.current = false;
           setUi((u) => {
             const t = { ...u.titles };
             if (patch.title !== undefined && t[id] === patch.title) delete t[id];
             return { ...u, titles: t };
           });
         } catch (e) {
-          delete revs.current[id];
           if (e instanceof ApiError && e.status === 409) {
+            delete revs.current[id];
             // The note changed elsewhere: drop what was typed, show the saved version and say so.
             delete dirty.current[id];
             setUi((u) => {
@@ -115,18 +138,26 @@ export function ToolsPage() {
             const el = root.current?.querySelector<HTMLElement>("#pg-note-body");
             if (el) delete el.dataset.nid;
             toast(CONFLICT);
+          } else if (retryable(e)) {
+            restore();
+            if (!warned.current) {
+              warned.current = true;
+              toast(e instanceof ApiError ? e.message : FAILED);
+            }
           } else toast(e instanceof ApiError ? e.message : FAILED);
         }
       }
     } finally {
       busy.current = false;
     }
-    if (Object.keys(dirty.current).length || again.current) {
-      again.current = false;
-      if (Object.keys(dirty.current).length) return flush();
+    again.current = false;
+    if (Object.keys(dirty.current).some((id) => !failed.has(id))) return flush();
+    if (failed.size) {
+      if (!keep) timer.current = setTimeout(() => void flushRef.current(), RETRY_MS);
+      return;
     }
-    if (wrote) setUi((u) => ({ ...u, saved: Object.keys(dirty.current).length ? u.saved : "saved" }));
-    await refresh();
+    if (wrote) setUi((u) => ({ ...u, saved: "saved" }));
+    if (!keep) await refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh, m]);
   const flushRef = useRef(flush);
@@ -144,10 +175,23 @@ export function ToolsPage() {
   );
   useEffect(() => {
     const go = () => {
+      leaving.current = true;
+      if (Object.keys(dirty.current).length) void flushRef.current();
+    };
+    const back = () => {
+      leaving.current = false;
+    };
+    const online = () => {
       if (Object.keys(dirty.current).length) void flushRef.current();
     };
     window.addEventListener("pagehide", go);
-    return () => window.removeEventListener("pagehide", go);
+    window.addEventListener("pageshow", back);
+    window.addEventListener("online", online);
+    return () => {
+      window.removeEventListener("pagehide", go);
+      window.removeEventListener("pageshow", back);
+      window.removeEventListener("online", online);
+    };
   }, []);
 
   const bodyEl = () => root.current?.querySelector<HTMLElement>("#pg-note-body") ?? null;
@@ -235,16 +279,24 @@ export function ToolsPage() {
       setUi((u) => ({ ...u, saved: "editing" }));
       void flush();
     },
+    // The idempotency key stands for one add: any change to what would be added starts a new one.
     taskInput: (text) => {
       taskKey.current = undefined;
       setUi((u) => ({ ...u, taskDraft: text, taskErr: "" }));
     },
-    pickJob: (number) => setUi((u) => ({ ...u, taskJob: number, taskErr: "" })),
-    dueIn: (text) => setUi((u) => ({ ...u, taskDue: text, taskErr: "" })),
+    pickJob: (number) => {
+      taskKey.current = undefined;
+      setUi((u) => ({ ...u, taskJob: number, taskErr: "" }));
+    },
+    dueIn: (text) => {
+      taskKey.current = undefined;
+      setUi((u) => ({ ...u, taskDue: text, taskErr: "" }));
+    },
     setView: (view) => setUi((u) => ({ ...u, taskView: view })),
     listsOpen: (trigger) => m.toggle("PG-LISTS", { currentTarget: trigger as EventTarget | null }),
     pickList: (id) => {
       m.close();
+      taskKey.current = undefined;
       setUi((u) => ({ ...u, listId: id === dataRef.current.defaultListId ? null : id }));
     },
     addTask: () => {
@@ -259,7 +311,7 @@ export function ToolsPage() {
   const addTask = async () => {
     const u = uiRef.current;
     const d = dataRef.current;
-    if (!online) return;
+    if (!online) return toast(OFFLINE_ADD);
     const fail = (taskErr: string) => setUi((x) => ({ ...x, taskErr }));
     if (!u.taskDraft.trim()) return fail("Type the task first.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.today)) return fail("The tasks are still loading. Try again in a moment.");
@@ -342,6 +394,8 @@ export function ToolsPage() {
         chip.style.cursor = "pointer";
       }
     });
+    // What a person typed (a note's title and body, a task's title) is theirs: the words walk (app/shell/words.ts) leaves it as typed.
+    r.querySelectorAll<HTMLElement>(".pg-nrow .rt-tx > b, .pg-trow .rt-tx > b, .pg-tcard > b, #pg-note-body").forEach((b) => b.setAttribute("data-sh-nw", ""));
     // The note body is plain text: set as text, never as markup; an unsaved edit is never overwritten.
     const el = r.querySelector<HTMLElement>("#pg-note-body");
     const n = selRef.current;
@@ -350,7 +404,7 @@ export function ToolsPage() {
       el.setAttribute("contenteditable", "plaintext-only");
       const waiting = dirty.current[n.id]?.body !== undefined;
       if (el.dataset.nid !== n.id) {
-        el.textContent = n.body;
+        el.textContent = dirty.current[n.id]?.body ?? n.body;
         el.dataset.nid = n.id;
       } else if (!waiting && document.activeElement !== el && el.textContent !== n.body) el.textContent = n.body;
     }

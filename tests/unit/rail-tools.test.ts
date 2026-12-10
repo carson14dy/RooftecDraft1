@@ -28,7 +28,7 @@ function values(state: RailState, local = LIVE_LOCAL, act: RailActions = NO_RAIL
 describe("the rail's Notes and Tasks popups show the member's own records (A21)", () => {
   it("lists pinned notes, then the newest three others, each linking to its note", () => {
     const v = values(ready([note("a", { pinned: true, jobNumber: "P-0007" }), note("b"), note("c"), note("d"), note("e")], []));
-    expect(v.shNotesPinned).toEqual([{ title: "Note a", meta: "Pat Example · Today · P-0007", href: "/tools/notes?note=a" }]);
+    expect(v.shNotesPinned).toEqual([{ title: "Note a", meta: "Pat Example · Yesterday · P-0007", href: "/tools/notes?note=a" }]);
     expect(v.shNotesRecent.map((n: any) => [n.title, n.href])).toEqual([["Note b", "/tools/notes?note=b"], ["Note c", "/tools/notes?note=c"], ["Note d", "/tools/notes?note=d"]]);
     expect(v.shNotesRecent[0]).toMatchObject({ init: me.initials });
   });

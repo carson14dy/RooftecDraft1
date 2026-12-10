@@ -110,6 +110,20 @@ const DUE_PHRASE = new RegExp(
   "gi",
 );
 
+// "3/4 inch plywood" is a size, not March 4; "sat" in "sat nav" is not a day. The short weekday forms count only as the last word
+// or after on, by or due; the full names count anywhere.
+const UNIT_AFTER = /^\s*(?:inch(?:es)?\b|in\b|ft\b|foot\b|feet\b|mm\b|cm\b|["”″])/i;
+const SHORT_DAY = new Set(WEEKDAYS.flatMap((names) => names.slice(1)));
+const LEAD_IN = /\b(?:on|by|due)\s+$/i;
+
+/** Whether a date-shaped phrase found at `at` in `text` is really a day, by the words around it. */
+function readsAsDay(phrase: string, text: string, at: number): boolean {
+  const after = text.slice(at + phrase.length);
+  if (/^\d{1,2}\/\d{1,2}$/.test(phrase)) return !UNIT_AFTER.test(after);
+  if (SHORT_DAY.has(phrase.toLowerCase())) return /^[\s.,;:!?]*$/.test(after) || LEAD_IN.test(text.slice(0, at));
+  return true;
+}
+
 const tidy = (s: string): string =>
   s
     .replace(/\s+/g, " ")
@@ -133,6 +147,7 @@ export function parseQuickTask(text: string, today: IsoDay): QuickTask {
   const found = [...rest.matchAll(DUE_PHRASE)];
   for (let i = found.length - 1; i >= 0; i -= 1) {
     const hit = found[i] as RegExpMatchArray;
+    if (!readsAsDay(hit[0], rest, hit.index as number)) continue;
     const r = readPhrase(hit[0], today);
     if (!r) continue;
     if ("error" in r) {

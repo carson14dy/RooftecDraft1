@@ -103,4 +103,25 @@ describe("parseDue (A21)", () => {
     expect(r.due).toBeNull();
     expect(r.error).toContain("2/30");
   });
+  it("does not read a size or a plain word as a day", () => {
+    expect(parseQuickTask("Order 3/4 inch plywood", today)).toMatchObject({ title: "Order 3/4 inch plywood", due: null, dueError: null });
+    expect(due('Order 3/4" plywood')).toBeNull();
+    expect(due("Cut 1/2 in ply")).toBeNull();
+    expect(due("Buy 5/8 ft stock")).toBeNull();
+    expect(due("Order 3/4 inch plywood friday")).toBe("2026-12-11");
+    expect(parseQuickTask("Order 3/4 inch plywood 12/20", today)).toMatchObject({ title: "Order 3/4 inch plywood", due: "2026-12-20" });
+    expect(parseQuickTask("Check sun shade", today)).toMatchObject({ title: "Check sun shade", due: null });
+    expect(due("Fix sat dish today")).toBe(today);
+    expect(parseQuickTask("Fix sat dish today", today).title).toBe("Fix sat dish");
+    expect(due("Call mon amie")).toBeNull();
+  });
+  it("takes a short weekday only last or after on, by or due", () => {
+    expect(due("Walk roof fri")).toBe("2026-12-11");
+    expect(due("Walk roof fri.")).toBe("2026-12-11");
+    expect(due("Walk by fri roof")).toBe("2026-12-11");
+    expect(due("Report due mon morning")).toBe("2026-12-14");
+    expect(due("Report on thurs afternoon")).toBe("2026-12-10");
+    expect(due("Walk fri roof")).toBeNull();
+    expect(due("Meet friday at the shop")).toBe("2026-12-11");
+  });
 });

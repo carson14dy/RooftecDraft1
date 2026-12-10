@@ -103,6 +103,21 @@ test("the Owner keeps a note and a task on the Tools page", async ({ context, pa
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(tasks.locator("li", { hasText: "Call Pat" }).getByRole("checkbox")).toHaveAttribute("aria-checked", "false");
 
+  // The rail's Notes and Tasks popups show the same rows; a task added there is on the Tasks page.
+  const pop = page.locator("#rt-pop");
+  await page.click("#rt-tab-notes");
+  await expect(pop).toHaveAttribute("data-sh-pop", "P-11");
+  await expect(pop.getByRole("link", { name: /Ridge vent plan/ })).toHaveAttribute("href", /\/tools\/notes\?note=.+/);
+  await page.click("#rt-tab-tasks");
+  await expect(pop).toHaveAttribute("data-sh-pop", "P-12");
+  await expect(pop.locator("li", { hasText: "Call Pat" })).toContainText("Tomorrow");
+  await pop.getByRole("textbox", { name: "New task" }).fill("Rail task");
+  await pop.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(pop.locator("li", { hasText: "Rail task" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(tasks.locator("li", { hasText: "Rail task" })).toBeVisible();
+
   // Pinned design lines never reach the page.
   const text = await page.evaluate(() => document.documentElement.textContent ?? "");
   for (const s of ["As of 10:12 am"]) expect(text).not.toContain(s);

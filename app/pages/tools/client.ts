@@ -21,8 +21,8 @@ export async function createNote(input: { title: string; body?: string; projectI
   return (await api<{ note: NoteRecord }>("POST", "/api/tools/notes", { ...input, idempotencyKey: key })).note;
 }
 /** A save quotes the revision read; a 409 (stale_revision) means the note changed elsewhere. */
-export async function saveNote(id: string, revision: number, patch: { title?: string; body?: string; projectId?: string | null; pinned?: boolean }): Promise<NoteRecord> {
-  return (await api<{ note: NoteRecord }>("PATCH", `/api/tools/notes/${encodeURIComponent(id)}`, { ...patch, revision })).note;
+export async function saveNote(id: string, revision: number, patch: { title?: string; body?: string; projectId?: string | null; pinned?: boolean }, keepalive = false): Promise<NoteRecord> {
+  return (await api<{ note: NoteRecord }>("PATCH", `/api/tools/notes/${encodeURIComponent(id)}`, { ...patch, revision }, undefined, keepalive)).note;
 }
 export async function deleteNote(id: string): Promise<void> {
   await api("DELETE", `/api/tools/notes/${encodeURIComponent(id)}`);

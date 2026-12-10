@@ -101,6 +101,7 @@ An answer that carries a customer amount also needs the person's Customer amount
 - **The permit fee.** The fee, the card fee and the totals that include them still need `permit.fee`. Anyone else reads them as "withheld".
 - **The price paid** on a purchase goes only to `purchase.read`.
 - **What the General contractor never sees** in the answer: the contract amount (unless the Owner or an Admin adds Customer amounts for him, dated line 2), profit, realized margin, commission or the hold override.
+- **The delivered default (A35 order settings).** Only a delivery recorded by an `agreement.manage` holder (Owner/Admin) takes its `receivedAs` from the order's pick-up or delivery choice; the General contractor's delivery saves with no stated receipt and writes no lien day, as before (A14.md:92).
 - **Where it is tested:** `tests/integration/a35-materials.test.ts` and the A15 sweep's named allowance.
 
 **Roof Layer Studio intake (draft 1, 2026-12-10, Carson).**

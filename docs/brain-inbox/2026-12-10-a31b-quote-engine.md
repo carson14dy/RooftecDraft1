@@ -1,0 +1,32 @@
+# Rooftec A31b engine, 2026-12-10 — withdraw, compare, signed copy, valid-until at approval
+
+- Mission: A31b engine only (migration 059, approval with a typed valid-until, withdraw, compare, signed copy); tier L (money, clock, migration); branch `claude/a31b-quote-engine` (from main `4b3c511`); the screen waits for A28 and the A31a screen.
+- Agents: not recorded in the sources (unchecked). Advisor gates: not recorded in the sources (unchecked).
+- Decisions (A31a lane, 2026-12-10, recommended option, for Carson to overrule):
+  - Withdraw is written as the `returned` state with `withdrawn = true`, so no new state value. Only the version's preparer may write it, only while the version waits for approval, only on a quote version. It is terminal and uses up its version number; the preparer prepares a new version from the live draft. The design says "version N is a draft again".
+  - With hold days unset and no typed date, approval keeps a null valid-until (today's path). A typed date has no upper bound (CLK-11 unset).
+  - A signed copy may be attached by the Owner, an Admin or the member who handed the version over, while approved or issued; downloaded by the Owner, an Admin or its uploader. Acceptance is still recorded by the Owner or an Admin.
+  - Compare reads the stored customer view only: no cost, and no amount for a role whose customer amounts are withheld. The stored view has no discount or warranty line, so compare has none.
+  - `t12-schema.test.ts`: "approval day + hold days + 1 is refused" became "a date before the approval day is refused", because a typed date is valid. No golden value changed.
+- Carson's readings (2026-11-16/17): a typed approval date is allowed (question 4); price-hold days (CLK-10) is 30 and only the default; a new date on an approved version is a new version (W11).
+- Lessons:
+  - An enum value added in a migration cannot be used in that file's transaction, so withdraw became `returned` + a flag instead of a new state value.
+  - A lower-numbered migration landing after higher ones must be checked by schema dump in both orders (name order and deployed order after 060–080) and onto populated data. The build order requires a schema-only diff; any difference stops the build.
+- Held back: the screen (after A28); Sales "submit for approval with a note" (prepare is submit today); the agreement's signed copy (A32b).
+- Checks (2026-12-10, recorded in the task record `docs/tasks/A31b-engine.md`):
+  - `npm run typecheck` passed.
+  - `npm test`: 3,755 passed, 5 skipped, 1 to do (after merging main `78eb919`).
+  - `npm run secrets:check`, `licenses:check`, `constants:check` passed (182 production packages, no copyleft; constants v0.6).
+  - Integration: `a31b-quote-engine` (28), `a15-sweeps`, `a15-job-scope`, `t12-*`, `a31a-quote-engine` and others, 32 files and 551 tests passed at the builder's step; full `npm run test:integration` local run had four failures caused by a test run overlapping code edits (the review-fix tests ran against code loaded before the fix landed mid-run; they passed in the fixer's run, 49 of 49). The lesson: a test run that overlaps code edits gives false failures, so rerun after edits settle. `a53-backups.test.ts:86` fails on main locally (local `rooftec_auth` password, environment issue).
+  - CI on 3f20dfb: 16 jobs passed, 2 skipped.
+  - Exit lines: F.8 passed; W11 passed; invariant 2 passed; invariant 6 passed; B1.5 passed for the new routes; invariant 3 and R8 not touched.
+- Cost: $0.
+- Open items (under "A31b" in `docs/plan/open-items.md`):
+  - The quote screen parts (compare, withdraw, signed copy, valid-until on the Approve sheet) wait for A28 and the A31a screen.
+  - Sales cannot attach a signed copy yet: only the Owner or an Admin records a hand-over (`handed_by`). Tied to the A31a Sales hand-over item.
+  - A withdrawal uses up its version number; Carson may prefer the same number reopened.
+  - A typed valid-until has no upper bound (CLK-11 unset).
+  - Compare shows section names, extras descriptions and work-not-included lines to a General contractor and Sales on another rep's job (no amounts); a dollar figure typed into such text would show.
+  - CLK-10's title in `docs/spec/constants.md` reads "Price-hold days (equal to `valid_until`)"; Carson may want it reworded (not edited here).
+- Record: docs/tasks/A31b-engine.md; change note docs/changes/2026-12-10-a31b-quote-engine.md; brief docs/briefs/a31b-quote-engine.md.
+- Related: [[2026-12-10-a31a-quote-engine]] (the A31a note this lane builds on).

@@ -206,7 +206,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         "estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document",
         "company", "audit_event", "agreement", "agreement_signer", "agreement_document", "agreement_return_file", "agreement_signature",
         "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
-        "payment_document", "work_day", "change_order", "change_order_return_file", "material_day", "job_document", "crew_member", "crew_document",
+        "payment_document", "work_day", "change_order", "change_order_return_file", "quote_signed_copy", "material_day", "job_document", "crew_member", "crew_document",
         "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
         "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check", "inspection_answer", "inspection_finding", "hidden_condition", "inspection_photo", "project_waste",
         "completion_record", "closeout_document", "warranty_record", "team", "role_permission", "member_permission", "word_change", "job_counter", "project_step_entered", "inquiry", "business_hours", "notification", "notification_choice", "tool_list", "tool_task", "tool_note", "project_gc_assignment", "commission_rate", "project_lead_type", "commission_line", "revenue_visibility", "project_sales_language_change", "calendar_event", "booking_request", "booking_availability", "company_booking_value", "website_visit_day",
@@ -214,7 +214,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
-        change_order_return_file: "bytes", closeout_document: "pdf",
+        change_order_return_file: "bytes", quote_signed_copy: "bytes", closeout_document: "pdf",
       };
       for (const table of tables) {
         const { rows } = await w.pool.query<{ column_name: string }>(

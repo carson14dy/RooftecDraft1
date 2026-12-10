@@ -1,6 +1,6 @@
 import { formatLongDay } from "./quote-document";
 import type { RulesPack } from "./rules-pack";
-import { type Maybe, known, unknown } from "./unknown";
+import { type Maybe, type Unknown, known, unknown } from "./unknown";
 
 // Cancellation clocks and the order hold (T13; S31, S32, S24; constants CLK-1 to CLK-8). Pure integer arithmetic
 // on two kinds of input, both supplied by SQL: instants as bigint epoch milliseconds, and local days in CLK-1 as
@@ -195,6 +195,49 @@ export function refundDueDay(receivedDay: IsoDay, pack: RulesPack): Maybe<IsoDay
   return w.known ? known(w.value.lastDay) : w;
 }
 
+/** Why the storm refund target of SDCL 37-24-51 is unknown: docs/spec/constants.md holds no line for its period (CLK-3 is the 72-hour cancellation window). */
+export const STORM_REFUND_UNSET = "not set: the storm refund period of SDCL 37-24-51 has no signed line in docs/spec/constants.md";
+
+export interface RefundLine {
+  /** The tenth business day after the notice arrives (CLK-8); unknown stays unknown. */
+  readonly day: Maybe<IsoDay>;
+  /** Always provisional until counsel signs CLK-8; no later date is ever shown. */
+  readonly provisional: true;
+  /** Storm jobs only: the SDCL 37-24-51 target. Always unknown ("not set", with its reason) until Carson signs a constant for the period; no number is written in code. Absent on a job that is not a storm job. */
+  readonly stormTarget?: Maybe<IsoDay>;
+}
+
+/**
+ * The refund lines of a cancellation (C2): the CLK-8 day, provisional, and on a storm job the statutory target, which reads "not set" while
+ * constants.md holds no line for its period. An unset value never becomes a date.
+ */
+export function refundLine(input: { readonly receivedDay: IsoDay; readonly pack: RulesPack; readonly storm?: boolean }): RefundLine {
+  const day = refundDueDay(input.receivedDay, input.pack);
+  if (input.storm !== true) return { day, provisional: true };
+  return { day, provisional: true, stormTarget: unknown(STORM_REFUND_UNSET) };
+}
+
+export interface CancellationTimeInput {
+  readonly method: "mail" | "hand_delivery" | "email" | "other";
+  /** A mailed notice's postmark: "unreadable" is honored as on time (1.4e, question 57). Ignored for any other method. */
+  readonly postmark?: "readable" | "unreadable";
+  /** When the customer sent it, epoch ms; null when not stated. */
+  readonly sentAtMs: bigint | null;
+  readonly windowEndMs: Maybe<bigint>;
+}
+export type CancellationTimeliness =
+  | { readonly known: true; readonly onTime: boolean; readonly because: "postmark_unreadable" | "sent_by_window_end" | "sent_after_window_end" }
+  | Unknown;
+
+/** Whether a cancellation was sent within a window; a mailed one whose postmark cannot be read counts as on time. Unknown stays unknown. */
+export function cancellationTimeliness(i: CancellationTimeInput): CancellationTimeliness {
+  if (i.method === "mail" && i.postmark === "unreadable") return { known: true, onTime: true, because: "postmark_unreadable" };
+  if (!i.windowEndMs.known) return unknown(i.windowEndMs.reason);
+  if (i.sentAtMs === null) return unknown("the time it was sent is not stated");
+  const onTime = i.sentAtMs <= i.windowEndMs.value;
+  return { known: true, onTime, because: onTime ? "sent_by_window_end" : "sent_after_window_end" };
+}
+
 // ---------- the order hold (CLK-6, CLK-7)
 
 /** The two reasons the hold's release time can be unknown. The deadline row stores these texts exactly. */
@@ -246,6 +289,12 @@ export interface HoldInput {
   readonly released: { readonly atMs: bigint; readonly kind: HoldReleaseKind } | null;
   /** SQL now(), as epoch milliseconds. */
   readonly nowMs: bigint;
+  /**
+   * Whether the job is a storm job (the notice's storm answer). Only `false`, a job known not to be a storm job, drops the 72-hour storm
+   * window: `windowEndsMs` then holds the door-to-door window alone and the override needs only that one to have ended. Absent, null or
+   * true keeps both windows required (an unknown answer is treated as a storm job, 1.4e).
+   */
+  readonly storm?: boolean | null;
 }
 
 /**
@@ -272,8 +321,11 @@ export function holdState(i: HoldInput): HoldState {
   if (!i.everySignerAcknowledged) reasons.push("acknowledgment_missing");
 
   if (reasons.length === 0 && i.releaseAtMs.known) return { status: "releasable", releaseAtMs: i.releaseAtMs.value };
+  // A33a (question 53): both windows (door-to-door and the 72-hour storm window) must be present, known and ended; a job known not to be a
+  // storm job has the door-to-door window only.
+  const windowsNeeded = i.storm === false ? 1 : 2;
   const canOverride =
-    windowsKnown && !windowsOpen && i.oralNoticeBeforeExecution && i.everySignerAcknowledged && (!i.releaseAtMs.known || i.releaseAtMs.value > i.nowMs);
+    windowsKnown && i.windowEndsMs.length >= windowsNeeded && !windowsOpen && i.oralNoticeBeforeExecution && i.everySignerAcknowledged && (!i.releaseAtMs.known || i.releaseAtMs.value > i.nowMs);
   return { status: "held", releaseAt: i.releaseAtMs, canOverride, reasons };
 }
 

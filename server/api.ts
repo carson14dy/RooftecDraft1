@@ -26,6 +26,10 @@ import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people
 import { registerPermissionRoutes } from "./permissions";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
+import { registerProjectModelRoutes } from "./project-model";
+import { registerProjectHistoryRoutes } from "./project-history";
+import { registerProjectExportRoutes } from "./project-export";
+import { registerProjectOverviewRoutes } from "./project-overview";
 import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
@@ -405,6 +409,10 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- photos and crew assignments (T8) ----------
   registerPhotoRoutes(api, route, { db, auth, blobs });
+  registerProjectModelRoutes(api, route, { db, auth, blobs }); // A28: a job's model file (the Owner or an Admin attaches)
+  registerProjectHistoryRoutes(api, route); // A28: a job's history, scoped per role, no stored values
+  registerProjectOverviewRoutes(api, route, { rulesPack, settings: paymentSettings }); // A28: the Overview page's data, one read
+  registerProjectExportRoutes(api, { db, auth, blobs, rulesPack, settings: paymentSettings }); // A28: the Owner's job export (zip)
 
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
   registerMeasurementRoutes(api, route, { settingsFor });
@@ -485,7 +493,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
         withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
           // An agreement's returned paper (T13) or a change order's returned signed file (A9); ids are unique across both.
           const { rows } = await c.query<{ bytes: Buffer }>(
-            "select bytes from agreement_return_file where id = $1 union all select bytes from change_order_return_file where id = $1",
+            "select bytes from agreement_return_file where id = $1 union all select bytes from change_order_return_file where id = $1 union all select bytes from quote_signed_copy where id = $1",
             [id],
           );
           return rows[0] ? new Uint8Array(rows[0].bytes) : null;

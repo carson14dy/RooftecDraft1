@@ -9,6 +9,7 @@ import {
   type HoldReason,
   type HoldState,
   type LocalTime,
+  type PaperLanguage,
   OWNER_CHECK_SOURCES,
   type OwnerCheckSource,
   PAPERS_OF_RECORD,
@@ -21,6 +22,7 @@ import {
   agreementLines,
   agreementShownState,
   agreementUnprintable,
+  cancellationTimeliness,
   canonicalJson,
   contractDocument,
   contractFromCanonical,
@@ -38,6 +40,12 @@ import {
   localTimeText,
   noticeDocument,
   noticeToCanonical,
+  noticesRequired,
+  paperLanguageFor,
+  paymentScheduleSet,
+  practiceCopy,
+  practiceReasonWordKey,
+  refundLine,
   rulesPackLine,
   satisfiesGate,
   signatureCheck,
@@ -56,7 +64,7 @@ import { storedLegal } from "./settings";
 import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "./agreement-pdf";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
-import { jobScopeFor } from "./job-scope";
+import { jobScopeFor, SALES_NOT_YOURS } from "./job-scope";
 import { computeAgreementClocks, computeRefundClock, ISO_US, localTimes, nowMs } from "./clocks";
 import { type CopyRequest, executedCopyBlock, executedCopyRefusal } from "./deliveries";
 import { isUuid, withTenant } from "./db";
@@ -162,6 +170,7 @@ export interface AgreementRow {
   cancellation_sent_at: string | null;
   cancellation_received_at: string | null;
   cancellation_method: string | null;
+  cancellation_postmark_unreadable: boolean;
   cancellation_note: string | null;
   refund_due_by: string | null;
   cancelled_by: string | null;
@@ -181,7 +190,7 @@ export const AGREEMENT_SELECT = `
          ${ISO_US("a.hold_released_at")} as hold_released_at, floor(extract(epoch from a.hold_released_at) * 1000)::bigint::text as hold_released_ms,
          a.hold_release_kind,
          a.hold_override_reason, a.hold_released_by, ${ISO_US("a.cancellation_sent_at")} as cancellation_sent_at,
-         ${ISO_US("a.cancellation_received_at")} as cancellation_received_at, a.cancellation_method, a.cancellation_note,
+         ${ISO_US("a.cancellation_received_at")} as cancellation_received_at, a.cancellation_method, a.cancellation_postmark_unreadable, a.cancellation_note,
          to_char(a.refund_due_by, 'YYYY-MM-DD') as refund_due_by, a.cancelled_by, ${ISO_US("a.cancelled_at")} as cancelled_at,
          a.void_reason, a.voided_by, ${ISO_US("a.voided_at")} as voided_at, a.revision
     from agreement a`;
@@ -481,6 +490,59 @@ async function localizer(c: pg.PoolClient, timeZone: string, instants: readonly 
   return (iso) => (iso === null ? null : (map.get(iso) ?? null));
 }
 
+
+/**
+ * A33a (rows W40, W59): until A33b prints Spanish papers, the only agreement renderer prints English, so a job whose sales language is
+ * Spanish is refused when its agreement is prepared or sent (and its receipt handed over). The reason's words are in both word files.
+ */
+export const SPANISH_PAPERS_NOT_BUILT = { code: "spanish_papers_not_built", wordKey: "app.agreement-spanish-papers-not-built", text: "The Spanish papers are not built yet." } as const;
+export async function refuseSpanishPapers(c: pg.PoolClient, projectId: string): Promise<void> {
+  const { rows } = await c.query<{ language: string | null }>("select sales_language::text as language from project where id = $1", [projectId]);
+  if (rows[0]?.language === "es") throw new HttpError(409, SPANISH_PAPERS_NOT_BUILT.code, SPANISH_PAPERS_NOT_BUILT.text, { wordKey: SPANISH_PAPERS_NOT_BUILT.wordKey });
+}
+
+/** The papers a sale prepares, for the language check: the agreement, both notices, the receipt. */
+const GATE_KINDS = ["agreement", "door_to_door_notice", "storm_notice", "receipt"] as const;
+
+/**
+ * A33a: the practice-copy gate, the notices, the paper language and the wording version of each paper, from the stored facts.
+ * Storm damage and insurance are not recorded on the job yet, so both answers are unknown and the storm notice is required (1.4e).
+ */
+async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
+  const co = await companyIdentity(c);
+  const { rows: facts } = await c.query<{ total: string | null; extras: string | null; valid_until: string | null; language: PaperLanguage; years: number | null; deposit_rule: unknown }>(
+    `select v.total_cents::text as total, v.extras_cents::text as extras, to_char(v.valid_until, 'YYYY-MM-DD') as valid_until,
+            (select p.sales_language::text from project p where p.id = $2) as language,
+            (select c2.labor_warranty_years from company c2 where c2.id = app_company_id()) as years,
+            (select ps.deposit_rule from payment_schedule ps where ps.agreement_id = $3 order by ps.schedule_number desc limit 1) as deposit_rule
+       from estimate_version v where v.id = $1`,
+    [a.version_id, a.project_id, a.id],
+  );
+  const f = facts[0]!;
+  const gate = practiceCopy({
+    cityLicenseNo: co.city_license_no,
+    exciseLicenseNo: co.excise_license_no,
+    legalName: co.legal_name,
+    totalCents: f.total === null ? null : BigInt(f.total),
+    extrasCents: f.extras === null ? null : BigInt(f.extras),
+    paymentScheduleSet: paymentScheduleSet(f.deposit_rule === null ? null : { depositRule: f.deposit_rule }),
+    validUntil: f.valid_until,
+    warrantyYears: f.years,
+    salesLanguage: f.language,
+  });
+  const notices = noticesRequired({ storm: null, insurance: null });
+  const required = new Set<string>(["agreement", "receipt", ...notices.kinds]);
+  return {
+    gate: gate.practice ? { practice: true as const, reasons: gate.reasons.map((code) => ({ code, wordKey: practiceReasonWordKey(code) })) } : { practice: false as const },
+    notices,
+    salesLanguage: f.language,
+    paper: GATE_KINDS.filter((k) => required.has(k)).map((kind) => {
+      const r = paperLanguageFor(kind, f.language);
+      return r.ok ? { kind, ok: true as const, language: r.language, wording: r.wording } : { kind, ok: false as const, code: r.code, language: r.language, reason: r.reason };
+    }),
+  };
+}
+
 /** One agreement as the Agreement screen reads it. Every time shown is SQL's local text in the agreement's zone. */
 export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: ResolvedRulesPack) {
   const v = await getVersion(c, a.version_id);
@@ -547,12 +609,40 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
       label: "pending counsel",
     };
   };
+  const postmark = a.cancellation_postmark_unreadable ? ("unreadable" as const) : ("readable" as const);
   const timeliness = (window: "sd_signing" | "ftc") => {
     const k = clocks.get(window);
-    if (a.cancellation_sent_at === null || !k) return null;
+    if (!k) return null;
+    // A33a (question 57): a mailed cancellation whose postmark cannot be read counts as on time, whether or not a sent time was given.
+    if (postmark === "unreadable") {
+      const t = cancellationTimeliness({ method: "mail", postmark, sentAtMs: null, windowEndMs: unknown("") });
+      return { window, known: true as const, withinWindow: t.known && t.onTime, because: "postmark_unreadable" as const, label: "pending counsel" };
+    }
+    if (a.cancellation_sent_at === null) return null;
     if (k.due_at === null) return { window, known: false as const, reason: k.unknown_reason, label: "pending counsel" };
     return { window, known: true as const, withinWindow: a.cancellation_sent_at <= k.due_at, label: "pending counsel" };
   };
+  const rules = await agreementRules(c, a);
+  // C2: the refund line (tenth business day, provisional) and, on a storm job, the storm target (unknown: no signed constant). The storm notice is required while the answers are unknown.
+  const refund =
+    a.state !== "cancelled" || a.cancellation_received_at === null
+      ? null
+      : await (async () => {
+          const [received, sent] = await localTimes(c, a.time_zone, a.cancellation_sent_at === null ? [a.cancellation_received_at!] : [a.cancellation_received_at!, a.cancellation_sent_at]);
+          const line = refundLine({
+            receivedDay: received!.day,
+            pack: pack.pack,
+            ...(rules.notices.stormBecause === null ? {} : { storm: true }),
+          });
+          return {
+            receivedDay: received!.day,
+            canceledDay: sent === undefined ? null : sent.day,
+            day: line.day.known ? { known: true as const, day: line.day.value, text: formatLongDay(line.day.value) } : { known: false as const, reason: line.day.reason },
+            provisional: line.provisional,
+            stormTarget:
+              line.stormTarget === undefined ? null : line.stormTarget.known ? { known: true as const, day: line.stormTarget.value, text: formatLongDay(line.stormTarget.value) } : { known: false as const, reason: line.stormTarget.reason },
+          };
+        })();
   return {
     id: a.id,
     versionId: a.version_id,
@@ -640,6 +730,11 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
           : { at: local(a.hold_released_at), kind: a.hold_release_kind, by: a.hold_released_by, name: names.get(a.hold_released_by!) ?? null, overrideReason: a.hold_override_reason },
     },
     executeCheck: check,
+    gate: rules.gate,
+    notices: rules.notices,
+    salesLanguage: rules.salesLanguage,
+    paper: rules.paper,
+    refund,
     cancellation:
       a.state !== "cancelled"
         ? null
@@ -651,6 +746,7 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
             refundDueBy: a.refund_due_by === null ? { known: false, reason: clocks.get("refund")?.unknown_reason ?? "unknown" } : { known: true, day: a.refund_due_by, text: formatLongDay(a.refund_due_by) },
             refundLabel: "pending counsel",
             restocking: "amount not set - pending counsel",
+            postmark,
             timeliness: [timeliness("sd_signing"), timeliness("ftc")],
             orders: "Orders permanently blocked",
             by: a.cancelled_by,
@@ -770,6 +866,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
   // What prepare would print, with no write.
   api.post("/quote-versions/:id/agreements/preview", route("agreement.manage", async (req, _actor, c) => {
     const v = await getVersion(c, idParam(req));
+    await refuseSpanishPapers(c, v.project_id);
     const input = parsePrepare(obj(req.body));
     const built = await buildDocuments(c, v, input, randomUUID(), pack);
     return {
@@ -795,6 +892,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return { body: { agreement: await viewOf(c, replay[0].id) } };
     }
+    await refuseSpanishPapers(c, v.project_id);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version gets an agreement.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order.");
@@ -946,21 +1044,37 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     new HttpError(413, "too_large", `A returned file is at most ${PHOTO_MAX_BYTES / 1_000_000} MB (PHO-3): scan it at a lower resolution, or send its pages as separate files.`);
   // Authorized before the body is read, as the photo chunks (T8): a stranger, Crew or an Estimator cannot make the server
   // buffer up to PHO-3 bytes (review F6). A declared length over PHO-3 is refused before reading too (review F38).
+  // A33a (Files line): a Sales member attaches a signed copy for the Owner, on a job he sold, while the agreement is approved. Asked before the
+  // body is read and again with the stored rows. Reading stays with agreement.manage; the database guard of migration 110 asks the same.
+  async function assertSalesMayAttach(c: pg.PoolClient, actor: Actor, id: string, purpose: string): Promise<void> {
+    const agreement = await getAgreement(c, id);
+    const { rows: sold } = await c.query<{ sold_by: string | null }>("select sold_by from project where id = $1", [agreement.project_id]);
+    if (sold[0]?.sold_by !== actor.userId) throw new HttpError(403, "not_your_job", SALES_NOT_YOURS);
+    if (agreement.state !== "approved") throw new HttpError(403, "forbidden", `This agreement is ${agreement.state}; Sales attach a signed copy only while it is approved.`);
+    if (purpose !== "signature") throw new HttpError(403, "forbidden", "Sales attach a signed copy of the agreement only.");
+  }
   api.post("/agreements/:id/returns", async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "agreement.manage");
+      // The Owner or an Admin (agreement.manage), or a Sales member who may hand an approved agreement over (his stored level, through can()) on a
+      // job he sold. Everyone else, and a Sales member on a job that is not his or an agreement that is not approved, is refused before the body is read.
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "agreement.read");
+      if (!can(actor, "agreement.manage")) {
+        if (actor.role !== "estimator" || !can(actor, "delivery.handover")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
+        const purpose = oneOf(req.query, "purpose", ["signature", "acknowledgment", "cancellation"] as const);
+        await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => assertSalesMayAttach(c, actor, idParam(req), purpose));
+      }
       const declared = Number(req.headers["content-length"] ?? Number.NaN);
       if (Number.isFinite(declared) && declared > PHOTO_MAX_BYTES) throw tooLarge();
       await new Promise<void>((resolve, reject) =>
         rawReturn(req, res, (err?: unknown) => (err ? reject((err as { type?: string }).type === "entity.too.large" ? tooLarge() : err) : resolve())),
       );
-      const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => storeReturn(req, c));
+      const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => storeReturn(req, actor, c));
       res.status(out.status ?? 200).json(out.body);
     } catch (error) {
       next(error);
     }
   });
-  async function storeReturn(req: Request, c: pg.PoolClient): Promise<{ status?: number; body: unknown }> {
+  async function storeReturn(req: Request, actor: Actor, c: pg.PoolClient): Promise<{ status?: number; body: unknown }> {
     const id = idParam(req);
     const purpose = oneOf(req.query, "purpose", ["signature", "acknowledgment", "cancellation"] as const);
     const mediaType = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase() as (typeof MEDIA)[number];
@@ -970,6 +1084,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const sha256 = sha256Hex(bytes);
     if (req.headers["x-rooftec-sha256"] !== sha256) throw new HttpError(400, "hash_mismatch", "x-rooftec-sha256 must be the SHA-256 of the bytes sent; the file changed on the way.");
     await getAgreement(c, id);
+    if (!can(actor, "agreement.manage")) await assertSalesMayAttach(c, actor, id, purpose);
     // One row per hash and purpose: the same bytes returned for another purpose (a notice copy first filed as a
     // signature) get their own row, so they can still be the cancellation's file (review F40).
     const cols = "id, purpose, media_type, byte_size, sha256";
@@ -1373,10 +1488,14 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const id = idParam(req);
     const b = obj(req.body);
     const rev = revision(b);
-    const sentAt = instantField(b, "customerSentAt")!;
     const receivedAt = instantField(b, "receivedAt")!;
     const method = oneOf(b, "method", ["mail", "hand_delivery", "email", "other"] as const);
-    const note = b.note === undefined || b.note === null ? null : printable(text(b, "note", 500), "note");
+    // A33a (question 57): a mailed cancellation whose postmark cannot be read is honored as on time; the sent time is then not required.
+    const postmark = b.postmark === undefined || b.postmark === null ? "readable" : oneOf(b, "postmark", ["readable", "unreadable"] as const);
+    if (postmark === "unreadable" && method !== "mail") throw new HttpError(400, "invalid", "A postmark is read on a mailed cancellation only.");
+    // No sent time with an unreadable postmark stays unknown (null): the received time is never copied into it.
+    const sentAt = postmark === "unreadable" && (b.customerSentAt === undefined || b.customerSentAt === null) ? null : instantField(b, "customerSentAt")!;
+    const typed = b.note === undefined || b.note === null ? null : printable(text(b, "note", 500), "note");
     const fileId = b.returnedFileId === undefined || b.returnedFileId === null ? null : uuidField(b, "returnedFileId");
     const { a } = await lockedAgreement(c, id);
     if (a.state !== "executed") throw new HttpError(409, "not_executed", `This agreement is ${a.state}; only an executed agreement is cancelled.`);
@@ -1385,7 +1504,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     // by deadline_clock_guard), so old packs must stay loadable, or the refund clock needs a rule, before that release.
     if (a.rules_pack_sha256 !== resolved.sha256) throw new HttpError(409, "rules_pack_changed", `This agreement froze rules pack v${a.rules_pack_version}; the server now runs v${pack.version}.`);
     const { rows: ok } = await c.query<{ past: boolean; ordered: boolean }>(
-      "select ($1::timestamptz <= now() and $2::timestamptz <= now()) as past, $2::timestamptz >= $1::timestamptz as ordered",
+      "select (coalesce($1::timestamptz <= now(), true) and $2::timestamptz <= now()) as past, coalesce($2::timestamptz >= $1::timestamptz, true) as ordered",
       [sentAt, receivedAt],
     );
     if (!ok[0]!.past) throw new HttpError(400, "invalid", "The stated times cannot be in the future.");
@@ -1397,9 +1516,9 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const refund = await computeRefundClock(c, { receivedAt, timeZone: a.time_zone, pack });
     const { rows } = await c.query(
       `update agreement set state = 'cancelled', cancellation_sent_at = $1::timestamptz, cancellation_received_at = $2::timestamptz, cancellation_method = $3,
-              cancellation_note = $4, cancellation_file_id = $5, refund_due_by = $6::date
-        where id = $7 and revision = $8 returning id`,
-      [sentAt, receivedAt, method, note, fileId, refund.due.known ? refund.due.value : null, id, rev],
+              cancellation_note = $4, cancellation_file_id = $5, refund_due_by = $6::date, cancellation_postmark_unreadable = $7
+        where id = $8 and revision = $9 returning id`,
+      [sentAt, receivedAt, method, typed, fileId, refund.due.known ? refund.due.value : null, postmark === "unreadable", id, rev],
     );
     if (!rows[0]) return staleOrMissing(c, "agreement", id);
     const r = refund.row;

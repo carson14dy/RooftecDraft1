@@ -86,6 +86,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
 const NON_JSON: Array<{ route: RegExp; why: string }> = [
   { route: /^GET \/material-orders\/:id\/pick-list\.(pdf|csv)$/, why: "quantities only (t15-materials-api b)" },
   { route: /^GET \/closeout-documents\/:id\/document\.pdf$/, why: "the certificate and warranty print no customer amount" },
+  { route: /^GET \/projects\/:id\/inspection-report\.pdf$/, why: "entered inspection entries under fixed labels; no amount (A32)" },
   { route: /^GET \/job-documents\/:id$/, why: "a stored field file" },
   { route: /^GET \/photos\/:id\/original$/, why: "a stored photo" },
   { route: /^GET \/(quote-versions\/:id\/document\.pdf|agreements\/:id\/documents\/:file|agreements\/:id\/returns\/:fileId|payment-documents\/:id\/pdf|quote-versions\/:id\/change-return-files\/:fileId)$/, why: "customer papers: only the roles that may open amounts reach them (the sweeps check the status)" },

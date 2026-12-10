@@ -297,6 +297,8 @@ async function lockedView(c: pg.PoolClient, projectId: string, amounts: boolean)
       id: s.id,
       structureId: s.structureId,
       name: s.name,
+      /** "out" for a section left out of the scope: it is in the snapshot but is not priced, so the card leaves it out of the totals. */
+      scope: s.scope.kind === "excluded" ? ("out" as const) : ("in" as const),
       pitch: pitchKnown(s.pitch),
       squares: maybeView(s.area.squares, formatSquares),
       ...(amounts

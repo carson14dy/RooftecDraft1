@@ -19,7 +19,7 @@ export function ProjectTabs({ projectId, current, me }: { projectId: string; cur
   // The Overview hub is Owner/Admin only (F6): an Estimator would land on a screen the API refuses.
   const tabs: { key: ProjectTab; label: string; to: string }[] = [
     ...(me.role === "owner_admin" ? [{ key: "overview" as const, label: "Overview", to: base }] : []),
-    { key: "measurements", label: "Measurements", to: `${base}/measurements` },
+    { key: "measurements", label: "Measurements", to: `${base}/measure` },
     { key: "quote", label: "Quote", to: `${base}/quote` },
     { key: "agreement", label: "Agreement", to: `${base}/agreement` },
   ];

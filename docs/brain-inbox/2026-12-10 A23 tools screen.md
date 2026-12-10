@@ -1,0 +1,44 @@
+# A23, Tools Activity and Website tabs, rail P-13/P-14 and rail badges (2026-12-10)
+
+- Mission: A23 screen (Tools Activity and Website tabs; rail P-13 and P-14; rail badges; retire /planned/calendar and /planned/planner); tier L; chain of command; branch `claude/a23-tools-screen`; PR to be opened (not yet open at the time of this note). A23 is not closed: "screen done" only.
+- Who: Explore x2, builder x4 (T0 engine and T1 values in parallel, T2 page, T3 rail), fixer x3, reviewer x2, checker x3. Advisor gates: plan (2 rounds) and done. Coordinator (Opus) tiered and accepted. Scribe wrote this note.
+- What:
+  - Activity and Website answers carry today, timeZone and can. Activity has filters, money and file. Website lists website_form only.
+  - New GET /api/tools/badges, for badge holders only.
+  - Activity values, page and client: filters come from the server; amounts show only for payment.read; "Payment recorded · $X", never "Deposit". Paging keeps the asked filter, and no paging runs during a filter read.
+  - Website shows the first-use card only. The pinned markup puts the inquiry list, figures, revenue, loading and error inside the site-connected block, so none draws without a website (question 17).
+  - Rail popups read on open. Badges read with the shell counts for every seat and re-read after a booking decision.
+  - /planned/calendar and /planned/planner redirect to Tools. Legacy nav now has eight items.
+- When (`git log --oneline -5`, run by the scribe, read-only):
+  - a142288 A23 screen done gate: badges read for every seat and re-read after a booking decision; the unwired file action
+  - c3b896b A23 screen: the legacy nav has eight items now (Calendar and Planner became Tools)
+  - 8504e96 A23 screen review fixes: older activity pages with the asked filter; no paging while a filter read is pending
+  - d009031 A23 screen: task record, change note, CURRENT_STATE
+  - c83e98f merge of origin/main into claude/a23-tools-screen
+- Where: repo `RooftecDraft1`, branch `claude/a23-tools-screen` (ahead of origin by 1 at the time of the scribe's check). Areas as reported by the coordinator: Tools Activity and Website routes and pages; values and client for Activity and Website; GET /api/tools/badges; the rail P-13 and P-14 popups; rail badges; the /planned/calendar and /planned/planner redirects; the legacy nav. Exact file list (unchecked).
+- Why: give the office Activity and Website tabs under Tools, show the rail popups and badges from the same reads, and retire the planned calendar and planner routes.
+- How:
+  - Checks: the checker results are not reported to the scribe (unchecked). The coordinator reported the done gate passed; check results are not recorded here.
+  - Lessons:
+    - Test merges in a `git worktree`, never `git stash -u` in a shared working tree. The coordinator's merge-test command ran `git stash -u` while two builders worked; their files were restored from the stash and nothing was lost.
+    - When the nav changes, grep e2e for nav item counts.
+    - An answer's echoed filter may not be a valid request filter.
+  - Verify again: `git log --oneline -5`; `npm run typecheck`; `npm test`; `npm run test:e2e` (Activity, Website, rail P-13 and P-14, badges, and the planned-route redirects).
+- Decisions for Carson's yes (choices by the coordinator and agents, not by Carson):
+  - Website shows the first-use card only, and the inquiry list and figures stay unrendered until the markup is re-pinned or a website exists (coordinator).
+  - Badges are read with the shell counts for every seat and re-read after a booking decision (coordinator).
+- Held: none recorded.
+- Cost: $0 (not measured).
+- Vault: DYT Brain (`../dyt-brain`, /home/user/dyt-brain) not reachable this session; this note is parked here. The inbox move and Finish steps (links, CHANGELOG line, check-publish, brain build) were skipped. Carry this note into `00 Inbox` when the vault is back.
+- Next (open items for Carson):
+  - Plan items listed above, not yet done.
+  - Mentions.
+  - Reply drafts.
+  - Detail actions.
+  - Inquiry Reply and Handle, and list drawing (re-pin or website).
+  - Audit view.
+  - GC's All feed shows money rows without an amount (plan 1.4a vs design).
+  - Website revenue definition.
+  - Deleting Tools.logic.ts (follow-up, like A27a to A27b).
+  - Ten canvas checks at full depth.
+  - Full seed's visit figures.

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { NO_TOOLS_UI, toolsValues, type NoteRecord, type TaskRecord, type ToolsData, type ToolsUi } from "../../app/pages/tools/values";
+import { NO_TOOLS_UI, toolsValues, type ActivityAnswer, type NoteRecord, type TaskRecord, type ToolsData, type ToolsUi, type WebsiteAnswer } from "../../app/pages/tools/values";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
@@ -14,7 +14,7 @@ type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Tools.tsx");
 const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Tools.logic.ts");
 
-async function design(tool: "cal" | "notes" | "tasks", state: Record<string, unknown> = {}): Promise<Bag> {
+async function design(tool: "cal" | "notes" | "tasks" | "inbox" | "stats", state: Record<string, unknown> = {}): Promise<Bag> {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Tools.tsx"]!();
   const l = await logics["../../app/ui/legacy/Tools.logic.ts"]!();
@@ -121,7 +121,59 @@ describe("the Tools values builder matches the design logic's keys (A21)", () =>
     expect(fields(h.pgTaskJobs)).toEqual(fields(t.pgTaskJobs));
     expect(fields(h.pgListItems)).toEqual(fields(t.pgListItems));
     expect(h.pgTaskGroups.map((x: Bag) => x.name)).toEqual(t.pgTaskGroups.map((x: Bag) => x.name));
-    expect(g.pgTabs.map((x: Bag) => x.label)).toEqual(n.pgTabs.map((x: Bag) => x.label).filter((l: string) => ["Calendar", "Notes", "Tasks"].includes(l)));
-    expect(g.pgTabs.map((x: Bag) => x.id)).toEqual(n.pgTabs.map((x: Bag) => x.id).filter((i: string) => ["pg-tab-cal", "pg-tab-notes", "pg-tab-tasks"].includes(i)));
+    expect(g.pgTabs.map((x: Bag) => x.label)).toEqual(n.pgTabs.map((x: Bag) => x.label));
+    expect(g.pgTabs.map((x: Bag) => x.id)).toEqual(n.pgTabs.map((x: Bag) => x.id));
+    expect(g.pgTabs.map((x: Bag) => x.icon)).toEqual(n.pgTabs.map((x: Bag) => x.icon));
+  }, 30_000);
+
+  // ---- Activity and Website (A23)
+  const readOf = (from: string, to: string) => {
+    const src = readFileSync("app/ui/generated/_pages/Tools.tsx", "utf8");
+    return new Set(src.slice(src.indexOf(from), src.indexOf(to)).match(/\bv\.(pg\w+)/g)!.map((m) => m.slice(2)));
+  };
+  const answer: ActivityAnswer = {
+    filter: null, today: "2026-12-10", timeZone: "America/Chicago", nextBefore: null, can: { money: true, audit: true, filters: ["all", "customers", "team", "approvals", "paperwork", "money", "needs"] },
+    rows: [{ id: "1", kind: "team", code: "app.activity-step-entered", params: { job: "P-0042", step: "Quote" }, jobNumber: "P-0042", projectId: "p42", at: "2026-12-09T23:05:00.000000Z", actorName: "Eli Test" }],
+  };
+  const needsAnswer: ActivityAnswer = { ...answer, filter: "needs", rows: [{ id: "n1", kind: "needs", code: "app.needs-delivery-failed", params: { job: "P-0042", reason: "x" }, jobNumber: "P-0042", projectId: "p42", at: "2026-12-09T23:05:00.000000Z", actorName: "Eli Test" }] };
+  const site: WebsiteAnswer = { range: "7d", today: "2026-12-10", timeZone: "America/Chicago", firstUse: true, inquiries: { count: 1, truncated: false, bySource: [], list: [{ id: "i1", source: "website_form", state: "open", inquiredAt: "2026-12-09T23:05:00.000000Z", jobNumber: null, addressLine: "12 Elm St", city: null, notes: null }] }, can: { file: true } };
+  const withAct = (a: ActivityAnswer, ui: Partial<ToolsUi> = {}) => toolsValues({ viewer: viewerFrom(record), tool: "inbox", data: { ...baseData(), activity: { state: "ready", answer: a } }, ui: { ...NO_TOOLS_UI, ...ui } });
+  const withSite = () => toolsValues({ viewer: viewerFrom(record), tool: "stats", data: { ...baseData(), website: { state: "ready", answer: site } } });
+
+  it("the Activity tab: every key the panel and its detail read is a key the design gives and a key here", async () => {
+    const read = readOf("{(v.pgIsInbox)", "{(v.pgIsStats)");
+    expect(read.size).toBeGreaterThan(25);
+    const want = await design("inbox", { pgActSel: "a1" });
+    const got = withAct(answer, { actSel: "1" });
+    expect([...read].filter((k) => !(k in want)), "read but not in the design").toEqual([]);
+    expect([...read].filter((k) => !(k in got)), "read but missing here").toEqual([]);
+  }, 30_000);
+
+  it("the Website tab: every key the panel reads is a key the design gives and a key here", async () => {
+    const read = readOf("{(v.pgIsStats)", "{(v.shPageDenied)");
+    expect(read.size).toBeGreaterThan(30);
+    const want = await design("stats");
+    const got = withSite();
+    expect([...read].filter((k) => !(k in want)), "read but not in the design").toEqual([]);
+    expect([...read].filter((k) => !(k in got)), "read but missing here").toEqual([]);
+  }, 30_000);
+
+  it("the Activity and Website item shapes carry the same field names as the design's", async () => {
+    const d = await design("inbox", { pgActSel: "a1" });
+    const g = withAct(answer, { actSel: "1" });
+    for (const k of ["pgActFilters", "pgActRows"]) expect(fields(g[k]), k).toEqual(fields(d[k]));
+    expect(fields([g.pgA])).toEqual(fields([d.pgA]));
+    expect(Object.keys(g.pgActFirst).sort()).toEqual(Object.keys(d.pgActFirst).sort());
+    const dn = await design("inbox", { pgActF: "need" });
+    const gn = withAct(needsAnswer);
+    expect(dn.pgNeedRows.length).toBeGreaterThan(0);
+    expect(fields(gn.pgNeedRows)).toEqual(fields(dn.pgNeedRows));
+    // The design's chip labels: ours are the engine-backed subset, each the design's own word.
+    const labels = new Set((d.pgActFilters as Bag[]).map((f) => String(f.label).replace(/ · \d+$/, "")));
+    for (const f of g.pgActFilters as Bag[]) expect(labels.has(f.label), f.label).toBe(true);
+    const w = await design("stats");
+    const gw = withSite();
+    expect(fields(gw.pgReqs)).toEqual(fields(w.pgReqs));
+    expect(Object.keys(gw.pgReqFirst).sort()).toEqual(Object.keys(w.pgReqFirst).sort());
   }, 30_000);
 });

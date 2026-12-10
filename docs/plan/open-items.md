@@ -288,3 +288,12 @@ A43 (2026-12-09):
 - The General contractor's price writes cannot be taken away while keeping his Pricebook read: only storing None removes them, and that removes the read too.
 - `GET /pricebook/costs` (A15) checks `purchase.read` only, so a General contractor whose Pricebook is stored None still reads supplier prices there; the database (`can_read_supplier_prices`) ignores stored levels by design.
 
+
+## A31a (engine, 2026-12-10)
+
+- The quote screen (`app/pages/project/quote/`) waits for A28; the Approve sheet will read `changedPrices` from `GET /quote-versions/:id`.
+- Sales hand-over of an approved version and the crew's read of quote versions are not built or tested here (Owner-first).
+- Supplier prices are not on the changed-price list: the pricebook is the company list, so a version's supplier price is its own default (A31a lane's reading, 2026-12-10). Carson may want a supplier price that differs from a signed or standing value listed instead.
+- Known limit: a company-list or custom-price write that commits while a version is being prepared can be in the version's snapshot but not in its as-of defaults (read by time), so a line may show as changed with no origin. A constants.md version change after preparation also moves an old version's defaults (only the company list and custom prices are read as of preparation).
+- Free text on the changed-price list: an extra's description and a section's name are shown where amounts are withheld. Nothing puts an amount there, but a preparer who types a dollar figure into an extra's description would show it (A31a review, 2026-12-10). Screen free text for dollar figures only if Carson wants it.
+- The company list (`setting_value`) holds only PRC-3, PRC-6, PRC-7 and PRC-8 today. None of them is a default the changed-price list compares: its "PRC-8" line is the per-job overhead override, compared with the version's own frozen overhead (PRC-5), and the company-list PRC-8 (the override's maximum) is not a default of it. So a list value never shows as a default yet; the as-of reader is in place for when one does.

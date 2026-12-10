@@ -296,3 +296,37 @@ Branch `claude/a42-canvass-board`. Contract: `app/pages/canvass/types.ts`. Key t
 - [ ] No owner name in anything the page stores. The page stores nothing offline; that is A42c.
 - [ ] The guards pass: `port-isolation`, `client-bundle`, `design-leftovers` and `repin-text-nodes`. The `canvass-*` pixel cases and the Canvass canvas checks pass in the pinned image. `mx4-canvass` passes on the old tab.
 - [ ] Typecheck, `npm test`, the database suite and words pass.
+
+### Plan gate, A42b (2026-12-10): conditions settled
+- **The drawer path is proven** by a reverted spike.
+  - The page opens `m.open("P-101", trigger)` and `m.open("P-100", …)` with a page-built overlay (`kitOn`, `kitBd`, `kitDk`, and `kitSheetS`/`kitSheetId`/`kitSheetTitle`/`kitSheetW`/`kitCloseAria` while P-100 is open).
+  - The overlay is gated on `office.shp`. `Kit(v)` and `Sheets(v)` are portalled to the body.
+  - Neither `live.ts` nor `manager.ts` needs an entry. `port-isolation` needs one allowlist entry, like the Pipeline's.
+  - P-100 replaces the drawer, so after Save the page reopens P-101 itself (the design's `kitDnkFrom`).
+- **Sample text in P-101** (`Sheets.tsx`): l.158 "Not in the index", l.166 the class, l.182 "May 3, 2025", l.229 "Radar history starts Oct 14, 2020", l.374 ". Carson assigns buildings.", l.391 "No address yet… The index is incomplete."
+  - Holes there re-pin `design/canvas/v1/_Shell.dc.html`, which is pixel-identical but touches every board's generated shell.
+  - The lane decides (2026-12-10, "recommended"): those holes are a separate first ticket, **T0s**, with the full pixel gate and the canvas checks run locally in the pinned image before the push. A dated line names it as a shell re-pin.
+- **P-101 is also the Maps design's building drawer.** Its `owner`, `occ` and `ownerOn` slots are filled from the A41 drawer answer, with "City data as of" and the credit. A41b's dated line "the board has no slot for the owner line" was true of the board only; it is corrected here.
+  - The bag builder lives where `/maps` can reuse it: `app/pages/shared/building-drawer.ts`.
+  - Moving `/maps` to P-101 is a follow-up.
+- **The nav's Canvass link stays on `/map?tab=canvass`.** The board's territory area links there for renaming and reassigning, because only the old tab has them. `/canvass` is reached from the board's own links and the page address, and the nav moves when those controls exist.
+- **Board text that would be untrue:**
+  - "The download is recorded in Activity": the export gains an audit row (T2, `server/canvass/routes.ts`).
+  - The file list: its lines become holes in T0 (the page's own board, `Canvass.dc.html`) and are filled from the real columns.
+  - The scope is the whole company's file: the popup says so.
+  - "No names, phones or emails" is true for owners. The file holds the canvasser's name, so the line becomes a hole saying "No owner names, phones or emails".
+- **Controls:**
+  - Saving a territory: "This map view" only, as a box.
+  - Retiring a territory: live.
+  - Renaming and reassigning: on the old tab.
+  - A selection mode the server lacks is hidden.
+- **Roles.**
+  - A42a-1's database test proves the General contractor reads Canvass, through the store's defaults. T1's unit test pins each role's page and drawer, and what a 403 shows.
+  - Sales' own licence reads "unknown" until a building opens, never "no licence".
+- **`GET /territories` returns `stormDay`** (T2).
+- **T3:** `MapView` already takes `canvass` (`MapView.tsx:93`) and `onView` (`:95`). `MapHost` passes them through when given. `a41-maps` is rerun, and `/maps` is screenshotted.
+- **Acceptance additions:**
+  - a Spanish render test;
+  - screenshots the lane reads itself (Owner, Sales and the General contractor with the drawer open, at 1440 and 390);
+  - on screen: Do not knock locked with its reason, the licence refusal, and the 501 message;
+  - no visible control that does nothing.

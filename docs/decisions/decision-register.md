@@ -2534,3 +2534,4 @@ How it is read (the studio intake follow-up lane, recommended, 2026-12-10; detai
 - 2026-12-10. Blender-Suite is first-party code. Pure logic may be copied with a header naming its source file and commit; nothing that imports bpy is copied.
 - 2026-12-10. The Measurements route saves and warns "may double count the roof area". The studio confirm's 409 stays (open item for Carson).
 
+- 2026-12-10. A42b adds `/canvass` beside the old `/map` Canvass tab. The plan row's "retires `CanvassPanel.tsx`, `CanvassSection.tsx`" is not met until the board gains controls for renaming and reassigning a territory, and `/map` loses its building panel. P-101's sample lines are fixed by a shell re-pin, which is pixel-identical (A42b T0s).

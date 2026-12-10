@@ -143,7 +143,8 @@ export interface MaterialV {
 export interface LockedV {
   versionNumber: number;
   acceptedAt: string;
-  sections: Array<{ id: string; structureId: string; name: string; pitch: Maybe<string>; squares: Maybe<string>; customerPrice?: Money }>;
+  /** pitch is text as the server writes it ("6.00/12", or "a-b/12" for a range). A section's customerPrice is the takeoff line's shape: cash and insurance, or unknown. */
+  sections: Array<{ id: string; structureId: string; name: string; pitch: Maybe<string>; squares: Maybe<string>; customerPrice?: { cash: Money; insurance: Money } | { known: false; reason: string } }>;
   total?: { customerPrice: Money };
 }
 export interface MayV {
@@ -159,7 +160,7 @@ export interface InspectionBody {
   findings: FindingV[];
   hiddenCondition: { current: Maybe<HiddenRec>; history: HiddenRec[] };
   waste: { current: Maybe<{ percent: string; reason: string; createdByName: string | null; createdAt: string }>; history: unknown[] };
-  takeoff: { complete: boolean; lines: TakeoffLineV[]; total?: { customerPrice: { cash: Money; insurance: Money } }; materials: MaterialV[]; materialsTotal?: Money; warnings: WarningV[] };
+  takeoff: { complete: boolean; lines: TakeoffLineV[]; total?: { customerPrice: { cash: Money; insurance: Money; scope?: string } }; waste?: { source: "job" | "company"; known: boolean; percent?: string; reason?: string }; materials: MaterialV[]; materialsTotal?: Money; warnings: WarningV[] };
   /** null while the job has no accepted version (A30 engine contract). Absent reads as null. */
   locked?: LockedV | null;
   may?: MayV;
@@ -423,7 +424,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       name: s.name,
       pitch: !s.pitch.known ? t("unknown") : s.pitch.value.includes("/") ? s.pitch.value : `${riseText(s.pitch.value)}/12`,
       sq: s.squares.known ? s.squares.value : t("unknown"),
-      price: s.customerPrice === undefined ? "" : s.customerPrice.known ? s.customerPrice.value : t("unknown"),
+      price: s.customerPrice === undefined ? "" : "cash" in s.customerPrice && s.customerPrice.cash.known ? s.customerPrice.cash.value : t("unknown"),
     }));
     const hs = locked.sections.map((s) => (s.squares.known ? hundredths(s.squares.value) : null));
     const sum = locked.sections.length > 0 && hs.every((h) => h !== null) ? (hs as number[]).reduce((a, h) => a + h, 0) : null;

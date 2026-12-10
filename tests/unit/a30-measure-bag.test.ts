@@ -78,7 +78,7 @@ function body(over: Partial<InspectionBody> & { sections?: SectionV[]; amounts?:
 }
 const LOCKED = {
   versionNumber: 2, acceptedAt: "2026-12-02T18:00:00.000Z",
-  sections: [{ id: "s1", structureId: "st1", name: "Main roof", pitch: ok("6.00"), squares: ok("14.60"), customerPrice: ok("$5,402.00") }, { id: "s2", structureId: "st1", name: "Garage", pitch: ok("4.00"), squares: ok("8.20"), customerPrice: ok("$3,034.00") }],
+  sections: [{ id: "s1", structureId: "st1", name: "Main roof", pitch: ok("6.00"), squares: ok("14.60"), customerPrice: { cash: ok("$5,402.00"), insurance: ok("$5,900.00") } }, { id: "s2", structureId: "st1", name: "Garage", pitch: ok("4.00"), squares: ok("8.20"), customerPrice: { cash: ok("$3,034.00"), insurance: ok("$3,300.00") } }],
   total: { customerPrice: ok("$8,436.00") },
 };
 const input = (over: Partial<MeasureInput> = {}, data: Partial<MeasureInput["data"]> = {}): MeasureInput => ({
@@ -165,7 +165,7 @@ describe("locked after acceptance", () => {
     expect(b).toMatchObject({ pgColAct: false, pgSecBtns: false, pgSecAddOn: false, pgCanAnswer: false, pgWasteBtn: false });
   });
   it("reads a locked section that is unknown as unknown, and the total with it (never 0.00)", () => {
-    const l = { ...LOCKED, sections: [LOCKED.sections[0]!, { ...LOCKED.sections[1]!, squares: no("not measured"), customerPrice: no("not priced") }] };
+    const l = { ...LOCKED, sections: [LOCKED.sections[0]!, { ...LOCKED.sections[1]!, squares: no("not measured"), customerPrice: no("not priced: excluded from the scope") }] };
     const b = bag({}, { inspection: body({ locked: l }) });
     expect(b.pgLockTotal).toBe("unknown");
     expect((b.pgLockRows as Array<Record<string, string>>)[1]).toMatchObject({ sq: "unknown", price: "unknown" });

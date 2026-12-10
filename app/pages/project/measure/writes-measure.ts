@@ -224,17 +224,19 @@ export interface BatchItem {
   method: "tape" | "count" | "typed_report_total";
   edge?: { feet: string; inches?: string };
   count?: string;
+  /** How it was taken, on each value (the server reads `source` per value, not once for the batch). */
+  source?: string;
   /** The head of this value's chain when one is on file: a correction. */
   supersedes?: string;
 }
 /**
- * POST /projects/:id/measurements/batch (the engine PR, docs/briefs/a30-measure-screen.md "Engine contract"): the edge and count values of one structure
- * saved together or not at all, each with its own supersedes and one shared reason. ASSUMED body shape until the engine PR lands.
+ * POST /projects/:id/measurements/batch (server/measurements.ts, engine PR 120): the edge and count values of one structure saved together or not at
+ * all (at most six, each kind once), each with its own supersedes and `source`, and one shared structureId, reason and key (the server derives each value's key).
+ * A value carries no structureId, reason or key of its own: the server refuses them.
  */
 export interface BatchBody {
   key: string;
   structureId: string;
-  source: string;
   reason?: string;
   items: BatchItem[];
 }
@@ -244,6 +246,6 @@ export async function saveEdges(f: Fetch, projectId: string, v: { structureId: s
   if (!v.items.length) return refuse(t("Type at least one edge or count, or 0 where there is none."));
   const corrects = v.items.some((i) => i.supersedes);
   if (corrects && !clean(v.reason)) return refuse(t("Say why it changes."));
-  const body: BatchBody = { key: keyOf(k, "edges"), structureId: v.structureId, source: v.source, ...(corrects ? { reason: clean(v.reason) } : {}), items: v.items };
+  const body: BatchBody = { key: keyOf(k, "edges"), structureId: v.structureId, ...(corrects ? { reason: clean(v.reason) } : {}), items: v.items.map((i) => ({ ...i, source: i.source ?? v.source })) };
   return steps(k, [["edges", () => send(f, "POST", `/api/projects/${projectId}/measurements/batch`, body)]]);
 }

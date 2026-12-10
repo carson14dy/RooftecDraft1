@@ -142,8 +142,12 @@ describe("edges and counts are saved together, with one shared reason when they 
   it("posts the batch of one structure with one key", async () => {
     const { f, calls } = fake({ body: {} });
     await W.saveEdges(f, "job1", { structureId: "st1", source: "Taped", items: [{ kind: "eave", method: "tape", edge: { feet: "42", inches: "6" } }, { kind: "roof_vent", method: "count", count: "0" }] }, W.newTicket());
-    expect(calls[0]).toMatchObject({ method: "POST", path: "/api/projects/job1/measurements/batch", body: { structureId: "st1", source: "Taped", items: [{ kind: "eave", edge: { feet: "42", inches: "6" } }, { kind: "roof_vent", count: "0" }] } });
+    expect(calls[0]).toMatchObject({ method: "POST", path: "/api/projects/job1/measurements/batch", body: { structureId: "st1", items: [{ kind: "eave", source: "Taped", edge: { feet: "42", inches: "6" } }, { kind: "roof_vent", source: "Taped", count: "0" }] } });
+    // The server reads `source` on each value and refuses structureId, reason and key on a value.
+    expect(calls[0]!.body).not.toHaveProperty("source");
     expect(calls[0]!.body).not.toHaveProperty("reason");
+    expect(calls[0]!.body.key).toMatch(KEY);
+    for (const i of calls[0]!.body.items) for (const k of ["structureId", "reason", "key"]) expect(i).not.toHaveProperty(k);
   });
   it("needs the shared reason when an item has a head to supersede, and sends nothing without it", async () => {
     const { f, calls } = fake({ body: {} });

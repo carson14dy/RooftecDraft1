@@ -153,8 +153,8 @@ function lockedInspection(r: Who2): InspectionBody {
     locked: {
       versionNumber: 3, acceptedAt: "2026-11-12T18:00:00.000Z",
       sections: [
-        { id: "s1", structureId: "h", name: "Main house", pitch: ok("6"), squares: ok("14.60"), ...(r.amounts ? { customerPrice: ok("$5,402.00") } : {}) },
-        { id: "s2", structureId: "h", name: "Garage", pitch: ok("4"), squares: ok("8.20"), ...(r.amounts ? { customerPrice: ok("$3,034.00") } : {}) },
+        { id: "s1", structureId: "h", name: "Main house", pitch: ok("6"), squares: ok("14.60"), ...(r.amounts ? { customerPrice: { cash: ok("$5,402.00"), insurance: ok("$5,900.00") } } : {}) },
+        { id: "s2", structureId: "h", name: "Garage", pitch: ok("4"), squares: ok("8.20"), ...(r.amounts ? { customerPrice: { cash: ok("$3,034.00"), insurance: ok("$3,300.00") } } : {}) },
       ],
       ...(r.amounts ? { total: { customerPrice: ok("$8,436.00") } } : {}),
     },

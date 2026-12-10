@@ -65,7 +65,38 @@ Plan A22 (`docs/plan/rooftec-app-plan.md:1485`). The engine merged in PR 98 and 
 - **Rail P-10.** It shows today's and the next events from the same client. Its rows link to `/tools/cal`.
 - **No sample data** in the live bundle (`client-bundle`, `design-leftovers`).
 
-## Tickets (in sequence; they share files)
+## Plan gate round 2 (2026-12-10): settled readings, which replace the Decisions above where they differ
+- **Feed additions (engine, ticket 1).** `GET /api/tools/calendar` adds:
+  - `today`: the company's day, YYYY-MM-DD;
+  - `timeZone`: the company's IANA zone;
+  - `hasAny`: whether the company has any Calendar event, schedule entry, visit or booking at all, whatever the range. An empty week is not first use;
+  - `can`: `{ write, office, decide, settings }`, the viewer's booleans from `can()`;
+  - `canEdit` on each `calendar` event: this viewer may change or cancel it, by its kind and job scope;
+  - `crewOverlap` on `schedule` events.
+
+  `GET /api/tools/bookings` adds the same `can`. A default range (no `from` or `to`) is this week, Sunday to Saturday, in the company's zone. The client never decides rights or today on its own. The e2e runs with a browser zone that is not the company's (for example `America/Denver` against a `America/Chicago` company), and times are drawn in the company's zone.
+- **Words.** The client maps `chip.kind`, `event.kind` and the booking `eventType` to word keys in `en.json` and `es.json`. The server's English labels are not drawn.
+  - The engine's `inspection` is drawn as "Roof inspection", or "Estimate review" when its booking `eventType` says so.
+  - `office` is drawn as "Office".
+  - `closeout` is drawn as "Closeout walk".
+- **Sheets.** P-20 (appointment) and P-76 (move an install or delivery) are not live.
+  - So New appointment (`pgCanAdd` false) and every Reschedule (popover and booking) are hidden, and listed for Carson.
+  - Cancel and Decline use the live reason dialog (`app/kit/ReasonDialog.ts`, `useReasonDialog`).
+  - Confirm and Accept need no sheet.
+  - No Undo is shown for an action the engine cannot undo: accept, decline and cancel answer with a plain toast.
+- **Chip links** go to the job page (`/projects/:id`), never the agreement. A chip is plain text without `project.read` (no `projectId` is sent then).
+- **Upcoming and Past** in the bookings card are the viewer's visit-like events (`calendar` inspections and accepted bookings) from today forward, and from before today, read from the feed. Pending is the booking requests.
+- **The booking contact in Settings.** The Company pane's booking contact field is drawn and saved like the support contact (`app/pages/settings/values.ts:210-231`; `hasBooking` from the store), through `PUT /api/tools/booking-contact` (Owner/Admin).
+  - On Tools, the General contractor (no `booking.decide`) sees the copy control without the contact, as the design's read-only state.
+  - Others see the stored text, or the engine's missing reason.
+- **Pinned literals** (`Tools.tsx:210` "public booking page", `:248` "Central time · 15 min buffer", `:327` "1408 E Aspen Ridge Pl matches no job."):
+  - each is hidden by its position in the pinned markup, the A21 review-round-2 method, wherever it would be drawn on the live page;
+  - the zone line comes from `timeZone`, written in an existing hole if one exists, otherwise hidden;
+  - a re-pin happens only through the strike gate. The P-10 markup is scanned the same way in ticket 4.
+- **Main CI on `f999f2a`** was still running at the gate. It must be green before this pull request merges.
+
+## Tickets (T1 and T2 in parallel, then T3, then T4)
+0. **engine additions (T1):** `server/tools/calendar.ts` (`today`, `timeZone`, `hasAny`, `can`, `canEdit`, `crewOverlap` in the view, the default range); `tests/integration/a22-calendar.test.ts`.
 1. **values:**
    - `app/pages/tools/values.ts` (Calendar keys, the week builder from the feed, types, hours, bookings);
    - `tests/unit/tools-values.test.ts` (empty and filled render of `Page(v)` with no sample strings; chips; undated; no amount);

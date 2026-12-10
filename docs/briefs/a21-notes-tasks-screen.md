@@ -29,6 +29,7 @@ Plan A21 (`docs/plan/rooftec-app-plan.md:1478`). Its engine merged in PR 89 (mig
 - **Quick add.** A pure `parseQuickTask(text, today)` in `packages/domain` reads a `#P-n` job token and a due word (today, tomorrow, a weekday, "next week", `M/D`) and returns `{ title, due: date | null, jobNumber | null }`. The Due field's text goes through the same parser. Unknown due text stays the user's words in an error, never a guessed date.
 - **Undo on done.** Marking a task done shows the shell toast with Undo, which calls `/reopen`.
 - **No re-pin.** `design/` and `app/ui/generated/` stay untouched. If a guard can only be met by a re-pin, stop and report to the coordinator first (A25a's conditions, PR 95's strike gate).
+- **2026-12-10 (lane coordinator, after the strike-gate advisor): one re-pin, replacing "No re-pin".** `client-bundle` found the design's new-task placeholder `try “Call Pat tomorrow #P-1039”` (a sample name and a sentinel job number) in the production build; it is drawn on the live page, so it cannot be pinned as never drawn, and an allow-list would loosen the guard. It became one attribute hole, `pgTaskPh`, in `design/canvas/v1/Tools.dc.html` (pin `876d8d84…` to `f4b912e3…`). The design's logic returns the old text byte for byte; the live page says “Call the supplier tomorrow”. Audit: an attribute hole has no wrapper span, so no page-CSS descendant rule can reach it; the only CSS change is the generated header's pin hash. Before and after in the pinned image (`mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30…`): all 17 `tools-*` cases at 0 different pixels both times. Only Tools' generated files, `SHA256SUMS`, the A1b port report and the 17 Tools manifest hashes changed; no picture.
 - **Mention notices** stay deferred (multi-user); not counted as missing at the done gate.
 
 ## Tickets
@@ -40,7 +41,7 @@ Plan A21 (`docs/plan/rooftec-app-plan.md:1478`). Its engine merged in PR 89 (mig
 
 ## Acceptance checks
 - [ ] `npm run typecheck`, `npm test`, `npm run words:check`, `npm run port:check`, `npm run secrets:check`, `npm run licenses:check`, `npm run constants:check` pass.
-- [ ] `git diff --stat origin/main -- app/ui/generated design/` is empty; `npm run sample:build` passes.
+- [ ] `git diff --stat origin/main -- app/ui/generated design/` shows only the Tools re-pin (Tools files and `SHA256SUMS`); `npm run sample:build` passes.
 - [ ] Unit: `values.ts` renders `Page(v)` to static markup for Notes and Tasks, empty and filled, without throwing and without design sample strings; groups from server `group`; `no-date` not under Today; `LIVE_TOOLS` drives tabs; parity with the design logic's Notes and Tasks keys.
 - [ ] Integration: the notes search group is author-only and empty for Crew; a21-notes-tasks and a20b-search pass.
 - [ ] e2e (`tests/e2e/a21-tools.spec.ts`): the Owner adds a note, edits its title and body, reloads and sees it; adds a task with "tomorrow #P-n", sees it under Coming up with its job chip linking to the job; marks it done, presses Undo, and it is open again; the rail Notes and Tasks popups show the same rows; `/tools/cal` lands on the old calendar address.

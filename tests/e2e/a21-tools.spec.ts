@@ -106,6 +106,9 @@ test("the Owner keeps a note and a task on the Tools page", async ({ context, pa
   // Pinned design lines never reach the page.
   const text = await page.evaluate(() => document.documentElement.textContent ?? "");
   for (const s of ["As of 10:12 am"]) expect(text).not.toContain(s);
+  // The new-task hint is the live one (A21 re-pin: the design's "Call Pat tomorrow #P-1039" is the sample's only).
+  await expect(page.getByRole("textbox", { name: "New task" })).toHaveAttribute("placeholder", "Add a task… try “Call the supplier tomorrow”");
+  expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain("P-1039");
 
   // The tools not live yet land on the old address; any other name is the 404.
   await page.goto("/tools/cal");

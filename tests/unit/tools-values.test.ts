@@ -159,7 +159,7 @@ describe("Tasks", () => {
 });
 
 describe("Page(v) and PageAfter(v) drawn from the bag", () => {
-  const sample = ["Install day", "Tarp the beds", "Counsel questions", "CPA questions", "shared with the team", "Pat Lindgren", "As of 10:12 am", "Magnet sweep", "Checklist"];
+  const sample = ["Install day", "Tarp the beds", "Counsel questions", "CPA questions", "shared with the team", "Pat Lindgren", "As of 10:12 am", "Magnet sweep", "Checklist", "Call Pat", "P-1039"];
   for (const tool of ["notes", "tasks"]) {
     for (const [name, d] of [["empty", data({ notes: [], tasks: [], lists: [], jobs: [] })], ["filled", data()], ["loading", data({ state: "loading", notes: [], tasks: [] })], ["unavailable", data({ state: "unavailable", notes: [], tasks: [] })]] as const) {
       it(`${tool}, ${name}: renders without throwing and without the design's sample rows`, () => {
@@ -178,6 +178,10 @@ describe("Page(v) and PageAfter(v) drawn from the bag", () => {
     expect(html(build("tasks", data(), { ui: { pop: "PG-LISTS" } }))).toContain("Supplier calls");
     expect(html(build("notes", data(), { ui: { pop: "PG-LINKJOB" } }))).toContain("P-1050 · no address yet");
     expect(html(build("tasks", data({ tasks: [task("x")] }), { ui: { taskView: "board" } }))).toContain("Nothing here.");
+  });
+  it("the new-task box's hint is the live one, never the design's sample (A21 re-pin)", () => {
+    expect(build("tasks").pgTaskPh).toBe("Add a task… try “Call the supplier tomorrow”");
+    expect(html(build("tasks"))).toContain('placeholder="Add a task… try “Call the supplier tomorrow”"');
   });
   it("the data has no sample strings of its own", () => {
     expect(text(build("tasks"))).not.toMatch(/Install day|Tarp the beds|Pat Lindgren/);

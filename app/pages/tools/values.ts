@@ -10,6 +10,9 @@ import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 
 /** The tools that are live, in tab order. A22 prepends "cal". Drives the tab strip, the default tool and the redirects. */
+/** The new-task box's hint (the design's hole pgTaskPh, A21 re-pin): an example with no sample name or job number. */
+export const TASK_PLACEHOLDER = "Add a task… try “Call the supplier tomorrow”";
+
 export const LIVE_TOOLS = ["notes", "tasks"] as const;
 export type LiveTool = (typeof LIVE_TOOLS)[number];
 
@@ -326,7 +329,7 @@ export function toolsValues(input: ToolsInput): Bag {
     pgTkMine: "true", pgTkTeam: "false", pgTkPickMine: noop, pgTkPickTeam: noop,
     pgTvList: view === "list" ? "true" : "false", pgTvBoard: view === "board" ? "true" : "false", pgTvIsList: view === "list", pgTvIsBoard: view === "board",
     pgTvPickList: () => act.setView?.("list"), pgTvPickBoard: () => act.setView?.("board"),
-    pgTaskDraft: draft, pgTaskTyped: !!draft.trim(), pgTaskErr: ui.taskErr, pgTaskErrOn: ui.taskErr ? "true" : "false", pgTaskAddOff: false,
+    pgTaskPh: TASK_PLACEHOLDER, pgTaskDraft: draft, pgTaskTyped: !!draft.trim(), pgTaskErr: ui.taskErr, pgTaskErrOn: ui.taskErr ? "true" : "false", pgTaskAddOff: false,
     pgTaskInput: (e: Ev) => act.taskInput?.(e.target?.value ?? ""), pgTaskAdd: addTask,
     pgTaskKey: (e: Ev) => { if (e.key === "Enter") { e.preventDefault?.(); addTask(); } },
     pgTaskJob: ui.taskJob,

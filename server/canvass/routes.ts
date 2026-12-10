@@ -292,7 +292,8 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     } else {
       throw new HttpError(400, "invalid", "kind must be status, note or assign.");
     }
-    const requestSha256 = sha256Hex(canonicalJson({ buildingId, kind, status, dnkReason, note, assignedTo }));
+    // A42a-1: the reason joins the fingerprint only when given, so a retry of an event sent before migration 152 (no reason) still replays.
+    const requestSha256 = sha256Hex(canonicalJson(dnkReason === null ? { buildingId, kind, status, note, assignedTo } : { buildingId, kind, status, dnkReason, note, assignedTo }));
     if (await priorEvent(c, key, requestSha256)) return { status: 200, body: { replayed: true, canvass: await buildingCanvass(c, buildingId) } };
     const exists = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");

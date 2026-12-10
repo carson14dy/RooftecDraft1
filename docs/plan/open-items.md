@@ -259,6 +259,17 @@ A15 review round 2:
 
 - Sales' and the Project manager's property writes (location, roof history and its sources) stay refused. The table gives them Maps "do", but the property edit screens with their source lines are A41 (`property.tsx` stays until A41). Moved from "until A15" to A41. What runs meanwhile: the Owner, an Admin and the General contractor's rights as before; the control is refused for one plain reason.
 
+A29 (2026-12-10):
+
+- The screen part of A29 is deferred: `app/pages/project/lead/`, the New lead sheet, Log a call, retiring `project-new.tsx` and `NewLeadForm.tsx`, and the test that the page is read-only for Jaran. It waits for A27a and A28 and the screen pattern.
+- DUP-2, the duplicate warning while typing: the existing rule (`packages/domain/src/leads.ts`) warns when the lead is saved; the warning as the address or phone is typed comes with the New lead sheet.
+- "Lead from" reaches the Owner and an Admin only; whether the Project manager or Sales see it waits for the screen.
+- A Sales person changing the sales language on his own jobs (plan, sixteenth round) is not built (Owner first, 2026-12-09).
+- A Sales person may answer consent when creating a lead; only the Owner or an Admin changes it afterward. Carson may widen this.
+- A language change on a retired job stays allowed, like the job's other edits.
+- Spanish paperwork for a job whose sales language is Spanish comes with A32 and A33.
+- The job's `mayText` is true when any contact on the job may be texted; sending allows only the owner, signer and payer. The screen task shows it per person. The agreement send form's `consent` field now means "may contact" (consent and no stop or opt-out); the screen task names it.
+
 A43 (2026-12-09):
 
 - A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): deferred. "Screen done" needs a pixel gate on a database seed that no task has built, `app/ui` and `tests/visual` files outside this lane, and new words in the pinned design (Carson's line). Waits for A49's office pattern and the seed harness (coordinator, 2026-12-09).

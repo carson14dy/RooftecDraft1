@@ -9,8 +9,8 @@
 //     server did not send reads "unknown", never zero. The only arithmetic here is a line's own units times its own unit price, and the sum of
 //     units over lines whose quantity is known; the order total is the server's.
 //   * Controls (P3): the Order card's, the Supplier card's, the line sheet's and the sheets that record come from ./sheets.ts, gated by the
-//     design's role rule cut down by the person's access levels; the order's own `complete` hides them. The A35b tabs (Order and deliveries,
-//     Returns, Costs) draw their values and none of their action controls.
+//     design's role rule cut down by the person's access levels; the order's own `complete` hides them. The A35b controls (the receipt photo,
+//     Returns, Costs and their sheets) are ./costs.ts's, on the same gates.
 //   * Keys that would draw the design's own sample text stay false (they are listed in tests/unit/a35a-materials-parity.test.ts): the quote
 //     warnings, the Owner override line, "As of 10:12 am", the price source note and the Sales line "Carson or Jaran places the order".
 import { formatDollars, known, lineExtension, unknown } from "@rooftec/domain";
@@ -21,6 +21,7 @@ import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import type { EventView, Figures, LineView, MaterialsBody, MaterialsData, Money, OrderView, ScheduleEntry, SupplierView } from "./data";
 import { repinKeys } from "./repin-keys";
+import { costRows, costStates } from "./costs";
 import { canRecord, gatesOf, sheetKeys } from "./sheets";
 import { type Actions, type Tab, type UiState, TAB_IDS } from "./ui";
 import { t, tp } from "./words";
@@ -72,8 +73,10 @@ export interface Figs {
   accepted: bigint;
   refused: bigint;
   reorderable: bigint;
+  /** Delivered or accepted units not yet returned: what a return may take (the engine's fulfilled). */
+  returnable: bigint;
 }
-const ZERO: Figs = { ordered: 0n, delivered: 0n, open: 0n, short: 0n, cancelled: 0n, reordered: 0n, wrong: 0n, returned: 0n, pending: 0n, accepted: 0n, refused: 0n, reorderable: 0n };
+const ZERO: Figs = { ordered: 0n, delivered: 0n, open: 0n, short: 0n, cancelled: 0n, reordered: 0n, wrong: 0n, returned: 0n, pending: 0n, accepted: 0n, refused: 0n, reorderable: 0n, returnable: 0n };
 
 export interface Row {
   /** The root line's id. */
@@ -95,7 +98,7 @@ export interface Row {
 
 const figsOf = (f: Figures): Figs => ({
   ordered: big(f.ordered), delivered: big(f.delivered), open: big(f.outstanding), short: big(f.shorted), cancelled: big(f.cancelled), reordered: big(f.reordered), wrong: big(f.deliveredWrong),
-  returned: big(f.returned), pending: big(f.pendingSubstitution), accepted: big(f.substitutionAccepted), refused: big(f.substitutionRefused), reorderable: big(f.reorderable),
+  returned: big(f.returned), pending: big(f.pendingSubstitution), accepted: big(f.substitutionAccepted), refused: big(f.substitutionRefused), reorderable: big(f.reorderable), returnable: big(f.fulfilled),
 });
 const addFigs = (a: Figs, b: Figs): Figs => Object.fromEntries((Object.keys(a) as Array<keyof Figs>).map((k) => [k, a[k] + b[k]])) as unknown as Figs;
 
@@ -456,14 +459,6 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
 
   // ---- costs (only where the server sent them)
   const cv = body.costViews;
-  const stateRow = (k: "estimated" | "committed" | "invoiced" | "paid", label: string) => {
-    const s = cv?.byState[k];
-    if (!s) return { k: label, v: t("unknown"), sub: "" };
-    const n = s.unknownLines.length;
-    if (n > 0) return { k: label, v: t("unknown"), sub: (s.lines > 0 ? `${tp("Known so far, not a total: {1}", usd(s.total))} · ` : "") + (n === 1 ? tp("{1} line unknown", n) : tp("{1} lines unknown", n)) };
-    if (s.lines === 0) return { k: label, v: t("Not recorded"), sub: t("Nothing recorded in this state yet") };
-    return { k: label, v: usd(s.total), sub: (s.lines === 1 ? tp("{1} line counted", s.lines) : tp("{1} lines counted", s.lines)) };
-  };
   const permit = typeof i.data.schedule === "string" ? null : i.data.schedule.permit;
   const costsPermit = body.jobCosts?.permitFee;
   const permitFee = (() => {
@@ -474,8 +469,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     if (costsPermit !== undefined) return costsPermit === null ? t("not entered") : money(costsPermit) ?? t("not entered");
     return permit === null && !scheduleRead ? t("not shown for your role") : permit === null ? t("not entered") : t("not shown for your role");
   })();
-  const SC_WORD = { supplier_invoice: t("Supplier invoice"), supplier_credit: t("Supplier credit"), supplier_payment: t("Supplier payment") } as const;
-  const costRows = m.orders.flatMap((o) => (o.supplierCosts ?? []).map((c) => ({ day: c.occurredOn, t: `${SC_WORD[c.kind]} · ${usd(c.amount)} · ${day(c.occurredOn)}${c.jobDocumentId ? ` · ${t("with a file")}` : ""}` })));
+  const rowsOfCosts = costRows(m.orders, usd, day);
   const eva = m.rows.map((r) => {
     const f = r.figs;
     const act0 = f && r.bought && f.delivered > 0n ? f.delivered - f.returned : null;
@@ -551,16 +545,16 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     pgTabs: tabList.map(([id, label]) => ({ id: "pg-tab-" + id, label, sel: id === cur ? "true" : "false", ti: id === cur ? "0" : "-1", pick: () => act.tab(id) })), pgTabId: "pg-tab-" + cur, pgTabKey: tabKey,
     pgT_picklist: ready && cur === "picklist", pgT_deliveries: ready && cur === "deliveries", pgT_returns: ready && cur === "returns", pgT_costs: ready && cur === "costs" && showCosts,
     pgPrice: price, pgRows: rows, pgKnownT: knownT, pgPlMeta: t("Quantities come from the accepted version’s measured takeoff. A quantity the takeoff could not give reads unknown."),
-    pgRecNote: recNote, pgRecNoteOn: !!recNote, pgLastMat: tp("Last material delivery recorded: {1}.", lastDelivered ? day(lastDelivered) : t("not recorded yet")), pgDRows: delRows, pgDNone: delRows.length === 0, pgDHas: delRows.length > 0,
+    pgRecNote: recNote, pgRecNoteOn: !!recNote && !canRecord(m, gates), pgLastMat: tp("Last material delivery recorded: {1}.", lastDelivered ? day(lastDelivered) : t("not recorded yet")), pgDRows: delRows, pgDNone: delRows.length === 0, pgDHas: delRows.length > 0,
     pgRets: rets.map((r) => ({ t: r.t })), pgRetNone: rets.length === 0,
-    pgStates: showCosts ? [stateRow("estimated", t("Estimated")), stateRow("committed", t("Committed")), stateRow("invoiced", t("Invoiced")), stateRow("paid", t("Paid"))] : [], pgPermitFee: showCosts ? permitFee : "",
-    pgCostRows: costRows.sort((a, b) => (a.day < b.day ? 1 : -1)).map((c) => ({ t: c.t })), pgCostNone: price && costRows.length === 0, pgEva: showCosts ? eva : [],
+    pgStates: showCosts ? costStates(m, body, usd) : [], pgPermitFee: showCosts ? permitFee : "",
+    pgCostRows: rowsOfCosts.map((c) => ({ t: c.t })), pgCostNone: price && rowsOfCosts.length === 0, pgEva: showCosts ? eva : [],
     pgSupOn: !!exec && sup !== "withheld", pgSupHas: !!sup && sup !== "withheld", pgSupNone: !!exec && sup === null, pgSupName: supName ?? "", pgSupKind: sup && sup !== "withheld" ? kindWord(sup.kind) : "", pgSupOther: sup && sup !== "withheld" ? others : "",
     pgSupMore: more, pgSupMoreOn: !!more, pgSupLink: price && mayOpen("pricebook"), pgTl: tl.map((x) => ({ t: x.t, meta: x.meta })),
-    shp: { PGLINE: !!row && ui.sheet === "", PGACT: ui.sheet === "act", PG71: ui.sheet === "place", PGCONF: ui.sheet === "conf", PGSUP: ui.sheet === "sup" }, shCloseBtn: act.closeSheet, shScrim: act.closeSheet,
+    shp: { PGLINE: !!row && ui.sheet === "", PGACT: ui.sheet === "act", PG71: ui.sheet === "place", PGCONF: ui.sheet === "conf", PGSUP: ui.sheet === "sup", PGRCPT: ui.sheet === "rcpt", PGCOST: ui.sheet === "cost" }, shCloseBtn: act.closeSheet, shScrim: act.closeSheet,
     pgLnName: row?.label ?? "", pgLnFacts: facts, pgLnHist: hist, pgLnRead: !!row, pgLnReadT: "", pgLnFlag: flag, pgLnFlagOn: !!flag,
     // The Order card's buttons, the Supplier card's, the line sheet's actions and every sheet that records (./sheets.ts).
-    ...sheetKeys({ jobNumber: head.jobNumber, gates, ui, act, m, body, exec, dv, scheduleRead, today: i.now ? todayIn(i.now, zone ?? "America/Chicago") : null, sup, usd, day, rowOf: (id) => m.rows.find((r) => r.id === id) }),
+    ...sheetKeys({ jobNumber: head.jobNumber, gates, ui, act, m, body, exec, dv, scheduleRead, today: i.now ? todayIn(i.now, zone ?? "America/Chicago") : null, sup, usd, day, rowOf: (id) => m.rows.find((r) => r.id === id), role: i.role, showCosts, receiptDocs: i.data.receiptDocs }),
   };
 }
 

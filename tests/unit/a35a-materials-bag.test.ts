@@ -180,10 +180,11 @@ describe("the role views come from what the server sent", () => {
     const b = bagOf(priced, { tab: "costs" });
     expect(b.pgT_costs).toBe(true);
     expect(b.pgStates).toEqual([
-      { k: "Estimated", v: "unknown", sub: "Known so far, not a total: $1,170.00 · 1 line unknown" },
+      // A35b: the pick list extensions through the domain (20 x $39.00 + 4 x $62.00; the vent has no price and the boot no quantity), the ledger through supplierCost.
+      { k: "Estimated", v: "unknown", sub: "Known so far, not a total: $1,028.00 · 2 lines unknown" },
       { k: "Committed", v: "Not recorded", sub: "Nothing recorded in this state yet" },
-      { k: "Invoiced", v: "Not recorded", sub: "Nothing recorded in this state yet" },
-      { k: "Paid", v: "Not recorded", sub: "Nothing recorded in this state yet" },
+      { k: "Invoiced", v: "Not recorded", sub: "No supplier invoice yet" },
+      { k: "Paid", v: "Not recorded", sub: "No supplier payment yet" },
     ]);
     expect(b.pgKnownT).toBe("unknown: a line has no price");
     expect(b.pgCostNone).toBe(true);
@@ -194,12 +195,66 @@ describe("the role views come from what the server sent", () => {
     expect(bagOf(data(body([boughtJob(true)], { costViews: costViews() }), { schedule: "denied" }), { tab: "costs" }).pgPermitFee).toBe("not shown for your role");
   });
 
-  it("draws the supplier's costs the server sent, newest first, and a margin line never (the Owner's margin is A35b's)", () => {
+  it("draws the supplier's costs the server sent, newest first, and the Owner's margin line as the MNY-4 chip, never a number", () => {
     const o = boughtJob(true, { supplierCosts: [{ id: id(60), kind: "supplier_invoice", amount: "400000", invoiceId: null, occurredOn: "2026-12-08", jobDocumentId: null }, { id: id(61), kind: "supplier_credit", amount: "20000", invoiceId: id(60), occurredOn: "2026-12-09", jobDocumentId: id(99) }] });
     const b = bagOf(data(body([o], { costViews: costViews(), jobCosts: { profit: { known: true, cents: "100" } } }), { levels: LEVELS }), { tab: "costs" });
     expect((b.pgCostRows as Array<{ t: string }>).map((r) => r.t)).toEqual(["Supplier credit · $200.00 · Dec 9, 2026 · with a file", "Supplier invoice · $4,000.00 · Dec 8, 2026"]);
-    expect(b.pgMarginOn).toBe(false);
-    expect(b.pgCostDo).toBe(false);
+    expect(b).toMatchObject({ pgMarginOn: true, pgCostDo: true });
+    const chip = (b.kitChips as { MNY4: { label: string; word: string } }).MNY4;
+    expect(chip).toMatchObject({ word: "unknown", label: "unknown · Contractor's excise · MNY-4 · the CPA" });
+    expect(text(b)).not.toMatch(/Realized margin.*\$/);
+    // Jaran records costs and has no margin line; Sales with the cost grant read the tab and record nothing.
+    const gcBag = bagOf(data(body([o], { costViews: costViews() })), { role: "general_contractor", tab: "costs" });
+    expect(gcBag).toMatchObject({ pgMarginOn: false, pgCostDo: true, kitChips: {} });
+    expect(bagOf(data(body([o], { costViews: costViews() })), { role: "estimator", tab: "costs" })).toMatchObject({ pgMarginOn: false, pgCostDo: false });
+  });
+
+  it("draws the latest receipt as Committed with its parts, invoices less credits as Invoiced and payments as Paid, each through the domain", () => {
+    const rc = (n: number, total: string, sub: string, tax: string, rebate: string | null, day: string) => ({ id: id(n), orderId: id(10), subtotal: sub, tax, total, rebate, occurredOn: day, jobDocumentId: null, costEntryId: id(n + 1) });
+    const o = boughtJob(true, {
+      supplierCosts: [
+        { id: id(60), kind: "supplier_invoice", amount: "400000", invoiceId: null, occurredOn: "2026-12-08", jobDocumentId: null },
+        { id: id(61), kind: "supplier_credit", amount: "20000", invoiceId: id(60), occurredOn: "2026-12-09", jobDocumentId: null },
+        { id: id(62), kind: "supplier_payment", amount: "150000", invoiceId: null, occurredOn: "2026-12-09", jobDocumentId: null },
+      ],
+      receipts: [rc(70, "100000", "92000", "8000", null, "2026-12-05"), rc(72, "133750", "125000", "8750", "5000", "2026-12-06")],
+    });
+    const b = bagOf(data(body([o], { costViews: costViews() })), { tab: "costs" });
+    expect(b.pgStates).toEqual([
+      { k: "Estimated", v: "unknown", sub: "Known so far, not a total: $1,028.00 · 2 lines unknown" },
+      { k: "Committed", v: "$1,337.50", sub: "Receipt: subtotal $1,250.00, tax $87.50, rebate expected $50.00" },
+      { k: "Invoiced", v: "$3,800.00", sub: "Invoices total $4,000.00 · less credits of $200.00 · net after credit $3,800.00" },
+      { k: "Paid", v: "$1,500.00", sub: "Supplier payments recorded" },
+    ]);
+    expect((b.pgCostRows as Array<{ t: string }>).map((r) => r.t)).toEqual([
+      "Supplier credit · $200.00 · Dec 9, 2026", "Supplier payment · $1,500.00 · Dec 9, 2026", "Supplier invoice · $4,000.00 · Dec 8, 2026", "Receipt totals · $1,337.50 · Dec 6, 2026", "Receipt totals · $1,000.00 · Dec 5, 2026",
+    ]);
+    // A receipt with no rebate names none; and Estimated is a total only when every line is known.
+    const noRebate = bagOf(data(body([boughtJob(true, { receipts: [rc(70, "100000", "92000", "8000", null, "2026-12-05")] })], { costViews: costViews() })), { tab: "costs" });
+    expect((noRebate.pgStates as Array<{ sub: string }>)[1]!.sub).toBe("Receipt: subtotal $920.00, tax $80.00");
+    const all = order(10, "execution_draft", [line(1, "Test shingle", 20, [ev(id(1), "purchase", 20)], { prices: true, cents: "3900" }), line(2, "Test cap", 4, [ev(id(2), "purchase", 4)], { prices: true, cents: "6200" })], { fulfilment: "delivery", total: { known: true, cents: "102800" }, supplierCosts: [], receipts: [] });
+    expect((bagOf(data(body([all], { costViews: costViews([]) })), { tab: "costs" }).pgStates as Array<{ v: string; sub: string }>)[0]).toEqual({ k: "Estimated", v: "$1,028.00", sub: "From the pick list prices" });
+  });
+
+  it("does not turn absent supplier costs into none: a reader without them keeps the server's cost views", () => {
+    const only = bagOf(data(body([boughtJob(false)], { costViews: costViews() })), { tab: "costs" });
+    expect((only.pgStates as Array<{ k: string; sub: string }>).slice(2).map((x) => x.sub)).toEqual(["Nothing recorded in this state yet", "Nothing recorded in this state yet"]);
+  });
+
+  it("offers the credit only against an invoice with room left, and says why it cannot otherwise", () => {
+    const inv = (n: number, amount: string) => ({ id: id(n), kind: "supplier_invoice" as const, amount, invoiceId: null, occurredOn: "2026-12-08", jobDocumentId: null });
+    const cr = (n: number, of: number, amount: string) => ({ id: id(n), kind: "supplier_credit" as const, amount, invoiceId: id(of), occurredOn: "2026-12-09", jobDocumentId: null });
+    const at = (costs: Array<ReturnType<typeof inv> | ReturnType<typeof cr>>, ui: Partial<UiState> = {}) => bagOf(data(body([boughtJob(true, { supplierCosts: costs })], { costViews: costViews() })), { tab: "costs", ui: { ...NO_UI, ...ui } });
+    expect(at([])).toMatchObject({ pgCrOff: true, pgCrWhy: "A credit names its invoice. No supplier invoice yet." });
+    expect(at([inv(60, "400000")])).toMatchObject({ pgCrOff: false, pgCrWhy: "" });
+    const full = at([inv(60, "400000"), cr(61, 60, "400000")]);
+    expect(full).toMatchObject({ pgCrOff: true, pgCrWhy: "Every supplier invoice is already credited in full." });
+    const sheet = at([inv(60, "400000"), cr(61, 60, "150000")], { sheet: "cost", f: { cmode: "credit", inv: id(60) } });
+    expect(sheet.shp).toMatchObject({ PGCOST: true });
+    expect(sheet).toMatchObject({ pgCostTitle: "Add supplier credit", pgCostCredit: true });
+    expect(sheet.pgInvs).toEqual([{ label: "Invoice $4,000.00 · Dec 8, 2026 · $2,500.00 left to credit", pressed: "true", pick: expect.any(Function) }]);
+    expect(at([], { sheet: "cost", f: { cmode: "payment" } })).toMatchObject({ pgCostTitle: "Record supplier payment", pgCostCredit: false });
+    expect(at([], { sheet: "rcpt" }).shp).toMatchObject({ PGRCPT: true });
   });
 });
 
@@ -287,12 +342,48 @@ describe("the Order card", () => {
     expect(b.pgRdWhy).not.toBe("every line delivered");
   });
 
-  it("never shows the design's sample-only lines, nor an A35b control (Order and deliveries, Returns, Costs)", () => {
-    const b = bagOf(data(body([boughtJob(true)], { suppliers: [SUP], costViews: costViews() })));
-    expect(b).toMatchObject({
-      pgRecOn: false, pgRcDo: false, pgRetDo: false, pgCostDo: false, pgWasteBtn: false, pgWasteRow: false,
-      pgWarnOn: false, pgPriceMeta: false, pgAsOf: false, pgOverride: false, pgMailOn: false, pgMarginOn: false, kitStale: false,
-    });
+  it("never shows the design's sample-only lines, and draws the A35b controls (receipt photo, Returns, Costs) by role", () => {
+    const d = data(body([boughtJob(true)], { suppliers: [SUP], costViews: costViews() }));
+    expect(bagOf(d)).toMatchObject({ pgWasteBtn: false, pgWasteRow: false, pgWarnOn: false, pgPriceMeta: false, pgAsOf: false, pgOverride: false, pgMailOn: false, kitStale: false });
+    const gates = (role: MaterialsInput["role"]) => {
+      const b = bagOf(d, { role });
+      return { pgRecOn: b.pgRecOn, pgRcDo: b.pgRcDo, pgRetDo: b.pgRetDo, pgCostDo: b.pgCostDo, pgMarginOn: b.pgMarginOn };
+    };
+    expect(gates("owner_admin")).toEqual({ pgRecOn: true, pgRcDo: true, pgRetDo: true, pgCostDo: true, pgMarginOn: true });
+    // Jaran: Record delivery and the Costs entries, and no receipt photo, no return and no margin (he cannot file those photo kinds; the margin is the Owner's).
+    expect(gates("general_contractor")).toEqual({ pgRecOn: true, pgRcDo: false, pgRetDo: false, pgCostDo: true, pgMarginOn: false });
+    for (const role of ["estimator", "project_manager"] as const) expect(gates(role), role).toEqual({ pgRecOn: false, pgRcDo: false, pgRetDo: false, pgCostDo: false, pgMarginOn: false });
+    // Materials below Full takes every control away from a role that holds them.
+    expect(bagOf(data(body([boughtJob(true)], { suppliers: [SUP], costViews: costViews() }), { levels: { ...LEVELS, materials: "read" } })).pgCostDo).toBe(false);
+  });
+
+  it("lists the receipt photos the server holds, says none only when it read none, and draws no receipt control for the General contractor", () => {
+    const o = boughtJob(true);
+    const at = (receiptDocs: MaterialsData["receiptDocs"], role: MaterialsInput["role"] = "owner_admin") => bagOf(data(body([o], { costViews: costViews() }), { receiptDocs }), { role, tab: "deliveries" });
+    expect(at([{ id: id(80), fileName: "store-receipt.jpg", createdAt: "2026-12-06T10:00:00Z" }])).toMatchObject({ pgRcNone: false, pgRcDo: true, pgRc: [expect.objectContaining({ subject: "store-receipt.jpg", word: "Uploaded · stored as a job document", cls: "kit-tile is-uploaded", up: false })] });
+    expect(at([])).toMatchObject({ pgRcNone: true, pgRc: [] });
+    // Not read (a failed or absent read) is not "none".
+    expect(at(null)).toMatchObject({ pgRcNone: false, pgRc: [] });
+    expect(at(undefined)).toMatchObject({ pgRcNone: false });
+    expect(at([{ id: id(80), fileName: "x.jpg", createdAt: "2026-12-06T10:00:00Z" }], "general_contractor")).toMatchObject({ pgRcDo: false, pgRcNone: false, pgRc: [] });
+  });
+
+  it("opens the Returns control on a line that has units to return, picks the line first, and keeps the General contractor's page free of it", () => {
+    const d = data(body([boughtJob(true)], { costViews: costViews() }));
+    const b = bagOf(d, { tab: "returns" });
+    expect(b).toMatchObject({ pgRetDo: true, pgRetOff: false, pgRetWhy: "" });
+    const none = bagOf(data(body([order(10, "execution_draft", [line(1, "Test shingle", 5, [ev(id(1), "purchase", 5)], { prices: true, cents: "3900" })], { fulfilment: "delivery", total: { known: false, reason: "x" } })])), { tab: "returns" });
+    expect(none).toMatchObject({ pgRetDo: true, pgRetOff: true, pgRetWhy: "Nothing delivered yet, so nothing to return." });
+    const opened: Array<[string, unknown]> = [];
+    const act = { ...NO_ACTIONS, open: (sheet: string, init?: unknown) => opened.push([sheet, init]) } as typeof NO_ACTIONS;
+    (bagOf(d, { tab: "returns", act }).pgRetGo as () => void)();
+    // Two lines have units delivered: the sheet opens with no line chosen.
+    expect(opened).toEqual([["act", { mode: "return", row: "" }]]);
+    const sheet = bagOf(d, { tab: "returns", ui: { ...NO_UI, sheet: "act", mode: "return" } });
+    expect(sheet).toMatchObject({ pgActTitle: "Record a return", pgActPick: true, pgActPhoto: true, pgActHint: "Choose the line first.", pgActLabel: "Record the return" });
+    expect((sheet.pgActLines as Array<{ label: string }>).map((x) => x.label)).toEqual(["Test shingle · 15 can be returned", "Test cap · 4 can be returned"]);
+    const one = bagOf(d, { tab: "returns", ui: { ...NO_UI, sheet: "act", mode: "return", f: { line: id(2), units: "2" } } });
+    expect(one).toMatchObject({ pgActTitle: "Record a return · Test cap", pgActHint: "4 delivered on this line can be returned." });
   });
 });
 
@@ -336,7 +427,10 @@ describe("who may act: the design's role rule cut down by the access levels and 
     const done = order(10, "execution_draft", [line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "delivered", 10)], { prices: true, cents: "3900" })], { fulfilment: "undecided", effectiveFulfilment: "delivery", effectiveSupplierId: SUP.id, effectiveSupplier: SUP, complete: true, total: { known: false, reason: "x" } });
     const d = data(body([done], { suppliers: [SUP] }));
     expect((at("owner_admin", d).kitFrActs as Array<{ label: string }>).map((a) => a.label)).not.toContain("Record delivery");
-    expect(bagOf(d, { ui: { ...NO_UI, line: id(1) } })).toMatchObject({ pgLnActsOn: false, pgLnDecOn: false, pgLnRead: true, pgLnReadT: "Nothing more to record on this line." });
+    // Only a return is left to record (A35b): a line delivered in full has nothing open and can still be returned, by the Owner.
+    const sheet = bagOf(d, { ui: { ...NO_UI, line: id(1) } });
+    expect((sheet.pgLnActs as Array<{ label: string }>).map((a) => a.label)).toEqual(["Record a return…"]);
+    expect(bagOf(d, { role: "general_contractor", ui: { ...NO_UI, line: id(1) } })).toMatchObject({ pgLnActsOn: false, pgLnDecOn: false, pgLnRead: true, pgLnReadT: "Nothing more to record on this line." });
   });
 
   it("keeps Record delivery for a row whose own order is complete while the units it reordered are still to come (the reorder line sits on an order of its own)", () => {
@@ -376,13 +470,14 @@ expect(acts("estimator", d)).toEqual(["Pick list (PDF)", "Pick list (table)"]);
     const o = order(10, "execution_draft", [l], { fulfilment: "delivery", effectiveSupplierId: SUP.id, effectiveSupplier: SUP, total: { known: false, reason: "x" } });
     const sheet = (role: MaterialsInput["role"]) => bagOf(data(body([o], { suppliers: [SUP] })), { role, ui: { ...NO_UI, line: id(1) } });
     const owner = sheet("owner_admin");
-    expect((owner.pgLnActs as Array<{ label: string; off: boolean }>).map((a) => [a.label, a.off])).toEqual([["Delivered wrong…", false], ["Mark short…", false], ["Cancelled by the store…", false], ["Reorder…", false]]);
+    expect((owner.pgLnActs as Array<{ label: string; off: boolean }>).map((a) => [a.label, a.off])).toEqual([["Delivered wrong…", false], ["Mark short…", false], ["Cancelled by the store…", false], ["Reorder…", false], ["Record a return…", false]]);
     expect(owner).toMatchObject({ pgLnActsOn: true, pgLnDecOn: true });
     expect((owner.pgLnDecs as Array<{ t: string }>)[0]!.t).toBe("2 units substituted, waiting for a decision");
     expect(sheet("general_contractor")).toMatchObject({ pgLnActsOn: true, pgLnDecOn: true });
-    // Sales read the line, and the sheet says so; no return control anywhere (A35b).
+    // A return needs a photo the General contractor cannot file: his line sheet has no return control. Sales read the line, and the sheet says so.
     expect(sheet("estimator")).toMatchObject({ pgLnActsOn: false, pgLnDecOn: false, pgLnRead: true, pgLnReadT: "You can read this line. The Owner and the General contractor record what happens to it." });
-    expect(text(owner)).not.toContain("Record a return");
+    expect((sheet("general_contractor").pgLnActs as Array<{ label: string }>).map((a) => a.label)).not.toContain("Record a return…");
+    expect(text(sheet("estimator"))).not.toContain("Record a return");
   });
 
   it("opens each sheet's keys from the typed state: Place order, Confirm, Move, Record delivery, Change and Add supplier", () => {
@@ -481,8 +576,11 @@ describe("no design sample reaches the bag's output", () => {
 
   it("renders the page without the design's sample sentences, with a control only where the role holds it, per role and tab", () => {
     const LITERALS = ["Carson or Jaran", "Wed Nov 18", "As of 10:12", "captured Nov 15", "quote v2", "Hidden-condition", "Starter strip rounds", "10:09 am", "Carson DeYoung"];
-    // A35b's controls are absent for everyone; the rest are the Owner's and the General contractor's, absent for Sales and the Project manager.
-    const A35B = ["Record a return…", "Add supplier invoice…", "Add supplier credit…", "Record supplier payment…", "Type receipt totals…", "Photograph the receipt…", "Choose a receipt file", "Enter waste for this job…", "Place order…"];
+    // Never drawn for anyone: waste (Measure's) and Place order (the Order card's button is a different text). The A35b controls are the Owner's and the
+    // General contractor's (costs) and the Owner's alone (the photo kinds: a return, a receipt), absent for Sales and the Project manager.
+    const NEVER = ["Enter waste for this job…", "Place order…"];
+    const FILE_ONLY = ["Record a return…", "Photograph the receipt…", "Choose a receipt file"];
+    const COST_DOERS = ["Add supplier invoice…", "Add supplier credit…", "Record supplier payment…", "Type receipt totals…"];
     const DOERS = ["Confirm delivery…", "Move delivery…", "Change supplier…", "Add a supplier…", "Delivered wrong…", "Mark short…", "Reorder…", "Accept", "Refuse…"];
     for (const role of ["owner_admin", "general_contractor", "estimator", "project_manager"] as const) {
       for (const tab of ["picklist", "deliveries", "returns", "costs"] as const) {
@@ -491,8 +589,14 @@ describe("no design sample reaches the bag's output", () => {
         const html = renderToStaticMarkup(createElement("div", null, Page(v), PageAfter(v)));
         const plain = html.replace(/<[^>]*>/g, " ");
         expect(LITERALS.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
-        expect(A35B.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
-        if (!priced) expect(DOERS.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
+        expect(NEVER.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
+        if (role !== "owner_admin") expect(FILE_ONLY.filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
+        if (!priced) expect([...DOERS, ...COST_DOERS].filter((x) => plain.includes(x)), `${role} ${tab}`).toEqual([]);
+        // The Owner and the General contractor see the cost controls on the Costs tab.
+        if (priced && tab === "costs") expect(COST_DOERS.filter((x) => !plain.includes(x)), `${role} ${tab}`).toEqual([]);
+        // The photo kinds are the Owner's: his Returns and Order and deliveries tabs draw them.
+        if (role === "owner_admin" && tab === "returns") expect(plain).toContain("Record a return…");
+        if (role === "owner_admin" && tab === "deliveries") expect(plain).toContain("Photograph the receipt…");
         expect(plain).toContain("Test shingle");
       }
     }
@@ -507,7 +611,7 @@ describe("no design sample reaches the bag's output", () => {
 
 describe("the page's words", () => {
   it("has every fixed sentence this page writes in both word files, with the same markers", () => {
-    const files = ["bag", "sheets", "save", "actions", "data"].map((f) => `app/pages/project/materials/${f}.ts`).concat(["Materials"].map((f) => `app/pages/project/materials/${f}.tsx`));
+    const files = ["bag", "sheets", "save", "actions", "data", "costs"].map((f) => `app/pages/project/materials/${f}.ts`).concat(["Materials"].map((f) => `app/pages/project/materials/${f}.tsx`));
     const found = new Set<string>();
     for (const f of files) for (const m of read(f).matchAll(/\bt[p]?\(\s*"((?:[^"\\]|\\.)*)"/g)) found.add(JSON.parse(`"${m[1]}"`));
     expect(found.size).toBeGreaterThan(60);

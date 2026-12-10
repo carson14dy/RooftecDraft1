@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 import type pg from "pg";
@@ -111,6 +112,16 @@ describe.skipIf(!hasDatabase)("A38a: link kinds for change orders, closeout pape
     expect(page.status, JSON.stringify(page.body)).toBe(200);
     expect(page.body).toMatchObject({ purpose: "documents", simulated: false });
     expect(page.body.files).toEqual([{ kind, title, sha256: sha }]);
+    // What a link says about the job is an allowed list of keys, for every paper kind: the paper's own file, the contractor block, the
+    // property line, the expiry and the wording flags. Nothing else (no figure, no status of any payment) can be in the answer without
+    // this test failing, whatever it is called.
+    expect(Object.keys(page.body).sort()).toEqual(["consented", "contractor", "expires", "files", "property", "purpose", "signed", "simulated", "wording"]);
+    expect(Object.keys(page.body.contractor).sort()).toEqual(["address", "cityLicenseNo", "exciseLicenseNo", "legalName"]);
+    expect(Object.keys(page.body.expires).sort()).toEqual(["day", "text"]);
+    expect(Object.keys(page.body.files[0]).sort()).toEqual(["kind", "sha256", "title"]);
+    expect(page.body.signed).toBeNull();
+    expect(page.body.consented).toBe(false);
+    expect(typeof page.body.property).toBe("string");
     const file = await publicLink(w, token, "GET", `/files/${sha}`);
     expect(file.status, JSON.stringify(file.body)).toBe(200);
     expect(sha256(file.bytes)).toBe(sha);
@@ -131,9 +142,8 @@ describe.skipIf(!hasDatabase)("A38a: link kinds for change orders, closeout pape
   describe("each kind resolves and serves its own stored file", () => {
     it("an invoice, a receipt and a credit memo", async () => {
       const { e, inv } = await moneyJob();
-      const page = await opens((await invoiceLink(e, inv)).token, "invoice", "Invoice", inv.sha256);
-      // A link shows the paper's own file and nothing about the job's ledger: no live figure, no balance.
-      expect(JSON.stringify(page.body)).not.toMatch(/paid|balance|owed|ledger/i);
+      // opens() holds the allowed keys of the public answer: the paper's own file and nothing about the job's ledger.
+      await opens((await invoiceLink(e, inv)).token, "invoice", "Invoice", inv.sha256);
       const { receipt } = await receiptFor(e);
       await opens((await receiptLink(e, receipt)).token, "receipt", "Payment receipt", receipt.sha256);
       const memo = await creditMemo(inv.id);
@@ -185,14 +195,31 @@ describe.skipIf(!hasDatabase)("A38a: link kinds for change orders, closeout pape
     it("an invoice is not current once a credit memo corrects it; the credit memo and the receipt are", async () => {
       const { e, inv } = await moneyJob();
       const a = (await invoiceLink(e, inv)).token;
-      const { receipt } = await receiptFor(e);
-      const r = (await receiptLink(e, receipt)).token;
       expect((await publicLink(w, a, "GET")).status).toBe(200);
-      const memo = await creditMemo(inv.id);
+      const memo = await creditMemo(inv.id); // a part of the installment: the invoice is corrected, not settled
       const m = (await memoLink(e, memo)).token;
       await notCurrent(a, inv.sha256);
+      const { receipt } = await receiptFor(e);
+      const r = (await receiptLink(e, receipt)).token;
       expect((await publicLink(w, r, "GET")).status).toBe(200);
       expect((await publicLink(w, m, "GET")).status).toBe(200);
+    });
+
+    it("an invoice is not current once its installment is settled (the hand-over's already_paid rule); a part payment leaves it current", async () => {
+      const { e, inv } = await moneyJob();
+      const token = (await invoiceLink(e, inv)).token;
+      const part = await pay(w, e.agreementId, settled("1000.00", "deposit", await today(w)));
+      expect(part.status, JSON.stringify(part.body)).toBe(201);
+      expect((await publicLink(w, token, "GET")).status).toBe(200);
+      const rest = await pay(w, e.agreementId, settled("2000.00", "deposit", await today(w)));
+      expect(rest.status, JSON.stringify(rest.body)).toBe(201);
+      await notCurrent(token, inv.sha256);
+      // The receipt for what was paid is the paper that stays.
+      expect((await publicLink(w, (await receiptLink(e, rest.body.receipt)).token, "GET")).status).toBe(200);
+      // A reversal re-opens the installment, and with it the invoice link (the already_paid rule reads the ledger as it stands).
+      const rev = await pay(w, e.agreementId, { kind: "reversal", amount: "2000.00", relatesTo: rest.body.payment.id, payerType: "homeowner", occurredOn: await today(w) });
+      expect(rev.status, JSON.stringify(rev.body)).toBe(201);
+      expect((await publicLink(w, token, "GET")).status).toBe(200);
     });
 
     it("a receipt is not current once its payment is reversed", async () => {
@@ -239,20 +266,134 @@ describe.skipIf(!hasDatabase)("A38a: link kinds for change orders, closeout pape
   });
 
   describe("the token is nowhere", () => {
-    it("in no table, audit row or dump for the new kinds; only its hash, in signed_link", async () => {
+    it("in no table, audit row, dump or handoff log for the new kinds; only its hash, in signed_link", async () => {
       const { e, inv } = await moneyJob();
-      const t = (await invoiceLink(e, inv)).token;
+      const first = await invoiceLink(e, inv);
       const { e: e2, versionId: v2 } = await changeJob();
-      const t2 = (await changeLink(e2, v2)).token;
+      const second = await changeLink(e2, v2);
       const { rows: tables } = await w.pool.query<{ t: string }>("select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r'");
-      for (const token of [t, t2]) {
+      for (const token of [first.token, second.token]) {
         const hash = sha256(token);
         for (const { t: table } of tables) {
           expect((await w.pool.query(`select count(*)::int as n from "${table}" x where x::text like '%' || $1 || '%'`, [token])).rows[0].n, table).toBe(0);
           if (table !== "signed_link") expect((await w.pool.query(`select count(*)::int as n from "${table}" x where x::text like '%' || $1 || '%'`, [hash])).rows[0].n, `${table} (hash)`).toBe(0);
         }
       }
+      // The handoff log: the delivery log of each project (what the app lists, and the stored message) holds the redacted text, never the token or its hash.
+      for (const [one, projectId] of [[first, e.projectId], [second, e2.projectId]] as const) {
+        const log = (await w.request(w.ownerA, "GET", `/api/projects/${projectId}/deliveries`)).body.deliveries;
+        const entry = log.find((d: { id: string }) => d.id === one.deliveryId);
+        expect(entry, "the handoff is in the log").toBeTruthy();
+        expect(JSON.stringify(log)).not.toContain(one.token);
+        expect(JSON.stringify(log)).not.toContain(sha256(one.token));
+        const stored = (await w.pool.query<{ message_text: string }>("select message_text from delivery where id = $1", [one.deliveryId])).rows[0]!.message_text;
+        expect(stored).toContain("[link]");
+        expect(stored).not.toContain(one.token);
+      }
+      // A dump of the whole database (PG_DUMP may be a command line, as in t13-public-link).
+      const dumped = spawnSync("sh", ["-c", `${process.env.PG_DUMP ?? "pg_dump"} --no-owner --data-only --dbname='${w.dbUrl}'`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+      expect(dumped.status, dumped.stderr).toBe(0);
+      expect(dumped.stdout.length).toBeGreaterThan(1000);
+      expect(dumped.stdout.includes(first.token)).toBe(false);
+      expect(dumped.stdout.includes(second.token)).toBe(false);
     });
+  });
+
+  // The contact rules (CG5, invariant 9) were written for the quote, agreement and reminder and held for the in-person papers; the papers now
+  // go by SMS and email, so each must meet the same rules. They are the agreement send's own: this file adds no second check. At the queue a
+  // delivery is only a row (as an agreement's is: nothing leaves, no link exists); the gate is the handoff (route) and the move to handed (database).
+  describe("the contact rules hold for the new electronic path", () => {
+    const MOVE_HANDED = "update delivery set status = 'handed', message_text = 'x', message_sha256 = encode(sha256('x'::bytea), 'hex') where id = $1";
+    type Body = Record<string, unknown>;
+    const recipients = (e: ExecutedAt, channel: "sms" | "email") =>
+      channel === "sms"
+        ? [{ projectContactId: e.owner.projectContactId, channel: "sms_carson_phone", contactPointId: e.owner.phonePointId }]
+        : [{ projectContactId: e.owner.projectContactId, channel: "email_carson_mailbox", contactPointId: e.owner.emailPointId }];
+    const linksOf = async (projectId: string) => Number((await w.pool.query("select count(*) as n from signed_link where project_id = $1", [projectId])).rows[0].n);
+
+    /** Queue a paper by link under the condition now in force, then hand it off: no link, no message, a suppressed row with the reason; the database refuses the move too (except for a stop, see below). */
+    async function held(label: string, e: ExecutedAt, paper: Body, channel: "sms" | "email", reason: string, database = true) {
+      const before = await linksOf(e.projectId);
+      const made = await deliver({ recipients: recipients(e, channel), linkExpiresOn: await localDay(w, 7), ...paper });
+      expect(made.status, `${label} queue: ${JSON.stringify(made.body)}`).toBe(201);
+      const d = made.body.deliveries[0];
+      expect(d.status, label).toMatch(/^(draft|queued)$/);
+      expect(await linksOf(e.projectId), `${label}: queueing makes no link`).toBe(before);
+      if (d.status === "draft") expect((await w.request(w.ownerA, "POST", `/api/deliveries/${d.id}/approve`, {})).status, label).toBe(200);
+      // A customer's own stop (A45) is read by the route's check only, as it is for an agreement: the database holds the rest.
+      if (database) {
+        const raw = await asOwner((c) => attemptWithMessage(c, MOVE_HANDED, [d.id]));
+        expect(raw, `${label}: the database`).toBe(`RT409: ${reason}: the pre-send check failed (CG5), so this delivery is not handed off`);
+      }
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d.id}/handoff`, {});
+      expect(h.status, `${label}: ${JSON.stringify(h.body)}`).toBe(200);
+      expect(h.body, label).toMatchObject({ status: "suppressed", reason });
+      expect(h.body.uri ?? null, label).toBeNull();
+      expect(h.body.message ?? null, label).toBeNull();
+      expect(await linksOf(e.projectId), `${label}: the handoff makes no link`).toBe(before);
+      const row = (await w.pool.query("select status, link_id, suppressed_reason from delivery where id = $1", [d.id])).rows[0];
+      expect(row, label).toMatchObject({ status: "suppressed", link_id: null, suppressed_reason: reason });
+    }
+
+    /** Each condition in turn on one job: a consent withdrawn, a stop, no e-records consent for the channel, then an opt-out (which stays). */
+    async function everyCondition(e: ExecutedAt, papers: Array<[string, Body]>) {
+      const phone = e.owner.phonePointId;
+      // No e-records consent for email (only sms was recorded when the agreement was signed).
+      for (const [name, paper] of papers) await held(`${name} by email without e-records consent`, e, paper, "email", "no_erecords_consent");
+      await erecordsConsent(w, e.owner, e.projectId, "email");
+      // No consent for the channel on the phone number, then on the email address.
+      await w.pool.query("update contact_point set consent_text = false where id = $1", [phone]);
+      for (const [name, paper] of papers) await held(`${name} by text without text consent`, e, paper, "sms", "no_channel_consent");
+      await w.pool.query("update contact_point set consent_text = true where id = $1", [phone]);
+      await w.pool.query("update contact_point set consent_email = false where id = $1", [e.owner.emailPointId]);
+      for (const [name, paper] of papers) await held(`${name} by email without email consent`, e, paper, "email", "no_channel_consent");
+      await w.pool.query("update contact_point set consent_email = true where id = $1", [e.owner.emailPointId]);
+      // The customer's own stop on the channel.
+      await w.pool.query("update contact set stop_text_at = now(), stop_text_by = $2 where id = $1", [e.owner.contactId, w.ownerA.userId]);
+      for (const [name, paper] of papers) await held(`${name} by text after a stop`, e, paper, "sms", "no_channel_consent", false);
+      await w.pool.query("update contact set stop_text_at = null, stop_text_by = null where id = $1", [e.owner.contactId]);
+      await w.pool.query("update contact set stop_email_at = now(), stop_email_by = $2 where id = $1", [e.owner.contactId, w.ownerA.userId]);
+      for (const [name, paper] of papers) await held(`${name} by email after a stop`, e, paper, "email", "no_channel_consent", false);
+      await w.pool.query("update contact set stop_email_at = null, stop_email_by = null where id = $1", [e.owner.contactId]);
+      // The control: with every condition cleared, the same paper does go (so the refusals above are the conditions' own).
+      const [, first] = papers[0]!;
+      await handoff(e, first);
+      // The job's opt-out ("do not contact") stops every channel.
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/outcomes`, { kind: "opt_out", note: "Synthetic: asked not to be contacted" })).status).toBe(201);
+      for (const channel of ["sms", "email"] as const) for (const [name, paper] of papers) await held(`${name} by ${channel} after an opt-out`, e, paper, channel, "opted_out");
+    }
+
+    it("an invoice, a payment reminder and a credit memo", async () => {
+      const { e, inv } = await moneyJob();
+      const memo = await creditMemo(inv.id);
+      await everyCondition(e, [
+        ["invoice", { purpose: "invoice", paymentDocumentId: inv.id }],
+        ["payment reminder", { purpose: "payment_reminder", paymentDocumentId: inv.id }],
+        ["credit memo", { purpose: "credit_memo", paymentDocumentId: memo.id }],
+      ]);
+    }, 180_000);
+
+    it("a receipt", async () => {
+      const { e } = await moneyJob();
+      const { receipt } = await receiptFor(e);
+      await everyCondition(e, [["receipt", { purpose: "receipt", paymentDocumentId: receipt.id }]]);
+    }, 180_000);
+
+    it("a change order", async () => {
+      const { e, versionId } = await changeJob();
+      await everyCondition(e, [["change order", { purpose: "change_order", versionId, agreementId: e.agreementId }]]);
+    }, 180_000);
+
+    it("a certificate and a warranty", async () => {
+      const c = await executedAt(w, "10000.00");
+      await physical(c);
+      const cert = await closeoutDoc(c, "completion_certificate");
+      const war = await closeoutDoc(c, "warranty");
+      await everyCondition(c, [
+        ["certificate", { purpose: "completion_certificate", agreementId: c.agreementId, closeoutDocumentId: cert.id }],
+        ["warranty", { purpose: "warranty", agreementId: c.agreementId, closeoutDocumentId: war.id }],
+      ]);
+    }, 180_000);
   });
 
   describe("only the Owner or an Admin makes a money-paper link", () => {
@@ -333,6 +474,21 @@ describe.skipIf(!hasDatabase)("A38a: link kinds for change orders, closeout pape
       const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d.id}/handoff`, {});
       expect([h.status, h.body.error]).toEqual([409, "spanish_papers_not_built"]);
       expect(await links()).toBe(before);
+    });
+  });
+
+  describe("a job switched to Spanish after signing (recorded, not refused)", () => {
+    it("can still send an English change order, certificate or warranty link: W40 does not list those papers", async () => {
+      const { e, versionId } = await changeJob();
+      await w.pool.query("update project set sales_language = 'es' where id = $1", [e.projectId]);
+      expect((await changeLink(e, versionId)).token).toMatch(/\S+/);
+      const c = await executedAt(w, "10000.00");
+      await physical(c);
+      const cert = await closeoutDoc(c, "completion_certificate");
+      const war = await closeoutDoc(c, "warranty");
+      await w.pool.query("update project set sales_language = 'es' where id = $1", [c.projectId]);
+      expect((await closeoutLink(c, "completion_certificate", cert)).token).toMatch(/\S+/);
+      expect((await closeoutLink(c, "warranty", war)).token).toMatch(/\S+/);
     });
   });
 

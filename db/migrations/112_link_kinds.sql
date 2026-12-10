@@ -79,7 +79,8 @@ drop function a38_sub(regprocedure, text, text, integer);
 --       (version_is_superseded: an accepted change keeps its own life), or its price-hold day passed while it was not accepted;
 --   completion_certificate, warranty: a newer document replaced it, the contract version moved, or (a certificate) the completion
 --       day it prints was corrected;
---   invoice: a credit memo corrects it, or a change superseded its payment schedule; receipt: its payment was reversed;
+--   invoice: a credit memo corrects it, a change superseded its payment schedule, or its installment is settled (the hand-over's
+--       already_paid rule); receipt: its payment was reversed;
 --   credit_memo: never replaced;
 --   every kind: the agreement is voided.
 create function link_paper_current(p_link uuid) returns boolean
@@ -125,7 +126,10 @@ begin
     end if;
     if v_kind = 'invoice' then
       return not exists (select 1 from payment_document m where m.company_id = pd.company_id and m.corrects_document_id = pd.id and m.kind = 'credit_memo')
-         and not exists (select 1 from payment_schedule s where s.company_id = pd.company_id and s.supersedes_id = pd.schedule_id);
+         and not exists (select 1 from payment_schedule s where s.company_id = pd.company_id and s.supersedes_id = pd.schedule_id)
+         -- settled: the hand-over's already_paid rule (T14): payments net of reversals and refunds, plus credits, cover the installment.
+         and not coalesce(installment_paid_cents(pd.company_id, pd.schedule_id, pd.installment_kind) + installment_credit_cents(pd.company_id, pd.schedule_id, pd.installment_kind)
+                            >= (select i.amount_cents from installment i where i.company_id = pd.company_id and i.schedule_id = pd.schedule_id and i.kind = pd.installment_kind), false);
     elsif v_kind = 'receipt' then
       return not exists (select 1 from payment_event e where e.company_id = pd.company_id and e.relates_to_id = pd.payment_event_id and e.kind = 'reversal');
     end if;

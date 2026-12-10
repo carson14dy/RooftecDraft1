@@ -59,19 +59,24 @@ describe("T15 delivery purposes", () => {
     }
   });
 
-  it("the mailto subject is the company and the paper's own words, one per purpose and none the same", () => {
-    const subjects = DELIVERY_PURPOSES.map((p) => composeHandoffSubject({ companyName: "Synthetic Roofing Co", purpose: p }));
-    for (const s of subjects) expect(s).toMatch(/^Synthetic Roofing Co: your |: a reminder: your /);
-    expect(new Set(subjects).size).toBe(DELIVERY_PURPOSES.length);
+  it("the mailto subject: the quote, agreement, reminder and executed copy keep their old text byte for byte; each new paper has its own", () => {
     const by = (p: DeliveryPurpose) => composeHandoffSubject({ companyName: "Synthetic Roofing Co", purpose: p });
+    // What main sent before A38a: `${company}: ${purpose === "quote" ? "your quote" : "your agreement"}`.
+    expect(by("quote")).toBe("Synthetic Roofing Co: your quote");
+    expect(by("agreement")).toBe("Synthetic Roofing Co: your agreement");
+    expect(by("reminder")).toBe("Synthetic Roofing Co: your agreement");
+    expect(by("executed_copy")).toBe("Synthetic Roofing Co: your agreement");
+    const fresh: DeliveryPurpose[] = ["invoice", "receipt", "credit_memo", "change_order", "completion_certificate", "warranty", "payment_reminder"];
+    const subjects = fresh.map(by);
+    expect(new Set(subjects).size).toBe(fresh.length);
+    for (const s of subjects) expect(s).not.toMatch(/: your (quote|agreement)$/);
     expect(by("invoice")).toBe("Synthetic Roofing Co: your invoice");
     expect(by("receipt")).toContain("receipt");
     expect(by("credit_memo")).toContain("credit memo");
     expect(by("change_order")).toContain("change order");
     expect(by("completion_certificate")).toContain("certificate");
     expect(by("warranty")).toContain("warranty");
-    expect(by("quote")).toContain("quote");
-    expect(by("agreement")).toContain("agreement");
+    expect(by("payment_reminder")).toContain("reminder");
   });
 
   it("binds its stored document only", () => {

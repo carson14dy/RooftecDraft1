@@ -378,9 +378,13 @@ export function composeHandoffMessage(i: {
   return message;
 }
 
-/** The mailto: subject: the company and the paper's own words (the same map the body uses), so every paper has its own subject. */
+/**
+ * The mailto: subject. The quote, agreement, reminder and executed-copy subjects are the ones that went out before A38a, byte for byte
+ * ("your quote", "your agreement"); a paper that could only go in person before (A38a) gets its own words, the same map the body uses.
+ */
 export function composeHandoffSubject(i: { readonly companyName: string; readonly purpose: DeliveryPurpose }): string {
-  return `${i.companyName}: ${PURPOSE_TEXT[i.purpose]}`;
+  const text = i.purpose === "quote" ? "your quote" : i.purpose === "agreement" || i.purpose === "reminder" || i.purpose === "executed_copy" ? "your agreement" : PURPOSE_TEXT[i.purpose];
+  return `${i.companyName}: ${text}`;
 }
 
 /** The message as stored: the link replaced by "[link]", so the token is in no column (only its SHA-256 is). */

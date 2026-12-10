@@ -17,6 +17,7 @@ export default [
     route("properties/:id", "routes/property.tsx"),
     route("projects/new", "routes/project-new.tsx"),
     route("projects/:id/measurements", "routes/project-measurements.tsx"),
+    route("projects/:id/studio-import", "routes/project-studio-import.tsx"),
     route("projects/:id/quote", "routes/project-quote.tsx"),
     route("projects/:id/agreement", "routes/project-agreement.tsx"),
     route("projects/:id/payments", "routes/project-payments.tsx"),

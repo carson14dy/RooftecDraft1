@@ -131,6 +131,8 @@ export const ACTIONS = [
   "inspection.record", // checklist answers and findings (plan row :283, "change a measurement or a finding"): Measure's Full: Owner/Admin, Sales, the Project manager; the General contractor reads only
   "waste.set", // the job's order waste (plan row :287, "waste for the order is entered on Materials"): Materials' Full: Owner/Admin and the General contractor (the "count" rule)
   "hidden.report", // a hidden condition found under the roof (plan row :283): Owner/Admin, and the General contractor on a job assigned to him (the "assigned" rule)
+  // Roof Layer Studio intake, draft 1 (2026-12-10, docs/briefs/studio-intake-draft1.md):
+  "studio.import", // previewing and saving a Roof Layer Studio project file on a job: Owner/Admin only. In no area and no extra, so no stored permission opens it (confirming a line is measurement.write)
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

@@ -7,7 +7,7 @@ import {
   acceptMethod, acceptVersion, approveVersion, LOADING, prepareVersion, type JobHead, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, type DeliveryView,
   typedDay, typedDollars, typedFinalPrice, uploadSignedCopy, withdrawVersion, returnVersion, voidVersion, declineVersion,
 } from "../../app/pages/project/quote/data";
-import { SHOW_KEYS } from "../../app/pages/project/quote/repin-keys";
+import { HOLE_KEYS, SHOW_KEYS, WARRANTY_KEY } from "../../app/pages/project/quote/repin-keys";
 import { wordKey } from "../../app/pages/project/quote/words";
 
 // A31a P1: the Quote page's bag. The keys come from the generated page itself (PageBody and PageAfter, the project frame it draws first, and the
@@ -310,6 +310,54 @@ describe("no design sample text reaches the bag", () => {
       const t = text(bag(s));
       expect(t, JSON.stringify(s.role)).not.toMatch(/P-1041|P-1043|P-1039|Morgan Tate|Larkspur|Carson|Gabe|Allen|Eli |Jaran|\.dc\.html|#job=/);
     }
+  });
+});
+
+// A31a R: the re-pin's holes and gates. The design's logic returns the sample's old strings; the live bag returns the job's own words and addresses, or
+// nothing where the branch is not drawn.
+describe("the re-pin's holes and gates", () => {
+  it("names every hole and gate the generated page reads, each defined, and gates the warranty fieldset off", () => {
+    for (const k of [...HOLE_KEYS, WARRANTY_KEY]) expect(TOP, k).toContain(k);
+    for (const role of ["owner_admin", "project_manager", "estimator", "general_contractor"] as const) {
+      const b = bag({ role });
+      for (const k of HOLE_KEYS) expect(typeof b[k], `${role} ${k}`).toBe("string");
+      expect(b[WARRANTY_KEY], role).toBe(false);
+    }
+  });
+
+  it("fills the links with the job's own address, never the sample job's", () => {
+    const b = bag();
+    expect(b).toMatchObject({
+      pgHrefAgr: `/projects/${JOB}/agreement`, pgHrefCo: "/planned/production", pgHrefGar: `/projects/${JOB}/measurements`, pgHrefMeas: `/projects/${JOB}/measurements`, pgHrefChk: `/projects/${JOB}/measurements`,
+      pgHrefTotal: "#pg-tot-h",
+    });
+    const viaOffice = bag({ office: { $link: (file: string, hash: string) => `/x/${file}${hash}` } as never });
+    expect(viaOffice).toMatchObject({ pgHrefGar: `/x/Project-Measure#job=${JOB}&s=garage`, pgHrefChk: `/x/Project-Measure#job=${JOB}&s=checklist` });
+  });
+
+  it("words the return button, the sent-for-approval line and the version line from the version", () => {
+    const b = bag();
+    expect(b).toMatchObject({ pgReturnLabel: "Return to the estimator…", pgAccVer: "Quote v2 · P-1001" });
+    expect(String(b.pgSubSentText)).toMatch(/^Sent for approval · /);
+    expect(String(b.pgSubSentText)).toContain("Dec");
+    expect(bag({ data: data({ quote: quote([]), detail: null }) }).pgSubSentText).toBe("Sent for approval");
+  });
+
+  it("shows the overhead chip for the roles that see cost settings, and nothing for the General contractor", () => {
+    expect(String(bag().pgOhChip)).toContain("PRC-8");
+    expect(bag({ role: "general_contractor" }).pgOhChip).toBe("");
+  });
+
+  it("draws the as-of line only offline and only when the time the data was read is known", () => {
+    const at = new Date("2026-12-10T16:05:00Z");
+    expect(bag({ offline: true, fetchedAt: at })).toMatchObject({ pgAsOf: true, pgAsOfText: "As of 10:05 am" });
+    expect(bag({ offline: true })).toMatchObject({ pgAsOf: false, pgAsOfText: "" });
+    expect(bag({ offline: false, fetchedAt: at })).toMatchObject({ pgAsOf: false, pgAsOfText: "" });
+  });
+
+  it("leaves the gated cards' own texts and the Sales note placeholders empty", () => {
+    const b = bag();
+    for (const k of ["pgPlanStreet", "pgAskWho", "pgInspLink", "pgHoldRepText", "pgSubNotePh", "pgOffWhyPh"]) expect(b[k], k).toBe("");
   });
 });
 

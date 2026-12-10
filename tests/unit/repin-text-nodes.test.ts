@@ -56,6 +56,14 @@ const BOARDS: Board[] = [
     // ".pg-secl span{display:block}" reaches a wrapper inside the section links' span.pg-mono, so the two sizes stay the design's text.
     literals: ['<span class="pg-mono">14.60 sq · 6.00/12</span>', '<span class="pg-mono">8.20 sq<br>4.00/12</span>'],
   },
+  {
+    // A31a R re-pin (coordinator, 2026-12-10): the sample job's street, name and job number, the preparer's and the setter's names, the "As of" time and the
+    // sent-for-approval time as holes; the five drawn-sample cards and the warranty fieldset behind show keys (pgShowPlan, pgShowScale, pgShowInsp,
+    // pgShowAsk, pgShowMat, pgWarrShow). The attribute holes (four placeholders and hrefs, two placeholders) are whole attribute values.
+    file: "Survey2-Quote",
+    holes: ["pgPlanStreet", "pgInspLink", "pgAskWho", "pgReturnLabel", "pgHoldRepText", "pgSubSentText", "pgAsOfText", "pgOhChip", "pgAccVer"],
+    lone: [],  // each sits in a branch the sample board does not draw (a sheet, a card behind its key, a role's control): the source guard sees them
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {

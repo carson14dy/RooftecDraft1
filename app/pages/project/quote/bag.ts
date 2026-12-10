@@ -19,9 +19,11 @@ import { grouped, money, pitchText } from "../../../components/measurements/view
 import { shortHash } from "../../../components/quote/view";
 import { settingChip } from "../../../kit/SettingChip";
 import type { MemberRole } from "../../../lib/viewer";
+import { shellHref } from "../../../shell/links";
 import { dayText, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
+import { asOfText } from "../../pipeline/bag";
 import { ACCEPT_WAYS, type DeliveryView, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, currentOf } from "./data";
 import { repinKeys } from "./repin-keys";
 import { t, tp } from "./words";
@@ -117,6 +119,8 @@ export interface QuoteInput {
   /** The moment to read the clock at; null before the page has mounted (the frame's due chip is then not marked overdue). */
   now: Date | null;
   offline: boolean;
+  /** When the data on the page was last read; null or absent when it is not known (the "As of" line then stays off). */
+  fetchedAt?: Date | null;
   ui: UiState;
   act: Actions;
   /** The shell's own values (sh* keys). */
@@ -305,7 +309,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   const owners = t("the Owner or an Admin");
   const kitChips: Bag = {
     CLK10: chip("CLK-10", t("Price-hold days"), owners, !holdUnset && !!x), LAB2: chip("LAB-2", t("Steep pitch threshold"), owners), LAB4: chip("LAB-4", t("First labor band"), owners),
-    MAT4: chip("MAT-4", t("Shingle price"), owners), PRC10: chip("PRC-10", t("Soft decking"), owners), PRC11: chip("PRC-11", t("Typed final price"), owners, false, "Provisional"),
+    MAT4: chip("MAT-4", t("Shingle price"), owners), PRC8: chip("PRC-8", t("Per-job overhead cap"), owners), PRC10: chip("PRC-10", t("Soft decking"), owners), PRC11: chip("PRC-11", t("Typed final price"), owners, false, "Provisional"),
     PRC3: chip("PRC-3", t("Customer pitch add-on"), owners), PRC7: chip("PRC-7", t("Margin floor"), owners), QTY3: chip("QTY-3", t("Waste"), owners),
   };
   const warnCodes = new Set((detail?.warnings ?? []).map((w) => w.code as string));
@@ -459,10 +463,23 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   const waitingCur = !!cur && cur.state === "draft" && !cur.superseded;
 
   const showVersion = !!x;
+  // The re-pin's holes (the sample job's own texts and links used to fill them): the job's own words and addresses, "" where the branch is not drawn.
+  const link = (file: string, hash: string): string => {
+    const f = i.office?.$link;
+    return typeof f === "function" ? (f as (file: string, hash: string) => string)(file, hash) : shellHref(file, hash);
+  };
+  const asOf = offline ? asOfText(i.fetchedAt, i.timeZone) : "";
+  const holes = {
+    pgHrefTotal: "#pg-tot-h", pgHrefAgr: link("Project-Agreement", `#job=${jobId}&from=accepted`), pgHrefCo: link("Project-Production", `#job=${jobId}&s=changes`),
+    pgHrefGar: link("Project-Measure", `#job=${jobId}&s=garage`), pgHrefMeas: link("Project-Measure", `#job=${jobId}`), pgHrefChk: link("Project-Measure", `#job=${jobId}&s=checklist`),
+    pgReturnLabel: `${t("Return to the estimator")}…`,
+    pgSubSentText: x?.prepared ? tp("Sent for approval · {1}", momentText(x.prepared.at, zone)) : t("Sent for approval"),
+    pgAsOfText: asOf, pgOhChip: (kitChips.PRC8 as { label: string }).label, pgAccVer: tp("Quote v{1} · {2}", x?.number ?? "", jobNumber),
+  };
   return {
     ...frame(i, head),
     shPageOk: true, kitFrFull: true, pgFull: true, pgOther: false, pgNotOwn: false, pgEmpty: false,
-    pgOwner: owner, pgSales: sales, pgGc: gc, pgNoGc: !gc, pgAmt: !gc, pgCosts: costs, pgMargin: marginWarn, pgOffline: offline, pgAsOf: offline, pgSheetOff: offline || busy, pgOverHref: tabHref("overview"),
+    pgOwner: owner, pgSales: sales, pgGc: gc, pgNoGc: !gc, pgAmt: !gc, pgCosts: costs, pgMargin: marginWarn, pgOffline: offline, pgAsOf: offline && !!asOf, pgSheetOff: offline || busy, pgOverHref: tabHref("overview"),
     pgNmWhat: costs ? t("Pitch, customer price and labor") : t("Pitch and customer price"),
     pgT: {
       qh: x ? tp("Quote, version {1}", x.number) : t("Quote"), old: x ? tp("Version {1} is {2}. You are reading it as it was; nothing on it changes.", x.number, state.toLowerCase()) : "", back: cur ? tp("Back to version {1}", cur.number) : "",
@@ -554,5 +571,6 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     kitIn: { until: (e: { target?: { value?: string } }) => act.patch({ ap: { until: val(e), err: "", msg: "" } }) }, kitApGo: act.approveGo, kitOffHold: busy || offline,
     shp: { PGPREP: ui.sheet === "prep", PGTP: ui.sheet === "tp", PGACC: ui.sheet === "acc", PGCMP: ui.sheet === "cmp", PGHIST: ui.sheet === "hist", PGMORE: ui.sheet === "more", PGOFF: false },
     shCloseBtn: act.closePop, shScrim: act.closePop,
+    ...holes,
   };
 }

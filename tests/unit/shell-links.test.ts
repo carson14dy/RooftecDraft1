@@ -97,6 +97,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(shellHref("Survey2-Project", "#job=abc")).toBe("/projects/abc");
     expect(shellHref("Survey2-Project")).toBe("/pipeline");
     expect(shellHref("Project-Measure", "#job=abc&s=sections")).toBe("/projects/abc/measure");
+    expect(shellHref("Project-Lead", "#job=abc")).toBe("/projects/abc");
+    expect(shellHref("Project-Lead")).toBe("/pipeline");
     expect(shellHref("Survey2-Quote", "#job=abc")).toBe("/projects/abc/quote");
     expect(shellHref("Project-Agreement", "#job=abc")).toBe("/projects/abc/agreement");
     expect(shellHref("Project-Payments", "#job=abc")).toBe("/projects/abc/payments");

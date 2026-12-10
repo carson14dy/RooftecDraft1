@@ -191,7 +191,7 @@ describe("the office layout's popups before their data: nothing drawn does nothi
 
   it("the search filter keeps one place at least, as the template does", () => {
     let got: Partial<LiveLocal> = {};
-    const one = { ...LIVE_LOCAL, searchIn: { Customers: false, Addresses: false, Messages: false, Notes: false, Documents: false } };
+    const one = { ...LIVE_LOCAL, searchIn: { Customers: false, Addresses: false, Notes: false, Documents: false } };
     const m = new PopupManager(localStore());
     const v = liveValues(m, { viewer: viewer("owner_admin"), query: "", offline: false, keys: true, onKeys: () => undefined, act: NO_PEOPLE, local: one, onLocal: (p) => (got = { ...got, ...p }) });
     expect(v).toMatchObject({ shFiltSome: true, shFiltAria: "Search in: jobs only" });

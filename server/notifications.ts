@@ -73,7 +73,7 @@ const wordOr = (w: Words, key: string, l: Language, fallback: string): string =>
 const returned = (p: NoticePayload) => p.decision === "returned";
 const quoteHref = (p: NoticePayload) => (p.projectId ? `/projects/${p.projectId}/quote` : null);
 
-/** The kinds that exist today. Keys follow the notice names the shell's settings pane lists (app/shell/popups/live.ts NOTICES_FOR). */
+/** The kinds that exist today. Keys follow the notice names the shell's settings pane lists (app/shell/notice-choices.ts). */
 export const NOTICE_KINDS: readonly NoticeKind[] = [
   {
     key: "quote_waiting_approval", // "Quote versions waiting for approval"

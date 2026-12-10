@@ -36,7 +36,7 @@ That makes it an exit condition (below), not a ticket. It is not met by moving o
   - **Path:** `app/shell/people.ts:67` and `:76-80` (`markViewerStale` and `revalidate`), `app/routes/_office.tsx:50-52` (`shouldRevalidate`), and `:87-88` (`useShellWords`).
   - **Done:** an e2e test that fails without a reload and passes after the fix, and the reload removed from the a50 spec. The root cause is found by observation first (in progress).
 - **B2, sources for the shell's notices and search.**
-  - **The notice rows** (`app/shell/popups/live.ts:41-46`, `NOTICES_FOR`, "the notices a person can choose in Settings, by seat") are drawn in the shell's popup (`live.ts:298`, `shNfmRows`, then `_shell/Popups.tsx:716`). The Owner, the one real user, sees two unsourced rows today: "Leads waiting on a first call" and "Visits and inspections to confirm". Across the seats, four have a registry kind:
+  - **The notice rows** (`app/shell/popups/live.ts:41-46`, `NOTICES_FOR`, "the notices a person can choose in Settings, by seat") are drawn in the shell's popup (`live.ts:298`, `shNfmRows`, then `_shell/Popups.tsx:716`). Two unsourced rows were drawn, "Leads waiting on a first call" and "Visits and inspections to confirm", but only in the read-only popup (`shSetRead`) that a Project manager, Sales or the General contractor sees; the Owner's popup (`shSetOwner`) never draws the rows (corrected 2026-12-10). Across the seats, four have a registry kind:
     - Deliveries → `material_delivery`;
     - Quote versions waiting → `quote_waiting_approval`;
     - Change orders waiting → `change_order_waiting`;

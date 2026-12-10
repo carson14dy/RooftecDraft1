@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { expect, request as apiRequest, test, type APIRequestContext, type Browser, type BrowserContext } from "@playwright/test";
+import { expect, request as apiRequest, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
+
+import { NOTICE_LABELS } from "../../app/shell/notice-labels";
 
 // A50b (B2): the notices the frame draws in Settings ("Notifications for me") are the person's own choices that are on, read from
 // GET /api/notifications/choices, and the search filter offers only the places the server has a source for. As the Owner, in English
@@ -59,6 +61,19 @@ test("the notices in Settings are the choices that are on, and search offers no 
   };
   const on = async (c: BrowserContext) => ((await (await c.request.get("/api/notifications/choices")).json()) as { choices: { kind: string; on: boolean }[] }).choices.filter((k) => k.on);
 
+  // The frame reads the person's choices for the popup's rows. The Owner's popup draws none, so the Owner's frame makes no read
+  // (on a page other than Settings, whose profile pane reads them itself); the Project manager's frame does, which shows the watch works.
+  const frameReads = async (page: Page) => {
+    const reads: string[] = [];
+    page.on("request", (r) => void (r.url().includes("/api/notifications/choices") && reads.push(r.url())));
+    await page.goto("/");
+    await expect(page.locator("#sv-pf-b")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    return reads;
+  };
+  expect((await frameReads(pm.page)).length).toBeGreaterThan(0);
+  expect(await frameReads(o.page)).toEqual([]);
+
   for (const who of [{ ...o, seat: "owner" }, { ...pm, seat: "pm" }]) {
     const { context, page } = who;
     const chosen = await on(context);
@@ -73,7 +88,9 @@ test("the notices in Settings are the choices that are on, and search offers no 
       if (who.seat === "pm") {
         expect(chosen.length).toBeGreaterThan(0);
         await expect(dialog.locator("ul.sh-acc > li")).toHaveCount(chosen.length);
-        await expect(dialog.getByText(said(lang, "Deliveries and delivery check-ins"))).toHaveCount(chosen.some((k) => k.kind === "material_delivery") ? 1 : 0);
+        // Every sourced row, each in the person's language (the kind's English words come from the registry's label).
+        const rows = (await dialog.locator("ul.sh-acc > li").allTextContents()).map((t) => t.trim());
+        expect(rows).toEqual(chosen.map((k) => said(lang, NOTICE_LABELS[k.kind]!)));
       }
       const text = (await dialog.textContent()) ?? "";
       for (const line of UNSOURCED) expect(text, `${who.seat} ${lang}: ${line}`).not.toContain(said(lang, line));

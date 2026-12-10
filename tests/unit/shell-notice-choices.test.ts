@@ -29,8 +29,9 @@ describe("the notices the shell draws", () => {
     expect(noticeChoiceRows({ status: "failed" })).toEqual([{ t: CHOICES_UNAVAILABLE }]);
     expect(noticeChoiceRows({ status: "ready", on: [] })).toEqual([{ t: CHOICES_NONE }]);
   });
-  it("never draws a kind it has no words for, nor a raw key", () => {
-    expect(noticeChoiceRows({ status: "ready", on: ["not_a_kind"] })).toEqual([{ t: CHOICES_NONE }]);
+  it("never draws a kind it has no words for, nor a raw key, and never says none is on while a kind is", () => {
+    expect(noticeChoiceRows({ status: "ready", on: ["not_a_kind"] })).toEqual([{ t: CHOICES_UNAVAILABLE }]);
+    expect(noticeChoiceRows({ status: "ready", on: ["not_a_kind", "material_delivery"] })).toEqual([{ t: NOTICE_LABELS.material_delivery }]);
   });
   it("can word every kind the registry offers, and its two lines are in both word files", () => {
     for (const k of NOTICE_KINDS) expect(noticeChoiceRows({ status: "ready", on: [k.key] })).toEqual([{ t: k.label }]);

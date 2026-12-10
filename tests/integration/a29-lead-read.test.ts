@@ -93,6 +93,69 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
     });
   });
 
+  describe("G1: typed free text on the job itself (coordinator, 2026-12-10)", () => {
+    const TYPED = ["next_action", "lead_source_other", "lead_class_reason", "retirement_reason"] as const;
+    const SENTENCE = "Budget is 9,000 dollars";
+    let mineOpen: string;
+    let theirsOpen: string;
+    let mineRetired: string;
+    let theirsRetired: string;
+    let gcA: Member;
+    const typed = async (assignTo: Member | null, retire: boolean) => {
+      const id = await open({ leadSource: "other", leadSourceOther: SENTENCE, nextAction: SENTENCE });
+      let rev = (await read(w.ownerA, id)).body.revision;
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${id}/lead-class`, { leadClass: "dead", reason: SENTENCE, revision: rev })).status).toBe(200);
+      if (retire) {
+        rev = (await read(w.ownerA, id)).body.revision;
+        expect((await w.request(w.ownerA, "POST", `/api/projects/${id}/retire`, { reason: "not_interested", revision: rev })).status).toBe(200);
+      }
+      if (assignTo) expect((await w.request(w.ownerA, "POST", `/api/projects/${id}/gc-assignment`, { membershipId: assignTo.membershipId })).status).toBe(201);
+      return id;
+    };
+    beforeAll(async () => {
+      gcA = await w.addMember(w.companyA, "general_contractor", "gc3-a29r@company-a.test");
+      const gcB = await w.addMember(w.companyA, "general_contractor", "gc4-a29r@company-a.test");
+      mineOpen = await typed(gcA, false);
+      theirsOpen = await typed(gcB, false);
+      mineRetired = await typed(gcA, true);
+      theirsRetired = await typed(gcB, true);
+    });
+    const list = async (m: Member, status: "open" | "retired") => ((await w.request(m, "GET", `/api/projects?status=${status}`)).body as Array<Record<string, unknown>>);
+
+    it("a job not assigned to him: the four keys are absent (not null) on the job and on the list", async () => {
+      for (const [id, status] of [[theirsOpen, "open"], [theirsRetired, "retired"]] as const) {
+        const one = (await read(gcA, id)).body;
+        const row = (await list(gcA, status)).find((r) => r.id === id)!;
+        expect(row).toBeTruthy();
+        for (const k of TYPED) {
+          expect(k in one, `GET /projects/:id ${k}`).toBe(false);
+          expect(k in row, `GET /projects ${k}`).toBe(false);
+        }
+        expect(JSON.stringify(one)).not.toContain(SENTENCE);
+        expect(JSON.stringify(row)).not.toContain(SENTENCE);
+        expect(row.lead_source).toBe("other"); // the rest of the row stays
+      }
+    });
+
+    it("a job assigned to him reads them on both reads", async () => {
+      const one = (await read(gcA, mineOpen)).body;
+      expect(one).toMatchObject({ next_action: SENTENCE, lead_source_other: SENTENCE, lead_class_reason: SENTENCE });
+      const row = (await list(gcA, "open")).find((r) => r.id === mineOpen)!;
+      expect(row).toMatchObject({ next_action: SENTENCE, lead_source_other: SENTENCE, lead_class_reason: SENTENCE });
+      const retired = (await list(gcA, "retired")).find((r) => r.id === mineRetired)!;
+      expect(retired).toMatchObject({ retirement_reason: "not_interested" });
+      expect(await read(gcA, mineRetired).then((r) => r.body.retirement_reason)).toBe("not_interested");
+    });
+
+    it("every other role reads them on every job", async () => {
+      for (const m of [w.ownerA, pm, w.estimatorA]) {
+        for (const id of [theirsOpen, mineOpen]) expect((await read(m, id)).body).toMatchObject({ next_action: SENTENCE, lead_source_other: SENTENCE, lead_class_reason: SENTENCE });
+        expect((await list(m, "open")).find((r) => r.id === theirsOpen)).toMatchObject({ next_action: SENTENCE });
+        expect((await list(m, "retired")).find((r) => r.id === theirsRetired)).toMatchObject({ retirement_reason: "not_interested" });
+      }
+    });
+  });
+
   describe("G3 and G5: names beside ids, the seller beside Lead from", () => {
     it("calls, consent, language history and arrived-by carry a name; the ids stay", async () => {
       const id = await open();
@@ -159,7 +222,11 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
       manage: () => w.request(m, "POST", `/api/projects/${id}/outcomes`, { kind: "bogus" }),
       consent: () => w.request(m, "POST", `/api/contact-points/${pointId}/consent`, { consentCall: true, revision: 999 }),
       leadFrom: () => w.request(m, "POST", `/api/projects/${id}/lead-type`, { leadType: "company", reason: "same" }),
-      language: () => w.request(m, "POST", `/api/projects/${id}/sales-language`, { salesLanguage: "en", note: "x", revision: 999 }),
+      // The real revision and a different language, so a refusal can only come from the role gate or the database trigger (058), not validation.
+      language: async () => {
+        const cur = (await read(w.ownerA, id)).body;
+        return w.request(m, "POST", `/api/projects/${id}/sales-language`, { salesLanguage: cur.sales_language === "en" ? "es" : "en", note: "x", revision: cur.revision });
+      },
       historyConfirm: () => w.request(m, "POST", `/api/history/${historyId}/select`, {}),
       movePin: () => w.request(m, "PATCH", `/api/properties/${propertyId}/location`, { lat: "x", lng: 0 }),
       dnc: () => w.request(m, "POST", `/api/customers/${contactId}/do-not-contact`, { channels: ["call"], revision: 999 }),
@@ -186,6 +253,21 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
       expect((await may(seller2)).dnc).toBe(false);
       expect((await may(pm)).consent).toBe(false);
       expect(who()).toHaveLength(5);
+    });
+
+    it("Sales given project.manage through the permission store: may.language stays false and the language write is refused (058)", async () => {
+      const seller3 = await w.addMember(w.companyA, "estimator", "seller3-a29r@company-a.test");
+      const before = (await read(seller3, id)).body;
+      expect(before.may.manage).toBe(false);
+      const granted = await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: seller3.membershipId, area: "pipeline", level: "full" });
+      expect(granted.status, JSON.stringify(granted.body)).toBe(201);
+      const cur = (await read(w.ownerA, id)).body;
+      const may = (await read(seller3, id)).body.may;
+      expect(may.manage).toBe(true);
+      expect(may.language).toBe(false);
+      const r = await w.request(seller3, "POST", `/api/projects/${id}/sales-language`, { salesLanguage: cur.sales_language === "en" ? "es" : "en", note: "x", revision: cur.revision });
+      expect([401, 403, 404]).toContain(r.status);
+      expect((await read(w.ownerA, id)).body.sales_language).toBe(cur.sales_language);
     });
 
     it("Crew cannot read the lead at all", async () => {

@@ -16,6 +16,9 @@
 - `dnc` is `customer.stop` plus `customer.read`, and for Sales only on a job they sold or are accountable for (the customer read's own-job rule).
 - `consent` is Owner/Admin; `leadFrom` is the commission lock (Owner/Admin).
 - Settled (coordinator, 2026-12-10): encounter-outcome notes, the visit's confirm note and the language-change note are withheld from a General contractor on an unassigned job, as call notes are. The assigned General contractor and every other role read them.
+- Settled (coordinator, 2026-12-10, review): the typed free text on the job itself (`next_action`, `lead_source_other`, `lead_class_reason`, `retirement_reason`) follows the same rule. A General contractor reads it only on a job assigned to him, on `GET /projects/:id` and on each row of `GET /projects`; otherwise the keys are absent, not null (`withoutTypedText()` in `server/projects.ts`). Every other role reads it as before. Open: `GET /pipeline` (`server/pipeline.ts`), `GET /properties/:id` (`server/properties.ts`) and the other lists still carry `next_action` to a General contractor; they are outside `server/projects.ts` and were not changed here.
+- Settled (coordinator, 2026-12-10, review): `may.language` is the Owner, an Admin or the Project manager with `project.manage`, as migration 058 allows only them (brief decision 6: Sales does not change it, even when given `project.manage` through the permission store). Tested with the real revision and a different language so the trigger runs, and with a Sales member granted Pipeline "full".
+- Noted (coordinator, 2026-12-10, nit): `may.dnc` is left as it is, on the safe side: it is `customer.stop` plus `customer.read` (plus own job for Sales), and may be true where the do-not-contact write is later narrowed.
 
 ## Checks
 

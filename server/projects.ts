@@ -127,6 +127,18 @@ const PROJECT_COLUMNS = `p.id, p.property_id, p.work_type, p.repeat_of, p.lead_s
   p.job_number, p.sales_language, p.inquiry_received_at, p.first_contact_at, p.retirement_reason, p.retired_at, p.revision,
   pr.address_line, pr.unit, pr.city`;
 
+/**
+ * A29 G1 (coordinator, 2026-12-10): typed free text on a job can carry an amount (plan row 299), so a General contractor reads these four
+ * only on a job assigned to him. The keys are absent, not null; every other role reads them as before.
+ */
+const TYPED_TEXT_KEYS = ["next_action", "lead_source_other", "lead_class_reason", "retirement_reason"] as const;
+export function withoutTypedText<T extends object>(row: T, readable: boolean): T {
+  if (readable) return row;
+  const copy = { ...row } as Record<string, unknown>;
+  for (const k of TYPED_TEXT_KEYS) delete copy[k];
+  return copy as T;
+}
+
 const withStep = <T extends { id: string; job_number: number }>(rows: T[], steps: Map<string, Step>) =>
   rows.map((r) => ({ ...r, jobNumber: formatJobNumber(r.job_number), step: steps.get(r.id)! }));
 
@@ -164,7 +176,7 @@ export function mayOnJob(actor: Actor, own: boolean) {
     manage,
     consent: manage && actor.role === "owner_admin",
     leadFrom: can(actor, "commission.manage"),
-    language: manage,
+    language: manage && (actor.role === "owner_admin" || actor.role === "project_manager"),
     historyConfirm: can(actor, "history.confirm"),
     movePin: can(actor, "property.manage"),
     dnc: can(actor, "customer.stop") && can(actor, "customer.read") && (actor.role !== "estimator" || own),
@@ -370,14 +382,19 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     return { status: out.created ? 201 : 200, body: out };
   }));
 
-  api.get("/projects", route("project.read", async (req, _a, c) => {
+  api.get("/projects", route("project.read", async (req, a, c) => {
     const status = req.query.status === "retired" ? "retired" : "open";
     const { rows } = await c.query(
       `select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.status = $1 and p.deleted_at is null
        order by p.next_action_due, p.created_at`,
       [status],
     );
-    return { body: withStep(rows, await stepsOf(c, rows.map((r) => r.id))) };
+    // A29 G1: a General contractor reads the typed text only on the jobs assigned to him.
+    let mine = new Set<string>();
+    if (a.role === "general_contractor") {
+      mine = new Set((await c.query<{ project_id: string }>("select project_id from project_gc_assignment where ended_at is null and membership_id = $1", [a.membershipId])).rows.map((r) => r.project_id));
+    }
+    return { body: withStep(rows, await stepsOf(c, rows.map((r) => r.id))).map((r) => withoutTypedText(r, a.role !== "general_contractor" || mine.has(r.id))) };
   }));
 
   // "Entered this period": how many jobs entered each step from the start of `from` up to the start of `to`, both YYYY-MM-DD,
@@ -431,7 +448,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const nameOf = (id: string | null) => (id ? names.get(id) ?? null : null);
     return {
       body: {
-        ...project,
+        ...withoutTypedText(project, noteOk),
         may: mayOnJob(a, f.own),
         mayText: contacts.some((ct: { points: { mayText: boolean }[] }) => ct.points.some((p) => p.mayText)),
         salesLanguageHistory: history.map(({ note, ...rest }) => ({ ...rest, changedByName: nameOf(rest.changedBy), ...(noteOk ? { note } : {}) })),

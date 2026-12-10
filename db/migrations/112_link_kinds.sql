@@ -94,6 +94,7 @@ declare
   v_kind text;
   v_sha text;
   v_tz text;
+  v_found boolean;
 begin
   select * into l from signed_link s where s.id = p_link;
   if not found or jsonb_array_length(l.files) <> 1 then
@@ -107,8 +108,9 @@ begin
   end if;
   if v_kind = 'change_order' then
     select * into v from estimate_version x where x.company_id = l.company_id and x.id = l.version_id;
+    v_found := found;
     select c.time_zone into v_tz from company c where c.id = l.company_id;
-    return found and v.state in ('approved', 'issued', 'accepted') and not version_is_superseded(v.company_id, v.id)
+    return v_found and v.state in ('approved', 'issued', 'accepted') and not version_is_superseded(v.company_id, v.id)
        and (v.state = 'accepted' or v.valid_until is null or (now() at time zone v_tz)::date <= v.valid_until);
   elsif v_kind in ('completion_certificate', 'warranty') then
     select * into cd from closeout_document x where x.company_id = l.company_id and x.agreement_id = l.agreement_id and x.kind = v_kind and x.sha256 = v_sha;

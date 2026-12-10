@@ -378,6 +378,11 @@ export function composeHandoffMessage(i: {
   return message;
 }
 
+/** The mailto: subject: the company and the paper's own words (the same map the body uses), so every paper has its own subject. */
+export function composeHandoffSubject(i: { readonly companyName: string; readonly purpose: DeliveryPurpose }): string {
+  return `${i.companyName}: ${PURPOSE_TEXT[i.purpose]}`;
+}
+
 /** The message as stored: the link replaced by "[link]", so the token is in no column (only its SHA-256 is). */
 export function redactLink(text: string, url: string): string {
   if (url === "") throw new RangeError("No link to redact");

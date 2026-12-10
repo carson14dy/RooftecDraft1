@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { attemptWithMessage, localDay, publicLink, sha256, tokenOf } from "./agreement-helpers";
+import { attemptWithMessage, erecordsConsent, localDay, publicLink, sha256, tokenOf } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, invoice, paymentApiWorld, pay, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
@@ -149,6 +149,28 @@ describe.skipIf(!hasDatabase)("A38a: link kinds for change orders, closeout pape
       await opens((await closeoutLink(c, "completion_certificate", cert)).token, "completion_certificate", "Certificate of completion", cert.sha256);
       const war = await closeoutDoc(c, "warranty");
       await opens((await closeoutLink(c, "warranty", war)).token, "warranty", "Warranty", war.sha256);
+    });
+
+    it("an emailed paper's mailto subject names that paper, not a quote or an agreement", async () => {
+      const email = (e: ExecutedAt) => ({ recipients: [{ projectContactId: e.owner.projectContactId, channel: "email_carson_mailbox", contactPointId: e.owner.emailPointId }] });
+      const subjectOf = (h: { handoff: { uri: string } }) => decodeURIComponent(new URL(h.handoff.uri).searchParams.get("subject") ?? "");
+      const { e, inv } = await moneyJob();
+      await erecordsConsent(w, e.owner, e.projectId, "email");
+      expect(subjectOf(await handoff(e, { ...email(e), purpose: "invoice", paymentDocumentId: inv.id }))).toMatch(/: your invoice$/);
+      const { receipt } = await receiptFor(e);
+      expect(subjectOf(await handoff(e, { ...email(e), purpose: "receipt", paymentDocumentId: receipt.id }))).toMatch(/: your payment receipt$/);
+      const memo = await creditMemo(inv.id);
+      expect(subjectOf(await handoff(e, { ...email(e), purpose: "credit_memo", paymentDocumentId: memo.id }))).toMatch(/: your credit memo$/);
+      const ch = await changeJob();
+      await erecordsConsent(w, ch.e.owner, ch.e.projectId, "email");
+      expect(subjectOf(await handoff(ch.e, { ...email(ch.e), purpose: "change_order", versionId: ch.versionId, agreementId: ch.e.agreementId }))).toMatch(/: your change order$/);
+      const c = await executedAt(w, "10000.00");
+      await physical(c);
+      await erecordsConsent(w, c.owner, c.projectId, "email");
+      const cert = await closeoutDoc(c, "completion_certificate");
+      expect(subjectOf(await handoff(c, { ...email(c), purpose: "completion_certificate", agreementId: c.agreementId, closeoutDocumentId: cert.id }))).toMatch(/: your certificate of completion$/);
+      const war = await closeoutDoc(c, "warranty");
+      expect(subjectOf(await handoff(c, { ...email(c), purpose: "warranty", agreementId: c.agreementId, closeoutDocumentId: war.id }))).toMatch(/: your warranty$/);
     });
 
     it("a paper delivered in person is still valid, and stays a draft for review", async () => {

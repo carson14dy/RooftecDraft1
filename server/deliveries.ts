@@ -14,6 +14,7 @@ import {
   boundFiles,
   canonicalJson,
   composeHandoffMessage,
+  composeHandoffSubject,
   deliveryRecheck,
   formatLongDay,
   initialDeliveryStatus,
@@ -735,7 +736,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       const uri =
         d.channel === "sms_carson_phone"
           ? `sms:${d.recipient_snapshot}?body=${encodeURIComponent(message)}`
-          : `mailto:${d.recipient_snapshot}?subject=${encodeURIComponent(`${co.legal_name ?? co.name}: ${d.purpose === "quote" ? "your quote" : "your agreement"}`)}&body=${encodeURIComponent(message)}`;
+          : `mailto:${d.recipient_snapshot}?subject=${encodeURIComponent(composeHandoffSubject({ companyName: co.legal_name ?? co.name, purpose: d.purpose }))}&body=${encodeURIComponent(message)}`;
       return { body: { status: "handed", message, uri, delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
     }
     // In person, or simulated: sent now, with no link. A simulated message is labelled and never reaches a customer.

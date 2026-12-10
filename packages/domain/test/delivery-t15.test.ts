@@ -8,6 +8,7 @@ import {
   type RecheckInput,
   boundFiles,
   composeHandoffMessage,
+  composeHandoffSubject,
   deliveryRecheck,
   initialDeliveryStatus,
   isMoneyPurpose,
@@ -56,6 +57,21 @@ describe("T15 delivery purposes", () => {
     for (const p of NEW) {
       expect(composeHandoffMessage({ companyName: "Synthetic Roofing Co", purpose: p, propertyLine: "100 Example Ave", linkUrl: null, expiresOnText: null, simulated: true })).toContain("Synthetic Roofing Co");
     }
+  });
+
+  it("the mailto subject is the company and the paper's own words, one per purpose and none the same", () => {
+    const subjects = DELIVERY_PURPOSES.map((p) => composeHandoffSubject({ companyName: "Synthetic Roofing Co", purpose: p }));
+    for (const s of subjects) expect(s).toMatch(/^Synthetic Roofing Co: your |: a reminder: your /);
+    expect(new Set(subjects).size).toBe(DELIVERY_PURPOSES.length);
+    const by = (p: DeliveryPurpose) => composeHandoffSubject({ companyName: "Synthetic Roofing Co", purpose: p });
+    expect(by("invoice")).toBe("Synthetic Roofing Co: your invoice");
+    expect(by("receipt")).toContain("receipt");
+    expect(by("credit_memo")).toContain("credit memo");
+    expect(by("change_order")).toContain("change order");
+    expect(by("completion_certificate")).toContain("certificate");
+    expect(by("warranty")).toContain("warranty");
+    expect(by("quote")).toContain("quote");
+    expect(by("agreement")).toContain("agreement");
   });
 
   it("binds its stored document only", () => {

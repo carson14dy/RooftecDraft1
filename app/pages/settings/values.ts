@@ -1,6 +1,6 @@
 // Settings, part 1 (A49): the values the generated board's Page(v) and PageAfter(v) read, built from the server's own
 // answers. A pure builder: no request, no hook, no DOM. The route fetches the data and supplies the actions; the sample
-// build keeps drawing from app/ui/legacy/Settings.logic.ts, and nothing here reads that file's sample rows.
+// build draws the same builder on its fixture (app/sample/settings-client.ts, A50b), and nothing here reads the sample's rows.
 //
 // A part with no server source sets its `has*` flag false (or leaves its list empty) and draws its first-use state:
 // the Spanish paperwork versions, the booking contact, the support contact until A20c supplies it, the rules pack, and (A50)

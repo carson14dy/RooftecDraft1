@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+// @ts-expect-error the port tool is plain JavaScript
+import { REWRITTEN } from "../../tools/port/port.mjs";
 import { boardProps, designHref } from "../../app/ui/dc";
 import { HOST_SERVED_EXTENSIONS, hostLimit, hostProblems, pageFile, textCopyName } from "../../draft/artifact-host";
 import { BOARDS, GROUPS } from "../../draft/boards";
@@ -31,7 +33,7 @@ describe("draft index", () => {
     for (const b of BOARDS) {
       expect(readdirSync(path.join(ROOT, "app/ui/generated"))).toContain(b.file + ".tsx");
       // a board whose logic was rewritten (tools/port REWRITTEN) has its module elsewhere and no legacy file
-      if (b.file !== "SignIn") expect(readdirSync(path.join(ROOT, "app/ui/legacy"))).toContain(b.file + ".logic.ts");
+      if (!Object.hasOwn(REWRITTEN, b.file)) expect(readdirSync(path.join(ROOT, "app/ui/legacy"))).toContain(b.file + ".logic.ts");
       else expect(readdirSync(path.join(ROOT, "app/ui/legacy"))).not.toContain(b.file + ".logic.ts");
     }
   });

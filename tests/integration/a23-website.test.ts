@@ -34,6 +34,30 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
     expect(JSON.stringify(r.body)).not.toMatch(/https?:|www\.|\.com/i);
   });
 
+  it("answers the company's time zone and what the viewer may do: file needs lead.create, and a stored Leads level of Read closes it for Sales, and a Tools level of None closes the route", async () => {
+    const setArea = (area: string, level: string) => w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area, level });
+    const canFile = async (m: Member) => (await website(m)).body;
+    const owner = await canFile(w.ownerA);
+    expect(owner.timeZone).toEqual(expect.stringMatching(/\S\/\S/));
+    expect(owner.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(owner.can).toEqual({ file: true });
+    expect((await canFile(pm)).can).toEqual({ file: true });
+    expect((await canFile(w.estimatorA)).can).toEqual({ file: true });
+    expect((await canFile(gc)).can).toEqual({ file: false });
+    try {
+      expect((await setArea("tools", "read")).status).toBe(201);
+      expect((await canFile(w.estimatorA)).can).toEqual({ file: true }); // filing is a Leads right, not a Tools one
+      expect((await setArea("leads", "read")).status).toBe(201);
+      expect((await canFile(w.estimatorA)).can).toEqual({ file: false });
+      expect((await setArea("tools", "none")).status).toBe(201);
+      expect((await website(w.estimatorA)).status).toBe(403);
+    } finally {
+      expect((await setArea("tools", "full")).status).toBe(201);
+      expect((await setArea("leads", "full")).status).toBe(201);
+    }
+    expect((await canFile(w.estimatorA)).can).toEqual({ file: true });
+  });
+
   it("a range other than today, 7d or 30d is refused", async () => {
     expect((await website(w.ownerA, "year")).status).toBe(400);
   });
@@ -44,8 +68,9 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
   it("counts by source and state, and the list, come from the inquiries in the range", async () => {
     openId = await inquiry("website_form", "11 Example Test Ln", 0, "Synthetic note one");
     filedId = await inquiry("website_form", "12 Example Test Ln", 1);
-    dismissedId = await inquiry("booking_request", "13 Example Test Ln", 2);
-    await inquiry("storm_opportunity", "14 Example Test Ln", 3);
+    dismissedId = await inquiry("website_form", "13 Example Test Ln", 2);
+    await inquiry("storm_opportunity", "14 Example Test Ln", 3); // not the Website tab's: Opportunity leads
+    await inquiry("booking_request", "17 Example Test Ln", 0); // not the Website tab's: the Calendar
     await inquiry("website_form", "15 Example Test Ln", 60); // outside 30 days
     const filed = await w.request(w.ownerA, "POST", `/api/inquiries/${filedId}/file`, { workType: "replacement", nextAction: "Call", nextActionDue: "2026-12-10" });
     expect(filed.status, JSON.stringify(filed.body)).toBe(201);
@@ -53,12 +78,14 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
 
     const r = await website(w.ownerA, "7d");
     expect(r.status).toBe(200);
-    expect(r.body.inquiries.count).toBe(4);
+    expect(r.body.inquiries.count).toBe(3);
     const by = (s: string) => r.body.inquiries.bySource.find((x: { source: string }) => x.source === s);
-    expect(by("website_form")).toMatchObject({ open: 1, filed: 1, dismissed: 0, count: 2 });
-    expect(by("booking_request")).toMatchObject({ open: 0, filed: 0, dismissed: 1, count: 1 });
-    expect(by("storm_opportunity")).toMatchObject({ open: 1, count: 1 });
-    expect(r.body.inquiries.list).toHaveLength(4);
+    expect(r.body.inquiries.bySource).toHaveLength(1);
+    expect(by("website_form")).toMatchObject({ open: 1, filed: 1, dismissed: 1, count: 3 });
+    expect(by("booking_request")).toBeUndefined();
+    expect(by("storm_opportunity")).toBeUndefined();
+    expect(JSON.stringify(r.body.inquiries.list)).not.toMatch(/14 Example Test Ln|17 Example Test Ln/);
+    expect(r.body.inquiries.list).toHaveLength(3);
     const item = (id: string) => r.body.inquiries.list.find((x: { id: string }) => x.id === id);
     expect(item(openId)).toMatchObject({ source: "website_form", state: "open", addressLine: "11 Example Test Ln", notes: "Synthetic note one", jobNumber: null });
     expect(item(filedId)).toMatchObject({ state: "filed" });
@@ -66,7 +93,7 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
     expect(item(dismissedId).state).toBe("dismissed");
     // today holds only today's; 30d still leaves out the 60-day-old one
     expect((await website(w.ownerA, "today")).body.inquiries.count).toBe(1);
-    expect((await website(w.ownerA, "30d")).body.inquiries.count).toBe(4);
+    expect((await website(w.ownerA, "30d")).body.inquiries.count).toBe(3);
   });
 
   it("the Project manager and Sales read the address and notes; the General contractor reads counts, sources, states, times and job numbers, and gets null address and notes", async () => {
@@ -77,7 +104,7 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
     }
     const r = await website(gc);
     expect(r.status).toBe(200);
-    expect(r.body.inquiries.count).toBe(4);
+    expect(r.body.inquiries.count).toBe(3);
     for (const x of r.body.inquiries.list) {
       expect(x.addressLine).toBeNull();
       expect(x.notes).toBeNull();

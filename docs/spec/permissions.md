@@ -104,6 +104,11 @@ An answer that carries a customer amount also needs the person's Customer amount
 - **The delivered default (A35 order settings).** Only a delivery recorded by an `agreement.manage` holder (Owner/Admin) takes its `receivedAs` from the order's pick-up or delivery choice; the General contractor's delivery saves with no stated receipt and writes no lien day, as before (A14.md:92).
 - **Where it is tested:** `tests/integration/a35-materials.test.ts` and the A15 sweep's named allowance.
 
+**Roof Layer Studio intake (draft 1, 2026-12-10, Carson).**
+- **`studio.import`:** previewing and saving a studio project file on a job. The Owner or an Admin only; it sits in no access-table area and no extra, so no stored change, added permission or grant opens it (like `index.manage`).
+- **Confirming a line** into a measurement is `measurement.write` (Measure's Full), as for any measurement.
+- **The studio's own price totals** are an internal reference, read only with `cost.read`: the Owner or an Admin, and Sales or the Project manager with "Sees internal costs". The General contractor and Crew never see them. The database says the same (migration 140's `can_read_studio_estimate`, behind the view `studio_import_estimate_visible`; the base table is not readable by the app role).
+
 **Tests.** `tests/unit/authorize.test.ts`, `tests/unit/access.test.ts` (the matrix over every area that exists, the lists of pending and not-built cells, the locks against every stored row), `tests/integration/a14-roles.test.ts` (the seats, the Owner and Admin rules, approval and hand-over in the route and the database, the General contractor's writes, the permission store and the lock proof), and the extended t4, t5, t11, t14 and t15 files.
 
 ## Enforcement

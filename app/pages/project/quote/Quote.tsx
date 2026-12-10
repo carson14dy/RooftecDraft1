@@ -67,7 +67,7 @@ function Box({ id, title, close, closeAria, width, children }: { id: string; tit
   );
 }
 
-type Result = { ok: true } | { ok: false; message: string };
+type Result = { ok: true } | { ok: false; message: string; status?: number };
 
 /** K6: a reason is typed, and nothing happens until it is. */
 function ReasonDialog(p: { id: string; title: string; hint: string; label: string; confirm: string; close: () => void; run: (reason: string) => Promise<Result>; done: () => void }) {
@@ -337,7 +337,7 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
   );
 }
 
-const asResult = (r: { ok: true } | { ok: false; message: string }): Result => (r.ok ? { ok: true } : { ok: false, message: r.message });
+const asResult = (r: { ok: true } | { ok: false; message: string; status?: number }): Result => (r.ok ? { ok: true } : { ok: false, message: r.message, status: r.status });
 
 export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
@@ -362,7 +362,7 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
   dataR.current = data;
   const busyR = useRef(false);
   // The idempotency keys: one per act, kept while it is retried, renewed once it has succeeded or its inputs have changed.
-  const keys = useRef({ prep: newKey(), tp: newKey(), acc: newKey(), signed: newKey() });
+  const keys = useRef({ prep: newKey(), prepSig: "", tp: newKey(), tpSig: "", acc: newKey(), accSig: "", signed: newKey() });
   const tpPrepared = useRef<{ price: string; ref: VersionRef } | null>(null);
   const patch = useCallback((p: Partial<UiState>) => setUi((u) => ({ ...u, ...p })), []);
   const say = useCallback((s: string) => setStatus(s), []);
@@ -403,6 +403,11 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
       setDlg(null);
       clearCompare();
     };
+    // A refusal that says the record moved on (409): the version the person was reading stays shown, with the refusal on it, instead of the newest taking its place.
+    const hold = (id: string) => {
+      setParams({ version: id }, { replace: true });
+      reload();
+    };
     const refreshed = (message: string) => {
       setStatus(message);
       reload();
@@ -429,7 +434,7 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
             refreshed(tp("Version {1} was approved.", det.version.number));
           } else {
             patch({ ap: { ...uiR.current.ap, msg: r.message } });
-            if (r.status === 409) reload();
+            if (r.status === 409) hold(det.version.id);
           }
         });
       },
@@ -452,7 +457,6 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         });
       },
       openPrepare: () => {
-        keys.current.prep = newKey();
         patch({ sheet: "prep", prep: NO_PREP, prepErr: "" });
       },
       prepGo: () => {
@@ -491,9 +495,20 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
           steepAddOns.push({ sectionId: sec, perSquare: m.text, reason: pr.stWhy.trim() });
         }
         const workNotIncluded = pr.notIncl.split("\n").map((l) => l.trim()).filter(Boolean);
+        // The same request keeps its key, so a retry after a lost answer replays the version that request made; an edited one gets a new key.
+        const head = curNow()?.id ?? null;
+        const sig = JSON.stringify([head, pricing, extras, workNotIncluded, laborOverrides, steepAddOns]);
+        if (keys.current.prepSig !== sig) {
+          keys.current.prep = newKey();
+          keys.current.prepSig = sig;
+        }
         void run(async () => {
-          const r = await prepareVersion(jobId, { idempotencyKey: keys.current.prep, expectedHeadVersionId: curNow()?.id ?? null, pricing, extras, workNotIncluded, laborOverrides, steepAddOns }, fetch);
-          if (!r.ok) return patch({ prepErr: r.message });
+          const r = await prepareVersion(jobId, { idempotencyKey: keys.current.prep, expectedHeadVersionId: head, pricing, extras, workNotIncluded, laborOverrides, steepAddOns }, fetch);
+          if (!r.ok) {
+            patch({ prepErr: r.message });
+            if (r.status === 409) reload();
+            return;
+          }
           keys.current.prep = newKey();
           setUi((u) => ({ ...u, sheet: "", prep: NO_PREP, prepErr: "" }));
           setParams({}, { replace: true });
@@ -523,6 +538,12 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         if (!det || !det.version.documentSha256) return;
         if (!how) return patch({ accE: t("Choose how the customer accepted.") });
         const doc = det.version.documentSha256;
+        // The same request keeps its key (a retry replays); a changed one gets a new key.
+        const sig = JSON.stringify([det.version.id, det.version.revision, how, note]);
+        if (keys.current.accSig !== sig) {
+          keys.current.acc = newKey();
+          keys.current.accSig = sig;
+        }
         void run(async () => {
           const r = await acceptVersion({ ...refOf(det), documentSha256: doc }, { way: how, note, signed: det.signedCopy, key: keys.current.acc }, fetch);
           if (r.ok) {
@@ -531,7 +552,7 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
             refreshed(tp("Version {1} was accepted.", det.version.number));
           } else {
             patch({ accE: r.message });
-            if (r.status === 409) reload();
+            if (r.status === 409) hold(det.version.id);
           }
         });
       },
@@ -553,9 +574,11 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         if (!ok) return;
         void run(async () => {
           // A draft prepared for another price is not approved: the price the person confirmed is the one that goes.
-          if (tpPrepared.current && tpPrepared.current.price !== ok.price) {
-            tpPrepared.current = null;
+          const sig = JSON.stringify([curNow()?.id ?? null, ok.price]);
+          if (tpPrepared.current && tpPrepared.current.price !== ok.price) tpPrepared.current = null;
+          if (!tpPrepared.current && keys.current.tpSig !== sig) {
             keys.current.tp = newKey();
+            keys.current.tpSig = sig;
           }
           const r = await typedFinalPrice({ projectId: jobId, headId: curNow()?.id ?? null, total: ok.price, validUntil: ok.until || null, key: keys.current.tp, prepared: tpPrepared.current?.ref ?? null }, fetch);
           if (r.prepared) tpPrepared.current = { price: ok.price, ref: r.prepared };
@@ -639,6 +662,14 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
   }, [side, ui.sheet, act, patch]);
 
   const closeDlg = () => setDlg(null);
+  /** A refusal that says the version moved on keeps this version shown, with the refusal on its dialog. */
+  const held = (v: QuoteVersionHead, r: Result): Result => {
+    if (!r.ok && r.status === 409) {
+      setParams({ version: v.id }, { replace: true });
+      reload();
+    }
+    return r;
+  };
   const finished = (message: string) => () => {
     setDlg(null);
     setStatus(message);
@@ -652,17 +683,17 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
       case "return":
         return (
           <ReasonDialog id="kit-k-K6" title={tp("Return version {1}", x.number)} hint={t("The preparer prepares a new version with the change. A returned version is never approved.")} label={t("Why it is returned")} confirm={t("Return")}
-            close={closeDlg} run={async (reason) => asResult(await returnVersion(x, reason, fetch))} done={finished(tp("Version {1} was returned.", x.number))} />
+            close={closeDlg} run={async (reason) => held(x, asResult(await returnVersion(x, reason, fetch)))} done={finished(tp("Version {1} was returned.", x.number))} />
         );
       case "void":
         return (
           <ReasonDialog id="kit-k-K6" title={tp("Void version {1}", x.number)} hint={t("A voided version can no longer be sent or accepted. It stays in the history.")} label={t("Why it is voided")} confirm={t("Void")}
-            close={closeDlg} run={async (reason) => asResult(await voidVersion(x, reason, fetch))} done={finished(tp("Version {1} was voided.", x.number))} />
+            close={closeDlg} run={async (reason) => held(x, asResult(await voidVersion(x, reason, fetch)))} done={finished(tp("Version {1} was voided.", x.number))} />
         );
       case "decline":
         return (
           <ReasonDialog id="kit-k-K6" title={tp("Mark version {1} declined", x.number)} hint={t("The customer said no. What did they say?")} label={t("What the customer said")} confirm={t("Mark declined")}
-            close={closeDlg} run={async (reason) => asResult(await declineVersion(x, reason, fetch))} done={finished(tp("Version {1} was marked declined.", x.number))} />
+            close={closeDlg} run={async (reason) => held(x, asResult(await declineVersion(x, reason, fetch)))} done={finished(tp("Version {1} was marked declined.", x.number))} />
         );
       case "failed":
         return (

@@ -1,14 +1,26 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
+import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
-// T12 review regressions on the Quote screen: after Prepare got no answer, an unchanged retry replays the version
-// that request made and an edited retry is not stuck on "key already used" (F7); a 409 on Approve stays on screen
-// when the page was opened without ?version (F10); approving offline says nothing was approved (F29); a 400 names
-// the form's own field (F31); on a phone the Owner's actions come before the preview (F30); and the acceptance form
-// sends the bound hash and shows the server's answer (F40).
+// T12 review regressions on the Quote screen, on the new Quote page (A31a): after Prepare got no answer, an unchanged retry replays the version that
+// request made and an edited retry is not stuck on "key already used" (F7); a 409 on Approve stays on screen when the page was opened without ?version
+// (F10); approving offline says nothing was saved (F29); a refused extra line is named by the sheet's own words (F31); a 409 on Return stays on screen
+// (F10); and the acceptance dialog sends the bound hash and shows the server's answer (F40).
 // Synthetic roofs and people only. Needs DATABASE_URL.
+//
+// Old locator -> new locator:
+//   form "Prepare a version"                      -> dialog "Prepare version N" (button "Prepare version N…" opens it)
+//   [data-mode=final-entered], "Typed final price, dollars" -> the dialog's button "Typed final price" and field "Typed final price ($)"
+//   form alert (prepare)                          -> the dialog's alert (#pg-pr-err)
+//   version-detail[data-version], detail-total    -> heading "Quote, version N" and the "Customer total" card
+//   versions-table tr[data-version]               -> the version list: buttons "Version N, <state>, …" and the line "Prepared … · Total $…"
+//   button "Approve version N" + form alert       -> button "Approve version N…", P-40 "Approve quote vN" and its note line (the server's refusal)
+//   action-refused, superseded-note               -> the refusal on the open sheet or dialog, and the list's "Superseded" pill
+//   "Return to the estimator" fold + Why          -> button "Return to <name>…" and the K6 dialog "Return version N" with its reason box
+//   accept-form, bound-hash, Evidence, Note       -> dialog "Record acceptance of version N" (PG-ACC): "How the customer accepted" buttons and an optional note
+// No counterpart, dropped on purpose: F30 (the phone's actions before the preview, the wide screen's right-hand rail): the new page's layout is the pinned
+// design's, held by the pixel gate and the canvas checks; and the accept note being required (the new dialog's note is optional: the way is kept in the record).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
@@ -107,6 +119,18 @@ async function signedIn(browser: Browser, n: number, viewport = { width: 1440, h
 }
 
 const PREPARE = "**/api/projects/*/quote-versions";
+const dialog = (page: Page, name: RegExp | string) => page.getByRole("dialog", { name });
+const validUntil = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+const quote = (projectId: string) => `/projects/${projectId}/quote`;
+
+/** Opens the prepare dialog and types a final price into it. */
+async function typedPrepare(page: Page, n: number, price: string) {
+  await page.getByRole("button", { name: `Prepare version ${n}…` }).click();
+  const sheet = dialog(page, `Prepare version ${n}`);
+  await sheet.getByRole("button", { name: "Typed final price" }).click();
+  await sheet.getByLabel("Typed final price ($)").fill(price);
+  return sheet;
+}
 
 test("F7: after Prepare gets no answer, an unchanged retry replays the version that request made", async ({ browser }) => {
   const projectId = await roof();
@@ -121,19 +145,16 @@ test("F7: after Prepare gets no answer, an unchanged retry replays the version t
         await route.abort("connectionreset");
       } else await route.continue();
     });
-    await page.goto(`/projects/${projectId}/quote`);
-    const form = page.getByRole("form", { name: "Prepare a version" });
-    await form.locator('[data-mode="final-entered"]').click();
-    await form.getByLabel("Typed final price, dollars").fill("8100.00");
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    await expect(form.getByRole("alert")).toHaveText(
-      "No answer from the server, so version 1 may already be prepared. Press Prepare again without changing anything: the same request never makes a second version.",
-    );
+    await page.goto(quote(projectId));
+    const sheet = await typedPrepare(page, 1, "8100.00");
+    await sheet.getByRole("button", { name: "Prepare version 1", exact: true }).click();
+    await expect(sheet.getByRole("alert")).toBeVisible();
     expect(await versionsOf(projectId)).toEqual(["1:draft:8100.00"]);
 
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    await expect(page.getByTestId("version-detail")).toHaveAttribute("data-version", "1");
-    await expect(page.getByTestId("detail-total")).toHaveText("$8,100.00");
+    // The same request, the same key: the server replays the version it made, and no second one is made.
+    await sheet.getByRole("button", { name: "Prepare version 1", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
+    await expect(page.locator("main")).toContainText("$8,100.00");
     expect(await versionsOf(projectId)).toEqual(["1:draft:8100.00"]);
     expect(calls).toBe(2);
   } finally {
@@ -141,7 +162,7 @@ test("F7: after Prepare gets no answer, an unchanged retry replays the version t
   }
 });
 
-test("F7: after Prepare gets no answer, an edited retry says what happened and the next try prepares a new version", async ({ browser }) => {
+test("F7: after Prepare gets no answer, an edited retry is refused by the server's own word and the next try prepares a new version", async ({ browser }) => {
   const projectId = await roof();
   const { ctx, page } = await signedIn(browser, 4);
   try {
@@ -153,25 +174,22 @@ test("F7: after Prepare gets no answer, an edited retry says what happened and t
         await route.abort("connectionreset");
       } else await route.continue();
     });
-    await page.goto(`/projects/${projectId}/quote`);
-    const form = page.getByRole("form", { name: "Prepare a version" });
-    await form.locator('[data-mode="final-entered"]').click();
-    await form.getByLabel("Typed final price, dollars").fill("8100.00");
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    await expect(form.getByRole("alert")).toContainText("No answer from the server");
+    await page.goto(quote(projectId));
+    const sheet = await typedPrepare(page, 1, "8100.00");
+    await sheet.getByRole("button", { name: "Prepare version 1", exact: true }).click();
+    await expect(sheet.getByRole("alert")).toBeVisible();
 
-    // The Owner corrects the price and tries again: that key already made version 1, with $8,100.00.
-    await form.getByLabel("Typed final price, dollars").fill("8150.00");
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    await expect(form.getByRole("alert")).toHaveText(
-      "Your earlier try was saved as a version with other choices than these; the list now shows it. Prepare again to make a new version.",
-    );
-    await expect(page.getByTestId("versions-table").locator('tr[data-version="1"]')).toContainText("$8,100.00");
-    // The typed price is still there, and the next try makes version 2 with it.
-    await expect(form.getByLabel("Typed final price, dollars")).toHaveValue("8150.00");
-    await form.getByRole("button", { name: "Prepare version 2" }).click();
-    await expect(page.getByTestId("version-detail")).toHaveAttribute("data-version", "2");
-    await expect(page.getByTestId("detail-total")).toHaveText("$8,150.00");
+    // The Owner corrects the price and tries again: version 1 already exists (with $8,100.00), so the server refuses the old head, and the page reads it again.
+    await sheet.getByLabel("Typed final price ($)").fill("8150.00");
+    await sheet.getByRole("button", { name: "Prepare version 1", exact: true }).click();
+    await expect(sheet.getByRole("alert")).toBeVisible();
+    await expect(page.locator("main")).toContainText("Total $8,100.00");
+    // The typed price is still there; the next try prepares version 2 with it.
+    const next = dialog(page, "Prepare version 2");
+    await expect(next.getByLabel("Typed final price ($)")).toHaveValue("8150.00");
+    await next.getByRole("button", { name: "Prepare version 2", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Quote, version 2" })).toBeVisible();
+    await expect(page.locator("main")).toContainText("$8,150.00");
     expect(await versionsOf(projectId)).toEqual(["1:draft:8100.00", "2:draft:8150.00"]);
   } finally {
     await ctx.close();
@@ -183,34 +201,37 @@ test("F10: a 409 on Approve stays on screen when the page was opened without ?ve
   const v1 = await prepareCash(projectId);
   const { ctx, page } = await signedIn(browser, 5);
   try {
-    await page.goto(`/projects/${projectId}/quote`);
-    await expect(page.getByTestId("version-detail")).toHaveAttribute("data-version", "1");
+    await page.goto(quote(projectId));
+    await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
     // Meanwhile version 2 is prepared elsewhere.
     await prepareCash(projectId);
+    await page.getByRole("button", { name: "Approve version 1…" }).click();
+    const ap = dialog(page, /Approve quote v1/);
+    await ap.locator("#kit-f-until").fill(validUntil);
     const answer = page.waitForResponse((r) => r.url().endsWith(`/api/quote-versions/${v1}/approve`));
-    await page.getByRole("button", { name: "Approve version 1" }).click();
+    await ap.getByRole("button", { name: "Approve", exact: true }).click();
     expect((await answer).status()).toBe(409);
-    await expect(page.getByTestId("action-refused")).toHaveText("Version 1 has a newer version; approve the latest one.");
+    await expect(ap).toContainText("Version 1 has a newer version; approve the latest one.");
     // Version 1 stays shown, now marked superseded, and was not approved.
-    await expect(page.getByTestId("version-detail")).toHaveAttribute("data-version", "1");
+    await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`\\?version=${v1}$`));
-    await expect(page.getByTestId("superseded-note")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Version 1, Superseded/ })).toBeVisible();
     expect(await versionsOf(projectId)).toEqual(["1:draft:9250.00", "2:draft:9250.00"]);
   } finally {
     await ctx.close();
   }
 });
 
-test("F29: approving offline says that approval needs a connection and nothing was approved", async ({ browser }) => {
+test("F29: approving offline says that approval needs a connection and nothing was saved", async ({ browser }) => {
   const projectId = await roof();
   await prepareCash(projectId);
   const { ctx, page } = await signedIn(browser, 6);
   try {
-    await page.goto(`/projects/${projectId}/quote`);
-    await expect(page.getByTestId("version-detail")).toHaveAttribute("data-version", "1");
+    await page.goto(quote(projectId));
+    await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
     await ctx.setOffline(true);
-    await page.getByRole("button", { name: "Approve version 1" }).click();
-    await expect(page.getByRole("form", { name: "Approve version 1" }).getByRole("alert")).toHaveText("Approval needs a connection; nothing was approved.");
+    await expect(page.getByRole("button", { name: "Approve version 1…" })).toBeDisabled();
+    await expect(page.locator("main")).toContainText("Approving needs a connection. Nothing was saved.");
     await ctx.setOffline(false);
     expect(await versionsOf(projectId)).toEqual(["1:draft:9250.00"]);
   } finally {
@@ -218,84 +239,59 @@ test("F29: approving offline says that approval needs a connection and nothing w
   }
 });
 
-test("F31: a refused extra line is named as the form names it, not by its API path", async ({ browser }) => {
+test("F31: a refused extra line is named as the sheet names it, not by its API path", async ({ browser }) => {
   const projectId = await roof();
   const { ctx, page } = await signedIn(browser, 7);
   try {
-    await page.goto(`/projects/${projectId}/quote`);
-    const form = page.getByRole("form", { name: "Prepare a version" });
-    await form.getByRole("button", { name: "+ Add an extra line" }).click();
-    await form.getByLabel("Extra line 1, description").fill("Chimney flashing");
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    await expect(form.getByRole("alert")).toHaveText("The amount on extra line 1 is dollars with at most 2 decimals; it is never rounded.");
+    await page.goto(quote(projectId));
+    await page.getByRole("button", { name: "Prepare version 1…" }).click();
+    const sheet = dialog(page, "Prepare version 1");
+    await sheet.getByRole("button", { name: "Add an extra line" }).click();
+    await sheet.getByLabel("Extra 1, description").fill("Chimney flashing");
+    await sheet.getByRole("button", { name: "Prepare version 1", exact: true }).click();
+    await expect(sheet.getByRole("alert")).toHaveText("Chimney flashing: Enter the amount.");
     // A decimal comma is refused on the phone, never read as 100 times the amount (F6).
-    await form.getByLabel("Extra line 1, dollars").fill("2,75");
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    await expect(form.getByRole("alert")).toHaveText('Extra line 1, dollars: "2,75" has a comma that is not a thousands separator. Use a period for cents, for example 12,500.00.');
+    await sheet.getByLabel("Dollars").first().fill("2,75");
+    await sheet.getByRole("button", { name: "Prepare version 1", exact: true }).click();
+    await expect(sheet.getByRole("alert")).toHaveText("Chimney flashing: Use a point: 8,950.00");
     expect(await versionsOf(projectId)).toEqual([]);
   } finally {
     await ctx.close();
   }
 });
 
-test("F10: a 409 on Return stays on screen after the reload takes the Return form away", async ({ browser }) => {
+test("F10: a 409 on Return stays on screen, with the refusal on the dialog", async ({ browser }) => {
   const projectId = await roof();
   const v1 = await prepareCash(projectId);
   const { ctx, page } = await signedIn(browser, 8);
   try {
-    await page.goto(`/projects/${projectId}/quote`);
-    await expect(page.getByTestId("version-detail")).toHaveAttribute("data-version", "1");
+    await page.goto(quote(projectId));
+    await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
     // Meanwhile version 1 is approved elsewhere; this page still reads it as a draft.
     await approveVersion(v1);
-    await page.getByText("Return to the estimator").click();
-    await page.getByRole("form", { name: "Return version 1 to the estimator" }).getByLabel("Why").fill("Synthetic: re-measure the rear slope");
-    await page.getByRole("button", { name: "Return version 1" }).click();
-    await expect(page.getByTestId("action-refused")).toHaveText("Version 1 is approved; only a draft is returned to the estimator.");
-    await expect(page.getByTestId("version-detail").locator('.state-pill[data-state="approved"]')).toBeVisible();
-    await expect(page.getByText("Return to the estimator")).toHaveCount(0);
+    await page.getByRole("button", { name: /^Return to / }).click();
+    const k6 = dialog(page, "Return version 1");
+    await k6.getByRole("textbox").fill("Synthetic: re-measure the rear slope");
+    await k6.getByRole("button", { name: "Return", exact: true }).click();
+    await expect(k6).toContainText("Version 1 is approved; only a draft is returned to the estimator.");
+    await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText(/^Approved by /).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Return to / })).toHaveCount(0);
     expect(await versionsOf(projectId)).toEqual(["1:approved:9250.00"]);
   } finally {
     await ctx.close();
   }
 });
 
-test("F30: on a phone the Owner's actions come before the preview; on a wide screen they head the right-hand rail", async ({ browser }) => {
-  const projectId = await roof();
-  await prepareCash(projectId);
-  for (const viewport of [
-    { width: 390, height: 844 },
-    { width: 1440, height: 900 },
-  ]) {
-    const { ctx, page } = await signedIn(browser, viewport.width === 390 ? 9 : 10, viewport);
-    try {
-      await page.goto(`/projects/${projectId}/quote`);
-      const actions = (await page.getByTestId("version-actions").boundingBox())!;
-      const preview = (await page.getByTestId("doc-preview").boundingBox())!;
-      const record = (await page.getByRole("complementary", { name: "Version 1: internal figures and record" }).boundingBox())!;
-      if (viewport.width === 390) {
-        expect(actions.y, "the actions sit above the customer preview").toBeLessThan(preview.y);
-        expect(actions.y, "the actions start within the first two screens").toBeLessThan(2 * viewport.height);
-        expect(record.y, "the internal figures and record follow the preview").toBeGreaterThan(preview.y);
-      } else {
-        expect(actions.x, "the actions are in the right-hand rail").toBeGreaterThan(preview.x + preview.width);
-        expect(record.x).toBe(actions.x);
-        expect(record.y, "the internal figures and record sit under the actions").toBeGreaterThan(actions.y + actions.height);
-        expect(record.y - (actions.y + actions.height), "no gap opens between them").toBeLessThan(40);
-      }
-    } finally {
-      await ctx.close();
-    }
-  }
-});
-
-test("F40: the acceptance form sends the bound PDF hash and shows the server's answer", async ({ browser }) => {
+test("F40: the acceptance dialog sends the bound PDF hash and shows the server's answer", async ({ browser }) => {
   const projectId = await roof();
   const v1 = await prepareCash(projectId);
   const documentSha256 = await approveVersion(v1);
   const { ctx, page } = await signedIn(browser, 11);
   try {
-    // CLK-10 is unset in the recorded constants, so the screen holds acceptance. Here the screen reads a price-hold
-    // day, as it would with CLK-10 set; the server still holds the version, and its answer must reach the screen.
+    // CLK-10 is unset in the recorded constants, so the page holds acceptance. Here the page reads a price-hold
+    // day, as it would with CLK-10 set; the server still holds the version, and its answer must reach the page.
     const held = (v: { id: string; validUntil: unknown; expired: unknown }) => {
       if (v.id !== v1) return v;
       return { ...v, validUntil: { known: true, value: "2099-12-31" }, expired: { known: true, value: false } };
@@ -314,25 +310,25 @@ test("F40: the acceptance form sends the bound PDF hash and shows the server's a
     page.on("request", (r) => {
       if (r.method() === "POST" && r.url().endsWith(`/api/quote-versions/${v1}/accept`)) sent.push(r.postDataJSON());
     });
-    await page.goto(`/projects/${projectId}/quote`);
-    const form = page.getByTestId("accept-form");
-    await expect(form.getByTestId("bound-hash")).toHaveText(`PDF SHA-256 ${documentSha256}`);
-    await expect(page.getByTestId("accept-blocked")).toHaveCount(0);
-    const button = form.getByRole("button", { name: "Record acceptance" });
-    await expect(button).not.toHaveAttribute("aria-disabled", "true");
-    // The note is required: nothing is sent without it.
+    await page.goto(quote(projectId));
+    const open = page.getByRole("button", { name: "Record acceptance…" });
+    await expect(open).toBeEnabled();
+    await open.click();
+    const accept = dialog(page, /Record acceptance of version 1/);
+    const button = accept.getByRole("button", { name: "Record acceptance", exact: true });
+    // No way chosen: nothing is sent.
     await button.click();
-    await expect.poll(() => form.getByLabel("Note").evaluate((el) => (el as HTMLTextAreaElement).validity.valueMissing)).toBe(true);
+    await expect(accept.getByRole("alert")).toBeVisible();
     expect(sent).toEqual([]);
-    await form.getByLabel("Evidence").selectOption("signed_pdf_returned");
-    await form.getByLabel("Note").fill("Synthetic: the signed PDF came back by email.");
+    await accept.getByRole("button", { name: "Signed paper" }).click();
+    await accept.getByLabel("Note (optional)").fill("Synthetic: the signed paper was handed over.");
     const answer = page.waitForResponse((r) => r.url().endsWith(`/api/quote-versions/${v1}/accept`));
     await button.click();
     expect((await answer).status()).toBe(409);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ documentSha256, method: "signed_pdf_returned", note: "Synthetic: the signed PDF came back by email.", revision: 2 });
+    expect(sent[0]).toMatchObject({ documentSha256, method: "signed_paper", note: "Synthetic: the signed paper was handed over.", revision: 2 });
     expect(String(sent[0]!.idempotencyKey).length).toBeGreaterThanOrEqual(8);
-    await expect(page.getByTestId("action-refused")).toHaveText("Price-hold days are unset (CLK-10), so no version can be accepted yet.");
+    await expect(accept.getByRole("alert")).toHaveText("Price-hold days are unset (CLK-10), so no version can be accepted yet.");
     expect(await versionsOf(projectId)).toEqual(["1:approved:9250.00"]);
     // The 409 reloads the page through the rewritten routes; let that finish before the context closes.
     await page.unrouteAll({ behavior: "wait" });

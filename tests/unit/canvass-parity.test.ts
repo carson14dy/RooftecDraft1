@@ -118,7 +118,9 @@ describe("the Canvass values equal the design logic's on the registry's values (
         for (const k of ["pgListH", "pgFOn", "pgWrapCls", "pgListOn", "pgListNone", "pgNoneText"]) expect(got[k], k).toEqual(want[k]);
         // The first 100 rows, in the design's order (the live list is ordered by id, as the design's registry is).
         const row = (r: Any) => pick(r, ["status", "dot", "foot", "notes", "cls"]);
-        expect((got.pgRows as Any[]).map(row)).toEqual((want.pgRows as Any[]).map(row));
+        // The one deliberate difference: the live notes words end "on file" ("3 notes on file"), so no typed "3 notes" can be read as the pattern row (A42b review, tests/unit/words-screens.test.ts).
+        const live = (r: Any) => ({ ...row(r), notes: String(r.notes).replace(/ on file$/, "") });
+        expect((got.pgRows as Any[]).map(live)).toEqual((want.pgRows as Any[]).map(row));
         expect((got.pgRows as Any[]).length).toBe((want.pgRows as Any[]).length);
         // A row's assignee: the design names it; the live row names it when a territory row gives the name.
         const named = R.BUILDING_ASSIGNED[SETS[territory]!] ? `assigned to ${R.PEOPLE[R.BUILDING_ASSIGNED[SETS[territory]!]].name}` : "not assigned";

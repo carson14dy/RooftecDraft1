@@ -95,6 +95,14 @@ describe("P-101: the owner line, only as the A41 drawer gives it for the role", 
     expect(drawerBag(input({ role: "general_contractor", drawer: ok(d) })).kitBdAddrLine).toBe("unknown");
     expect(bd(input({ role: "general_contractor", drawer: ok(drawer()) })).ownerOn).toBe(false);
   });
+  it("an allowed role with no parcel at the building still gets the line, as unknown: the answer's owner key is present (never inferred from absence)", () => {
+    const d = drawer({ parcel: { count: 0, parcelId: null, address: null }, owner: { line: "Owner on record: unknown", occupiedLine: null } });
+    for (const role of ["owner_admin", "project_manager", "estimator"]) {
+      const k = bd(input({ role, drawer: ok(d) }));
+      expect(k.ownerOn, role).toBe(true);
+      expect(k.owner, role).toBe("unknown");
+    }
+  });
   it("an owner line that is unknown stays unknown", () => {
     const d = drawer({ owner: { line: "Owner on record: unknown", occupiedLine: null } });
     const k = bd(input({ drawer: ok(d) }));

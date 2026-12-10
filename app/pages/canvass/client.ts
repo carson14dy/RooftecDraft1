@@ -162,12 +162,8 @@ export async function fetchExport(): Promise<{ blob: Blob; filename: string }> {
     throw new ApiError(0, "offline", EXPORT_OFFLINE);
   }
   if (!res.ok) {
-    let data: { error?: string; code?: string; message?: string } | null = null;
-    try {
-      data = (await res.json()) as typeof data;
-    } catch {
-      data = null;
-    }
+    type Refusal = { error?: string; code?: string; message?: string };
+    const data: Refusal | null = await (res.json() as Promise<Refusal>).catch(() => null);
     throw new ApiError(res.status, data?.error ?? data?.code ?? "error", data?.message ?? `Request failed (${res.status}).`);
   }
   let blob: Blob;

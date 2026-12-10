@@ -246,6 +246,54 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     await expect(insertAs(w.crewA, w.companyA, b, "status", ["not_visited"])).rejects.toThrow(/only an active Owner\/Admin/);
   });
 
+  it("never tells the General contractor of Do not knock: no status, reason, event or name on it; every recording role still reads it (design D113.2)", async () => {
+    const lat = 43.7060;
+    const lng = -96.7060;
+    const b = await building(w, lat, lng);
+    const other = await building(w, lat + 0.0005, lng);
+    const win = `west=${lng - 0.001}&south=${lat - 0.001}&east=${lng + 0.001}&north=${lat + 0.001}`;
+    expect((await w.request(w.estimatorA, "POST", `/api/canvass/buildings/${b}/events`, status("no_answer"))).status).toBe(201);
+    expect((await w.request(w.estimatorA, "POST", `/api/canvass/buildings/${b}/events`, dnk("asked_not_to_return"))).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, note())).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${other}/events`, status("not_visited"))).status).toBe(201);
+    // Every role that records still reads the status, its reason and who set it.
+    const seen: string[] = [];
+    for (const m of [w.ownerA, w.estimatorA, pm]) {
+      const d = (await w.request(m, "GET", `/api/canvass/buildings/${b}`)).body;
+      expect(d).toMatchObject({ status: "do_not_knock", dnkReason: "asked_not_to_return", statusWords: "Do not knock" });
+      expect(d.history.some((h: { status: string | null }) => h.status === "do_not_knock")).toBe(true);
+      expect(d.statuses.some((r: { id: string }) => r.id === "do_not_knock")).toBe(true);
+      expect(d.dnkReasons).toHaveLength(2);
+      const dots = (await w.request(m, "GET", `/api/canvass?${win}`)).body.buildings;
+      expect(dots.find((x: { id: string }) => x.id === b)).toMatchObject({ status: "do_not_knock" });
+      const sel = (await w.request(m, "GET", `/api/canvass/selection?${win}`)).body;
+      expect(sel.buildings.find((x: { id: string }) => x.id === b)).toMatchObject({ status: "do_not_knock", statusWords: "Do not knock" });
+      expect(sel.byStatus.do_not_knock).toBe(1);
+      expect((await w.request(m, "GET", `/api/canvass/selection?${win}&status=do_not_knock`)).body.total).toBe(1);
+      if (m === w.ownerA) seen.push(d.history.find((h: { status: string | null }) => h.status === "do_not_knock").by);
+    }
+    // The General contractor's answers carry none of it, and the building is answered as if no status were shown.
+    const g = (await w.request(gc, "GET", `/api/canvass/buildings/${b}`)).body;
+    expect(g).toMatchObject({ status: null, statusWords: "", statusAt: null, dnkReason: null, dnkReasonWords: null, dnkReasons: [] });
+    expect(g.history.map((h: { kind: string; status: string | null }) => h.status ?? h.kind)).toEqual(["note", "no_answer"]); // the earlier result and the note stay; the Do not knock event is gone
+    expect(g.statuses.map((r: { id: string }) => r.id)).not.toContain("do_not_knock");
+    const gDots = (await w.request(gc, "GET", `/api/canvass?${win}`)).body.buildings;
+    expect(gDots.find((x: { id: string }) => x.id === b)).toBeUndefined();
+    expect(gDots.find((x: { id: string }) => x.id === other)).toMatchObject({ status: "not_visited" });
+    const gSel = (await w.request(gc, "GET", `/api/canvass/selection?${win}`)).body;
+    expect(gSel.buildings.find((x: { id: string }) => x.id === b)).toMatchObject({ status: null, statusWords: "", statusAt: null });
+    expect(gSel.byStatus.do_not_knock).toBe(0);
+    expect((await w.request(gc, "GET", `/api/canvass/selection?${win}&status=do_not_knock`)).body.total).toBe(0);
+    const all = JSON.stringify([g, gDots, gSel]);
+    expect(all).not.toMatch(/do_not_knock|asked_not_to_return|Asked not to return/);
+    expect(seen[0]).toBeTruthy();
+    if (seen[0] !== "A member") expect(all).not.toContain(seen[0]);
+    // The export stays the Owner/Admin's whole file: the General contractor has none, the Owner's still names the status and the reason.
+    expect((await w.request(gc, "GET", "/api/canvass/export.csv")).status).toBe(403);
+    const csv = await (await fetch(`${w.baseURL}/api/canvass/export.csv`, { headers: { cookie: w.ownerA.cookie } })).text();
+    expect(csv.split("\r\n").find((l) => l.startsWith(`${b},`))).toContain(",do_not_knock,Do not knock,Asked not to return,");
+  });
+
   it("refuses an assignment of more than 500 buildings in one request, and lets 500 through the cap", async () => {
     const ids = (n: number) => Array.from({ length: n }, () => randomUUID());
     const over = await w.request(w.ownerA, "POST", "/api/canvass/assign", { idempotencyKey: randomUUID(), buildingIds: ids(501), assignedTo: null });

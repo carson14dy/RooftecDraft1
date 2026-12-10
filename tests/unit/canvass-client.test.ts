@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  afterAction, boxOk, canvassHash, EXPORT_HREF, fetchBuildingCanvass, fetchBuildingSource, fetchCanvassDots, fetchLicences, fetchSelection, fetchTerritories,
+  afterAction, boxOk, canvassHash, downloadExport, EXPORT_FILE, EXPORT_HREF, exportFileName, fetchExport, fetchBuildingCanvass, fetchBuildingSource, fetchCanvassDots, fetchLicences, fetchSelection, fetchTerritories,
   fetchWalkList, INITIAL_CANVASS, parseCanvassHash, patchTerritory, postAssignOne, postAssignSelection, postLicence, postNote, postResult, postTerritory,
   refusalWords, selectionQuery,
 } from "../../app/pages/canvass/client";
@@ -176,4 +176,34 @@ describe("the words of a refusal", () => {
 
 it("the export is the company's whole file, one link", () => {
   expect(EXPORT_HREF).toBe("/api/canvass/export.csv");
+});
+
+describe("the export is fetched first and saved only when the server sent it", () => {
+  const csv = (disposition?: string) => new Response("a,b\r\n", { status: 200, headers: { "content-type": "text/csv", ...(disposition ? { "content-disposition": disposition } : {}) } });
+  it("takes the server's file name, else its own", async () => {
+    mock(() => csv('attachment; filename="server-name.csv"'));
+    const f = await fetchExport();
+    expect(f.filename).toBe("server-name.csv");
+    expect(await f.blob.text()).toBe("a,b\r\n");
+    mock(() => csv());
+    expect((await fetchExport()).filename).toBe(EXPORT_FILE);
+    expect(exportFileName('attachment; filename="../x/y.csv"')).toBe(".._x_y.csv");
+    expect(exportFileName(null)).toBeNull();
+  });
+  it("a refusal, a server failure and no answer throw with their words, and nothing is saved", async () => {
+    const save = vi.fn(() => "blob:x");
+    vi.stubGlobal("URL", { createObjectURL: save, revokeObjectURL: vi.fn() });
+    mock(() => reply(403, { error: "forbidden", message: "Only an Owner/Admin exports the canvass file." }));
+    const refused = await downloadExport().catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect(refusalWords(refused)).toBe("Only an Owner/Admin exports the canvass file.");
+    mock(() => new Response("<html>bad gateway</html>", { status: 502 }));
+    const failed = await downloadExport().catch((e: unknown) => e);
+    expect((failed as ApiError).status).toBe(502);
+    expect(refusalWords(failed)).toBe("Request failed (502).");
+    mock(() => { throw new TypeError("Failed to fetch"); });
+    const offline = await downloadExport().catch((e: unknown) => e);
+    expect(refusalWords(offline)).toMatch(/was not downloaded/);
+    expect(save).not.toHaveBeenCalled();
+  });
 });

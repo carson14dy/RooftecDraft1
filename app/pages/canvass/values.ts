@@ -172,7 +172,8 @@ export function canvassValues(viewer: Viewer, data: CanvassData, state: CanvassS
   const noteWords = (n: number) => (n === 0 ? S("no notes on file") : n === 1 ? S("1 note on file") : S("{1} notes on file", fmt(n)));
   const whoWords = (b: SelectionBuilding) => (b.assignedTo === null ? S("not assigned") : names.has(b.assignedTo) ? S("assigned to {1}", names.get(b.assignedTo)!) : S("assigned"));
   const rows = (sel?.buildings ?? []).slice(0, LIST_ROWS).map((b) => {
-    const st = seen(b.status);
+    // The server answers a Do not knock building to a role that is not shown it with no status and no words: that is drawn as not shown, never as "Not visited".
+    const st = b.status === null && b.statusWords === "" ? "" : seen(b.status);
     const at = [b.lat.toFixed(3), b.lng.toFixed(3)] as const;
     return {
       id: b.id.slice(0, 8), bid: `pg-row-${b.id}`,

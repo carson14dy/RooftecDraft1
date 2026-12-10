@@ -44,6 +44,9 @@ export const CONSTANTS = {
   "PHO-5": {
     "linkLifeSeconds": "900"
   },
+  "PHO-6": {
+    "warnAbovePercent": "80"
+  },
   "IDX-1": {
     "restoreWindowDays": "90"
   }

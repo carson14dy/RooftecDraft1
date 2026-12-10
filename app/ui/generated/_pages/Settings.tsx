@@ -369,9 +369,11 @@ export function Page(v: Bag): ReactNode {
 </li>
 </Fragment>) : null}
 </ul>
+{v.hasStormRows !== false ? <>
 <h3 className={"kit-h3"}>
 {"Hail, wind and pins"}
 </h3>
+</> : null}
 </> : null}
 {(v.pgHasA) ? <>
 <ul className={"pg-rows"}>
@@ -884,9 +886,11 @@ export function Page(v: Bag): ReactNode {
 <button type={"button"} className={"kit-act sv-f"} aria-haspopup={"dialog"} disabled={$l?.dis} onClick={$l?.add}>
 {"Add…"}
 </button>
+{v.hasLicenceNotRequired !== false ? <>
 <button type={"button"} className={"kit-act sv-f"} disabled={$l?.dis} onClick={$l?.none}>
 {"Not required"}
 </button>
+</> : null}
 </div>
 </> : null}
 {($l?.undo) ? <>
@@ -899,9 +903,12 @@ export function Page(v: Bag): ReactNode {
 </li>
 </Fragment>) : null}
 </ul>
+{v.hasLicenceExpiry !== false ? <>
 <p className={"kit-p kit-muted"}>
 {"A license that is not entered never reads as valid. One that expires within 30 days raises a bell item."}
 </p>
+</> : null}
+{v.hasQuestionLists !== false ? <>
 <h3 className={"kit-h3"}>
 {"Counsel questions "}
 <span className={"sv-num"}>
@@ -942,6 +949,8 @@ export function Page(v: Bag): ReactNode {
 </li>
 </Fragment>) : null}
 </ol>
+</> : null}
+{v.hasQuestionLists !== false ? <>
 <h3 className={"kit-h3"}>
 {"CPA questions "}
 <span className={"sv-num"}>
@@ -978,7 +987,9 @@ export function Page(v: Bag): ReactNode {
 </Fragment>) : null}
 </ol>
 </> : null}
+</> : null}
 {(v.pgIs?.lists) ? <>
+{v.hasDefaultLeadPerson !== false ? <>
 <fieldset className={"kit-fs pg-blk"}>
 <legend className={"sv-lab"}>
 {"Default person for new leads"}
@@ -995,6 +1006,7 @@ export function Page(v: Bag): ReactNode {
 </Fragment>) : null}
 </div>
 </fieldset>
+</> : null}
 {Array.isArray(v.pgLists) ? (v.pgLists).map(($l: Bag, $$1: number) => <Fragment key={$$1}>
 <h3 className={"kit-h3"}>
 {I($l?.name)}{" "}
@@ -1039,9 +1051,11 @@ export function Page(v: Bag): ReactNode {
 </button>
 </div>
 </Fragment>) : null}
+{v.hasRetireNote !== false ? <>
 <p className={"kit-p kit-muted"}>
 {"A retired value leaves the pick lists. Records that already use it keep it."}
 </p>
+</> : null}
 </> : null}
 {(v.pgIs?.notices) ? <>
 <p className={"kit-p"}>
@@ -1103,9 +1117,12 @@ export function Page(v: Bag): ReactNode {
 </tbody>
 </table>
 </div>
+{v.hasRoleNotices !== false ? <>
 <p className={"kit-p kit-muted"}>
 {"The General contractor is offered job, delivery, upload and change-order notices. A change applies to everyone with that role."}
 </p>
+</> : null}
+{v.hasDeviceAlerts !== false ? <>
 <h3 className={"kit-h3"}>
 {"This device"}
 </h3>
@@ -1129,7 +1146,9 @@ export function Page(v: Bag): ReactNode {
 </p>
 </div>
 </> : null}
+</> : null}
 {(v.pgIs?.storm) ? <>
+{v.hasAlertSettings !== false ? <>
 <h3 className={"kit-h3"}>
 {"Storm alert for past customers"}
 </h3>
@@ -1171,6 +1190,7 @@ export function Page(v: Bag): ReactNode {
 <p className={"kit-p kit-muted"}>
 {"The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged."}
 </p>
+</> : null}
 </> : null}
 {(v.pgIs?.words) ? <>
 <p className={"kit-p"}>
@@ -1600,6 +1620,7 @@ export function PageAfter(v: Bag): ReactNode {
 {I(v.pgErr?.value)}
 </p>
 </> : null}
+{v.hasEffectiveFrom !== false ? <>
 <label className={"sv-lab"}>
 {I(v.pgS?.effLabel)}
 <input id={"pg-f-eff"} className={"sv-fld sv-f"} type={"text"} autoComplete={"off"} value={dv(v.pgF?.eff)} aria-invalid={v.pgBad?.eff} aria-describedby={"pg-e-eff"} onChange={v.pgIn?.eff} />
@@ -1608,6 +1629,7 @@ export function PageAfter(v: Bag): ReactNode {
 <p id={"pg-e-eff"} className={"sv-err"}>
 {I(v.pgErr?.eff)}
 </p>
+</> : null}
 </> : null}
 {(v.pgS?.isSet) ? <>
 <label className={"sv-lab"}>

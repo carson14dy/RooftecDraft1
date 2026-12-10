@@ -138,7 +138,8 @@ Run the backup by hand once (`sudo systemctl start rooftec-backup`) and check th
 - **In the app:** Owner/Admin sees a notice in the sidebar, and under the top bar on a phone, when:
   - the last backup failed, with a short reason. Photo ids, counts and remote names stay in the server's journal, because the runs cover every company on the server;
   - no backup has completed within PHO-2's 24 hours, plus two hours for the run itself;
-  - backups stay local-only.
+  - backups stay local-only;
+  - the backups disk is more than PHO-6's 80 percent full after a run (A50a). This is a bell notice, raised once each time the disk crosses the line. Settings, Data and backups shows the disk's figure and the last five restore checks.
 - **On the server:** `systemctl status rooftec-backup` and `journalctl -u rooftec-backup`. The timer runs a missed night at the next start.
 
 ## The restore drill: second operator, within one business day
@@ -169,9 +170,15 @@ Use an offsite copy (the storage account outside AWS shown here; the S3 backup b
 
    Any `PROBLEM`, `MISSING` or `MISMATCH` line fails the drill.
 5. **Record it.** Write the time taken and the result in a task record (`docs/tasks/`). Then drop the restored database; the script names it.
+   - **The app's own record (A50a):** after cleaning up, the script writes one `restore_check` row (passed or failed) to the database named by `RESTORE_RECORD_DB`, default `rooftec`, through the same psql it uses. Settings, Data and backups shows it. If that write fails, for example on a drill computer with no Rooftec database or a server before migration 081, the script prints one line and its result and exit code stay as they are.
    - **Decrypted files** are removed when the script ends, pass or fail. If you set `RESTORE_WORK` to keep them for inspection, they stay: delete them when done.
 
 The drill compares the restore with the facts saved inside the backup itself, so changes on the live server since then do not matter.
+
+### Upgrading the server (A50a)
+`backup.sh` now passes `--disk-total-bytes` to `server/cli.js backup-finish`. The app image and the scripts may be updated in either order:
+- an older app ignores a flag it does not know;
+- the newer app takes a missing total as unknown, never 0, and raises no disk notice.
 
 ## Back up and check now (P01 commands, still valid)
 

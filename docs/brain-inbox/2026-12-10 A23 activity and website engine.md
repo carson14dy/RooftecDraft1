@@ -1,0 +1,35 @@
+# A23, Activity and Website engine (2026-12-10)
+
+- Mission: A23 engine only, server side (no screens); tier L; chain of command; branch `claude/a23-activity-website-engine`; PR 109. Came from the coordinator's lane queue after A22 merged (PR 98, merge a12b5bd), under Carson's standing approval of 2026-11-06. CI result on the final head pending at the time of this note (unchecked).
+- Who: Explore x2 (recon), builder x2 (Website ticket, then Activity ticket), checker x1, reviewer x2, fixer x1; advisor gates: plan (2 rounds) and done. Coordinator (Opus) tiered and accepted. Scribe wrote this note.
+- What:
+  - Activity: a feed built from the audit trail, through a registry of 6 entries (payment_event, estimate_version approved, agreement executed/voided/cancelled, delivery sent/handed, project_step_entered, schedule_entry). Rows are `{code, params}`. Amounts and Money/Audit filters are Owner/Admin only. The General contractor reads team, customer and money rows without amounts on every job, and no approval or paperwork rows. Unmapped events appear only under Audit. A needs-attention filter: pending photos, failed deliveries, newest failed backup run.
+  - Website: inquiry counts and list; requester text only for holders of `lead.create`; visit figures on first use; a day without a row is unknown, so sums are null unless every day is covered; revenue key "unknown" only when the role's revenue switch is on and `amounts.read` is held.
+- When (`git log --oneline -5`, branch, checked by the scribe):
+  - c604fa2 A23 engine review fixes: the General contractor reads every job; only the newest backup run counts, second copy
+  - dd8a88f A23 engine: task record, change note, CURRENT_STATE
+  - 9d82e4b merge of origin/main into the branch (CI green on this commit before the fixes, per the coordinator)
+  - 797f531 A23 engine ticket 2: the Activity feed from the audit trail, the needs-attention queue, row words, database tests
+  - 49ef856 A23 engine ticket 1: website_visit_day (migration 091), activity.read and website.read, the Website route
+- Where: repo `RooftecDraft1`, branch `claude/a23-activity-website-engine`. Files as reported by the coordinator: migration 091 (`website_visit_day`); `server/tools/activity.ts`; `server/tools/website.ts`; `authorize.test.ts` (action slices). Other paths not listed (unchecked). Uncommitted change in `docs/changes/2026-12-10-A23-engine.md` seen in `git status` at scribe time (unchecked; not touched by the scribe).
+- Why: give the office and crew one activity feed of what happened on a job, and a website view of inquiries and visits, each limited by role so that money and contact details reach only the roles allowed to see them.
+- How:
+  - Checks, as reported by the coordinator (not re-run by the scribe): typecheck pass; unit 3599 pass; 10 integration files, 205 pass; fix round 78/78 pass; secrets, licences, constants and words checks pass.
+  - Lesson from the coordinator: in `authorize.test.ts`, actions are positional. When two lanes append actions, recompute the slice offsets after merging main.
+  - Verify again: `git log --oneline -5`; `npm run typecheck`; `npx vitest run` on the A23 test files; `npm run test:integration` with `TEST_DATABASE_URL` set; `npm run secrets:check`; `npm run licenses:check`; `npm run constants:check`.
+- Decisions for Carson's yes (choices by the coordinator, not by Carson):
+  - Website revenue definition is open; the revenue key shows "unknown" only under the switch and `amounts.read` (coordinator).
+  - GC money rows: the plan and the design differ; the build shows team, customer and money rows without amounts (coordinator).
+  - PM and Sales amounts are not shown in Activity (coordinator).
+  - Inquiry text is hidden from the General contractor (coordinator).
+  - The revenue line is not shown to Sales (coordinator).
+- Held: none recorded.
+- Cost: $0 (not measured).
+- Vault: DYT Brain (`../dyt-brain`) not reachable this session; this note is parked here. Finish steps (links, CHANGELOG line, check-publish, brain build) were skipped. Carry this note into `00 Inbox` when the vault is back.
+- Next (open items for Carson):
+  - Website revenue definition.
+  - GC money rows (plan vs design).
+  - PM and Sales amounts in Activity.
+  - Inquiry text hidden from the GC.
+  - Revenue line for Sales.
+  - CI result on PR 109 (unchecked).

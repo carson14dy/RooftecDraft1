@@ -126,7 +126,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     members: "membership", companies: "company", teams: "team", "quote-versions": "estimate_version", compare: "estimate_version", agreements: "agreement", "payment-documents": "payment_document",
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
-    appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
+    pipeline: "project", appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
     refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import",
   };
   const hasProject = new Set<string>();

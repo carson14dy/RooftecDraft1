@@ -1,11 +1,12 @@
-import { formatJobNumber, isOwnJob, mayReadJobAmounts, STEPS, type Step } from "@rooftec/domain";
+import { formatJobNumber, isOwnJob, mayReadJobAmounts, deriveStep, planMove, STEP_GROUPS, STEPS, type Step } from "@rooftec/domain";
+import { type QuoteState, type StageState } from "@rooftec/domain";
 import type express from "express";
 
 import { type Action, can, HttpError } from "./authorize";
 import { contractFigure, countSteps, type GroupCount, pipelineGroups } from "./dashboard-cards";
-import { type Handler } from "./http";
-import { stripAmounts } from "./job-scope";
-import { stepsOf } from "./steps";
+import { type Handler, idParam, oneOf, revision } from "./http";
+import { assertGcScope, assertMoveFrom, assertMoveTarget, assertStageWrite, stripAmounts } from "./job-scope";
+import { recordStep, stepsOf } from "./steps";
 
 /**
  * The Pipeline page's list (A27a): the strip's counts, the chip counts and the jobs, all worked out for the person looking.
@@ -26,6 +27,8 @@ import { stepsOf } from "./steps";
  *     contractor (read only) see it on every job unless their customers area was cut; Sales see it on a job they sold or are accountable
  *     for (isOwnJob) and not on another's; Crew has no project.read. Where it is withheld the key is absent and customerWithheld is set,
  *     the way the amount is (never null, never "unknown").
+ *   - ?archive=1 lists the retired jobs (Follow Up, Lost & Dead) instead of the open ones, with chip counts over that list; the default list and
+ *     its chip counts never hold a retired job.
  *   - A job's amount is the contract figure, per job: withheld keys are absent and amountsWithheld is set. Nothing is summed.
  */
 
@@ -52,6 +55,11 @@ export interface PipelineRow {
   accountableUserId: string | null;
   /** ISO time of the newest change to the job, its stages or its quote versions. */
   lastActivityAt: string;
+  /** The token a move sends back as its revision: the job's revision plus its stages' revisions. Every write to either moves it. */
+  moveRevision?: number;
+  /** The Leads steps only: the latest call logged (ISO), and the next open appointment (ISO); null when there is none. */
+  lastContactAt?: string | null;
+  nextVisitAt?: string | null;
   flags: { mine: boolean; wait: boolean; overdue: boolean; held: boolean };
   contractCents?: number | null;
   contractWord?: string;
@@ -71,12 +79,15 @@ const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T, 
   throw new HttpError(400, "invalid", `${name} must be one of ${allowed.join(", ")}.`);
 };
 
+const LEAD_STEPS: ReadonlySet<Step> = new Set(STEP_GROUPS[0].steps);
+
 const OPEN_STORM = "source_kind = 'storm_opportunity' and filed_project_id is null and dismissed_at is null";
 
 export function registerPipelineRoutes(api: express.Router, route: Route): void {
   api.get("/pipeline", route("project.read", async (req, actor, c) => {
     const chip = pick<Chip>(req.query.chip, CHIPS, "all", "chip");
     const sort = pick<Sort>(req.query.sort, SORTS, "due", "sort");
+    const archive = req.query.archive === "1";
     const stepKey = req.query.step === undefined || req.query.step === "" ? null : pick<Step>(req.query.step, STEPS, "leads", "step");
 
     // company_id is named beside row-level security (defence in depth): $1 is the viewer's company.
@@ -85,18 +96,21 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
     const { rows } = await c.query<{
       id: string; job_number: number; address_line: string | null; unit: string | null; city: string | null; customer: string | null; work_type: string;
       next_action: string | null; next_action_due: string | null; accountable_user_id: string | null; sold_by: string | null; last_at: Date;
-      wait: boolean; held: boolean; contract: string | null;
+      wait: boolean; held: boolean; contract: string | null; move_revision: number; last_contact: Date | null; next_visit: Date | null;
     }>(
       `select p.id, p.job_number, pr.address_line, pr.unit, pr.city, p.work_type::text as work_type, p.next_action,
               to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due, p.accountable_user_id, p.sold_by,
               (select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id and ct.company_id = $1 where pc.project_id = p.id and pc.company_id = $1 order by pc.is_primary desc, ct.name limit 1) as customer,
               greatest(p.updated_at, (select max(s.updated_at) from project_stage_status s where s.project_id = p.id),
                        (select max(v.updated_at) from estimate_version v where v.project_id = p.id)) as last_at,
+              (p.revision + coalesce((select sum(s.revision) from project_stage_status s where s.project_id = p.id), 0))::int as move_revision,
+              (select max(ca.at) from call_activity ca where ca.project_id = p.id and ca.company_id = $1) as last_contact,
+              (select min(ap.starts_at) from appointment ap where ap.project_id = p.id and ap.company_id = $1 and ap.state in ('proposed', 'confirmed') and ap.starts_at >= now()) as next_visit,
               exists (select 1 from estimate_version v where v.project_id = p.id and v.state = 'draft') as wait,
               exists (select 1 from project_stage_status s where s.project_id = p.id and s.state = 'held') as held,
               (select contract_total_cents(app_company_id(), a.id)::text from agreement a where a.project_id = p.id and a.state = 'executed' order by a.executed_at desc nulls last, a.created_at desc limit 1) as contract
          from project p join property pr on pr.id = p.property_id
-        where p.company_id = $1 and pr.company_id = $1 and p.status = 'open' and p.deleted_at is null
+        where p.company_id = $1 and pr.company_id = $1 and p.status = ${archive ? "'retired'" : "'open'"} and p.deleted_at is null
         order by p.next_action_due, p.created_at`,
       [actor.companyId],
     );
@@ -113,6 +127,10 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
         id: r.id, jobNumber: formatJobNumber(r.job_number), address: r.address_line, unit: r.unit, city: r.city, customer: r.customer, workType: r.work_type,
         step: steps.get(r.id)!, nextAction: r.next_action, nextActionDue: r.next_action_due, accountableUserId: r.accountable_user_id,
         lastActivityAt: new Date(r.last_at).toISOString(),
+        moveRevision: r.move_revision,
+        ...(LEAD_STEPS.has(steps.get(r.id)!)
+          ? { lastContactAt: r.last_contact ? new Date(r.last_contact).toISOString() : null, nextVisitAt: r.next_visit ? new Date(r.next_visit).toISOString() : null }
+          : {}),
         flags: {
           mine: r.sold_by === actor.userId || r.accountable_user_id === actor.userId,
           wait: r.wait,
@@ -140,5 +158,52 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
     else list = [...list].sort(due);
 
     return { body: { rows: list, steps: { groups: pipelineGroups(counted) }, chips, today } satisfies PipelineListBody };
+  }));
+
+  // A27b: move a job to a step. The step is never stored: the move writes the stage statuses that make the job derive to it (planMove, in
+  // packages/domain; earlier stages are left as they are and listed as staysOpen), in one transaction, through the same role gate as the stage route (assertStageWrite), logs the step once, derives
+  // again and rolls back unless the job is at the target. It creates no evidence, photo or document.
+  api.post("/pipeline/:id/move", route("project.manage", async (req, actor, c) => {
+    const id = idParam(req);
+    const target = oneOf(req.body, "step", STEPS);
+    const token = revision(req.body);
+    assertMoveTarget(actor, target);
+    // Lock the job, then its stage rows (the stage route locks the job first too), and only then read the token and the stages: a stage write
+    // that was already in flight finishes first and this read sees it, so the token check below answers 409 instead of planning on a stale state.
+    const locked = await c.query("select 1 from project where id = $1 and company_id = $2 and deleted_at is null for update", [id, actor.companyId]);
+    if (!locked.rowCount) throw new HttpError(404, "not_found", "Not found.");
+    await c.query("select 1 from project_stage_status where project_id = $1 order by stage_key for update", [id]);
+    const job = await c.query<{ revision: number; stages: Record<string, StageState>; quote_states: QuoteState[]; completions: string[]; retired_reason: string | null }>(
+      `select p.revision + coalesce((select sum(s.revision) from project_stage_status s where s.project_id = p.id), 0) as revision,
+              (select coalesce(json_object_agg(s.stage_key, s.state), '{}') from project_stage_status s where s.project_id = p.id) as stages,
+              (select coalesce(array_agg(distinct v.state::text), '{}') from estimate_version v where v.project_id = p.id) as quote_states,
+              (select coalesce(array_agg(distinct r.kind), '{}') from completion_record r where r.project_id = p.id) as completions,
+              case when p.status = 'retired' then p.retirement_reason::text end as retired_reason
+         from project p where p.id = $1 and p.company_id = $2 and p.deleted_at is null for update of p`,
+      [id, actor.companyId],
+    );
+    const j = job.rows[0];
+    if (!j) throw new HttpError(404, "not_found", "Not found.");
+    if (actor.role === "general_contractor") await assertGcScope(c, actor, id);
+    const now = Number(j.revision);
+    if (now !== token) throw new HttpError(409, "stale_revision", `This job changed since you read it; it is now at revision ${now}.`, { revision: now });
+    const input = { stages: j.stages, quoteStates: j.quote_states, physicalComplete: j.completions.includes("physical"), closed: j.completions.includes("closed"), retiredReason: j.retired_reason };
+    assertMoveFrom(actor, deriveStep(input));
+    const plan = planMove(input, target);
+    if ("refused" in plan) throw new HttpError(422, "move_refused", plan.refused.message, { reason: plan.refused.code, ...(plan.refused.stage ? { stage: plan.refused.stage } : {}) });
+    for (const w of plan.writes) {
+      assertStageWrite(actor, w.stage);
+      // Guarded by the state the plan started from: a stage that is no longer in it is a change this move did not see, never overwritten.
+      const done = await c.query("update project_stage_status set state = $1 where project_id = $2 and stage_key = $3 and state = $4 returning 1", [w.state, id, w.stage, j.stages[w.stage]]);
+      if (!done.rowCount) throw new HttpError(409, "stale_revision", "This job changed since you read it; read it again and retry.");
+    }
+    const step = plan.writes.length ? await recordStep(c, id) : (await stepsOf(c, [id])).get(id)!;
+    // The second check: the stored facts, not the plan, say where the job is. Anything but the target rolls the writes back.
+    if (step !== target) throw new HttpError(422, "move_refused", "A record keeps this job at another step, so it was not moved.", { reason: "pinned", step });
+    const after = await c.query<{ revision: number }>(
+      "select p.revision + coalesce((select sum(s.revision) from project_stage_status s where s.project_id = p.id), 0) as revision from project p where p.id = $1",
+      [id],
+    );
+    return { body: { step, moved: plan.writes.length > 0, writes: plan.writes, staysOpen: plan.staysOpen, moveRevision: Number(after.rows[0]!.revision) } };
   }));
 }

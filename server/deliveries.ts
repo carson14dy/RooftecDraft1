@@ -290,7 +290,7 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
  * merged into a customer does a stop recorded elsewhere reach it: an opt-out on any member's jobs, or consent false on a member's phone
  * numbers (text) or email addresses. Not merged: the project's own opt-out and the chosen point's consent decide, as before.
  */
-async function mergedStops(c: pg.PoolClient, projectContactId: string): Promise<{ optedOut: boolean; consentFalseText: boolean; consentFalseEmail: boolean; stoppedText: boolean; stoppedEmail: boolean }> {
+export async function mergedStops(c: pg.PoolClient, projectContactId: string): Promise<{ optedOut: boolean; consentFalseText: boolean; consentFalseEmail: boolean; stoppedText: boolean; stoppedEmail: boolean }> {
   const { rows } = await c.query<{ opted_out: boolean; consent_false_text: boolean; consent_false_email: boolean; stopped_text: boolean; stopped_email: boolean }>(
     `with me as (select coalesce(c.merged_into, c.id) as survivor from project_contact pc join contact c on c.id = pc.contact_id where pc.id = $1),
           grp as (select c.id, c.stop_text_at, c.stop_email_at from contact c, me where c.id = me.survivor or c.merged_into = me.survivor),

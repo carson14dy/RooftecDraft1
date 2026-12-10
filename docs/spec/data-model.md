@@ -175,6 +175,8 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **PunchItem, CompletionCertificate.**
 - **WarrantyRecord:** labor-warranty years, the manufacturer registration number (N18-13) and the evidence pack (A21).
 - **Callback:** a linked service Project whose cost posts to the original job's margin (A21).
+- **ReviewRequest** (`review_request`, A37, migration 103): one row per job: the draft text a person sends from their own phone (the app sends nothing), the one phone number chosen for it (its text consent is the check), the member it was handed to (the follow-up person), who handed it and when, and its result (`left_a_review`, `said_not_now`, `no_answer`, or `other` with typed words), set once with who and when. Never deleted; it references only company, project, contact point and membership. Not a Delivery: a delivery belongs to a document version.
+- **Close follow-up (A37):** closing a job writes one A21 task for the seller, else the accountable person, else the Owner, due 30 days after the close day (`CLOSEOUT_FOLLOW_UP_DAYS`, the design's own number; no constants.md line).
 
 ### System
 - **Records:**

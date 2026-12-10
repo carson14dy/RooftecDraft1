@@ -51,7 +51,7 @@ const states: Array<[string, PipelineInput]> = [
 
 describe("pipelineBag", () => {
   it("reads the keys from the generated page", () => {
-    expect(KEYS.length).toBe(67);
+    expect(KEYS.length).toBe(69);
     expect(KEYS).toContain("pgTops");
   });
 
@@ -130,9 +130,23 @@ describe("pipelineBag", () => {
     expect(String(d.shPermText)).not.toMatch(/Carson/);
   });
 
-  it("the controls that do nothing yet are off: the board, the lead list, New lead, Archive, the row menu, the as-of line", () => {
+  it("the controls that do nothing yet are off: the board, the lead list, New lead, Archive, the row menu", () => {
     const b = pipelineBag({ ...base, data });
-    expect(b).toMatchObject({ pgSegOn: false, pgBoardOn: "false", pgBoardShow: false, pgLeadOn: false, pgLeadRows: [], pgCols: [], pgNewOn: false, pgArchOn: false, pgAsOf: false });
+    expect(b).toMatchObject({ pgSegOn: false, pgBoardOn: "false", pgBoardShow: false, pgLeadOn: false, pgLeadRows: [], pgCols: [], pgNewOn: false, pgArchOn: false });
+  });
+
+  it("the date line and the as-of line read the clock: empty before mount, real values after, never the design's sample", () => {
+    const fetchedAt = new Date("2026-12-10T15:07:00Z");
+    const b = pipelineBag({ ...base, data, fetchedAt });
+    expect(b).toMatchObject({ pgDateLine: "Thursday, December 10 · 10:00 am Central", pgAsOf: true, pgAsOfText: "As of 9:07 am" });
+    expect(pipelineBag({ ...base, data, fetchedAt, timeZone: "America/Denver" })).toMatchObject({ pgDateLine: "Thursday, December 10 · 9:00 am Mountain", pgAsOfText: "As of 8:07 am" });
+    // Before mount (no clock) both are empty and the as-of line is off.
+    expect(pipelineBag({ ...base, data, fetchedAt, now: null })).toMatchObject({ pgDateLine: "", pgAsOf: false, pgAsOfText: "" });
+    // Nothing fetched yet, or the fetch failed: no as-of line (a time is never made up).
+    expect(pipelineBag({ ...base, data })).toMatchObject({ pgAsOf: false, pgAsOfText: "" });
+    expect(pipelineBag({ ...base, data: "unavailable", fetchedAt })).toMatchObject({ pgAsOf: false });
+    const text = JSON.stringify([b.pgDateLine, b.pgAsOfText]);
+    expect(text).not.toMatch(/November 14|10:12/);
   });
 
   it("the sort menu: the current sort is checked and a pick asks for it", () => {

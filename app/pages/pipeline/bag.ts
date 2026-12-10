@@ -4,15 +4,15 @@
 // (app/ui/legacy/Pipeline.logic.ts, pageVals), copied here and not imported. Every date is formatted from the data; the design's own
 // sample strings (day names, times, blocker lines) are not copied.
 //
-// Two literals of the generated page are still design text: the date line under the title (:18) and "As of 10:12 am" (:229). Ticket 3
-// of A27a turns them into holes: this bag then fills the date line with dateLine(now) from ../dashboard/bag (clock after mount only)
-// and sets pgAsOf for an offline read. Until then pgAsOf stays false.
+// The date line under the title (pgDateLine) and "As of 10:12 am" (pgAsOfText) are holes of the page (A27a re-pin). This bag fills the
+// date line with dateLine(now) from ../dashboard/bag and the as-of with the time the list was fetched. Both read the clock, so both are
+// empty until the page has mounted (now is null) and the as-of is empty, and its line hidden, until a list has been fetched.
 import { STEP_GROUPS, STEP_LABELS, STEPS, type Step } from "@rooftec/domain";
 
 import type { Bag } from "../../ui/runtime";
 import type { GroupCount } from "../../../server/dashboard-cards";
 import type { PipelineListBody, PipelineRow } from "../../../server/pipeline";
-import { whenText } from "../dashboard/bag";
+import { dateLine, whenText } from "../dashboard/bag";
 
 export type PipelineRowIn = PipelineRow;
 export type Chip = "all" | "mine" | "wait" | "overdue" | "held";
@@ -44,6 +44,8 @@ export interface PipelineInput {
   hl: string;
   /** The moment to read the clock at; null before the page has mounted (every time-dependent text is then empty). */
   now: Date | null;
+  /** When the list on screen was fetched; null until one has been (and before mount). */
+  fetchedAt?: Date | null;
   timeZone?: string;
   /** The signed-in person: "You" and their initials on a job they are accountable for. */
   me?: { userId: string; initials: string };
@@ -82,6 +84,12 @@ const NEUTRAL_AVATAR = "background:#F1F4F7;color:#3B4A5A";
 
 /** The request's query: a step lists its jobs whatever the chip was, so it asks for every chip. The sort is always sent (the design's default is Last worked, the API's is Due date). */
 export const queryOf = (chip: Chip, sort: Sort, step: string): string => `chip=${step ? "all" : chip}&sort=${sort}${step ? `&step=${encodeURIComponent(step)}` : ""}`;
+
+/** "As of 10:12 am": the time the data was fetched, in the company's zone, as the design words it. "" when there is none. */
+export const asOfText = (at: Date | null | undefined, zone?: string): string => {
+  const t = at ? /\d{1,2}:\d{2} [ap]m/.exec(dateLine(at, zone))?.[0] : undefined;
+  return t ? `As of ${t}` : "";
+};
 
 const plural = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
 const label = (s: string) => STEP_LABELS[s as Step] ?? s;
@@ -221,7 +229,8 @@ export function pipelineBag(i: PipelineInput): Bag {
     pgTitle: "Pipeline", pgMsg: i.message ?? "",
     pgJobsTitle: i.step ? `Jobs in ${stepName}` : "Jobs",
     pgJobsSub: !ready ? "" : i.step ? `${plural(rows.length)} in ${stepName}` : `${rows.length} open`,
-    pgAsOf: false,
+    pgDateLine: i.now ? dateLine(i.now, i.timeZone) : "",
+    pgAsOf: known && !!i.now && !!i.fetchedAt, pgAsOfText: i.now ? asOfText(i.fetchedAt, i.timeZone) : "",
     pgStepOn: !!i.step, pgClearStep: () => { act.step?.(""); act.group?.(""); act.say?.("Showing all jobs."); }, pgLostOn: i.step === "lost-dead",
     pgNewOn: false, pgNewLead: noop,
     pgBarOn: !i.step, pgChipsOn: ready,

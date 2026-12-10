@@ -13,16 +13,50 @@ import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from
 // first re-pin moved 43 pixels in the clocks banner ("SD {{sd}} · FTC {{ftc}}") on every Dashboard case of the pixel gate.
 // Two guards: (1) the generated source, where every hole is alone between two tags, so the JSX has the one child the design's text had;
 // (2) the sample board rendered by the design's own logic, where each text hole is a lone span.sc-interp between two tags, holding the old run.
-const HOLES = [
-  "pgDateLine", "pgProdPeriod", "pgBoardHead", "pgNowLabel", "pgNowTime", "pgRevHead", "pgMatchWhat", "pgMatchBooking", "pgClockBanner?.job",
+interface Board {
+  file: string;
+  holes: string[];
+  /** Runs the sample board renders as a lone span.sc-interp between two tags. */
+  lone: string[];
+  /** Assertions on the rendered sample that only this board has. */
+  extra?: (html: string) => void;
+  /** Design text that must stay literal because a rule would restyle a wrapper there (or, for Pipeline, because it is not a data value). */
+  literals?: string[];
+  /** Rules that reach a hole's wrapper and cannot show (named, approved exemptions). */
+  exempt?: Record<string, string[]>;
+}
+// Dashboard, not holes on purpose: the clocks banner's SD and FTC runs and the week agenda's "Now 10:12" stay the design's literal text,
+// because ".sv-leg span" and ".sv-agnow span" in the page CSS would style a wrapper span (guard 3 below). A25b gives them data.
+// Pipeline (A27a re-pin, coordinator 2026-12-10): the date line and "As of 10:12 am" are the only holes; "Front end", "Back end" and
+// "All 12 steps" stay the design's literal text. The as-of span is hidden in the sample (pgAsOf false), so only the source guard sees it.
+const BOARDS: Board[] = [
+  {
+    file: "Artboard-brj7",
+    holes: ["pgDateLine", "pgProdPeriod", "pgBoardHead", "pgNowLabel", "pgNowTime", "pgRevHead", "pgMatchWhat", "pgMatchBooking", "pgClockBanner?.job"],
+    lone: ["P-1039", "Saturday, November 14 · 10:12 am Central", "Nov 1–14 vs all of October", "Leaderboard, November", "Now 10:12", "10:12"],
+    extra: (html) => {
+      // The banner's two runs stay the design's literal text, with no wrapper span in them; only the job number is a hole.
+      expect(html).toContain('<b class="sv-num"><span class="sc-interp">P-1039</span></b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> Mon 2:10 pm · <abbr title="FTC cooling-off, the federal window">FTC</abbr> Tue 11:59 pm</span>');
+    },
+    literals: [
+      '<li class="sv-agnow"><span class="sv-tab">Now 10:12</span></li>',
+      '<span><b class="sv-num">{{pgClockBanner.job}}</b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> Mon 2:10 pm · <abbr title="FTC cooling-off, the federal window">FTC</abbr> Tue 11:59 pm</span>',
+    ],
+    // Approved by the coordinator on 2026-12-10 (pull request 95, merged as 04ebe51); A25b owns the banner when it goes live.
+    exempt: { "pgClockBanner.job": [".sv-leg span {min-width:0}", "@media (max-width:640px) .sv-leg span {white-space:normal}"] },
+  },
+  {
+    file: "Pipeline",
+    holes: ["pgDateLine", "pgAsOfText"],
+    lone: ["Saturday, November 14 · 10:12 am Central"],
+    literals: [">Front end<", ">Back end<", ">All 12 steps<"],
+  },
 ];
-// Not holes, on purpose: the clocks banner's SD and FTC runs and the week agenda's "Now 10:12" stay the design's literal text, because
-// ".sv-leg span" and ".sv-agnow span" in the page CSS would style a wrapper span (guard 3 below). A25b gives them data.
 
-describe("every text hole in the Dashboard board is one whole text node (A25a re-pin rule)", () => {
+describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {
   it("the generated source puts each text hole alone between two tags", () => {
-    const lines = readFileSync("app/ui/generated/_pages/Artboard-brj7.tsx", "utf8").split("\n");
-    for (const hole of HOLES) {
+    const lines = readFileSync(`app/ui/generated/_pages/${B.file}.tsx`, "utf8").split("\n");
+    for (const hole of B.holes) {
       const at = lines.flatMap((l, i) => (l.includes(`v.${hole}`) ? [i] : []));
       expect(at.length, `${hole} is in the page`).toBeGreaterThan(0);
       for (const i of at) {
@@ -34,18 +68,14 @@ describe("every text hole in the Dashboard board is one whole text node (A25a re
   });
 
   it("the sample board renders the design's runs as lone text nodes between tags", async () => {
-    const screens = import.meta.glob<{ default: Screen; meta: BoardMeta }>("../../app/ui/generated/Artboard-brj7.tsx");
-    const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Artboard-brj7.logic.ts");
-    const s = await screens["../../app/ui/generated/Artboard-brj7.tsx"]!();
-    const l = await logics["../../app/ui/legacy/Artboard-brj7.logic.ts"]!();
-    const html = renderToString(createElement(DcHost, { file: "Artboard-brj7", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) }));
+    const screens = import.meta.glob<{ default: Screen; meta: BoardMeta }>("../../app/ui/generated/*.tsx");
+    const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.logic.ts");
+    const s = await screens[`../../app/ui/generated/${B.file}.tsx`]!();
+    const l = await logics[`../../app/ui/legacy/${B.file}.logic.ts`]!();
+    const html = renderToString(createElement(DcHost, { file: B.file, Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) }));
     const lone = (run: string) => `><span class="sc-interp">${run}</span><`;
-    for (const run of [
-      "P-1039", "Saturday, November 14 · 10:12 am Central", "Nov 1–14 vs all of October",
-      "Leaderboard, November", "Now 10:12", "10:12",
-    ]) expect(html, run).toContain(lone(run));
-    // The banner's two runs stay the design's literal text, with no wrapper span in them; only the job number is a hole.
-    expect(html).toContain('<b class="sv-num"><span class="sc-interp">P-1039</span></b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> Mon 2:10 pm · <abbr title="FTC cooling-off, the federal window">FTC</abbr> Tue 11:59 pm</span>');
+    for (const run of B.lone) expect(html, run).toContain(lone(run));
+    B.extra?.(html);
     // No hole's text sits beside a React text-node separator.
     for (const m of html.match(/[^<>]{0,40}<!-- -->[^<>]{0,40}/g) ?? []) expect(m).not.toMatch(/10:12|November|Nov 1/);
   });
@@ -61,7 +91,7 @@ describe("every text hole in the Dashboard board is one whole text node (A25a re
 // class, id and combinator; attribute and pseudo-class conditions are ignored, so a rule can only be over-reported, never missed.
 type Node5 = DefaultTreeAdapterMap["element"];
 interface El { tag: string; classes: string[]; id: string; parent: El | null; before: El[] }
-const SHEETS = ["app/styles/tokens.css", "app/styles/shell.css", "app/styles/kit.css", "app/styles/pages/Artboard-brj7.css"];
+const sheetsOf = (file: string) => ["app/styles/tokens.css", "app/styles/shell.css", "app/styles/kit.css", `app/styles/pages/${file}.css`];
 /** Rules every element matches and a text wrapper cannot show: the reduced-motion reset (transition, animation, scroll-behavior) and the selection colours. */
 const RESET = "transition:none!important;animation:none!important;scroll-behavior:auto!important";
 const INERT = new Map<string, string>([
@@ -181,26 +211,22 @@ function holeWrappers(html: string, names: string[]): Array<{ name: string; wrap
  *   wrapper computes the value it inherits anyway; nothing between them sets white-space (the sheets above have no rule for it on .sv-num).
  * Measured: the pixel A/B of the Dashboard cases at 1440 and 390 px (docs/changes/2026-12-09-a25a-dashboard.md).
  */
-// Approved by the coordinator on 2026-12-10 (pull request 95, merged as 04ebe51); A25b owns the banner when it goes live.
-const EXEMPT: Record<string, string[]> = {
-  "pgClockBanner.job": [".sv-leg span {min-width:0}", "@media (max-width:640px) .sv-leg span {white-space:normal}"],
-};
 /** The rules that reach a wrapper, less the inert and exempt ones: "<at> <selector> {body}". */
-function offenders(wrapper: El, sheets: string[], hole = ""): string[] {
+function offenders(wrapper: El, sheets: string[], hole = "", exempt: Record<string, string[]> = {}): string[] {
   const hits: string[] = [];
   for (const css of sheets) for (const r of flatRules(css)) {
     if (!reaches(r.sel, wrapper)) continue;
     if (INERT.get(`${r.at.replace(/\s+\(/g, " (")}|${r.sel}`.replace(/\s+/g, " ").replace(/\|\s+/, "|")) === r.body.replace(/\s+/g, "")) continue;
     const text = `${r.at ? r.at + " " : ""}${r.sel} {${r.body.slice(0, 60)}}`;
-    if (!(EXEMPT[hole] ?? []).includes(text)) hits.push(text);
+    if (!(exempt[hole] ?? []).includes(text)) hits.push(text);
   }
   return hits;
 }
 
-describe("no CSS rule styles a text hole's wrapper span (A25a re-pin rule, pixel-gate fix)", () => {
-  const sheets = SHEETS.map((f) => readFileSync(f, "utf8"));
-  const design = readFileSync("design/canvas/v1/Artboard-brj7.dc.html", "utf8");
-  const NAMES = HOLES.map((h) => h.replace("?.", "."));
+describe.each(BOARDS)("no CSS rule styles a text hole's wrapper span in $file (A25a re-pin rule, pixel-gate fix)", (B) => {
+  const sheets = sheetsOf(B.file).map((f) => readFileSync(f, "utf8"));
+  const design = readFileSync(`design/canvas/v1/${B.file}.dc.html`, "utf8");
+  const NAMES = B.holes.map((h) => h.replace("?.", "."));
 
   it("every text hole in the design file sits where no rule reaches its wrapper", () => {
     const wrappers = holeWrappers(design, NAMES);
@@ -208,10 +234,17 @@ describe("no CSS rule styles a text hole's wrapper span (A25a re-pin rule, pixel
     for (const { name, wrapper } of wrappers) {
       const chain: string[] = [];
       for (let e = wrapper.parent; e; e = e.parent) chain.unshift(e.tag + e.classes.map((k) => "." + k).join(""));
-      expect(offenders(wrapper, sheets, name), `${name} under ${chain.slice(-3).join(" > ")}`).toEqual([]);
+      expect(offenders(wrapper, sheets, name, B.exempt), `${name} under ${chain.slice(-3).join(" > ")}`).toEqual([]);
     }
   });
 
+  it("the texts that are not holes stay the design's literal text", () => {
+    // (includes(), not toContain(): a failure would print the whole design file.)
+    for (const lit of B.literals ?? []) expect(design.includes(lit), `literal: ${lit}`).toBe(true);
+  });
+});
+
+describe("the CSS guard", () => {
   it("the guard sees the rules it exists for", () => {
     const html = '<ul><li class="sv-agnow"><span class="sv-tab">{{pgNowLabel}}</span></li></ul><p class="a"><b>{{pgMatchWhat}}</b>{{pgMatchBooking}}</p>';
     const [now, what, booking] = holeWrappers(html, ["pgNowLabel", "pgMatchWhat", "pgMatchBooking"]).map((w) => w.wrapper);
@@ -220,12 +253,5 @@ describe("no CSS rule styles a text hole's wrapper span (A25a re-pin rule, pixel
     expect(offenders(now!, [".sv-agnow>span{x:y}", ".other span{x:y}", ".sv-agnow .sv-tab{x:y}", "span.sv-tab{x:y}"])).toEqual([]);
     expect(offenders(booking!, [".a b+span{x:y}"])).toHaveLength(1);
     expect(offenders(what!, [".a b+span{x:y}"])).toEqual([]);
-  });
-
-  it("the texts a rule would restyle stay the design's literal text", () => {
-    // sv-agnow: ".sv-agnow span" (pill); the banner's runs: ".sv-leg span" (min-width, and white-space at 640 px and under). A25b gives them data.
-    // (includes(), not toContain(): a failure would print the whole design file.)
-    expect(design.includes('<li class="sv-agnow"><span class="sv-tab">Now 10:12</span></li>'), "sv-agnow literal").toBe(true);
-    expect(design.includes('<span><b class="sv-num">{{pgClockBanner.job}}</b> can cancel until <abbr title="South Dakota right to cancel, the state window">SD</abbr> Mon 2:10 pm · <abbr title="FTC cooling-off, the federal window">FTC</abbr> Tue 11:59 pm</span>'), "banner runs literal").toBe(true);
   });
 });

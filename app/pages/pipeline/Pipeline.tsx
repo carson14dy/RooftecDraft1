@@ -80,7 +80,7 @@ export function Pipeline({ office, who }: { office: Bag; who: Who }) {
   const v = useMemo(
     () =>
       pipelineBag({
-        data: list.data, chip, sort, step, hl, now, timeZone: who.timeZone, me: { userId: who.userId, initials: who.initials }, roles: list.roles, message,
+        data: list.data, fetchedAt: list.fetchedAt, chip, sort, step, hl, now, timeZone: who.timeZone, me: { userId: who.userId, initials: who.initials }, roles: list.roles, message,
         sortOpen: !!menu, sortAnchor: menu ?? undefined,
         // The sort menu's keys: arrows move between its items, Tab closes it.
         office: { ...office, shMenuKey: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => menuKey(e, () => setMenu(null)) },
@@ -94,7 +94,7 @@ export function Pipeline({ office, who }: { office: Bag; who: Who }) {
           say,
         },
       }),
-    [list.data, list.roles, list.retry, chip, sort, step, hl, now, who.timeZone, who.userId, who.initials, message, menu, office, toggleSort],
+    [list.data, list.fetchedAt, list.roles, list.retry, chip, sort, step, hl, now, who.timeZone, who.userId, who.initials, message, menu, office, toggleSort],
   );
   return (
     <>

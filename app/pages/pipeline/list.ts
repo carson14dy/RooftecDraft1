@@ -14,6 +14,7 @@ const ROLE: Record<string, string> = { owner_admin: "Owner/Admin", project_manag
 
 export function usePipelineList(who: { userId: string; companyId: string; role: string }, q: { chip: Chip; sort: Sort; step: string }) {
   const [data, setData] = useState<ListData>("loading");
+  const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const [tries, setTries] = useState(0);
   const [roles, setRoles] = useState<ReadonlyMap<string, string>>(new Map());
   const seen = useRef("");
@@ -26,7 +27,11 @@ export function usePipelineList(who: { userId: string; companyId: string; role: 
     const same = seen.current === key;
     seen.current = key;
     setData((d) => (same && typeof d === "object" ? d : "loading"));
-    void cardFrom(api<PipelineListBody>("GET", `/api/pipeline?${query}`, undefined, ctl.signal)).then((d) => !ctl.signal.aborted && setData(d));
+    void cardFrom(api<PipelineListBody>("GET", `/api/pipeline?${query}`, undefined, ctl.signal)).then((d) => {
+      if (ctl.signal.aborted) return;
+      setData(d);
+      setFetchedAt(typeof d === "object" ? new Date() : null);
+    });
     return () => ctl.abort();
   }, [userId, companyId, tries, query]);
   useEffect(() => {
@@ -37,5 +42,5 @@ export function usePipelineList(who: { userId: string; companyId: string; role: 
       .catch(() => undefined);
     return () => ctl.abort();
   }, [userId, companyId, role]);
-  return { data, roles, retry: () => setTries((n) => n + 1) };
+  return { data, fetchedAt, roles, retry: () => setTries((n) => n + 1) };
 }

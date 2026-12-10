@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type express from "express";
 import type pg from "pg";
 
@@ -356,7 +358,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
   api.get("/territories", route("canvass.read", async (_req, _a, c) => {
     const { rows } = await c.query(
       `select t.id, t.name, st_asgeojson(t.area, 6)::json as area, t.assigned_to as "assignedTo", an.name as "assignedName",
-              t.created_at as "createdAt", t.revision,
+              t.created_at as "createdAt", t.revision, to_char(t.storm_day, 'YYYY-MM-DD') as "stormDay",
               (select count(*)::int from building_index b where b.gone_at is null and b.residential and st_intersects(b.location, t.area)) as buildings
          from territory t
          left join membership am on am.id = t.assigned_to
@@ -457,6 +459,12 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
       notes: r.notes ?? 0,
       lastActivityAt: r.last_at ? new Date(r.last_at).toISOString() : null,
     }));
+    // The board's words say the download is recorded in Activity: one audit row per export, like the job export (migration 003).
+    await c.query(
+      `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after)
+       values (app_company_id(), app_user_id(), 'export', 'export', $1, $2)`,
+      [randomUUID(), JSON.stringify({ kind: "canvass", scope: "company", rows: out.length })],
+    );
     return { body: Buffer.from(canvassCsv(out, USA_STRUCTURES_CREDIT), "utf8"), contentType: "text/csv; charset=utf-8", cacheControl: "no-store" };
   }));
 }

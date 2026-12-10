@@ -275,4 +275,27 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     const bCsv = (await (await fetch(`${w.baseURL}/api/canvass/export.csv`, { headers: { cookie: w.ownerB.cookie } })).text()).split("\r\n");
     expect(bCsv.filter((l) => l.startsWith(`${b},`)).every((l) => l.includes("Sign posted"))).toBe(true);
   });
+  it("GET /api/territories returns each territory's stormDay (null when it was not made for one)", async () => {
+    const box = { west: -96.7061, south: 43.7059, east: -96.7059, north: 43.7061 };
+    expect((await w.request(w.ownerA, "POST", "/api/territories", { name: "Storm day T", ...box, stormDay: "2026-06-10" })).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", "/api/territories", { name: "No day T", ...box })).status).toBe(201);
+    for (const m of [w.ownerA, w.estimatorA, gc]) {
+      const list = (await w.request(m, "GET", "/api/territories")).body.territories as Array<{ name: string; stormDay: string | null }>;
+      expect(list.find((t) => t.name === "Storm day T")?.stormDay).toBe("2026-06-10");
+      expect(list.find((t) => t.name === "No day T")?.stormDay).toBeNull();
+    }
+  });
+
+  it("writes one audit row for each export of the canvass file, by the person who took it, and none for a refused one", async () => {
+    const count = async () => Number((await w.pool.query("select count(*) as n from audit_event where table_name = 'export' and company_id = $1 and after->>'kind' = 'canvass'", [w.companyA])).rows[0].n);
+    const before = await count();
+    expect((await fetch(`${w.baseURL}/api/canvass/export.csv`, { headers: { cookie: w.ownerA.cookie } })).status).toBe(200);
+    expect(await count()).toBe(before + 1);
+    const row = (await w.pool.query("select actor_user_id, action, after from audit_event where table_name = 'export' and company_id = $1 and after->>'kind' = 'canvass' order by id desc limit 1", [w.companyA])).rows[0];
+    expect(row).toMatchObject({ actor_user_id: w.ownerA.userId, action: "export" });
+    expect(row.after).toMatchObject({ kind: "canvass", scope: "company" });
+    expect(typeof row.after.rows).toBe("number");
+    expect((await fetch(`${w.baseURL}/api/canvass/export.csv`, { headers: { cookie: w.estimatorA.cookie } })).status).toBe(403);
+    expect(await count()).toBe(before + 1);
+  });
 });

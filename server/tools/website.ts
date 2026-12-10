@@ -9,7 +9,9 @@ import { companyToday, type Route } from "./common";
 /**
  * The Website tab (A23 engine).
  *
- *   GET /api/tools/website?range=today|7d|30d     website.read: the inquiry counts by source and state, the inquiry list, the visit figures, the revenue line
+ *   GET /api/tools/website?range=today|7d|30d     website.read: the inquiry counts by source and state, the inquiry list, the visit figures, the revenue line,
+ *                                                 `timeZone` and `can: { file }` (lead.create)
+ * Only website_form inquiries are counted and listed: storm opportunities belong to Opportunity leads, booking requests to the Calendar.
  *
  * No website exists (question 17), so nothing writes a visit row or an inquiry from outside: with no visit rows the answer is `firstUse: true` and
  * holds no figure. A missing figure is null, never zero, and a total over days with a missing figure is null too (invariant 6).
@@ -45,7 +47,7 @@ async function website(c: Parameters<Parameters<Route>[1]>[2], a: Actor, rangeTe
   const { rows: inquiries } = await c.query<InquiryRow>(
     `select i.id, i.source_kind, ${ISO_US("i.received_at")} as received_at, i.address_line, i.city, i.notes, i.filed_project_id, i.dismissed_at::text as dismissed_at
        from inquiry i, company co
-      where co.id = app_company_id()
+      where co.id = app_company_id() and i.source_kind = 'website_form'
         and (i.received_at at time zone co.time_zone)::date between $1::date - ($2::int - 1) and $1::date
       order by i.received_at desc, i.id`,
     [today, days],
@@ -67,9 +69,12 @@ async function website(c: Parameters<Parameters<Route>[1]>[2], a: Actor, rangeTe
   }
   const seesText = can(a, "lead.create");
 
+  const { rows: zone } = await c.query<{ time_zone: string }>("select time_zone from company where id = app_company_id()");
   const body: Record<string, unknown> = {
     range,
     today,
+    timeZone: zone[0]!.time_zone,
+    can: { file: can(a, "lead.create") },
     inquiries: {
       count: inquiries.length,
       truncated: inquiries.length > LIST_LIMIT,

@@ -545,7 +545,7 @@ describe("Activity: the filters, rows and detail", () => {
   });
   it("a row's words come from its code and params, in the feed's zone; the actor is the name sent", () => {
     const v = build("inbox", actData(answer()));
-    const [a, b, c] = v.pgActRows as Bag[];
+    const [a, b, c] = v.pgActRows as [Bag, Bag, Bag];
     expect(a).toMatchObject({ title: "Job P-0042 moved to step Quote", meta: "Yesterday 5:05 pm · Eli Test", ini: "ET", sel: "false", cls: "" });
     expect(a.aria).toBe("Job P-0042 moved to step Quote, Yesterday 5:05 pm");
     expect(c.title).toBe("Version 2 approved · P-0042");
@@ -666,7 +666,7 @@ describe("Website: first use and the inquiry list", () => {
   it("lists the inquiries: a filed one with its job, an open one with File only for lead.create holders", () => {
     const file = vi.fn();
     const v = build("stats", siteData(site()), { actions: { fileInquiry: file } });
-    const [o, f] = v.pgReqs as Bag[];
+    const [o, f] = v.pgReqs as [Bag, Bag];
     expect(o).toMatchObject({ when: "Yesterday 5:05 pm", site: "Website form", where: "12 Elm St, Sioux Falls", asked: "Hail on the north side", state: "Not filed", stCls: "pg-st is-dash", canFile: true, canReply: false, canHandle: false, wait: "", late: false });
     expect(f).toMatchObject({ state: "Filed as P-0043", stCls: "pg-st is-ok", canFile: false, canReply: false, canHandle: false });
     o.file({ currentTarget: "anchor" }); expect(file).toHaveBeenCalledWith(expect.objectContaining({ id: "i1" }), "anchor");

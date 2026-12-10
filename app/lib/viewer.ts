@@ -136,15 +136,22 @@ let stale = false;
 
 /**
  * The office layout keeps the viewer between pages (one read per page load). A change the person just made to what the
- * header shows (a name, a team) marks it stale, and the next revalidation reads it again, once.
+ * header shows (a name, a team, the language) marks it stale, and the revalidation that follows reads it again.
  */
 export function markViewerStale(): void {
   stale = true;
 }
 
-/** True once after markViewerStale(): the layout's shouldRevalidate lets that one read through. */
-export function takeViewerStale(): boolean {
-  const was = stale;
+/**
+ * True from markViewerStale() until clearViewerStale(): the layout's shouldRevalidate lets the read through. Asking does not
+ * clear it, because one revalidation asks more than once (the router's own match of the loaders, then the single-fetch
+ * request's per-route check); a flag taken by the first ask left the later ones false, so the loader never re-ran.
+ */
+export function viewerIsStale(): boolean {
+  return stale;
+}
+
+/** Ends the stale mark once the revalidation it asked for has finished. */
+export function clearViewerStale(): void {
   stale = false;
-  return was;
 }

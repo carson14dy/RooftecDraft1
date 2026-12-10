@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import net from "node:net";
 
 import { RULES_PACK_DATA, type RulesPack, rulesPackFromData } from "@rooftec/domain/server";
 import pg from "pg";
@@ -376,3 +377,35 @@ export async function oneConnectionPool(w: World, secret: string) {
 }
 
 export { pg };
+
+/** A raw HTTP request that sends its headers and part of its body, then waits: the status line and body, or "(no answer)". */
+export async function partialPost(w: World, path: string, headers: Record<string, string>, contentLength: number, sendBytes = 1024, waitMs = 1500): Promise<{ status: string; body: string }> {
+  const u = new URL(w.baseURL);
+  return new Promise((resolve) => {
+    const socket = net.connect(Number(u.port), u.hostname);
+    let got = Buffer.alloc(0);
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      const text = got.toString("latin1");
+      const split = text.indexOf("\r\n\r\n");
+      resolve({ status: text.split("\r\n")[0] || "(no answer)", body: split >= 0 ? text.slice(split + 4) : "" });
+    };
+    const timer = setTimeout(finish, waitMs);
+    socket.on("data", (d: Buffer) => {
+      got = Buffer.concat([got, d]);
+      const text = got.toString("latin1");
+      const split = text.indexOf("\r\n\r\n");
+      if (split < 0) return;
+      const length = /\r\ncontent-length: (\d+)/i.exec(text.slice(0, split));
+      if (length && got.length - (split + 4) >= Number(length[1])) finish();
+    });
+    socket.on("error", finish);
+    socket.on("close", finish);
+    socket.write([`POST ${path} HTTP/1.1`, `Host: ${u.host}`, ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`), `Content-Length: ${contentLength}`, "", ""].join("\r\n"));
+    if (sendBytes > 0) socket.write(Buffer.alloc(sendBytes, 0x41));
+  });
+}

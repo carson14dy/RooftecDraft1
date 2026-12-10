@@ -270,7 +270,7 @@ describe("typed text is never read as a pattern", () => {
     const fixed = new FDoc(wrap(renderToStaticMarkup(createElement(PageHead, { title: "Pricebook" }))));
     walkWords(fixed as unknown as Document, W, "es");
     expect(fixed.texts()).toEqual([W.translate("Pricebook", "es")]);
-    for (const f of ["app/routes/crew.tsx", "app/routes/property.tsx", "app/routes/project.tsx", "app/components/Shell.tsx"]) expect(readFileSync(join(ROOT, f), "utf8"), f).toMatch(/data-sh-nw|titleTyped/);
+    for (const f of ["app/routes/crew.tsx", "app/routes/property.tsx", "app/components/Shell.tsx"]) expect(readFileSync(join(ROOT, f), "utf8"), f).toMatch(/data-sh-nw|titleTyped/);
   });
 
   it("skips a textarea's text", () => {

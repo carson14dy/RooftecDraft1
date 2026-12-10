@@ -454,9 +454,14 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   api.post("/projects/:id/retire", route("project.manage", async (req, a, c) => {
     const id = idParam(req);
     const b = obj(req.body);
+    const reason = oneOf(b, "reason", retirementReasons);
+    // A28: a job with an executed agreement that is not cancelled is not retired (migration 101 refuses it again).
+    if ((await c.query("select 1 from agreement where project_id = $1 and state = 'executed'", [id])).rowCount) {
+      throw new HttpError(409, "agreement_executed", "This job has an executed agreement, so it cannot be retired. Cancel the agreement first.");
+    }
     const { rows } = await c.query(
       "update project set status = 'retired', retirement_reason = $1, retired_at = now() where id = $2 and revision = $3 and status = 'open' returning id",
-      [oneOf(b, "reason", retirementReasons), id, revision(b)],
+      [reason, id, revision(b)],
     );
     if (rows[0]) await recordStep(c, id);
     return rows[0] ? { body: await getProject(c, id, a) } : staleOrMissing(c, "project", id);

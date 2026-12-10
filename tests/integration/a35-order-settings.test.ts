@@ -21,6 +21,7 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
   let relC: ExecutedAt; // hold released: the General contractor's and the Owner's delivery
   let relD: ExecutedAt; // hold released: a settings change racing a delivery
   let relE: ExecutedAt; // hold released: a replayed Place order
+  let relF: ExecutedAt; // hold released: a back-dated delivery, then a complete order
   let gone: ExecutedAt; // cancelled
   let TODAY = "";
   let supA = "";
@@ -71,12 +72,14 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     relC = await executedAt(w, "10000.00");
     relD = await executedAt(w, "10000.00");
     relE = await executedAt(w, "10000.00");
+    relF = await executedAt(w, "10000.00");
     gone = await executedAt(w, "10000.00");
     await release(relA);
     await release(relB);
     await release(relC);
     await release(relD);
     await release(relE);
+    await release(relF);
     supA = await supplier("Synthetic Supply A");
     supB = await supplier("Synthetic Supply B");
   }, 300_000);
@@ -204,19 +207,14 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const second = await post(jaran, `/material-orders/${order.id}/purchase`, { idempotencyKey: key("po"), occurredOn: TODAY, supplierId: supB, fulfilment: "delivery", lines: [{ lineId: lines[1]!.id }] });
     expect(second.status, JSON.stringify(second.body)).toBe(201);
     expect((await rows(order.id)).length).toBe(2);
-    // a purchase naming another supplier on an order already bought is refused whole
-    const eventsOf = async () => (await w.pool.query("select count(*) as n from material_event where line_id = any($1)", [lines.map((l) => l.id)])).rows[0].n;
-    const eventsBefore = await eventsOf();
+    // until the order is complete the supplier may change, even after a purchase: with a purchase, and by the settings route
     const swap = await post(jaran, `/material-orders/${order.id}/purchase`, { idempotencyKey: key("po"), occurredOn: TODAY, supplierId: supA, lines: [{ lineId: lines[1]!.id, units: 1 }] });
-    expect(swap.status, JSON.stringify(swap.body)).toBe(409);
-    expect(swap.body.error).toBe("supplier_locked");
-    expect(await eventsOf()).toBe(eventsBefore);
-    // and so is the settings route, and a raw insert
+    expect(swap.status, JSON.stringify(swap.body)).toBe(201);
+    expect((await draftOrder(relA.projectId)).effectiveSupplierId).toBe(supA);
     const head = (await draftOrder(relA.projectId)).settingId;
-    const sw = await setting(jaran, order.id, { supplierId: supA, expectedSettingId: head });
-    expect(sw.status).toBe(409);
-    expect(sw.body.error).toBe("supplier_locked");
-    expect(await asMember(w, jaran, (c) => attemptWithMessage(c, settingSql, [order.id, supA, null, key("raw")]))).toMatch(/^RT409: supplier_locked/);
+    const sw = await setting(jaran, order.id, { supplierId: supB, expectedSettingId: head });
+    expect(sw.status, JSON.stringify(sw.body)).toBe(201);
+    expect((await rows(order.id)).length).toBe(4);
     const view = await draftOrder(relA.projectId);
     expect(view.effectiveSupplierId).toBe(supB);
     expect(view.effectiveFulfilment).toBe("delivery");
@@ -239,14 +237,15 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     expect(pick.status, JSON.stringify(pick.body)).toBe(201);
     expect(pick.body.event.receivedAs).toBe("picked_up");
     expect(await days(relA)).toBe(2);
+    // the choice may change after a delivery (the order is not complete); each event keeps the receipt it was recorded with
     const head = (await draftOrder(relA.projectId)).settingId;
     const r = await setting(jaran, order.id, { fulfilment: "pickup", expectedSettingId: head });
-    expect(r.status, JSON.stringify(r.body)).toBe(409);
-    expect(r.body.error).toBe("fulfilment_locked");
-    expect(await asMember(w, jaran, (c) => attemptWithMessage(c, settingSql, [order.id, null, "pickup", key("raw")]))).toMatch(/^RT409: fulfilment_locked/);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect((await w.pool.query("select received_as from material_event where line_id = $1 and kind = 'delivered' order by created_at, id limit 1", [line.id])).rows[0].received_as).toBe("delivered_to_site");
+    expect(await days(relA)).toBe(2);
   });
 
-  it("g. pick-up: a delivery event writes no lien day; a reorder copies the effective supplier and fulfilment; a supplier invoice locks the supplier", async () => {
+  it("g. pick-up: a delivery event writes no lien day; a reorder copies the effective supplier and fulfilment; a supplier invoice does not lock the supplier", async () => {
     const order = await draftOrder(relB.projectId);
     const l0 = known(order)[0]!;
     const r1 = await setting(jaran, order.id, { supplierId: supA, fulfilment: "pickup", expectedSettingId: null });
@@ -262,14 +261,13 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     expect(ro.status, JSON.stringify(ro.body)).toBe(201);
     expect(ro.body.order.supplierId).toBe(supA);
     expect(ro.body.order.fulfilment).toBe("pickup");
-    // an invoice with no purchase still locks the supplier
+    // an invoice does not lock the supplier either; only a complete order does
     const inv = await post(w.ownerA, `/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_invoice", amount: "10.00", occurredOn: TODAY });
     expect(inv.status, JSON.stringify(inv.body)).toBe(201);
     const head = (await draftOrder(relB.projectId)).settingId;
     const sw = await setting(w.ownerA, order.id, { supplierId: supB, expectedSettingId: head });
-    expect(sw.status, JSON.stringify(sw.body)).toBe(409);
-    expect(sw.body.error).toBe("supplier_locked");
-    expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [order.id, supB, null, key("raw")]))).toMatch(/^RT409: supplier_locked/);
+    expect(sw.status, JSON.stringify(sw.body)).toBe(201);
+    expect(sw.body.order.effectiveSupplierId).toBe(supB);
   });
 
   it("h. nothing is chosen on a cancelled agreement, in the route and in the database", async () => {
@@ -317,10 +315,10 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const x = await ev(jaran, line.id, "delivered", 1, { receivedAs: "delivered_to_site" });
     expect(x.status, JSON.stringify(x.body)).toBe(403);
     expect(await days(relC)).toBe(1);
-    // and the mode is locked after a delivery
+    // and the mode may still go back to undecided after a delivery (the order is not complete)
     const back = await setting(jaran, order.id, { fulfilment: "undecided", expectedSettingId: c.body.order.settingId });
-    expect(back.status).toBe(409);
-    expect(back.body.error).toBe("fulfilment_locked");
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    expect(back.body.order.effectiveFulfilment).toBe("undecided");
   });
 
   it("k. the delivered default uses the choice as it stands after the order's lock: a switch to pickup that commits first wins", async () => {
@@ -360,6 +358,151 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const view = await draftOrder(relE.projectId);
     expect(view.effectiveFulfilment).toBe("pickup");
     expect(view.settingId).toBe(b.body.order.settingId);
+  });
+
+  it("m. a back-dated delivery on an order set to delivery is 400 (the defaulted receipt is dated-checked); once the order is complete nothing is chosen", async () => {
+    const order = await draftOrder(relF.projectId);
+    expect(order.lines.every((l: { ordered: string | null }) => l.ordered !== null)).toBe(true);
+    const a = await setting(w.ownerA, order.id, { supplierId: supA, fulfilment: "delivery", expectedSettingId: null });
+    expect(a.status, JSON.stringify(a.body)).toBe(201);
+    const line = order.lines[0];
+    const old = await ev(w.ownerA, line.id, "delivered", 1, { occurredOn: "2000-01-01" });
+    expect(old.status, JSON.stringify(old.body)).toBe(400);
+    expect(old.body.error).toBe("invalid");
+    expect(await days(relF)).toBe(0);
+    for (const l of order.lines) {
+      const d = await ev(w.ownerA, l.id, "delivered", Number(l.ordered));
+      expect(d.status, JSON.stringify(d.body)).toBe(201);
+    }
+    expect(await days(relF)).toBe(order.lines.length);
+    const head = (await draftOrder(relF.projectId)).settingId;
+    for (const body of [{ supplierId: supB }, { fulfilment: "pickup" }]) {
+      const r = await setting(w.ownerA, order.id, { ...body, expectedSettingId: head });
+      expect(r.status, JSON.stringify(r.body)).toBe(409);
+      expect(r.body.error).toBe("order_complete");
+    }
+    expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [order.id, supB, null, key("raw")]))).toMatch(/^RT409: order_complete/);
+    expect(await asMember(w, jaran, (c) => attemptWithMessage(c, settingSql, [order.id, null, "pickup", key("raw")]))).toMatch(/^RT409: order_complete/);
+    expect((await rows(order.id)).length).toBe(1);
+  });
+
+  /** Orders made straight in the database (their guards off for the insert only) so a line can have an unknown quantity or a chosen size. */
+  const makeOrder = async (e: ExecutedAt, units: (number | null)[]) => {
+    const cx = await w.pool.connect();
+    try {
+      await cx.query("begin");
+      await cx.query("alter table material_order disable trigger user");
+      await cx.query("alter table material_order_line disable trigger user");
+      const o = await cx.query(
+        `insert into material_order (company_id, project_id, agreement_id, contract_version_id, fulfilment, source, warnings, idempotency_key, request_sha256, created_by, created_xact)
+         select a.company_id, a.project_id, a.id, agreement_contract_version(a.company_id, a.id), 'undecided', 'reorder', '[]'::jsonb, $2, $3, $4, 1 from agreement a where a.id = $1 returning id`,
+        [e.agreementId, key("mk"), SHA, w.ownerA.userId],
+      );
+      const lineIds: string[] = [];
+      for (const [i, u] of units.entries()) {
+        const l = await cx.query(
+          `insert into material_order_line (company_id, order_id, line_key, label, unit, ordered_units, quantity_unknown_reason, price_unknown_reason, created_by, created_xact)
+           select company_id, id, $2, $2, 'bundle', $3::bigint, $4, 'Synthetic: no price', created_by, 1 from material_order where id = $1 returning id`,
+          [o.rows[0].id, `line-${i}`, u, u === null ? "Synthetic: not measured" : null],
+        );
+        lineIds.push(l.rows[0].id);
+      }
+      await cx.query("alter table material_order enable trigger user");
+      await cx.query("alter table material_order_line enable trigger user");
+      await cx.query("commit");
+      return { id: o.rows[0].id as string, lineIds };
+    } catch (err) {
+      await cx.query("rollback");
+      throw err;
+    } finally {
+      cx.release();
+    }
+  };
+  const head = async (orderId: string) => ((await w.pool.query("select id from material_order_setting where order_id = $1 order by seq desc limit 1", [orderId])).rows[0]?.id ?? null) as string | null;
+  /** The route and a raw insert both take a choice. */
+  const changeable = async (orderId: string) => {
+    const r = await setting(w.ownerA, orderId, { supplierId: supB, expectedSettingId: await head(orderId) });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [orderId, supA, null, key("raw")]))).toBe("no error");
+  };
+  const complete = async (orderId: string) => {
+    const r = await setting(w.ownerA, orderId, { supplierId: supB, expectedSettingId: await head(orderId) });
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body.error).toBe("order_complete");
+    expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [orderId, supA, null, key("raw")]))).toMatch(/^RT409: order_complete/);
+  };
+
+  it("n. complete means nothing left to arrive or reorder: an unknown quantity, a shortage not reordered and an order with no lines are open; a return never reopens", async () => {
+    // an unknown-quantity line keeps the order changeable even when its other line is fully delivered
+    const unk = await makeOrder(relE, [4, null]);
+    expect((await ev(w.ownerA, unk.lineIds[0]!, "delivered", 4)).status).toBe(201);
+    await changeable(unk.id);
+    // no lines: not complete (conservative)
+    const none = await makeOrder(relE, []);
+    await changeable(none.id);
+    // a shortage not yet reordered keeps the order changeable; once reordered it is complete, and so is the reorder when delivered
+    const sh = await makeOrder(relE, [5]);
+    expect((await ev(w.ownerA, sh.lineIds[0]!, "delivered", 3)).status).toBe(201);
+    expect((await ev(w.ownerA, sh.lineIds[0]!, "shorted", 2)).status).toBe(201);
+    await changeable(sh.id);
+    const ro = await post(w.ownerA, `/material-order-lines/${sh.lineIds[0]}/reorder`, { idempotencyKey: key("ro"), units: 2 });
+    expect(ro.status, JSON.stringify(ro.body)).toBe(201);
+    await complete(sh.id);
+    await changeable(ro.body.order.id);
+    expect((await ev(w.ownerA, ro.body.order.lines[0].id, "delivered", 2)).status).toBe(201);
+    await complete(ro.body.order.id);
+    // a return after full delivery does not reopen the order
+    const rt = await makeOrder(relE, [5]);
+    expect((await ev(w.ownerA, rt.lineIds[0]!, "delivered", 3)).status).toBe(201);
+    await changeable(rt.id);
+    expect((await ev(w.ownerA, rt.lineIds[0]!, "delivered", 2)).status).toBe(201);
+    await complete(rt.id);
+    const slip = Buffer.from(`%PDF-1.4\n% synthetic return slip ${key("slip")}\n%%EOF\n`, "latin1");
+    const up = await w.send(w.ownerA, "POST", `/api/projects/${relE.projectId}/job-documents`, slip, { "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": "return_photo" });
+    expect(up.status, JSON.stringify(up.body)).toBe(201);
+    const back = await ev(w.ownerA, rt.lineIds[0]!, "returned", 1, { jobDocumentId: up.body.document.id });
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    await complete(rt.id);
+  });
+
+  it("o. a second Place order on a bought order writes its choice, or is 409 stale_revision with nothing bought; the page reads complete from the database", async () => {
+    const o = await makeOrder(relE, [6, 3]);
+    const place = (over: Record<string, unknown>, lineIdx = 0, units = 1) =>
+      post(w.ownerA, `/material-orders/${o.id}/purchase`, { idempotencyKey: key("po"), occurredOn: TODAY, lines: [{ lineId: o.lineIds[lineIdx], units }], ...over });
+    const first = await place({ supplierId: supA });
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const row1 = await head(o.id);
+    // a new key on an order that already has a purchase: a different supplier and mode are written, not dropped
+    const second = await place({ supplierId: supB, fulfilment: "pickup" }, 1);
+    expect(second.status, JSON.stringify(second.body)).toBe(201);
+    expect((await rows(o.id)).length).toBe(2);
+    let view = (await mats(relE.projectId, w.ownerA)).body.orders.find((x: { id: string }) => x.id === o.id);
+    expect(view.effectiveSupplierId).toBe(supB);
+    expect(view.effectiveFulfilment).toBe("pickup");
+    // a stale head: refused whole, no purchase written (the same transaction)
+    const eventsOf = async () => Number((await w.pool.query("select count(*) as n from material_event where line_id = any($1)", [o.lineIds])).rows[0].n);
+    const before = await eventsOf();
+    const stale = await place({ supplierId: supA, expectedSettingId: row1 });
+    expect(stale.status, JSON.stringify(stale.body)).toBe(409);
+    expect(stale.body.error).toBe("stale_revision");
+    expect(await eventsOf()).toBe(before);
+    expect((await rows(o.id)).length).toBe(2);
+    // the head as read: written
+    const fresh = await place({ supplierId: supA, expectedSettingId: await head(o.id) });
+    expect(fresh.status, JSON.stringify(fresh.body)).toBe(201);
+    expect((await rows(o.id)).length).toBe(3);
+    // complete, from material_order_complete(): false with open units, true when delivered, still true after a return
+    const flag = async () => (await mats(relE.projectId, w.ownerA)).body.orders.find((x: { id: string }) => x.id === o.id).complete;
+    expect(await flag()).toBe(false);
+    for (const [i, n] of [6, 3].entries()) expect((await ev(w.ownerA, o.lineIds[i]!, "delivered", n)).status).toBe(201);
+    expect(await flag()).toBe(true);
+    const slip = Buffer.from(`%PDF-1.4\n% synthetic return slip ${key("slip")}\n%%EOF\n`, "latin1");
+    const up = await w.send(w.ownerA, "POST", `/api/projects/${relE.projectId}/job-documents`, slip, { "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": "return_photo" });
+    expect(up.status, JSON.stringify(up.body)).toBe(201);
+    expect((await ev(w.ownerA, o.lineIds[0]!, "returned", 1, { jobDocumentId: up.body.document.id })).status).toBe(201);
+    expect(await flag()).toBe(true);
+    view = (await mats(relE.projectId, w.ownerA)).body.orders.find((x: { id: string }) => x.id === o.id);
+    expect(view.complete).toBe(true);
   });
 
   it("i. another company's owner cannot reach the order", async () => {

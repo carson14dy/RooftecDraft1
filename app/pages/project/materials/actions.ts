@@ -7,7 +7,7 @@ import { dollars, extensionsSoFar, formatDollars, known, lineExtension, unknown 
 import { newKey } from "../../../lib/api";
 import { sha256Hex } from "../overview/data";
 import type { Figures, LineView, ScheduleEntry } from "./data";
-import { t } from "./words";
+import { t, tp } from "./words";
 
 export type Fetch = typeof fetch;
 export type Done<T = unknown> =
@@ -152,11 +152,11 @@ export function scheduleBody(i: { key: string; kind: "delivery" | "install"; hea
 export const confirmBody = (key: string, head: Head, note: string, documentId: string | null) =>
   scheduleBody({ key, kind: "delivery", head, startsOn: head.startsOn, endsOn: head.endsOn, status: "confirmed", note, documentId });
 
-/** The first day (from Place order) when no entry exists, or a move when one does (reason: the order's own, materials). */
+/** The first day (from Place order) when no entry exists. With a head the body names it and carries no reason: Move delivery adds the person's reason (moveBody). */
 export const dayBody = (key: string, head: Head | null, day: string) => {
   const span = head ? Math.round((Date.parse(head.endsOn) - Date.parse(head.startsOn)) / 86_400_000) : 0;
   const end = new Date(Date.parse(day + "T00:00:00Z") + span * 86_400_000).toISOString().slice(0, 10);
-  return scheduleBody({ key, kind: "delivery", head, startsOn: day, endsOn: end, status: "tentative", reason: head ? "materials" : null });
+  return scheduleBody({ key, kind: "delivery", head, startsOn: day, endsOn: end, status: "tentative" });
 };
 
 /** Move delivery: new day, tentative (a move clears a confirmation), the reason named. */
@@ -230,6 +230,12 @@ export async function placeOrder(f: Fetch, ctx: { orderId: string; jobId: string
   const bought = await send(f, "POST", `/api/material-orders/${ctx.orderId}/purchase`, { json: purchaseBody(i) });
   if (!bought.ok) return { ok: false, refusal: refusal(bought) };
   if (!i.day) return { ok: true, day: "none" };
+  // The day is written only as a first entry. A day that already exists is a person's record: the same day needs no write, and another day or a
+  // cancelled one is a move that names a reason the person gives (the guard refuses a move with none), so Move delivery does it, not this write.
+  if (i.head && i.head.status !== "cancelled") {
+    return { ok: true, day: i.head.startsOn === i.day ? "saved" : { failed: tp("The delivery day {1} is already saved. Use Move delivery to change it.", i.head.startsOn) } };
+  }
+  if (i.head) return { ok: true, day: { failed: t("The delivery day was cancelled. Use Move delivery to set a new one, with its reason.") } };
   const day = await send(f, "POST", `/api/projects/${ctx.jobId}/schedule-entries`, { json: dayBody(i.dayKey, i.head, i.day) });
   return { ok: true, day: day.ok ? "saved" : { failed: refusal(day).text } };
 }

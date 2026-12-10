@@ -73,7 +73,7 @@ function server(R: Record<string, any>, facts: Facts, prices: boolean): Material
     overview: "unavailable", materials, schedule: { schedule: { install: null, delivery: entry }, permit: null }, levels: { production: "full", pricebook: "full", materials: "full" }, assignedToMe: true,
   };
 }
-const live = (d: MaterialsData, role: "owner_admin" | "estimator" | "general_contractor" = "owner_admin") => materialsBag({ jobId: id(99), role, tab: "picklist", data: d, now: null, ui: NO_UI, act: NO_ACTIONS });
+const live = (d: MaterialsData, role: "owner_admin" | "estimator" | "general_contractor" | "project_manager" = "owner_admin") => materialsBag({ jobId: id(99), role, tab: "picklist", data: d, now: null, ui: NO_UI, act: NO_ACTIONS });
 const liveTab = (d: MaterialsData, tab: "deliveries") => materialsBag({ jobId: id(99), role: "owner_admin", tab, data: d, now: null, ui: NO_UI, act: NO_ACTIONS });
 
 /** The design writes a day as "Wed Nov 18, 7:00 am" and the page as "Nov 18, 2026" (the server holds a day, no time, no weekday). */
@@ -219,7 +219,7 @@ describe("the Materials page's bag equals the design logic's on the design's P-1
   }
 
   // The control gates, role by state, against the design's own: the Owner, the General contractor and Sales, on a job part way, delivered in full and picked up.
-  for (const who of [["owner", "owner_admin"], ["gc", "general_contractor"], ["sales-gabe", "estimator"]] as const) {
+  for (const who of [["owner", "owner_admin"], ["gc", "general_contractor"], ["sales-gabe", "estimator"], ["pm", "project_manager"]] as const) {
     for (const sc of SCENARIOS) {
       it(`draws the same controls for ${who[0]}: ${sc.name}`, async () => {
         const { bagWith, R } = await design(who[0]);

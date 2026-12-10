@@ -199,10 +199,9 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
     };
   }, [sheetKey, close]);
 
-  // Two lines the page has no key for: the link to Measure where waste is entered, and the pick list table link the frame has no slot for.
+  // One line the page has no key for: the pick list table link the frame has no slot for.
   const gates = gatesOf(role, data.levels, data.assignedToMe);
   const exec = model?.exec ?? null;
-    const wasteMissing = !!exec && !model!.bought && role === "owner_admin" && exec.lines.some((l) => l.ordered === null);
 
   const loading = data.head === "loading" || data.materials === "loading";
   return (
@@ -210,14 +209,6 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
       {loading ? (
         <p className="kit-p" role="status">
           {t("Loading the order…")}
-        </p>
-      ) : null}
-      {wasteMissing ? (
-        <p className="kit-p kit-notice" role="status">
-          {t("Some quantities are unknown. The waste for this job is entered in Measure.")}{" "}
-          <button type="button" className="kit-act sv-f" onClick={() => act.go(`/projects/${encodeURIComponent(jobId)}/measurements`)}>
-            {t("Enter waste in Measure")}
-          </button>
         </p>
       ) : null}
       {exec && model && canRecord(model, gates) ? (

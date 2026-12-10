@@ -5006,5 +5006,7 @@
  "app.customers-is-off": "is off.",
  "app.customers-customers-can-t-be-shown-right-now": "Customers can't be shown right now.",
  "app.customers-reading-the-customers": "Reading the customers…",
- "app.pickup-store-not-shown": "Pickup, store not shown."
+ "app.pickup-store-not-shown": "Pickup, store not shown.",
+ "app.the-delivery-day-x-is-already-saved-use-move-delivery-to-change-it": "The delivery day {1} is already saved. Use Move delivery to change it.",
+ "app.the-delivery-day-was-cancelled-use-move-delivery-to-set-a-new-one-with-its-reason": "The delivery day was cancelled. Use Move delivery to set a new one, with its reason."
 }

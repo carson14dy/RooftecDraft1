@@ -334,12 +334,18 @@ describe("a cancelled delivery head is still the head every write names (the ser
   const placedOrder = () => order(10, "execution_draft", [line(1, "Test shingle", 10, [ev(id(1), "purchase", 10)])], { fulfilment: "delivery", effectiveFulfilment: "delivery" });
   const cancelled = entry({ status: "cancelled", crewMemberId: id(71) });
 
-  it("Place order's day is a move of the cancelled head, with its reason", async () => {
-    const draft = order(10, "execution_draft", [line(1, "Test shingle", 20)]);
-    const { f, calls } = fake();
-    const o = await saveSheet(env({ orders: [draft], head: cancelled, f, ui: { sheet: "place", f: { sup: SUP.id, mode: "delivery", date: "Dec 18", ref: "R-1" } } }));
-    expect(o).toMatchObject({ done: true });
-    expect(calls[1]!.body).toMatchObject({ expectedHeadEntryId: id(70), crewMemberId: id(71), rescheduleReason: "materials", status: "tentative" });
+  it("Place order writes the day only as a first entry: a cancelled head, or another day on a live head, is left to Move delivery (which asks for the reason); the same day needs no write", async () => {
+    const draft = () => order(10, "execution_draft", [line(1, "Test shingle", 20)]);
+    const sheet = { sheet: "place" as const, f: { sup: SUP.id, mode: "delivery", date: "Dec 18", ref: "R-1" } };
+    const c = fake();
+    expect(await saveSheet(env({ orders: [draft()], head: cancelled, f: c.f, ui: sheet }))).toMatchObject({ done: true, offerMove: true, notice: "Purchase recorded. The delivery day was not saved: The delivery day was cancelled. Use Move delivery to set a new one, with its reason." });
+    expect(c.calls).toHaveLength(1); // the purchase only
+    const other = fake();
+    expect(await saveSheet(env({ orders: [draft()], head: entry({ startsOn: "2026-12-20", endsOn: "2026-12-20" }), f: other.f, ui: sheet }))).toMatchObject({ done: true, offerMove: true, notice: "Purchase recorded. The delivery day was not saved: The delivery day 2026-12-20 is already saved. Use Move delivery to change it." });
+    expect(other.calls).toHaveLength(1);
+    const same = fake();
+    expect(await saveSheet(env({ orders: [draft()], head: entry(), f: same.f, ui: sheet }))).toEqual({ done: true, notice: "Purchase recorded." });
+    expect(same.calls).toHaveLength(1);
   });
 
   it("Move delivery names the cancelled head, and asks for the reason a return of a cancelled entry needs", async () => {

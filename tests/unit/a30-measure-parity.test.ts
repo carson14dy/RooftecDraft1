@@ -176,7 +176,7 @@ const bagFor = (job: string, r: Who2, body: InspectionBody, over: { offline?: bo
 /** The page keys compared as they are (scalars). */
 const SAME = [
   "pgLock", "pgLiveCards", "pgEditOn", "pgOwner", "pgNotGc", "pgGc", "pgOffline", "pgOnline", "pgGridCls",
-  "pgColDraft", "pgColPrice", "pgColAct", "pgTotSq", "pgTotSub", "pgTotPrice", "pgFindCls", "pgWarnN", "pgWarnNone", "pgWarnList", "pgWarnHas", "pgWarnX", "pgWarnTogT",
+  "pgColDraft", "pgColDiff", "pgCols", "pgColPrice", "pgColAct", "pgTotSq", "pgTotSub", "pgTotPrice", "pgFindCls", "pgWarnN", "pgWarnNone", "pgWarnList", "pgWarnHas", "pgWarnX", "pgWarnTogT",
   "pgReadyOn", "pgReadyCls", "pgReady", "pgNotReady", "pgPnReady", "pgPnFirst", "pgPnFirstT", "pgPnFirstS", "pgPnFirstAdd", "pgSecBtns", "pgSecAddOn",
   "pgCkDone", "pgCanAnswer", "pgCanCam", "pgReadAnswer", "pgCkOff", "pgEdgesOn", "pgEdgeMeta", "pgWasteNone", "pgWasteOn", "pgWasteT", "pgEmptyOn", "pgTwJudge", "pgWasteBtn", "pgWasteBtnT", "pgTkCost", "pgTkTotal",
   "pgTwOn", "pgTwNone", "pgTwTol", "pgTwJ", "pgTwSec", "pgOutN", "pgFindNone", "pgAsOf", "pgPnLoad", "pgPnUnav", "pgMsgOn", "pgOffLine", "pgSaveOff",
@@ -184,8 +184,6 @@ const SAME = [
 
 /** What the design says and the live data cannot, key by key, with the reason. */
 const DIFFERENCES: Record<string, string> = {
-  pgColDiff: "Jaran (General contractor) has no Diff column (ticket); the design shows it to the Owner and the General contractor. Live: never drawn, the draft sits beside the measured value.",
-  pgCols: "one column fewer than the design for every role: the Diff column is not drawn (see pgColDiff).",
   pgTotDraft: "the API carries a draft area per section only; the design adds a structure-level draft (the house's 21.90) that no response holds.",
   pgTkState: "the server leaves out a material's price state for a reader of no supplier prices (Sales); the design draws the state without the price.",
   pgTkKnown: "a 'known so far' total is a client-made sum of money; the bag never adds money.",
@@ -260,9 +258,9 @@ describe("the Measure bag equals the design logic's on the sample jobs (A30 T2)"
           });
         } else expect(g.every((x) => x.priceT === "" || x.priceT === "unknown · not measured")).toBe(true);
         expect(g.map((x) => x.diff)).toEqual(w.map((x) => (x.diff === "on the house row" ? "no draft to compare" : x.diff)));
-        // The Diff column: the Owner's, not Gabe's or Eli's; Jaran has none (ticket), the design gives it to him.
-        expect(got.pgColDiff).toBe(r.role === "owner_admin");
-        expect(got.pgCols).toBe(want.pgCols - (r.role === "general_contractor" ? 1 : 0));
+        // The Diff column (draft against measured squares) is the Owner's and the General contractor's, not Sales': the design's own rule, and the column count with it.
+        expect(got.pgColDiff).toBe(r.role === "owner_admin" || r.role === "general_contractor");
+        expect(got.pgCols).toBe(want.pgCols);
         // The setting chips the page draws: the same label, class and aria text.
         for (const id of ["QTY3", "QTY6", "PRC3"]) expect(pick(got.kitChips[id], ["label", "cls", "aria"]), `${r.who} ${id}`).toEqual(pick(want.kitChips[id], ["label", "cls", "aria"]));
         expect((got.pgRows as Bag[]).filter((x) => x.isStruct || x.isStructD).map((x) => x.name)).toEqual((want.pgRows as Bag[]).filter((x) => x.isStruct || x.isStructD).map((x) => x.name));

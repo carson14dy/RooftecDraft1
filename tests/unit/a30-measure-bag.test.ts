@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { asOfText, fromHundredths, hundredths, measureBag, NO_ACTIONS, NO_UI, riseText, type InspectionBody, type MaterialV, type MayV, type MeasureInput, type SectionV, type StructureV } from "../../app/pages/project/measure/bag";
+import { STEEP_FROM_RISE } from "@rooftec/domain";
 import { wordKey } from "../../app/pages/project/measure/words";
 import type { measurementsView } from "../../server/measurements";
 import type { JobHead } from "../../app/pages/project/overview/data";
@@ -184,9 +185,18 @@ describe("locked after acceptance", () => {
 describe("the General contractor reads", () => {
   const gcBody = (may: MayV, over: Partial<InspectionBody> = {}) => body({ amounts: false, supplier: true, may, ...over });
   const jaran = (may: MayV, over: Partial<InspectionBody> = {}) => bag({ role: "general_contractor" }, { inspection: gcBody(may, over) });
-  it("has no Customer price column, no Diff or Act column, no Ready bar and no edit", () => {
+  it("reads the steep threshold from the constants page (LAB-2), and gives Jaran the Diff cells as the design computes them", () => {
+    const page = read("docs/spec/constants.md");
+    expect(STEEP_FROM_RISE).toBe(JSON.parse(page.split("## Machine-readable values")[1]!.match(/```json\n([\s\S]*?)\n```/)![1]!)["LAB-2"]);
+    const secs = [sec({ id: "a", name: "At", sq: "5.00", rise: STEEP_FROM_RISE, draft: "4.50" }), sec({ id: "b", name: "Below", sq: "5.00", rise: "6.99" }), sec({ id: "c", name: "Above", sq: "5.00", rise: "9" })];
+    const b = jaran(NO_MAY, { measure: { structures: [{ id: "st1", name: "House", kind: "house", edges: {}, counts: {}, sections: secs }], warnings: [] } });
+    expect(rows(b).map((r) => r.pitchSub)).toEqual(["steep", "not steep", "steep"]);
+    expect(rows(b).map((r) => r.diff)).toEqual(["+0.50 sq", "no draft to compare", "no draft to compare"]);
+    expect(b).toMatchObject({ pgColDiff: true, pgCols: 8 });
+  });
+  it("has no Customer price column, a Diff column (draft against measured squares), no Act column, no Ready bar and no edit", () => {
     const b = jaran(NO_MAY);
-    expect(b).toMatchObject({ pgColPrice: false, pgColDiff: false, pgColAct: false, pgReadyOn: false, pgEditOn: false, pgSecBtns: false, pgSecAddOn: false, pgCanAnswer: false, pgReadAnswer: true, pgCanCam: false, pgWasteBtn: false, pgGc: true, pgNotGc: false, pgGridCls: "pg-grid is-one", pgTotPrice: "unknown" });
+    expect(b).toMatchObject({ pgColPrice: false, pgColDiff: true, pgColAct: false, pgReadyOn: false, pgEditOn: false, pgSecBtns: false, pgSecAddOn: false, pgCanAnswer: false, pgReadAnswer: true, pgCanCam: false, pgWasteBtn: false, pgGc: true, pgNotGc: false, pgGridCls: "pg-grid is-one", pgTotPrice: "unknown" });
     expect(rows(b).every((r) => r.priceT === "" || r.priceT.startsWith("unknown ·"))).toBe(true);
     expect(rows(b).every((r) => r.canEdit === false && r.noEdit === true)).toBe(true);
     expect(text(b)).not.toMatch(/\$5,402/);

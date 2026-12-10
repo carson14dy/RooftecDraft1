@@ -3,9 +3,11 @@ import type express from "express";
 import type pg from "pg";
 
 import { memberNames } from "./agreements";
-import { type Actor, can, HttpError } from "./authorize";
+import { type Actor, can, HttpError, refusesCustomerPaper } from "./authorize";
 import { ISO_US } from "./clocks";
+import { customerList } from "./customers";
 import { RESTORE_WINDOW_DAYS } from "./index-delete";
+import { mayOpenProjectFile } from "./job-documents";
 import { loadLedger } from "./payment-ledger";
 import { stepsOf } from "./steps";
 import type { BinaryHandler } from "./buildings/routes";
@@ -17,10 +19,13 @@ import type { Route } from "./tools/common";
  *    credit memo; the General contractor every tab but Deleted, no amount, and only documents without a customer amount;
  *  - the Deleted tab and the CSV are the Owner's and Admins' (index.manage, index.export);
  *  - a deleted job appears only on the Deleted tab; the Archive is retired and not deleted.
+ * A row carries what the page needs to open it: `href` (the download or read route) and `canOpen` (whether this role passes that route's check). A
+ * document the role cannot open and that is no stored job file is not listed (a certificate or warranty for anyone without closeout.read); the other
+ * rows are listed flat, `canOpen` false and `href` null. Customers come from A45's own scoped list (customerList), merged-away contacts folded in.
  * Unknown stays unknown: a missing value is null (an empty CSV cell), never 0. Nothing here writes.
  */
 
-export const TABS = ["jobs", "properties", "documents", "photos", "archive", "deleted"] as const;
+export const TABS = ["jobs", "customers", "properties", "documents", "photos", "warranties", "archive", "deleted"] as const;
 export type Tab = (typeof TABS)[number];
 
 interface Column {
@@ -32,6 +37,8 @@ interface Listing {
   rows: Record<string, string | number | boolean | null>[];
   /** True when at least one row's amount was left out for this role. */
   amountsWithheld?: boolean;
+  /** Photos only: whether this role may open an original at all (A28's canOpenPhotos). */
+  canOpenPhotos?: boolean;
 }
 
 const COLUMNS: Record<Tab, Column[]> = {
@@ -45,6 +52,12 @@ const COLUMNS: Record<Tab, Column[]> = {
     { key: "source", label: "Source" },
     { key: "contract", label: "Contract" },
     { key: "balance", label: "Balance" },
+  ],
+  customers: [
+    { key: "name", label: "Customer" },
+    { key: "jobs", label: "Jobs" },
+    { key: "jobCount", label: "Number of jobs" },
+    { key: "id", label: "Customer id" },
   ],
   properties: [
     { key: "address", label: "Address" },
@@ -67,6 +80,17 @@ const COLUMNS: Record<Tab, Column[]> = {
     { key: "state", label: "State" },
     { key: "capturedAt", label: "Captured" },
     { key: "id", label: "Photo id" },
+  ],
+  warranties: [
+    { key: "jobNumber", label: "P-number" },
+    { key: "address", label: "Address" },
+    { key: "product", label: "Product" },
+    { key: "color", label: "Color" },
+    { key: "startsOn", label: "Starts" },
+    { key: "laborYears", label: "Labor warranty years" },
+    { key: "registrationNumber", label: "Registration number" },
+    { key: "recordedAt", label: "Recorded" },
+    { key: "id", label: "Record id" },
   ],
   archive: [
     { key: "jobNumber", label: "P-number" },
@@ -167,37 +191,57 @@ async function propertiesTab(c: pg.PoolClient, args: unknown[]): Promise<Listing
 }
 
 /**
- * Each stored document, with the kinds that carry a customer amount marked. Sales do not read invoices, receipts or credit memos.
- * HELD for A37: closeout_document (completion certificate, warranty) is not read here; the coordinator holds it until A37 lands.
+ * Each stored document, with the kinds that carry a customer amount marked, the route that opens it (href) and the group that route's check belongs to.
+ * Sales do not read invoices, receipts or credit memos. A closeout document is the head of its kind (a superseded one is not listed).
  */
 const DOCUMENTS = `
-  select d.id, case when v.amends_id is null then 'Quote' else 'Change order' end as kind, true as amount, false as payment, v.project_id, 'v' || v.number as version, d.created_at, d.sha256
-    from estimate_document d join estimate_version v on v.id = d.version_id
+  select d.id, case when v.amends_id is null then 'Quote' else 'Change order' end as kind, true as amount, false as payment, v.project_id, 'v' || v.number as version, d.created_at, d.sha256,
+         '/api/quote-versions/' || v.id || '/document.pdf' as href, 'estimate' as grp, null::text as created_by, null::text as jkind
+    from estimate_document d join estimate_version v on v.id = d.version_id where v.state in ('approved', 'issued', 'accepted')
   union all
   select d.id, case d.kind when 'contract' then 'Agreement' when 'notice' then 'Notice of cancellation' else 'Agreement execution record' end,
-         d.kind <> 'notice', false, a.project_id, null, d.created_at, d.sha256
+         d.kind <> 'notice', false, a.project_id, null, d.created_at, d.sha256,
+         '/api/agreements/' || a.id || '/documents/' || case d.kind when 'contract' then 'contract.pdf' when 'notice' then 'notice.pdf' else 'execution_record.pdf' end, 'agreement', null, null
     from agreement_document d join agreement a on a.id = d.agreement_id
   union all
-  select d.id, case d.kind when 'invoice' then 'Invoice' when 'receipt' then 'Receipt' else 'Credit memo' end, true, true, d.project_id, null, d.created_at, d.sha256
+  select d.id, case d.kind when 'invoice' then 'Invoice' when 'receipt' then 'Receipt' else 'Credit memo' end, true, true, d.project_id, null, d.created_at, d.sha256,
+         '/api/payment-documents/' || d.id || '/pdf', 'payment', null, null
     from payment_document d
   union all
-  select d.id, case d.kind when 'inspection_document' then 'Inspection report' when 'receipt' then 'Receipt' else initcap(replace(d.kind, '_', ' ')) end,
-         d.kind = 'receipt', d.kind = 'receipt', d.project_id, null, d.created_at, d.sha256
-    from job_document d where d.project_id is not null`;
+  select d.id, case d.kind when 'completion_certificate' then 'Completion certificate' else 'Warranty' end, false, false, d.project_id, null, d.created_at, d.sha256,
+         '/api/closeout-documents/' || d.id || '/document.pdf', 'closeout', null, null
+    from closeout_document d where not exists (select 1 from closeout_document n where n.company_id = d.company_id and n.supersedes_id = d.id)
+  union all
+  select d.id, case when d.kind = 'inspection_document' then 'Inspection report' when d.kind = 'receipt' then 'Receipt' else initcap(replace(d.kind, '_', ' ')) end,
+         d.kind = 'receipt', d.kind = 'receipt', d.project_id, null, d.created_at, d.sha256, '/api/job-documents/' || d.id, 'job', d.created_by, d.kind
+    from job_document d where d.project_id is not null and d.crew_member_id is null`;
 
 async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
   const gc = actor.role === "general_contractor";
-  const { rows } = await c.query<{ id: string; kind: string; job_number: number; version: string | null; created_at: string; sha256: string }>(
-    `select d.id, d.kind, p.job_number, d.version, ${ISO_US("d.created_at")} as created_at, d.sha256
-       from (${DOCUMENTS}) as d(id, kind, amount, payment, project_id, version, created_at, sha256)
+  const { rows } = await c.query<{
+    id: string; kind: string; project_id: string; job_number: number; version: string | null; created_at: string; sha256: string; href: string; grp: string; created_by: string | null; jkind: string | null;
+  }>(
+    `select d.id, d.kind, d.project_id, p.job_number, d.version, ${ISO_US("d.created_at")} as created_at, d.sha256, d.href, d.grp, d.created_by, d.jkind
+       from (${DOCUMENTS}) as d(id, kind, amount, payment, project_id, version, created_at, sha256, href, grp, created_by, jkind)
        join project p on p.id = d.project_id
       where ${LIVE} and (not $3::boolean or not d.amount) and (not $4::boolean or not d.payment)
       order by d.created_at desc, d.id`,
     [...args, gc, actor.role === "estimator"],
   );
-  return {
-    columns: COLUMNS.documents,
-    rows: rows.map((r) => ({
+  const out: Listing["rows"] = [];
+  for (const r of rows) {
+    let canOpen: boolean;
+    switch (r.grp) {
+      case "estimate": canOpen = can(actor, "estimate.read") && !refusesCustomerPaper(actor, "amounts"); break;
+      case "agreement": canOpen = can(actor, "agreement.read") && !refusesCustomerPaper(actor, "amounts"); break;
+      case "payment": canOpen = can(actor, "payment.read") && !refusesCustomerPaper(actor, "payment"); break;
+      case "closeout": canOpen = can(actor, "closeout.read"); break;
+      default: canOpen = actor.role !== "crew" && (await mayOpenProjectFile(c, actor, r.project_id, r.jkind!, r.created_by!));
+    }
+    // A certificate or a warranty is listed to the Owner and Admins only (coordinator, 2026-12-10), the General contractor included, as A32's lists hold it
+    // back from Sales and the Project manager. The route itself (closeout.read) would also open it for them: the narrower list is the choice, not the route.
+    if (r.grp === "closeout" && (actor.role !== "owner_admin" || !canOpen)) continue;
+    out.push({
       kind: r.kind,
       jobNumber: formatJobNumber(r.job_number),
       version: r.version,
@@ -205,11 +249,63 @@ async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Pr
       // The General contractor reads the document's name and date, not its fingerprint (design: no fingerprint column for him).
       fingerprint: gc ? null : `${r.sha256.slice(0, 4)}…${r.sha256.slice(-4)}`,
       id: r.id,
+      href: canOpen ? r.href : null,
+      canOpen,
+    });
+  }
+  return { columns: COLUMNS.documents, rows: out };
+}
+
+async function customersTab(c: pg.PoolClient, actor: Actor): Promise<Listing> {
+  const customers = await customerList(c, actor);
+  return {
+    columns: COLUMNS.customers,
+    rows: customers.map((x) => ({
+      name: x.name,
+      jobs: x.jobs.map((j) => j.jobNumber).join("; "),
+      jobCount: x.jobs.length,
+      id: x.id,
+      href: `/api/customers/${x.id}`,
+      canOpen: true,
     })),
   };
 }
 
-async function photosTab(c: pg.PoolClient, args: unknown[]): Promise<Listing> {
+/** The head warranty record of each job. The record opens on the closeout page (closeout.read, which the access table gives the Project manager, Sales and the General contractor too); a role without it sees the row flat, without the registration number. */
+async function warrantiesTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
+  const mayOpen = can(actor, "closeout.read");
+  const { rows } = await c.query<{
+    id: string; project_id: string; job_number: number; address_line: string | null; unit: string | null; product: string | null; color: string | null; starts_on: string | null;
+    labor_years: number | null; registration: string | null; recorded_at: string;
+  }>(
+    `select x.id, x.project_id, p.job_number, pr.address_line, pr.unit, x.product, x.color, to_char(x.starts_on, 'YYYY-MM-DD') as starts_on, x.labor_years,
+            x.manufacturer_registration_number as registration, ${ISO_US("x.created_at")} as recorded_at
+       from warranty_record x join project p on p.id = x.project_id join property pr on pr.id = p.property_id
+      where ${LIVE} and not exists (select 1 from warranty_record n where n.company_id = x.company_id and n.supersedes_id = x.id)
+      order by p.job_number desc, x.id`,
+    args,
+  );
+  return {
+    columns: COLUMNS.warranties,
+    rows: rows.map((r) => ({
+      jobNumber: formatJobNumber(r.job_number),
+      address: address(r.address_line, r.unit),
+      product: r.product,
+      color: r.color,
+      startsOn: r.starts_on,
+      laborYears: r.labor_years,
+      registrationNumber: mayOpen ? r.registration : null,
+      recordedAt: r.recorded_at,
+      id: r.id,
+      href: mayOpen ? `/api/projects/${r.project_id}/closeout` : null,
+      canOpen: mayOpen,
+    })),
+  };
+}
+
+/** The original opens for photo.read (the Owner, Admins and the General contractor) once it is uploaded; the Project manager and Sales see a flat tile. */
+async function photosTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
+  const mayRead = can(actor, "photo.read");
   const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; stage: string; state: string; captured_at: string }>(
     `select ph.id, p.job_number, pr.address_line, pr.unit, ph.stage::text, ph.state::text, ${ISO_US("ph.captured_at")} as captured_at
        from photo ph join project p on p.id = ph.project_id join property pr on pr.id = p.property_id
@@ -225,7 +321,10 @@ async function photosTab(c: pg.PoolClient, args: unknown[]): Promise<Listing> {
       state: r.state === "synced" ? "Uploaded" : "Not backed up yet",
       capturedAt: r.captured_at,
       id: r.id,
+      href: mayRead && r.state === "synced" ? `/api/photos/${r.id}/original` : null,
+      canOpen: mayRead && r.state === "synced",
     })),
+    canOpenPhotos: mayRead,
   };
 }
 
@@ -274,9 +373,11 @@ async function list(c: pg.PoolClient, actor: Actor, tab: Tab, older: boolean): P
   const three = [...two, actor.membershipId ?? null];
   switch (tab) {
     case "jobs": return jobsTab(c, actor, three);
+    case "customers": return customersTab(c, actor);
     case "properties": return propertiesTab(c, two);
     case "documents": return documentsTab(c, actor, two);
-    case "photos": return photosTab(c, two);
+    case "photos": return photosTab(c, actor, two);
+    case "warranties": return warrantiesTab(c, actor, two);
     case "archive": return archiveTab(c, actor, three);
   }
 }
@@ -304,6 +405,6 @@ export function registerIndexListRoutes(api: express.Router, route: Route, binar
   api.get("/index/:tab", route("index.read", async (req, a, c) => {
     const tab = tabOf(req.params.tab);
     const listing = await list(c, a, tab, olderOf(req));
-    return { body: { tab, columns: listing.columns, rows: listing.rows, count: listing.rows.length, ...(listing.amountsWithheld ? { amountsWithheld: true } : {}) } };
+    return { body: { tab, columns: listing.columns, rows: listing.rows, count: listing.rows.length, ...(listing.amountsWithheld ? { amountsWithheld: true } : {}), ...(listing.canOpenPhotos !== undefined ? { canOpenPhotos: listing.canOpenPhotos } : {}) } };
   }));
 }

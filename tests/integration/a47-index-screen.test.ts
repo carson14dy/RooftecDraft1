@@ -1,0 +1,254 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { seedContact } from "./agreement-helpers";
+import { type Member, hasDatabase, newProject, type World } from "./helpers";
+import { executedAt, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
+import { key } from "./quote-helpers";
+
+// A47 screen, ticket S: the Customers and Warranties tabs, closeout documents in Documents, rows that open for the person they are listed to,
+// the General contractor's rules, and W5 (a customer merge that would leave two open jobs of one kind on one property is refused).
+// Every value is synthetic.
+
+const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+const AMOUNT_KINDS = ["Quote", "Change order", "Agreement", "Agreement execution record", "Invoice", "Receipt", "Credit memo"];
+
+type Row = Record<string, unknown> & { id: string; href: string | null; canOpen: boolean };
+interface Tab { tab: string; columns: { key: string; label: string }[]; rows: Row[]; count: number; canOpenPhotos?: boolean }
+
+describe.skipIf(!hasDatabase)("A47 screen S: the new tabs, rows that open, the General contractor, W5", () => {
+  let w: World;
+  let pm: Member;
+  let gc: Member;
+  let gabe: Member;
+  let eli: Member;
+  let job: Awaited<ReturnType<typeof executedAt>>;
+  let eliJob: { projectId: string; propertyId: string };
+  let ownerName: string;
+  const FORMULA = '=SUM(1,2) "x"';
+
+  const get = (m: Member | null, path: string) => w.request(m, "GET", path);
+  const tab = async (m: Member, name: string): Promise<Tab> => {
+    const r = await get(m, `/api/index/${name}`);
+    expect(r.status, `${m.email} ${name}: ${JSON.stringify(r.body)}`).toBe(200);
+    return r.body as Tab;
+  };
+  const sources = ["owner", "pm", "gabe", "eli", "gc"] as const;
+
+  async function photo(projectId: string, stage: string, synced: boolean): Promise<string> {
+    const id = randomUUID();
+    const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(60), Buffer.from([0xff, 0xd9])]);
+    const blobKey = `companies/${w.companyA}/photos/${sha(bytes).slice(0, 2)}/${sha(bytes)}`;
+    if (synced) {
+      mkdirSync(dirname(join(w.blobDir, blobKey)), { recursive: true });
+      writeFileSync(join(w.blobDir, blobKey), bytes);
+    }
+    const ev = await w.pool.query<{ id: string }>("insert into evidence (company_id, kind, capability_mode, subject_table, subject_id) values ($1, 'photo', 'manual', 'photo', $2) returning id", [w.companyA, id]);
+    if (synced) {
+      await w.pool.query(
+        `insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state, blob_key, evidence_id, uploaded_by, synced_at)
+         values ($1, $2, $3, $4, $5, now(), 'image/jpeg', $6, $7, $6, 'synced', $8, $9, $5, now())`,
+        [id, w.companyA, projectId, stage, w.crewA.userId, bytes.length, sha(bytes), blobKey, ev.rows[0]!.id],
+      );
+    } else {
+      await w.pool.query("insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256) values ($1, $2, $3, $4, $5, now(), 'image/jpeg', 10, $6)", [id, w.companyA, projectId, stage, w.crewA.userId, sha(id)]);
+    }
+    return id;
+  }
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a47screen");
+    pm = await w.addMember(w.companyA, "project_manager", "pm@company-a.test");
+    gc = await w.addMember(w.companyA, "general_contractor", "gc@company-a.test");
+    gabe = await w.addMember(w.companyA, "estimator", "gabe@company-a.test");
+    eli = await w.addMember(w.companyA, "estimator", "eli@company-a.test");
+    const day = await today(w);
+    job = await executedAt(w, "10000.00");
+    await w.pool.query("update project set sold_by = $2 where id = $1", [job.projectId, gabe.userId]);
+    ownerName = (await w.pool.query<{ name: string }>("select c.name from contact c join project_contact pc on pc.contact_id = c.id where pc.project_id = $1", [job.projectId])).rows[0]!.name;
+    expect((await postSchedule(w, job.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    expect((await pay(w, job.agreementId, settled("3000.00", "deposit", day))).status).toBe(201);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
+    for (const kind of ["inspection_document", "other"]) {
+      const up = await w.send(w.ownerA, "POST", `/api/projects/${job.projectId}/job-documents`, jpeg, { "x-rooftec-kind": kind, "x-rooftec-idempotency-key": key("jdoc"), "content-type": "image/jpeg" });
+      expect(up.status, JSON.stringify(up.body)).toBe(201);
+    }
+    for (const stage of ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"]) await photo(job.projectId, stage, true);
+    await photo(job.projectId, "before_work", false); // not uploaded yet: nobody can open it
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/completion`, { idempotencyKey: key("phys"), kind: "physical", completedOn: day })).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/closeout-documents`, { idempotencyKey: key("cdoc"), kind: "completion_certificate" })).status).toBe(201);
+    const co = await w.request(w.ownerA, "GET", "/api/company");
+    expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: co.body.name, revision: co.body.revision, laborWarrantyYears: 7 })).status).toBe(200);
+    const rec = await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/warranty-records`, {
+      idempotencyKey: key("war"), product: "=2+2 Synthetic Shingle", color: "Charcoal", startsOn: day, manufacturerRegistrationNumber: "SYN-REG-1",
+    });
+    expect(rec.status, JSON.stringify(rec.body)).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/closeout-documents`, { idempotencyKey: key("cdoc"), kind: "warranty" })).status).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/gc-assignment`, { membershipId: gc.membershipId })).status).toBe(201);
+    // Eli's job (not Gabe's), with a customer whose name would run as a formula; another company's job and customer.
+    eliJob = await newProject(w, w.ownerA, "2 Synthetic Eli Way");
+    await w.pool.query("update project set sold_by = $2 where id = $1", [eliJob.projectId, eli.userId]);
+    await seedContact(w, w.companyA, eliJob.projectId, FORMULA);
+    const b = await newProject(w, w.ownerB, "9 Other Company Way");
+    await seedContact(w, w.companyB, b.projectId, "Other Company Customer");
+  }, 600_000);
+  afterAll(async () => w?.close());
+
+  const who = (name: (typeof sources)[number]): Member => ({ owner: w.ownerA, pm, gabe, eli, gc })[name];
+
+  it("Customers: A45's scope per role (Owner, Project manager, General contractor all; Sales their own jobs'), no amount, Crew refused, another company never", async () => {
+    const names = async (m: Member) => (await tab(m, "customers")).rows.map((r) => r.name);
+    for (const m of [w.ownerA, pm, gc]) expect(await names(m), m.email).toEqual(expect.arrayContaining([ownerName, FORMULA]));
+    expect(await names(gabe)).toEqual([ownerName]);
+    expect(await names(eli)).toEqual([FORMULA]);
+    const t = await tab(w.ownerA, "customers");
+    expect(t.columns.map((c) => c.label)).toEqual(["Customer", "Jobs", "Number of jobs", "Customer id"]);
+    expect(t.count).toBe(t.rows.length);
+    expect(JSON.stringify((await tab(gc, "customers")).rows)).not.toMatch(/cents|amount|10000|contract/i);
+    expect((await get(w.crewA, "/api/index/customers")).status).toBe(403);
+    expect((await get(null, "/api/index/customers")).status).toBe(401);
+    expect(await names(w.ownerB)).toEqual(["Other Company Customer"]);
+    for (const m of [w.ownerA, pm, gabe, eli, gc]) expect(await names(m)).not.toContain("Other Company Customer");
+  });
+
+  it("Warranties: the head record per job; each role the access table lets read the closeout page opens it; Sales only their own jobs", async () => {
+    const o = (await tab(w.ownerA, "warranties")).rows;
+    expect(o).toHaveLength(1);
+    expect(o[0]).toMatchObject({ product: "=2+2 Synthetic Shingle", color: "Charcoal", laborYears: 7, registrationNumber: "SYN-REG-1", canOpen: true, href: `/api/projects/${job.projectId}/closeout` });
+    // closeout.read is in the access table for the Project manager, Sales and the General contractor too (the closeout page), so each opens its row.
+    for (const m of [pm, gabe, gc]) expect((await tab(m, "warranties")).rows[0], m.email).toMatchObject({ canOpen: true, href: `/api/projects/${job.projectId}/closeout` });
+    expect((await tab(eli, "warranties")).rows).toHaveLength(0);
+    expect((await get(w.crewA, "/api/index/warranties")).status).toBe(403);
+    expect((await tab(w.ownerB, "warranties")).rows).toHaveLength(0);
+  });
+
+  it("Documents: the certificate and warranty are listed to the Owner and Admins only; the General contractor gets no customer-amount paper", async () => {
+    const kinds = async (m: Member) => (await tab(m, "documents")).rows.map((r) => r.kind as string);
+    const owner = await kinds(w.ownerA);
+    expect(owner).toEqual(expect.arrayContaining(["Completion certificate", "Warranty", "Quote", "Agreement", "Receipt", "Inspection report"]));
+    for (const m of [pm, gabe, gc, eli]) {
+      const k = await kinds(m);
+      expect(k, m.email).not.toContain("Completion certificate");
+      expect(k, m.email).not.toContain("Warranty");
+    }
+    const g = await kinds(gc);
+    for (const bad of AMOUNT_KINDS) expect(g, bad).not.toContain(bad);
+    expect(g).toContain("Inspection report");
+    expect(await kinds(eli)).toEqual([]);
+    expect(await kinds(w.ownerB)).toEqual([]);
+  });
+
+  it("each role opens every row a tab lists as openable, and what it cannot open is flat (no href) and refused by the route", async () => {
+    for (const name of sources) {
+      const m = who(name);
+      for (const t of ["customers", "documents", "photos", "warranties"]) {
+        const body = await tab(m, t);
+        for (const r of body.rows) {
+          if (r.canOpen) {
+            expect(r.href, `${name} ${t}`).toMatch(/^\/api\//);
+            const opened = await w.fetchBytes(m, r.href!);
+            expect(opened.status, `${name} ${t} ${r.href}`).toBe(200);
+          } else {
+            expect(r.href, `${name} ${t}`).toBeNull();
+          }
+        }
+      }
+      // Photos: the flat tile is refused by the original route, and the tab says so once for the page.
+      const photos = await tab(m, "photos");
+      expect(photos.canOpenPhotos, name).toBe(name === "owner" || name === "gc");
+      for (const r of photos.rows.filter((x) => !x.canOpen)) {
+        const refused = await w.fetchBytes(m, `/api/photos/${r.id}/original`);
+        expect(refused.status, `${name} ${r.id}`).not.toBe(200);
+      }
+    }
+    // The Owner opens 4 uploaded photos and sees the one not uploaded flat; Project manager and Sales open none.
+    const ph = (await tab(w.ownerA, "photos")).rows;
+    expect(ph.filter((r) => r.canOpen)).toHaveLength(4);
+    expect(ph.filter((r) => !r.canOpen)).toHaveLength(1);
+    expect((await tab(pm, "photos")).rows.every((r) => !r.canOpen)).toBe(true);
+    // Every document the Owner opens, the certificate and the warranty among them.
+    const docs = (await tab(w.ownerA, "documents")).rows;
+    expect(docs.filter((r) => /certificate|Warranty/.test(String(r.kind))).every((r) => r.canOpen)).toBe(true);
+    // The Project manager's Receipt (a supplier receipt job file) is listed flat, as before; the route refuses it.
+    const pmDocs = (await tab(pm, "documents")).rows;
+    expect(pmDocs.filter((r) => !r.canOpen).length).toBeGreaterThan(0);
+  });
+
+  it("General contractor: reads every tab but Deleted, no customer-amount paper, no export, merge, delete or restore", async () => {
+    for (const t of ["jobs", "customers", "properties", "documents", "photos", "warranties", "archive"]) expect((await get(gc, `/api/index/${t}`)).status, t).toBe(200);
+    expect((await get(gc, "/api/index/deleted")).status).toBe(403);
+    for (const t of ["jobs", "customers", "documents", "warranties", "deleted"]) expect((await get(gc, `/api/index/${t}.csv`)).status, t).toBe(403);
+    const some = (await tab(w.ownerA, "customers")).rows[0]!.id;
+    expect((await w.request(gc, "POST", `/api/customers/${some}/merge`, { idempotencyKey: key("m"), into: randomUUID(), revision: 1 })).status).toBe(403);
+    expect((await w.request(gc, "POST", `/api/customers/${some}/merge/undo`, { revision: 1 })).status).toBe(403);
+    expect((await w.request(gc, "POST", `/api/index/jobs/${job.projectId}/delete`, { idempotencyKey: key("d") })).status).toBe(403);
+    expect((await w.request(gc, "POST", `/api/index/jobs/${job.projectId}/restore`, { idempotencyKey: key("r") })).status).toBe(403);
+    // Not one amount paper opens for him on its own route, either.
+    const quote = (await tab(w.ownerA, "documents")).rows.find((r) => r.kind === "Quote")!;
+    expect((await w.fetchBytes(gc, quote.href!)).status).toBe(403);
+    const jobs = await tab(gc, "jobs");
+    expect(jobs.rows.every((r) => r.contract === null)).toBe(true);
+  });
+
+  it("CSV on the new tabs: Owner only, formulas escaped, quoting kept, another company's rows absent", async () => {
+    for (const t of ["customers", "warranties", "documents"]) for (const m of [pm, gabe, eli, gc, w.crewA]) expect((await get(m, `/api/index/${t}.csv`)).status, `${m.email} ${t}`).toBe(403);
+    const c = await w.fetchBytes(w.ownerA, "/api/index/customers.csv");
+    expect(c.status).toBe(200);
+    expect(c.headers.get("content-disposition")).toContain("index-customers.csv");
+    const ctext = c.bytes.toString("utf8");
+    expect(ctext.split("\r\n")[0]).toBe("Customer,Jobs,Number of jobs,Customer id");
+    expect(ctext).toContain(`"'=SUM(1,2) ""x"""`);
+    expect(ctext).not.toContain("Other Company Customer");
+    const wt = (await w.fetchBytes(w.ownerA, "/api/index/warranties.csv")).bytes.toString("utf8");
+    expect(wt.split("\r\n")[0]).toBe("P-number,Address,Product,Color,Starts,Labor warranty years,Registration number,Recorded,Record id");
+    expect(wt).toContain("'=2+2 Synthetic Shingle");
+    const d = (await w.fetchBytes(w.ownerA, "/api/index/documents.csv")).bytes.toString("utf8");
+    expect(d).toContain("Completion certificate");
+    expect(d.split("\r\n")[0]).toBe("Kind,P-number,Version,Date,Fingerprint,Document id");
+  });
+
+  describe("W5: a merge that leaves two open jobs of one kind on one property", () => {
+    const merge = (m: Member, b: string, into: string) =>
+      w.pool.query<{ revision: number }>("select revision from contact where id = $1", [b]).then((r) => w.request(m, "POST", `/api/customers/${b}/merge`, { idempotencyKey: key("merge"), into, revision: r.rows[0]!.revision }));
+
+    it("is refused with 409 and a plain reason; the same merge without the clash works, folds into the survivor and undoes exactly", async () => {
+      // One property, two open replacement jobs (the second an explicit repeat job, the DUP-1 carve-out), each with its own customer.
+      const first = await newProject(w, w.ownerA, "70 Synthetic Clash Way");
+      const second = await w.request(w.ownerA, "POST", "/api/projects", {
+        idempotencyKey: `project-${randomUUID()}`, workType: "replacement", leadSource: "phone_call", nextAction: "Measure", nextActionDue: "2026-11-12",
+        property: { id: first.propertyId }, repeatOf: first.projectId,
+      });
+      expect(second.status, JSON.stringify(second.body)).toBe(201);
+      const x = await seedContact(w, w.companyA, first.projectId, "Clash One");
+      const y = await seedContact(w, w.companyA, second.body.project.id, "Clash Two");
+      const refused = await merge(w.ownerA, y.contactId, x.contactId);
+      expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+      expect(refused.body.error).toBe("open_job_conflict");
+      expect(refused.body.message).toMatch(/two open jobs of one kind/);
+      expect((await w.pool.query("select merged_into from contact where id = $1", [y.contactId])).rows[0].merged_into).toBeNull();
+
+      // A job of another kind on that property is not a clash: a repair for the same property is a different kind.
+      const repair = await w.request(w.ownerA, "POST", "/api/projects", {
+        idempotencyKey: `project-${randomUUID()}`, workType: "repair", leadSource: "phone_call", nextAction: "Look", nextActionDue: "2026-11-12", property: { id: first.propertyId },
+      });
+      expect(repair.status, JSON.stringify(repair.body)).toBe(201);
+      const z = await seedContact(w, w.companyA, repair.body.project.id, "Clash Three");
+      const ok = await merge(w.ownerA, z.contactId, x.contactId);
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      const folded = (await tab(w.ownerA, "customers")).rows.filter((r) => r.name === "Clash One" || r.name === "Clash Three");
+      expect(folded).toHaveLength(1);
+      expect(folded[0]).toMatchObject({ name: "Clash One", jobCount: 2 });
+      // Undo restores exactly: two customers again.
+      const rev = (await w.pool.query("select revision from contact where id = $1", [z.contactId])).rows[0].revision;
+      expect((await w.request(w.ownerA, "POST", `/api/customers/${z.contactId}/merge/undo`, { revision: rev })).status).toBe(200);
+      expect((await tab(w.ownerA, "customers")).rows.filter((r) => r.name === "Clash One" || r.name === "Clash Three")).toHaveLength(2);
+      // A retired clash is no clash: once the repeat job is retired, the merge goes through.
+      const rv = (await w.pool.query("select revision from project where id = $1", [second.body.project.id])).rows[0].revision;
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${second.body.project.id}/retire`, { reason: "no_response", revision: rv })).status).toBe(200);
+      expect((await merge(w.ownerA, y.contactId, x.contactId)).status).toBe(200);
+    });
+  });
+});

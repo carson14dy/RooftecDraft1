@@ -205,29 +205,35 @@ function channelsOf(body: unknown): DncChannel[] {
   return [...new Set(v as DncChannel[])];
 }
 
+/**
+ * The customers the actor may read (A45's own scope), merged-away contacts folded into the survivor, sorted by name. The Index's Customers tab (A47)
+ * reads this same list. Sales: only customers on their own jobs. No amount is in a row.
+ */
+export async function customerList(c: pg.PoolClient, actor: Actor) {
+  const { rows } = await c.query<{ survivor: string }>(
+    `select distinct coalesce(ct.merged_into, ct.id) as survivor from contact ct
+      where exists (select 1 from project_contact pc join project p on p.id = pc.project_id where pc.contact_id = ct.id and ${JOB_SCOPE})`,
+    [scopeParam(actor)],
+  );
+  const customers = [];
+  for (const { survivor } of rows) {
+    const ct = await customerOf(c, actor, survivor);
+    if (!ct) continue;
+    const jobs = (await c.query<JobRow>(JOBS_SQL, [scopeParam(actor), ct.members])).rows;
+    const s = await dncView(c, actor, ct.members, ct.all);
+    customers.push({ id: ct.id, name: ct.name, revision: ct.revision, jobs: jobs.map(jobView), doNotContact: { call: s.call.suppressed, text: s.text.suppressed, email: s.email.suppressed, optedOut: s.optedOut } });
+  }
+  customers.sort((x, y) => {
+    const a = x.name.toLowerCase();
+    const b = y.name.toLowerCase();
+    return a < b ? -1 : a > b ? 1 : x.id < y.id ? -1 : x.id > y.id ? 1 : 0;
+  });
+  return customers;
+}
+
 export function registerCustomerRoutes(api: express.Router, route: Route): void {
   // The company's customers the actor may read, each with the jobs they are on (names and job numbers: no amount) and whether they may be reached.
-  api.get("/customers", route("customer.read", async (_req, actor, c) => {
-    const { rows } = await c.query<{ survivor: string }>(
-      `select distinct coalesce(ct.merged_into, ct.id) as survivor from contact ct
-        where exists (select 1 from project_contact pc join project p on p.id = pc.project_id where pc.contact_id = ct.id and ${JOB_SCOPE})`,
-      [scopeParam(actor)],
-    );
-    const customers = [];
-    for (const { survivor } of rows) {
-      const ct = await customerOf(c, actor, survivor);
-      if (!ct) continue;
-      const jobs = (await c.query<JobRow>(JOBS_SQL, [scopeParam(actor), ct.members])).rows;
-      const s = await dncView(c, actor, ct.members, ct.all);
-      customers.push({ id: ct.id, name: ct.name, revision: ct.revision, jobs: jobs.map(jobView), doNotContact: { call: s.call.suppressed, text: s.text.suppressed, email: s.email.suppressed, optedOut: s.optedOut } });
-    }
-    customers.sort((x, y) => {
-      const a = x.name.toLowerCase();
-      const b = y.name.toLowerCase();
-      return a < b ? -1 : a > b ? 1 : x.id < y.id ? -1 : x.id > y.id ? 1 : 0;
-    });
-    return { body: { customers } };
-  }));
+  api.get("/customers", route("customer.read", async (_req, actor, c) => ({ body: { customers: await customerList(c, actor) } })));
 
   // One customer's panel. The General contractor's has neither deliveries nor documents (the keys are absent, not empty).
   api.get("/customers/:id", route("customer.read", async (req, actor, c) => {
@@ -319,6 +325,21 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     if (B.merged_into !== null) throw new HttpError(409, "already_merged", "This customer is already merged into another; undo that first.");
     if (A.merged_into !== null) throw new HttpError(409, "target_merged", "The customer to merge into is itself merged into another; merge into that one.");
     if (B.has_merged) throw new HttpError(409, "has_merged", "Other customers are merged into this one; undo those first. A merge is never a chain.");
+    // W5: the merged customer would have two open jobs of one kind (work type, as DUP-1 reads it) on one property. Deleted jobs are retired, so never open.
+    const clash = await c.query<{ address_line: string | null; work_type: string }>(
+      `select pr.address_line, p1.work_type::text from project p1 join project p2 on p2.property_id = p1.property_id and p2.work_type = p1.work_type and p2.id <> p1.id
+         join property pr on pr.id = p1.property_id
+        where p1.status = 'open' and p2.status = 'open'
+          and exists (select 1 from project_contact x where x.project_id = p1.id and x.contact_id in (select id from contact where id = $1 or merged_into = $1))
+          and exists (select 1 from project_contact y where y.project_id = p2.id and y.contact_id in (select id from contact where id = $2 or merged_into = $2))
+          and not exists (select 1 from project_contact z where z.project_id = p1.id and z.contact_id in (select id from contact where id = $2 or merged_into = $2))
+        limit 1`,
+      [bId, aId],
+    );
+    if (clash.rows[0]) {
+      const where = clash.rows[0].address_line ?? "one property";
+      throw new HttpError(409, "open_job_conflict", `These two customers each have an open ${clash.rows[0].work_type.replace("_", " ")} job at ${where}. Merging them would leave two open jobs of one kind on that property. Close or retire one first.`);
+    }
     const done = await c.query<{ revision: number; merged_at: Date }>(
       "update contact set merged_into = $2, merged_by = $3, merged_at = now() where id = $1 and revision = $4 returning revision, merged_at",
       [bId, aId, actor.userId, rev],

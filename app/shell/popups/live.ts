@@ -35,6 +35,7 @@ import { noticeValues } from "./notices";
 import { NO_SHEET, peopleValues, type SheetState } from "./people";
 import { railValues, type RailActions, type RailState } from "./rail";
 import { NO_RAIL_CAL, railCalValues, type RailCalState } from "./rail-cal";
+import { mergeBadges, NO_RAIL_READ, railActivityValues, railWebsiteValues, type RailActivityState, type RailBadges, type RailWebsiteState } from "./rail-activity";
 import { searchKey, searchTotal, searchValues } from "./search";
 import { NO_REVENUE, revenueValues, type RevenueState } from "./revenue";
 
@@ -119,6 +120,10 @@ export interface LiveInput {
   rail?: { state: RailState; act: RailActions };
   /** The calendar feed for the rail's Calendar popup (../rail-cal.ts); none until read (the popup then shows nothing yet, not "Nothing scheduled"). */
   railCal?: RailCalState;
+  /** The Activity and Website reads for P-13 and P-14, and the rail's badge numbers (../rail-activity.ts); none until read (tests). */
+  railAct?: RailActivityState;
+  railSite?: RailWebsiteState;
+  badges?: RailBadges | null;
   /** Help's form, contact and calls (../help.ts); none until read (the popup then shows an empty form and "Not set"). */
   help?: Help;
   /** Whether the server says the person may add leads (../help.ts), and how the New menu opens an address. */
@@ -146,7 +151,7 @@ export function officeBag(m: PopupManager, i: OfficeInput): Bag {
     nav: navFor(i.pathname),
     companies: i.viewer.companies.length,
     teams: i.viewer.teams.length,
-    counts: noticeCounts(i.notices?.state ?? NO_NOTICES),
+    counts: mergeBadges(noticeCounts(i.notices?.state ?? NO_NOTICES), i.badges),
     side: i.side,
     narrow: i.narrow,
     offline: i.offline,
@@ -299,7 +304,7 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     // New (P-09): the items the server says the person may use; a task and a note open their rail tool (./new-menu.ts).
     ...newMenuValues(m, { mayAddLead: i.mayAddLead ?? false, go: i.go ?? (() => undefined) }),
 
-    // The rail tools (P-10 to P-14): Calendar, Notes and Tasks are live (A22, A21, below); the others are empty until A23.
+    // The rail tools (P-10 to P-14): Calendar, Notes and Tasks are live (A22, A21, below); Activity and Website read the engine once opened (A23).
     // The calendar's week, today and times are the feed's (the company's), never the browser's clock (../rail-cal.ts).
     ...railCalValues({ state: i.railCal ?? NO_RAIL_CAL, calDay: L.calDay, onDay: (calDay) => i.onLocal({ calDay }) }),
     // Before the feed is read the strip has no day: the app never passes `now`, so it never draws a day from the browser's clock. A caller
@@ -344,5 +349,8 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shSiteNone: true,
     shSiteSome: false,
     shKpis: [],
+    // Activity (P-13) and Website (P-14): the engine's answers, once read (A23). The Tools page's own word table draws the rows.
+    ...(i.railAct ? railActivityValues({ state: i.railAct, filter: L.actFilter, onFilter: (actFilter) => i.onLocal({ actFilter }), fallbackZone: ZONE }) : {}),
+    ...(i.railSite ? railWebsiteValues(i.railSite) : {}),
   };
 }

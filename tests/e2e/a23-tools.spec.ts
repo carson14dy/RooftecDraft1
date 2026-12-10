@@ -136,6 +136,21 @@ test("Activity and Website on the live app: amounts by role, the filters each ro
     expect(names).toContain("All");
     for (const n of ["Money", "Approvals", "Paperwork", "Audit"]) expect(names, n).not.toContain(n);
 
+    // ---- the rail: the Calendar tab's badge counts one pending booking request, and the Activity popup draws the seeded row
+    await db.query(
+      "insert into booking_request (company_id, event_type, requested_start, requested_end, address_line, notes) values ($1, 'inspection', now() + interval '3 days', now() + interval '3 days 1 hour', '230 Rail Badge Ln', 'Synthetic request')",
+      [companyId],
+    );
+    await page.goto("/");
+    await expect(page.locator("#rt-tab-cal")).toHaveAttribute("aria-label", "Calendar: 1 booking request");
+    await expect(page.locator("#rt-tab-cal")).toContainText("1");
+    await page.locator("#rt-tab-inbox").click();
+    const act = page.locator('[data-sh-pop="P-13"]');
+    await expect(act).toContainText("Payment recorded · $76,543.21 · " + job.jobNumber);
+    await expect(act.getByRole("link", { name: "View job" }).first()).toHaveAttribute("href", `/projects/${job.id}`);
+    await expect(act.getByRole("button", { name: /^Done/ })).toBeHidden();
+    await expect(act).not.toContainText("Nothing new.");
+
     // ---- the retired planned pages land on Tools
     await page.goto("/planned/calendar");
     await expect(page).toHaveURL(/\/tools\/cal$/);

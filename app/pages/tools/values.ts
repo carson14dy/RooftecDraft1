@@ -816,13 +816,13 @@ export function usdText(cents: number): string {
 }
 
 /** An instant as "Thu 7:05 pm" in the company's zone ("Today 9:40 am", or "Dec 3 9:40 am"). */
-function stampOf(iso: string, today: string, zone: string): string {
+export function stampOf(iso: string, today: string, zone: string): string {
   const at = localOf(iso, zone);
   return at ? whenText(iso, today, zone) + " " + clockText(at.time) : "";
 }
 
 /** A word's English with its values put in. A value that is missing drops its own " · " part; nothing is ever drawn as 0 or "null". */
-function say(code: string, params: Readonly<Record<string, unknown>>, today: string, zone: string, amountCents?: number): string {
+export function say(code: string, params: Readonly<Record<string, unknown>>, today: string, zone: string, amountCents?: number): string {
   const amount = amountCents !== undefined && ACTIVITY_AMOUNT_WORD[code] ? usdText(amountCents) : null;
   const phrase = amount !== null ? ACTIVITY_AMOUNT_WORD[code]! : ACTIVITY_WORD[code];
   if (!phrase) return "Activity";

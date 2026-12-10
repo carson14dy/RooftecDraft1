@@ -239,6 +239,7 @@ describe("the office layout's popups before their data: nothing drawn does nothi
     // By place, never by label: Español rewrites the labels (app/shell/words.ts).
     expect(css).toContain('[data-sh-pop="P-11"] .rt-edbar > button:nth-child(4)');
     expect(css).toContain('[data-sh-pop="P-12"] .rt-body > .rt-seg:first-child');
+    expect(css).toContain('[data-sh-pop="P-13"] .rt-qa > button:last-child');
     expect(css).not.toMatch(/aria-label/);
     expect(readFileSync(new URL("../../app/routes/_office.tsx", import.meta.url), "utf8")).toMatch(/import live from "\.\.\/shell\/popups\/live\.css\?url"[^]*\[shell, kit, live\]/);
   });

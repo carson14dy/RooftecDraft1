@@ -477,7 +477,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     pgFoldText: t("The typed price replaces the computed total."), pgTpFloorShow: costs && warnCodes.has("floor-not-checked"), pgTpFloorText: costs && warnCodes.has("floor-not-checked") ? t("not checked · PRC-7") : "",
     pgHrefTotal: "#pg-tot-h", pgHrefAgr: link("Project-Agreement", `#job=${jobId}&from=accepted`), pgHrefCo: link("Project-Production", `#job=${jobId}&s=changes`),
     pgHrefGar: link("Project-Measure", `#job=${jobId}&s=garage`), pgHrefMeas: link("Project-Measure", `#job=${jobId}`), pgHrefChk: link("Project-Measure", `#job=${jobId}&s=checklist`),
-    pgReturnLabel: `${t("Return to the estimator")}…`,
+    pgReturnLabel: x?.prepared?.name ? tp("Return to {1}…", x.prepared.name) : `${t("Return to the estimator")}…`,
     pgSubSentText: x?.prepared ? tp("Sent for approval · {1}", momentText(x.prepared.at, zone)) : t("Sent for approval"),
     pgAsOfText: asOf, pgOhChip: (kitChips.PRC8 as { label: string }).label, pgAccVer: tp("Quote v{1} · {2}", x?.number ?? "", jobNumber),
   };

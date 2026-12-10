@@ -172,8 +172,10 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
  * The page's reads. `picked` is the version id the person chose ("" for the newest). The detail follows the quote: it is read once the versions are
  * known, and again when the pick changes or `reload` runs. Every read ends with the effect (an aborted one sets nothing).
  */
-export function useQuoteData(jobId: string, who: { userId: string; role: MemberRole }, picked: string): { data: QuoteData; reload: () => void; loadCompare: (a: string, b: string) => void; clearCompare: () => void } {
+export function useQuoteData(jobId: string, who: { userId: string; role: MemberRole }, picked: string): { data: QuoteData; reload: () => void; loadCompare: (a: string, b: string) => void; clearCompare: () => void; fetchedAt: Date | null } {
   const [data, setData] = useState<QuoteData>(LOADING);
+  /** When the quote was last read whole: the offline "As of" line says it. */
+  const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const [n, setN] = useState(0);
   const { userId, role } = who;
   useEffect(() => {
@@ -197,6 +199,7 @@ export function useQuoteData(jobId: string, who: { userId: string; role: MemberR
     }
     void read(api<QuotePageBody>("GET", `/api/projects/${jobId}/quote`, undefined, ctl.signal)).then(async (quote) => {
       set({ quote });
+      if (!ctl.signal.aborted && typeof quote !== "string") setFetchedAt(new Date());
       if (typeof quote === "string") return set({ detail: null });
       if (quote.amountsWithheld && role !== "general_contractor") return set({ detail: null, draft: null });
       const pick = picked && quote.versions.some((v) => v.id === picked) ? picked : currentOf(quote)?.id ?? null;
@@ -217,7 +220,7 @@ export function useQuoteData(jobId: string, who: { userId: string; role: MemberR
     void read(api<{ compare: VersionComparison }>("GET", `/api/quote-versions/${a}/compare/${b}`)).then((r) => setData((d) => ({ ...d, compare: typeof r === "string" ? r : r.compare })));
   }, []);
   const clearCompare = useCallback(() => setData((d) => ({ ...d, compare: null })), []);
-  return { data, reload: useCallback(() => setN((x) => x + 1), []), loadCompare, clearCompare };
+  return { data, reload: useCallback(() => setN((x) => x + 1), []), loadCompare, clearCompare, fetchedAt };
 }
 
 // ---------- calls that change something ----------
@@ -361,6 +364,9 @@ export async function withdrawVersion(id: string, f: Fetch, reason?: string): Pr
 export const ACCEPT_WAYS = ["Signed paper", "Email reply", "Text reply", "In person"] as const;
 export type AcceptWay = (typeof ACCEPT_WAYS)[number];
 
+/** The longest acceptance note the accept route takes. */
+export const ACCEPT_NOTE_MAX = 500;
+
 /**
  * The design's four ways onto the engine's three methods (A31a dated reading, for Carson): signed paper is `signed_paper`; `signed_pdf_returned` only
  * when a signed PDF file is attached to the version; an email or text reply, or in person, is `other`, with the way kept in the note (the route
@@ -368,8 +374,10 @@ export type AcceptWay = (typeof ACCEPT_WAYS)[number];
  */
 export function acceptMethod(way: string, note: string, signed: SignedCopyBody): { method: "signed_paper" | "signed_pdf_returned" | "other"; note: string } {
   const typed = note.trim();
-  if (way === "Signed paper") return { method: signed.attached && signed.mediaType === "application/pdf" ? "signed_pdf_returned" : "signed_paper", note: typed || way };
-  return { method: "other", note: typed ? `${way}: ${typed}` : way };
+  if (way === "Signed paper") return { method: signed.attached && signed.mediaType === "application/pdf" ? "signed_pdf_returned" : "signed_paper", note: typed.slice(0, ACCEPT_NOTE_MAX) || way };
+  // The route holds a note to 500 characters: the way's prefix counts, so the typed part is cut to what is left.
+  const prefix = `${way}: `;
+  return { method: "other", note: typed ? `${prefix}${typed.slice(0, ACCEPT_NOTE_MAX - prefix.length)}` : way };
 }
 
 /** Record the customer's acceptance of an approved or sent version, bound to the document hash on the version. */

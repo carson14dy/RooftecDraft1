@@ -343,7 +343,7 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const picked = params.get("version") ?? "";
-  const { data, reload, loadCompare, clearCompare } = useQuoteData(jobId, { userId, role }, picked);
+  const { data, reload, loadCompare, clearCompare, fetchedAt } = useQuoteData(jobId, { userId, role }, picked);
   const online = useOnline();
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -434,7 +434,11 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
             refreshed(tp("Version {1} was approved.", det.version.number));
           } else {
             patch({ ap: { ...uiR.current.ap, msg: r.message } });
-            if (r.status === 409) hold(det.version.id);
+            // The re-read after a 409 shows the version as it now is, which closes P-40 (it draws only for a version still waiting): the refusal stays on the page's status line.
+            if (r.status === 409) {
+              say(r.message);
+              hold(det.version.id);
+            }
           }
         });
       },
@@ -611,13 +615,13 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
       retry: reload,
       menuKey: (e) => menuKey(e, () => setUi((u) => ({ ...u, sheet: u.sheet === "more" ? "" : u.sheet }))),
     };
-  }, [jobId, navigate, patch, reload, run, setParams, loadCompare, clearCompare]);
+  }, [jobId, navigate, patch, reload, run, say, setParams, loadCompare, clearCompare]);
 
   const v = useMemo(() => {
-    const b = quoteBag({ jobId, role, userId, timeZone, data, picked, now, offline: !online, ui, act, office });
+    const b = quoteBag({ jobId, role, userId, timeZone, data, picked, now, fetchedAt, offline: !online, ui, act, office });
     // P-40 draws no refusal line of its own (the generated sheet reads `kitMsg` only in other sheets): the server's refusal rides in the sheet's own note line.
     return ui.ap.msg && b.kitAp ? { ...b, kitAp: { ...(b.kitAp as Bag), why: ui.ap.msg } } : b;
-  }, [jobId, role, userId, timeZone, data, picked, now, online, ui, act, office]);
+  }, [jobId, role, userId, timeZone, data, fetchedAt, picked, now, online, ui, act, office]);
 
   // The sheets the generated page draws are modal (except the history drawer and the More menu): Tab stays inside, the page behind is inert, Escape closes.
   const modal = MODAL_SHEETS.includes(ui.sheet);

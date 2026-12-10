@@ -351,7 +351,8 @@ describe("the re-pin's holes and gates", () => {
 
   it("words the return button, the sent-for-approval line and the version line from the version", () => {
     const b = bag();
-    expect(b).toMatchObject({ pgReturnLabel: "Return to the estimator…", pgAccVer: "Quote v2 · P-1001" });
+    expect(b).toMatchObject({ pgReturnLabel: "Return to Wren Tester…", pgAccVer: "Quote v2 · P-1001" });
+    expect(bag({ data: data({ quote: quote([v1, ver({ id: V2, number: 2, supersedesId: V1, prepared: { userId: "u1", name: null as never, at: "2026-12-08T15:00:00.000Z" } })]), detail: null }) }).pgReturnLabel).toBe("Return to the estimator…");
     expect(String(b.pgSubSentText)).toMatch(/^Sent for approval · /);
     expect(String(b.pgSubSentText)).toContain("Dec");
     expect(bag({ data: data({ quote: quote([]), detail: null }) }).pgSubSentText).toBe("Sent for approval");
@@ -467,6 +468,12 @@ describe("the calls", () => {
     expect(acceptMethod("Email reply", "", none)).toEqual({ method: "other", note: "Email reply" });
     expect(acceptMethod("Text reply", "said yes", pdf)).toEqual({ method: "other", note: "Text reply: said yes" });
     expect(acceptMethod("In person", "", none)).toEqual({ method: "other", note: "In person" });
+    // The route holds the note to 500 characters, the way's prefix included.
+    const long = "x".repeat(900);
+    expect(acceptMethod("Text reply", long, none).note).toHaveLength(500);
+    expect(acceptMethod("Text reply", long, none).note.startsWith("Text reply: x")).toBe(true);
+    expect(acceptMethod("Signed paper", long, none).note).toHaveLength(500);
+    expect(acceptMethod("Email reply", "y".repeat(488), none).note).toBe(`Email reply: ${"y".repeat(487)}`);
     const f = vi.fn(async () => ok({ version: {}, evidenceId: "e1" })) as unknown as typeof fetch;
     await acceptVersion({ id: V1, revision: 3, snapshotSha256: SHA, documentSha256: DOC }, { way: "Email reply", note: "", signed: none, key: "key-accept-1" }, f);
     const sent = JSON.parse(String((f as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls[0]![1].body));
@@ -497,5 +504,12 @@ describe("the calls", () => {
     expect(typedDay("2026-02-30")).toBeNull();
     expect(typedDay("Feb 30, 2026")).toBeNull();
     expect(typedDay("soon")).toBeNull();
+  });
+
+  // The route module is a React component with no unit harness; these two wirings are guarded in its source.
+  it("passes the read time to the bag, and keeps a 409's refusal on the status line when the re-read closes P-40", () => {
+    const src = read("app/pages/project/quote/Quote.tsx");
+    expect(src).toMatch(/quoteBag\(\{[^}]*\bfetchedAt\b/);
+    expect(src).toMatch(/approveVersion\([^]*?if \(r\.status === 409\) \{\s*say\(r\.message\);\s*hold\(det\.version\.id\);/);
   });
 });

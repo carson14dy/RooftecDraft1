@@ -54,6 +54,7 @@ export * from "./project-summary";
 export * from "./quantity";
 export * from "./quote";
 export * from "./quote-changes";
+export * from "./quote-compare";
 export * from "./quote-document";
 export * from "./readiness";
 export * from "./recipe";

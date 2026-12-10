@@ -14,6 +14,7 @@ import { textPdf, type PdfLine } from "./pdf";
  *   * photos/<project>/<stage>/<photo id>.<ext>: the photo originals, hashed again as they are written;
  *   * change-orders/ (T15): the returned signed change orders, each hashed in the manifest; a change order's own document
  *     sits in quotes/;
+ *   * signed-copies/ (A31b): the signed copies of sent quote versions, each hashed in the manifest;
  *   * job-documents/ (A10): the job documents from the blob store (receipts, delivery and return photos, forms, crew
  *     documents, permit files), each hashed in the manifest;
  *   * manifest.json: ids, relationships, versions, units, counts, sizes and SHA-256 hashes, and what was left out;
@@ -173,7 +174,7 @@ const TABLES: TableSpec[] = [
             margin_pct, floor_check, constants_version, recipe_id, recipe_version, priced_at, hold_days, snapshot_json, snapshot_sha256,
             customer_json, view_estimate, view_internal, warnings, prepared_by, created_at, created_xact, state, state_reason, approved_by,
             approved_at, approved_snapshot_sha256, document_sha256, to_char(valid_until, 'YYYY-MM-DD') as valid_until, accepted_by, accepted_at,
-            accepted_evidence_id, acceptance_key, closed_by, closed_at, issued_by, issued_at, issued_delivery_id, revision, updated_at
+            accepted_evidence_id, acceptance_key, closed_by, closed_at, withdrawn, issued_by, issued_at, issued_delivery_id, revision, updated_at
           from estimate_version order by created_at, id`,
   },
   { table: "estimate_version_measurement", sql: "select id, company_id, version_id, measurement_id, created_at from estimate_version_measurement order by created_at, id" },
@@ -271,6 +272,8 @@ const TABLES: TableSpec[] = [
   // bytes are binary: they go in files of their own (change-orders/), not in these rows.
   { table: "change_order", sql: `select id, company_id, project_id, option_id, version_id, root_version_id, base_version_id, kind, reason, mid_install, old_total_cents, new_total_cents, change_cents, change_lines, created_by, created_at, created_xact from change_order order by created_at, id` },
   { table: "change_order_return_file", sql: `select id, company_id, version_id, method, media_type, byte_size, sha256, document_sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from change_order_return_file order by created_at, id` },
+  // The signed copy of a sent quote version (A31b): its bytes go in signed-copies/, not in these rows.
+  { table: "quote_signed_copy", sql: `select id, company_id, version_id, method, media_type, byte_size, sha256, document_sha256, idempotency_key, request_sha256, created_by, created_at, created_xact from quote_signed_copy order by created_at, id` },
   // Closeout (A12a): the punch list, the checklist lines, the three completion records, the stored certificate and warranty (their PDF
   // bytes go in closeout/, not in these rows) and the warranty facts.
   { table: "punch_item", sql: `select id, company_id, project_id, text, status, photo_id, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from punch_item order by created_at, id` },
@@ -410,6 +413,10 @@ const EXPORT_RETURNS_SQL = `select f.id, a.project_id, f.agreement_id, f.purpose
 const EXPORT_CHANGE_RETURNS_SQL = `select f.id, v.project_id, f.version_id, f.media_type, f.sha256, f.byte_size from change_order_return_file f
   join estimate_version v on v.company_id = f.company_id and v.id = f.version_id where f.created_at <= $1 order by v.project_id, f.version_id, f.created_at, f.id`;
 
+/** The signed copies of sent quote versions an export holds (A31b): filed by `asOf`, sliced into parts with the other returned files. */
+const EXPORT_QUOTE_COPIES_SQL = `select f.id, v.project_id, f.version_id, f.media_type, f.sha256, f.byte_size from quote_signed_copy f
+  join estimate_version v on v.company_id = f.company_id and v.id = f.version_id where f.created_at <= $1 order by v.project_id, f.version_id, f.created_at, f.id`;
+
 /** The job documents an export holds (A10): filed by `asOf`, sliced into parts with the photos, after the returned files. */
 const EXPORT_JOB_DOCUMENTS_SQL = `select id, project_id, crew_member_id, blob_key, sha256, media_type, byte_size from job_document
   where created_at <= $1 order by created_at, id`;
@@ -427,11 +434,13 @@ export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf:
   const { rows: returned } = await c.query<{ id: string; byte_size: number }>(EXPORT_RETURNS_SQL, [asOf]);
   const photos = rows.map((r) => ({ id: r.id, size: Number(r.size_bytes) }));
   const { rows: changeReturned } = await c.query<{ id: string; byte_size: number }>(EXPORT_CHANGE_RETURNS_SQL, [asOf]);
+  const { rows: quoteCopies } = await c.query<{ id: string; byte_size: number }>(EXPORT_QUOTE_COPIES_SQL, [asOf]);
   const { rows: jobDocuments } = await c.query<{ id: string; byte_size: number }>(EXPORT_JOB_DOCUMENTS_SQL, [asOf]);
   const { rows: modelFiles } = await c.query<{ id: string; byte_size: number }>(EXPORT_MODEL_FILES_SQL, [asOf]);
   const items = [
     ...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...changeReturned.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
+    ...quoteCopies.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...jobDocuments.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...modelFiles.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...photos,
@@ -593,6 +602,19 @@ export async function planExport(
     versionId: f.version_id,
     path: `change-orders/${f.project_id}/${f.version_id}-returned-${f.id}.${RETURN_EXT[f.media_type] ?? "bin"}`,
   }));
+  const { rows: copyRows } = await c.query<{ id: string; project_id: string; version_id: string; media_type: string; sha256: string; byte_size: number }>(
+    EXPORT_QUOTE_COPIES_SQL,
+    [asOf],
+  );
+  // The signed copies of sent quote versions (A31b) go the same way as the returned change orders.
+  const copyItems = copyRows.map((f) => ({
+    kind: "return" as const,
+    id: f.id,
+    size: Number(f.byte_size),
+    sha256: f.sha256,
+    versionId: f.version_id,
+    path: `signed-copies/${f.project_id}/${f.version_id}-signed-${f.id}.${RETURN_EXT[f.media_type] ?? "bin"}`,
+  }));
   const { rows: jobDocRows } = await c.query<{ id: string; project_id: string | null; crew_member_id: string | null; blob_key: string; sha256: string; media_type: string; byte_size: number }>(
     EXPORT_JOB_DOCUMENTS_SQL,
     [asOf],
@@ -646,6 +668,7 @@ export async function planExport(
   >([
     ...returnedItems,
     ...changeItems,
+    ...copyItems,
     ...jobDocItems,
     ...synced.map((p) => ({ ...p, kind: "photo" as const })),
   ]);
@@ -686,6 +709,8 @@ export async function planExport(
         "closeout/<project id>/<document id>-<completion_certificate|warranty>.pdf: each completion certificate and warranty byte for byte (closeout_document.sha256)",
       changeOrders:
         "quotes/<project id>/<version id>-change-order.pdf: each change order's customer document (estimate_document.sha256); change-orders/<project id>/<version id>-returned-<file id>.<pdf|jpg|png>: each returned signed file (change_order_return_file.sha256)",
+      quoteSignedCopies:
+        "signed-copies/<project id>/<version id>-signed-<file id>.<pdf|jpg|png>: each signed copy of a sent quote version byte for byte (quote_signed_copy.sha256)",
       jobDocuments:
         "job-documents/<project id>/<document id>.<pdf|jpg|png> and job-documents/crew/<crew member id>/<document id>.<pdf|jpg|png>: each job document byte for byte from the file store (job_document.sha256), in one part with the photos",
       clocks: "deadline_clock.starts_at and due_at in UTC; start_local_day, due_local_day and agreement.refund_due_by are days in agreement.time_zone (CLK-1)",
@@ -874,6 +899,7 @@ export async function streamExport(
         "  - agreements/ holds each agreement's contract, notice and execution record, and the returned signed files, by Project; csv/agreement.csv has each agreement's record.",
         "  - closeout/ holds each completion certificate and warranty, by Project; csv/closeout_document.csv has each one's record.",
         "  - change-orders/ holds each returned signed change order, by Project; the change order's own document is in quotes/ as <version id>-change-order.pdf; csv/change_order.csv has each change's record.",
+        "  - signed-copies/ holds each signed copy of a sent quote version, by Project; csv/quote_signed_copy.csv has each copy's record.",
         "  - job-documents/ holds each receipt, delivery or return photo, form, permit file and crew document, by Project or crew member; csv/job_document.csv has each one's record.",
         "  - payments/ holds each invoice, receipt and credit memo, by Project; csv/payment_document.csv has each one's record, and csv/payment_event.csv the ledger.",
         "Check it:",

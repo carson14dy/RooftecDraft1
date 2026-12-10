@@ -562,3 +562,39 @@ describe("the port gate fails closed on the live page (A50a done gate)", () => {
     }
   });
 });
+
+describe("B3a: the live page behind the design (A50b)", () => {
+  const rowsOf = (d: SettingsPageData): Record<string, any>[] => build("rates", d).pgGroups.flatMap((g: { rows: Record<string, any>[] }) => g.rows);
+  const prov = (id: string, over: Partial<SettingsLine> = {}) => line(id, { status: "Provisional", word: "Provisional", source: "signed", value: "72 elapsed hours from executed_at", ...over });
+
+  it("2. a Provisional line with its recorded value is known, shows the value and says Provisional, not Set", () => {
+    const r = rowsOf(data({ settings: { settings: [prov("CLK-3"), prov("NUM-1")] } as SettingsPageData["settings"] })).find((x) => x.code === "CLK-3")!;
+    expect(r).toMatchObject({ known: true, unknown: false, value: "72 elapsed hours from executed_at", status: "Provisional" });
+  });
+  it("2. a Provisional line with no value in hand (a role that may not see it) stays unknown with the provisional chip", () => {
+    const r = rowsOf(data({ settings: { settings: [prov("CLK-3", { value: undefined })] } as SettingsPageData["settings"] })).find((x) => x.code === "CLK-3")!;
+    expect(r).toMatchObject({ known: false, unknown: true, word: "provisional", status: "Provisional", value: "" });
+  });
+  it("2. a Confirmed line still says Set, and the switch line MNY-8 keeps the server's Off", () => {
+    const rows = rowsOf(data({ settings: { settings: [line("CLK-3"), line("MNY-8", { word: "Off", status: "Confirmed", value: "Off until Carson opens the account" })] } as SettingsPageData["settings"] }));
+    expect(rows.find((x) => x.code === "CLK-3")!.status).toBe("Set");
+    expect(rows.find((x) => x.code === "MNY-8")!.status).toBe("Off");
+  });
+  it("2. a custom price still says Custom", () => {
+    expect(rowsOf(data()).find((x) => x.code === "PRC-1")!.status).toBe("Custom");
+  });
+
+  const booking = { email: null, phone: "(555) 010-0199" };
+  it("4. the Booking contact: Owner/Admin read-only row from the stored contact; Not set after a read that says none; unavailable on a failed read", () => {
+    const find = (v: Bag) => v.pgCo.find((r: { k: string }) => r.k === "Booking contact");
+    expect(find(build("company", data({ bookingContact: booking } as Partial<SettingsPageData>)))).toMatchObject({ v: "(555) 010-0199", cls: "" });
+    expect(find(build("company", data({ bookingContact: { email: null, phone: null } } as Partial<SettingsPageData>)))).toMatchObject({ v: "Not set", cls: "pg-ns" });
+    expect(find(build("company", data({ bookingContact: null, unavailable: { bookingContact: true } } as Partial<SettingsPageData>)))).toMatchObject({ v: "unavailable" });
+    expect(find(build("company"))).toBeUndefined();
+  });
+  it("4. another seat never gets the Booking contact row, though the data was passed", () => {
+    const v = settingsValues({ viewer: sales, pane: "company", data: data({ bookingContact: booking } as Partial<SettingsPageData>), actions: actions(), bag });
+    expect(text(v)).not.toContain("0199");
+    expect(v.pgCo.some((r: { k: string }) => r.k === "Booking contact")).toBe(false);
+  });
+});

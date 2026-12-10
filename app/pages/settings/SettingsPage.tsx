@@ -84,8 +84,18 @@ async function read<T>(path: string): Promise<T | null> {
   }
 }
 
+/** The booking contact (A22): the route answers 409 booking_contact_missing when none is stored, which is a read that found none, not a failure. */
+async function readBookingContact(): Promise<{ email: string | null; phone: string | null } | null> {
+  try {
+    const r = await api<{ email: string | null; phone: string | null }>("GET", "/api/tools/booking-contact");
+    return { email: r.email ?? null, phone: r.phone ?? null };
+  } catch (e) {
+    return e instanceof ApiError && e.status === 409 && e.code === "booking_contact_missing" ? { email: null, phone: null } : null;
+  }
+}
+
 async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
-  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm] = await Promise.all([
+  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm, bookingContact] = await Promise.all([
     read<Record<string, unknown>>("/api/company"),
     read<{ values: any; contacts: any }>("/api/company/legal"),
     read<{ settings: SettingsLine[] }>("/api/settings"),
@@ -100,6 +110,7 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     owner ? read<Record<string, string>>("/words/en.json") : Promise.resolve(null),
     owner ? read<Record<string, string>>("/words/es.json") : Promise.resolve(null),
     owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
+    owner ? readBookingContact() : Promise.resolve(null),
   ]);
   const ids = new Set([...(rates?.custom ?? []), ...touched]);
   const history: Record<string, HistoryRow[]> = {};
@@ -109,8 +120,8 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
   }));
   const words = me && wordFileEn && wordFileEs ? { files: { en: wordFileEn, es: wordFileEs }, changes: me.changes } : null;
   return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, backups, laborWarranty,
-    city, notices, storm, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
-    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, storm: !storm } : {}) } };
+    city, notices, storm, bookingContact: owner ? bookingContact : null, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
+    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, storm: !storm, bookingContact: !bookingContact } : {}) } };
 }
 
 const FORMAT = (id: string) => (id === "LAB-2" ? "a rise per 12, such as 6.50" : "dollars, such as 385.00");

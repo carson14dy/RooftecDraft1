@@ -40,7 +40,7 @@ export type HistoryRow =
   | { value: string | null; created_at?: string };
 
 /** What a source's read is: arrived, not arrived yet, or failed. A null answer is never "none" (invariant 6). */
-export type SourceName = "company" | "legal" | "laborWarranty" | "backups" | "city" | "notices" | "storm" | "words" | "me";
+export type SourceName = "company" | "legal" | "laborWarranty" | "backups" | "city" | "notices" | "storm" | "words" | "me" | "bookingContact";
 
 /** GET /api/system/backups' `disk` (server/backups.ts DiskFigures): null when unknown, never 0. */
 export interface BackupDisk { freeBytes: number; totalBytes: number; usedPct: number }
@@ -100,6 +100,8 @@ export interface SettingsPageData {
   storm?: StormSources | null;
   words?: WordsData | null;
   me?: { language: "en" | "es" } | null;
+  /** GET /api/tools/booking-contact (A22), Owner/Admin only: the stored email and phone, both null when none is stored (the route's 409 "none set" is read as that). */
+  bookingContact?: { email: string | null; phone: string | null } | null;
 }
 
 export interface SettingsActions {
@@ -275,7 +277,8 @@ export function lineView(l: SettingsLine, d: { custom: boolean; history: History
   const hist = historyLines(d.history);
   return {
     key: key(l.id), rid: "pg-row-" + key(l.id), cls: "", name: l.name, code: l.id, codeShort: l.id, known: isSet, unknown: !isSet, value,
-    status: custom ? "Custom" : chip.word === "set" ? "Set" : chip.word === "provisional" ? "Provisional" : "Unknown",
+    // A Provisional line with its recorded value in hand is known (its value shows) and keeps the server's word; Off (the switch line) likewise.
+    status: custom ? "Custom" : isSet && (l.word === "Provisional" || l.word === "Off") ? l.word : chip.word === "set" ? "Set" : chip.word === "provisional" ? "Provisional" : "Unknown",
     word: chip.word, who: cap(l.setters.join(" and ")), chip,
     setLine: custom ? "Custom price · the signed default stays in the history" : "", note: "",
     pb: false, pbHref: "", pbLabel: "", canSet: !!l.typeable && !custom, canAnswer: false,
@@ -330,6 +333,10 @@ export function settingsValues(i: SettingsInput): Bag {
     ["Phone", notSet(ct?.companyPhone), sLe, ""],
     ["Email", notSet(ct?.companyEmail), sLe, ""],
     ...(support ? ([["Support contact", support, null, ""]] as [string, string | null, string | null, string][]) : []),
+    // A22's booking contact, read only, for Owner/Admin: drawn once its read has arrived or failed. "Not set" only after a read that found none.
+    ...(owner && (data.bookingContact || data.unavailable?.bookingContact)
+      ? ([["Booking contact", [notSet(data.bookingContact?.email), notSet(data.bookingContact?.phone)].filter(Boolean).join(" \u00b7 ") || null, data.bookingContact ? null : "unavailable", ""]] as [string, string | null, string | null, string][])
+      : []),
   ];
   // A value in hand is shown even when it came from the column while the legal store is unread; only an empty value takes the state's word.
   Object.assign(out, {

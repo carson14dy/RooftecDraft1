@@ -157,7 +157,8 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     const mins = (s: string) => { const [h, m] = s.replace(/^Now /, "").split(":").map(Number); return (h! % 12) * 60 + m!; }; // the marker has no am or pm, so compare on a 12-hour dial
     const gap = Math.abs(mins(markText) - mins(clock));
     expect(Math.min(gap, 720 - gap)).toBeLessThanOrEqual(5);
-    expect(markText).not.toBe("Now 10:12");
+    // The design's sample reads "Now 10:12"; the real clock reads 10:12 twice a day (10:12 and 22:12), when the two cannot be told apart.
+    if (!["10:12", "22:12"].includes(clock.trim())) expect(markText).not.toBe("Now 10:12");
 
     // Productivity: two leads filed and one call logged this month.
     const prod = page.locator("section", { has: page.getByText("Leads filed") }).first();

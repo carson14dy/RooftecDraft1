@@ -355,3 +355,5 @@ A43 (2026-12-09):
 - A34b must not print the two invoice sentences that offer a pay link ("Pay now (bank or card) through the pay link" and its mortgage-company twin) until A38b switches the payment service on.
 - (A31a screen) The word key `app.returned` is shared by the Quote page's status pill and A35's materials count tile; its Spanish is main's "Devueltas", so a single returned quote version reads "Devueltas". A separate key would give "Devuelta".
 - (A31a screen) `a27b-pipeline.spec.ts` and `a28-project.spec.ts` forbid the design's sample time "10:12" and fail when the run crosses 10:12 am on the live clock (seen 2026-12-10); the check should use a fixed clock or a time the clock cannot print.
+- (A31a screen) On A28's frame the Estimator now sees all eight job tabs, Payments included, because the design draws every tab for every role (A28's open question on hiding tabs a role cannot open); `design-cream-7` records it.
+- (A31a screen) `t12-quote-api`'s 8-way concurrent approval and 20-way prepare tests failed once each under local load (500s), on main's code as well as this branch; they passed on rerun. Not isolated.

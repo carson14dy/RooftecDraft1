@@ -75,6 +75,7 @@ Plan A23 (`docs/plan/rooftec-app-plan.md:1492`). The engines merged in PR 109. T
   - The live page draws the design's first-use card ("No website is connected."). `pgSiteOn` is always false, so the figures, charts, funnel, site switcher and the revenue card inside that block are not drawn. Nothing writes visit rows (question 17).
   - Building the figures path is an open item. The revenue line therefore never draws on screen yet; its gate is tested in the engine.
   - The inquiry list (outside `pgSiteOn`, under `pgReady`) draws `website_form` inquiries: empty on the live app. File shows when `can.file` is true.
+- **Builder finding (2026-12-10).** The pinned markup draws the Inquiries card inside `pgSiteOn`. With `pgSiteOn` false, the inquiry list is built in the values but not drawn. Without a website, no `website_form` inquiry can exist (question 17), so nothing is lost: `pgSiteOn` stays false, and drawing the list is an open item, by a re-pin or a website.
 - **Badges.** Calendar and Website read `GET /api/tools/badges` through the shell's counts (`app/shell/notices.ts`, the `ShellCounts` in `app/shell/bag.ts`). `server/notifications.ts` is not touched.
 - **Retiring.**
   - The `calendar` item becomes a redirect to `/tools/cal`, and the `planner` item ("Tasks, time blocks and crew capacity") a redirect to `/tools/tasks`.

@@ -17,7 +17,8 @@ async function building(w: World, lat: number, lng: number, residential = true) 
   return rows[0]!.id;
 }
 
-const status = (s: string) => ({ idempotencyKey: randomUUID(), kind: "status", status: s });
+// Do not knock needs a reason (A42a-1, W20).
+const status = (s: string) => ({ idempotencyKey: randomUUID(), kind: "status", status: s, ...(s === "do_not_knock" ? { dnkReason: "sign_posted" } : {}) });
 
 describe.skipIf(!hasDatabase)("canvassing (MX4)", () => {
   let w: World;
@@ -160,12 +161,12 @@ describe.skipIf(!hasDatabase)("canvassing (MX4)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/csv/);
     const lines = (await res.text()).trimEnd().split("\r\n");
-    expect(lines[0]).toBe("building_id,latitude,longitude,status,status_words,status_at,assigned_to,notes,last_activity_at");
-    expect(lines.some((l) => l.startsWith(`${b},`) && l.includes(",do_not_knock,Do not knock,"))).toBe(true);
+    expect(lines[0]).toBe("building_id,latitude,longitude,status,status_words,dnk_reason,status_at,assigned_to,notes,last_activity_at");
+    expect(lines.some((l) => l.startsWith(`${b},`) && l.includes(",do_not_knock,Do not knock,Sign posted,"))).toBe(true);
     expect(lines.at(-1)).toMatch(/^"?Building locations: .*CC BY 4\.0/);
     const bRes = await fetch(`${w.baseURL}/api/canvass/export.csv`, { headers: { cookie: w.ownerB.cookie } });
     const bLines = (await bRes.text()).trimEnd().split("\r\n");
-    expect(bLines.filter((l) => l.startsWith(`${b},`)).every((l) => l.includes(",Not visited,") || l.includes(",not_visited,"))).toBe(true);
+    expect(bLines.filter((l) => l.startsWith(`${b},`)).every((l) => l.includes(",Not visited,,") || l.includes(",not_visited,"))).toBe(true);
     // The map layer: the company's statuses in a box.
     const map = await w.request(w.ownerA, "GET", "/api/canvass?west=-96.706&south=43.504&east=-96.704&north=43.506");
     expect(map.body.buildings).toEqual(expect.arrayContaining([expect.objectContaining({ id: b, status: "do_not_knock" })]));

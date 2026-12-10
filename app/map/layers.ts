@@ -34,6 +34,7 @@ export const CANVASS_COLOURS = {
   interested: "#2F7D4F",
   inspection_booked: "#14706A",
   do_not_knock: CHARCOAL,
+  come_back: "#3F5E8C",
 } as const;
 
 /** The building index's map tiles: the app's own address, so the session cookie goes with each request. */
@@ -94,6 +95,7 @@ export function addBuildingLayers(map: any, origin: string) {
         "interested", CANVASS_COLOURS.interested,
         "inspection_booked", CANVASS_COLOURS.inspection_booked,
         "do_not_knock", CANVASS_COLOURS.do_not_knock,
+        "come_back", CANVASS_COLOURS.come_back,
         OCHRE,
       ],
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 3, 16, 5, 18, 7],

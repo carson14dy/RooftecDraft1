@@ -3,7 +3,7 @@
 Project: Rooftec (porting from Storm Atlas)
 Tier guess: L (public data on the canvass map, roles, offline storage on a phone)
 Skill stack (DYT Brain, Skill stacks): Feature build, then Screen build
-Status: outline, written 2026-12-10 with A41's brief. It is filled in after A41 part 1 merges, and passes its own plan gate.
+Status: filled in 2026-12-10 after A41 (pull requests 126 and 138) merged, from a recon of `main`; it needs the plan gate.
 
 ## Carson's decisions (2026-12-10, word for word)
 - 2026-12-10, Carson: "for the mapping I eventually plan on pulling information we have already from storm atlas my local app."
@@ -40,3 +40,132 @@ The `Canvass` board and the canvass phone (`Canvass-Phone`) run on real data: ca
 - [ ] Re-pointed `tests/integration/mx4-canvass.test.ts` and `tests/e2e/mx4-canvass.spec.ts` pass.
 - [ ] The score's unit tests use worked figures. An unknown hail size or an unsearched permit source stays unknown, never zero.
 - [ ] Both artboards meet "screen done" under the PR 95 pixel rules.
+
+## What exists (recon, 2026-12-10, main after A41b)
+- **Server** (`server/canvass/routes.ts`):
+  - box statuses, a building's events, recording an event, assign (500 cap in the route only, `:37,:293`, with no test), selection, territories, licences, the CSV export;
+  - migration 024 holds `canvasser_licence`, `canvass_event` and `territory`, with no owner, phone, email or occupancy column;
+  - do-not-knock permanence and the licence check run in the database (024:105-117) and in the route (`checkStatusChange`).
+- **Domain** (`packages/domain/src/canvass.ts`): six statuses, the knock outcomes, `checkStatusChange`, `directionsLinks` (coordinates only), `canvassCsv`.
+- **Screens:**
+  - the old `/map` Canvass tab with `CanvassPanel.tsx` and `CanvassSection.tsx`;
+  - the generated `Canvass` board (73 keys) and `Canvass-Phone` board, both drawn only from sample fixtures;
+  - no `/canvass` or `/canvass/phone` route;
+  - no offline store.
+- **Roles:**
+  - `canvass.read` and `canvass.record` go to the Owner, Admins and Sales; `canvass.manage` to the Owner and Admins.
+  - The General contractor gets no canvass right on the server, but the permission store (`access.ts` STORE_RULES `canvass`) and the plan ("Canvass is read-only for Jaran") give him read. That is a conflict.
+
+## Split under the size rule (2026-12-10, the lane)
+- **A42a, the canvass server and the Storm Atlas port** (`claude/a42-canvass-server`; migrations 152 to 159). Specified below.
+- **A42b, the Canvass board live** (the office page, the A41b pattern). It retires `CanvassPanel.tsx` and the `/map` Canvass tab, and then `map.tsx`.
+- **A42c, the canvass phone live** (`/canvass/phone` in the A8b phone layout) with its offline store: door results saved with no signal, holding no owner name.
+
+## A42a scope
+1. **W19, door results as a list with behaviours** (migration 152).
+   - A `canvass_result` reference list holds each result's key, its words, and its behaviours: counts as a knock, needs a peddler licence, locks the building, offers a lead.
+   - The six current statuses are seeded, plus "Come back". Do not knock stays locked, and the database trigger keeps its permanence.
+   - `checkStatusChange` reads the behaviours.
+   - The door-result lists in `docs/spec/data-model.md` and `docs/spec/permissions.md` are edited, with a dated line.
+2. **W20, the reason for Do not knock.**
+   - Do not knock needs a reason, "Sign posted" or "Asked not to return", in the route and the database.
+   - Earlier Do-not-knock events read "reason not recorded".
+3. **Superseded 2026-12-10 (see "A42a split and A42a-1 decisions": the cap is per request and a route rule, with no database check). ~~The 500 cap in the database:~~**
+   - ~~a check that refuses an assignment past 500 open buildings for one canvasser;~~
+   - ~~a test in the route and the database.~~
+4. **The General contractor reads Canvass** (plan A42 row; the store already says read). Partly superseded 2026-12-10: the guards (migrations 037 and 038) already hold it, so "the database guards repeat it" is not new work (see "A42a split and A42a-1 decisions").
+   - `canvass.read` joins his defaults. He gets no `canvass.record` and no `canvass.manage`.
+   - ~~The database guards repeat it.~~ (Superseded 2026-12-10: they already do, as built.)
+   - The A14 and A15 sweeps and `authorize.test.ts` are updated.
+5. **The storm walk list, ported from Storm Atlas** (`storm_leads.py:102-124`, `:451`; `data/storm-leads.js:188-208`). Header: "ported from storm-atlas e969d5e / Storm Atlas 6a338b0".
+   - **The score, pure** (`packages/domain/src/storm-lead-score.ts`): a hail part and a roof part.
+     - **Hail:** the largest reported hail at the building on the day, `min(60, 30 × inches)`. An unknown size gives an unknown part.
+     - **Roof, from the inferred roof age** (`roofAgeOf`, City permits; always labelled "inferred"):
+       - a re-roof after the storm day: −40;
+       - 5 years or less before it: −15;
+       - 15 years or more: +15;
+       - otherwise: 0;
+       - no Roof permit at a searched address: +10 ("no City roof record since 2015");
+       - outside the City's extent: unknown.
+     - **Tiers:** A at 55 and over, B at 40 and over, C below.
+   - **The weights are new lines in `docs/spec/constants.md`** (CNV-1 to CNV-n). They are marked "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm". No code holds a number of its own.
+   - **The order:** score, then hail size, then address key. A building with an unknown score sorts after the known ones and is never read as zero.
+   - **The route:** `GET /api/canvass/storm-walk-list?day=&limit=` (`canvass.manage`) answers, for the day's opportunity buildings (`app/map/opportunities.ts` rule, run on the server):
+     - the building id and point;
+     - the score parts with their labels;
+     - the tier;
+     - nothing else: no owner, no address beyond the City's site address for an Owner or Admin, no phone, no email;
+     - Do-not-knock buildings and buildings with an open job left out, and counted only.
+   - **Using the list:** the Owner or an Admin turns the list into a territory and an assignment through the existing routes, under the 500 cap. The skip rule "already added for this day" is ported from `storm-leads.js:191`.
+6. **Superseded 2026-12-10 (W10 waits for the first task that files a lead from a door; A42a-1 does not build it).** **W10, a lead started from a door keeps the storm day.** It uses the source Storm opportunity and a storm-day field if the lead record has one. If not, that is the migration's second column.
+
+## A42a acceptance checks
+- [ ] **Unit:** `storm-lead-score` on worked figures from Storm Atlas's rule:
+  - hail 1.25 in plus a roof 16 years old gives 38 + 15 = 53, tier B;
+  - unknown hail gives an unknown score, never 0;
+  - a re-roof after the storm gives −40.
+- [ ] **Unit:** walk-list order and ties.
+- [ ] **Unit:** `checkStatusChange` from the behaviours list, with "Come back" included.
+- [ ] **Integration** (`tests/integration/a42-canvass.test.ts`, invented data only):
+  - "Come back" is recorded and counts as a knock;
+  - Do not knock needs a reason;
+  - Do not knock stays permanent in the route and the database;
+  - ~~the 501st assignment is refused in the route and the database~~ (superseded 2026-12-10: the 501st assignment is refused in the route; the cap is per request and a route rule, with no database check);
+  - the General contractor reads and is refused record and manage, and Crew is refused all;
+  - the walk list answers each role per the public-data rules: no owner field ever, the site address only for the Owner or an Admin, Do-not-knock and open-job buildings left out;
+  - the list is the same when run twice;
+  - another company's events never count.
+- [ ] **Re-pointed:** `mx4-canvass` (integration and end-to-end), `canvass.test.ts`, `authorize.test.ts`, `a14-roles`, `a15-sweeps`.
+- [ ] **Commands:** `npm run typecheck`, `npm test`, `constants:check`, `words:check`, `secrets:check` and `licenses:check` pass.
+- [ ] **Data model and permissions:** the door-result lists in `docs/spec/data-model.md` and `docs/spec/permissions.md`, with dated lines.
+
+## Hard rules (unchanged)
+- No owner, phone, email or occupancy column in any canvass table.
+- No list is built from owner names.
+- No call or text from a door.
+- A person starts everything: no timer.
+- Invented data only.
+
+## A42a split and A42a-1 decisions (2026-12-10, the lane, under "recommended"; plan gate)
+- **A42a-1, the rules half, is built first.** A42a-2, the walk list, waits for its own gate. The gate's open points for it:
+  - the hail input: a report near the building, or radar;
+  - Roof permits only, never new-home rows;
+  - zero or several parcels read as unknown;
+  - whether the server may run the opportunity rule from `app/map/opportunities.ts`;
+  - how "already added for this day" is stored;
+  - the constants lines.
+- **The 500 cap is per request,** as MX4 built it (`SELECTION_LIMIT`, `server/canvass/routes.ts:37,293`): one assign call carries 500 buildings at most. No rule defines a per-canvasser total, and none is invented. A42a-1 adds the missing route test. The database has no request to check, so the cap stays a route rule, said so here.
+- **Roles, as built** (`access.ts` STORE_RULES `canvass`, migrations 037 and 038):
+  - the Owner and Admins: read, record and manage;
+  - Sales and the Project manager: read and record;
+  - the General contractor: read only;
+  - Crew: none.
+  - A42a-1 proves this with tests and brings `docs/spec/permissions.md` in line (it names neither the Project manager nor the General contractor today), with a dated line.
+- **W20, the reason for Do not knock** (migration 152):
+  - `canvass_event.dnk_reason` (the request body field is `dnkReason`) holds `sign_posted` or `asked_not_to_return`;
+  - the trigger requires it on a new Do-not-knock status event;
+  - earlier rows stay null and read "reason not recorded";
+  - the route requires it;
+  - `CanvassSection.tsx` on `/map` offers the two reasons, so the live screen keeps working;
+  - `mx4-canvass.spec.ts` is updated.
+- **W19, door results as a list with behaviours** (migration 152):
+  - `canvass_result` is a shared reference table, readable by every company, written only by migrations. Each row holds a key, the words key, and the behaviours `counts_as_knock`, `needs_licence`, `locks_building` and `offers_lead`.
+  - `canvass_event.status` gets a foreign key to it in place of the check list.
+  - The trigger reads `locks_building` and `needs_licence` from it.
+  - Rows: the six current results, plus `come_back` (a knock that needs a licence and does not lock).
+  - `packages/domain/src/canvass.ts` holds the same list, and a test keeps the two equal.
+  - The words, the CSV, `app/map/layers.ts` (dot colour) and `app/styles/old/map.css` get "Come back".
+- **W10 (two optional columns on a lead: the job or customer that sent it, and the storm day)** is shared by A19, A29, A41, A42 and A48a. No route turns a door into a lead today. A42a-1 does not build it; the first task that files a lead from a door does (A42b's New lead), and it stays an open item.
+
+### A42a-1 ticket (one builder; the main checkout, branch `claude/a42-canvass-server`)
+- **Owns:**
+  - `db/migrations/152_canvass_results.sql`;
+  - `packages/domain/src/canvass.ts`;
+  - `server/canvass/routes.ts`;
+  - `app/components/CanvassSection.tsx` and `CanvassPanel.tsx` (only where they list statuses);
+  - `app/map/layers.ts` and `app/styles/old/map.css` (Come back only);
+  - the words files;
+  - `docs/spec/permissions.md` and `docs/spec/data-model.md` (the door-result list and the roles);
+  - `tests/unit/canvass.test.ts`, `tests/integration/mx4-canvass.test.ts`, a new `tests/integration/a42-canvass.test.ts`, and `tests/e2e/mx4-canvass.spec.ts`;
+  - the export and restore count, if `canvass_result` needs one (a shared reference table, as the City stores do).
+- **Checks:** typecheck; `npm test`; `words:check`; `secrets:check`; the integration files above plus `a14-roles`, `a15-sweeps`, `table-guard` and the t9 export test; the end-to-end `mx4-canvass` spec.

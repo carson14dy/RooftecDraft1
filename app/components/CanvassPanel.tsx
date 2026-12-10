@@ -19,6 +19,7 @@ const STATUS_WORDS: Record<Status, string> = {
   interested: "Interested",
   inspection_booked: "Inspection booked",
   do_not_knock: "Do not knock",
+  come_back: "Come back",
 };
 const STATUSES = Object.keys(STATUS_WORDS) as Status[];
 

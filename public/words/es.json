@@ -5556,5 +5556,18 @@
  "app.the-answer-for-x-is-now-x": "La respuesta de {1} ahora es {2}.",
  "app.nothing-was-changed-so-nothing-was-saved": "No se cambió nada, así que no se guardó nada.",
  "app.the-area-keeps-how-it-was-taken-to-change-that-correct-the-area-or-set-the-toggle-back": "El área conserva cómo se tomó. Para cambiarlo, corrija el área, o vuelva a poner el interruptor como estaba.",
- "app.total-unknown": "Total desconocido"
+ "app.total-unknown": "Total desconocido",
+ "app.canvass-result-not-visited": "No visitada",
+ "app.canvass-result-no-answer": "Sin respuesta",
+ "app.canvass-result-not-interested": "No le interesa",
+ "app.canvass-result-interested": "Le interesa",
+ "app.canvass-result-inspection-booked": "Inspección programada",
+ "app.canvass-result-do-not-knock": "No tocar la puerta",
+ "app.canvass-result-come-back": "Volver más tarde",
+ "app.canvass-dnk-sign-posted": "Letrero colocado",
+ "app.canvass-dnk-asked-not-to-return": "Pidió que no se regrese",
+ "app.canvass-dnk-not-recorded": "motivo no registrado",
+ "app.canvass-dnk-why": "¿Por qué es un No tocar la puerta?",
+ "app.canvass-dnk-reason-x": "Motivo dado: {1}",
+ "app.canvass-dnk-reason-required": "No tocar la puerta necesita un motivo: Letrero colocado, o Pidió que no se regrese."
 }

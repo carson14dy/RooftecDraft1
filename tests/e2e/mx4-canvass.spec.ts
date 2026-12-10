@@ -128,8 +128,16 @@ test("an Estimator records Do not knock without a licence, it stays for good, an
     const section = page.getByTestId("canvass-section");
     await expect(section).toContainText("Not visited");
     await expect(section.getByLabel("Assigned to")).toHaveCount(0);
+    // Come back is offered as a result beside the others (A42a-1, W19).
+    await expect(section.getByRole("button", { name: "Come back" })).toBeVisible();
     await section.getByRole("button", { name: "Do not knock" }).click();
+    // Do not knock asks why first (W20): the two reasons, and nothing is recorded until one is picked.
+    await expect(section.getByRole("button", { name: "Sign posted" })).toBeVisible();
+    await expect(section.getByRole("button", { name: "Asked not to return" })).toBeVisible();
+    await expect(section.locator(".canvass-now")).not.toContainText("Do not knock");
+    await section.getByRole("button", { name: "Sign posted" }).click();
     await expect(section.locator(".canvass-now")).toContainText("Do not knock");
+    await expect(section.locator(".canvass-now")).toContainText("Sign posted");
     await expect(section).toContainText("Do not knock is permanent");
     await expect(section.getByRole("group", { name: "Set the canvass status" })).toHaveCount(0);
     // Even straight through the API it stays.

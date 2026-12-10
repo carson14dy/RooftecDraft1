@@ -9,7 +9,7 @@ import { type IsoDay, isIsoDay } from "./clocks";
 export interface QuickTask {
   title: string;
   due: IsoDay | null;
-  /** "P-1042" from "#P-1042", or null. */
+  /** "P-1042" (read out of a "#P-1042" token), or null. */
   jobNumber: string | null;
   /** Why a date-shaped phrase was not used, or null. */
   dueError: string | null;

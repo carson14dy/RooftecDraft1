@@ -12,7 +12,7 @@ Plan row A29 (`docs/plan/rooftec-app-plan.md:1635-1641`). The engine merged in P
 
 ## Decisions (coordinator, 2026-12-10; the advisor was unavailable, so these are recorded readings for Carson to overrule)
 1. **Engine PR (T0, off main, its own branch).** It is kept small:
-   - **G1:** the General contractor reads no call notes on a job that is not his. Call notes are typed sentences, and plan row 299 keeps typed threads from him because they can carry an amount. Contact details stay readable: plan row 282 gives him read on the lead, and row 299 gives him each customer's contact details.
+   - **G1, dropped at the engine's done gate (coordinator, 2026-12-10):** withholding typed text from the General contractor on a job not his would remove what the plan lets him read (line 271, row 282) and what main serves today. It is a question for Carson in `docs/plan/open-items.md`. It was first proposed as: the General contractor reads no call notes on a job that is not his. Call notes are typed sentences, and plan row 299 keeps typed threads from him because they can carry an amount. Contact details stay readable: plan row 282 gives him read on the lead, and row 299 gives him each customer's contact details.
    - **G2:** a `may` block on `GET /projects/:id`.
    - **G3:** names instead of member ids: calls, the consent recorder, the language history and arrived-by.
    - **G5:** the seller's name for "Lead from".
@@ -50,7 +50,7 @@ Plan row A29 (`docs/plan/rooftec-app-plan.md:1635-1641`). The engine merged in P
 - [ ] Duplicate warning while typing.
 - [ ] Text is offered only with consent.
 - [ ] Create-or-open stays idempotent: a double Create makes one job.
-- [ ] The page is read-only for Jaran, with no call notes on a job that is not his.
+- [ ] The page is read-only for Jaran. G1 was dropped (see decision 1), so he reads calls and notes as main serves them today.
 - [ ] Nobody but the Owner or an Admin changes "Lead from".
 - [ ] CI: the pixel gate (`page-lead-*`, `sales-new-lead-390x844`), the canvas checks and the full suites.
 - [ ] "Screen done" clauses recorded as passed or not run.

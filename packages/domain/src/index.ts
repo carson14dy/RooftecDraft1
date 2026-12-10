@@ -27,6 +27,7 @@ export * from "./customers";
 export * from "./delivery";
 export * from "./draft";
 export * from "./evidence";
+export * from "./inspection";
 export * from "./internal-figure";
 export * from "./labels";
 export * from "./labor";

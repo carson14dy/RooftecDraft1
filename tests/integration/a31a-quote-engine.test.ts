@@ -1,3 +1,4 @@
+import { formatDollars, settingsFromConstants } from "@rooftec/domain/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildRoof, type BuiltRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
@@ -205,9 +206,10 @@ describe.skipIf(!hasDatabase)("A31a: the defaults reader and the origins against
     const owner = await nameOf(w.ownerA);
     const rows = await w.pool.query<{ constant_id: string; created_at: Date }>("select constant_id, created_at from custom_rate where constant_id in ('PRC-1','LAB-2','LAB-4')");
     const at = (id: string) => rows.rows.find((r) => r.constant_id === id)!.created_at.toISOString();
-    expect(by("PRC-1")).toMatchObject({ default: { known: true, value: "$370.00" }, value: "$401.00", by: owner, at: at("PRC-1") });
+    const recorded = settingsFromConstants(); // the constants.md defaults, never typed here
+    expect(by("PRC-1")).toMatchObject({ default: { known: true, value: `$${formatDollars(recorded.basePerSquare.cash)}` }, value: "$401.00", by: owner, at: at("PRC-1") });
     // Non-money lines: the stored custom text must match the frozen snapshot's own format, or who and when would be dropped.
-    expect(by("LAB-2")).toMatchObject({ default: { known: true, value: "7.00/12" }, value: "6.00/12", by: owner, at: at("LAB-2") });
+    expect(by("LAB-2")).toMatchObject({ default: { known: true, value: `${recorded.laborRates.schedule.threshold}/12` }, value: "6.00/12", by: owner, at: at("LAB-2") });
     const band = by("LAB-4");
     expect(band, JSON.stringify(d.changedPrices)).toMatchObject({ by: owner, at: at("LAB-4") });
     expect(band.default.known).toBe(false);

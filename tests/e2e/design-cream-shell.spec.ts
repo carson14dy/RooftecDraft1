@@ -120,7 +120,6 @@ test("the shell holds at 1440, 390 and 320 px: no sideways scroll, every control
       ["map", "/map", "#sidebar, #topbar, .app-head"],
       ["pipeline", "/pipeline", "#sidebar, #topbar, .app-head, main"],
       ["planned-dashboard", "/planned/dashboard", "#sidebar, #topbar, .app-head, main"],
-      ["settings", "/settings", "#sidebar, #topbar, .app-head, main"],
       ["project", `/projects/${projectId}`, "#sidebar, #topbar, .app-head, main"],
     ] as const) {
       for (const viewport of VIEWPORTS) {
@@ -164,7 +163,6 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
       [`/projects/${projectId}/payments`, "pipeline"],
-      ["/settings", "settings"],
       ["/pricebook", "settings"],
       ["/planned/dashboard", "dashboard"],
       ["/planned/calendar", "calendar"],

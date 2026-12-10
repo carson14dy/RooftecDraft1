@@ -12,10 +12,10 @@ Plan A31a ("Project: quote, the version life on the new screen") and plan 1.4c p
 
 ## Scope
 - In:
-  - `packages/domain/src/quote-changes.ts`: fix the typecheck error at :74 (a snapshot section is in scope when `excluded === null`; `SnapshotSection` has no `scope`). Keep `changedPrices()` and `withoutCostAmounts()` pure.
-  - `tests/unit/quote-changes.test.ts` (new): each listed kind (PRC-1 cash only, PRC-2 insurance only, LAB-1..4 only with a section in scope, SUPPLIER, LAB-6, LAB-7, PRC-8, PRC-11, PRC-4), unset default reads unknown never zero, empty list when nothing differs, `withoutCostAmounts` keeps who and when and drops default, value and reason on costs only.
-  - `server/settings.ts`: an exported reader of the company default settings: constants.md plus the company list (`setting_value`), with no custom price (`custom_rate`) applied.
-  - `server/quotes.ts` `detail()` (:818-868): add `changedPrices` built from the snapshot, those defaults, `custom_rate_visible` origins (latest row per constant ID at or before the version was prepared, user resolved to a name), `price_event.entered_by/entered_at` for the version's pinned events, and the version's preparer and preparation time. Strip with `withoutCostAmounts` when `!can(actor, "cost.read")`.
+  - `packages/domain/src/quote-changes.ts`: fix the typecheck error at :74: `SnapshotSection` has no `scope`; derive in-scope the same way `packages/domain/src/draft.ts:327` does (extract and export a small helper from draft.ts if needed, behaviour unchanged). Remove the SUPPLIER block and the `eventOrigins` input (see dated readings). Keep `changedPrices()` and `withoutCostAmounts()` pure.
+  - `tests/unit/quote-changes.test.ts` (new): each listed kind (PRC-1 cash only, PRC-2 insurance only, LAB-1..4 only with a section in scope, LAB-6, LAB-7, PRC-8, PRC-11, PRC-4), unset default reads unknown never zero, empty list when nothing differs, `withoutCostAmounts` keeps who and when and drops default, value and reason on costs only.
+  - `server/settings.ts`: an exported `SettingsFor`-shaped reader of the company default settings as of a time: constants.md plus the company list (`setting_value` rows with `created_at` at or before the version's preparation; append-only), with no custom price (`custom_rate`) applied. A seam twin (when `engineSettings` is passed, `server/api.ts:80-82`) returns the synthetic base unchanged; select it beside `settingsFor`.
+  - `server/quotes.ts` `detail()` (:818-868): add `changedPrices` built from the snapshot, those defaults (as of the version's preparation), `custom_rate_visible` origins (latest row per constant ID at or before the version was prepared, user resolved to a name; no origin when that row's `value_after` does not match the snapshot value), and the version's preparer and preparation time. Strip with `withoutCostAmounts` when `!can(actor, "cost.read")`.
   - `server/authorize.ts:63-64`: bring the comments for `estimate.approve` and `estimate.accept` up to date with `packages/domain/src/access.ts` (the access table decides; approve is Owner/Admin and Project manager).
   - `tests/integration/a31a-quote-engine.test.ts` (new), using `tests/integration/quote-helpers.ts` and `helpers.ts`:
     1. A Project manager prepares and approves their own version; the record names them as preparer and approver.
@@ -23,7 +23,7 @@ Plan A31a ("Project: quote, the version life on the new screen") and plan 1.4c p
     3. A typed final price (PRC-11) is accepted from Owner/Admin only; a Project manager is refused.
     4. The draft customer preview lines equal the stored customer PDF lines.
     5. An accepted version never changes (approve, return, void, re-accept refused; snapshot hash unchanged).
-    6. The changed list names who and when for a custom rate and a supplier price.
+    6. The changed list names who and when for a custom rate (e.g. a custom LAB-1 or PRC-1 set through the existing custom-price route before preparing).
     7. For a role without `cost.read`, a changed cost is listed without its amount.
     8. The list is empty when nothing differs from the defaults.
   - Task record `docs/tasks/a31a-quote-engine.md`, change note `docs/changes/2026-12-10-a31a-quote-engine.md`, CURRENT_STATE.md, licence list if it changes.
@@ -44,8 +44,9 @@ Plan A31a ("Project: quote, the version life on the new screen") and plan 1.4c p
 
 ## Dated readings (coordinator, 2026-12-10)
 - "Default" is the constants.md value or the company list value, never the previous version; the list holds only prices used on the version's lines (approved by the coordinator 2026-12-10).
-- A supplier price's default is the first observed price for that product (the pricebook has no separate list price; `standing_price` is not read by pricing, N18-9).
-- Defaults are read when the detail is read; the version's own values are frozen in its snapshot.
+- (A31a lane, 2026-12-10, recommended option) A supplier price on a version is the pricebook's price, and the pricebook is the company list: it is its own default and is not listed. A per-version supplier override does not exist; if one is added later it joins the list.
+- (A31a lane, 2026-12-10, recommended option) Defaults are read as of the version's preparation time (`setting_value` and `custom_rate` are append-only), so the list of an approved or accepted version does not drift.
+- (A31a lane, 2026-12-10) Customer-price lines (PRC-1, PRC-2, PRC-11, PRC-4) add no exposure: the detail route already refuses a non-owner read without amounts (`server/job-scope.ts:139`), and the view carries those amounts already.
 
 ## Acceptance checks
 - [ ] `npm run typecheck` exits 0 (apart from the known `virtual:react-router/server-build` line when no build exists)

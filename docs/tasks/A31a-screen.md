@@ -34,7 +34,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Pixel gate, pinned image | `page-quote-1440x900`, `page-quote-390x844`, `quote-history`: 0 different pixels |
 | Canvas checks, Survey2-Quote, full depth | 8 passed, 2 skipped (the design detector is not installed here) |
 | Integration, full (head 638f7805) | 162 of 163 files, 2,222 of 2,224 tests; the 2 failures were `t12-fx06-finalized` (E1's per-role warnings), fixed in c830ec10: `t12-fx06-finalized`, `a31a-screen-roles`, `t12-quote-api` 37 passed |
-| End-to-end, full | PENDING |
+| End-to-end, full (head 161f00c3) | 179 passed, 5 failed: two were ours and fixed in 554f3449 (the version row's unknown total; R2's refusal heading on the new page), plus `t12-quote` FX07's fingerprint wait; three (`a27b-pipeline` :150 and :222, `a28-project` :72) forbid the design's sample time "10:12" and failed because the run crossed 10:12 am on the live clock; they pass on rerun (not this branch's) |
+| After merging main `b9d86187` (merge 39b49d54) | `npm run typecheck`; `npm test` 4,596 passed; `words:check`, `port:check`, `port:verify-canvas`, `build`, `draft:check:prod` passed; integration 8 files, 108 tests (`a31a-screen-roles`, `a30-inspection-api`, `a30-inspection-sql`, `t12-fx06-finalized`, `t12-quote-api`, `a30-recommended`, `a30-engine-contract`, `a31a-quote-engine`); e2e 32 of 32 (`a31a-quote`, `t12-quote`, `design-cream-4`, `design-cream-review-R2`, `a30-measure`, `a35a-materials`) |
 | Review | One review: one should-fix (the engine-less prepare adjustments and leftover design copy) and five nits, all fixed |
 
 ## Ours, for Carson to overrule

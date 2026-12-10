@@ -73,3 +73,27 @@ This is the last Dashboard task before "screen done", which needs A41 and A44b f
 
 ## Open questions
 - None blocking. Readings to record: which work-order and readiness states count as "waiting"; the General contractor's landing page.
+
+## Plan state (2026-12-10)
+- **Plan gate:** passed after the read-only checks and the banner spike (advisor, 2026-12-10). Order of work: (1) paperwork server; (2) approvals server; (3) the bag (approvals, paperwork, banner); (4) end-to-end; (5) landing, last.
+- **Banner spike: passed** (`.sv-leg > span`, holes `pgBannerSd`, `pgBannerFtc` and `pgDatesSub`). The pin moved from `85188e2a` to `983500ec`, and every case is at 0 pixels.
+- **Dates: one source.**
+  - The SD signing window, FTC cancellation, order hold and refund come from the stored `deadline_clock` rows. A22's feed reads those rows in `server/tools/calendar.ts:314-334`; extract that query into a shared function that both the feed and `/api/home/paperwork` call.
+  - Lien deadlines come from `server/lien.ts:105` (`lienView`), labelled provisional. Valid-until comes from `estimate_version.valid_until`.
+  - An unknown date is a row with its reason, never left out.
+  - On S31-V1, four things must agree: the card, the feed's chip, the job's own clocks and the domain function.
+  - "No legal clock is running." shows only after a successful read.
+  - A past-due refund stays listed until it is paid.
+  - Run one test in a non-Central zone.
+  - Date field names stay clear of the `AMOUNT_KEY` prefixes (refund, paid, payment, deposit).
+- **Approvals:**
+  - **Approvals group, Owner, Admin and Project manager:** root `estimate_version` drafts waiting for approval (`estimate.approve`). Use the same "waiting" definition as A27a's chip, and assert the two agree.
+  - **Change orders waiting, Owner and Admin only:** `changeorder.approve`.
+  - **Drafts group:** the viewer's own drafts and returned versions (`prepared_by`).
+  - **Work orders:** not in these groups. They wait on Crew (`workorder.decide`), per the design (reading).
+  - **Rate changes and reply drafts:** no data yet (open item).
+  - Each group is gated on the permission of the route that acts on it. Test one non-default permission.
+- **Revenue card** (`pgRev*`, the summed paid and owed totals): stays off. No `/dashboard` totals route exists yet; it becomes its own ticket behind `totals(handler)` (A16a). Open item, first on the coordinator's list.
+- **Notices:** the waiting notice is posted on prepare (`quotes.ts:822`) but never cleared on decision, and change orders post none. Those files belong to the engine lanes, so this is a separate small ticket (open item).
+- **Still off, by owner:** Team Hub (A44b); map overlays `pgOv*`, `pgPin` and `pgOpp` (A41).
+- **Landing:** only `owner_admin` moves to `/`. The Project manager's and the General contractor's landing pages are for Carson. The re-point list is built by grep after the final merge of main, as the last commit.

@@ -60,6 +60,13 @@ const BOARDS: Board[] = [
     // ".pg-secl span{display:block}" reaches a wrapper inside the section links' span.pg-mono, so the two sizes stay the design's text.
     literals: ['<span class="pg-mono">14.60 sq · 6.00/12</span>', '<span class="pg-mono">8.20 sq<br>4.00/12</span>'],
   },
+  {
+    // A29 re-pin (2026-12-10): the offline banner and contact-log as-of lines, the stale-edit alert (every copy, one key) and the storm card's
+    // three runs. The as-of lines and the alert are hidden in the sample; the storm runs show. ".pg-stl li/b" are plain rules (no span/*).
+    file: "Project-Lead",
+    holes: ["pgAsOfText", "pgLogAsOfText", "pgStaleText", "pgStHitB", "pgStHitT", "pgStRadarT"],
+    lone: ["Hail reported 1.4 km away on Fri Nov 13", " · 1.25 in reported · early report", "Radar estimate above zero at this spot on Nov 13: any size, even a trace. "],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {

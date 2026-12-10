@@ -1133,7 +1133,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <!-- PAGE:CONTENT begin -->
 <sc-if value="{{kitFrFull}}" hint-placeholder-val="{{true}}">
 <sc-if value="{{pgRet}}" hint-placeholder-val="{{false}}"><section class="pg-intro pg-retb" aria-label="Retired"><p class="pg-find is-warn" role="status">{{pgRetT}}</p><sc-if value="{{pgRestoreOn}}" hint-placeholder-val="{{false}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgRestore}}">Restore…</button></sc-if></section></sc-if>
-<sc-if value="{{pgOffB}}" hint-placeholder-val="{{false}}"><p class="pg-offb" role="status">As of 10:12 am. Calls, visits and changes on this lead need a connection. Nothing is saved until you are back online.</p></sc-if>
+<sc-if value="{{pgOffB}}" hint-placeholder-val="{{false}}"><p class="pg-offb" role="status">{{pgAsOfText}}</p></sc-if>
 <sc-if value="{{pgRoOn}}" hint-placeholder-val="{{false}}"><p class="pg-offb" role="status">{{pgRoT}}</p></sc-if>
 <section class="pg-intro pg-top" aria-label="Lead source and next step">
 <div class="pg-srcw">
@@ -1167,7 +1167,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </section>
 
 <section class="sv-card sv-sf" aria-labelledby="pg-log-h" data-s="log">
-<div class="sv-hdr"><h2 id="pg-log-h" class="sv-h2" tabindex="-1">Contact log</h2><sc-if value="{{pgLogAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if><sc-if value="{{pgAct}}" hint-placeholder-val="{{true}}"><button type="button" id="pg-log-b" class="kit-act sv-f" aria-haspopup="dialog" disabled="{{pgOff}}" onClick="{{pgLogCall}}">Log call</button></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-log-h" class="sv-h2" tabindex="-1">Contact log</h2><sc-if value="{{pgLogAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgLogAsOfText}}</span></sc-if><sc-if value="{{pgAct}}" hint-placeholder-val="{{true}}"><button type="button" id="pg-log-b" class="kit-act sv-f" aria-haspopup="dialog" disabled="{{pgOff}}" onClick="{{pgLogCall}}">Log call</button></sc-if></div>
 <sc-if value="{{pgLogReady}}" hint-placeholder-val="{{true}}"><ol class="pg-log" aria-label="Contact log, newest first"><sc-for list="{{pgLog}}" as="r" hint-placeholder-count="3"><li>
 <p class="pg-logt"><span class="{{r.cls}}">{{r.outcome}}</span><span class="pg-dir">{{r.dir}}</span></p>
 <p class="kit-p">{{r.note}}</p><p class="pg-meta">{{r.who}} · {{r.when}}</p></li></sc-for></ol></sc-if>
@@ -1217,7 +1217,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <section class="sv-card sv-sf" aria-labelledby="pg-cu-h" data-s="consent">
 <div class="sv-hdr"><h2 id="pg-cu-h" class="sv-h2" tabindex="-1">Customer and consent</h2><sc-if value="{{pgDnc}}" hint-placeholder-val="{{false}}"><span class="kit-pill is-failed">Opted out</span></sc-if></div>
 <sc-if value="{{pgCu.editing}}" hint-placeholder-val="{{false}}"><div class="pg-ed">
-<sc-if value="{{pgEdStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgEdReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{pgEdKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{pgEdStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgEdReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{pgEdKeep}}">Keep my text</button></div></div></sc-if>
 <label class="sv-lab">Name<input id="pg-ef-name" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgEf.name}}" aria-invalid="{{pgEfBad.name}}" onChange="{{pgEfIn.name}}"></label>
 <sc-if value="{{pgEfErr.name}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgEfErr.name}}</p></sc-if>
 <label class="sv-lab">Phone<input id="pg-ef-phone" class="sv-fld sv-f" type="tel" autocomplete="off" value="{{pgEf.phone}}" aria-invalid="{{pgEfBad.phone}}" onChange="{{pgEfIn.phone}}"></label>
@@ -1269,8 +1269,8 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <section class="sv-card sv-sf" aria-labelledby="pg-st-h" data-s="storms">
 <div class="sv-hdr"><h2 id="pg-st-h" class="sv-h2" tabindex="-1">Storms near here</h2></div>
 <sc-if value="{{pgSt.hit}}" hint-placeholder-val="{{true}}"><ul class="pg-stl">
-<li><b>Hail reported 1.4 km away on Fri Nov 13</b> · 1.25 in reported · early report</li>
-<li>Radar estimate above zero at this spot on Nov 13: any size, even a trace. <button type="button" class="{{kitChips.WX1.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.WX1.aria}}" onClick="{{kitChips.WX1.open}}">{{kitChips.WX1.label}}</button></li>
+<li><b>{{pgStHitB}}</b>{{pgStHitT}}</li>
+<li>{{pgStRadarT}}<button type="button" class="{{kitChips.WX1.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.WX1.aria}}" onClick="{{kitChips.WX1.open}}">{{kitChips.WX1.label}}</button></li>
 </ul>
 <div class="pg-acts"><a class="kit-act sv-f" href="{{pgSt.day}}">Show this storm day</a></div></sc-if>
 <sc-if value="{{pgSt.none}}" hint-placeholder-val="{{false}}"><p class="kit-p">No report within 3 km in the stored data.</p></sc-if>
@@ -2014,7 +2014,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGSRC}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-src-h" data-sh-pop="PG-SRC" style="width:420px">
 <div class="sh-dlgh"><h2 id="pg-src-h" tabindex="-1">Other lead source</h2><button type="button" class="sh-x sv-f" aria-label="Close other lead source" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <label class="sv-lab">Name the source<input id="pg-f-srcName" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.srcName}}" aria-invalid="{{pgBadA.srcName}}" onChange="{{pgIn.srcName}}"></label>
 <sc-if value="{{pgErr.srcName}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.srcName}}</p></sc-if>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Cancel</button><button type="button" class="sv-btn sv-pri sv-f" disabled="{{pgSaveOff}}" onClick="{{pgSrcSave}}">{{pgLabel}}</button><sc-if value="{{pgOffLine}}" hint-placeholder-val="{{false}}"><p class="sh-off kit-offl" role="status">{{pgOffLine}}</p></sc-if></div>
@@ -2032,7 +2032,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGCONF}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-conf-h" data-sh-pop="PG-CONF" style="width:460px">
 <div class="sh-dlgh"><h2 id="pg-conf-h" tabindex="-1">Confirm the visit</h2><button type="button" class="sh-x sv-f" aria-label="Close confirm the visit" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <div class="kit-fixed"><span>Visit</span><b>{{pgConfWhat}}</b></div>
 <fieldset id="pg-f-how" class="kit-fs" tabindex="-1"><legend>How they confirmed</legend><div class="kit-opts"><sc-for list="{{pgConfHows}}" as="o" hint-placeholder-count="4"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.how}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.how}}</p></sc-if>
@@ -2043,7 +2043,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGHIST}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-hist-h" data-sh-pop="PG-HIST" style="width:520px">
 <div class="sh-dlgh"><h2 id="pg-hist-h" tabindex="-1">Add a roof history entry</h2><button type="button" class="sh-x sv-f" aria-label="Close add a roof history entry" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgMsgOn}}" hint-placeholder-val="{{false}}"><p id="pg-msg" class="kit-refuse" role="alert" tabindex="-1">{{pgMsg}}</p></sc-if>
 <div class="pg-g2"><label class="sv-lab">Year<input id="pg-f-year" class="sv-fld sv-f" type="text" inputmode="numeric" autocomplete="off" value="{{pgF.year}}" aria-invalid="{{pgBadA.year}}" onChange="{{pgIn.year}}"></label>
 <label class="sv-lab">Work<input id="pg-f-work" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.work}}" aria-invalid="{{pgBadA.work}}" onChange="{{pgIn.work}}"></label></div>
@@ -2060,7 +2060,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGADDR}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-addr-h" data-sh-pop="PG-ADDR" style="width:520px">
 <div class="sh-dlgh"><h2 id="pg-addr-h" tabindex="-1">Add address</h2><button type="button" class="sh-x sv-f" aria-label="Close add address" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgAddr.up}}" hint-placeholder-val="{{true}}"><label class="sv-lab">Search the address<input id="pg-f-q" class="sv-fld sv-f" type="search" autocomplete="off" value="{{pgF.q}}" aria-invalid="{{pgBadA.q}}" onChange="{{pgIn.q}}"></label>
 <sc-if value="{{pgAddr.has}}" hint-placeholder-val="{{false}}"><div class="kit-opts" role="group" aria-label="Address results"><sc-for list="{{pgAddr.results}}" as="r" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{r.pressed}}" onClick="{{r.pick}}"><span class="kit-ind" aria-hidden="true"></span><span>{{r.label}}<span class="pg-meta">{{r.sub}}</span></span></button></sc-for></div></sc-if></sc-if>
 <sc-if value="{{pgAddr.down}}" hint-placeholder-val="{{false}}"><p id="pg-f-q" class="pg-caut" tabindex="-1">Address lookup is down. Drop a pin and keep going.</p></sc-if>
@@ -2073,7 +2073,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGLF}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-lf-h" data-sh-pop="PG-LF" style="width:440px">
 <div class="sh-dlgh"><h2 id="pg-lf-h" tabindex="-1">Lead from</h2><button type="button" class="sh-x sv-f" aria-label="Close lead from" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <fieldset id="pg-f-val" class="kit-fs" tabindex="-1"><legend>{{pgLfJob}}</legend><div class="kit-opts"><sc-for list="{{pgLfOpts}}" as="o" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.val}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.val}}</p></sc-if>
 <label class="sv-lab">Reason<input id="pg-f-note" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.note}}" aria-invalid="{{pgBadA.note}}" onChange="{{pgIn.note}}"></label>
@@ -2085,7 +2085,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGLANG}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-lang-h" data-sh-pop="PG-LANG" style="width:440px">
 <div class="sh-dlgh"><h2 id="pg-lang-h" tabindex="-1">Sales language</h2><button type="button" class="sh-x sv-f" aria-label="Close sales language" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <fieldset id="pg-f-val" class="kit-fs" tabindex="-1"><legend>The language of the sales talk on {{pgLfJob}}</legend><div class="kit-opts kit-opts-row"><sc-for list="{{pgSlOpts}}" as="o" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.val}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.val}}</p></sc-if>
 <label class="sv-lab">Short note<input id="pg-f-note" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.note}}" aria-invalid="{{pgBadA.note}}" onChange="{{pgIn.note}}"></label>
@@ -8889,7 +8889,7 @@ pgText: msg('text'), pgEmail: msg('email') });
 const sent = f['draftSent.' + j.cust] ? [{ when: 'Sat Nov 14, ' + f['draftSent.' + j.cust], outcome: 'Text sent', dir: 'From my phone', note: 'Marked sent after it left the phone.', who: me.name }] : [];
 const gcLock = R === 'gc' && !own(job, who), lockT = 'Contact details for customers on your own jobs, read only.';
 const rows = gcLock ? [] : (R === 'gc' ? [] : sd.log.slice().reverse()).concat(this.pgArr(f[n + '.calls'])).concat(R === 'gc' ? [] : sent).reverse();
-Object.assign(out, { pgLock: gcLock, pgLockT: lockT, pgLogReady: pn.ready && rows.length > 0, pgLogEmpty: !gcLock && (pn.first || (pn.ready && !rows.length)), pgLogLoading: pn.loading, pgLogUnav: pn.unavailable, pgLogAsOf: pn.offline, pgRetry: pn.retry,
+Object.assign(out, { pgLock: gcLock, pgLockT: lockT, pgLogReady: pn.ready && rows.length > 0, pgLogEmpty: !gcLock && (pn.first || (pn.ready && !rows.length)), pgLogLoading: pn.loading, pgLogUnav: pn.unavailable, pgLogAsOf: pn.offline, pgLogAsOfText: NOW.asOf, pgAsOfText: NOW.asOf + '. Calls, visits and changes on this lead need a connection. Nothing is saved until you are back online.', pgStaleText: 'Carson changed this at 10:09 am. Reload to see it, then try again.', pgStHitB: 'Hail reported 1.4 km away on Fri Nov 13', pgStHitT: ' · 1.25 in reported · early report', pgStRadarT: 'Radar estimate above zero at this spot on Nov 13: any size, even a trace. ', pgRetry: pn.retry,
 pgLog: rows.map((r) => ({ when: r.when, outcome: r.outcome, dir: r.dir || '', note: r.note || 'No note.', who: r.who, cls: 'kit-pill' + (/Answered|Text sent|First contact/.test(r.outcome) ? ' is-sent' : /Missed|No answer|Wrong/.test(r.outcome) ? ' is-held-back' : ' is-draft') })) });
 
 // ---- Visit card

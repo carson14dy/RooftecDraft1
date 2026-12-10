@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { dueText, jobChip, LIVE_TOOLS, NO_TOOLS_UI, toolOf, toolsValues, type NoteRecord, type TaskRecord, type ToolsData, type ToolsInput, type ToolsUi } from "../../app/pages/tools/values";
+import { clockText, dueText, hoursRows, jobChip, LIVE_TOOLS, NO_TOOLS_UI, toolOf, toolsValues, zoneName, type BookingRecord, type CalChip, type CalEvent, type CalFeed, type CalRights, type CalendarData, type NoteRecord, type TaskRecord, type ToolsData, type ToolsInput, type ToolsUi } from "../../app/pages/tools/values";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Tools";
 import type { Bag } from "../../app/ui/runtime";
@@ -36,19 +36,20 @@ const html = (v: Bag) => renderToStaticMarkup(createElement("div", null, Page(v)
 
 describe("the tab strip", () => {
   it("is built from LIVE_TOOLS, in the design's words, and marks the open tool", () => {
-    expect([...LIVE_TOOLS]).toEqual(["notes", "tasks"]);
+    expect([...LIVE_TOOLS]).toEqual(["cal", "notes", "tasks"]);
     const v = build("tasks");
-    expect(v.pgTabs.map((t: Bag) => [t.id, t.label, t.on, t.ti])).toEqual([["pg-tab-notes", "Notes", "false", "-1"], ["pg-tab-tasks", "Tasks", "true", "0"]]);
+    expect(v.pgTabs.map((t: Bag) => [t.id, t.label, t.on, t.ti])).toEqual([["pg-tab-cal", "Calendar", "false", "-1"], ["pg-tab-notes", "Notes", "false", "-1"], ["pg-tab-tasks", "Tasks", "true", "0"]]);
     expect(v).toMatchObject({ pgTabId: "pg-tab-tasks", pgIsNotes: false, pgIsTasks: true, pgIsCal: false, pgIsInbox: false, pgIsStats: false });
   });
   it("an unknown tool opens the first live tool; picking and arrow keys call go", () => {
-    expect(toolOf("cal")).toBe("notes");
-    expect(toolOf(undefined)).toBe("notes");
+    expect(toolOf("cal")).toBe("cal");
+    expect(toolOf("inbox")).toBe("cal");
+    expect(toolOf(undefined)).toBe("cal");
     const go = vi.fn();
     const v = build("bogus", data(), { actions: { go } });
-    expect(v.pgIsNotes).toBe(true);
+    expect(v.pgIsCal).toBe(true);
     v.pgTabs[1].pick();
-    expect(go).toHaveBeenLastCalledWith("tasks");
+    expect(go).toHaveBeenLastCalledWith("notes");
     v.pgTabs[0]!.key({ key: "ArrowLeft", preventDefault: () => {} });
     expect(go).toHaveBeenLastCalledWith("tasks");
     v.pgTabs[0].pick();
@@ -185,5 +186,275 @@ describe("Page(v) and PageAfter(v) drawn from the bag", () => {
   });
   it("the data has no sample strings of its own", () => {
     expect(text(build("tasks"))).not.toMatch(/Install day|Tarp the beds|Pat Lindgren/);
+  });
+});
+
+// ---- Calendar (A22)
+const ALL: CalRights = { write: true, office: true, decide: true, settings: true };
+const NONE: CalRights = { write: false, office: false, decide: false, settings: false };
+const ev = (id: string, over: Partial<CalEvent> = {}): CalEvent => ({
+  source: "calendar", id, kind: "inspection", title: "Inspect P-0042", startsOn: "2026-12-10", endsOn: "2026-12-10", startTime: "09:00", endTime: "10:00", state: "confirmed", cancelReason: null,
+  projectId: "p42", jobNumber: "P-0042", crewMemberId: null, notes: null, revision: 1, canEdit: true, ...over,
+});
+const chip = (kind: string, over: Partial<CalChip> = {}): CalChip => ({ kind, category: kind === "refund" ? "money" : "legal", label: "The server's own English", jobNumber: "P-0042", projectId: "p42", sourceId: "k-" + kind, day: "2026-12-11", ...over });
+const feed = (over: Partial<CalFeed> = {}): CalFeed => ({
+  from: "2026-12-06", to: "2026-12-12", today: "2026-12-10", timeZone: "America/Chicago", hasAny: true, can: ALL, events: [], chips: [], undated: [], ...over,
+});
+const filledFeed = (over: Partial<CalFeed> = {}): CalFeed => feed({
+  events: [
+    ev("c1", { state: "tentative", notes: "Bring the ladder" }),
+    ev("c2", { kind: "office", title: "Supplier call", startTime: null, endTime: null, projectId: null, jobNumber: null, state: "cancelled", cancelReason: "Rained out", canEdit: false }),
+    ev("s1", { source: "schedule", kind: "install", title: "The server's Install", startsOn: "2026-12-08", endsOn: "2026-12-09", startTime: null, endTime: null, crewOverlap: true, readOnly: true, canEdit: undefined }),
+    ev("b1", { source: "booking", kind: "estimate_review", title: "Estimate review", startsOn: "2026-12-11", endsOn: "2026-12-11", startTime: "14:00", endTime: "14:30", addressLine: "9 Elm St", projectId: null, jobNumber: null, readOnly: true, canEdit: undefined }),
+    ev("c3", { startsOn: "2026-12-07", endsOn: "2026-12-07", title: "Walk the Elm job", kind: "closeout" }),
+  ],
+  chips: [chip("sd_signing"), chip("refund", { day: "2026-12-12", projectId: null })],
+  undated: [chip("ftc", { day: undefined, unknownReason: "no sent date" })],
+  ...over,
+});
+const booking = (id: string, over: Partial<BookingRecord> = {}): BookingRecord => ({
+  id, eventType: "inspection", requestedStart: "2026-12-15T22:00:00.000000Z", requestedEnd: "2026-12-15T23:00:00.000000Z", addressLine: "77 Pine Rd", notes: null, state: "pending",
+  projectId: null, jobNumber: null, revision: 1, outsideAvailability: true, availabilityReasons: ["notice"], ...over,
+});
+const calData = (f: CalFeed | null, over: Partial<CalendarData> = {}): ToolsData => data({
+  cal: {
+    state: "ready", feed: f, bookings: { can: f?.can, bookings: [booking("r1")] }, contactText: "bookings@example.test · 605 555 0100",
+    availability: { weekly: [null, { open: "08:00", close: "17:30" }, { open: "08:00", close: "17:30" }, { open: "08:00", close: "17:30" }, { open: "08:00", close: "17:30" }, { open: "08:00", close: "17:30" }, { open: "09:00", close: "17:00" }], noticeHours: null, dailyCap: 4, allowInspection: true, allowEstimateReview: false, revision: 1, fallbackWeekly: null },
+    ...over,
+  },
+});
+const gcViewer = viewerFrom({ ...record, role: "general_contractor", isOwner: undefined });
+const calBuild = (d: ToolsData, over: Partial<Omit<ToolsInput, "ui">> & { ui?: Partial<ToolsUi> } = {}) => build("cal", d, over);
+const DESIGN_SAMPLE = ["Aspen Ridge", "Willow Way", "Larkspur", "P-1044", "P-1041", "P-1039", "P-1036", "Jaran", "Gabe", "Eli", "Nov 14", "Nov 15", "Week of Nov", "As of 10:12 am", "Carson", "Gabe, Eli", "45 min"];
+
+describe("Calendar: the week from the feed", () => {
+  it("builds seven columns from the feed's range, marks today, and puts events and chips on their own days", () => {
+    const v = calBuild(calData(filledFeed()));
+    expect(v.pgCols.map((c: Bag) => c.w + c.n)).toEqual(["Sun6", "Mon7", "Tue8", "Wed9", "Thu10", "Fri11", "Sat12"]);
+    expect(v.pgCols.map((c: Bag) => c.cls)).toEqual(["", "", "", "", " is-today", "", ""]);
+    expect(v.pgCols[4].label).toBe("Thursday, Dec 10, today");
+    const by = (i: number) => v.pgCols[i].items.map((x: Bag) => x.title);
+    expect(by(2)).toEqual(["Install P-0042"]);
+    expect(by(3)).toEqual(["Install P-0042"]);
+    expect(by(1)).toEqual(["Walk the Elm job"]);
+    expect(by(4)).toEqual(["Inspect P-0042", "Supplier call"]);
+    expect(by(5)).toEqual(["Estimate review"]);
+    expect(v.pgCols[5].chips.map((c: Bag) => c.label)).toEqual(["SD signing window ends · P-0042"]);
+    expect(v.pgCols[6].chips.map((c: Bag) => c.label)).toEqual(["Refund due · P-0042"]);
+    expect(v.pgCols[0].none).toBe(true);
+    expect(v).toMatchObject({ pgIsCal: true, pgReady: true, pgFirst: false, pgWkThis: "true", pgWkNext: "false", pgCvWeek: "true", pgIsDay: false, pgCalRange: "Week of Dec 6 to 12" });
+    expect(v.pgDays).toHaveLength(7);
+  });
+  it("words come from the kind, never the server's English; a typed title stays as typed", () => {
+    const v = calBuild(calData(filledFeed()));
+    const all = (v.pgCols as Bag[]).flatMap((c) => c.items);
+    expect(text(v)).not.toMatch(/server's/);
+    expect(all.find((x: Bag) => x.title === "Estimate review")).toMatchObject({ state: "Confirmed", time: "2:00 pm" });
+    expect(all.find((x: Bag) => x.title === "Install P-0042").parts).toEqual([{ t: "Install ", c: "" }, { t: "P-0042", c: "pg-nb" }]);
+    expect(all.find((x: Bag) => x.title === "Supplier call")).toMatchObject({ time: "All day", cls: " is-off", state: "Cancelled" });
+    expect(all.find((x: Bag) => x.title === "Inspect P-0042")).toMatchObject({ cls: " is-dash", state: "Tentative", sub: "Roof inspection · Bring the ladder" });
+  });
+  it("crew overlap is a warning in the sub line and the aria, never the late class", () => {
+    const it = (calBuild(calData(filledFeed())).pgCols[2].items as Bag[])[0]!;
+    expect(it.sub).toContain("Crew has another install these days");
+    expect(it.aria).toContain("Crew has another install these days");
+    expect(it.cls).not.toContain("is-late");
+    expect(it.cls).not.toContain("is-dash");
+  });
+  it("chips link to the job page only when the project is present; undated chips never take a day", () => {
+    const v = calBuild(calData(filledFeed()));
+    expect(v.pgCols[5].chips[0]).toMatchObject({ isLink: true, isText: false, isClock: false, href: "/projects/p42" });
+    expect(v.pgCols[6].chips[0]).toMatchObject({ isLink: false, isText: true, href: "" });
+    expect((v.pgCols as Bag[]).flatMap((c) => c.chips)).toHaveLength(2);
+    expect(v.pgCalCount).toBe("4 events · 2 dates · 1 date unknown · Times are Central");
+  });
+  it("this week and next week come from the feed's own range; the Day view shows the picked day", () => {
+    const go = { calWeek: vi.fn(), calView: vi.fn(), calDay: vi.fn() };
+    const next = calBuild(calData(feed({ from: "2026-12-13", to: "2026-12-19" })), { actions: go });
+    expect(next).toMatchObject({ pgWkThis: "false", pgWkNext: "true", pgCalRange: "Week of Dec 13 to 19" });
+    next.pgPickThis(); expect(go.calWeek).toHaveBeenCalledWith("this");
+    next.pgPickNext(); expect(go.calWeek).toHaveBeenCalledTimes(1);
+    const day = calBuild(calData(filledFeed()), { ui: { calView: "day" }, actions: go });
+    expect(day).toMatchObject({ pgIsDay: true, pgCvDay: "true", pgWeekCls: " is-day", pgCalRange: "Today, Thursday Dec 10" });
+    expect(day.pgCols).toHaveLength(1);
+    expect(day.pgCols[0].w + day.pgCols[0].n).toBe("Thu10");
+    expect(calBuild(calData(filledFeed()), { ui: { calView: "day", calDay: 1 } }).pgCalRange).toBe("Monday, Dec 7");
+    day.pgDays[2].pick(); expect(go.calDay).toHaveBeenCalledWith(2);
+    day.pgPickWeek(); expect(go.calView).toHaveBeenCalledWith("week");
+    expect(calBuild(calData(feed({ from: "2026-11-29", to: "2026-12-05", today: "2026-12-02" }))).pgCalRange).toBe("Week of Nov 29 to Dec 5");
+  });
+  it("the zone line names the company's zone; one that cannot be named reads as stored; today comes from the feed", () => {
+    expect(zoneName("America/Denver")).toBe("Mountain");
+    expect(zoneName("Europe/Paris")).toBe("Europe/Paris");
+    expect(calBuild(calData(feed({ timeZone: "America/New_York" }))).pgCalCount).toContain("Times are Eastern");
+    expect(calBuild(calData(feed({ today: "2026-12-09" }))).pgCols[3].cls).toBe(" is-today");
+  });
+});
+
+describe("Calendar: states", () => {
+  it("first use is a company with nothing at all; an empty week with other days booked is not first use", () => {
+    expect(calBuild(calData(feed({ hasAny: false })))).toMatchObject({ pgFirst: true, pgReady: false, pgLoading: false, pgUnavailable: false });
+    expect(calBuild(calData(feed({ hasAny: false }))).pgCalFirst.first).toBe("No appointments yet.");
+    expect(calBuild(calData(feed()))).toMatchObject({ pgFirst: false, pgReady: true });
+    expect(calBuild(data())).toMatchObject({ pgLoading: true, pgReady: false });
+    expect(calBuild(calData(null, { state: "unavailable" }))).toMatchObject({ pgUnavailable: true, pgFirst: false });
+  });
+  it("New appointment is never offered, and no Reschedule, Arrived or Record is wired", () => {
+    const v = calBuild(calData(filledFeed()));
+    expect(v.pgCanAdd).toBe(false);
+    const open = calBuild(calData(filledFeed()), { ui: { pop: "PG-EV", evKey: "calendar:c1" } });
+    expect(open.pgE.acts).toMatchObject({ resched: false, arrived: false, record: false });
+  });
+});
+
+describe("Calendar: the event popover", () => {
+  const pop = (key: string, d = calData(filledFeed()), over: Partial<Omit<ToolsInput, "ui">> = {}) => calBuild(d, { ui: { pop: "PG-EV", evKey: key }, ...over });
+  it("a tentative calendar event the viewer may edit offers Confirm and Cancel; the actions reach the page", () => {
+    const a = { confirmEvent: vi.fn(), cancelEvent: vi.fn() };
+    const v = pop("calendar:c1", undefined, { actions: a });
+    expect(v.shp.PGEV).toBe(true);
+    expect(v.pgE).toMatchObject({ title: "Inspect P-0042", when: "Thu Dec 10, 9:00 am to 10:00 am Central", kind: "Roof inspection", state: "Tentative", hasJob: true, job: "P-0042", href: "/projects/p42", addr: "No address on file", noActs: false });
+    expect(v.pgE.acts).toMatchObject({ confirm: true, cancel: true });
+    v.pgEConfirm(); expect(a.confirmEvent).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
+    v.pgECancel({ currentTarget: "btn" }); expect(a.cancelEvent).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }), "btn");
+  });
+  it("a confirmed event offers Cancel only; a cancelled one shows its reason and no action", () => {
+    const f = filledFeed({ events: [ev("c1"), ev("c2", { kind: "office", title: "Supplier call", state: "cancelled", cancelReason: "Rained out" })] });
+    expect(pop("calendar:c1", calData(f)).pgE.acts).toMatchObject({ confirm: false, cancel: true });
+    const c = pop("calendar:c2", calData(f)).pgE;
+    expect(c.state).toBe("Cancelled: Rained out");
+    expect(c.noActs).toBe(true);
+  });
+  it("schedule, visit and booking events have no actions, only a job link when there is one", () => {
+    const v = pop("schedule:s1");
+    expect(v.pgE).toMatchObject({ noActs: true, hasJob: true, href: "/projects/p42", kind: "Install" });
+    const b = pop("booking:b1").pgE;
+    expect(b).toMatchObject({ noActs: true, hasJob: false, addr: "9 Elm St" });
+  });
+  it("without the viewer's right, or without canEdit, no action", () => {
+    expect(pop("calendar:c1", calData(filledFeed({ can: NONE }))).pgE.noActs).toBe(true);
+    const f = filledFeed({ events: [ev("c1", { state: "tentative", canEdit: false })] });
+    expect(pop("calendar:c1", calData(f)).pgE.noActs).toBe(true);
+  });
+  it("no open event: the popover is empty", () => {
+    expect(calBuild(calData(filledFeed())).pgE).toEqual({ acts: {} });
+  });
+});
+
+describe("Calendar: event types, booking contact, availability", () => {
+  it("types come from the switches; only booking.settings toggles", () => {
+    const t = vi.fn();
+    const v = calBuild(calData(filledFeed()), { actions: { toggleType: t } });
+    expect(v.pgTypes.map((x: Bag) => [x.name, x.on])).toEqual([["Roof inspection", "true"], ["Estimate review", "false"]]);
+    v.pgTypes[1].toggle(); expect(t).toHaveBeenCalledWith("estimate_review", true);
+    const ro = calBuild(calData(filledFeed({ can: { ...ALL, settings: false } })), { actions: { toggleType: t } });
+    ro.pgTypes[0].toggle(); expect(t).toHaveBeenCalledTimes(1);
+  });
+  it("hours rows group equal days, fall back to business hours, and read Not set when empty", () => {
+    const v = calBuild(calData(filledFeed()));
+    expect(v.pgHours).toEqual([
+      { d: "Monday to Friday", t: "8:00 am to 5:30 pm" }, { d: "Saturday", t: "9:00 am to 5:00 pm" }, { d: "Sunday", t: "Off" },
+      { d: "Booking notice", t: "Not set" }, { d: "Most per day", t: "4" },
+    ]);
+    const fb = calBuild(calData(filledFeed(), { availability: { weekly: null, noticeHours: 12, dailyCap: null, allowInspection: null, allowEstimateReview: null, revision: 0, fallbackWeekly: [null, ...Array(5).fill({ open: "07:00", close: "16:00" }), null] } }));
+    expect(fb.pgHours[0]).toEqual({ d: "Monday to Friday", t: "7:00 am to 4:00 pm" });
+    expect(fb.pgHours.slice(-2)).toEqual([{ d: "Booking notice", t: "12 hours" }, { d: "Most per day", t: "Not set" }]);
+    expect(fb.pgTypes.map((x: Bag) => x.on)).toEqual(["true", "true"]);
+    expect(hoursRows(null)).toEqual([]);
+    expect(clockText("00:05")).toBe("12:05 am");
+    expect(clockText("13:30")).toBe("1:30 pm");
+  });
+  it("the booking contact shows to booking.decide holders only, and the copy control reports copied or the engine's reason", () => {
+    const copy = vi.fn();
+    const v = calBuild(calData(filledFeed()), { actions: { copyContact: copy } });
+    expect(v).toMatchObject({ pgLink: "bookings@example.test · 605 555 0100", pgCopyLabel: "Copy booking contact", pgCopyAria: "Copy booking contact" });
+    v.pgCopy(); expect(copy).toHaveBeenCalled();
+    expect(calBuild(calData(filledFeed()), { ui: { copy: { state: "copied", reason: "" } } }).pgCopyLabel).toBe("Copied");
+    const why = "No booking contact is set. The Owner or an Admin sets it in Settings.";
+    const r = calBuild(calData(filledFeed()), { ui: { copy: { state: "refused", reason: why } } });
+    expect(r.pgCopyLabel).toBe(why);
+    expect(calBuild(calData(filledFeed({ can: NONE }))).pgLink).toBe("");
+  });
+});
+
+describe("Calendar: bookings", () => {
+  const pend = (d = calData(filledFeed()), over: Partial<Omit<ToolsInput, "ui">> & { ui?: Partial<ToolsUi> } = {}) => calBuild(d, { ...over, ui: { bkTab: "pend", ...over.ui } });
+  it("Pending lists the requests in the company's zone with the job, address and availability reason; Accept and Decline act on the first", () => {
+    const a = { bkAccept: vi.fn(), bkDecline: vi.fn(), bkTab: vi.fn() };
+    const v = pend(undefined, { actions: a });
+    expect(v.pgBkList).toEqual([{ t: "Roof inspection · Tue Dec 15, 4:00 pm", s: "77 Pine Rd · matches no job · short notice", c: "#8A97A6" }]);
+    expect(v.pgBkTabs.map((b: Bag) => [b.label, b.on])).toEqual([["Upcoming", "false"], ["Pending · 1", "true"], ["Past", "false"]]);
+    expect(v).toMatchObject({ pgBkOpen: true, pgBkRo: false, pgBkDone: false, pgBkNone: false, pgBkFileShow: false, pgBkAcc: false, pgBkFiled: "", pgOff: false });
+    v.pgBkAccept(); expect(a.bkAccept).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" }));
+    v.pgBkDecline({ currentTarget: "x" }); expect(a.bkDecline).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" }), "x");
+    v.pgBkTabs[0].pick(); expect(a.bkTab).toHaveBeenCalledWith("up");
+    v.pgBkTabs[1].pick(); expect(a.bkTab).toHaveBeenCalledTimes(1);
+    v.pgBkResched(); v.pgBkFile();
+  });
+  it("with no requests the lists draw the design's empty text; the answer shows its plain message", () => {
+    const d = calData(filledFeed(), { bookings: { bookings: [] } });
+    expect(pend(d)).toMatchObject({ pgBkNone: true, pgBkNoneText: "No booking requests waiting.", pgBkOpen: false });
+    expect(calBuild(d, { ui: { bkTab: "past" } })).toMatchObject({ pgBkNone: true, pgBkNoneText: "Nothing here." });
+    const done = pend(calData(filledFeed()), { ui: { bkMsg: "Accepted." } });
+    expect(done).toMatchObject({ pgBkDone: true, pgBkMsg: "Accepted.", pgBkOpen: false, pgBkAcc: false });
+  });
+  it("Upcoming and Past are the viewer's visit-like events from today forward and from before today", () => {
+    const f = filledFeed({ events: [ev("c1", { startsOn: "2026-12-10", endsOn: "2026-12-10" }), ev("c4", { startsOn: "2026-12-07", endsOn: "2026-12-07", startTime: "11:00" }), ev("b1", { source: "booking", kind: "estimate_review", startsOn: "2026-12-11", endsOn: "2026-12-11", startTime: "14:00", addressLine: "9 Elm St", projectId: null, jobNumber: null }), ev("c5", { kind: "install" }), ev("c6", { state: "cancelled" })] });
+    const up = calBuild(calData(f)).pgBkList;
+    expect(up.map((x: Bag) => x.t)).toEqual(["Roof inspection · Thu Dec 10, 9:00 am", "Estimate review · Fri Dec 11, 2:00 pm"]);
+    expect(up[1].s).toBe("9 Elm St · Confirmed");
+    expect(calBuild(calData(f), { ui: { bkTab: "past" } }).pgBkList.map((x: Bag) => x.t)).toEqual(["Roof inspection · Mon Dec 7, 11:00 am"]);
+  });
+  it("the General contractor (no booking.decide) gets the read-only line and no buttons", () => {
+    const v = pend(calData(filledFeed({ can: NONE })), { viewer: gcViewer });
+    expect(v).toMatchObject({ pgBkRo: true, pgBkOpen: false, pgNotGc: false });
+    const out = html(v);
+    expect(out).toContain("The office and sales answer booking requests.");
+    expect(out).not.toContain("Accept");
+  });
+});
+
+describe("Page(v) and PageAfter(v) drawn from the Calendar bag", () => {
+  const cases: [string, ToolsData][] = [
+    ["first use", calData(feed({ hasAny: false }), { bookings: { bookings: [] } })],
+    ["an empty week with other days booked", calData(feed(), { bookings: { bookings: [] } })],
+    ["filled with chips, undated, overlap and bookings", calData(filledFeed())],
+    ["loading", data()],
+    ["unavailable", calData(null, { state: "unavailable" })],
+  ];
+  for (const [name, d] of cases) {
+    for (const [who, viewer, rights] of [["Owner", owner, ALL], ["GC", gcViewer, NONE]] as const) {
+      it(`${name}, as ${who}: renders without throwing, without design samples or any amount`, () => {
+        const dd = d.cal?.feed ? { ...d, cal: { ...d.cal, feed: { ...d.cal.feed, can: rights } } } : d;
+        for (const ui of [{}, { bkTab: "pend" as const }, { calView: "day" as const }, { pop: "PG-EV" as const, evKey: "calendar:c1" }]) {
+          const v = toolsValues({ viewer, tool: "cal", data: dd, ui: { ...NO_TOOLS_UI, ...ui } });
+          const out = html(v);
+          expect(out.length).toBeGreaterThan(200);
+          for (const s of DESIGN_SAMPLE) expect(out, s).not.toContain(s);
+          expect(out).not.toContain("1408 E Aspen Ridge Pl matches no job");
+          expect(out).not.toMatch(/\$\s?\d/);
+          expect(text(v)).not.toMatch(/\$\s?\d/);
+          expect(out).not.toContain("New appointment");
+        }
+      });
+    }
+  }
+  it("the filled week draws its events, chips, the undated count and the overlap warning", () => {
+    const out = html(calBuild(calData(filledFeed())));
+    for (const s of ["Week of Dec 6 to 12", "Install ", "P-0042", "Estimate review", "SD signing window ends · P-0042", "Refund due · P-0042", "1 date unknown", "Times are Central", "Crew has another install these days", "8:00 am to 5:30 pm", "Upcoming", "Pending · 1"]) expect(out, s).toContain(s);
+    expect(out).toContain('href="/projects/p42"');
+    expect(out).not.toContain("Reschedule");
+  });
+  it("first use draws the Calendar's first-use words and an empty week draws Nothing booked", () => {
+    expect(html(calBuild(calData(feed({ hasAny: false }))))).toContain("No appointments yet.");
+    const e = html(calBuild(calData(feed())));
+    expect(e).toContain("Nothing booked");
+    expect(e).toContain("0 events");
+  });
+  it("the owner's pending tab draws Accept and Decline; the popover draws Confirm and Cancel", () => {
+    const out = html(calBuild(calData(filledFeed()), { ui: { bkTab: "pend", pop: "PG-EV", evKey: "calendar:c1" } }));
+    for (const s of ["Accept", "Decline", "Confirm", "Cancel…"]) expect(out, s).toContain(s);
+    expect(out).not.toContain("Mark arrived");
+    expect(out).not.toContain("Record what happened");
   });
 });

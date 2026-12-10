@@ -52,7 +52,37 @@ Plan A23 (`docs/plan/rooftec-app-plan.md:1492`). The engines merged in PR 109. T
   - `tests/unit/tools-parity.test.ts` stays.
 - **Canvas checks.** `/tools` stays at the canvas gate's current depth ("top", `tests/e2e/canvas-gate/pages.ts:58`). Moving it to full depth waits for the raised visual-job cap noted there. That is an open item.
 
-## Tickets (in sequence; they share files)
+## Plan gate round 2 (2026-12-10): settled readings, which replace the Decisions above where they differ
+- **Scope.** This pull request does not close A23. These plan items stay open, each recorded in the task record as not run:
+  - "screen done";
+  - deleting `Tools.logic.ts` (a follow-up task, as A27a left `Pipeline.logic.ts` to A27b);
+  - the ten canvas checks at full depth on `/tools`;
+  - the full seed's visit figures.
+- **Ticket 0, the engine.**
+  - `GET /api/tools/activity` adds:
+    - `timeZone` and `today`, through `companyToday`;
+    - `can: { money, audit, filters }`, where `filters` is the list this viewer may use, from `can()` and the stored levels (A22's `canOf` pattern).
+  - `GET /api/tools/website` adds `timeZone` and `can: { file }`, which is `lead.create`.
+  - The Website list and counts take only `website_form` inquiries. Storm opportunities belong to Opportunity leads, and booking requests to the Calendar.
+  - A new `GET /api/tools/badges` answers counts for holders only:
+    - `bookings`: pending booking requests, for `booking.decide` holders, otherwise 0;
+    - `siteRequests`: open `website_form` inquiries, for `lead.create` holders, otherwise 0.
+  - Database tests cover each part, with a stored Tools level and not only roles.
+- **Paging.** The engine applies its limit after the visibility filter (`activity.ts:115-131`), so a page is never short while `nextBefore` is set. The page asks for more with `nextBefore`, and draws the empty text only when `nextBefore` is null.
+- **Amount title.** For `payment.read` holders the row reads "Payment recorded · $X · P-…". The event does not say which installment, so the title never says "Deposit".
+- **Audit** is left off the screen. The engine sends ids and table names, and no words fit them. The Audit filter is not offered, and this is an open item.
+- **Website.**
+  - The live page draws the design's first-use card ("No website is connected."). `pgSiteOn` is always false, so the figures, charts, funnel, site switcher and the revenue card inside that block are not drawn. Nothing writes visit rows (question 17).
+  - Building the figures path is an open item. The revenue line therefore never draws on screen yet; its gate is tested in the engine.
+  - The inquiry list (outside `pgSiteOn`, under `pgReady`) draws `website_form` inquiries: empty on the live app. File shows when `can.file` is true.
+- **Badges.** Calendar and Website read `GET /api/tools/badges` through the shell's counts (`app/shell/notices.ts`, the `ShellCounts` in `app/shell/bag.ts`). `server/notifications.ts` is not touched.
+- **Retiring.**
+  - The `calendar` item becomes a redirect to `/tools/cal`, and the `planner` item ("Tasks, time blocks and crew capacity") a redirect to `/tools/tasks`.
+  - The nav entry (`app/components/Shell.tsx:60`) and `links.ts:77` point at `/tools`.
+- **Rail.** P-13 draws rows from the activity feed, and P-14 the website first-use text. Their markup has no sample literals (`Popups.tsx:292-400`). Reply, Done and View job in P-13 show only where an engine action exists: View job links to the job, and Reply and Done are hidden.
+
+## Tickets (T0 and T1 in parallel, then T2, then T3)
+0. **engine (T0):** `server/tools/activity.ts`, `website.ts`, a new badges route in `server/tools/`, `server/api.ts` (registration), `tests/integration/a23-activity.test.ts` and `a23-website.test.ts`.
 1. **values:** the Activity and Website keys in `app/pages/tools/values.ts`, `tests/unit/tools-values.test.ts` and `tools-parity.test.ts`. Renders must be empty and filled, as the Owner, Sales and the General contractor, with no sample strings and no amount for non-holders.
 2. **live page:**
    - `ToolsPage.tsx`, `client.ts`, `app/routes/tools.tsx`, `app/shell/links.ts`, `app/components/Planned.tsx`, `app/routes/planned.tsx`;

@@ -321,3 +321,8 @@ A43 (2026-12-09):
 - Sales "submit for approval with a note" and "withdraw the request" (design D54) are not modelled: preparing is submitting today.
 - Compare shows a General contractor and Sales on another rep's job the section names, extras descriptions and work-not-included lines (no amounts), which the detail's customer preview hides; like A31a's free-text item, a dollar figure typed into such text would show. Hide the text too if Carson wants it.
 - CLK-10's title in `docs/spec/constants.md` reads "Price-hold days (equal to `valid_until`)"; since A31b the approver can type another date, so it is only the default. Carson may want the title reworded (not edited here).
+
+## A34a (engine, 2026-12-10)
+
+- "Send by email" and "Send by text" on an invoice, a receipt and a credit memo are held until A38 adds the money-paper link kind (`signed_link` purposes today are `documents` and `review_and_sign`; plan 1.4d). They are absent from the payments read meanwhile; the in-person hand-over the engine already records stays. A34b and the payments screen add the controls once A38 has the link kind.
+- The payment reminder cadence (7, 21 and 45 days, three at most, the send hours; question 57) has no line in `docs/spec/constants.md`, and draft D21 says 8 p.m. where plan 1.4e says 9 p.m. The next reminder day reads "not set" and no draft is made automatically until Carson signs those constants.

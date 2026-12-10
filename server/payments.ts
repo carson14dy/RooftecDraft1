@@ -6,12 +6,14 @@ import {
   INSTALLMENT_KINDS,
   MNY7_UNSET,
   type PaymentSettings,
+  type ReminderCadence,
   PaymentInputError,
   canonicalJson,
   dollars,
   formatDollars,
   known,
   manualPaymentFromData,
+  nextReminderDay,
   refundObligation,
   simulatedEventFromData,
   unknown,
@@ -33,6 +35,7 @@ import { type MaybeView, getProjectRef, maybeView } from "./measurements";
 import { createCreditMemo, createInvoice, documentText, type PaymentDocumentView, paymentDocumentPdf, paymentDocumentsView, receiptAfterApply } from "./payment-documents";
 import { applyInboundEvent, type PaymentSeams, recordManualInbound, recordSimulatedInbound, resumeAgreement, resumeInboundEvents, unappliedInbound } from "./payment-inbound";
 import { createSchedule, type LedgerFacts, loadLedger, lockPayments, type PaymentEventRow, type ScheduleRow } from "./payment-ledger";
+import { noticePayment } from "./notifications";
 import { idempotency } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 import type { ResolvedRulesPack } from "./rules-pack";
@@ -231,6 +234,20 @@ async function assertOccurredOnInRange(c: pg.PoolClient, agreementId: string, oc
   }
 }
 
+/** The payment reminder cadence: none is signed in docs/spec/constants.md, so there is none (A34a, 2026-12-10). */
+const REMINDER_CADENCE: ReminderCadence | null = null;
+
+/** The earliest due day among the installments not yet paid, or null when none has a due day. */
+function nextDueDay(facts: LedgerFacts): IsoDay | null {
+  if (facts.schedule === null) return null;
+  const days = INSTALLMENT_KINDS.flatMap((k) => {
+    const paid = facts.summary.perInstallment[k].isPaid;
+    const due = facts.schedule!.installments[k].dueOn;
+    return due !== null && !(paid.known && paid.value) ? [due as IsoDay] : [];
+  });
+  return days.sort()[0] ?? null;
+}
+
 // ---------- the routes ----------
 
 export function registerPaymentRoutes(
@@ -288,6 +305,9 @@ export function registerPaymentRoutes(
         documents: await paymentDocumentsView(c, a.id),
         refund: { owed: maybeView(refund.owed, formatDollars), dueBy: maybeView(refund.dueBy, (d) => d) },
         lien: await lienView(c, a.id, lienInput),
+        // A34a: only the Owner or an Admin (payment.read is theirs alone). The next reminder day reads "not set" until Carson signs the
+        // cadence; there is no automatic draft, and no "Send by email" or "Send by text" until A38 adds a link kind for a money paper.
+        reminder: { nextDay: maybeView(nextReminderDay({ dueOn: nextDueDay(facts), remindersSent: 0, cadence: REMINDER_CADENCE }), (d) => d) },
       },
     };
   }));
@@ -402,7 +422,7 @@ export function registerPaymentRoutes(
   }
 
   // An invoice for one installment.
-  api.post("/agreements/:id/invoices", route("payment.manage", async (req, _actor, c) => {
+  api.post("/agreements/:id/invoices", route("payment.manage", async (req, actor, c) => {
     const agreementId = idParam(req);
     const b = obj(req.body);
     onlyFields(b, INVOICE_FIELDS);
@@ -410,6 +430,7 @@ export function registerPaymentRoutes(
     const installment = oneOf(b, "installment", INSTALLMENT_KINDS);
     const requestSha256 = sha256Hex(canonicalJson({ agreementId, installment }));
     const out = await createInvoice(c, agreementId, { installment, key, requestSha256 });
+    if (!out.replayed) await noticePayment(c, { kind: "invoice_issued", projectId: (await getAgreement(c, agreementId)).project_id, installment, byUserId: actor.userId, subject: { table: "payment_document", id: out.document.id } });
     return { status: out.replayed ? 200 : 201, body: out };
   }));
 

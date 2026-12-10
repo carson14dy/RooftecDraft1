@@ -100,6 +100,18 @@ function moneyLeaks(files: Map<string, string>, set: Set<string>): string[] {
   return [...set].flatMap((url) => MONEY_MARKERS.filter(([, re]) => re.test(files.get(join(CLIENT, url))!)).map(([what]) => `${url}: ${what}`));
 }
 
+/** A card field or a payment service's host or SDK name, anywhere in a client file (A34a). Square is the chosen service (Carson, 2026-11-17); Stripe and Braintree are named so a swap cannot slip in. */
+const PAYMENT_SERVICE = /squareup|squarecdn|square\.js|web-?payments-?sdk|payments\.sdk|js\.stripe|stripe\.com|braintree|card-?number|cardnumber|cc-(?:number|exp|csc)/i;
+/** A pay button's text, in the code and pages. The word files are left out: two lines there are sentences a printed invoice carries ("Pay now (bank or card) through the pay link"), not a button. */
+const PAY_BUTTON = /\bPay now\b|\bPay by card\b|\bPay with card\b/i;
+
+function paymentServiceLeaks(files: Map<string, string>): string[] {
+  return [...files].flatMap(([file, text]) => {
+    const hit = PAYMENT_SERVICE.exec(text) ?? (/\/words\/[^/]+\.json$/.test(file) ? null : PAY_BUTTON.exec(text));
+    return hit ? [`${file}: ${hit[0]}`] : [];
+  });
+}
+
 function dollarLiterals(files: Map<string, string>, set: Set<string>): string[] {
   return [...set].flatMap((url) => literals(files.get(join(CLIENT, url))!).filter((l) => DOLLAR.test(l)).map((l) => `${url}: ${l.slice(0, 60)}`));
 }
@@ -189,6 +201,21 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     expect(crewText.filter(([, t]) => /["'`]MNY-\d+["'`]\s*:/.test(t)).map(([u]) => u)).toEqual([]);
     // The Payments screens do exist in the bundle, so the check above is looking at real text.
     expect([...sources].some(([, t]) => t.includes("Record a payment"))).toBe(true);
+  });
+
+  // A34a (plan A34 test line): the payment service is off by default, so no card field, pay button or call to a payment service is built
+  // into any client file. A38b adds the pay link and its states; until then none of these strings may appear. The helper works on any map
+  // of built files, so the last test shows it catches each string.
+  it("no client file holds a card field, a pay button or a payment service's host or SDK name (A34a)", () => {
+    expect(sources.size).toBeGreaterThan(0);
+    expect(paymentServiceLeaks(sources)).toEqual([]);
+  });
+
+  it("the payment-service check catches each string it looks for", () => {
+    for (const bad of ["https://web.squarecdn.com/v1/square.js", "connect.squareup.com", "https://js.stripe.com/v3", "payments.sdk", 'name="card-number"', 'autoComplete:"cc-number"', 'children:"Pay now"', "Pay by card", "Pay with card"]) {
+      expect(paymentServiceLeaks(new Map([["build/client/assets/x.js", `const a = '${bad}';`]])), bad).toHaveLength(1);
+    }
+    expect(paymentServiceLeaks(new Map([["build/client/assets/x.js", "Record a payment, Installment schedule"]]))).toEqual([]);
   });
 
   it("the chunks Crew and the customer link page /l load carry no money module, screen or route (F34)", () => {

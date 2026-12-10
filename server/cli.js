@@ -13,7 +13,7 @@
 //   node server/cli.js reconcile-facts <facts.json, or - for stdin> <restored database name or URL>
 //
 // Storm data (MX3), public NOAA files into the shared storm tables, Sioux Falls service area only:
-//   node server/cli.js storms-import --from 2025-04-01 --to 2025-09-30 [--sources spc_daily,mesh] [--years 2023,2024,2025]
+//   node server/cli.js storms-import --from 2025-04-01 --to 2025-09-30 [--sources spc_daily,mesh] [--years 2023,2024,2025] [--no-notify]
 //
 // The shared building index (MX1), FEMA / ORNL USA Structures for the service area, named fields only:
 //   node server/cli.js buildings-import --release "USA Structures Phase 3, data current to 2026-09-13"
@@ -85,7 +85,7 @@ try {
       console.error("storms-import needs --from and --to (YYYY-MM-DD) together, and/or --years 2024,2025");
       process.exit(2);
     }
-    await mod.importStorms({ from: flag("from"), to: flag("to"), years, sources }, (line) => console.log(line));
+    await mod.importStorms({ from: flag("from"), to: flag("to"), years, sources, notify: !rest.includes("--no-notify") }, (line) => console.log(line));
   } else if (command === "reconcile") {
     if (!rest[0]) {
       console.error("reconcile needs the restored database name or URL");

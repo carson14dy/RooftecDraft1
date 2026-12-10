@@ -846,6 +846,30 @@ export const SETTINGS_LIST: readonly SettingsListEntry[] = [
     "holdsBack": null
   },
   {
+    "id": "STM-5",
+    "name": "Storm alert distance for watched addresses",
+    "value": "3 km",
+    "status": "Provisional: the design's value (docs/plan/map-toolbar-spec.md l.298-304), for Carson to confirm",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "A41, 2026-12-10",
+    "holdsBack": null
+  },
+  {
+    "id": "STM-6",
+    "name": "Storm alert smallest hail size",
+    "value": "—",
+    "status": "Unset",
+    "signed": "Unset",
+    "setters": [
+      "Owner"
+    ],
+    "source": "A41, 2026-12-10",
+    "holdsBack": null
+  },
+  {
     "id": "MAP-1",
     "name": "Opening zoom of the Maps page, around the device's location, or the company's when location is not allowed",
     "value": "Zoom 15 (Google Maps' \"your location\" view, a few blocks; Google does not publish it, matched by eye, adjustable (unchecked))",

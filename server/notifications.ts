@@ -73,7 +73,7 @@ const wordOr = (w: Words, key: string, l: Language, fallback: string): string =>
 const returned = (p: NoticePayload) => p.decision === "returned";
 const quoteHref = (p: NoticePayload) => (p.projectId ? `/projects/${p.projectId}/quote` : null);
 
-/** The kinds that exist today. Keys follow the notice names the shell's settings pane lists (app/shell/popups/live.ts NOTICES_FOR). */
+/** The kinds that exist today. Keys follow the notice names the shell's settings pane lists (app/shell/notice-choices.ts). */
 export const NOTICE_KINDS: readonly NoticeKind[] = [
   {
     key: "quote_waiting_approval", // "Quote versions waiting for approval"
@@ -162,6 +162,23 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
       p.decision === "declined"
         ? wordOr(w, "app.notice-booking-declined", l, "A booking request was declined.")
         : wordOr(w, "app.notice-booking-accepted", l, "A booking request was accepted."),
+    href: () => null,
+  },
+  {
+    // A41: a storm day with hail near the company's watched addresses. The Owner and Admins only (city.refresh is their fixed lock). The
+    // payload holds the storm day, the count and the alert distance in km: no address, name or contact.
+    key: "storm_day",
+    label: "Storm days near watched addresses",
+    receive: ["city.refresh"],
+    needsYou: false,
+    // A value the payload lacks reads as the word for unknown (wordFor), never as 0.
+    text: (p, w, l) => {
+      const day = typeof p.day === "string" ? p.day : undefined;
+      const km = typeof p.km === "number" ? p.km : undefined;
+      return p.count === 1 ? w.wordFor("app.notice-storm-day-one", l, [day, km]) : w.wordFor("app.notice-storm-day", l, [day, typeof p.count === "number" ? p.count : undefined, km]);
+    },
+    // No link until the live Maps page is registered (A41 part 2): /maps does not resolve yet, so the notice opens nothing, as A20c did.
+    // Part 2 restores `/maps#storms=<day>` (map-toolbar spec T24).
     href: () => null,
   },
   {

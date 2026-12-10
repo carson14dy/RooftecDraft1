@@ -49,12 +49,15 @@ export interface SearchState {
 
 export const NO_SEARCH: SearchState = { q: "", groups: [], done: true };
 
-/** The six "Search in" places, in the design's order, with the server's group key and the design's icon. */
+/**
+ * The "Search in" places the frame offers, in the design's order, with the server's group key and the design's icon. The design's
+ * sixth place, Messages (between Addresses and Notes, key "messages", icon shg-message), is not offered: the server has no source
+ * for it (server/search.ts, `run: none`), so it comes back here with the messages engine (an open item of A50b B2).
+ */
 export const SEARCH_KINDS = [
   { label: "Jobs", key: "jobs", icon: "shg-index" },
   { label: "Customers", key: "customers", icon: "shg-person" },
   { label: "Addresses", key: "addresses", icon: "shg-pin" },
-  { label: "Messages", key: "messages", icon: "shg-message" },
   { label: "Notes", key: "notes", icon: "shg-note" },
   { label: "Documents", key: "documents", icon: "shg-doc" },
 ] as const;

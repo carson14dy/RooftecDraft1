@@ -196,6 +196,25 @@ describe("Confirm delivery and Move delivery", () => {
     expect(calls[1]!.body).toMatchObject({ kind: "delivery", status: "confirmed", expectedHeadEntryId: id(70), confirmationNote: "Called the yard", confirmationDocumentId: id(80), crewMemberId: id(71) });
   });
 
+  it("A35b: for the General contractor no file is filed and none is named, even when one was chosen: the route refuses him delivery photos (403), so Confirm goes without it", async () => {
+    const file = { name: "slip.pdf", type: "application/pdf", size: 12, arrayBuffer: async () => new TextEncoder().encode("%PDF-1.4 x").buffer as ArrayBuffer };
+    const { f, calls } = fake();
+    const o = await saveSheet({ ...env({ orders: [placed()], dv: entry({ crewMemberId: id(71) }), f, files: { confirm: file }, ui: { sheet: "conf", f: { note: "Called the yard" } } }), noConfirmFile: true });
+    expect(o).toEqual({ done: true, notice: "Delivery confirmed." });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.path).toBe(`/api/projects/${id(99)}/schedule-entries`);
+    expect(calls[0]!.body).toMatchObject({ kind: "delivery", status: "confirmed", confirmationNote: "Called the yard" });
+    expect(calls[0]!.body).not.toHaveProperty("confirmationDocumentId");
+  });
+
+  it("A35b: a file the General contractor picks is refused with the sheet's own words, on Confirm and on Record delivery; nobody else is refused", async () => {
+    const { fileRefusal } = await import("../../app/pages/project/materials/actions");
+    expect(fileRefusal("general_contractor", "confirm")).toBe("Only the Owner or an Admin attaches this file. Confirm without it.");
+    expect(fileRefusal("general_contractor", "drop")).toBe("Only the Owner or an Admin attaches a photo. Record the delivery without it.");
+    for (const r of ["owner_admin", "project_manager", "estimator", "crew"]) for (const slot of ["confirm", "drop", "photo"] as const) expect(fileRefusal(r, slot), r + slot).toBe("");
+    expect(fileRefusal("general_contractor", "photo")).toBe("Only the Owner or an Admin attaches a photo. Record it without one.");
+  });
+
   it("does not file the file twice when the confirm is refused and tried again", async () => {
     const file = { name: "slip.pdf", type: "application/pdf", size: 12, arrayBuffer: async () => new TextEncoder().encode("%PDF-1.4 x").buffer as ArrayBuffer };
     const filed = new Map<string, string>();
@@ -261,6 +280,21 @@ describe("Record delivery and the line events", () => {
     expect(allocate([root, re], 8n, (f) => f.outstanding)).toEqual([{ lineId: id(1), units: 6n }, { lineId: id(2), units: 2n }]);
     expect(allocate([root, re], 11n, (f) => f.outstanding)).toBeNull();
     expect(allocate([root, line(3, "x", null)], 1n, (f) => f.outstanding)).toEqual([{ lineId: id(1), units: 1n }]);
+  });
+
+  it("A35b: for the General contractor a wrong delivery needs no photo and sends no file: it is recorded without one", async () => {
+    const bought = () => placed([line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "delivered", 2)])]);
+    const file = { name: "what-came.jpg", type: "image/jpeg", size: 12, arrayBuffer: async () => new TextEncoder().encode("jpeg").buffer as ArrayBuffer };
+    const { f, calls } = fake();
+    const base = env({ orders: [bought()], f, files: { photo: file }, ui: { sheet: "act", mode: "wrong", actRow: id(1), f: { units: "2", what: "Wrong color" } } });
+    expect(await saveSheet({ ...base, noConfirmFile: true })).toMatchObject({ done: true });
+    expect(calls.every((c) => !c.path.includes("job-documents"))).toBe(true);
+    expect(calls[0]).toMatchObject({ path: `/api/material-order-lines/${id(1)}/events`, body: { kind: "delivered_wrong", units: "2" } });
+    expect(calls[0]!.body).not.toHaveProperty("jobDocumentId");
+    // with no file chosen he is not asked for one either; the Owner still is
+    const none = env({ orders: [bought()], f: fake().f, ui: { sheet: "act", mode: "wrong", actRow: id(1), f: { units: "2", what: "Wrong color" } } });
+    expect(await saveSheet({ ...none, noConfirmFile: true })).toMatchObject({ done: true });
+    expect(await saveSheet(none)).toMatchObject({ done: false, err: { photo: "Add a photo of what came." } });
   });
 
   it("delivered wrong needs what was wrong and a photo; short and cancelled use the engine's kinds; reorder posts to the reorder route", async () => {

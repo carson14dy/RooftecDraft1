@@ -208,7 +208,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
         "payment_document", "work_day", "change_order", "change_order_return_file", "quote_signed_copy", "material_day", "job_document", "crew_member", "crew_document",
         "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
-        "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check", "inspection_answer", "inspection_finding", "hidden_condition", "inspection_photo", "project_waste",
+        "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "material_receipt", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check", "inspection_answer", "inspection_finding", "hidden_condition", "inspection_photo", "project_waste",
         "completion_record", "closeout_document", "warranty_record", "team", "role_permission", "member_permission", "word_change", "job_counter", "project_step_entered", "inquiry", "business_hours", "notification", "notification_choice", "tool_list", "tool_task", "tool_note", "project_gc_assignment", "commission_rate", "project_lead_type", "commission_line", "revenue_visibility", "project_sales_language_change", "calendar_event", "booking_request", "booking_availability", "company_booking_value", "website_visit_day",
         "city_tag_change", "city_refresh_run", "city_export_upload", "city_permit_export", "setting_value", "custom_rate", "company_legal_value", "company_support_value", "support_message", "price_import", "standing_price"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
@@ -722,7 +722,7 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
   let w: World;
   let files: Record<string, Uint8Array>;
   let manifest: any;
-  const A11_TABLES = ["supplier", "material_order", "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff"];
+  const A11_TABLES = ["supplier", "material_order", "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "material_receipt", "cost_entry", "readiness_signoff"];
 
   async function download(): Promise<Uint8Array> {
     const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
@@ -764,6 +764,9 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     expect((await post(`/api/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_credit", amount: "200.00", invoiceId: inv.body.supplierCost.id, occurredOn: day })).status).toBe(201);
     expect((await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "shingles", state: "invoiced", amount: "3800.00", materialOrderId: order.id })).status).toBe(201);
     expect((await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "dump", state: "committed", unknownReason: "quote not in" })).status).toBe(201);
+    // A35b (123): a store receipt, with its committed cost entry
+    const rcpt = await post(`/api/material-orders/${order.id}/receipts`, { idempotencyKey: key("rcpt"), subtotal: "100.00", tax: "7.00", total: "107.00", rebate: "5.00", occurredOn: day });
+    expect(rcpt.status, JSON.stringify(rcpt.body)).toBe(201);
     // a correction (corrects_id): the first entry stays, the second names it (round 3)
     const firstFix = await post(`/api/projects/${pid}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "cleanup", state: "estimated", amount: "300.00" });
     expect(firstFix.status, JSON.stringify(firstFix.body)).toBe(201);
@@ -812,6 +815,8 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     const costs = strFromU8(files["csv/cost_entry.csv"]!);
     expect(costs).toContain("quote not in");
     expect(header("cost_entry")).toEqual(expect.arrayContaining(["kind", "corrects_id"]));
+    expect(header("material_receipt")).toEqual(expect.arrayContaining(["subtotal_cents", "tax_cents", "total_cents", "rebate_cents", "cost_entry_id", "job_document_id"]));
+    expect(strFromU8(files["csv/material_receipt.csv"]!)).toContain("10700");
   });
 
   describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {

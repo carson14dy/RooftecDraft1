@@ -56,7 +56,7 @@ Skill stack: Feature build, screen port
   - The missing server-side check is an open item for A36a, which owns Production.
 - **Place order is two writes.** The purchase writes first, then the delivery day. If the day fails, the page shows "Purchase recorded. The delivery day was not saved: <reason>", with Move delivery offered to set it. A purchase is never rolled back by the page.
 - **Files** (`102_job_document_filers.sql`). The General contractor files any kind except `supplier_file` on a job assigned to him.
-  - The Confirm delivery file is a `delivery_photo`, sent as `confirmationDocumentId`.
+  - The Confirm delivery file is a `delivery_photo`, sent as `confirmationDocumentId`. **Corrected 2026-12-10 (A35b engine):** only the Owner and an Admin file a `delivery_photo` (`server/job-documents.ts:175`, migration 102), so the General contractor has no file there and his Confirm goes without one; the file is optional.
   - The return photo is a `return_photo`, which A35b's Returns needs.
   - Receipts (`supplier_file`) stay with the Owner and Admin, an open item for A35b.
 - **Parity test exclusions.** Keys whose design value comes from a sample fact the engine has no field for get "unknown" or are absent live. Each is listed in the test with its reason: Sales' substitution proposal, the receipt file, the Owner's override link (A33's), and mail grace.

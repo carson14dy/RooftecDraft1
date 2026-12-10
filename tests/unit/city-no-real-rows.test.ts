@@ -13,7 +13,7 @@ const tracked = (): string[] =>
 
 /** The files that may name a layer's fields: the synthetic layer, the mapping code, the tests that read them (A37: the close gate cleared by a
  *  City lookup's finaled date, on a synthetic SYN- permit), the specs. */
-const MAY_NAME_FIELDS = /^(tests\/integration\/(city-synthetic|a15c-city-(stores|roles|refresh)\.test|a15d-permit-lookup\.test|a37-closeout-engine\.test|a41-(drawer|layers)\.test)\.ts|tests\/integration\/a15-sweeps\.test\.ts|tests\/integration\/a20b-search\.test\.ts|tests\/unit\/(city-domain|city-no-real-rows)\.test\.ts|server\/(city-(data|export|routes)|permit-lookup|map\/drawer)\.ts|db\/migrations\/051_city_stores\.sql|docs\/|CLAUDE\.md|CHANGELOG\.md|CURRENT_STATE\.md|packages\/domain\/src\/(permit-tag|roof-age)\.ts)/;
+const MAY_NAME_FIELDS = /^(tests\/integration\/(city-synthetic|a15c-city-(stores|roles|refresh)\.test|a15d-permit-lookup\.test|a37-closeout-engine\.test|a41-(drawer|layers)\.test)\.ts|tests\/integration\/a15-sweeps\.test\.ts|tests\/e2e\/a41-maps\.spec\.ts|tests\/integration\/a20b-search\.test\.ts|tests\/unit\/(city-domain|city-no-real-rows)\.test\.ts|server\/(city-(data|export|routes)|permit-lookup|map\/drawer)\.ts|db\/migrations\/051_city_stores\.sql|docs\/|CLAUDE\.md|CHANGELOG\.md|CURRENT_STATE\.md|packages\/domain\/src\/(permit-tag|roof-age)\.ts)/;
 // Case-insensitive: the permits layer writes its contractor field in lower case (contractor_name).
 const FIELD = /\b(OWNNAME1|OWNNAME2|OWNADDRESS|OWNEROCCSTATUS|PERMITNUMBER)\b/;
 const CONTRACTOR_FIELD = /\bcontractor_name\b/i;

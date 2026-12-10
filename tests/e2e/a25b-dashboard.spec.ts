@@ -29,6 +29,12 @@ function zoneDays(): { today: string; sunday: string; saturday: string } {
   return { today, sunday: at(0), saturday: at(6) };
 }
 
+/** The company-zone hour the page's clock shows: the real one, or A25B_CLOCK (an ISO instant) when the browser clock is fixed for a run. */
+function companyHour(): number {
+  const at = process.env.A25B_CLOCK ? new Date(process.env.A25B_CLOCK) : new Date();
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "2-digit", hour12: false }).format(at)) % 24;
+}
+
 /** The design's samples: registry names and job numbers and money, plus the Dashboard page's own sample strings. */
 function designSample(): { words: string[]; money: string[] } {
   const text = readFileSync(new URL("../../fixtures/canvas/registry.ts", import.meta.url), "utf8");
@@ -96,6 +102,7 @@ test.afterAll(async () => {
 test("the Owner's Dashboard shows today's schedule, the week with a live Now marker, the productivity counts, and no design sample", async ({ browser, baseURL }) => {
   const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(3), viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
+  if (process.env.A25B_CLOCK) await page.clock.setFixedTime(new Date(process.env.A25B_CLOCK));
   await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -118,14 +125,21 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     // Day view: the timed events and the all-day entry are today's rows.
     for (const t of ["Zeta Install Crew", "Zeta Roof Inspection", "Zeta Quick Call", "Zeta Zero Minutes", "Zeta All Day Office"]) await expect(main.getByText(t).first()).toBeVisible();
     await expect(main.getByText("All day").first()).toBeVisible();
-    // At 1440 x 900 the schedule box is tall enough to show a timed row without scrolling it: the 9 am install starts inside the box's visible rectangle.
+    // At 1440 x 900 the schedule box is tall enough to show rows without scrolling it, and sits inside its card, clear of the Productivity card.
     // (The design's box takes its height from the grid row, which the design's tall sample cards stretch; with a few real rows it collapsed to 64 px.)
+    // The day grid starts at min(8, the hour now), so before 8 am the 9 am install is below the fold: its row is checked only from 8 am on.
     const calBox = (await page.locator("#sv-wk").boundingBox())!;
-    const rowBox = (await page.locator("#sv-wk .sv-ev", { hasText: "Zeta Install Crew" }).first().boundingBox())!;
+    const cardBox = (await page.locator("section.sv-schedc").boundingBox())!;
+    const prodBox = (await page.locator("section", { has: page.getByText("Leads filed") }).first().boundingBox())!;
     expect(calBox.height, "the schedule box's height").toBeGreaterThanOrEqual(200);
-    expect(rowBox.y, "the install row starts inside the schedule box").toBeGreaterThanOrEqual(calBox.y);
-    // The 9 to 11:30 install is a tall block: its title and time lines (the top 40 px) are what must be in view.
-    expect(rowBox.y + Math.min(rowBox.height, 40), "the install row's title and time are inside the schedule box").toBeLessThanOrEqual(calBox.y + calBox.height);
+    expect(calBox.y + calBox.height, "the schedule box ends inside its card").toBeLessThanOrEqual(cardBox.y + cardBox.height + 1);
+    expect(cardBox.y + cardBox.height, "the schedule card ends above the Productivity card").toBeLessThanOrEqual(prodBox.y + 1);
+    if (companyHour() >= 8) {
+      const rowBox = (await page.locator("#sv-wk .sv-ev", { hasText: "Zeta Install Crew" }).first().boundingBox())!;
+      expect(rowBox.y, "the install row starts inside the schedule box").toBeGreaterThanOrEqual(calBox.y);
+      // The 9 to 11:30 install is a tall block: its title and time lines (the top 40 px) are what must be in view.
+      expect(rowBox.y + Math.min(rowBox.height, 40), "the install row's title and time are inside the schedule box").toBeLessThanOrEqual(calBox.y + calBox.height);
+    }
     // Other days' entries are not today's rows.
     await expect(main.getByText("Zeta Sunday Visit")).toHaveCount(0);
     await expect(main.getByText("Nothing scheduled today.")).toHaveCount(0);
@@ -202,6 +216,46 @@ test("picking a day in the strip shows that day's rows, in the day view and in t
     await expect(page.getByRole("button", { name: /Show this day/ }).last()).toHaveAttribute("aria-pressed", "true");
     await expect(main.getByText("Zeta Saturday Delivery").first()).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/week-picked.png`, fullPage: true });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the schedule box stays inside its card, clear of the Productivity card, from phone to desktop widths", async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(7), viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  if (process.env.A25B_CLOCK) await page.clock.setFixedTime(new Date(process.env.A25B_CLOCK));
+  await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+  try {
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill(owner.email);
+    await page.getByLabel("Password", { exact: true }).fill(owner.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(/\/pipeline$/);
+    for (const [width, height] of [[1440, 900], [1180, 820], [1024, 768], [820, 1180], [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/");
+      await expect(page.locator("#sv-main").getByText("Zeta Install Crew").first()).toBeVisible();
+      if (process.env.A25B_INJECT) await page.addStyleTag({ content: process.env.A25B_INJECT });
+      const r = await page.evaluate(() => {
+        const rect = (el: Element | null) => { const b = el!.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
+        const card = document.querySelector("section.sv-schedc");
+        const prod = [...document.querySelectorAll("section")].find((s) => s.textContent?.includes("Leads filed") && !s.contains(card));
+        const ev = [...document.querySelectorAll("#sv-wk .sv-ev")].find((e) => e.textContent?.includes("Zeta Install Crew"));
+        return { card: rect(card), box: rect(document.querySelector("#sv-wk")), prod: rect(prod ?? null), ev: rect(ev ?? null) };
+      });
+      const at = `${width}x${height} ${JSON.stringify(r)}`;
+      if (process.env.A25B_SHOTS) console.log(at);
+      if (process.env.A25B_SHOTS) await page.screenshot({ path: `${process.env.A25B_SHOTS}/fix-${width}.png`, fullPage: true });
+      expect(r.box.top, `box top inside card at ${at}`).toBeGreaterThanOrEqual(r.card.top - 1);
+      expect(r.box.bottom, `box bottom inside card at ${at}`).toBeLessThanOrEqual(r.card.bottom + 1);
+      const apart = r.card.bottom <= r.prod.top + 1 || r.prod.bottom <= r.card.top + 1 || r.card.right <= r.prod.left + 1 || r.prod.right <= r.card.left + 1;
+      expect(apart, `schedule card clear of the Productivity card at ${at}`).toBe(true);
+      if (width > 820 && companyHour() >= 8) {
+        expect(r.ev.top, `install row inside the box at ${at}`).toBeGreaterThanOrEqual(r.box.top);
+        expect(Math.min(r.ev.bottom, r.ev.top + 40), `install row title visible at ${at}`).toBeLessThanOrEqual(r.box.bottom);
+      }
+    }
   } finally {
     await ctx.close();
   }

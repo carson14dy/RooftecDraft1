@@ -155,7 +155,7 @@ export function sheetKeys(c: SheetCtx): Bag {
   if (open === "conf") {
     Object.assign(out, {
       pgConfWhat: c.dv ? tp("Delivery on {1}", c.day(c.dv.startsOn)) : "", pgFileName: ui.files.confirm ?? t("No file chosen"), pgFileHint: false, pgFileAsk: () => {},
-      pgFileIn: (e: { target?: { files?: FileList | null } }) => { if (gates.confirmFile) act.fileChosen("confirm", e?.target?.files?.[0]); }, pgConfLabel: ui.busy ? t("Confirming…") : t("Confirm"), pgConfSave: act.save,
+      pgFileIn: (e: { target?: { files?: FileList | null } }) => act.fileChosen("confirm", e?.target?.files?.[0]), pgConfLabel: ui.busy ? t("Confirming…") : t("Confirm"), pgConfSave: act.save,
     });
   }
 

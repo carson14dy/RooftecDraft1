@@ -11,7 +11,7 @@ import type { MemberRole } from "../../../lib/viewer";
 import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Materials";
 import type { Bag } from "../../../ui/runtime";
-import { fileProblem, type KeyBook, type PickedFile, sizeText } from "./actions";
+import { fileProblem, fileRefusal, type KeyBook, type PickedFile, sizeText } from "./actions";
 import { type Actions, materialsBag, modelOf, NO_UI, TAB_IDS, type Tab, type UiState } from "./bag";
 import { useMaterialsData } from "./data";
 import { acceptSubstitution, chooseFulfilment, type Outcome, saveSheet, type SaveEnv } from "./save";
@@ -108,6 +108,12 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
   const act: Actions = useMemo(() => {
     const chosen = (slot: FileSlot, file: File | null | undefined) => {
       if (!file) return;
+      const refused = fileRefusal(role, slot);
+      if (refused) {
+        delete files.current[slot];
+        setUi((u) => ({ ...u, files: { ...u.files, [slot]: undefined }, err: slot === "confirm" ? { ...u.err, file: refused } : u.err, msg: slot === "confirm" ? "" : refused }));
+        return;
+      }
       const problem = fileProblem(file);
       const errKey = slot === "confirm" ? "file" : "photo";
       if (problem) {
@@ -174,7 +180,7 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
         reload();
       },
     };
-  }, [navigate, reload, setParams, model, envOf, finish, closeAll]);
+  }, [navigate, reload, setParams, model, envOf, finish, closeAll, role]);
   const v = useMemo(() => materialsBag({ jobId, role, timeZone, tab, data, now, ui, act, office }), [jobId, role, timeZone, tab, data, now, ui, act, office]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.

@@ -4795,6 +4795,8 @@
  "app.this-request-was-already-sent-with-other-values-close-the-sheet-and-try-again": "Esta solicitud ya se envió con otros valores. Cierre la hoja y vuelva a intentarlo.",
  "app.this-file-is-not-a-pdf-or-photo": "Este archivo no es un PDF ni una foto.",
  "app.larger-than-50-mb": "Más de 50 MB.",
+ "app.only-the-owner-or-an-admin-attaches-this-file-confirm-without-it": "Solo el Propietario o un Administrador adjunta este archivo. Confirma sin él.",
+ "app.only-the-owner-or-an-admin-attaches-a-photo-record-the-delivery-without-it": "Solo el Propietario o un Administrador adjunta una foto. Registra la entrega sin ella.",
  "app.this-line-is-not-on-the-order-any-more-close-the-sheet-and-read-the-page-again": "Esta línea ya no está en el pedido. Cierre la hoja y vuelva a leer la página.",
  "app.choose-the-supplier": "Elija el proveedor.",
  "app.choose-pickup-or-delivery": "Elija recogida o entrega.",

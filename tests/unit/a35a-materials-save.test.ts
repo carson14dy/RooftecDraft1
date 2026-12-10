@@ -208,6 +208,14 @@ describe("Confirm delivery and Move delivery", () => {
     expect(calls[0]!.body).not.toHaveProperty("confirmationDocumentId");
   });
 
+  it("A35b: a file the General contractor picks is refused with the sheet's own words, on Confirm and on Record delivery; nobody else is refused", async () => {
+    const { fileRefusal } = await import("../../app/pages/project/materials/actions");
+    expect(fileRefusal("general_contractor", "confirm")).toBe("Only the Owner or an Admin attaches this file. Confirm without it.");
+    expect(fileRefusal("general_contractor", "drop")).toBe("Only the Owner or an Admin attaches a photo. Record the delivery without it.");
+    for (const r of ["owner_admin", "project_manager", "estimator", "crew"]) for (const slot of ["confirm", "drop", "photo"] as const) expect(fileRefusal(r, slot), r + slot).toBe("");
+    expect(fileRefusal("general_contractor", "photo")).toBe("");
+  });
+
   it("A35b: only the Owner and an Admin have Confirm delivery's file", () => {
     expect(gatesOf("owner_admin", null, null).confirmFile).toBe(true);
     for (const r of ["general_contractor", "project_manager", "estimator", "crew"] as const) expect(gatesOf(r, null, true).confirmFile, r).toBe(false);

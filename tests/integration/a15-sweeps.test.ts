@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { COMPANY_TOTAL_KEY } from "../../server/visibility";
-import { approvedProject, prepareAgreement, uploadReturn } from "./agreement-helpers";
+import { agreementOf, approvedProject, backdateExecution, prepareAgreement, uploadReturn } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, type ExecutedAt, invoice, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
 import { key, prepared } from "./quote-helpers";
@@ -255,6 +255,13 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     await uploadedChangeReturn(w, change.version.id);
     await uploadReturn(w, gabes.agreementId);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "shingles", state: "invoiced", amount: "3800.00" })).status).toBe(201);
+    // A35b: one store receipt on the job's order (as the Owner, once the hold is released), so the General contractor's Materials answer carries `orders[n].receipts[m]` money keys.
+    await backdateExecution(w, gabes.agreementId, 30);
+    const gabesPage = await agreementOf(w, gabes.projectId);
+    expect((await w.request(w.ownerA, "POST", `/api/agreements/${gabes.agreementId}/release-hold`, { revision: gabesPage.agreement.revision, override: { reason: "Synthetic: both windows ended; mail grace is not set" } })).status).toBe(200);
+    const gabesOrder = (await w.request(w.ownerA, "GET", `/api/projects/${gabes.projectId}/materials`)).body.orders.find((o: { source: string }) => o.source === "execution_draft");
+    const rc = await w.request(w.ownerA, "POST", `/api/material-orders/${gabesOrder.id}/receipts`, { idempotencyKey: key("rcpt"), subtotal: "100.00", tax: "7.00", total: "107.00", rebate: "5.00", occurredOn: day });
+    expect(rc.status, JSON.stringify(rc.body)).toBe(201);
     const crew = await w.request(w.ownerA, "POST", "/api/crew-members", { idempotencyKey: key("crew"), displayName: "Synthetic Sweep Crew", trades: ["shingle"], rateOverride: "42.50", payTo: "Synthetic Crew LLC", paymentTerms: "Net 7", userId: w.crewA.userId });
     expect(crew.status, JSON.stringify(crew.body)).toBe(201);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/crew`, { userId: w.crewA.userId })).status).toBeLessThan(300);
@@ -411,6 +418,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       // He does get his own: purchase costs and the rate override, and he reads the work.
       const mats = answers.find((a) => a.route === "GET /projects/:id/materials")!;
       expect(mats.status).toBe(200);
+      // A35b: the answer really carries a receipt's money keys, so the sweep's allowance for them is exercised (and Sales and the Project manager, below, get none)
+      expect((mats.body as { orders: Array<{ receipts?: Array<{ subtotal?: string; tax?: string; total?: string }> }> }).orders.some((o) => o.receipts?.some((r) => r.total === "10700" && r.subtotal === "10000" && r.tax === "700"))).toBe(true);
       const crew = answers.find((a) => a.route === "GET /crew-members")!;
       expect(crew.status).toBe(200);
       expect(JSON.stringify(crew.body)).toContain("42.50");

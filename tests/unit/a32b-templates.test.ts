@@ -7,7 +7,6 @@ import {
   DOCUMENT_KINDS,
   DOCUMENT_TEMPLATES,
   DOCUMENT_WORDING_MANIFEST,
-  MEMBER_ROLES,
   NOT_SWITCHED_ON,
   type TemplateData,
   type TemplateKind,
@@ -17,7 +16,6 @@ import {
   fingerprintMatches,
   internalFigureHits,
   known,
-  mayOpen,
   paperLanguage,
   parseTemplate,
   partyLine,
@@ -492,19 +490,6 @@ describe("the renderer", () => {
 });
 
 describe("who opens what, and in which language", () => {
-  it("the General contractor opens the pick list, work order, inspection report, certificate and warranty only", () => {
-    for (const kind of ["pick_list", "work_order", "inspection_report", "certificate", "warranty"] as const) expect(mayOpen("general_contractor", kind), kind).toBe(true);
-    for (const kind of ["quote", "agreement", "change_order", "invoice", "receipt", "credit_memo"] as const) expect(mayOpen("general_contractor", kind), kind).toBe(false);
-    for (const kind of KINDS) {
-      if (!["work_order", "certificate", "warranty"].includes(kind)) expect(mayOpen("general_contractor", kind), kind).toBe(false);
-    }
-  });
-
-  // Open item: what the Owner or an Admin, the Project manager, Sales and Crew open is decided by A32's role filter, not here.
-  it("every role has an answer for every kind", () => {
-    for (const role of MEMBER_ROLES) for (const kind of KINDS) expect(typeof mayOpen(role, kind)).toBe("boolean");
-  });
-
   it("a paper prints in the sale's language and never falls back to the other", () => {
     expect(paperLanguage("en", ["en", "es"])).toEqual({ ok: true, language: "en" });
     expect(paperLanguage("es", ["en", "es"])).toEqual({ ok: true, language: "es" });

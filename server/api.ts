@@ -7,7 +7,7 @@ import { defaultsAsOf, effectiveEngineSettings, registerSettingsRoutes, seamDefa
 import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, hasEndedAccess, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
-import { backupNotice, recentBackups } from "./backups";
+import { backupNotice, latestDisk, recentBackups, recentRestoreChecks } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
 import { withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
@@ -427,7 +427,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- backups (T9): what Owner/Admin should know; the runs themselves are installation-wide ----------
   api.get("/system/backups", route("backup.read", async (_req, _a, c) => {
     const runs = await recentBackups(c);
-    return { body: { notice: backupNotice(runs, new Date()), runs: runs.map(({ status, startedAt, finishedAt, encrypted, offsite }) => ({ status, startedAt, finishedAt, encrypted, offsite })) } };
+    // disk: the latest finished run's free and total bytes; null when either is unknown. restoreChecks: the drill's record, newest first, at most 5.
+    return { body: { notice: backupNotice(runs, new Date()), disk: await latestDisk(c), restoreChecks: await recentRestoreChecks(c), runs: runs.map(({ status, startedAt, finishedAt, encrypted, offsite }) => ({ status, startedAt, finishedAt, encrypted, offsite })) } };
   }));
 
   // ---------- the company's record export (T9): a zip with the photo originals, audited as an export ----------

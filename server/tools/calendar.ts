@@ -133,6 +133,40 @@ function mayWriteKind(a: Actor, kind: string): void {
 
 // ---------- the feed ----------
 
+/** The shapes of GET /api/tools/calendar, for the Dashboard's bag (type only). feed() builds them untyped, so a change there is not caught by these. */
+export interface CalendarFeedEvent {
+  source: "calendar" | "schedule" | "visit" | "booking";
+  id: string;
+  kind: string;
+  title: string;
+  startsOn: string;
+  endsOn: string;
+  startTime: string | null;
+  endTime: string | null;
+  state: string;
+  projectId: string | null;
+  jobNumber: string | null;
+  crewMemberId?: string | null;
+  readOnly?: boolean;
+  revision?: number;
+}
+export interface CalendarFeedChip {
+  kind: string;
+  category: "legal" | "money";
+  label: string;
+  jobNumber: string;
+  projectId: string;
+  sourceId: string;
+  day: string;
+}
+export interface CalendarFeedBody {
+  from: string;
+  to: string;
+  events: CalendarFeedEvent[];
+  chips: CalendarFeedChip[];
+  undated: Array<Omit<CalendarFeedChip, "day"> & { unknownReason: string | null }>;
+}
+
 interface FeedRange {
   from: string;
   to: string;

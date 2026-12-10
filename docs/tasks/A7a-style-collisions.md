@@ -4,7 +4,7 @@ Written by `node tools/port/style-collisions.mjs` from the generated sheets (do 
 
 | Page | Selectors in its sheet | Shared selectors it restyles | Shared selectors it repeats unchanged | Shared classes it restyles in its own rules | Other page sheets that give one of its selectors a different rule |
 |---|---:|---:|---:|---:|---|
-| Artboard-brj7 | 302 | 0 | 0 | 13 | Canvass 3, Canvass-Phone 3, Customer-Link 1, CustomerDrawer 1, Field-Sales 2, Index 3, Maps 3, Pipeline 12, Pricebook 1, Project-Agreement 3, Project-Closeout 2, Project-Measure 1, Reports 1, Settings 1, SignIn 1, Survey2-Crew 1, Survey2-Project 2, Survey2-Quote 1, TeamHub 1, TeamHub-Customers 1, TeamHub-People 1, Tools 4 |
+| Artboard-brj7 | 303 | 0 | 0 | 13 | Canvass 3, Canvass-Phone 3, Customer-Link 1, CustomerDrawer 1, Field-Sales 2, Index 3, Maps 3, Pipeline 12, Pricebook 1, Project-Agreement 3, Project-Closeout 2, Project-Measure 1, Reports 1, Settings 1, SignIn 1, Survey2-Crew 1, Survey2-Project 2, Survey2-Quote 1, TeamHub 1, TeamHub-Customers 1, TeamHub-People 1, Tools 4 |
 | Reports | 71 | 0 | 0 | 5 | Artboard-brj7 1, Canvass 2, Canvass-Phone 2, Field-Sales 4, Index 4, Maps 2, Pipeline 2, Pricebook 7, Project-Agreement 3, Project-Closeout 2, Project-Lead 1, Project-Materials 6, Project-Measure 9, Project-Production 1, Settings 6, SignIn 1, Survey2-Crew 3, Survey2-Project 3, Survey2-Quote 3, Tools 3 |
 | Settings | 111 | 0 | 0 | 4 | Artboard-brj7 1, Canvass 1, Canvass-Phone 4, Document 1, Field-Sales 3, Index 10, Maps 3, Pipeline 4, Pricebook 10, Project-Agreement 4, Project-Closeout 4, Project-Lead 4, Project-Materials 11, Project-Measure 9, Project-Payments 2, Project-Production 3, Reports 6, SignIn 1, Survey2-Crew 3, Survey2-Project 5, Survey2-Quote 5, Tools 2 |
 

@@ -286,6 +286,7 @@ interface OrderRow {
   effective_supplier_id: string | null;
   effective_fulfilment: "pickup" | "delivery" | "undecided";
   setting_id: string | null;
+  complete: boolean;
 }
 interface LineRow {
   id: string;
@@ -324,7 +325,7 @@ interface SupplierCostRow {
   job_document_id: string | null;
 }
 
-const ORDER_COLS = "o.id, o.agreement_id, o.source, o.fulfilment, o.supplier_id, o.contract_version_id, o.change_version_id, o.warnings, o.created_at, ef.supplier_id as effective_supplier_id, ef.fulfilment as effective_fulfilment, ef.setting_id";
+const ORDER_COLS = "o.id, o.agreement_id, o.source, o.fulfilment, o.supplier_id, o.contract_version_id, o.change_version_id, o.warnings, o.created_at, ef.supplier_id as effective_supplier_id, ef.fulfilment as effective_fulfilment, ef.setting_id, material_order_complete(o.company_id, o.id) as complete";
 const LINE_COLS =
   "l.id, l.order_id, l.line_key, l.sku, l.label, l.unit, l.ordered_units::text, l.quantity_unknown_reason, l.unit_cents::text, l.price_unknown_reason, l.reorder_of_line_id";
 
@@ -466,6 +467,8 @@ function ordersView(actor: Actor, data: OrdersData) {
       effectiveSupplierId: o.effective_supplier_id,
       effectiveFulfilment: o.effective_fulfilment,
       settingId: o.setting_id,
+      // The one rule for "complete" (migration 122), so a page never works it out again.
+      complete: o.complete,
       contractVersionId: o.contract_version_id,
       changeVersionId: o.change_version_id,
       warnings: o.warnings,
@@ -980,6 +983,8 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const occurredOn = dayIn(b, "occurredOn");
     const ref = optionalText(b, "reference", 100) ?? null;
     const chosen = settingIn(b);
+    // Optional: the settingId the screen read (null when none). Given, a moved head is 409 stale_revision and nothing is bought; absent, the choice is written.
+    const expectedHead = b.expectedSettingId === undefined ? undefined : uuidIn(b, "expectedSettingId", true);
     if (!Array.isArray(b.lines) || b.lines.length === 0 || b.lines.length > 200) throw new HttpError(400, "invalid", "lines is a list of the order's lines to purchase.", { field: "lines" });
     const picked = (b.lines as unknown[]).map((raw) => {
       const l = obj(raw);
@@ -1003,7 +1008,13 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     // A35: the supplier and pick-up or delivery chosen with the order go in ONE setting row in this transaction, before the first
     // purchase (a bought order keeps its supplier). A value the order already has is no change and writes nothing, so a second Place
     // order for other lines may repeat it. The row's key is derived from the purchase's, and a replay is checked against its hash.
-    // A replay of a finished Place order (its first event exists) never writes a setting row, whatever the order has become since.
+    // A replay of a finished Place order (THIS request's own first event exists) never writes a setting row, whatever the order has become
+    // since. A new request on an order that already has purchases is not a replay: since 122 the supplier and mode change until the order is
+    // complete, so its choice is written (or refused by the guard), never dropped.
+    if (!first.rowCount && expectedHead !== undefined) {
+      const head = (await c.query<{ setting_id: string | null }>("select setting_id from material_order_effective(app_company_id(), $1)", [orderId])).rows[0]!.setting_id;
+      if (head !== expectedHead) throw new HttpError(409, "stale_revision", "This order's supplier or pick-up or delivery changed since you read it.", { settingId: head });
+    }
     if (chosen.supplierId !== null || chosen.fulfilment !== null) {
       const setKey = `ps:${sha({ key, orderId }).slice(0, 48)}`;
       const setSha = settingSha(orderId, chosen);

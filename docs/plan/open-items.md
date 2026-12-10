@@ -133,6 +133,7 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 
 - Delivery notices (`material_delivery`) go to every member who manages Materials. Should they go only to the General contractor assigned to the job? This is for Carson.
 - "Place order" (P-71) records the purchase with each line's price paid. Choosing the supplier and pickup or delivery inside the sheet needs an order-update path, because `material_order` is fixed when it is created. Screen part of A35.
+- Carson: may the General contractor's delivery to the site write the lien delivery day? Recommendation: yes, only the day the event trigger writes for an event he recorded; a direct material-day entry stays Owner/Admin (A14.md:92).
 - The canvas words item "fixed by A35" (`tests/e2e/canvas-gate/words.txt:110`) is deferred to the screen part.
 - No test yet for a Project manager or Sales member with a stored Cost Read and no grant. They see the job's costs but not the permit fee (permissions.md, the Costs tab reading).
 

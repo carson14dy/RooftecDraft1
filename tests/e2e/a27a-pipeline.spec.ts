@@ -207,3 +207,29 @@ test("the Owner's /pipeline: strip, chips, rows and sort on the seeded jobs, no 
     await ctx.close();
   }
 });
+
+test("K2: when the list cannot load, Retry reloads it and focus stays on the jobs panel", async ({ browser, baseURL }) => {
+  test.setTimeout(60_000);
+  const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(4) });
+  const page = await ctx.newPage();
+  await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+  let fail = true;
+  await page.route("**/api/pipeline**", (r) => (fail ? r.fulfill({ status: 500, body: "{}" }) : r.continue()));
+  try {
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill(owner.email);
+    await page.getByLabel("Password", { exact: true }).fill(owner.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).not.toHaveURL(/\/sign-in/);
+    if (!/\/pipeline$/.test(page.url())) await page.goto("/pipeline");
+    const retry = page.locator("#pg-jobs").getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    fail = false;
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("li.pg-row")).toHaveCount(JOBS.length);
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("pg-jobs");
+  } finally {
+    await ctx.close();
+  }
+});

@@ -99,7 +99,12 @@ export function Pipeline({ office, who }: { office: Bag; who: Who }) {
           toggleSort,
           step: (s) => { setStep(s); setHl(s ? STEP_GROUPS.find((g) => (g.steps as readonly string[]).includes(s))?.key ?? "" : ""); },
           group: (g) => { setHl(g); setStep(""); },
-          retry: list.retry,
+          // K2 (open items, fixed by A27a): the Retry button goes when the list reloads, so focus moves to the jobs panel, not the page body.
+          retry: () => {
+            list.retry();
+            const panel = document.getElementById("pg-jobs");
+            if (panel) { panel.setAttribute("tabindex", "-1"); panel.focus({ preventScroll: true }); }
+          },
           say,
         },
       }),

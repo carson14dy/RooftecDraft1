@@ -35,9 +35,16 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
 const LET_IN_SETTINGS: Record<string, readonly string[]> = {
   "app/pages/settings/SettingsPage.tsx": ["app/ui/generated/_pages/Settings", "app/ui/generated/_shell/Sheets"],
 };
-/** A21: the Tools page's generated page parts, by exact file and only from the one file that draws them. */
+/**
+ * A27b: the Pipeline's sheets, by exact file: the shell's sheet block (P-23 Move to a step) and the kit block (K6, the reason dialog for Retire and Restore),
+ * drawn from the one file that draws them. tests/unit/client-bundle.test.ts and tests/unit/design-leftovers.test.ts check that no sample text rides along.
+ */
+const LET_IN_PIPELINE: Record<string, readonly string[]> = {
+  "app/pages/pipeline/Pipeline.tsx": ["app/ui/generated/_shell/Sheets", "app/ui/generated/_shell/Kit"],
+};
+/** A21: the Tools page's generated page parts, by exact file and only from the one file that draws them. A22: and the kit block that draws the reason dialog (K6). */
 const LET_IN_TOOLS: Record<string, readonly string[]> = {
-  "app/pages/tools/ToolsPage.tsx": ["app/ui/generated/_pages/Tools"],
+  "app/pages/tools/ToolsPage.tsx": ["app/ui/generated/_pages/Tools", "app/ui/generated/_shell/Kit"],
 };
 /** A45: the Customers page's generated page parts (both boards), by exact file and only from the one file that draws them. */
 const LET_IN_CUSTOMERS: Record<string, readonly string[]> = {
@@ -97,6 +104,7 @@ describe("production code does not import the ported design", () => {
         if (LET_IN_PAGE.some(([re, dir]) => re.test(r) && f.startsWith(dir))) continue;
         if (LET_IN_SETTINGS[f]?.includes(r)) continue;
         if (LET_IN_TOOLS[f]?.includes(r)) continue;
+        if (LET_IN_PIPELINE[f]?.includes(r)) continue;
         if (LET_IN_CUSTOMERS[f]?.includes(r)) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }

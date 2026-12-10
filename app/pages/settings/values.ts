@@ -92,6 +92,8 @@ export interface SettingsPageData {
     restoreChecks?: RestoreCheck[];
   } | null;
   laborWarranty: { years: number | null; display: string; suggestion: { defaultYears: number; otherYears: number } } | null;
+  /** The booking contact (A22, GET /api/tools/booking-contact), read for the Owner and Admin only. Absent: not read, so no row is drawn. */
+  booking?: { email: string | null; phone: string | null } | null;
   /** A50 panes. Each is null or absent until read; `unavailable` says a read failed. */
   city?: CityStatus | null;
   notices?: NoticeChoices | null;
@@ -275,7 +277,8 @@ export function lineView(l: SettingsLine, d: { custom: boolean; history: History
   const hist = historyLines(d.history);
   return {
     key: key(l.id), rid: "pg-row-" + key(l.id), cls: "", name: l.name, code: l.id, codeShort: l.id, known: isSet, unknown: !isSet, value,
-    status: custom ? "Custom" : chip.word === "set" ? "Set" : chip.word === "provisional" ? "Provisional" : "Unknown",
+    // A Provisional line with its recorded value in hand is known (its value shows) and keeps the server's word; Off (the switch line) likewise.
+    status: custom ? "Custom" : isSet && (l.word === "Provisional" || l.word === "Off") ? l.word : chip.word === "set" ? "Set" : chip.word === "provisional" ? "Provisional" : "Unknown",
     word: chip.word, who: cap(l.setters.join(" and ")), chip,
     setLine: custom ? "Custom price · the signed default stays in the history" : "", note: "",
     pb: false, pbHref: "", pbLabel: "", canSet: !!l.typeable && !custom, canAnswer: false,
@@ -316,6 +319,8 @@ export function settingsValues(i: SettingsInput): Bag {
   const sCo = state("company"), sLe = state("legal");
   const lic1 = notSet(c?.city_license_no), lic2 = notSet(c?.excise_license_no);
   const support = [notSet(ct?.supportEmail), notSet(ct?.supportPhone)].filter(Boolean).join(" · ") || null;
+  const bk = data.booking;
+  const booking = bk ? [notSet(bk.email), notSet(bk.phone)].filter(Boolean).join(" · ") || null : null;
   /** [label, value, the source's state when unread, sub line] */
   const coRows: [string, string | null, string | null, string][] = [
     ["Display name", c?.name ?? null, sCo, "Shown on screens and document headers."],
@@ -330,13 +335,15 @@ export function settingsValues(i: SettingsInput): Bag {
     ["Phone", notSet(ct?.companyPhone), sLe, ""],
     ["Email", notSet(ct?.companyEmail), sLe, ""],
     ...(support ? ([["Support contact", support, null, ""]] as [string, string | null, string | null, string][]) : []),
+    // Once read (Owner and Admin), the booking contact always has a row: its text, or "Not set" (the Copy booking contact button says so too).
+    ...(bk ? ([["Booking contact", booking, null, "Copied from Tools for booking requests."]] as [string, string | null, string | null, string][]) : []),
   ];
   // A value in hand is shown even when it came from the column while the legal store is unread; only an empty value takes the state's word.
   Object.assign(out, {
     pgCo: coRows.map(([k, v, st, sub]) => ({ k, v: v ?? st ?? "Not set", cls: v ? "" : "pg-ns", sub, hasSub: !!sub })),
     pgCoPractice: sCo || (lic1 && lic2) ? "" : "Real agreements stay practice copies until both numbers are entered.",
     pgCoEdit: (e?: unknown) => actions.editCompany(e),
-    hasSupport: !!support, hasBooking: false,
+    hasSupport: !!support, hasBooking: !!bk,
   });
 
   // Labor warranty: unknown until read; "Not set" with the offer only after a read that says not set; then the years with Change.

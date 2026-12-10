@@ -157,7 +157,10 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     const mins = (s: string) => { const [h, m] = s.replace(/^Now /, "").split(":").map(Number); return (h! % 12) * 60 + m!; }; // the marker has no am or pm, so compare on a 12-hour dial
     const gap = Math.abs(mins(markText) - mins(clock));
     expect(Math.min(gap, 720 - gap)).toBeLessThanOrEqual(5);
-    expect(markText).not.toBe("Now 10:12");
+    // The design's sample reads "Now 10:12"; the real marker reads that twice a day (10:12 and 22:12, a minute either side for the
+    // tick between reading the clock and the marker), when the two cannot be told apart. Every "Now 10:12" check below is skipped then.
+    const liveTen12 = Math.min(Math.abs(mins(clock) - mins("10:12")), 720 - Math.abs(mins(clock) - mins("10:12"))) <= 1 || markText === "Now 10:12";
+    if (!liveTen12) expect(markText).not.toBe("Now 10:12");
 
     // Productivity: two leads filed and one call logged this month.
     const prod = page.locator("section", { has: page.getByText("Leads filed") }).first();
@@ -168,9 +171,9 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     // Nothing of the design's sample data, and the clock banner's sample runs are not there either.
     const text = (await main.innerText()).replace(/\s+/g, " ");
     const sample = designSample();
-    for (const w of sample.words) expect(text, w).not.toContain(w);
+    for (const w of sample.words) if (!(liveTen12 && w === "Now 10:12")) expect(text, w).not.toContain(w);
     for (const m of sample.money) expect(text, m).not.toContain(m);
-    for (const s of ["Mon 2:10 pm", "Tue 11:59 pm", "Now 10:12", "Nov 1–14"]) expect(text, s).not.toContain(s);
+    for (const s of ["Mon 2:10 pm", "Tue 11:59 pm", "Now 10:12", "Nov 1–14"]) if (!(liveTen12 && s === "Now 10:12")) expect(text, s).not.toContain(s);
     expect(text).not.toMatch(/NaN|undefined/);
     expect(problems).toEqual([]);
   } finally {

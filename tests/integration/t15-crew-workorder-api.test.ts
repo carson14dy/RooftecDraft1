@@ -77,7 +77,15 @@ describe.skipIf(!hasDatabase)("T15: crew records, job documents and work orders 
       const m = list.body.crewMembers.find((x: any) => x.id === crewMemberId);
       expect(m.w9OnFile).toBe(true);
       expect(m.documents.find((d: any) => d.kind === "insurance_certificate")).toMatchObject({ expiresOn: "2099-12-31" });
-      expect(JSON.stringify(list.body)).not.toMatch(/tin|ssn|tax_id|taxpayer/i);
+      // No tax identifier field in the answer. Field names only: a random id or login can hold "ssn" or "tin" by chance
+      // (CI, 2026-12-10: a Crew login id "…IiISssN…" failed the whole-text check).
+      const keys: string[] = [];
+      const walk = (v: unknown): void => {
+        if (Array.isArray(v)) v.forEach(walk);
+        else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { keys.push(k); walk(x); }
+      };
+      walk(list.body);
+      expect(keys.filter((k) => /tin|ssn|tax_id|taxpayer/i.test(k))).toEqual([]);
     });
 
     it("answers a stale revision with 409 and refuses Crew and Estimator", async () => {

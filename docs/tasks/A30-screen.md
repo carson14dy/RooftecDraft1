@@ -26,10 +26,10 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 | Clause | Result |
 |---|---|
-| 0 different pixels as Owner at both sizes | CI's pixel gate (`page-measure-1440x900`, `page-measure-390x844`). The re-pin showed 0 before and after in the pinned Chromium locally |
+| 0 different pixels as Owner at both sizes | Local run of the gate's own spec on the sample build after the last merge: 0 different pixels at both sizes, in this machine's Chromium (not the pinned image). CI's pixel gate is the record. The sample build runs the design logic, so the live bag is proven by the parity test, not by these pictures |
 | First-use state on an empty company | Not run. The picture needs the pinned image |
 | Gabe, Eli and Jaran views | The parity test covers them key by key. The pictures were not run: they need goldens in the pinned image |
-| Ten canvas checks | CI (the canvas-gate shards; `Project-Measure` is in `tests/e2e/canvas-gate/pages.ts`) |
+| Ten canvas checks | Local `npm run canvas-gate -- --grep Project-Measure`: 8 passed, 2 skipped (the design-detector checks 1 and 2). CI's canvas checks are the record |
 | No sample data in the production build | Passed locally: `client-bundle.test.ts` and `draft:check:prod` |
 | No design logic left in `app/ui/legacy/` | Not met: the legacy logic stays, as in A27a and A49 |
 | No open-items line | Not met: open-items lines 138, 140, 142, 145 and 229 stay open |
@@ -45,5 +45,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | A30 unit tests (bag, parity, writes, inspection writes) | Pass |
 | Playwright `a30-measure`, `t11-measurements`, `a28-project` | 13 of 13 passed (local PostgreSQL 16 + PostGIS) |
 | Playwright before the merge: R1, R2, 3, 7, shell, t14-payments, t14-review-f31, t12-quote, t13-agreement | 35 and 13 passed |
-| Review | See the pull request |
+| Review | Round 1 was fix-needed: one blocker (area corrections dropped `includesWaste`), four should-fix and nits. All were fixed, and the re-check passed with no new issue |
+| Hydration | `a30-measure-hydration.test.ts`: the first render is the same a minute, a day and a month apart, and shows no as-of time before mount |
+| Locked prices | `a30-engine-contract.test.ts`, "a rate change after acceptance": after PRC-1 changes and a re-measure, the lock card's prices, squares, pitch and total are unchanged |
+| After the last merge of main (Roof Layer Studio) | typecheck clean; `npm test` 4,084 passed; integration (a30, studio, a15-sweeps, t11, migrations, t9) 240 passed; Playwright (studio-intake, a30-measure, t11-measurements, a28-project) 18 of 18 |
 | Full suites, pixel gate, canvas checks | The pull request's CI |

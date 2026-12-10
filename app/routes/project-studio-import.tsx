@@ -159,7 +159,7 @@ function LinesPreview({ p }: { p: Preview }) {
           ))}
         </ul>
       ) : null}
-      <div className="table-wrap">
+      <div className="studio-lines" style={{ overflowX: "auto" }}>
         <table>
           <caption>Lines in this file</caption>
           <thead>
@@ -190,7 +190,8 @@ function LinesPreview({ p }: { p: Preview }) {
 }
 
 function EstimateBox({ estimate }: { estimate: { totals?: EstimateTotal[] } | undefined }) {
-  if (!estimate) return null;
+  // No box when the file holds no studio total (a measured-model detail file has none).
+  if (!estimate || (estimate.totals ?? []).length === 0) return null;
   return (
     <aside className="notice" data-testid="studio-estimate" aria-label="Studio estimate">
       <strong>Studio estimate (internal reference only; Rooftec prices from its own pricebook)</strong>
@@ -307,7 +308,7 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
           </div>
         </div>
       </div>
-      <div className="table-wrap">
+      <div className="studio-lines" style={{ overflowX: "auto" }}>
         <table>
           <caption>Lines in this import</caption>
           <thead>

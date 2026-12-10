@@ -264,7 +264,7 @@ describe("the module stays clean", () => {
 
 describe("the port tool's rewritten list", () => {
   it("names SignIn, cites A24, and its legacy logic is gone", () => {
-    expect(REWRITTEN).toEqual({ SignIn: "A24" });
+    expect(REWRITTEN).toEqual({ SignIn: "A24", Settings: "A50b" });
     expect(existsSync("app/ui/legacy/SignIn.logic.ts")).toBe(false);
   });
 });

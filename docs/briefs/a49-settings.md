@@ -1,4 +1,4 @@
-# Brief: A49, Settings part 1 (the first live office page)
+# Brief: A49, Settings part 1 (the second live office page, after the Dashboard)
 
 Project: Rooftec
 Tier guess: L (settings, rates, money values, and the pattern every later office page copies)

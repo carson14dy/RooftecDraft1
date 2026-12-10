@@ -29,7 +29,7 @@ export interface SettingsLine {
  * a custom price line has value_before and value_after; a typed line has the one `value` it was set to (null: cleared).
  */
 export type HistoryRow =
-  | { value_before: string | null; value_after: string | null; created_at?: string }
+  | { value_before: string | null; value_after: string | null; import_file?: string | null; created_at?: string }
   | { value: string | null; created_at?: string };
 
 /** What a source's read is: arrived, not arrived yet, or failed. A null answer is never "none" (invariant 6). */
@@ -152,8 +152,9 @@ export function historyLines(rows: readonly HistoryRow[]): { t: string }[] {
   return rows.map((h) => {
     const on = h.created_at ? ` · ${h.created_at.slice(0, 10)}` : "";
     if ("value_after" in h || "value_before" in h) {
-      const x = h as { value_before?: string | null; value_after?: string | null };
-      return { t: `${x.value_before ?? "signed default"} to ${x.value_after ?? "signed default (restored)"}${on}` };
+      const x = h as { value_before?: string | null; value_after?: string | null; import_file?: string | null };
+      const from = x.import_file ? ` · from ${x.import_file}` : ""; // A43: a price set by a price-list import names its file
+      return { t: `${x.value_before ?? "signed default"} to ${x.value_after ?? "signed default (restored)"}${from}${on}` };
     }
     const now = (h as { value: string | null }).value ?? null;
     const t = `${prev ?? "not set"} to ${now ?? "not set (cleared)"}${on}`;

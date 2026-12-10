@@ -28,7 +28,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## Review and gates
 
-- **Plan gate:** passed 2026-12-10. **Done gate:** in progress.
+- **Plan gate:** passed 2026-12-10. **Done gate (advisor), 2026-12-10:** passed on PR 124 (7309d42): CI green on every job, review round 2 passed; merged 450c919.
 - **Review round 1 and its fixes (`2a41150`, merged in PR 115):** the delivered default is read under the order's lock (test k); a replay of a finished Place order writes no setting row, and another body on its key is still 409 `key_reused` (tests e and l); the reorder reads the effective values under the lock.
 - **Locks follow-up (migration 122, [change note](../changes/2026-12-10-a35-order-settings-locks.md)):** supplier and fulfilment change until the order is complete (`order_complete`), as the design's controls do. Tests changed: a change after a delivery, a purchase or an invoice is allowed; refused once complete (test m). Test m also shows a back-dated Owner delivery on an order set to delivery is 400 `invalid`, not a database error. Test k went red with the effective read moved before the lock (`expected 'delivered_to_site' to be 'picked_up'`) and green again after restoring it.
 - **Done gate of PR 124:** a second Place order on a bought order writes its choice or is 409 `stale_revision` with nothing bought (optional `expectedSettingId`); the materials answer carries `complete` per order (test o).

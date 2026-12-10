@@ -103,9 +103,15 @@ describe.skipIf(!hasDatabase)("A31a: the quote version's approval rules and chan
     const stored = text(after);
     const drafted = text(draft);
     expect(drafted).toHaveLength(stored.length);
-    const differing = drafted.map((t, i) => [t, stored[i]]).filter(([a, b]) => a !== b);
+    const differing = drafted.map((t, i): [string, string] => [t, stored[i]!]).filter(([a, b]) => a !== b);
     for (const [a] of differing) expect(a).toMatch(/set when the quote is approved|after the quote is approved/);
-    expect(differing.length).toBeLessThanOrEqual(2);
+    // Exactly the approval-date line and the valid-until line differ; every price, quantity and term line is the same text.
+    expect(differing.length, JSON.stringify(differing)).toBe(2);
+    expect(differing.map(([a]) => a).some((t) => /approv/i.test(t) && !/valid/i.test(t))).toBe(true);
+    expect(differing.map(([a]) => a).some((t) => /valid|good until|hold/i.test(t))).toBe(true);
+    for (const [a, b] of differing) expect(b).not.toMatch(/set when the quote is approved|after the quote is approved/);
+    const money = (t: string) => t.match(/\$[\d,]+\.\d\d/g) ?? [];
+    expect(drafted.flatMap(money)).toEqual(stored.flatMap(money));
   });
 
   it("never changes an accepted version: approve, return, void and re-accept are refused and its hash stays", async () => {
@@ -173,5 +179,38 @@ describe.skipIf(!hasDatabase)("A31a: the quote version's approval rules and chan
       await w.request(w.ownerA, "POST", "/api/rates/LAB-1/restore", {});
       expect((await detail(w.ownerA, custom)).changedPrices).toEqual(a.changedPrices);
     });
+  });
+});
+
+describe.skipIf(!hasDatabase)("A31a: the defaults reader and the origins against the real constants (no engine seam)", () => {
+  let w: World;
+  const nameOf = async (m: Member) => (await w.pool.query<{ name: string }>('select name from auth_user where "id" = $1', [m.userId])).rows[0]!.name;
+  beforeAll(async () => {
+    w = await createWorld();
+  });
+  afterAll(async () => w?.close());
+
+  it("reads the default from constants.md plus the company list, never the custom price; an unset LAB-4 defaults to unknown; pitch lines keep who and when", async () => {
+    const list = await w.request(w.ownerA, "PUT", "/api/settings/PRC-3", { value: "25.00" }); // a company-list row, made before the version
+    expect(list.status, JSON.stringify(list.body)).toBe(201);
+    const sets = [["PRC-1", "401.00"], ["LAB-2", "6.00"], ["LAB-4", { rise: "12.00", inclusive: true }]] as const;
+    for (const [id, value] of sets) {
+      const r = await w.request(w.ownerA, "PUT", `/api/rates/${id}`, { value });
+      expect(r.status, `${id} ${JSON.stringify(r.body)}`).toBe(201);
+    }
+    const mine = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const v = await prepared(w, w.ownerA, mine.projectId, { pricing: CASH });
+    const d = (await w.request(w.ownerA, "GET", `/api/quote-versions/${v.version.id}`)).body;
+    const by = (id: string) => d.changedPrices.find((p: { id: string }) => p.id === id);
+    const owner = await nameOf(w.ownerA);
+    const rows = await w.pool.query<{ constant_id: string; created_at: Date }>("select constant_id, created_at from custom_rate where constant_id in ('PRC-1','LAB-2','LAB-4')");
+    const at = (id: string) => rows.rows.find((r) => r.constant_id === id)!.created_at.toISOString();
+    expect(by("PRC-1")).toMatchObject({ default: { known: true, value: "$370.00" }, value: "$401.00", by: owner, at: at("PRC-1") });
+    // Non-money lines: the stored custom text must match the frozen snapshot's own format, or who and when would be dropped.
+    expect(by("LAB-2")).toMatchObject({ default: { known: true, value: "7.00/12" }, value: "6.00/12", by: owner, at: at("LAB-2") });
+    const band = by("LAB-4");
+    expect(band, JSON.stringify(d.changedPrices)).toMatchObject({ by: owner, at: at("LAB-4") });
+    expect(band.default.known).toBe(false);
+    expect(typeof band.default.reason).toBe("string");
   });
 });

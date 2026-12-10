@@ -22,6 +22,8 @@ let baseURL = "";
 let owner: Login;
 let crew: Login;
 let gc: Login;
+let sales: Login;
+let salesApi: APIRequestContext;
 let ownerApi: APIRequestContext;
 let stamp = 0;
 let projects = 0;
@@ -36,12 +38,19 @@ async function ok(method: "GET" | "POST", path: string, data?: unknown, expected
 }
 
 /** A job with FX07's roof: A 1500 sq ft at 6/12 and B 1000 sq ft at 5/12 (25.00 squares), so its direct-rate cash total is known ($9,250.00). */
-async function job(): Promise<string> {
+async function job(opts: { creator?: APIRequestContext; contact?: boolean } = {}): Promise<string> {
   projects += 1;
-  const created = await ok("POST", "/api/projects", {
+  const body = {
     idempotencyKey: randomUUID(), workType: "replacement", leadSource: "referral", nextAction: "Quote", nextActionDue: "2026-11-20",
+    ...(opts.contact ? { contact: { name: `Pat Example ${projects}`, phone: `605-555-02${String(40 + projects).padStart(2, "0")}`, consentText: true } } : {}),
     property: { addressLine: `${(stamp % 1000) * 10 + projects} Screen Ave`, city: "Sioux Falls", lat: 43.52 + projects / 1000, lng: -96.73, locationSource: "manual_pin" },
-  });
+  };
+  let created: { project: { id: string } };
+  if (opts.creator) {
+    const res = await opts.creator.fetch("/api/projects", { method: "POST", data: body });
+    created = await res.json();
+    expect(res.status(), JSON.stringify(created)).toBe(201);
+  } else created = await ok("POST", "/api/projects", body);
   const projectId = created.project.id as string;
   const m = await ok("GET", `/api/projects/${projectId}/measurements`, undefined, 200);
   const house = (await ok("POST", `/api/properties/${m.property.id}/structures`, { name: "House", kind: "house" })).id as string;
@@ -62,7 +71,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   ownerApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(2) } });
   expect((await ownerApi.post("/api/auth/sign-in/email", { data: owner })).ok()).toBe(true);
   let gcMembership = "";
-  const invite = async (role: "crew" | "general_contractor"): Promise<Login> => {
+  const invite = async (role: "crew" | "general_contractor" | "estimator"): Promise<Login> => {
     const login = { email: `a31a-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A31a ${role}`, role } });
     expect(res.status()).toBe(201);
@@ -73,14 +82,22 @@ test.beforeAll(async ({ baseURL: base }) => {
   };
   crew = await invite("crew");
   gc = await invite("general_contractor");
+  sales = await invite("estimator");
+  salesApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(8) } });
+  expect((await salesApi.post("/api/auth/sign-in/email", { data: sales })).ok()).toBe(true);
   await anon.dispose();
   const day = new Date(Date.now() + 30 * 86_400_000);
   validUntil = day.toISOString().slice(0, 10);
-  for (const name of ["main", "ret", "void", "decline", "gc"]) jobs[name] = await job();
+  for (const name of ["main", "ret", "void", "decline", "gc", "tp"]) jobs[name] = await job();
+  jobs.sent = await job({ contact: true });
+  jobs.sales = await job({ creator: salesApi });
   await ok("POST", `/api/projects/${jobs.main}/gc-assignment`, { membershipId: gcMembership });
 });
 
-test.afterAll(async () => ownerApi?.dispose());
+test.afterAll(async () => {
+  await ownerApi?.dispose();
+  await salesApi?.dispose();
+});
 
 async function signedIn(browser: Browser, who: Login, n: number) {
   const ctx = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, extraHTTPHeaders: client(n) });
@@ -243,6 +260,91 @@ test("decline on another version, then accept the main job's approved version la
   }
 });
 
+test("the typed-price sheet approves with a typed valid-until day (CLK-10 unset: the day is required)", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 9);
+  try {
+    await page.goto(quotePath(jobs.tp!));
+    await prepare(page, 1);
+    await page.getByRole("button", { name: /^Or set a final price yourself/ }).click();
+    await page.locator("#pg-f-price").fill("11,000.00");
+    // No day typed and the price-hold days unset: the fold says the day is required, and nothing is sent.
+    await page.getByRole("button", { name: "Approve with this price…" }).click();
+    await expect(page.getByText("Enter the date this price is valid until.")).toBeVisible();
+    await page.locator("#pg-f-until").fill("not a date");
+    await page.getByRole("button", { name: "Approve with this price…" }).click();
+    await expect(page.getByText("Enter the date like Nov 30, 2026.")).toBeVisible();
+    await page.locator("#pg-f-until").fill(validUntil);
+    await page.getByRole("button", { name: "Approve with this price…" }).click();
+    const sheet = dialog(page, "Approve a typed price?");
+    await expect(sheet).toContainText("$11,000.00");
+    await sheet.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByText(/^Approved by A31a Owner/).first()).toBeVisible();
+    // The typed day went with the approval as the version's valid-until day.
+    const q = await ok("GET", `/api/projects/${jobs.tp}/quote`, undefined, 200);
+    const approved = (q.versions as Array<{ state: string; validUntil: { known: boolean; value?: string } }>).find((v) => v.state === "approved");
+    expect(approved?.validUntil).toEqual({ known: true, value: validUntil });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Sent history: a text hand-over waits for the outcome, and \"It was sent earlier\" asks when", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 10);
+  try {
+    await page.goto(quotePath(jobs.sent!));
+    await prepare(page, 1);
+    await approve(page, 1);
+    // The contact's text consent is on the contact; the e-records consent is recorded here, so the text hand-over is not held back.
+    const read = await ok("GET", `/api/projects/${jobs.sent}/agreement`, undefined, 200);
+    const pat = (read.contacts as Array<{ contactId: string }>)[0]!;
+    await ok("POST", `/api/contacts/${pat.contactId}/erecords-consent`, { idempotencyKey: randomUUID(), projectId: jobs.sent, channel: "sms", consentedAt: new Date(Date.now() - 120_000).toISOString(), method: "verbal" });
+    await page.getByRole("button", { name: /^Send by email/ }).click();
+    const send = dialog(page, "Send the quote");
+    await send.getByLabel(/^Pat Example/).selectOption("sms_carson_phone");
+    await send.locator("#kit-f-until").fill(validUntil);
+    await send.getByRole("button", { name: "Queue for sending" }).click();
+    await expect(send).toContainText("Nothing is sent by the app.");
+    await send.getByRole("button", { name: "Close", exact: true }).click();
+    // The hand-over is not a send: the version stays Approved until it is marked sent, and the row offers the three outcomes.
+    await expect(page.getByRole("button", { name: /^Version 1, Approved/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mark sent now" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mark failed" })).toBeVisible();
+    await page.getByRole("button", { name: "It was sent earlier" }).click();
+    const earlier = dialog(page, "When was it sent?");
+    await earlier.getByRole("button", { name: "Mark sent", exact: true }).click();
+    await expect(earlier.getByRole("alert")).toBeVisible();
+    await page.waitForTimeout(2500); // the time must fall between the handoff and now
+    const when = new Date(Date.now() - 1000).toLocaleString("sv-SE", { timeZone: "America/Chicago" }).replace(" ", "T");
+    await earlier.locator("#kit-f-sent-at").fill(when);
+    await earlier.getByRole("button", { name: "Mark sent", exact: true }).click();
+    await expect(earlier).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Version 1, Sent/ })).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Sales withdraws the version they prepared, with a reason", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, sales, 11);
+  try {
+    await page.goto(quotePath(jobs.sales!));
+    await prepare(page, 1);
+    await page.getByRole("button", { name: "Withdraw request" }).click();
+    const k6 = dialog(page, "Withdraw version 1");
+    await k6.getByRole("button", { name: "Withdraw", exact: true }).click();
+    await expect(k6.getByRole("alert")).toContainText("Enter the reason.");
+    await k6.getByRole("textbox").fill("Synthetic: measured the wrong slope");
+    await k6.getByRole("button", { name: "Withdraw", exact: true }).click();
+    await expect(k6).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Version 1, Withdrawn/ })).toBeVisible();
+    await expect(page.locator("main")).toContainText("Withdrawn by the preparer: Synthetic: measured the wrong slope");
+    await expect(page.getByRole("button", { name: "Withdraw request" })).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("the General contractor sees no price, total, preview or action", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, gc, 6);
   try {
@@ -255,6 +357,16 @@ test("the General contractor sees no price, total, preview or action", async ({ 
     await expect(main).toContainText("A main");
     await expect(main).toContainText("15.00");
     await expect(main).toContainText("In scope");
+    // The page draws no Compare control for him (the design's own rule), and the comparison the server would give him holds no amount.
+    await expect(page.getByRole("button", { name: /^Compare/ })).toHaveCount(0);
+    const cmp = await page.evaluate(async (id) => {
+      const q = await (await fetch(`/api/projects/${id}/quote`)).json();
+      const [a, b] = q.versions.map((v: { id: string }) => v.id);
+      const res = await fetch(`/api/quote-versions/${a}/compare/${b}`);
+      return { status: res.status, text: await res.text() };
+    }, jobs.main);
+    expect(cmp.status).toBe(200);
+    expect(cmp.text).not.toMatch(/amountA|amountB|cents|\$\s?\d/i);
     await expect(main).not.toContainText(/\$\s?\d/);
     await expect(main).not.toContainText("Fingerprint");
     await expect(main.locator('a[href$="/document.pdf"]')).toHaveCount(0);

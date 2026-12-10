@@ -253,7 +253,10 @@ describe.skipIf(!hasDatabase)("A29: the lead engine", () => {
       for (const m of [pm, w.estimatorA]) {
         const p = await read(made.body.project.id, m);
         expect(p, m.email).not.toHaveProperty("leadFrom");
-        expect(JSON.stringify(p), m.email).not.toMatch(/leadFrom|lead_type|commission/);
+        // A29 T0: the `may` block names the flag (may.leadFrom: false); the value and the commission stay out.
+        const { may, ...rest } = p;
+        expect(may.leadFrom, m.email).toBe(false);
+        expect(JSON.stringify(rest), m.email).not.toMatch(/leadFrom|lead_type|commission/);
       }
       expect((await w.request(pm, "GET", "/api/projects")).body.some((p: object) => "leadFrom" in p)).toBe(false);
       // changing it stays the Owner's alone (a15b): the Owner changes it and the read follows

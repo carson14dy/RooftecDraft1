@@ -1,0 +1,69 @@
+# Brief: A30 screen — Project: measure and inspect (the Measure tab)
+
+Project: Rooftec
+Tier: L (role views, a lock on measured values, many tickets)
+Skill stack: Screen port
+
+## Goal
+`/projects/:id/measure` draws the generated `Project-Measure` board in the project frame from live data. It replaces `app/routes/project-measurements.tsx` and the old measurement components.
+
+## Why
+Plan row A30 (`docs/plan/rooftec-app-plan.md:1642-1646`). The engine merged in PR 103 (`server/inspection.ts`). The screen was stacked on A28 (PR 112) and merges only after A28 is on main (coordinator, 2026-12-10).
+
+## Scope
+- In:
+  - A minimal re-pin: `pgAsOfText` and `pgStaleText`.
+  - The bag in `app/pages/project/measure/`: a pure builder, words, and a parity test against the design logic on the sample job.
+  - The page, its data hook, the route, and the frame's Measure href.
+  - The writes the engine supports.
+  - Retiring the old screen once the new writes work.
+  - Re-pointing the e2e tests, and visual cases for roles and first use.
+- Out:
+  - Engine gaps. They go to a separate engine PR off main: the locked block, stale-edit details, takeoff totals, pitch reason, an atomic edge save and structure scope.
+  - Any refactor of A28's files while PR 112 is open.
+  - Uploading photos from the office page (A28's reading).
+  - The P-72 waste sheet, which lives in the shell template and belongs to A35.
+  - Making golden pictures. The coordinator makes them in the pinned image.
+
+## Decisions (coordinator, 2026-12-10)
+1. **Re-pin.** It is minimal. The bundle sentinel scan found no sample word in the generated board. The holes are the offline as-of time (`pgAsOfText`, A27a precedent) and the sheets' stale-edit alert (`pgStaleText`, open item 82). The "· Carson" copy and the takeoff title stay as designed, following A28's precedent of literal "· Carson" in live boards.
+2. **Legacy logic** stays, as A27a and A49 did. The "no design logic left in `app/ui/legacy/`" clause is recorded as not met.
+3. **Parity.** The pixel gate shoots the sample build, which runs the design logic, so it says nothing about the live bag. A unit test feeds the bag an API response equal to the sample job and compares it key by key with the legacy logic's output.
+4. **A28's files.** `ProjectFrame.tsx` changes only the Measure href and the current tab. There is no shared frame extraction while PR 112 is open.
+5. **Controls.** A sheet never accepts a field the server drops. A control whose write the engine lacks is held, and listed until the engine PR lands.
+6. **Hidden condition.** It needs existing photo ids. It is built with a picker over the job's photos if the kit's camera control has no ported upload; otherwise it is held. To be settled before T4b.
+7. **Lock (Carson, 2026-12-10, "just do recommended", item 5).** On a job with an accepted version, the screen shows the measured values locked, with the design's copy: "A change goes through a change order". The server still accepts measurements, for FX07's change-order re-measure.
+8. **Old screen.** It is deleted only after the new writes work.
+
+## Tickets
+- T1: re-pin and `npm run port`.
+- T2: the bag, the words and the parity test (after the engine PR's types).
+- T3: the page, the data hook, the route, the frame href and `REPLACED`.
+- T4a: the measurement writes.
+- T4b: the inspection writes.
+- T5: tests and visual cases. The old screen and the components no longer imported are deleted.
+
+## Acceptance checks
+- [ ] `npm run typecheck`, `npm test`, `npm run words:check`, `npm run port:check`, `npm run port:verify-canvas` and the a1a-pin and repin tests.
+- [ ] `npm run build`, then `client-bundle.test.ts` and `npm run draft:check:prod`.
+- [ ] The bag's unit tests:
+  - parity with the design logic on the sample job;
+  - draft values never priced;
+  - locked after acceptance;
+  - Jaran gets no Customer price column and no edit;
+  - unknown never reads 0;
+  - no sample names.
+- [ ] e2e: `t11-measurements.spec.ts` re-pointed to `/measure`, and a new `a30-measure.spec.ts` covering the draft line, the lock, and Jaran reading, adding photos and reporting a hidden condition only on his assigned job.
+- [ ] CI: the pixel gate (`page-measure-*` at 0 different pixels), the canvas checks, and the full suites.
+- [ ] "Screen done" clauses, each recorded as passed or not run:
+  - Owner at both sizes;
+  - first use;
+  - Gabe, Eli and Jaran;
+  - the ten canvas checks;
+  - no sample data in the production build;
+  - no legacy logic;
+  - no open-items line.
+
+## Open items carried
+- `docs/plan/open-items.md` lines 138, 140, 142, 145 and 229 stay open, so the "no open-items line" clause is not met.
+- The role and first-use pictures need the pinned image, and are not run locally.

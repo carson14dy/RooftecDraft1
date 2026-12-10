@@ -4,16 +4,20 @@
 import { useEffect, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
-import type { LeadsBody, PipelineBody, ProjectsBody } from "../../../server/dashboard-cards";
+import type { LeadsBody, PipelineBody, ProductivityBody, ProjectsBody } from "../../../server/dashboard-cards";
+import type { CalendarFeedBody } from "../../../server/tools/calendar";
 import type { CardData } from "./bag";
 
 export interface DashboardCards {
   pipeline: CardData<PipelineBody>;
   projects: CardData<ProjectsBody>;
   leads: CardData<LeadsBody>;
+  /** A25b: the Calendar feed for the week, and this month's counts. */
+  schedule: CardData<CalendarFeedBody>;
+  productivity: CardData<ProductivityBody>;
 }
 
-export const LOADING_CARDS: DashboardCards = { pipeline: "loading", projects: "loading", leads: "loading" };
+export const LOADING_CARDS: DashboardCards = { pipeline: "loading", projects: "loading", leads: "loading", schedule: "loading", productivity: "loading" };
 
 /** One card's data from its call: the answer, "denied" for a 403, "unavailable" for anything else. */
 export async function cardFrom<T>(call: Promise<T>): Promise<CardData<T>> {
@@ -25,7 +29,8 @@ export async function cardFrom<T>(call: Promise<T>): Promise<CardData<T>> {
   }
 }
 
-export function useDashboardCards(who: { userId: string; companyId: string }): DashboardCards {
+/** `week` is the first and last day (YYYY-MM-DD) of the week to read, known only once the page has a clock; null until then (the schedule stays loading). */
+export function useDashboardCards(who: { userId: string; companyId: string }, week: { from: string; to: string } | null = null): DashboardCards {
   const [cards, setCards] = useState<DashboardCards>(LOADING_CARDS);
   const { userId, companyId } = who;
   useEffect(() => {
@@ -35,7 +40,17 @@ export function useDashboardCards(who: { userId: string; companyId: string }): D
     void cardFrom(api<PipelineBody>("GET", "/api/home/pipeline", undefined, ctl.signal)).then((pipeline) => set({ pipeline }));
     void cardFrom(api<ProjectsBody>("GET", "/api/home/projects", undefined, ctl.signal)).then((projects) => set({ projects }));
     void cardFrom(api<LeadsBody>("GET", "/api/home/leads", undefined, ctl.signal)).then((leads) => set({ leads }));
+    void cardFrom(api<ProductivityBody>("GET", "/api/home/productivity", undefined, ctl.signal)).then((productivity) => set({ productivity }));
     return () => ctl.abort();
   }, [userId, companyId]);
+  // The week is read again when its first day changes (a new week), and never on a timer.
+  const from = week?.from, to = week?.to;
+  useEffect(() => {
+    if (!from || !to) return;
+    const ctl = new AbortController();
+    setCards((c) => ({ ...c, schedule: "loading" }));
+    void cardFrom(api<CalendarFeedBody>("GET", `/api/tools/calendar?from=${from}&to=${to}`, undefined, ctl.signal)).then((schedule) => !ctl.signal.aborted && setCards((c) => ({ ...c, schedule })));
+    return () => ctl.abort();
+  }, [userId, companyId, from, to]);
   return cards;
 }

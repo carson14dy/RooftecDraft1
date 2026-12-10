@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while its page is not replaced (production today: only the Dashboard, A25a)", () => {
-    expect([...REPLACED]).toEqual(["Artboard-brj7"]);
+  it("sends every link of the office frame to an old screen while its page is not replaced (production today: the Dashboard, A25a, and the job's Overview, A28)", () => {
+    expect([...REPLACED]).toEqual(["Artboard-brj7", "Survey2-Project"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");
@@ -82,6 +82,15 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(shellHref("Canvass")).toBe("/map?tab=canvass");
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/map?tab=storms");
     expect(shellHref("Tools", "#tool-inbox")).toBe("/planned/calendar");
+    // A28: the Overview is replaced, so its link leads to /projects/:id; the other job tabs lead to the old screen of that job (a link without a job: the Pipeline).
+    expect(shellHref("Survey2-Project", "#job=abc")).toBe("/projects/abc");
+    expect(shellHref("Survey2-Project")).toBe("/pipeline");
+    expect(shellHref("Project-Measure", "#job=abc&s=sections")).toBe("/projects/abc/measurements");
+    expect(shellHref("Survey2-Quote", "#job=abc")).toBe("/projects/abc/quote");
+    expect(shellHref("Project-Agreement", "#job=abc")).toBe("/projects/abc/agreement");
+    expect(shellHref("Project-Payments", "#job=abc")).toBe("/projects/abc/payments");
+    expect(shellHref("Project-Payments")).toBe("/pipeline");
+    expect(shellHref("Project-Closeout", "#job=abc")).toBe("/planned/closeout");
   });
 
   it("sends a link to its new page once that page is replaced", () => {

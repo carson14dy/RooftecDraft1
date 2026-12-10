@@ -193,7 +193,7 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
 
   it("the chunks Crew and the customer link page /l load carry no money module, screen or route (F34)", () => {
     const manifest = readManifest(sources);
-    const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measurements", "routes/project-agreement", "routes/pricebook", "routes/project", "routes/pipeline"];
+    const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measurements", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline"];
     for (const route of ["routes/crew", "routes/link"]) {
       const set = chunkSet(sources, manifest, route);
       expect(set.size, route).toBeGreaterThan(2);

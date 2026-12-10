@@ -23,6 +23,8 @@ const LET_IN = /^app\/ui\/generated\/_shell\/(Header|Nav|Foot|Rail|Symbols|Popup
 const LET_IN_KIT = /^app\/ui\/generated\/_shell\/(KitMap|KitPaper)$/;
 /** A25a: the Dashboard's generated page parts (A1b's _pages split), and only into app/pages/dashboard; tests/unit/client-bundle.test.ts checks that no sample text rides along. */
 const LET_IN_PAGE = /^app\/ui\/generated\/_pages\/Artboard-brj7$/;
+/** A28: the job Overview's generated page parts (Survey2-Project), and only into app/pages/project/overview. */
+const LET_IN_PROJECT_PAGE = /^app\/ui\/generated\/_pages\/Survey2-Project$/;
 const FORBIDDEN = [/app\/ui\/legacy\b/, /(^|\/)legacy\/[^"']*\.logic/, /fixtures\/canvas\b/, /(^|\/)ui\/dc(\.ts)?$/, /^draft(\/|$)/, /ui\/generated\b/, /^app\/sample(\/|$)/];
 
 function files(rel: string): string[] {
@@ -75,6 +77,7 @@ describe("production code does not import the ported design", () => {
         if (LET_IN.test(r) && f.startsWith("app/shell/")) continue;
         if (LET_IN_KIT.test(r) && f.startsWith("app/kit/")) continue;
         if (LET_IN_PAGE.test(r) && f.startsWith("app/pages/dashboard/")) continue;
+        if (LET_IN_PROJECT_PAGE.test(r) && f.startsWith("app/pages/project/overview/")) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }
     }

@@ -170,13 +170,11 @@ const ready = async (page: Page) => {
   await expect(page.locator(".state-loading")).toHaveCount(0);
 };
 
-test("the hub and the tab bar hold at 1440 and 390 px: layout, contrast, focus outline, current nav item", async ({ browser }) => {
+test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, current nav item (A28: the hub is the Overview now, tests/e2e/a28-project.spec.ts)", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 3);
   try {
     await withoutDueDate(page, projectB);
     for (const [name, path] of [
-      ["hub-a", `/projects/${projectA}`],
-      ["hub-b", `/projects/${projectB}`],
       ["measurements", `/projects/${projectA}/measurements`],
       ["quote", `/projects/${projectA}/quote`],
       ["agreement", `/projects/${projectA}/agreement`],
@@ -201,7 +199,7 @@ test("the hub and the tab bar hold at 1440 and 390 px: layout, contrast, focus o
     }
     // Tabbing through main: every control shows the 2 px --focus outline.
     await page.setViewportSize(VIEWPORTS[0]!);
-    await page.goto(`/projects/${projectA}`);
+    await page.goto(`/projects/${projectA}/measurements`);
     await ready(page);
     await page.locator("body").focus();
     let seen = 0;
@@ -225,101 +223,9 @@ test("the hub and the tab bar hold at 1440 and 390 px: layout, contrast, focus o
   }
 });
 
-test("each stage shows its own stored state; unknown stays unknown; no figure; trio and Planned tiles", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 4);
-  try {
-    await page.goto(`/projects/${projectA}`);
-    await ready(page);
-    const steps = page.locator('[data-testid="stage-tracker"] > li');
-    await expect(steps).toHaveCount(8);
-    // The fifth by position is done and the fourth is not: each from its own state, by its accessible text.
-    await expect(steps.nth(4)).toContainText(/: done/);
-    await expect(steps.nth(3)).toContainText(/: not started/);
-    await expect(steps.nth(3)).not.toContainText(/: done/);
-    await expect(steps.nth(2)).toContainText(/current/);
-    await expect(page.getByTestId("stat-stage")).toContainText("Quote");
-    // The hub formats the stored date as the Pipeline list does (lead review).
-    await expect(page.getByTestId("stat-next")).toContainText("Due Nov 20, 2026");
-    await expect(page.getByTestId("stat-person")).toContainText("You");
-    await expect(page.getByText("stage names proposed")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Hub A Ct");
-    await expect(page.getByRole("link", { name: "Pipeline", exact: true }).first()).toHaveAttribute("href", "/pipeline");
-    // No figure of any kind.
-    await expect(page.locator("main")).not.toContainText("$");
-    // The trio.
-    const trio = page.locator(".hub-trio .hub-stat");
-    await expect(trio).toHaveCount(3);
-    for (let i = 0; i < 3; i++) {
-      await expect(trio.nth(i)).toContainText("Not recorded");
-      await expect(trio.nth(i)).toContainText("T15");
-    }
-    await expect(trio.nth(2)).toContainText("Balance");
-    // The Planned tiles lead to /planned/<key>.
-    for (const key of ["inspection", "materials", "production", "closeout"]) {
-      const tile = page.locator(`.nav-tile[data-tile=${key}]`);
-      await expect(tile).toHaveAttribute("href", `/planned/${key}`);
-      await expect(tile.locator(".planned-chip")).toHaveText("Planned");
-    }
-    // The live tiles, and Payments for the Owner/Admin.
-    for (const key of ["measurements", "quote", "agreement", "payments"]) await expect(page.locator(`.nav-tile[data-tile=${key}]`)).toHaveAttribute("href", `/projects/${projectA}/${key}`);
-    await expect(page.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: "Payments" })).toBeVisible();
-
-    // B has no due date: unknown, never a made-up one.
-    await withoutDueDate(page, projectB);
-    await page.goto(`/projects/${projectB}`);
-    await ready(page);
-    await expect(page.getByTestId("stat-next")).toContainText("unknown");
-    await expect(page.locator("main")).not.toContainText("$");
-    await expect(page.locator('[data-testid="stage-tracker"] > li').filter({ hasText: ": done" })).toHaveCount(0);
-    await expect(page.getByTestId("stat-stage")).toContainText("Lead"); // a new Project starts with Lead in progress
-
-    // A project that is not there is a plain not-found panel.
-    await page.goto(`/projects/${randomUUID()}`);
-    await expect(page.getByRole("heading", { name: "Project not found" })).toBeVisible();
-  } finally {
-    await ctx.close();
-  }
-});
-
-test("the loading state holds the request, then the hub appears", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 5);
-  try {
-    let release: () => void = () => {};
-    const held = new Promise<void>((r) => (release = r));
-    await page.route(new RegExp(`/api/projects/${projectA}$`), async (route) => {
-      await held;
-      await route.continue();
-    });
-    await page.goto(`/projects/${projectA}`);
-    await expect(page.getByText("Loading the project...")).toBeVisible();
-    await shot(page, "7-hub-loading-1440");
-    await page.setViewportSize(VIEWPORTS[1]!);
-    await shot(page, "7-hub-loading-390");
-    release();
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Hub A Ct");
-  } finally {
-    await ctx.close();
-  }
-});
-
-test("the Estimator sees the hub with no amount, no Overview or Payments tab, and no permission panel (Sales read every open job)", async ({ browser }) => {
+test("the Estimator sees the tab bar with no Overview or Payments tab (A28: the Overview's own checks are in a28-project.spec.ts)", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, estimator, 6);
   try {
-    for (const viewport of VIEWPORTS) {
-      await page.setViewportSize(viewport);
-      await page.goto(`/projects/${projectA}`);
-      await ready(page);
-      // A15: Sales read every open job without amounts, so the hub shows; the permission panel is for a role that cannot open the job at all.
-      await expect(page.getByRole("heading", { level: 1 })).toContainText("Hub A Ct");
-      await expect(page.locator('[data-state="permission"]')).toHaveCount(0);
-      const sections = page.getByRole("navigation", { name: "Project sections" });
-      await expect(sections.getByRole("link", { name: "Quote" })).toBeVisible();
-      await expect(sections.getByRole("link", { name: "Payments" })).toHaveCount(0);
-      await expect(sections.getByRole("link", { name: "Overview" })).toHaveCount(0);
-      await expect(page.locator("main")).not.toContainText("$");
-      await expect(page.locator("main [role=alert]")).toHaveCount(0);
-      await shot(page, `7-hub-estimator-${viewport.width}`);
-    }
     await page.setViewportSize(VIEWPORTS[0]!);
     await page.goto(`/projects/${projectA}/measurements`);
     await ready(page);

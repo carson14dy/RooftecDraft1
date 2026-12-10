@@ -6,8 +6,8 @@ import { type RouteConfig, index, layout, route } from "@react-router/dev/routes
 // task that replaces it moves its route into the new layout of its tree and deletes the old screen.
 export default [
   // 1. Office: the one shared shell (A4, routes/_office.tsx) around every office page. It reads the viewer once for
-  // every page beneath it. The Dashboard (A25a, routes/dashboard.tsx) is its first page, at /; the front door (routes/index.tsx) is not routed any more.
-  layout("routes/_office.tsx", [index("routes/dashboard.tsx")]),
+  // every page beneath it. The Dashboard (A25a, routes/dashboard.tsx) is its first page, at /; the job's Overview (A28, routes/project-overview.tsx) is at /projects/:id; the front door (routes/index.tsx) is not routed any more.
+  layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("projects/:id", "routes/project-overview.tsx")]),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
     route("pipeline", "routes/pipeline.tsx"),
@@ -16,7 +16,6 @@ export default [
     route("map", "routes/map.tsx"),
     route("properties/:id", "routes/property.tsx"),
     route("projects/new", "routes/project-new.tsx"),
-    route("projects/:id", "routes/project.tsx"),
     route("projects/:id/measurements", "routes/project-measurements.tsx"),
     route("projects/:id/quote", "routes/project-quote.tsx"),
     route("projects/:id/agreement", "routes/project-agreement.tsx"),

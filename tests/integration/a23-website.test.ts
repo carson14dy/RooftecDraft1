@@ -98,6 +98,36 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
     expect((await w.request(null, "GET", "/api/tools/website")).status).toBe(401);
   });
 
+  it("a filed inquiry's job number is null for a member without project.read, and null (the inquiry kept) once its job is soft-deleted", async () => {
+    const projectId = (await w.pool.query("select filed_project_id from inquiry where id = $1", [filedId])).rows[0].filed_project_id as string;
+    const jobNo = (await website(w.ownerA)).body.inquiries.list.find((x: { id: string }) => x.id === filedId).jobNumber as string;
+    expect(jobNo).toMatch(/^P-\d+$/);
+    const setPipeline = (level: string) => w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "pipeline", level });
+    const before = (await website(w.ownerA)).body.inquiries.count as number;
+    const entry = (b: { inquiries: { list: Array<{ id: string }> } }) => b.inquiries.list.find((x) => x.id === filedId);
+    expect((await setPipeline("none")).status).toBe(201);
+    try {
+      const r = await website(w.estimatorA);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(entry(r.body)).toMatchObject({ state: "filed", jobNumber: null });
+      expect(JSON.stringify(r.body)).not.toContain(jobNo);
+      expect(JSON.stringify(r.body)).not.toContain(projectId);
+    } finally {
+      expect((await setPipeline("full")).status).toBe(201);
+    }
+    expect(entry((await website(w.estimatorA)).body)).toMatchObject({ jobNumber: jobNo });
+
+    await w.pool.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [projectId, w.ownerA.userId]);
+    for (const m of [w.ownerA, pm, w.estimatorA, gc]) {
+      const r = await website(m);
+      expect(r.status, m.email).toBe(200);
+      expect(entry(r.body), m.email).toMatchObject({ state: "filed", jobNumber: null });
+      expect(JSON.stringify(r.body), m.email).not.toContain(jobNo);
+      expect(JSON.stringify(r.body), m.email).not.toContain(projectId);
+    }
+    expect((await website(w.ownerA)).body.inquiries.count).toBe(before);
+  });
+
   it("the revenue line is absent with the switch off (the Owner included), and present as unknown with a reason when it is on for the Owner or the Project manager; never for the General contractor", async () => {
     const keys = (b: unknown) => Object.keys(b as object).filter((k) => /^revenueTotal/i.test(k));
     for (const m of [w.ownerA, pm, gc]) expect(keys((await website(m)).body), m.email).toEqual([]);

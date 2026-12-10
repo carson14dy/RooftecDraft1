@@ -1,9 +1,10 @@
+import { formatJobNumber } from "@rooftec/domain";
 import type express from "express";
 
 import { type Actor, can, HttpError } from "../authorize";
 import { ISO_US } from "../clocks";
 import { revenueTotalsOn } from "../visibility";
-import { companyToday, jobNumbers, type Route } from "./common";
+import { companyToday, type Route } from "./common";
 
 /**
  * The Website tab (A23 engine).
@@ -57,7 +58,13 @@ async function website(c: Parameters<Parameters<Route>[1]>[2], a: Actor, rangeTe
     s.count += 1;
     bySource.set(r.source_kind, s);
   }
-  const jobs = await jobNumbers(c, inquiries.map((r) => r.filed_project_id));
+  // The filed job's number goes only to a member who reads jobs (a stored Pipeline of None removes project.read), and never for a deleted job: the inquiry stays, its job fields are null.
+  const filedIds = [...new Set(inquiries.map((r) => r.filed_project_id).filter((x): x is string => x !== null))];
+  const jobs = new Map<string, string>();
+  if (can(a, "project.read") && filedIds.length > 0) {
+    const { rows } = await c.query<{ id: string; job_number: number }>("select id, job_number from project where id = any($1::uuid[]) and deleted_at is null", [filedIds]);
+    for (const r of rows) jobs.set(r.id, formatJobNumber(r.job_number));
+  }
   const seesText = can(a, "lead.create");
 
   const body: Record<string, unknown> = {

@@ -34,6 +34,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `secrets:check`, `licenses:check`, `constants:check`, `words:check` | Passed: 1,935 files clean; 182 production packages, no copyleft; constants match v0.6; 4,502 keys in each language |
 | CI on `9d82e4b` (before the fix round) | Success |
 | Fix round: `npm run typecheck`, `words:check`, `tests/unit/authorize.test.ts`, integration a23-activity, a23-website, table-guard, migrations, t9-export-restore | Clean; 4,503 keys each; 21 passed; 78 passed |
+| Done-gate checks: `npm run typecheck`; integration a23-activity and a23-website | Clean; 29 passed. Includes a real payment recorded through the API (the audit trigger's keys), no repeat row on a second update into the same state, and Website job numbers blank without `project.read` or on a soft-deleted job (this one needed a fix) |
 | CI on the final head | See pull request 109 |
 
 ## Open questions for Carson

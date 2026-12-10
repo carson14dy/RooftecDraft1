@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
+import { executedAt, pay, paymentApiWorld, postSchedule, settled, today } from "./payment-api-helpers";
 
 // A23 engine, ticket 2: the Activity feed and the needs-attention queue. Every value is synthetic.
 
@@ -97,6 +98,25 @@ describe.skipIf(!hasDatabase)("A23: the Activity feed", () => {
     const sales = rowsOf(await activity(w.estimatorA));
     expect(sales.filter((x) => x.kind !== "team").every((x) => x.jobNumber === ownNo)).toBe(true);
     expect(sales.some((x) => x.kind === "appr")).toBe(true);
+  });
+
+  it("a repeat update into a state (before and after both hold it) gives no second row; the change into it gives exactly one", async () => {
+    const ids = async () => rowsOf(await activity(w.ownerA, "?filter=all&limit=100")).map((x) => x.id);
+    const cases: Array<[string, string, string, string]> = [
+      ["estimate_version", "state", "approved", "draft"],
+      ["agreement", "state", "executed", "approved"],
+      ["agreement", "state", "voided", "executed"],
+      ["agreement", "state", "cancelled", "approved"],
+      ["delivery", "status", "sent", "queued"],
+      ["delivery", "status", "handed", "queued"],
+    ];
+    for (const [table, col, into, from] of cases) {
+      const changed = await event(table, "update", { project_id: own, [col]: from, number: 3 }, { project_id: own, [col]: into, number: 3 });
+      const repeat = await event(table, "update", { project_id: own, [col]: into, number: 3, hold: false }, { project_id: own, [col]: into, number: 3, hold: true });
+      const seen = await ids();
+      expect(seen, `${table} into ${into}`).toContain(changed);
+      expect(seen, `${table} repeat ${into}`).not.toContain(repeat);
+    }
   });
 
   it("with two General contractors, each still reads customer, team and money rows on a job not assigned to him (reads are not writes; no amount)", async () => {
@@ -329,5 +349,51 @@ describe.skipIf(!hasDatabase)("A23: the Activity feed", () => {
       for (const m of [pm, w.estimatorA, gc]) expect(await backupRows(m), m.email).toEqual([]);
       await w.pool.query("delete from backup_run");
     });
+  });
+});
+
+describe.skipIf(!hasDatabase)("A23: the Activity feed over a payment the real audit trigger wrote", () => {
+  let w: World;
+  let gabe: Member; // Sales, sold the job
+  let eli: Member; // Sales, did not
+  let projectId: string;
+  const activity = (m: Member, query = "") => w.request(m, "GET", `/api/tools/activity${query}`);
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a23pay");
+    gabe = await w.addMember(w.companyA, "estimator", "gabe@company-a.test");
+    eli = await w.addMember(w.companyA, "estimator", "eli@company-a.test");
+    const job = await executedAt(w, "10000.00");
+    projectId = job.projectId;
+    await w.pool.query("update project set sold_by = $2, accountable_user_id = $2 where id = $1", [projectId, gabe.userId]);
+    expect((await postSchedule(w, job.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    const paid = await pay(w, job.agreementId, settled("3000.00", "deposit", await today(w)));
+    expect(paid.status, JSON.stringify(paid.body)).toBe(201);
+  }, 240_000);
+  afterAll(async () => {
+    await w?.close();
+  });
+
+  it("the Owner gets the money row with amountCents and the actor's name; the seller gets it with no amount; another seller gets no money row", async () => {
+    const audited = (await w.pool.query("select actor_user_id, after ->> 'amount_cents' as amount, after ->> 'project_id' as project_id, after ->> 'kind' as kind from audit_event where table_name = 'payment_event' and action = 'insert'")).rows;
+    expect(audited).toEqual([{ actor_user_id: w.ownerA.userId, amount: "300000", project_id: projectId, kind: "settled" }]);
+
+    const owner = await activity(w.ownerA, "?filter=money");
+    expect(owner.status, JSON.stringify(owner.body)).toBe(200);
+    expect(owner.body.rows).toHaveLength(1);
+    expect(owner.body.rows[0]).toMatchObject({ kind: "money", code: "app.activity-payment-settled", projectId, amountCents: 300_000 });
+    expect(owner.body.rows[0].actorName).toEqual(expect.stringMatching(/\S/));
+
+    const seller = await activity(gabe, "?filter=all");
+    expect(seller.status, JSON.stringify(seller.body)).toBe(200);
+    const money = (seller.body.rows as Array<Record<string, any>>).filter((r) => r.kind === "money");
+    expect(money).toHaveLength(1);
+    expect(money[0]).toMatchObject({ code: "app.activity-payment-settled", projectId });
+    expect(JSON.stringify(seller.body)).not.toMatch(/amount|300000|3000\.00|3,000/i);
+
+    const other = await activity(eli, "?filter=all");
+    expect(other.status).toBe(200);
+    expect((other.body.rows as Array<Record<string, any>>).filter((r) => r.kind === "money")).toEqual([]);
+    expect(JSON.stringify(other.body)).not.toMatch(/amount|300000/i); // team rows are every reader's; nothing of the payment
   });
 });

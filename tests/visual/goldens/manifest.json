@@ -2597,7 +2597,7 @@
    "pictureHeight": 906,
    "sha256": "ab7586b6ebd13b8a767a53cece3e7b4cc41cf63019f389a7bd5217d27d3a083c",
    "bytes": 188889,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "page-pipeline-390x844": {
    "file": "page-pipeline-390x844.png",
@@ -2607,7 +2607,7 @@
    "pictureHeight": 1627,
    "sha256": "eac0988037e1ced1220d22bfb74cad58f59841cfc084685076d74d4ca2210c52",
    "bytes": 140565,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "page-overview-1440x900": {
    "file": "page-overview-1440x900.png",
@@ -2797,7 +2797,7 @@
    "pictureHeight": 900,
    "sha256": "3c3d4551b451f78be45017339bfc919d30e0c76c38b39b98c03dd02faf83a8f0",
    "bytes": 163596,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "role-pipeline-eli": {
    "file": "role-pipeline-eli.png",
@@ -2807,7 +2807,7 @@
    "pictureHeight": 900,
    "sha256": "7123a4fd4485d54f8f25385b9743eaa252ac163d63e83e5ada08a08f0925f855",
    "bytes": 137755,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "role-pipeline-gc": {
    "file": "role-pipeline-gc.png",
@@ -2817,7 +2817,7 @@
    "pictureHeight": 900,
    "sha256": "aaeb4b5892f5be720743c4b2a1c06c2b4230cf138e031904f454dd037ac8953b",
    "bytes": 172839,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "role-overview-gc": {
    "file": "role-overview-gc.png",
@@ -2857,7 +2857,7 @@
    "pictureHeight": 900,
    "sha256": "e99136678245eddc9806b5f980682111d3978969ca68597054a6ad1d92dda427",
    "bytes": 112564,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "empty-pipeline-390x844": {
    "file": "empty-pipeline-390x844.png",
@@ -2867,7 +2867,7 @@
    "pictureHeight": 844,
    "sha256": "951b691b5e53a5a6350929c8be149af57efe6915f69755eeff5b164c5109fdac",
    "bytes": 68854,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "first-use-overview-feed": {
    "file": "first-use-overview-feed.png",
@@ -2907,7 +2907,7 @@
    "pictureHeight": 900,
    "sha256": "c520835864cc07a63dc4696735f098a9199ceedec69ebd91da84cbe6934dca4d",
    "bytes": 201445,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "quote-history": {
    "file": "quote-history.png",
@@ -3587,7 +3587,7 @@
    "pictureHeight": 844,
    "sha256": "ae065259647695ac38df42c23be7c260f25a2c7fa166f369e155629cda19f7a7",
    "bytes": 70483,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "role-pipeline-eli-390x844": {
    "file": "role-pipeline-eli-390x844.png",
@@ -3597,7 +3597,7 @@
    "pictureHeight": 844,
    "sha256": "e2b8a240464aa306f652a2d3da32535a58763dc6dc87f1c236e1089479caf735",
    "bytes": 70840,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "role-pipeline-gc-390x844": {
    "file": "role-pipeline-gc-390x844.png",
@@ -3607,7 +3607,7 @@
    "pictureHeight": 844,
    "sha256": "59b68b64a5bc60c0f7d171946f2eefc0c7123903aa67fdbeda8681cb4b9e9a8c",
    "bytes": 69313,
-   "design": "b1480d70dc191e7d8acdbafdc97d8c2640e8bfb0252645cdd42a65fc06b68a42"
+   "design": "cff58f63f0f7fc0c640a0ed6219c590ea50fb0e5f88d95a2b3bbb94e0cd531eb"
   },
   "role-reports-gabe-390x844": {
    "file": "role-reports-gabe-390x844.png",

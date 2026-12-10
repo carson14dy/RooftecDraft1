@@ -884,7 +884,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 .sv-agd .sv-agn{text-decoration:line-through;text-decoration-color:var(--subtle);color:var(--ink-2)}
 .sv-agdone{flex:0 0 auto;font-size:12px;font-weight:600;color:var(--good)}
 .sv-agnow{display:flex;align-items:center;gap:8px;margin:5px 0}
-.sv-agnow span{font-size:12px;line-height:14px;font-weight:600;color:var(--white);background:var(--ink);border-radius:999px;padding:2px 8px}
+.sv-agnow > span{font-size:12px;line-height:14px;font-weight:600;color:var(--white);background:var(--ink);border-radius:999px;padding:2px 8px}
 .sv-agnow::after{content:"";flex:1 1 0;height:2px;background:var(--ink)}
 .sv-nowrow{display:none;align-items:center;gap:8px;margin:8px 6px 4px}
 .sv-key{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
@@ -1370,7 +1370,7 @@ button.sv-key[aria-pressed="false"]{color:var(--muted)}button.sv-key[aria-presse
 <sc-if value="{{d.weekView}}" hint-placeholder-val="{{false}}">
 <ol class="sv-ag" aria-label="{{d.head}}, in time order">
 <sc-for list="{{d.agenda}}" as="t" hint-placeholder-count="4">
-<sc-if value="{{t.isNow}}" hint-placeholder-val="{{false}}"><li class="sv-agnow"><span class="sv-tab">Now 10:12</span></li></sc-if>
+<sc-if value="{{t.isNow}}" hint-placeholder-val="{{false}}"><li class="sv-agnow"><span class="sv-tab">{{pgNowMark}}</span></li></sc-if>
 <sc-if value="{{t.isItem}}" hint-placeholder-val="{{true}}"><li class="sv-agr{{t.agCls}}"><span class="sv-agt">{{t.when}}</span><svg class="sv-bd" width="16" height="16" role="img" aria-label="{{t.stage}}"><use href="#{{t.sym}}"></use></svg><span class="sv-ell" style="flex:1 1 0"><sc-if value="{{t.isBtn}}" hint-placeholder-val="{{false}}"><button type="button" id="ag-{{t.aid}}" class="sv-agn pg-agb sv-f" aria-haspopup="dialog" disabled="{{t.busy}}" onClick="{{t.onAct}}">{{t.title}}</button></sc-if><sc-if value="{{t.agLink}}" hint-placeholder-val="{{true}}"><a id="ag-{{t.aid}}" class="sv-agn sv-f" href="{{t.href}}">{{t.title}}</a></sc-if> <span style="color:#4B5968">· {{t.sub}}</span></span><sc-if value="{{t.ov}}" hint-placeholder-val="{{false}}"><span class="sv-ov"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="flex:0 0 auto"><circle cx="12" cy="12" r="11" fill="#FF3B30"></circle><path d="M12 6.5V12l3.4 2.2" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>{{t.ovText}}</span></sc-if><sc-if value="{{t.done}}" hint-placeholder-val="{{false}}"><span class="sv-agdone">Done</span></sc-if></li></sc-if>
 </sc-for>
 </ol>
@@ -9138,7 +9138,7 @@ pgStrip: WEEK.map((d, i) => ({ w: WD[i], n: d.date.slice(4), on: i === SEL ? 'tr
 pgCalCls: view ? ' is-week' : '', pgDays: view ? days : [days[SEL]],
 pgCalAria: view ? 'This week, Sunday Nov 8 to Saturday Nov 14, as a list, one day after another.' : days[SEL].head + (SEL === TODAY ? ', today' : '') + ', by the hour.',
 pgDateLine: NOW.line, pgProdPeriod: NOW.short.slice(4).replace(/ (\d+)$/, ' 1–$1') + ' vs all of October',
-pgWeekAria: 'Week of Nov 8 to Nov 14. The bold date is the day shown.', pgNowLabel: 'Now ' + NOW.time.replace(/ [ap]m$/, ''), pgNowTime: NOW.time.replace(/ [ap]m$/, ''),
+pgWeekAria: 'Week of Nov 8 to Nov 14. The bold date is the day shown.', pgNowLabel: 'Now ' + NOW.time.replace(/ [ap]m$/, ''), pgNowMark: 'Now ' + NOW.time.replace(/ [ap]m$/, ''), pgNowTime: NOW.time.replace(/ [ap]m$/, ''),
 pgStatsAria: 'Work done, November 1 to 14, against all of October', pgRevHead: 'Company totals, November: ', pgBoardHead: 'Leaderboard, November',
 pgMatchWhat: 'Roof inspection, Tue Nov 17, 4:00 pm', pgMatchBooking: ' · 1408 E Aspen Ridge Pl · booked online Fri Nov 13, 7:42 pm',
 pgClockBanner: { job: 'P-1039', href: 'Project-Agreement.dc.html#job=P-1039&s=clocks' },

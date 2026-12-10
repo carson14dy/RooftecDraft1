@@ -194,7 +194,7 @@ export function dashBag(input: DashInput): Bag {
     pgOvOpen: false, pgOvText: "", pgOvAria: "", pgOvGo: noop,
     // Productivity (A25b): no cards, no pace line; the report link and the revenue totals stay off (the totals switch is off).
     pgDateLine: at(dateLine), pgProdPeriod: at(prodPeriod), pgStatsAria: at(statsAria),
-    pgWeekAria: at(weekAria), pgNowTime: at(nowTime), pgNowLabel: at((d, z) => `Now ${nowTime(d, z)}`),
+    pgWeekAria: at(weekAria), pgNowTime: at(nowTime), pgNowLabel: at((d, z) => `Now ${nowTime(d, z)}`), pgNowMark: at((d, z) => `Now ${nowTime(d, z)}`),
     pgRevHead: at((d, z) => `Company totals, ${periodOf(d, z).long}: `), pgBoardHead: at((d, z) => `Leaderboard, ${periodOf(d, z).long}`),
     // No clock reaches the Dashboard yet (the data has none), so the banner stays out.
     pgClockBanner: null,

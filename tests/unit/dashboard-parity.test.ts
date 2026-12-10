@@ -77,7 +77,7 @@ describe("the Dashboard's page bag equals the design logic's on the registry's v
     expect(got.pgDateLine).toBe(want.pgDateLine);
     expect(got.pgProdPeriod).toBe(want.pgProdPeriod);
     // The other dates and times the page's text names: the week, the "Now" marker, the stats list's label and the two month headings.
-    for (const k of ["pgStatsAria", "pgWeekAria", "pgNowTime", "pgNowLabel", "pgRevHead", "pgBoardHead"]) expect(got[k], k).toBe(want[k]);
+    for (const k of ["pgStatsAria", "pgWeekAria", "pgNowTime", "pgNowLabel", "pgNowMark", "pgRevHead", "pgBoardHead"]) expect(got[k], k).toBe(want[k]);
     // The banner's SD and FTC runs are the design's literal text, not holes (repin-text-nodes.test.ts); the bag keeps the banner out until A25b.
     expect(want.pgClockBanner).toEqual({ job: "P-1039", href: "Project-Agreement.dc.html#job=P-1039&s=clocks" });
     const pick = (t: Bag) => ({ slug: t.slug, sym: t.sym, now: t.now, cls: t.cls, kids: t.kids, what: String(t.aria).split(". ")[0] });

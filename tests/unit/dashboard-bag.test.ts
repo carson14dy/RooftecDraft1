@@ -170,15 +170,16 @@ describe("A25a: the date line, the period and the clocks banner", () => {
     expect(nowTime(design)).toBe("10:12");
     expect(nowTime(dec9)).toBe("12:05");
     const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9 });
-    expect([b.pgWeekAria, b.pgNowTime, b.pgNowLabel, b.pgRevHead, b.pgBoardHead, b.pgMatchWhat, b.pgMatchBooking]).toEqual([
-      "Week of Dec 6 to Dec 12. The bold date is the day shown.", "12:05", "Now 12:05", "Company totals, December: ", "Leaderboard, December", "", "",
+    expect([b.pgWeekAria, b.pgNowTime, b.pgNowLabel, b.pgNowMark, b.pgRevHead, b.pgBoardHead, b.pgMatchWhat, b.pgMatchBooking]).toEqual([
+      "Week of Dec 6 to Dec 12. The bold date is the day shown.", "12:05", "Now 12:05", "Now 12:05", "Company totals, December: ", "Leaderboard, December", "", "",
     ]);
     const denver = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: dec9, timeZone: "America/Denver" });
     expect(denver.pgNowLabel).toBe("Now 11:05");
+    expect(denver.pgNowMark).toBe("Now 11:05");
   });
   it("is empty of every clock text before the page has a clock (the server and the first client render)", () => {
     const b = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: null });
-    for (const k of ["pgDateLine", "pgProdPeriod", "pgStatsAria", "pgWeekAria", "pgNowTime", "pgNowLabel", "pgRevHead", "pgBoardHead", "pgCalAria"]) expect(b[k], k).toBe("");
+    for (const k of ["pgDateLine", "pgProdPeriod", "pgStatsAria", "pgWeekAria", "pgNowTime", "pgNowLabel", "pgNowMark", "pgRevHead", "pgBoardHead", "pgCalAria"]) expect(b[k], k).toBe("");
     const d = dashBag({ ...input(0), now: null });
     expect(d.pgProjects.length).toBeGreaterThan(0);
     expect(d.pgProjects.every((p: any) => p.when === "" && !/Last worked/.test(p.aria))).toBe(true);

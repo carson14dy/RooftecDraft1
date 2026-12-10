@@ -2957,7 +2957,7 @@
    "pictureHeight": 1421,
    "sha256": "5be547dd70eb7d7e2766f9489edb65fcfec570e96f7e0dda4ec253131c7d5a2f",
    "bytes": 243756,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-390x844": {
    "file": "tools-390x844.png",
@@ -2967,7 +2967,7 @@
    "pictureHeight": 2184,
    "sha256": "5904c973df7b43f18c34ed5c869d8a7078f02d038c5bc0c210ee6f917a9e84f4",
    "bytes": 130783,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "teamhub-1440x900": {
    "file": "teamhub-1440x900.png",
@@ -3077,7 +3077,7 @@
    "pictureHeight": 900,
    "sha256": "e66eb0439fab843e0e56648b4a8a0b6cce93768025f18996f7ae244acc981b9a",
    "bytes": 122864,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-tasks": {
    "file": "tools-tasks.png",
@@ -3087,7 +3087,7 @@
    "pictureHeight": 900,
    "sha256": "b70fb42b50b7be93a69bdc10babd96dbc4bd89e3d5f6432fbf82c56589a585cd",
    "bytes": 98742,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-inbox": {
    "file": "tools-inbox.png",
@@ -3097,7 +3097,7 @@
    "pictureHeight": 900,
    "sha256": "4b5afc2eb184848f818db59a29a650e6f2c4f5de666e50624e7f4a4d143e8214",
    "bytes": 140517,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-stats": {
    "file": "tools-stats.png",
@@ -3107,7 +3107,7 @@
    "pictureHeight": 900,
    "sha256": "16b26bfe21cf91770743756b35f6e2c8f81b9983b7af1e6f6818b30d6fd99134",
    "bytes": 142017,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-cal-gc": {
    "file": "tools-cal-gc.png",
@@ -3117,7 +3117,7 @@
    "pictureHeight": 900,
    "sha256": "26a19b95564b75a0ee7673a82d857416ffcd80bcabdb4d3fdce6d9cad4402841",
    "bytes": 183107,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-tasks-gabe": {
    "file": "tools-tasks-gabe.png",
@@ -3127,7 +3127,7 @@
    "pictureHeight": 900,
    "sha256": "35febbef8f9208d278173a1ae0bc67909cde297f70932c15b65307626aa9508e",
    "bytes": 81714,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-inbox-eli": {
    "file": "tools-inbox-eli.png",
@@ -3137,7 +3137,7 @@
    "pictureHeight": 900,
    "sha256": "f5f552039fdc7c92b60b7b7a84f43245859e012ce04f34c01886064d8811cdfe",
    "bytes": 89811,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-inbox-gc": {
    "file": "tools-inbox-gc.png",
@@ -3147,7 +3147,7 @@
    "pictureHeight": 900,
    "sha256": "6fe2a222bd9db6a7f1aa5adc5814328236f703a2cd9258834a2eb03d1228c28d",
    "bytes": 88809,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-stats-gabe": {
    "file": "tools-stats-gabe.png",
@@ -3157,7 +3157,7 @@
    "pictureHeight": 900,
    "sha256": "2fefa6cb60d0545bb66885147ab919045c5cf777cd692b06d96e5b2742d9aeae",
    "bytes": 125209,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-cal-first-use": {
    "file": "tools-cal-first-use.png",
@@ -3167,7 +3167,7 @@
    "pictureHeight": 900,
    "sha256": "2669e2693746f28ca68ffc058d54df1e75eea3d61b6e03e1f4fba086f9888765",
    "bytes": 128715,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-cal-unavailable": {
    "file": "tools-cal-unavailable.png",
@@ -3177,7 +3177,7 @@
    "pictureHeight": 900,
    "sha256": "7a59051dabdc4e7cbf362a958b8b3432665958a3a912b90907b6b8b458b14555",
    "bytes": 128855,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-cal-offline-390x844": {
    "file": "tools-cal-offline-390x844.png",
@@ -3187,7 +3187,7 @@
    "pictureHeight": 844,
    "sha256": "06412c806a86f8b1061d16a9d1f0f30434511bab36c563d45bcbb145d307b62d",
    "bytes": 68653,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-new-appointment": {
    "file": "tools-new-appointment.png",
@@ -3197,7 +3197,7 @@
    "pictureHeight": 900,
    "sha256": "1c426e1220f2da26be2490405bb07c3d5700c2d82b8a9ab086527c6ba5b5f9bf",
    "bytes": 186555,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-lists": {
    "file": "tools-lists.png",
@@ -3207,7 +3207,7 @@
    "pictureHeight": 900,
    "sha256": "3ca138336924f6f1943f21b0d2d6bf2d7ca1ce5cd683373b60dafba9295c3bed",
    "bytes": 106001,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "tools-file-request": {
    "file": "tools-file-request.png",
@@ -3217,7 +3217,7 @@
    "pictureHeight": 900,
    "sha256": "2bed08196a9be780e2806471ec85524cf36b819221e6e2269fa2f1fc9568facf",
    "bytes": 176844,
-   "design": "876d8d84be61f01c200a6c899dd7c910dcac165b5b4f59d49f068b5fab0c3ba3"
+   "design": "f4b912e3762210d25960afa17b1545a455720d9cd80833609b8ebd777e7f448f"
   },
   "teamhub-channels": {
    "file": "teamhub-channels.png",

@@ -4,6 +4,7 @@ import type pg from "pg";
 
 import { type Action, type Actor, can } from "./authorize";
 import type { Handler } from "./http";
+import { searchNotes } from "./tools/notes";
 
 /**
  * Search (A20b): one registry of search groups and one route, GET /api/search?q=<text>&in=<comma list of group keys>.
@@ -143,7 +144,7 @@ export const REGISTRY: Group[] = [
     },
   },
   { key: "messages", run: none },
-  { key: "notes", run: none },
+  { key: "notes", run: searchNotes },
   { key: "documents", run: none },
 ];
 

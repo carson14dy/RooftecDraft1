@@ -3,7 +3,7 @@ import { LABOR_WARRANTY_NOT_SET, LABOR_WARRANTY_SUGGESTION, LIEN_DAYS_READING, t
 import type pg from "pg";
 import express, { type NextFunction, type Request, type Response } from "express";
 
-import { effectiveEngineSettings, registerSettingsRoutes, seamSettingsFor, type SettingsFor } from "./settings";
+import { defaultsAsOf, effectiveEngineSettings, registerSettingsRoutes, seamDefaultsAsOf, seamSettingsFor, type DefaultsAsOf, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, hasEndedAccess, inviteUser, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
@@ -87,6 +87,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   const settings = resolveEngineSettings(options.engineSettings);
   // New drafts read the company's effective settings (signed, typed, custom); the test seam stays fixed (A18).
   const settingsFor: SettingsFor = options.engineSettings ? seamSettingsFor(settings) : effectiveEngineSettings;
+  const defaultsFor: DefaultsAsOf = options.engineSettings ? seamDefaultsAsOf(settings) : defaultsAsOf;
   const rulesPack = resolveRulesPack(options.rulesPack);
   const paymentSettings = resolvePaymentSettings(options.paymentSettings);
   const paymentSeams = resolvePaymentSeams(options.paymentSeams);
@@ -414,7 +415,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerDraftQuoteRoutes(api, route, { settingsFor });
 
   // ---------- quote versions, approval, the customer PDF and acceptance (T12) ----------
-  registerQuoteRoutes(api, route, { settingsFor, db, auth });
+  registerQuoteRoutes(api, route, { settingsFor, defaultsFor, db, auth });
 
   // ---------- agreements, clocks, the order hold and deliveries at $0 (T13) ----------
   registerAgreementRoutes(api, route, { db, auth, rulesPack });

@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, and the job's Overview, A28)", () => {
-    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Survey2-Project"]);
+  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, Tools, A21, and the job's Overview, A28)", () => {
+    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Tools", "Survey2-Project"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");
@@ -85,7 +85,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(OLD["Artboard-brj7"]).toBe("/planned/dashboard"); // the old page still exists
     expect(shellHref("Canvass")).toBe("/map?tab=canvass");
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/map?tab=storms");
-    expect(shellHref("Tools", "#tool-inbox")).toBe("/planned/calendar");
+    expect(shellHref("Tools", "#tool-inbox")).toBe("/tools/inbox#tool-inbox"); // A21: the route sends a tool not yet live to OLD.Tools
+    expect(OLD.Tools).toBe("/planned/calendar");
     // A28: the Overview is replaced, so its link leads to /projects/:id; the other job tabs lead to the old screen of that job (a link without a job: the Pipeline).
     expect(shellHref("Survey2-Project", "#job=abc")).toBe("/projects/abc");
     expect(shellHref("Survey2-Project")).toBe("/pipeline");

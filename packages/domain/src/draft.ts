@@ -299,6 +299,15 @@ function directRate(
   return { base: result.baseSubtotal, total: result.total };
 }
 
+/** A section's scope: excluded, asphalt shingle (in scope), or another system (unsupported). One rule for the draft and the changed-price list. */
+export function sectionScope(sec: Pick<DraftSectionInput, "excluded" | "system">): SectionScope {
+  return sec.excluded !== null
+    ? { kind: "excluded", reason: sec.excluded.reason }
+    : sec.system === "asphalt_shingle"
+      ? { kind: "in-scope" }
+      : { kind: "unsupported", system: sec.system };
+}
+
 /** Composes the draft quote. Every known number traces to measurement rows, constants and the recipe version. */
 export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuote {
   assertPriceableLabels(input);
@@ -323,12 +332,7 @@ export function draftQuote(input: DraftQuoteInput, s: EngineSettings): DraftQuot
   const working: Working[] = [];
   for (const sec of input.sections) {
     const pitch: Pitch = sec.pitch?.value ?? { kind: "unknown" };
-    const scope: SectionScope =
-      sec.excluded !== null
-        ? { kind: "excluded", reason: sec.excluded.reason }
-        : sec.system === "asphalt_shingle"
-          ? { kind: "in-scope" }
-          : { kind: "unsupported", system: sec.system };
+    const scope = sectionScope(sec);
 
     let area: Maybe<Squares>;
     let method: AreaMethod | null = null;

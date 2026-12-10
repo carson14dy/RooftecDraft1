@@ -2,7 +2,7 @@
 // page bag (./bag.ts) on the job's data (./data.ts), as A28's Overview and A30's Measure are. The shell's own values come from the office layout's bag (Outlet
 // context). What the person does here calls the real routes (./writes.ts); the sheets are the board's own (./sheets.ts). The page draws no action control while the
 // Owner is viewing as someone else: the server's `may` is withheld here, and every write also refuses before it is sent.
-// Waiting on their sheets (T5, and the kit's sender): Log a call, Book a visit, Reschedule, Cancel the visit, Text and Do not contact say so and send nothing. The
+// Log a call opens the office layout's P-17 (app/shell/lead-sheets/). Waiting on their sheets (P-20 needs the visit kind, G9; and the kit's sender): Book a visit, Reschedule, Cancel the visit, Text and Do not contact say so and send nothing. The
 // functions behind them are written and tested (./writes.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -21,7 +21,7 @@ import { type Channel, markArrived } from "./writes";
 
 const DIALOG_FOCUS: Record<string, string> = { "PG-CONF": "pg-conf-h", "PG-LF": "pg-lf-h", "PG-LANG": "pg-lang-h", "PG-CONS": "pg-cons-p" };
 
-export function Lead({ office, jobId, userId, role, timeZone, viewing }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string; viewing?: boolean }) {
+export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCall }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string; viewing?: boolean; openLogCall?: (jobId: string, after: () => void) => void }) {
   const navigate = useNavigate();
   const { data: read, readAt, reload, fresh } = useLeadData(jobId, { userId, role });
   const online = useOnline();
@@ -70,7 +70,8 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing }: { offic
       retry: reload,
       toggleMore: () => setUi((u) => ({ ...u, moreOpen: !u.moreOpen })),
       menuKey: () => {},
-      logCall: waiting, bookVisit: waiting, rescheduleVisit: waiting, cancelVisit: waiting, text: waiting, doNotContact: waiting,
+      logCall: openLogCall ? () => openLogCall(jobId, () => void fresh()) : waiting,
+      bookVisit: waiting, rescheduleVisit: waiting, cancelVisit: waiting, text: waiting, doNotContact: waiting,
       confirmVisit: () => openSheet("PG-CONF", confFields()),
       arriveVisit: () => {
         const h = headRef.current;
@@ -96,7 +97,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing }: { offic
         openSheet("PG-CONS", consFields(h, ch), anchor);
       },
     }),
-    [navigate, reload, waiting, openSheet, online, fresh],
+    [navigate, reload, waiting, openSheet, online, fresh, openLogCall, jobId],
   );
 
   const save = useCallback(async () => {

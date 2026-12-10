@@ -116,9 +116,10 @@ export interface LiveInput {
   railCal?: RailCalState;
   /** Help's form, contact and calls (../help.ts); none until read (the popup then shows an empty form and "Not set"). */
   help?: Help;
-  /** Whether the server says the person may add leads (../help.ts), and how the New menu opens an address. */
+  /** Whether the server says the person may add leads (../help.ts), and what the New menu opens: the New lead sheet (P-15) and Log a contact (P-17; none for a person who may not log). */
   mayAddLead?: boolean;
-  go?: (to: string) => void;
+  openNewLead?: () => void;
+  openLogCall?: () => void;
   /** A time for the rail calendar's strip before its feed is read (tests); the app passes none, and the week is the feed's (A22). */
   now?: Date;
 }
@@ -233,7 +234,7 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     }),
 
     // Help (P-05): the support message, its contact and the shortcuts' switch (A20c, ./help.ts, ../help.ts).
-    ...helpValues(m, { help: i.help, offline: i.offline, keys: i.keys, onKeys: i.onKeys }),
+    ...helpValues(m, { help: i.help, offline: i.offline, keys: i.keys, onKeys: i.onKeys, newLead: !!(i.mayAddLead && i.openNewLead) }),
 
     // Notifications (P-06): the person's own, read from the API (A20a, ../notices.ts).
     ...noticeValues(m, {
@@ -292,7 +293,7 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shNfmRows: noticeChoiceRows(i.choices ?? NO_CHOICES),
 
     // New (P-09): the items the server says the person may use; a task and a note open their rail tool (./new-menu.ts).
-    ...newMenuValues(m, { mayAddLead: i.mayAddLead ?? false, go: i.go ?? (() => undefined) }),
+    ...newMenuValues(m, { mayAddLead: i.mayAddLead ?? false, openNewLead: i.openNewLead, openLogCall: i.openLogCall }),
 
     // The rail tools (P-10 to P-14): Calendar, Notes and Tasks are live (A22, A21, below); the others are empty until A23.
     // The calendar's week, today and times are the feed's (the company's), never the browser's clock (../rail-cal.ts).

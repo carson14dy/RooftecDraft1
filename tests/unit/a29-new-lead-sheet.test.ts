@@ -1,0 +1,155 @@
+import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import { blankLead, checkDuplicates, dupQuery, errorsOf, leadBody, leadSession, leadValues, parseDue, readDuplicates, type LeadForm } from "../../app/shell/lead-sheets/new-lead";
+import type { Place } from "../../app/shell/lead-sheets/place";
+import { Sheets } from "../../app/ui/generated/_shell/Sheets";
+import { wordKey } from "../../app/shell/lead-sheets/words";
+import en from "../../public/words/en.json";
+import es from "../../public/words/es.json";
+
+// A29 T5: the New lead sheet (P-15) and its duplicate card (P-16). Calls are an injected fetch; synthetic values only.
+
+const TODAY = "2026-12-10";
+const typed: Place = { kind: "typed", text: "123 Test St" };
+const form = (p: Partial<LeadForm> = {}): LeadForm => ({ ...blankLead().F, source: "phone_call", next: "Call back", due: "today", ...p });
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const PROJECTS = [{ id: "job-1", property_id: "prop-1", jobNumber: "P-1001", address_line: "123 Test St" }];
+
+describe("New lead: the duplicate warning while typing", () => {
+  it("asks GET /api/duplicates with the address the create would send, and a phone only once it is whole", () => {
+    expect(dupQuery(form({ addr: "12" }), null)).toBeNull();
+    expect(dupQuery(form({ addr: "123 Test" }), null)).toBe("addressLine=123+Test&city=Sioux+Falls");
+    const q = new URLSearchParams(dupQuery(form({ phone: "(605) 555-01" }), typed)!);
+    expect(q.get("addressLine")).toBe("123 Test St");
+    expect(q.has("phone")).toBe(false);
+    expect(new URLSearchParams(dupQuery(form({ phone: "(605) 555-0100", unit: "2B" }), typed)!).get("phone")).toBe("(605) 555-0100");
+    expect(new URLSearchParams(dupQuery(form({ phone: "6055550100" }), null)!).get("phone")).toBe("6055550100");
+  });
+
+  it("draws the card for a same-address property with an open job, and says a phone match in the line above Create", async () => {
+    const f = vi.fn(async () => json(200, { sameAddressPropertyId: "prop-1", warnings: [] }));
+    const r = await checkDuplicates(f as unknown as typeof fetch, form({ addr: "123 Test St" }), null, PROJECTS);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(String((f.mock.calls[0] as unknown[])[0])).toMatch(/^\/api\/duplicates\?addressLine=123\+Test\+St/);
+    expect(r?.dup).toMatchObject({ why: "Same address", job: { id: "job-1" }, text: "P-1001 · 123 Test St" });
+
+    expect(readDuplicates({ sameAddressPropertyId: null, warnings: [{ kind: "same_phone", contactId: "c1", detail: "Pat has the same phone" }] }, PROJECTS)).toEqual({ dup: null, note: "Same phone: Pat has the same phone" });
+    expect(readDuplicates({ sameAddressPropertyId: "prop-9", warnings: [] }, PROJECTS)).toEqual({ dup: null, note: "" });
+    expect(await checkDuplicates((async () => json(500, { error: "x" })) as unknown as typeof fetch, form({ addr: "123 Test St" }), null, PROJECTS)).toBeNull();
+  });
+
+  it("the sheet draws the P-16 card with a link to that job, and Create anyway or a repeat job hides it", () => {
+    const dup = readDuplicates({ sameAddressPropertyId: "prop-1", warnings: [] }, PROJECTS).dup;
+    const acts = { set: () => {}, toggle: () => {}, pick: () => {}, change: () => {}, anyway: () => {}, repeat: () => {}, create: () => {} };
+    const view = (F: LeadForm) => ({ F, place: typed, errs: {}, msg: "", busy: false, offline: false, results: [], dup, dupNote: "", found: false });
+    const html = renderToStaticMarkup(Sheets(leadValues(view(form()), acts)) as never);
+    expect(html).toContain("Possible duplicate");
+    expect(html).toContain('href="/projects/job-1"');
+    expect(html).toContain("P-1001 · 123 Test St");
+    expect(renderToStaticMarkup(Sheets(leadValues(view(form({ dupOk: true })), acts)) as never)).not.toContain("Possible duplicate");
+    expect(renderToStaticMarkup(Sheets(leadValues(view(form({ repeat: true })), acts)) as never)).not.toContain("Possible duplicate");
+  });
+});
+
+describe("New lead: create", () => {
+  it("a double Create sends one request with one key (one job); Save and add another takes a new key", async () => {
+    let n = 0;
+    let release: (r: Response) => void = () => {};
+    const f = vi.fn(() => new Promise<Response>((res) => (release = res)));
+    const s = leadSession({ fetch: f as unknown as typeof fetch, newKey: () => `key-${++n}-0000`, today: () => TODAY });
+    const a = s.submit(form(), typed, null);
+    const b = s.submit(form(), typed, null);
+    expect(await b).toMatchObject({ ok: false, code: "busy" });
+    release(json(201, { created: true, project: { id: "job-2" } }));
+    expect(await a).toEqual({ ok: true, id: "job-2", created: true, reason: null });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(JSON.parse((f.mock.calls[0] as unknown as [string, { body: string }])[1].body).idempotencyKey).toBe("key-1-0000");
+    // a retry after the answer is the same request: the server answers it with the same job
+    expect(s.key).toBe("key-1-0000");
+    s.again();
+    expect(s.key).toBe("key-2-0000");
+  });
+
+  it("the same address opens the open job: the answer's job is returned, not created", async () => {
+    const f = vi.fn(async () => json(200, { created: false, reason: "open_project_exists", project: { id: "job-1" } }));
+    const s = leadSession({ fetch: f as unknown as typeof fetch, newKey: () => "key-aaaa-1111", today: () => TODAY });
+    expect(await s.submit(form(), typed, null)).toEqual({ ok: true, id: "job-1", created: false, reason: "open_project_exists" });
+    const [url, init] = f.mock.calls[0] as unknown as [string, { method: string; body: string }];
+    expect(url).toBe("/api/projects");
+    expect(init.method).toBe("POST");
+  });
+
+  it("a refusal keeps the person's words and says why; no connection says so", async () => {
+    const s = leadSession({ fetch: (async () => json(400, { message: "Every open Project needs a next action." })) as unknown as typeof fetch, newKey: () => "key-aaaa-1111", today: () => TODAY });
+    expect(await s.submit(form(), typed, null)).toEqual({ ok: false, code: "error", message: "Every open Project needs a next action." });
+    const off = leadSession({ fetch: (async () => { throw new TypeError("x"); }) as unknown as typeof fetch, newKey: () => "key-aaaa-1111", today: () => TODAY });
+    expect(await off.submit(form(), typed, null)).toMatchObject({ ok: false, code: "offline", message: "Nothing was saved. There is no connection." });
+    expect(off.busy).toBe(false);
+  });
+
+  it("sends consent only for a channel the person ticked, never false, and only with a named person", () => {
+    const body = (p: Partial<LeadForm>) => leadBody("key-aaaa-1111", form(p), typed, TODAY, null) as { contact?: Record<string, unknown> };
+    expect(body({}).contact).toBeUndefined();
+    expect(body({ name: "Pat Test", phone: "(605) 555-0100", email: "pat@example.test" }).contact).toEqual({ name: "Pat Test", phone: "(605) 555-0100", email: "pat@example.test" });
+    expect(body({ name: "Pat Test", phone: "(605) 555-0100", mayCall: true }).contact).toEqual({ name: "Pat Test", phone: "(605) 555-0100", consentCall: true });
+    expect(body({ name: "Pat Test", phone: "(605) 555-0100", email: "pat@example.test", mayText: true, mayEmail: true }).contact).toEqual({
+      name: "Pat Test", phone: "(605) 555-0100", email: "pat@example.test", consentText: true, consentEmail: true,
+    });
+    // a ticked box with no number or address behind it is not an answer
+    expect(body({ name: "Pat Test", mayCall: true, mayText: true, mayEmail: true }).contact).toEqual({ name: "Pat Test" });
+    expect(JSON.stringify(body({ name: "Pat Test", phone: "(605) 555-0100" }))).not.toContain("false");
+  });
+
+  it("the body is the server's: work type, source, language, due as a date, the unit on the property, repeatOf only for a repeat", () => {
+    const b = leadBody("key-aaaa-1111", form({ work: "Emergency tarp", source: "other", sourceOther: "A sign", salesLanguage: "Spanish", due: "12/15", unit: " 2B ", repeat: true }), typed, TODAY, "job-1") as Record<string, any>;
+    expect(b).toMatchObject({ idempotencyKey: "key-aaaa-1111", workType: "emergency_tarp", leadSource: "other", leadSourceOther: "A sign", salesLanguage: "es", nextAction: "Call back", nextActionDue: "2026-12-15", repeatOf: "job-1" });
+    expect(b.property).toEqual({ addressLine: "123 Test St", city: "Sioux Falls", state: "SD", unit: "2B" });
+    expect(leadBody("key-aaaa-1111", form(), typed, TODAY, "job-1")).not.toHaveProperty("repeatOf");
+    const pin = leadBody("key-aaaa-1111", form(), blankLead({ lat: 43.55, lng: -96.7, building: "b1" }).place!, TODAY, null) as Record<string, any>;
+    expect(pin.property).toEqual({ lat: 43.55, lng: -96.7, locationSource: "manual_pin", buildingId: "b1" });
+  });
+
+  it("reads Due, and names what is wrong before anything is sent", () => {
+    expect(["today", "Tomorrow", "2026-12-31", "12/11", "1/2/27", "soon", "2/30"].map((d) => parseDue(d, TODAY))).toEqual(["2026-12-10", "2026-12-11", "2026-12-31", "2026-12-11", "2027-01-02", null, null]);
+    expect(Object.keys(errorsOf(form({ source: "", next: "", due: "" }), null, TODAY, null)).sort()).toEqual(["addr", "due", "next", "source"]);
+    expect(errorsOf(form({ due: "soon" }), typed, TODAY, null).due).toBe("Enter the due date as today, tomorrow or a date like 12/11.");
+    expect(errorsOf(form({ phone: "(605) 555-0100" }), typed, TODAY, null).name).toMatch(/Name the person/);
+    expect(errorsOf(form({ repeat: true }), typed, TODAY, null).repeat).toMatch(/repeat job/);
+    expect(errorsOf(form(), typed, TODAY, null)).toEqual({});
+  });
+});
+
+describe("New lead: words and the parts the server has no field for", () => {
+  it("every sentence the sheets write is a word-file row in both languages", () => {
+    const { readdirSync } = require("node:fs") as typeof import("node:fs");
+    const dir = new URL("../../app/shell/lead-sheets/", import.meta.url);
+    const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f));
+    const missing: string[] = [];
+    for (const f of files) {
+      for (const m of readFileSync(new URL(f, dir), "utf8").matchAll(/\bt[p]?\("((?:[^"\\]|\\.)*)"/g)) {
+        const w = m[1]!;
+        if (w === "English text" || w === "…") continue;
+        const k = wordKey(w);
+        if ((en as Record<string, string>)[k] !== w || !(es as Record<string, string>)[k]) missing.push(w);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("live.css leaves Area only, Inquiry received and the call's time undrawn", () => {
+    const css = readFileSync(new URL("../../app/shell/popups/live.css", import.meta.url), "utf8");
+    for (const rule of ['[data-sh-pop="P-15"] .kit-row > button[aria-pressed]', '[data-sh-pop="P-15"] label:has(> #kit-f-inquiry)', '[data-sh-pop="P-17"] label:has(> #kit-f-time)']) expect(css).toContain(rule);
+  });
+
+  it("Lead from reads as the design says, found by you only for Sales; Sent by, the storm day and the pin buttons are off", () => {
+    const acts = { set: () => {}, toggle: () => {}, pick: () => {}, change: () => {}, anyway: () => {}, repeat: () => {}, create: () => {} };
+    const v = (found: boolean, offline = false) => leadValues({ F: form(), place: typed, errs: {}, msg: "", busy: false, offline, results: [], dup: null, dupNote: "", found }, acts) as Record<string, any>;
+    expect(v(true).kitL.leadFrom).toBe("Lead from: found by you. The Owner or an Admin can change this.");
+    expect(v(false).kitL.leadFrom).toBe("Lead from: company lead.");
+    expect(v(false).kitL).toMatchObject({ sentOn: false, stormDay: "", wide: false, narrow: false, areaOn: false, pickWho: false, tarp: false, why: "Ready to create." });
+    expect(v(false, true)).toMatchObject({ kitBusy: true, kitOffline: false });
+    expect(v(false, true).kitL.why).toBe("New lead needs a connection.");
+  });
+});

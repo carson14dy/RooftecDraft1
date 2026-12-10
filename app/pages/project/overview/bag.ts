@@ -52,6 +52,8 @@ export interface Actions {
   viewPhoto: (id: string) => void;
   openModel: () => void;
   retry: () => void;
+  /** Opens Log a call (P-17) for this job; none where the office layout offers none. */
+  logCall?: () => void;
   menuKey: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => void;
 }
 
@@ -330,7 +332,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     },
     pgPhHref: tabHref("overview") + "?tab=photos", pgAllLabel: photos.length >= 200 ? t("The newest 200 photos") : photos.length === 1 ? t("All 1 photo") : `All ${photos.length} photos`,
     pgHTiles: openPh ? photos.slice(0, 5).map(tile) : [], pgSecs: secs,
-    pgAsOf: i.offline, pgCanCall: false, pgChipsOn: !gc && kinds.length > 0,
+    pgAsOf: i.offline, pgCanCall: !!act.logCall && i.data.mayManage && !gc && !retired && !i.offline, pgCall: act.logCall ?? noop, pgChipsOn: !gc && kinds.length > 0,
     pgActChips: gc ? [] : [{ k: "all", label: t("All") }, ...kinds.map((k) => ({ k, label: k }))].map((c) => ({ label: c.label, on: actKind === c.k ? "true" : "false", pick: () => act.patch({ actKind: c.k }) })),
     pgGcScope: gc, pgReady: ready, pgFeed: feed, pgFeedNone: ready && feed.length === 0, pgFeedNoneText: actKind === "all" ? t("No activity on this job yet.") : `No ${actKind.toLowerCase()} activity on this job yet.`,
     pgFirst: firstUse, pgFirstText: t("Nothing has happened on this job yet."), pgLoading: histState === "loading", pgUnavailable: histState === "unavailable" || histState === "denied" || histState === "missing", pgRetry: act.retry,

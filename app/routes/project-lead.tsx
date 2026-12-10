@@ -1,8 +1,9 @@
-import { useOutletContext, useParams } from "react-router";
+import { useParams } from "react-router";
+
+import { useOffice } from "../shell/office-context";
 
 import { useViewer } from "../lib/viewer";
 import { Lead } from "../pages/project/lead/Lead";
-import type { Bag } from "../ui/runtime";
 import page from "../styles/pages/Project-Lead.css?url";
 
 // The lead step of a job (A29): the office layout's page at /projects/:id/lead, the project frame and the lead on the job's real data
@@ -15,8 +16,8 @@ export function meta() {
 export const links = () => [{ rel: "stylesheet", href: page }];
 
 export default function ProjectLeadRoute() {
-  const office = useOutletContext<Bag>();
+  const { bag: office, openLogCall } = useOffice();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Lead office={office} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={viewer.timeZone} viewing={viewer.viewingAs !== null} />;
+  return <Lead office={office} openLogCall={openLogCall} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={viewer.timeZone} viewing={viewer.viewingAs !== null} />;
 }

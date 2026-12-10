@@ -39,6 +39,7 @@ import { registerSupportRoutes } from "./support";
 import { registerNoteRoutes } from "./tools/notes";
 import { registerTaskRoutes } from "./tools/tasks";
 import { registerSearchRoutes } from "./search";
+import { registerPipelineRoutes } from "./pipeline";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -361,6 +362,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
   registerInquiryRoutes(api, route);
+  registerPipelineRoutes(api, route); // A27a: the Pipeline page's list, counts and chips for the viewer
   registerDashboardCardRoutes(api, route); // A25a: /home/* (not /dashboard: counts and one job's own figure, no sum)
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------

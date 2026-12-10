@@ -1,0 +1,132 @@
+import { formatJobNumber, isOwnJob, mayReadJobAmounts, STEPS, type Step } from "@rooftec/domain";
+import type express from "express";
+
+import { type Action, can, HttpError } from "./authorize";
+import { contractFigure, countSteps, type GroupCount, pipelineGroups } from "./dashboard-cards";
+import { type Handler } from "./http";
+import { stripAmounts } from "./job-scope";
+import { stepsOf } from "./steps";
+
+/**
+ * The Pipeline page's list (A27a): the strip's counts, the chip counts and the jobs, all worked out for the person looking.
+ *
+ * Readings (2026-12-10):
+ *   - The list is the open jobs that are not deleted. Every role with project.read sees every such job (job scope narrows writes and
+ *     amounts, not the list); the General contractor sees all of them with no amount.
+ *   - mine: the job's sold_by or accountable_user_id is the viewer. There is no Project-manager assignment column.
+ *   - wait ("Waiting on Carson"): the job has a quote or change-order version in state draft, awaiting an Owner, Admin or Project
+ *     manager approval (permissions.md). A change order is an estimate_version with amends_id set, so one query covers both.
+ *   - overdue: next_action_due is before today's date in the company's own time zone.
+ *   - held: any stage of the job is in stage state held. There is no Hold table.
+ *   - Last activity: the newest updated_at of the job row, its stages and its quote versions. A write that changes none of them
+ *     (a photo, a call) does not move it; the audit log is not scanned per job.
+ *   - The strip counts every job that is not deleted, retired ones included (Follow Up, Lost & Dead), plus open storm inquiries as
+ *     Opportunity Leads, so it equals the Dashboard strip. The chips count the open list only, before the chip filter.
+ *   - A job's amount is the contract figure, per job: withheld keys are absent and amountsWithheld is set. Nothing is summed.
+ */
+
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+const CHIPS = ["all", "mine", "wait", "overdue", "held"] as const;
+type Chip = (typeof CHIPS)[number];
+const SORTS = ["due", "last", "step"] as const;
+type Sort = (typeof SORTS)[number];
+
+export interface PipelineRow {
+  id: string;
+  jobNumber: string;
+  address: string | null;
+  unit: string | null;
+  city: string | null;
+  customer: string | null;
+  workType: string;
+  step: Step;
+  nextAction: string | null;
+  nextActionDue: string | null;
+  accountableUserId: string | null;
+  /** ISO time of the newest change to the job, its stages or its quote versions. */
+  lastActivityAt: string;
+  flags: { mine: boolean; wait: boolean; overdue: boolean; held: boolean };
+  contractCents?: number | null;
+  contractWord?: string;
+  amountsWithheld?: true;
+}
+
+export interface PipelineListBody {
+  rows: PipelineRow[];
+  steps: { groups: GroupCount[] };
+  chips: Record<Chip, number>;
+  today: string;
+}
+
+const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T, name: string): T => {
+  if (v === undefined || v === "") return fallback;
+  if (typeof v === "string" && (allowed as readonly string[]).includes(v)) return v as T;
+  throw new HttpError(400, "invalid", `${name} must be one of ${allowed.join(", ")}.`);
+};
+
+const OPEN_STORM = "source_kind = 'storm_opportunity' and filed_project_id is null and dismissed_at is null";
+
+export function registerPipelineRoutes(api: express.Router, route: Route): void {
+  api.get("/pipeline", route("project.read", async (req, actor, c) => {
+    const chip = pick<Chip>(req.query.chip, CHIPS, "all", "chip");
+    const sort = pick<Sort>(req.query.sort, SORTS, "due", "sort");
+    const stepKey = req.query.step === undefined || req.query.step === "" ? null : pick<Step>(req.query.step, STEPS, "leads", "step");
+
+    const today = (await c.query<{ today: string }>("select to_char((now() at time zone time_zone)::date, 'YYYY-MM-DD') as today from company")).rows[0]!.today;
+
+    const { rows } = await c.query<{
+      id: string; job_number: number; address_line: string | null; unit: string | null; city: string | null; customer: string | null; work_type: string;
+      next_action: string | null; next_action_due: string | null; accountable_user_id: string | null; sold_by: string | null; last_at: Date;
+      wait: boolean; held: boolean; contract: string | null;
+    }>(
+      `select p.id, p.job_number, pr.address_line, pr.unit, pr.city, p.work_type::text as work_type, p.next_action,
+              to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due, p.accountable_user_id, p.sold_by,
+              (select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id where pc.project_id = p.id order by pc.is_primary desc, ct.name limit 1) as customer,
+              greatest(p.updated_at, (select max(s.updated_at) from project_stage_status s where s.project_id = p.id),
+                       (select max(v.updated_at) from estimate_version v where v.project_id = p.id)) as last_at,
+              exists (select 1 from estimate_version v where v.project_id = p.id and v.state = 'draft') as wait,
+              exists (select 1 from project_stage_status s where s.project_id = p.id and s.state = 'held') as held,
+              (select contract_total_cents(app_company_id(), a.id)::text from agreement a where a.project_id = p.id and a.state = 'executed' order by a.executed_at desc nulls last, a.created_at desc limit 1) as contract
+         from project p join property pr on pr.id = p.property_id
+        where p.status = 'open' and p.deleted_at is null
+        order by p.next_action_due, p.created_at`,
+    );
+
+    // The strip: every job that is not deleted (retired ones too), as the Dashboard counts, plus the open storm inquiries.
+    const all = (await c.query<{ id: string }>("select id from project where deleted_at is null")).rows.map((r) => r.id);
+    const steps = await stepsOf(c, all);
+    const counted = countSteps(steps.values());
+    counted["opportunity-leads"] = (await c.query<{ n: number }>(`select count(*)::int as n from inquiry where ${OPEN_STORM}`)).rows[0]!.n;
+
+    const removed = actor.stored?.roleChanges?.amounts === "none";
+    const built: PipelineRow[] = rows.map((r) => {
+      const job = {
+        id: r.id, jobNumber: formatJobNumber(r.job_number), address: r.address_line, unit: r.unit, city: r.city, customer: r.customer, workType: r.work_type,
+        step: steps.get(r.id)!, nextAction: r.next_action, nextActionDue: r.next_action_due, accountableUserId: r.accountable_user_id,
+        lastActivityAt: new Date(r.last_at).toISOString(),
+        flags: {
+          mine: r.sold_by === actor.userId || r.accountable_user_id === actor.userId,
+          wait: r.wait,
+          overdue: r.next_action_due !== null && r.next_action_due < today,
+          held: r.held,
+        },
+        ...contractFigure(r.contract === null ? null : BigInt(r.contract)),
+      };
+      const own = isOwnJob(actor.role, actor.userId, { soldBy: r.sold_by, accountableUserId: r.accountable_user_id });
+      return mayReadJobAmounts(actor.role, own, can(actor, "amounts.read"), removed) ? job : ({ ...(stripAmounts(job) as object), amountsWithheld: true } as PipelineRow);
+    });
+
+    const chips = Object.fromEntries(CHIPS.map((k) => [k, k === "all" ? built.length : built.filter((r) => r.flags[k]).length])) as Record<Chip, number>;
+
+    const order = new Map<string, number>(STEPS.map((s, i) => [s, i]));
+    const due = (a: PipelineRow, b: PipelineRow) => (a.nextActionDue ?? "9999").localeCompare(b.nextActionDue ?? "9999");
+    let list = built.filter((r) => (chip === "all" || r.flags[chip]) && (stepKey === null || r.step === stepKey));
+    // The SQL order is due date then created_at, and Array.sort is stable, so each sort keeps it as its tie-break.
+    if (sort === "last") list = [...list].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+    else if (sort === "step") list = [...list].sort((a, b) => order.get(a.step)! - order.get(b.step)! || due(a, b));
+    else list = [...list].sort(due);
+
+    return { body: { rows: list, steps: { groups: pipelineGroups(counted) }, chips, today } satisfies PipelineListBody };
+  }));
+}

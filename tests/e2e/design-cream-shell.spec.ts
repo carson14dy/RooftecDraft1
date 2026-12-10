@@ -120,7 +120,6 @@ test("the shell holds at 1440, 390 and 320 px: no sideways scroll, every control
       ["map", "/map", "#sidebar, #topbar, .app-head"],
       ["pricebook", "/pricebook", "#sidebar, #topbar, .app-head, main"], // A27a: /pipeline moved to the office shell (its own check is below the loop)
       ["planned-dashboard", "/planned/dashboard", "#sidebar, #topbar, .app-head, main"],
-      ["project", `/projects/${projectId}`, "#sidebar, #topbar, .app-head, main"],
     ] as const) {
       for (const viewport of VIEWPORTS) {
         await page.setViewportSize(viewport);
@@ -167,7 +166,7 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       ["/map", "maps"],
       [`/properties/${propertyId}`, "maps"],
       ["/projects/new", "pipeline"],
-      [`/projects/${projectId}`, "pipeline"],
+      // A28: /projects/:id is the Overview in the new office shell (tests/e2e/a28-project.spec.ts), not the old shell this test reads.
       [`/projects/${projectId}/measurements`, "pipeline"],
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],

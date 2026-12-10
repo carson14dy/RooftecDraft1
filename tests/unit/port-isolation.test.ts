@@ -25,6 +25,7 @@ const LET_IN_KIT = /^app\/ui\/generated\/_shell\/(KitMap|KitPaper)$/;
 const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Artboard-brj7$/, "app/pages/dashboard/"],
   [/^app\/ui\/generated\/_pages\/Pipeline$/, "app/pages/pipeline/"],
+  [/^app\/ui\/generated\/_pages\/Survey2-Project$/, "app/pages/project/overview/"], // A28
 ];
 /**
  * A49: the Settings page's generated parts, by exact file and only from the one file that draws them: its page parts (A1b's _pages

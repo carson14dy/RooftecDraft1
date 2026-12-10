@@ -11,6 +11,8 @@ import {
   mayReadJobAmounts,
   mayReadScheduleAmounts,
   withoutAmounts,
+  withoutCompareAmounts,
+  type VersionComparison,
 } from "@rooftec/domain";
 import type { Request } from "express";
 import type express from "express";
@@ -160,11 +162,15 @@ const AMOUNT_KEY = /^(contract\w*|total\w*|subtotal\w*|grand\w*|selling\w*|custo
 export function stripAmounts(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripAmounts);
   if (value && typeof value === "object") {
-    // The changed-price list (A31a) keeps its lines, who and when, and loses each line's default, value and reason.
+    // The changed-price list (A31a) keeps its lines, who and when, and loses each line's default, value and reason. A version comparison (A31b)
+    // keeps its rows and their changed marks and loses every amount.
     return Object.fromEntries(
       Object.entries(value)
         .filter(([k]) => !AMOUNT_KEY.test(k))
-        .map(([k, v]) => [k, k === "changedPrices" && Array.isArray(v) ? withoutAmounts(v as ChangedPrice[]) : stripAmounts(v)]),
+        .map(([k, v]) => [
+          k,
+          k === "changedPrices" && Array.isArray(v) ? withoutAmounts(v as ChangedPrice[]) : k === "compare" && v && typeof v === "object" ? withoutCompareAmounts(v as VersionComparison) : stripAmounts(v),
+        ]),
     );
   }
   return value;

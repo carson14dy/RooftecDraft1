@@ -36,7 +36,10 @@ import {
   documentFromCanonical,
   documentLines,
   documentToCanonical,
+  canonicalJson,
   changedPrices,
+  compareVersions,
+  type ComparableVersion,
   dollars,
   withoutCostAmounts,
   entered,
@@ -77,6 +80,7 @@ import {
   type ChangeContract,
 } from "./change-orders";
 import { pdfLines } from "./pdf";
+import { rawUpload } from "./raw-upload";
 import { renderQuotePdf, sha256Hex } from "./quote-pdf";
 
 /**
@@ -376,6 +380,7 @@ export interface VersionRow {
   total_unknown_reason: string | null;
   hold_days: number | null;
   valid_until: string | null;
+  withdrawn: boolean;
   document_sha256: string | null;
   snapshot_sha256: string;
   constants_version: string;
@@ -406,7 +411,7 @@ export interface VersionRow {
 
 const VERSION_SELECT = `
   select v.id, v.project_id, v.option_id, o.position as option_position, o.name as option_name, v.number, v.supersedes_id, v.amends_id, v.state,
-         v.state_reason, v.pricing_mode, v.price_basis, v.total_cents::text as total_cents, v.total_unknown_reason, v.hold_days,
+         v.state_reason, v.withdrawn, v.pricing_mode, v.price_basis, v.total_cents::text as total_cents, v.total_unknown_reason, v.hold_days,
          to_char(v.valid_until, 'YYYY-MM-DD') as valid_until, v.document_sha256, v.snapshot_sha256, v.constants_version, v.priced_at,
          v.prepared_by, (select n.name from company_member_names() n where n.user_id = v.prepared_by) as prepared_name, v.created_at,
          v.approved_by, (select n.name from company_member_names() n where n.user_id = v.approved_by) as approved_name, v.approved_at,
@@ -459,6 +464,7 @@ export function versionHeader(r: VersionRow) {
     amendsId: r.amends_id,
     state: r.state,
     stateReason: r.state_reason,
+    withdrawn: r.withdrawn,
     superseded: r.superseded,
     expired: valid.known ? { known: true as const, value: r.today > valid.value } : valid,
     pricing: { mode: r.pricing_mode, basis: r.price_basis },
@@ -881,6 +887,12 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     const { rows: events } = costs
       ? await c.query<{ id: string }>("select price_event_id as id from estimate_version_price_event where version_id = $1 order by price_event_id", [id])
       : { rows: [] };
+    const { rows: copies } = await c.query<{ id: string; method: string; media_type: string; byte_size: number; sha256: string; created_by: string; by_name: string | null; created_at: Date }>(
+      `select f.id, f.method, f.media_type, f.byte_size, f.sha256, f.created_by, (select n.name from company_member_names() n where n.user_id = f.created_by) as by_name, f.created_at
+         from quote_signed_copy f where f.version_id = $1 order by f.created_at desc, f.id limit 1`,
+      [id],
+    );
+    const copy = copies[0];
     const totalKnown = v.total_cents !== null;
     // The Approve sheet's list: every price used that differs from its default, as of the version's preparation. A changed cost shows who and when, not its amounts, to a role without cost.read.
     const changed = changedPrices({
@@ -901,6 +913,11 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       // What the PDF cannot print, by field, and for each what to correct and where (approval refuses it).
       customerPreview: { fromStoredDocument: doc !== null, lines, unprintable: unprintableFields, advice },
       ...(changeOrder === null ? {} : { changeOrder }),
+      // A31b: whether a signed copy of the sent quote is attached, by whom and when (the file itself goes to the Owner, an Admin and the uploader).
+      signedCopy:
+        copy === undefined
+          ? { attached: false as const }
+          : { attached: true as const, id: copy.id, method: copy.method, mediaType: copy.media_type, byteSize: copy.byte_size, sha256: copy.sha256, by: { userId: copy.created_by, name: copy.by_name }, at: copy.created_at.toISOString() },
       pins: {
         measurementIds: measured.map((m) => m.id),
         sectionRevisions: Object.fromEntries(snapshot.sections.map((s) => [s.id, s.revision])),
@@ -916,6 +933,42 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   }
 
   api.get("/quote-versions/:id", route("estimate.read", async (req, actor, c) => ({ body: await detail(c, actor, idParam(req)) })));
+
+  // Compare (A31b): two versions of one project, line by line, from their stored customer views only (never a re-price). Amounts are
+  // structured fields; stripAmounts drops them for a role that may not read amounts (job-scope.ts).
+  api.get("/quote-versions/:a/compare/:b", route("estimate.read", async (req, _actor, c) => {
+    const aId = String(req.params.a ?? "").toLowerCase();
+    const bId = String(req.params.b ?? "").toLowerCase();
+    if (!isUuid(aId) || !isUuid(bId)) throw new HttpError(404, "not_found", "Not found.");
+    const load = async (id: string): Promise<{ v: VersionRow; comparable: ComparableVersion }> => {
+      const v = await getVersion(c, id);
+      const { rows } = await c.query<{ customer_json: string }>("select customer_json from estimate_version where id = $1", [id]);
+      return {
+        v,
+        comparable: {
+          number: v.number,
+          state: v.state,
+          withdrawn: v.withdrawn,
+          pricing: { mode: v.pricing_mode, basis: v.price_basis },
+          validUntil: v.valid_until,
+          customer: customerFromCanonical(rows[0]!.customer_json),
+        },
+      };
+    };
+    const a = await load(aId);
+    const b = await load(bId);
+    // A version on another project answers as a missing id does, so the compare never reveals that the other id exists.
+    if (a.v.project_id !== b.v.project_id) throw new HttpError(404, "not_found", "Not found.");
+    return { body: { compare: compareVersions(a.comparable, b.comparable) } };
+  }));
+
+  /** An optional typed valid-until: an ISO calendar date, or null when none was typed. */
+  const typedValidUntil = (value: unknown): string | null => {
+    if (value === undefined || value === null) return null;
+    const ok = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+    if (!ok) throw new HttpError(400, "invalid", "validUntil is a date written YYYY-MM-DD.");
+    return value;
+  };
 
   // Approve: Owner/Admin only. Renders the customer PDF once, stores its bytes, binds document_sha256. Never accepts.
   api.post("/quote-versions/:id/approve", route("estimate.approve", async (req, actor, c) => {
@@ -948,7 +1001,12 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         body: { error: "total_unknown", message: `A version with an unknown total cannot be approved: ${reasons.join("; ")}.`, reasons },
       };
     }
-    const { dated, validUntil } = await holdDays(c, v.hold_days);
+    // The approver may type the valid-until date (question 4); with none typed it is the approval day plus the frozen hold days,
+    // computed in SQL (null while hold days are unset). A typed date before the approval's local day is refused.
+    const { dated, validUntil: defaultValidUntil } = await holdDays(c, v.hold_days);
+    const typed = typedValidUntil(b.validUntil);
+    if (typed !== null && typed < dated) throw new HttpError(400, "invalid", `validUntil ${typed} is before the approval day ${dated}; the price cannot be valid before it is approved.`);
+    const validUntil = typed ?? defaultValidUntil;
     let pdf: Uint8Array;
     let documentJson: string;
     if (v.amends_id !== null) {
@@ -1014,6 +1072,27 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       return { body: { version: versionHeader(await getVersion(c, id)) } };
     });
   api.post("/quote-versions/:id/return", close("returned"));
+
+  // Withdraw (A31b): the preparer takes back a quote version still waiting for approval. Written as the returned state with the
+  // withdrawn flag (the guard allows it for the preparer only, on a quote version, from a draft). No "returned" notice goes out: the
+  // waiting notice closes because its version is no longer a draft.
+  api.post("/quote-versions/:id/withdraw", route("estimate.prepare", async (req, actor, c) => {
+    const id = idParam(req);
+    const b = obj(req.body);
+    // A blank or whitespace reason takes the default, as an absent one does.
+    const typed = b.reason === undefined || b.reason === null || (typeof b.reason === "string" && b.reason.trim() === "") ? null : line(b, "reason", 500);
+    const v = await lockedVersion(c, id);
+    if (v.prepared_by !== actor.userId) throw new HttpError(403, "forbidden", "Only the person who prepared a version withdraws it; the Owner or an Admin voids instead.");
+    if (v.amends_id !== null) throw new HttpError(409, "not_withdrawable", "A change order is not withdrawn; the Owner or an Admin returns or voids it.");
+    if (v.state !== "draft") throw new HttpError(409, "not_draft", `Version ${v.number} is ${v.state}; only a draft is withdrawn.`);
+    const { rows } = await c.query(
+      "update estimate_version set state = 'returned', state_reason = $1, withdrawn = true where id = $2 and revision = $3 returning id",
+      [typed ?? "Withdrawn by the preparer", id, v.revision],
+    );
+    if (!rows[0]) return staleOrMissing(c, "estimate_version", id);
+    await recordStep(c, v.project_id);
+    return { body: { version: versionHeader(await getVersion(c, id)) } };
+  }));
   api.post("/quote-versions/:id/void", close("voided"));
 
   // Accept: Owner/Admin records the customer's acceptance with manual evidence bound to the document hash. One
@@ -1138,6 +1217,80 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       res.setHeader("x-rooftec-document-sha256", row.sha256);
       res.setHeader("x-content-type-options", "nosniff");
       res.end(row.pdf);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Signed copy (A31b): the customer's signed copy of an approved or issued quote version, attached by the Owner, an Admin or the member who
+  // handed it over. The route asks what the 059 guard asks, so a refusal is a 403 or 409 with a plain reason, never the guard's raw error.
+  const COPY_METHODS = ["pdf_returned", "field_form_photo", "paper_in_person"] as const;
+  api.post(
+    "/quote-versions/:id/signed-copy",
+    rawUpload({ db, auth }, "delivery.handover", async (req, actor, c, file) => {
+      const id = idParam(req);
+      const method = String(req.headers["x-rooftec-method"] ?? "");
+      if (!(COPY_METHODS as readonly string[]).includes(method)) throw new HttpError(400, "invalid", `x-rooftec-method must be one of ${COPY_METHODS.join(", ")}.`);
+      await jobScopeFor(c, actor, "delivery.handover", req); // A15: Sales act on a job they sold
+      const v = await lockedVersion(c, id);
+      const handedOver = actor.role === "owner_admin" ? true : ((await c.query("select 1 from delivery where version_id = $1 and handed_by = $2 limit 1", [id, actor.userId])).rowCount ?? 0) > 0;
+      if (!handedOver || (actor.role !== "owner_admin" && actor.role !== "estimator" && actor.role !== "project_manager")) {
+        throw new HttpError(403, "forbidden", "Only the Owner, an Admin or the member who handed this quote over attaches its signed copy.");
+      }
+      const fileSha = sha256Hex(file.bytes);
+      const requestSha256 = sha256Hex(canonicalJson({ versionId: id, method, mediaType: file.mediaType, sha256: fileSha }));
+      const cols = "id, version_id, method, media_type, byte_size, sha256, document_sha256, created_by, created_at";
+      type CopyRow = { id: string; version_id: string; method: string; media_type: string; byte_size: number; sha256: string; document_sha256: string; created_by: string; created_at: Date };
+      const view = (r: CopyRow) => ({ id: r.id, versionId: r.version_id, method: r.method, mediaType: r.media_type, byteSize: r.byte_size, sha256: r.sha256, documentSha256: r.document_sha256, createdAt: r.created_at.toISOString() });
+      const { rows: keyed } = await c.query<CopyRow & { request_sha256: string }>(`select ${cols}, request_sha256 from quote_signed_copy where idempotency_key = $1`, [file.key]);
+      if (keyed[0]) {
+        if (keyed[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+        return { body: { file: view(keyed[0]) } };
+      }
+      if (v.amends_id !== null) throw new HttpError(409, "not_quote", "A change order's signed file is its returned file; this is for a quote version.");
+      if (v.state !== "approved" && v.state !== "issued") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.withdrawn ? "withdrawn" : v.state}; only an approved or issued quote takes a signed copy.`);
+      if (v.document_sha256 === null) throw new HttpError(409, "version_closed", "This version has no customer document yet.");
+      const { rows } = await c.query<CopyRow>(
+        `insert into quote_signed_copy (company_id, version_id, method, media_type, bytes, byte_size, sha256, document_sha256, idempotency_key, request_sha256)
+         values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+         on conflict (company_id, version_id, sha256) do nothing returning ${cols}`,
+        [id, method, file.mediaType, file.bytes, file.bytes.length, fileSha, v.document_sha256, file.key, requestSha256],
+      );
+      if (rows[0]) {
+        await recordStep(c, v.project_id);
+        return { status: 201, body: { file: view(rows[0]) } };
+      }
+      const { rows: same } = await c.query<CopyRow>(`select ${cols} from quote_signed_copy where version_id = $1 and sha256 = $2`, [id, fileSha]);
+      return { body: { file: view(same[0]!) } };
+    }),
+  );
+
+  // The signed copy's bytes, as stored, for the Owner, an Admin and the member who attached it; sandboxed, never cached.
+  api.get("/quote-versions/:id/signed-copy", async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
+      const id = idParam(req);
+      const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        await jobScopeFor(c, actor, "estimate.read", req);
+        const { rows } = await c.query<{ bytes: Buffer; media_type: string; sha256: string; created_by: string }>(
+          "select bytes, media_type, sha256, created_by from quote_signed_copy where version_id = $1 order by created_at desc, id limit 1",
+          [id],
+        );
+        return rows[0];
+      });
+      if (!row) throw new HttpError(404, "not_found", "Not found.");
+      if (actor.role !== "owner_admin" && row.created_by !== actor.userId) throw new HttpError(403, "forbidden", "Only the Owner, an Admin or the member who attached the signed copy opens it.");
+      const ext = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" }[row.media_type] ?? "bin";
+      res.status(200);
+      res.setHeader("content-type", row.media_type);
+      res.setHeader("content-length", String(row.bytes.length));
+      res.setHeader("content-disposition", `attachment; filename="signed-copy-${row.sha256.slice(0, 12)}.${ext}"`);
+      res.setHeader("content-security-policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
+      res.setHeader("cache-control", "private, no-store");
+      res.setHeader("etag", `"${row.sha256}"`);
+      res.setHeader("x-rooftec-file-sha256", row.sha256);
+      res.setHeader("x-content-type-options", "nosniff");
+      res.end(row.bytes);
     } catch (error) {
       next(error);
     }

@@ -300,3 +300,12 @@ export function authorize(actor: Actor | null, action: Action): Actor {
   if (!can(actor, action)) throw new HttpError(403, "forbidden", "Your role does not allow this.");
   return actor;
 }
+
+/**
+ * A32: customer paper (a quote, an agreement, its notice and execution record, a change order, an invoice, a receipt, a credit memo) is never
+ * opened by the General contractor, with a stored permission or without one (plan A32). Called by the list and by the quote and agreement document routes.
+ */
+export const refusesCustomerPaper = (actor: Actor): boolean => actor.role === "general_contractor";
+export function refuseCustomerPaper(actor: Actor): void {
+  if (refusesCustomerPaper(actor)) throw new HttpError(403, "forbidden", "Customer papers are not opened by a General contractor.");
+}

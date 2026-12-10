@@ -39,6 +39,7 @@ import { registerSupportRoutes } from "./support";
 import { registerNoteRoutes } from "./tools/notes";
 import { registerTaskRoutes } from "./tools/tasks";
 import { registerSearchRoutes } from "./search";
+import { registerDocumentRoutes } from "./documents";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -372,7 +373,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerTaskRoutes(api, route);
   registerIndexDeleteRoutes(api, route); // A47: delete a retired job, restore a deleted one
   registerIndexListRoutes(api, route, binaryRoute); // A47: the Index lists and "this list as CSV"
-  registerSearchRoutes(api, route); // A20b: the shell's search box
+  registerDocumentRoutes(api, route, binaryRoute); // A32: a job's document list and the inspection report
+registerSearchRoutes(api, route); // A20b: the shell's search box
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 

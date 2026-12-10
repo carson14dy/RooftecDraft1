@@ -53,7 +53,7 @@ import {
 
 import { type Auth, resolveActor } from "./auth";
 import { type SettingsFor } from "./settings";
-import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { jobScopeFor } from "./job-scope";
 import { noticeVersionEvent } from "./notifications";
 import { isUuid, withTenant } from "./db";
@@ -1069,6 +1069,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   api.get("/quote-versions/:id/document.pdf", async (req: Request, res: Response, next: NextFunction) => {
     try {
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
+      refuseCustomerPaper(actor); // A32: customer paper is not the General contractor's
       const id = idParam(req);
       const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
         await jobScopeFor(c, actor, "estimate.read", req); // A15: Sales open a customer document only on a job they sold

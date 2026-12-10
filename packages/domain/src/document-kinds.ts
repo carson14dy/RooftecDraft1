@@ -1,8 +1,7 @@
-import type { MemberRole } from "./access";
 import type { TemplateKind } from "./document-templates.generated";
 
-// The customer document kinds the engine has wording for (A32b, plan 1.4e), the ones it does not, who may open what,
-// and which language a paper may print in. Pure.
+// The customer document kinds the engine has wording for (A32b, plan 1.4e), the ones it does not and which language a paper
+// may print in. Pure. Who may open a kind is not decided here: the server checks of each document's own route are the one authority (A32).
 
 export interface DocumentKindInfo {
   readonly kind: TemplateKind;
@@ -52,20 +51,6 @@ export const NOT_SWITCHED_ON: readonly { readonly name: string; readonly docId: 
   { name: "Notice of project commencement", docId: "D23", reason: "Off by default." },
   { name: "Emergency work authorization", docId: "D12", reason: "No emergency work authorization is issued (question 45, Path B)." },
 ];
-
-/** The kinds a General contractor opens (plan A32): the crew-side papers, never a price or a signature of the customer. */
-const GENERAL_CONTRACTOR_OPENS: readonly DocumentKind[] = ["pick_list", "work_order", "inspection_report", "certificate", "warranty"];
-
-/**
- * Whether a role may open a kind of document. The General contractor opens the five above and is refused on every
- * other kind, the quote, the agreement, the change order, the invoice, the receipt and the credit memo among them.
- * The Owner or an Admin opens every kind. Every other role is refused here until A32's role filter names what it opens.
- */
-export function mayOpen(role: MemberRole, kind: DocumentKind): boolean {
-  if (role === "owner_admin") return true;
-  if (role === "general_contractor") return GENERAL_CONTRACTOR_OPENS.includes(kind);
-  return false;
-}
 
 export type PaperLanguage = "en" | "es";
 export type PaperLanguageChoice = { readonly ok: true; readonly language: PaperLanguage } | { readonly ok: false; readonly reason: string };

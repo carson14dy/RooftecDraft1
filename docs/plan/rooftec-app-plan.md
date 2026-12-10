@@ -1604,6 +1604,7 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Files: `server/approvals.ts` (quotes waiting, change orders, work orders, readiness); `server/paperwork-dates.ts` (clocks, valid-until, refund, lien, across jobs); approval notices.
 - Tests: dates equal the domain clock results (named cases, `s31-holiday-clocks`); a returned item goes back to its preparer; the Approvals card lists waiting quote versions for the Owner, an Admin and a Project manager, and waiting change orders for the Owner and an Admin only.
 - Totals routes (A16a): the paperwork and Reports totals routes (`/reports`, `/dashboard`) use `totals(handler)`; the sweep in `a16a-visibility` checks them.
+- Clock banner (A25b, 2026-12-10): A26 owns the Dashboard clock banner. Its literal runs " Mon 2:10 pm · " and " Tue 11:59 pm" under `.sv-leg span` need the same child-selector re-pin as A25b's `.sv-agnow > span`; A22's feed already returns the clock chips.
 - Done when: every Dashboard card except the two waiting ones matches for all four people. The Dashboard reaches "screen done" when A41 and A44b have wired those two.
 
 ### Stage 7. Pipeline tab

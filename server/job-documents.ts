@@ -155,8 +155,8 @@ export async function mayOpenProjectFile(c: pg.PoolClient, actor: Actor, project
 export function registerJobDocumentRoutes(api: express.Router, route: Route, deps: { db: pg.Pool; auth: Auth; blobs: BlobStore }): void {
   const { db, auth, blobs } = deps;
 
-  // A project's document (A28 S3, W34: Add file). Owner/Admin any kind; the Project manager any kind but a supplier file; Sales on a job they
-  // sold; the General contractor on a job assigned to him; Crew only the four field kinds and only on a job assigned to them. The database's
+  // A project's document (A28 S3, W34: Add file). Owner/Admin any kind. Of the four W34 kinds the Project manager files any but a supplier file,
+  // Sales on a job they sold, the General contractor on a job assigned to him; an older kind only the Owner/Admin and Crew; Crew only the four field kinds and only on a job assigned to them. The database's
   // guard (102) asks the same again. Every role holds company.read; the role and job checks below and in the guard decide.
   api.post(
     "/projects/:id/job-documents",
@@ -169,6 +169,8 @@ export function registerJobDocumentRoutes(api: express.Router, route: Route, dep
       if (!(PROJECT_DOCUMENT_KINDS as readonly string[]).includes(kind)) {
         throw new HttpError(400, "invalid", `x-rooftec-kind must be one of ${PROJECT_DOCUMENT_KINDS.join(", ")}.`);
       }
+      // An older operational kind keeps its pre-A28 filers: the Owner or an Admin, and Crew (the four field kinds) on an assigned job.
+      if (!isW34Kind(kind) && actor.role !== "owner_admin" && actor.role !== "crew") throw new HttpError(403, "forbidden", "Your role does not add this kind of file.");
       if (kind === "supplier_file" && actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin adds a supplier file.");
       const fileName = fileNameOf(req.headers["x-rooftec-file-name"]);
       const { rows: project } = await c.query("select 1 from project where id = $1", [projectId]);

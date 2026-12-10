@@ -3,6 +3,7 @@ import type pg from "pg";
 
 import {
   BUILDING_INDEX_WORDS,
+  CANVASS_RESULTS,
   CANVASS_STATUS_WORDS,
   CANVASS_STATUSES,
   CANVASS_WORDS,
@@ -12,7 +13,11 @@ import {
   canvassCsv,
   checkStatusChange,
   directionsLinks,
+  DNK_REASONS,
+  type DnkReason,
+  dnkReasonWords,
   isCanvassStatus,
+  isDnkReason,
 } from "@rooftec/domain";
 
 import { obj } from "../agreements";
@@ -23,11 +28,13 @@ import { isUuid } from "../db";
 import { type Handler, idParam } from "../http";
 import { sha256Hex } from "../quote-pdf";
 import { idempotency, printable } from "../quotes";
+import { isCalendarDay, registerWalkListRoutes } from "./walk-list";
 
 /**
  * Canvassing (MX4): the company's statuses, notes and assignments on buildings of the shared index, territories,
  * selections and the export. Every row is the company's own, under row-level security; the index stays shared.
- * The database guards the rules too (migration 024): roles, Do not knock is permanent, and a knock needs a licence.
+ * The database guards the rules too (migrations 024 and 152): roles, Do not knock is permanent and needs a reason, and a
+ * knock needs a licence. The per-request cap of 500 buildings is a route rule only: a database check has no request to count.
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -40,7 +47,7 @@ const MAX_BOX = 0.2;
 
 /** The latest status and assignment of each building, for this company (row-level security keeps it so). */
 const CURRENT = `
-  status as (select distinct on (building_id) building_id, status, at from canvass_event where kind = 'status' order by building_id, seq desc),
+  status as (select distinct on (building_id) building_id, status, dnk_reason, at from canvass_event where kind = 'status' order by building_id, seq desc),
   assigned as (select distinct on (building_id) building_id, assigned_to, at from canvass_event where kind = 'assign' order by building_id, seq desc),
   notes as (select building_id, count(*)::int as n from canvass_event where kind = 'note' group by building_id),
   last as (select building_id, max(at) as at from canvass_event group by building_id)`;
@@ -95,8 +102,8 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string) {
     [buildingId],
   );
   if (!b.rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  const events = await c.query<{ id: string; kind: string; status: CanvassStatus | null; note: string | null; assigned_to: string | null; assigned_name: string | null; actor_name: string | null; at: string }>(
-    `select e.id, e.kind, e.status, e.note, e.assigned_to, an.name as assigned_name, n.name as actor_name, e.at
+  const events = await c.query<{ id: string; kind: string; status: CanvassStatus | null; dnk_reason: DnkReason | null; note: string | null; assigned_to: string | null; assigned_name: string | null; actor_name: string | null; at: string }>(
+    `select e.id, e.kind, e.status, e.dnk_reason, e.note, e.assigned_to, an.name as assigned_name, n.name as actor_name, e.at
        from canvass_event e
        left join company_member_names() n on n.user_id = e.actor
        left join membership am on am.id = e.assigned_to
@@ -112,6 +119,8 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string) {
     status: status?.status ?? null,
     statusWords: status?.status ? CANVASS_STATUS_WORDS[status.status] : "Not visited",
     statusAt: status?.at ?? null,
+    dnkReason: status?.status === "do_not_knock" ? status.dnk_reason : null,
+    dnkReasonWords: status?.status === "do_not_knock" ? dnkReasonWords(status.dnk_reason) : null,
     assignedTo: assign?.assigned_to ?? null,
     assignedName: assign?.assigned_to ? assign.assigned_name : null,
     history: events.rows.map((e) => ({
@@ -119,6 +128,8 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string) {
       kind: e.kind,
       status: e.status,
       statusWords: e.status ? CANVASS_STATUS_WORDS[e.status] : null,
+      dnkReason: e.status === "do_not_knock" ? e.dnk_reason : null,
+      dnkReasonWords: e.status === "do_not_knock" ? dnkReasonWords(e.dnk_reason) : null,
       note: e.note,
       assignedTo: e.assigned_to,
       assignedName: e.assigned_to ? e.assigned_name : null,
@@ -236,7 +247,16 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
         ...(await buildingCanvass(c, id)),
         me: { licence: await myLicence(c), canManage: can(a, "canvass.manage") },
         canvassers: can(a, "canvass.manage") ? (await canvassers(c)).map((m) => ({ id: m.id, name: m.name, role: m.role })) : [],
-        statuses: CANVASS_STATUSES.map((s) => ({ id: s, words: CANVASS_STATUS_WORDS[s] })),
+        statuses: CANVASS_RESULTS.map((r) => ({
+          id: r.key,
+          words: r.words,
+          wordsKey: r.wordsKey,
+          countsAsKnock: r.countsAsKnock,
+          needsLicence: r.needsLicence,
+          locksBuilding: r.locksBuilding,
+          offersLead: r.offersLead,
+        })),
+        dnkReasons: DNK_REASONS.map((r) => ({ id: r.key, words: r.words, wordsKey: r.wordsKey })),
         words: CANVASS_WORDS,
       },
     };
@@ -249,11 +269,27 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     const key = idempotency(b);
     const kind = b.kind;
     let status: CanvassStatus | null = null;
+    let dnkReason: DnkReason | null = null;
+    let dnkReasonMissing = false;
     let note: string | null = null;
     let assignedTo: string | null = null;
     if (kind === "status") {
       if (!isCanvassStatus(b.status)) throw new HttpError(400, "invalid", `status must be one of ${CANVASS_STATUSES.join(", ")}.`);
       status = b.status;
+      // W20: a new Do not knock says why (Sign posted, or Asked not to return); no other status takes a reason.
+      if (status === "do_not_knock") {
+        const needed = `dnkReason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`;
+        if (b.dnkReason === undefined || b.dnkReason === null) {
+          // A missing reason is refused only after the replay lookup below: a retry of an event sent before migration 152 replays.
+          dnkReasonMissing = true;
+        } else if (isDnkReason(b.dnkReason)) {
+          dnkReason = b.dnkReason;
+        } else {
+          throw new HttpError(400, "dnk_reason_required", needed);
+        }
+      } else if (b.dnkReason !== undefined && b.dnkReason !== null) {
+        throw new HttpError(400, "invalid", "dnkReason goes only with Do not knock.");
+      }
     } else if (kind === "note") {
       if (typeof b.note !== "string" || !b.note.trim() || b.note.length > 1000) throw new HttpError(400, "invalid", "note is 1 to 1000 characters.");
       note = printable(b.note.trim(), "note");
@@ -263,8 +299,12 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     } else {
       throw new HttpError(400, "invalid", "kind must be status, note or assign.");
     }
-    const requestSha256 = sha256Hex(canonicalJson({ buildingId, kind, status, note, assignedTo }));
+    // A42a-1: the reason joins the fingerprint only when given, so a retry of an event sent before migration 152 (no reason) still replays.
+    const requestSha256 = sha256Hex(canonicalJson(dnkReason === null ? { buildingId, kind, status, note, assignedTo } : { buildingId, kind, status, dnkReason, note, assignedTo }));
     if (await priorEvent(c, key, requestSha256)) return { status: 200, body: { replayed: true, canvass: await buildingCanvass(c, buildingId) } };
+    if (dnkReasonMissing) {
+      throw new HttpError(400, "dnk_reason_required", `dnkReason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`);
+    }
     const exists = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
     if (status !== null) {
@@ -273,13 +313,13 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
         "select status from canvass_event where building_id = $1 and kind = 'status' order by seq desc limit 1",
         [buildingId],
       );
-      const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile);
+      const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile, dnkReason);
       if (!check.ok) throw new HttpError(409, check.code, check.message);
     }
     await c.query(
-      `insert into canvass_event (company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor)
-       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, app_user_id())`,
-      [buildingId, kind, status, note, assignedTo, key, requestSha256],
+      `insert into canvass_event (company_id, building_id, kind, status, dnk_reason, note, assigned_to, idempotency_key, request_sha256, actor)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, app_user_id())`,
+      [buildingId, kind, status, dnkReason, note, assignedTo, key, requestSha256],
     );
     return { status: 201, body: { replayed: false, canvass: await buildingCanvass(c, buildingId) } };
   }));
@@ -308,6 +348,8 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     return { status: 201, body: { replayed: false, assigned: buildingIds.length } };
   }));
 
+  registerWalkListRoutes(api, route);
+
   api.get("/canvass/selection", route("canvass.read", async (req, _a, c) => ({ body: await selection(c, req.query) })));
 
   // Territories.
@@ -330,12 +372,18 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     const name = printable(b.name.trim(), "name");
     const [west, south, east, north] = box(b);
     const assignedTo = membershipField(b.assignedTo ?? null, "assignedTo");
+    // A42a-2: the storm day the territory was made for (a calendar day), so a storm walk list leaves its buildings out.
+    let stormDay: string | null = null;
+    if (b.stormDay !== undefined && b.stormDay !== null) {
+      if (!isCalendarDay(b.stormDay)) throw new HttpError(400, "invalid", "stormDay is a calendar day, YYYY-MM-DD.");
+      stormDay = b.stormDay;
+    }
     const taken = await c.query("select 1 from territory where lower(name) = lower($1) and retired_at is null", [name]);
     if (taken.rows[0]) throw new HttpError(409, "name_taken", "A territory with that name already exists.");
     const { rows } = await c.query<{ id: string }>(
-      `insert into territory (company_id, name, area, assigned_to, created_by)
-       values (app_company_id(), $1, st_makeenvelope($2, $3, $4, $5, 4326), $6, app_user_id()) returning id`,
-      [name, west, south, east, north, assignedTo],
+      `insert into territory (company_id, name, area, assigned_to, created_by, storm_day)
+       values (app_company_id(), $1, st_makeenvelope($2, $3, $4, $5, 4326), $6, app_user_id(), $7) returning id`,
+      [name, west, south, east, north, assignedTo, stormDay],
     );
     return { status: 201, body: { id: rows[0]!.id } };
   }));
@@ -386,9 +434,9 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
 
   // The company's canvass rows as CSV, with the index's credit. Owner/Admin.
   api.get("/canvass/export.csv", binary("canvass.manage", async (_req, _a, c) => {
-    const { rows } = await c.query<{ id: string; lat: number; lng: number; status: CanvassStatus | null; status_at: Date | null; assigned_name: string | null; notes: number | null; last_at: Date | null }>(
+    const { rows } = await c.query<{ id: string; lat: number; lng: number; status: CanvassStatus | null; dnk_reason: DnkReason | null; status_at: Date | null; assigned_name: string | null; notes: number | null; last_at: Date | null }>(
       `with ${CURRENT}
-       select b.id, st_y(b.location) as lat, st_x(b.location) as lng, s.status, s.at as status_at, an.name as assigned_name, nt.n as notes, l.at as last_at
+       select b.id, st_y(b.location) as lat, st_x(b.location) as lng, s.status, s.dnk_reason, s.at as status_at, an.name as assigned_name, nt.n as notes, l.at as last_at
          from last l
          join building_index b on b.id = l.building_id
          left join status s on s.building_id = l.building_id
@@ -403,6 +451,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
       lat: r.lat,
       lng: r.lng,
       status: r.status,
+      dnkReason: r.dnk_reason,
       statusAt: r.status_at ? new Date(r.status_at).toISOString() : null,
       assignedTo: r.assigned_name,
       notes: r.notes ?? 0,

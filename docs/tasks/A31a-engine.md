@@ -31,7 +31,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npm test` | 199 files passed (1 skipped); 3,377 tests passed, 5 skipped, 1 to do |
 | `npm run secrets:check`, `licenses:check`, `constants:check` | Passed (1,836 files; 182 production packages, no copyleft; four generated files match constants.md v0.6) |
 | Integration, first full run (head 36c44f3, PostgreSQL 16 + PostGIS 3.4 locally) | 133 of 135 files, 1,783 of 1,787 tests: `a15-job-scope.test.ts:76` and `a15-sweeps.test.ts:364, :471, :542` failed (both pass on main): `changedPrices[].value` reached a role whose customer amounts are withheld. Fixed in cf8fbcd |
-| Integration after the fix (head cf8fbcd) | `a15-job-scope`, `a15-sweeps`, `a31a-quote-engine`, `t12-quote-api`: 4 files, 76 tests passed. Full suite: see the line below |
+| Integration after the fix (head cf8fbcd) | `a15-job-scope`, `a15-sweeps`, `a31a-quote-engine`, `t12-quote-api`: 4 files, 76 tests passed. Full suite `npm run test:integration` on a fresh database: 135 files, 1,788 tests passed (1,219 s) |
+| After merging main `e5cb610` (A29) | `npm run typecheck` clean; `npm test` 3,377 passed, 5 skipped, 1 to do; integration `a15-sweeps`, `a15-job-scope`, `a31a-quote-engine`, `t12-quote-api`, `a29-lead-engine`, `a47-purge`, `t9-export-restore`: 7 files, 190 tests passed |
 | Review | One review (no blocker; one should-fix for these records, three nits); the SQL cutoff and the role-refusal assertion fixed, the concurrent-write limit recorded as an open item |
 
 ## Defects

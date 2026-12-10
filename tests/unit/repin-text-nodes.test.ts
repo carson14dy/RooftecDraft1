@@ -181,6 +181,7 @@ function holeWrappers(html: string, names: string[]): Array<{ name: string; wrap
  *   wrapper computes the value it inherits anyway; nothing between them sets white-space (the sheets above have no rule for it on .sv-num).
  * Measured: the pixel A/B of the Dashboard cases at 1440 and 390 px (docs/changes/2026-12-09-a25a-dashboard.md).
  */
+// Approved by the coordinator on 2026-12-10 (pull request 95, merged as 04ebe51); A25b owns the banner when it goes live.
 const EXEMPT: Record<string, string[]> = {
   "pgClockBanner.job": [".sv-leg span {min-width:0}", "@media (max-width:640px) .sv-leg span {white-space:normal}"],
 };

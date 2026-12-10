@@ -17,6 +17,7 @@ import { NAV_OF } from "../../app/shell/links";
 import { viewerFrom } from "../../app/lib/viewer";
 import { SampleOffice, sampleFrameInput, withInstance } from "../../app/sample/office";
 import { viewerRecord } from "../support/viewer-record";
+import { rewrittenLogic } from "./rewritten-logic";
 
 type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageBody?: Screen; PageAfter?: Screen };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/*.tsx");
@@ -38,8 +39,9 @@ const frame = (v: Bag) => strip(renderToStaticMarkup(createElement(Fragment, nul
 async function load(name: string) {
   vi.resetModules();
   const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
-  const l = await logics[`../../app/ui/legacy/${name}.logic.ts`]!();
-  return { s, L: l.default };
+  // Settings' logic was rewritten (tools/port REWRITTEN, A50b): the sample build's class stands on the design's shared shell logic.
+  const L = name === "Settings" ? await rewrittenLogic(name, logics) : (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default;
+  return { s, L };
 }
 
 /** The design's bag for a board, with its logic instance (withInstance), after `prep` edits the logic's state. */

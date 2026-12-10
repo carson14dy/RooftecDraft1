@@ -24,7 +24,7 @@ const PITCH_LABELS = ["measured", "entered"] as const;
 
 export const STRUCTURE_COLUMNS = "id, property_id, name, kind, revision";
 export const SECTION_COLUMNS = `id, structure_id, name, pitch::text as pitch, pitch_low::text as pitch_low, pitch_high::text as pitch_high,
-  pitch_high_inclusive, pitch_label, pitch_source, pitch_at, stories, layers, system, eave_overhang_in::text as eave_overhang_in,
+  pitch_high_inclusive, pitch_label, pitch_source, pitch_at, pitch_reason, stories, layers, system, eave_overhang_in::text as eave_overhang_in,
   excluded_from_scope, exclusion_reason, revision`;
 
 export function structureView(r: Record<string, unknown>) {
@@ -43,6 +43,7 @@ export function sectionView(r: Record<string, unknown>) {
     pitchLabel: r.pitch_label,
     pitchSource: r.pitch_source,
     pitchAt: r.pitch_at,
+    pitchReason: r.pitch_reason,
     stories: r.stories,
     layers: r.layers,
     system: r.system,
@@ -196,7 +197,7 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
         structures: await q(`select s.id, s.name, s.kind, s.revision,
                                coalesce(json_agg(json_build_object('id', r.id, 'name', r.name, 'pitch', r.pitch::text, 'pitchSource', r.pitch_source,
                                  'pitchLow', r.pitch_low::text, 'pitchHigh', r.pitch_high::text, 'pitchHighInclusive', r.pitch_high_inclusive,
-                                 'pitchLabel', r.pitch_label, 'stories', r.stories, 'layers', r.layers, 'system', r.system,
+                                 'pitchLabel', r.pitch_label, 'pitchReason', r.pitch_reason, 'stories', r.stories, 'layers', r.layers, 'system', r.system,
                                  'excluded', r.excluded_from_scope, 'exclusionReason', r.exclusion_reason, 'revision', r.revision)
                                  order by r.created_at) filter (where r.id is not null), '[]') as sections
                              from structure s left join roof_section r on r.structure_id = s.id
@@ -318,6 +319,7 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
     }
     const rev = revision(b);
     const sets: Array<[string, unknown, string?]> = [];
+    const at0 = (col: string) => sets.findIndex(([name]) => name === col);
     if (b.name !== undefined) sets.push(["name", text(b, "name", 100)]);
     const pitchKeys = ["pitch", "pitchLow", "pitchHigh", "pitchHighInclusive", "pitchLabel", "pitchSource"];
     let sourceSent = false;
@@ -353,6 +355,20 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
       throw new HttpError(400, "invalid", "Send exclusionReason together with excluded.");
     }
     if (!sets.length) throw new HttpError(400, "invalid", "Nothing to change.");
+    // A30: a reason sent with a pitch change or retraction is kept with the section and in the audit history; it is never required here
+    // (the old Measure screen sends none; the new screen's sheet asks for one). A change without one clears the earlier reason.
+    if (at0("pitch") >= 0) {
+      const reason = optionalText(b, "reason", 500);
+      const cols = ["pitch", "pitch_low", "pitch_high", "pitch_high_inclusive", "pitch_label"];
+      const { rows: before } = await c.query<{ unchanged: boolean }>(
+        `select row(pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label) is not distinct from row(${cols.map((col, i) => `$${i + 1}::${sets[at0(col)]![2]}`).join(", ")}) as unchanged
+           from roof_section where id = $${cols.length + 1}`,
+        [...cols.map((col) => sets[at0(col)]![1]), id],
+      );
+      if (before[0] && !before[0].unchanged) {
+        sets.push(["pitch_reason", reason ?? null, "text"]);
+      }
+    }
     const assignments = sets.map(([col, , cast], i) => `${col} = $${i + 1}${cast ? `::${cast}` : ""}`);
     const at = (col: string) => sets.findIndex(([name]) => name === col);
     if (at("pitch") >= 0) {

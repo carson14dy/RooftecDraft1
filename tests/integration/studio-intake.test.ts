@@ -343,6 +343,14 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
       expect(fixed.status, JSON.stringify(fixed.body)).toBe(201);
       expect(has(fixed.body.warnings)).toBe(true);
       expect(has((await w.request(w.ownerA, "GET", `/api/projects/${job.projectId}/draft-quote`)).body.warnings)).toBe(true);
+      // Retract, then enter the section's own area by hand: that value is not a studio total, so the warning clears.
+      const retracted = await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/measurements`, {
+        sectionId: job.sections.A, kind: "roof_area", method: "sloped_area_on_roof", source: "Synthetic tape", retract: true, supersedes: fixed.body.measurement.id, reason: "Synthetic: wrong roof",
+      });
+      expect(retracted.status, JSON.stringify(retracted.body)).toBe(201);
+      const own = await area(job.sections.A, "900", { supersedes: retracted.body.measurement.id, reason: "Synthetic: the front section only" });
+      expect(own.status, JSON.stringify(own.body)).toBe(201);
+      expect(has(own.body.warnings)).toBe(false);
     });
 
     it("warns for a draft-1 studio total (typed_report_total, entered) beside another section's area", async () => {

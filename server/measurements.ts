@@ -225,12 +225,14 @@ export interface RoofInput {
 export function roofToDraftInput(roof: Roof): RoofInput {
   const current = currentMeasurements(roof.measurements.map(domainRow));
   // A studio whole-roof total stays one after a hand correction: the flag follows the chain back to any row a studio confirmation wrote, so the
-  // double-count warning does not stop while both areas still count (done gate, 2026-12-10). Nonblocking, so a warning that errs toward showing is safe.
+  // double-count warning does not stop while both areas still count (done gate, 2026-12-10). The walk stops at a retraction: a value entered by hand
+  // after the studio total was retracted is the section's own area, so retract-then-re-enter clears the warning.
   const rowById = new Map(roof.measurements.map((m) => [m.id, m]));
   const chainFromStudio = (id: string): boolean => {
     const seen = new Set<string>();
     for (let m = rowById.get(id); m !== undefined && !seen.has(m.id); m = m.supersedesId === null ? undefined : rowById.get(m.supersedesId)) {
       if (m.fromStudio === true) return true;
+      if (m.retracted) return false;
       seen.add(m.id);
     }
     return false;

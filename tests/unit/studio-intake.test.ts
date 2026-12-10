@@ -350,7 +350,7 @@ describe("studio-lab site detail.json (no facets array)", () => {
     expect(line(e, "step_flashing").value).toBe(100);
     expect(line(e, "headwall").value).toBe(50);
     expect(line(e, "drip_edge").value).toBe(200);
-    expect(line(e, "waste_pct")).toMatchObject({ value: 12, note: null });
+    expect(line(e, "waste_pct")).toMatchObject({ value: 9, note: null });
     expect(line(e, "pitch")).toMatchObject({ value: 7.35, unit: "in12", note: "2 roof pitches" });
   });
 

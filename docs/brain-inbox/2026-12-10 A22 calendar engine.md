@@ -1,0 +1,33 @@
+# A22, Calendar and bookings engine (2026-12-10)
+
+- Mission: A22 engine only, server side (no screens); tier L; chain of command; branch `claude/a22-calendar-engine`; PR 98. CI result pending at the time of this note (unchecked).
+- Who: Explore x2 (recon), builder x1, checker x1, reviewer x2 (review and re-check), fixer x1; advisor gates: plan (2 rounds) and done. Coordinator (Opus) tiered and accepted. Scribe wrote this note.
+- What: calendar feed of the schedule (read-only, W9 crewOverlap); calendar events; visits; accepted bookings; SD, FTC, hold and refund chips read from deadline_clock with no amounts; booking requests with accept, decline, reschedule and match; availability; booking contact (409 `booking_contact_missing` when absent). Notices `booking_request` and `booking_decided`.
+- When (`git log --oneline -5`, branch):
+  - 0b270b2 review fixes: job rows need project.read; booking address and notes only to deciders; booking bell
+  - 28f98b5 task record, change note, CURRENT_STATE
+  - 84179d1 merge of origin/main into the branch
+  - 1ed3e8f engine: calendar events, booking requests, availability, booking contact (migration 090, server/tools/calendar.ts)
+  - 38b509d merge of PR 102 (base)
+- Where: repo `RooftecDraft1`, branch `claude/a22-calendar-engine`. Files as reported by the coordinator: migration 090 (`calendar_event`, `booking_request`, `booking_availability`, `company_booking_value`; `index_purge_project` redefined as 074 plus A22 lines, so any later redefinition starts from 090's body); `server/tools/calendar.ts`; actions `calendar.read`, `calendar.write`, `calendar.office`, `booking.decide`, `booking.settings`. Other paths not listed (unchecked).
+- Why: give the office and crew one calendar of schedule, visits and booking requests, with the paperwork clocks shown as read-only chips.
+- How:
+  - Checks, as reported by the coordinator (not re-run by the scribe): typecheck pass; unit 3426 pass; 10 integration files, 198 pass; a22 tests 24/24 after fixes; secrets, licences and constants pass.
+  - Local PostgreSQL 16 with PostGIS was installed from the Ubuntu archive in a cloud container (`apt-get install postgresql-16-postgis-3`, then upgrade `postgresql-16` so the server matches the PostGIS build; initdb in a postgres-owned directory). Lesson kept for the next session.
+  - Verify again: `git log --oneline -5`; `npm run typecheck`; `npx vitest run` on the a22 test files; `npm run test:integration` with `TEST_DATABASE_URL` set.
+- Decisions for Carson's yes (choices by the coordinator under the recommended-reading rule, not by Carson):
+  - GC Calendar installs are `calendar_event` rows, because schedule_entry's DB guard admits only Owner/Admin (coordinator).
+  - Booking request is its own table, because inquiry has no time (coordinator).
+  - Chips are read-only; hold day = `due_at` in the agreement's zone, the same as the Agreement page (coordinator).
+  - Job rows need `project.read` (coordinator, review fix).
+  - Booking address and notes go only to `booking.decide` holders (coordinator, review fix; stricter than plan 1.4a).
+- Held: none recorded.
+- Cost: $0 (not measured).
+- Vault: DYT Brain (`../dyt-brain`) not reachable this session; this note is parked here. Finish steps (links, CHANGELOG line, check-publish, brain build) were skipped. Carry this note into `00 Inbox` when the vault is back.
+- Next (open items for Carson):
+  - GC production-schedule writes (A36a).
+  - "File as lead".
+  - Installment and lien days via A26.
+  - A49 hasBooking switch.
+  - GC not seeing booking address or notes (stricter than plan 1.4a).
+  - CI result on PR 98 (unchecked).

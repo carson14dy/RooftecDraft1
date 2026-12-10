@@ -109,12 +109,12 @@ const TABLES: TableSpec[] = [
   },
   { table: "roof_history_source", sql: "select id, company_id, entry_id, kind, given_by, claim, evidence, created_at from roof_history_source order by created_at, id" },
   { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until, merged_into, merged_by, merged_at, stop_call_at, stop_call_by, stop_text_at, stop_text_by, stop_email_at, stop_email_by from contact order by created_at, id" },
-  { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, revision, created_at from contact_point order by created_at, id" },
+  { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, consent_recorded_by, consent_recorded_at, revision, created_at from contact_point order by created_at, id" },
   {
     table: "project",
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, job_number,
-            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by,
+            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by, sales_language,
             deleted_at, deleted_by, delete_note
           from project order by created_at, id`,
   },
@@ -133,6 +133,7 @@ const TABLES: TableSpec[] = [
     table: "commission_rate",
     sql: "select id, company_id, company_lead_pct, found_by_pct, to_char(start_day, 'YYYY-MM-DD') as start_day, set_by, set_at from commission_rate order by start_day, id",
   },
+  { table: "project_sales_language_change", sql: "select seq, id, company_id, project_id, previous_language, new_language, note, changed_by, changed_at from project_sales_language_change order by seq" },
   { table: "project_lead_type", sql: "select seq, id, company_id, project_id, previous_lead_type, lead_type, reason, changed_by, changed_at from project_lead_type order by seq" },
   {
     table: "commission_line",
@@ -145,7 +146,7 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, project_id, stage, section_id, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state,
             blob_key, evidence_id, uploaded_by, synced_at, durable_at, created_at from photo order by captured_at, id`,
   },
-  { table: "appointment", sql: "select id, company_id, project_id, starts_at, ends_at, state, rescheduled_from, cancel_reason, revision, created_at from appointment order by created_at, id" },
+  { table: "appointment", sql: "select id, company_id, project_id, starts_at, ends_at, state, rescheduled_from, cancel_reason, arrived_at, arrived_by, confirm_note, revision, created_at from appointment order by created_at, id" },
   { table: "encounter_outcome", sql: "select id, company_id, project_id, appointment_id, kind, note, at, by_user_id from encounter_outcome order by at, id" },
   // The pricebook (T11): products and their append-only price events, prices in integer cents. The stored seq
   // counts every company's events, so the export numbers this company's events in order instead (review F14).

@@ -9,6 +9,7 @@ import { expect, test } from "@playwright/test";
 
 import { PAGES } from "./pages";
 import { gather, type Gathered, popupCountFault, readWords, wordHits } from "./run";
+import { pageTitle, parseShard, shardPages } from "./shard";
 
 const WORDS = readWords(readFileSync(new URL("./words.txt", import.meta.url), "utf8"));
 
@@ -30,12 +31,13 @@ function detect(viewport: string, url: string): { n: number; list: unknown[] } {
 
 export const CRAWL_TIMEOUT_MS = 1_500_000;
 
-for (const gp of PAGES) {
-  test.describe(`${gp.board} at ${gp.path} (${gp.view ?? "owner"})`, () => {
-    // The whole crawl of one page runs in its beforeAll, capped at 25 minutes. The pages run one after the other inside
-    // the canvas job's cap in ci.yml (60 minutes since A7b's twelve pages; 30 before), which also covers npm ci and the build, so a pull request and main crawl
-    // one page at depth full (the shell template: 13.3 and 14.1 minutes on 2 cores, 2026-11-28) and the rest at depth
-    // top (the Dashboard: about 3 minutes); pages.ts holds the budget and tests/visual/README.md the measurements.
+// CANVAS_GATE_SHARD=k/N (the canvas job of ci.yml): this process crawls its share of the pages (shard.ts); unset: all.
+for (const gp of shardPages(PAGES, parseShard(process.env.CANVAS_GATE_SHARD))) {
+  test.describe(pageTitle(gp), () => {
+    // The whole crawl of one page runs in its beforeAll, capped at 25 minutes. The pages of a shard run one after the other
+    // inside the canvas shard's cap in ci.yml (60 minutes), which also covers npm ci and the build, so a pull request and
+    // main crawl one page at depth full (the shell template: 13.3 and 14.1 minutes on 2 cores, 2026-11-28) and the rest at
+    // depth top (the Dashboard: about 3 minutes); pages.ts holds the budget and tests/visual/README.md the measurements.
     test.describe.configure({ mode: "serial", timeout: CRAWL_TIMEOUT_MS });
     let g: Gathered;
 

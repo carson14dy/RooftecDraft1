@@ -57,6 +57,22 @@ export async function storedValues(c: pg.PoolClient): Promise<Stored> {
 }
 
 const LEGAL_FIELDS = { businessForm: "business_form", legalName: "legal_name", signerName: "signer_name", signerTitle: "signer_title" } as const;
+/** The company's phone and email (A49): the same append-only store, but not part of the legal identity block (`full` ignores them). */
+const CONTACT_FIELDS = { companyPhone: "company_phone", companyEmail: "company_email" } as const;
+const WRITE_FIELDS = { ...LEGAL_FIELDS, ...CONTACT_FIELDS } as const;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE = /^[0-9+().\- x]{7,40}$/;
+/** A phone number has at least 7 digits: "-------" and "xxxxxxx" pass the character set and are not numbers. */
+const phoneOk = (t: string) => PHONE.test(t) && (t.match(/\d/g) ?? []).length >= 7;
+/** History rows name who made each change (created_by, a user id) for the Owner or an Admin only; every other reader gets the rows without it. */
+const forReader = <T extends { created_by?: unknown }>(actor: Actor, rows: T[]): Omit<T, "created_by">[] =>
+  rows.map((r) => { if (actor.role === "owner_admin") return r; const { created_by: _who, ...rest } = r; return rest; });
+
+async function storedContacts(c: pg.PoolClient): Promise<{ companyPhone: string | null; companyEmail: string | null }> {
+  const { rows } = await c.query<{ field: string; value: string | null }>("select distinct on (field) field, value from company_legal_value where field in ('company_phone', 'company_email') order by field, seq desc");
+  const v = (f: string) => rows.find((r) => r.field === f)?.value ?? null;
+  return { companyPhone: v("company_phone"), companyEmail: v("company_email") };
+}
 
 /**
  * The company's four legal values (A18b), newest row each. `full` is true once the form, the signer's name or the signer's title has a row:
@@ -64,7 +80,7 @@ const LEGAL_FIELDS = { businessForm: "business_form", legalName: "legal_name", s
  */
 export async function storedLegal(c: pg.PoolClient, columnName: string | null = null): Promise<{ legal: CompanyLegal; full: boolean }> {
   const { rows } = await c.query<{ field: string; value: string | null }>("select distinct on (field) field, value from company_legal_value order by field, seq desc");
-  const full = rows.some((r) => r.field !== "legal_name");
+  const full = rows.some((r) => r.field in { business_form: 1, signer_name: 1, signer_title: 1 });
   const v = (f: string) => rows.find((r) => r.field === f)?.value ?? null;
   // Only the legal name may fall back to the older company column, and only when it never had a row (a cleared name stays cleared).
   const legalName = rows.some((r) => r.field === "legal_name") ? v("legal_name") : columnName;
@@ -193,28 +209,32 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
   }));
 
   // A18b: the company's legal settings. Read: every role that reads the company. Write: Owner/Admin (the database checks it again).
-  api.get("/company/legal", route("company.read", async (_req, _a, c) => {
+  // Every reader sees the company's phone and email on purpose: they are the company's own printed contact, on every document.
+  // The history rows carry created_by (a user id) for the Owner or an Admin only.
+  api.get("/company/legal", route("company.read", async (_req, actor, c) => {
     const rows = await c.query("select seq, field, value as text, generated, created_by, created_at from company_legal_value order by seq");
     const generated = rows.rows.filter((r) => r.field === "legal_name").at(-1)?.generated ?? false;
     const col = (await c.query<{ n: string | null }>("select legal_name as n from company where id = app_company_id()")).rows[0]!.n;
-    return { body: { values: (await storedLegal(c, col)).legal, legalNameGenerated: generated, history: rows.rows } };
+    return { body: { values: (await storedLegal(c, col)).legal, legalNameGenerated: generated, contacts: await storedContacts(c), history: forReader(actor, rows.rows) } };
   }));
   api.put("/company/legal", route("company.configure", async (req, actor, c) => {
     if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Only the Owner or an Admin changes the company's legal settings.");
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const keys = Object.keys(LEGAL_FIELDS) as (keyof typeof LEGAL_FIELDS)[];
+    const keys = Object.keys(WRITE_FIELDS) as (keyof typeof WRITE_FIELDS)[];
     const sent = keys.filter((k) => body[k] !== undefined);
     if (sent.length === 0) throw new HttpError(400, "invalid", `Send at least one of ${keys.join(", ")}.`);
     for (const k of sent) {
       const v = body[k];
       if (v !== null && (typeof v !== "string" || !v.trim() || v.trim().length > 200)) throw new HttpError(400, "invalid", `${k} is text of 1 to 200 characters, or null to clear it.`);
-      await c.query("insert into company_legal_value (company_id, field, value) values (app_company_id(), $1, $2)", [LEGAL_FIELDS[k], v === null ? null : (v as string).trim()]);
+      if (v !== null && k === "companyEmail" && !EMAIL.test((v as string).trim())) throw new HttpError(400, "invalid", "companyEmail is an email address, or null to clear it.");
+      if (v !== null && k === "companyPhone" && !phoneOk((v as string).trim())) throw new HttpError(400, "invalid", "companyPhone is a phone number, or null to clear it.");
+      await c.query("insert into company_legal_value (company_id, field, value) values (app_company_id(), $1, $2)", [WRITE_FIELDS[k], v === null ? null : (v as string).trim()]);
     }
     // The column follows the legal name: the agreement trigger (013) and the signing page's no-contract fallback read it (the link login cannot read the history table).
     const col = (await c.query<{ n: string | null }>("select legal_name as n from company where id = app_company_id()")).rows[0]!.n;
     const { legal: values } = await storedLegal(c, col);
     if (sent.includes("legalName")) await c.query("update company set legal_name = $1 where id = app_company_id()", [values.legalName]);
-    return { status: 201, body: { values } };
+    return { status: 201, body: { values, contacts: await storedContacts(c) } };
   }));
 
   api.get("/settings", route("company.read", async (_req, actor, c) => {
@@ -237,11 +257,11 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
     if (CUSTOM_PRICE_IDS.includes(id)) {
       if (!maySee(actor, id)) throw new HttpError(403, "forbidden", "Your role does not see this kind of price.");
       const rows = await c.query("select r.seq, r.value_before, r.value_after, r.source, (select i.file_name from price_import i where i.id = r.price_import_id) as import_file, r.created_by, r.created_at from custom_rate_visible r where r.constant_id = $1 order by r.seq", [id]);
-      return { body: { id, history: rows.rows } };
+      return { body: { id, history: forReader(actor, rows.rows) } };
     }
     if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
     const rows = await c.query("select seq, value, source, created_by, created_at from setting_value where constant_id = $1 order by seq", [id]);
-    return { body: { id, history: rows.rows } };
+    return { body: { id, history: forReader(actor, rows.rows) } };
   }));
 
   api.put("/settings/:id", route("company.configure", async (req, actor, c) => {

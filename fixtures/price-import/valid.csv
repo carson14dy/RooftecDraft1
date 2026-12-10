@@ -1,0 +1,4 @@
+line,supplier,product,unit,price,price_basis,coverage,observed_on,source,source_product_id,private_real_name
+SHINGLE,Store One,Test shingle A,bundle,32.50,shelf price before rebate and tax,32.8,2026-11-15,store web listing,SKU-A1,PRIVATE-NAME-ONE
+UNDERLAYMENT,Store One,Test underlayment B,roll,$89.99,shelf price before rebate and tax,,2026-11-15,store web listing,SKU-B2,PRIVATE-NAME-TWO
+ROOF_VENT,Store One,Test vent C,each,,shelf price before rebate and tax,,,,SKU-C3,PRIVATE-NAME-THREE

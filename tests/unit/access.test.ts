@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error the script is plain JavaScript
 import { readAccessTable } from "../../scripts/gen-access.mjs";
 import { ACTIONS, type Action, type Actor, AREA_ACTIONS, can, LOCKED_ACTIONS, type Role, roleDefaults, WITHHELD } from "../../server/authorize";
+import { effectiveAccess, partialRights } from "../../server/permissions";
 
 // The access matrix (plan A14): every area of the design's table and of Carson's rounds 6 to 27, each role, the fixed locks and
 // the stored changes. tests/integration/a14-roles.test.ts calls the real routes; this file is the pure half.
@@ -74,8 +75,9 @@ describe("the access matrix: the server's defaults against the table, for every 
   const PENDING = [
     "estimator:pipeline", // the table says own; Sales read every open job (2026-11-16) and the server leaves the amounts of another's job out (A15, job-scope.ts)
     "estimator:paymentSchedule", // the table says own; Sales read the schedule's amounts through the role's extras and the job scope (A15)
+    "estimator:index", // the table says own; Sales read the Index lists, and the lists leave out the jobs and amounts that are not theirs (A47, server/index-lists.ts, T2)
     "estimator:customers", // the table says own; Sales read the customers on jobs they sold or are accountable for, by the server's job scope (A45, server/customers.ts)
-    "general_contractor:pricebook", // supplier prices and labor rates apart from customer rates (A43, plan 1.4c)
+    "general_contractor:pricebook", // the table says do; permissions.md allows no role-wide Full on the Pricebook: he reads Read and holds the narrow right pricebook.price (A43)
   ];
   const roleAreas = (role: Role) => Object.entries(AREA_ACTIONS).map(([area, acts]) => ({ area, ...acts, cell: areaCell(role, area) }));
 
@@ -96,7 +98,8 @@ describe("the access matrix: the server's defaults against the table, for every 
 
   it("reads Sales' own-job cells as a read of every open job (2026-11-16); the amounts follow the job scope, not the cell", () => {
     const own = Object.keys(AREA_ACTIONS).filter((a) => areaCell("estimator", a) === "own");
-    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule", "customers"]);
+    expect(own).toEqual(["pipeline", "amounts", "paymentSchedule", "customers", "index"]); // the Index lists are job-scoped in server/index-lists.ts (A47); customers by the job scope (A45)
+    expect(can(actor("estimator"), "index.read")).toBe(true);
     for (const a of AREA_ACTIONS.pipeline!.read) expect(can(actor("estimator"), a)).toBe(true);
     for (const a of AREA_ACTIONS.pipeline!.full) expect(can(actor("estimator"), a)).toBe(false);
     expect(can(actor("estimator"), "amounts.read")).toBe(false); // the quote routes read a job's own amounts through the scope
@@ -105,7 +108,7 @@ describe("the access matrix: the server's defaults against the table, for every 
   });
 
   it("lists every withheld action with the task that builds its view", () => {
-    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:pricebook.manage:A43", "estimator:property.manage:A41", "project_manager:property.manage:A41"]);
+    expect(WITHHELD.map((w) => `${w.role}:${w.action}:${w.until}`)).toEqual(["general_contractor:pricebook.manage:A43b", "estimator:property.manage:A41", "project_manager:property.manage:A41"]);
     for (const w of WITHHELD) {
       expect(roleDefaults(w.role).has(w.action)).toBe(false);
       expect(can(actor(w.role), w.action)).toBe(false);
@@ -116,7 +119,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     const lockedWithRoute = new Set(FIXED_LOCKS.filter((l) => l.actions.length > 0 && !l.builtBy).flatMap((l) => l.areas));
     const notBuilt = AREA_IDS.filter((a) => !(a in AREA_ACTIONS) && !lockedWithRoute.has(a));
     expect(notBuilt).toEqual([
-      "dashboard", "teamhub", "index", "reports", "website", "companies",
+      "dashboard", "teamhub", "reports", "website", "companies",
       "takePayment", "words",
     ]);
   });
@@ -139,7 +142,7 @@ describe("the access matrix: the server's defaults against the table, for every 
     for (const a of ["material.read", "material.manage", "purchase.read", "cost.record", "estimate.read", "agreement.read", "project.manage", "schedule.manage", "permit.record", "permit.read", "permit.fee", "sitereview.record", "closeout.read", "closeout.manage", "crew.assign", "crew.rate", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "measurement.read", "canvass.read", "property.read"] as Action[]) {
       expect(can(gc, a), a).toBe(true);
     }
-    for (const a of ["amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "pricebook.manage", "history.confirm"] as Action[]) {
+    for (const a of ["amounts.read", "payment.read", "payment.manage", "cost.read", "rates.read", "estimate.prepare", "estimate.approve", "estimate.void", "changeorder.approve", "agreement.manage", "closeout.paperwork", "job.close", "job.assign", "member.manage", "permission.manage", "crew.manage", "lead.create", "delivery.handover", "delivery.send", "history.confirm"] as Action[]) {
       expect(can(gc, a), a).toBe(false);
     }
   });
@@ -261,6 +264,7 @@ const DB_WRITERS: Partial<Record<Action, readonly Role[]>> = {
   "delivery.handover": ["estimator", "project_manager"],
   "canvass.record": ["estimator", "project_manager"],
   "pricebook.manage": [],
+  "pricebook.price": ["general_contractor"],
 };
 
 describe("the store never claims what the database refuses", () => {
@@ -298,22 +302,38 @@ describe("the store never claims what the database refuses", () => {
       expect(can(actor(role, { ...stored(true) }), "cost.read"), `${role} sees prices with the grant`).toBe(true);
       expect(can(actor(role, { stored: { roleChanges: { pricebook: "full" } }, internalCostGrant: true }), "pricebook.manage"), `${role} role-wide`).toBe(false);
     }
-    // The General contractor's Full waits for A43, even added for one person; the withheld reason no longer blames customer rates.
-    expect(can(actor("general_contractor", { stored: { added: { pricebook: "full" } }, internalCostGrant: false }), "pricebook.manage")).toBe(false);
-    const w = WITHHELD.find((x) => x.role === "general_contractor" && x.action === "pricebook.manage")!;
-    expect(w.why).not.toMatch(/the route also sets customer base rates/);
-    expect(w.why).toMatch(/1\.4c rule 3/);
+    // A43 (review round 1): the General contractor changes a supplier price by the narrow right "pricebook.price", never a role-wide Full ("pricebook.manage" adds and changes products).
+    expect(WITHHELD.find((x) => x.role === "general_contractor" && x.action === "pricebook.manage")).toBeDefined();
+    expect(can(actor("general_contractor"), "pricebook.manage")).toBe(false);
+    expect(can(actor("general_contractor"), "pricebook.price")).toBe(true);
+    expect(roleDefaults("general_contractor").has("pricebook.manage")).toBe(false);
+    expect(roleDefaults("general_contractor").has("pricebook.price")).toBe(true);
+    expect(effectiveAccess(actor("general_contractor"), "pricebook")).toBe("read");
+    expect(partialRights(actor("general_contractor"), "pricebook")).toEqual(["pricebook.price"]);
+    // Even a stored role-wide Full cannot widen it.
+    expect(can(actor("general_contractor", { stored: { roleChanges: { pricebook: "full" }, added: { pricebook: "full" } } }), "pricebook.manage")).toBe(false);
+    // He still reads no customer amount and holds no cost.read: his prices come by purchase.read, and a customer rate never.
+    expect(can(actor("general_contractor"), "amounts.read")).toBe(false);
+    expect(can(actor("general_contractor"), "purchase.read")).toBe(true);
+    // The other roles are as before: Sales and the Project manager only with the grant, Crew never.
+    for (const role of ["estimator", "project_manager"] as Role[]) {
+      expect(can(actor(role), "pricebook.manage"), role).toBe(false);
+      expect(can(actor(role), "pricebook.price"), role).toBe(false);
+    }
+    expect(can(actor("crew"), "pricebook.manage")).toBe(false);
+    expect(can(actor("crew"), "pricebook.price")).toBe(false);
   });
 });
 
 describe("the constants page after A14's dated note", () => {
   // Plan A14: the note goes in the header, not in the PRC-11 row, so no stamped value moves. These hashes are of the block, the version
-  // and the row as they were on main before the task.
+  // and the row as they were on main before the task. A47 (2026-12-09) moved the block hash for one new line, IDX-1 (restore window,
+  // 90 days, Carson 2026-11-17); see the dated note in constants.md.
   const md = readFileSync("docs/spec/constants.md", "utf8");
   const sha = (x: string) => createHash("sha256").update(x).digest("hex");
   it("leaves the machine-readable block, the constants version and the PRC-11 row byte for byte as they were", () => {
     const block = md.split("## Machine-readable values")[1]!.match(/```json\n([\s\S]*?)\n```/)![1]!;
-    expect(sha(block)).toBe("584f03365b26e19dde64ae4bee4db3968d71d06b0738ed554fe6da803252aa79");
+    expect(sha(block)).toBe("fde9fb73d9fffb95ae8cb686d3432f267a7e32ba543596cf65a3f2433c0ece60");
     expect(JSON.parse(block).version).toBe("0.6");
     expect(sha(md.split("\n").find((l) => l.startsWith("| PRC-11 |"))!)).toBe("5ec2a0c85dd3655ab62048c04a62ce99b5e9e6afe334b83e796ccfd19bebac26");
   });

@@ -265,6 +265,12 @@ describe("history, in both of the server's shapes", () => {
       "30.00 to not set (cleared)",
     ]);
   });
+  it("a price set by a price-list import (A43, custom_rate_visible) names its file", () => {
+    expect(historyLines([{ value_before: null, value_after: "41.50", import_file: "price-list-2026-12.csv", created_at: "2026-12-09T15:00:00Z" }, { value_before: "41.50", value_after: "43.00", import_file: null }]).map((h) => h.t)).toEqual([
+      "signed default to 41.50 · from price-list-2026-12.csv · 2026-12-09",
+      "41.50 to 43.00",
+    ]);
+  });
   it("the rows of a typed line reach the list without the word undefined", () => {
     const d = data({ history: { "MNY-7": [{ value: "10" }, { value: null }] } });
     const row = build("payments", d).pgRowsA.concat(build("payments", d).pgRowsB).find((r: { code: string }) => r.code === "MNY-7");

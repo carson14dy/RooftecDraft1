@@ -570,6 +570,9 @@ describe.skipIf(!hasDatabase)("A15b: the commission record and the rule", () => 
       const page = (await get(gabe, "/commission")).body.commission;
       expect(page.lines.every((x: any) => x.projectId !== theirs.projectId)).toBe(true);
       expect(page.lines.length).toBeGreaterThan(0);
+      // The same exact key list on the page route as on the per-job route: nothing of profit, cost, working or clearing day leaves the server for Sales.
+      const mineOnPage = page.lines.find((x: any) => x.projectId === mine.projectId);
+      expect(Object.keys(mineOnPage).sort()).toEqual(["amount", "id", "installment", "kind", "leadType", "nettedAgainst", "payable", "projectId", "rate", "state"]);
     });
 
     it("the Project manager, the General contractor and Crew get no commission line, amount or rate, with or without added permissions", async () => {

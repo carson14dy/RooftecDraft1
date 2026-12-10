@@ -148,6 +148,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)",
       "city_store_permit_page(uuid,jsonb,integer,boolean,date)",
       "company_member_names()",
+      "index_purge_project(uuid,text)",
       "my_companies()",
       "project_take_job_number()",
       "resolve_signed_link(text)",
@@ -158,6 +159,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
     // escape-3: a new function's default is EXECUTE to PUBLIC, which every login inherits.
     expect(Object.fromEntries(rows.map((r) => [r.fn, r.runners]))).toEqual({
       "add_company(text)": ["rooftec_app"], // A13: an Owner/Admin adds a company; checked inside
+      "index_purge_project(uuid,text)": ["rooftec_app"], // A47: delete for good; checks the company and that the job is deleted inside, and the foreign keys refuse the rest
       "my_companies()": ["rooftec_app"], // A13: the person's own live memberships, by app_user_id()
       "project_take_job_number()": [], // A17: a trigger function, not executable by any request role
       "city_same_parcel(double precision,double precision,double precision,double precision)": ["rooftec_app"], // A15d: whether two points sit on one stored parcel; no owner or parcel row is returned, the four office roles only (checked inside)

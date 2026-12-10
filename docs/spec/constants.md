@@ -14,6 +14,8 @@ The one versioned table of rates, thresholds, clocks and settings (B8). Every mi
 
 **Prices, dated note (A18, 2026-12-08).** 2026-11-16, Carson: "yes, keep those as a default with every role having the ability to change them and add custom pricing or import pricing from somewhere else both for labor pricing and supplier pricing." For the customer base rates, the labor lines that are prices (LAB-1, LAB-3 and LAB-5) and supplier prices, the value in this file is the default. A custom or imported price is stored in the database with its history and is used in place of the default until it is removed. A person changes only a price their role can see. A version keeps the prices it was made with. LAB-2, LAB-4 and MAT-2 are not prices. Only the Owner or an Admin sets a custom value for LAB-2 or LAB-4 (2026-11-17, Carson: "recommended on everything", on the recommended answer to the pitch-step question), and MAT-2 takes no custom value: it stays fixed per product. For every other line a signed line still wins over a typed value. The machine-readable block, every row and the constants version are unchanged by this note and the one above.
 
+**Restore window, dated note (A47, 2026-12-09).** 2026-11-17, Carson: "Yes." Deleted jobs can be restored for 90 days, and the 90 days is a setting. A47 adds the IDX-1 row below and its machine-readable line `"IDX-1": { "restoreWindowDays": "90" }` from that answer, so the server reads a number from CONSTANTS. No other value and no version change (the version stays 0.6); the block's hash pins in `tests/unit/a1a-records.test.ts` and `tests/unit/access.test.ts` move with this line, as they did for PHO-5 and for COM-3 and COM-4.
+
 ## Statuses
 
 | Status | Meaning |
@@ -165,6 +167,12 @@ The page is signed before migration 001.
 | DUP-2 | Duplicate warning | Same normalized address and unit, else within 15 m; also a matching phone or email. Warn, never block | Provisional | Carson | §2 row 6, S43, P15 |
 | NUM-1 | Document numbering | Company-scoped numbers for quote, change order, invoice and pick list, with a version suffix. Gaps allowed. Never reused, including across a restore. Format unset | Provisional | Carson | S46 |
 
+## Index and deleted jobs (A47, Carson, 2026-11-17)
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| IDX-1 | Restore window for a deleted job | 90 days. "Restorable until" is the delete time plus this setting. It decides only which tab lists a deleted job: nothing is deleted on a timer, and the Owner or an Admin can still restore a job after it (W12, W26) | Confirmed 2026-11-17 | Carson | Carson, 2026-11-17: "Yes." Deleted jobs can be restored for 90 days. The 90 days is a setting. Nothing is deleted on a timer. (decision-register.md, "The restore window (A47)") |
+
 ## Photos and durability (S38, G18)
 
 | ID | Constant | Value | Status | Signs | Source |
@@ -225,7 +233,8 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "PHO-2": { "maxDataLossHours": "24" },
   "PHO-3": { "maxBytes": "50000000" },
   "PHO-4": { "warnBelowBytes": "600000000" },
-  "PHO-5": { "linkLifeSeconds": "900" }
+  "PHO-5": { "linkLifeSeconds": "900" },
+  "IDX-1": { "restoreWindowDays": "90" }
 }
 ```
 

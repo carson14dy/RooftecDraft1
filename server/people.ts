@@ -34,6 +34,8 @@ export interface Person {
   companyId: string;
   companyName: string;
   companyRevision: number;
+  /** The company's IANA time zone (company.time_zone). */
+  timeZone: string;
   teamId: string;
   teamName: string;
   companies: CompanyChoice[];
@@ -52,7 +54,7 @@ export async function readPerson(c: pg.PoolClient, userId: string, companyId: st
   const me = m.rows[0];
   if (!me) return null;
   const who = await c.query<{ name: string }>("select name from company_member_names() where user_id = app_user_id()");
-  const co = await c.query<{ name: string; revision: number }>("select name, revision from company where id = app_company_id()");
+  const co = await c.query<{ name: string; revision: number; time_zone: string }>("select name, revision, time_zone from company where id = app_company_id()");
   const teams = await c.query<{ id: string; name: string; revision: number }>("select id, name, revision from team order by created_at, id");
   const mine = await c.query<{ id: string; name: string }>("select id, name from my_companies()");
   const company = co.rows[0];
@@ -68,6 +70,7 @@ export async function readPerson(c: pg.PoolClient, userId: string, companyId: st
     companyId,
     companyName: company.name,
     companyRevision: company.revision,
+    timeZone: company.time_zone,
     teamId: team?.id ?? "",
     teamName: team?.name ?? FIRST_TEAM,
     companies: mine.rows.map((r) => ({ id: r.id, name: r.name, current: r.id === companyId })),
@@ -89,6 +92,7 @@ export function viewerRecordOf(p: Person): ViewerRecord {
     companyId: p.companyId,
     companyName: p.companyName,
     companyRevision: p.companyRevision,
+    timeZone: p.timeZone,
     teamId: p.teamId,
     teamName: p.teamName,
     companies: p.companies,

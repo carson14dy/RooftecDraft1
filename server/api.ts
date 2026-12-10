@@ -28,9 +28,13 @@ import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerDashboardCardRoutes } from "./dashboard-cards";
+import { registerPricebookImportRoutes } from "./pricebook-import";
 import { registerCustomerRoutes } from "./customers";
 import { registerInquiryRoutes } from "./inquiries";
 import { registerNotificationRoutes } from "./notifications";
+import { registerIndexDeleteRoutes } from "./index-delete";
+import { registerIndexListRoutes } from "./index-lists";
 import { registerSupportRoutes } from "./support";
 import { registerNoteRoutes } from "./tools/notes";
 import { registerTaskRoutes } from "./tools/tasks";
@@ -357,6 +361,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
   registerInquiryRoutes(api, route);
+  registerDashboardCardRoutes(api, route); // A25a: /home/* (not /dashboard: counts and one job's own figure, no sum)
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);
@@ -365,6 +370,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- the Tools page: a member's own notes, tasks and lists (A21) ----------
   registerNoteRoutes(api, route);
   registerTaskRoutes(api, route);
+  registerIndexDeleteRoutes(api, route); // A47: delete a retired job, restore a deleted one
+  registerIndexListRoutes(api, route, binaryRoute); // A47: the Index lists and "this list as CSV"
   registerSearchRoutes(api, route); // A20b: the shell's search box
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
@@ -389,6 +396,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
   registerMeasurementRoutes(api, route, { settingsFor });
   registerPricebookRoutes(api, route, { settings });
+  registerPricebookImportRoutes(api, route, { settings });
   registerDraftQuoteRoutes(api, route, { settingsFor });
 
   // ---------- quote versions, approval, the customer PDF and acceptance (T12) ----------

@@ -16,6 +16,8 @@
  *   New lead (P-15) and Log a call (P-17), A29 T5: the parts the server has no field for are left undrawn, found by place and id, never by label (the word walk
  *   rewrites labels): Area only (G10), Inquiry received (the server stamps it), and in P-17 "Time, Central" (the server stamps it) and the paragraph under
  *   "Their own words". Use a pin, Use where I am, Sent by and the storm day have values that switch them off (app/shell/lead-sheets/new-lead.ts).
+ *   Activity (P-13), A23: Done on a row has no engine behind it, so it is left undrawn. It is the last button of the row's quick
+ *   actions (View job is a link, Reply is not drawn). Reply is off by its own value (canReply).
  * The sample test build never loads this sheet: there the design's own values and sample time are drawn, as pinned.
  */
 #sv-help > .sh-addr:has(> span:first-child:empty),
@@ -28,6 +30,7 @@
 [data-sh-pop="P-15"] .kit-row > button[aria-pressed],
 [data-sh-pop="P-15"] label:has(> #kit-f-inquiry),
 [data-sh-pop="P-17"] label:has(> #kit-f-time),
-[data-sh-pop="P-17"] label:has(> #kit-f-words) + p {
+[data-sh-pop="P-17"] label:has(> #kit-f-words) + p,
+[data-sh-pop="P-13"] .rt-qa > button:last-child {
   display: none;
 }

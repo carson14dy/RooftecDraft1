@@ -1,10 +1,19 @@
-import { Link, useParams } from "react-router";
+import { Link, redirect, useParams, type LoaderFunctionArgs } from "react-router";
 
 import { Icon } from "../components/Icon";
 import { PageHead } from "../components/PageHead";
 import { backing, plannedItem } from "../components/Planned";
 import { type Me, Shell } from "../components/Shell";
 import { StatePanel } from "../components/StatePanel";
+
+// A23: the old Calendar and Planner pages are the live Tools page now.
+const MOVED: Record<string, string> = { calendar: "/tools/cal", planner: "/tools/tasks" };
+
+export function loader({ params }: LoaderFunctionArgs) {
+  const to = params.item ? MOVED[params.item] : undefined;
+  if (to) throw redirect(to);
+  return null;
+}
 
 export function meta({ params }: { params: { item?: string } }) {
   const p = plannedItem(params.item);

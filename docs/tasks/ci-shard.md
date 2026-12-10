@@ -55,4 +55,7 @@ Run on 2026-12-10 on this branch:
 ## Open items
 
 - **Re-run of failed jobs:** the shard reports upload with `overwrite: true`, so a re-run attempt replaces its own report. A live re-run is not exercised.
-- **Main's first push run after the merge:** it runs every job, because the workflow changed.
+- **Main's first push run after the merge:** `ci-changes.mjs --event push --deduped true` with `ci.yml` changed prints only Node 24 and the stack (the dedupe skips the pull-request jobs when this pull request's run passed the exact tree main gets). Whether it dedupes is read from that run.
+- **A failing shard:** the final job going red and the report uploaded on failure are not exercised live.
+- **An untouched group:** the final jobs being skipped when their group did not change is not exercised live; `ci-workflow.test.ts` checks their `if`.
+- **Main moved during the task:** main was merged in at `e5cb610` (8 commits: A29 and the deploy trust fix) before the last run.

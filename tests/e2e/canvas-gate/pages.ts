@@ -1,5 +1,7 @@
 // The pages the canvas check suite checks (A3; plan 1.5, gate 2), and what each costs on main. canvas-gate.spec.ts runs
-// one block of ten checks per page, one page after the other (workers: 1), in the canvas job of ci.yml.
+// one block of ten checks per page, one page after the other (workers: 1). In CI the canvas job runs in four shards
+// (ci-shard, 2026-12-10): shard.ts gives each page to one shard by weight (depth full 10, depth top 1), so a new page here
+// lands on the least-loaded shard by itself, and canvas-all proves the shards together crawled every page once.
 import type { GatePage } from "./run";
 
 /**

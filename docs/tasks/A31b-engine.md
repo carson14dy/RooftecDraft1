@@ -31,8 +31,10 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npm test` | 208 files passed (1 skipped); 3,614 tests passed, 5 skipped, 1 to do |
 | `npm run secrets:check`, `licenses:check`, `constants:check` | Passed (1,941 files; 182 production packages, no copyleft; constants v0.6) |
 | Integration (builder, steps 3–5) | 32 files, 551 tests passed: `a31b-quote-engine` (28), `a15-sweeps`, `a15-job-scope`, `t12-*`, `t9-export-restore`, `a31a-quote-engine`, `a12b-roundtrip`, `t15*` |
-| Full `npm run test:integration` | PENDING |
-| Review | Steps 1–2: no finding beyond nits (no upper bound on a typed date; route pre-check, done in step 5). Steps 3–5: PENDING |
+| Full `npm run test:integration`, local (head 26885b2) | 140 of 143 files, 1,957 of 1,963 tests. Four failures were the review-fix tests running against code loaded before that fix landed mid-run (they pass in the fixer's run, 49 of 49); `a53-backups.test.ts:86` fails on main too (local `rooftec_auth` password, an environment issue); `a20b-search.test.ts:151` passed in CI on the merged head |
+| Review fixes (head 2fd8b3f) | Compare answers 404 for another project's version; a blank withdraw reason takes the default; a signed-copy replay with the same key returns the stored copy before the state check; the download sends `x-rooftec-file-sha256`. `a31b-quote-engine` and `a15-sweeps`: 49 tests passed |
+| After merging main `78eb919` (head 3f20dfb) | `npm run typecheck` clean; `npm test` 3,755 passed, 5 skipped, 1 to do; CI on 3f20dfb: 16 jobs passed, 2 skipped (Node 26 checks, end-to-end, the three integration shards on PostgreSQL 18, pixel gate, canvas checks). No migration above 059 touches the guard, valid-until or the state enum |
+| Review | Steps 1–2: no finding beyond nits (no upper bound on a typed date; route pre-check, done in step 5). Steps 3–5: pass, nits only; four fixed (above), two recorded as open items (free text on compare; no upper bound) |
 
 ## Ours, for Carson to overrule
 

@@ -36,9 +36,11 @@ import { registerNotificationRoutes } from "./notifications";
 import { registerIndexDeleteRoutes } from "./index-delete";
 import { registerIndexListRoutes } from "./index-lists";
 import { registerSupportRoutes } from "./support";
+import { registerCalendarRoutes } from "./tools/calendar";
 import { registerNoteRoutes } from "./tools/notes";
 import { registerTaskRoutes } from "./tools/tasks";
 import { registerSearchRoutes } from "./search";
+import { registerPipelineRoutes } from "./pipeline";
 import { registerProjectRoutes } from "./projects";
 import { registerPropertyRoutes } from "./properties";
 import { registerStormRoutes } from "./storm/routes";
@@ -362,6 +364,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
   registerInquiryRoutes(api, route);
+  registerPipelineRoutes(api, route); // A27a: the Pipeline page's list, counts and chips for the viewer
   registerDashboardCardRoutes(api, route); // A25a: /home/* (not /dashboard: counts and one job's own figure, no sum)
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
@@ -371,6 +374,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- the Tools page: a member's own notes, tasks and lists (A21) ----------
   registerNoteRoutes(api, route);
   registerTaskRoutes(api, route);
+  registerCalendarRoutes(api, route); // A22: the Calendar feed, its events, booking requests, the booking contact and availability
   registerIndexDeleteRoutes(api, route); // A47: delete a retired job, restore a deleted one
   registerIndexListRoutes(api, route, binaryRoute); // A47: the Index lists and "this list as CSV"
   registerSearchRoutes(api, route); // A20b: the shell's search box

@@ -74,7 +74,7 @@ test("the Owner's / is the Dashboard: three cards on real data, the rest in firs
     await page.getByLabel("Email").fill(owner.email);
     await page.getByLabel("Password", { exact: true }).fill(owner.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/pipeline$/);
+    await expect(page).toHaveURL(/:\d+\/$/);
 
     await page.goto("/");
     await expect(page).toHaveURL(/:\d+\/$/);

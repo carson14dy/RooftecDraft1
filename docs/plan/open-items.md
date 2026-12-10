@@ -297,3 +297,12 @@ A43 (2026-12-09):
 - Known limit: a company-list or custom-price write that commits while a version is being prepared can be in the version's snapshot but not in its as-of defaults (read by time), so a line may show as changed with no origin. A constants.md version change after preparation also moves an old version's defaults (only the company list and custom prices are read as of preparation).
 - Free text on the changed-price list: an extra's description and a section's name are shown where amounts are withheld. Nothing puts an amount there, but a preparer who types a dollar figure into an extra's description would show it (A31a review, 2026-12-10). Screen free text for dollar figures only if Carson wants it.
 - The company list (`setting_value`) holds only PRC-3, PRC-6, PRC-7 and PRC-8 today. None of them is a default the changed-price list compares: its "PRC-8" line is the per-job overhead override, compared with the version's own frozen overhead (PRC-5), and the company-list PRC-8 (the override's maximum) is not a default of it. So a list value never shows as a default yet; the as-of reader is in place for when one does.
+
+## A31b (engine, 2026-12-10)
+
+- The quote screen parts (compare, withdraw, signed copy, the valid-until field on the Approve sheet) wait for A28 and the A31a screen. Question 4's "while price-hold days is unset, the Approve step asks for it" is the screen's: the engine still accepts an approval with no date while hold days is unset.
+- A signed copy can be attached by "the member who handed the version over", but today only the Owner or an Admin records a hand-over with `handed_by` (a hand-over needs `delivery.send`, Owner/Admin; an in-person delivery sets no `handed_by`), so Sales and the Project manager cannot attach one yet. Tied to the A31a item on Sales hand-over.
+- A withdrawal uses up its version number; the design says "version N is a draft again". Carson may prefer the same number reopened.
+- A typed valid-until has no upper bound (CLK-11 unset).
+- Compare has no discount or warranty rows: the stored customer view holds neither.
+- Sales "submit for approval with a note" and "withdraw the request" (design D54) are not modelled: preparing is submitting today.

@@ -46,7 +46,7 @@ function statOf(def: (typeof PRODUCTIVITY_ROWS)[number], row: ProductivityRow | 
   const sr = none ? `${now} done, 0 in ${w.lastLong}, no pace to compare` : `${now} done, ${last} in ${w.lastLong}, ${pct} percent of ${w.lastLong}, ${behind ? "behind" : "on"} pace`;
   const own = hasMine ? (mine ? String(mine.thisMonth) : NONE) : "";
   return {
-    name: def.name, big: String(now), cmp: `/ ${last}`, note: none ? "None last month" : behind ? `${togo} to match` : "On pace",
+    name: def.name, big: String(now), cmp: `/ ${last}`, note: none ? "None before" : behind ? `${togo} to match` : "On pace",
     w: pct === null ? (now > 0 ? "100%" : "0%") : `${Math.min(100, pct)}%`, gap: pct === null ? "0.0%" : `${Math.max(0, pace * 100 - pct).toFixed(1)}%`,
     behind, unknown: false, tip, sr, go, hasMine, mine: own,
     aria: `${def.name}: ${sr}${hasMine ? `. Yours: ${own}` : ""}. ${tip}. Open in the Pipeline tab`,

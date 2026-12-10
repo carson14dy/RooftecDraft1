@@ -118,6 +118,14 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     // Day view: the timed events and the all-day entry are today's rows.
     for (const t of ["Zeta Install Crew", "Zeta Roof Inspection", "Zeta Quick Call", "Zeta Zero Minutes", "Zeta All Day Office"]) await expect(main.getByText(t).first()).toBeVisible();
     await expect(main.getByText("All day").first()).toBeVisible();
+    // At 1440 x 900 the schedule box is tall enough to show a timed row without scrolling it: the 9 am install starts inside the box's visible rectangle.
+    // (The design's box takes its height from the grid row, which the design's tall sample cards stretch; with a few real rows it collapsed to 64 px.)
+    const calBox = (await page.locator("#sv-wk").boundingBox())!;
+    const rowBox = (await page.locator("#sv-wk .sv-ev", { hasText: "Zeta Install Crew" }).first().boundingBox())!;
+    expect(calBox.height, "the schedule box's height").toBeGreaterThanOrEqual(200);
+    expect(rowBox.y, "the install row starts inside the schedule box").toBeGreaterThanOrEqual(calBox.y);
+    // The 9 to 11:30 install is a tall block: its title and time lines (the top 40 px) are what must be in view.
+    expect(rowBox.y + Math.min(rowBox.height, 40), "the install row's title and time are inside the schedule box").toBeLessThanOrEqual(calBox.y + calBox.height);
     // Other days' entries are not today's rows.
     await expect(main.getByText("Zeta Sunday Visit")).toHaveCount(0);
     await expect(main.getByText("Nothing scheduled today.")).toHaveCount(0);

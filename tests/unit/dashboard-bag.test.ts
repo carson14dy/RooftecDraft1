@@ -355,7 +355,7 @@ describe("A25b: productivity", () => {
 
   it("last month at 0 is not behind and says so, with no NaN or Infinity", () => {
     const s = stat(dashBag(fed), "Proposals sent");
-    expect(s).toMatchObject({ behind: false, note: "None last month", tip: "None last month, so there is no pace to match", w: "0%", gap: "0.0%" });
+    expect(s).toMatchObject({ behind: false, note: "None before", tip: "None last month, so there is no pace to match", w: "0%", gap: "0.0%" });
     const n = stat(dashBag({ ...fed, productivity: { ...prod, rows: prod.rows.map((r) => ({ ...r, thisMonth: 2, lastMonth: 0 })) } }), "Leads filed");
     expect(n).toMatchObject({ behind: false, w: "100%", big: "2" });
     const zero = dashBag({ ...fed, productivity: { ...prod, rows: prod.rows.map((r) => ({ ...r, thisMonth: 0, lastMonth: 0 })) } });

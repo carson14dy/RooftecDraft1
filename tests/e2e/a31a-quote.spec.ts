@@ -248,6 +248,13 @@ test("the General contractor sees no price, total, preview or action", async ({ 
   try {
     await page.goto(quotePath(jobs.main!));
     const main = page.locator("main");
+    // He reads the versions and their states (the body says amountsWithheld for his role, which is not the other-rep panel) and each section's quantities.
+    await expect(page.getByRole("button", { name: /^Version 2, Accepted, locked/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Version 1, Superseded/ })).toBeVisible();
+    await expect(main).not.toContainText("This quote is on another person");
+    await expect(main).toContainText("A main");
+    await expect(main).toContainText("15.00");
+    await expect(main).toContainText("In scope");
     await expect(main).not.toContainText(/\$\s?\d/);
     await expect(main).not.toContainText("Fingerprint");
     await expect(main.locator('a[href$="/document.pdf"]')).toHaveCount(0);

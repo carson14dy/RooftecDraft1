@@ -198,7 +198,7 @@ export function useQuoteData(jobId: string, who: { userId: string; role: MemberR
     void read(api<QuotePageBody>("GET", `/api/projects/${jobId}/quote`, undefined, ctl.signal)).then(async (quote) => {
       set({ quote });
       if (typeof quote === "string") return set({ detail: null });
-      if (quote.amountsWithheld) return set({ detail: null, draft: null });
+      if (quote.amountsWithheld && role !== "general_contractor") return set({ detail: null, draft: null });
       const pick = picked && quote.versions.some((v) => v.id === picked) ? picked : currentOf(quote)?.id ?? null;
       if (!pick) set({ detail: null });
       else set({ detail: await read(api<QuoteDetail>("GET", `/api/quote-versions/${pick}`, undefined, ctl.signal)) });

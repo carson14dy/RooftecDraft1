@@ -265,6 +265,17 @@ describe("the General contractor's bag", () => {
   });
 });
 
+describe("the General contractor's body as the server sends it (amountsWithheld set)", () => {
+  // The server strips amounts for his role and sets amountsWithheld: that is not the "another rep's job" panel, he reads versions and states.
+  const stripped = bag({ role: "general_contractor", data: data({ quote: { ...quote([v1, v2]), amountsWithheld: true as const }, assignedToMe: true }) });
+  it("takes the read-only version branch, not the other-rep panel", () => {
+    expect(stripped).toMatchObject({ pgFull: true, pgNotOwn: false, pgGc: true, pgAmt: false, pgCv0: false, pgFold: false, pgMargin: false });
+    expect((stripped.pgVerList as unknown[]).length).toBe(2);
+    expect((stripped.pgV as { rows: Array<{ label: string; sq: string }> }).rows.map((r) => [r.label, r.sq])).toEqual([["Main roof", "14.60"], ["Garage", "not measured"]]);
+    expect(text(stripped)).not.toMatch(/\$\s?\d|7550|7300/);
+  });
+});
+
 describe("Sales on another rep's job (amountsWithheld)", () => {
   const withheld = quote([ver({ total: undefined }), ver({ id: V2, number: 2, total: undefined })], { amountsWithheld: true });
   it("draws the design's panel and no amount, even from a body that still carries them", () => {

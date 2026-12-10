@@ -6,7 +6,7 @@
 //     disabled). A job with no version yet is still `pgFull`, with empty lists and "Prepare version 1…"; `pgEmpty` only links away.
 //   * The five drawn-sample cards (the roof plan, the pitch scale, the inspection, "What the customer asked", Materials) have show keys (repin-keys.ts),
 //     all false.
-//   * A job whose amounts are withheld (Sales on another rep's job: the server's `amountsWithheld`) is the design's `pgNotOwn` panel, with no amount.
+//   * A job whose amounts are withheld (Sales on another rep's job: the server's `amountsWithheld`; not the General contractor, whose every body says it) is the design's `pgNotOwn` panel, with no amount.
 //   * The General contractor's bag is decided here by his role, not by what the server happened to leave out: it holds versions, states, each
 //     section's area, pitch and "In scope" line, and the read-only Sent history; never a price, a total, the preview, the typed-price fold, a margin
 //     warning or an action.
@@ -228,7 +228,8 @@ export function quoteBag(i: QuoteInput): Bag {
   if (head === "unavailable" || quote === "unavailable") return { ...base, ...denied(t("Could not load the job"), t("Try again in a moment, or go back to the Pipeline."), t("Back to Pipeline"), "/pipeline") };
   if (head === "loading" || quote === "loading") return base;
   if (typeof detail === "string" && detail !== "loading") return { ...base, ...denied(t("Could not load this version"), t("Try again in a moment, or go back to the job."), t("Back to Overview"), back) };
-  if (quote.amountsWithheld) return { ...base, ...withheld(i, head, quote) };
+  // The General contractor's body always says amountsWithheld (the server strips his amounts): he reads the versions, so only Sales on another rep's job gets the panel.
+  if (quote.amountsWithheld && i.role !== "general_contractor") return { ...base, ...withheld(i, head, quote) };
   return { ...base, ...loaded(i, head, quote, typeof detail === "string" ? null : detail) };
 }
 

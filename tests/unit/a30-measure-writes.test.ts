@@ -175,7 +175,7 @@ describe("a 409 and a lost connection", () => {
   });
   it("words the stale alert with the name and time, or the first sentence alone when the server named nobody", () => {
     expect(staleText({ changedBy: "Wren Tester", changedAt: "2026-12-10T16:09:00.000Z" }, "America/Chicago")).toBe("This changed since you opened it. Wren Tester edited it at 10:09 am.");
-    expect(staleText({ changedBy: "Wren Tester", changedAt: null }, "America/Chicago")).toBe("This changed since you opened it. Wren Tester edited it.");
+    expect(staleText({ changedBy: "Wren Tester", changedAt: null }, "America/Chicago")).toBe("This changed since you opened it. It was edited by Wren Tester.");
     expect(staleText({ changedBy: null, changedAt: null }, "America/Chicago")).toBe("This changed since you opened it.");
     expect(staleText(null, "America/Chicago")).toBe("");
   });
@@ -350,7 +350,7 @@ describe("the sheets' values", () => {
   it("says Save as a correction, and what will change, when a value on file is retyped", () => {
     const b = sheetBag(input({ s: { ...NO_SHEET, pop: "PG-SEC", F: { ...secFields(body(), "s1", null), sqft: "1900", rise: "7" } } }));
     expect((b.pgSec as Record<string, unknown>).label).toBe("Save as a correction");
-    expect((b.pgSec as Record<string, string>).corrT).toContain("6.00/12 becomes 7.00/12");
+    expect((b.pgSec as Record<string, string>).corrT).toContain("The pitch 6.00/12 becomes 7.00/12");
   });
 });
 

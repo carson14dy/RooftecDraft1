@@ -8,16 +8,16 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import type { MemberRole } from "../../../lib/viewer";
-import { focusMenu } from "../../../kit/Menu";
+import { focusMenu, menuKey } from "../../../kit/Menu";
 import { syncModal, trapTab } from "../../../kit/Sheet";
 import { useOnline } from "../../../shell/hooks";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Measure";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, type InspectionBody, measureBag, NO_UI, type UiState } from "./bag";
 import { useMeasureData } from "./data";
-import { corFields, edgeFields, type Fields, findSection, NO_SHEET, planOf, type Pop, secFields, type Sheet, sheetBag, staleText, strFields } from "./sheets";
+import { corFields, edgeFields, type Fields, findSection, NO_SHEET, type Pop, refillFields, saveSheet, secFields, type Sheet, sheetBag, staleText, strFields } from "./sheets";
 import { t, tp } from "./words";
-import { isStale, newTicket, setSectionScope, type Ticket } from "./writes-measure";
+import { type Done, isStale, newTicket, setSectionScope, type Ticket } from "./writes-measure";
 
 const DIALOG_FOCUS: Record<string, string> = { "PG-SEC": "pg-sec-sh", "PG-COR": "pg-cor-h", "PG-RET": "pg-ret-h", "PG-STR": "pg-str-h", "PG-EDGE": "pg-edge-h" };
 
@@ -37,6 +37,8 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
   const [status, say] = useState("");
   const [sheet, setSheet] = useState<Sheet>(NO_SHEET);
   const [scope, setScope] = useState<{ id: string } | null>(null);
+  // The one shared reason for edges and counts that replace values on file (the sheet has no reason field of its own).
+  const [asking, setAsking] = useState(false);
   const ticket = useRef<Ticket>(newTicket());
   const opener = useRef<HTMLElement | null>(null);
   const body: InspectionBody | null = typeof data.inspection === "string" ? null : data.inspection;
@@ -45,12 +47,16 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
   const head = typeof data.head === "string" ? null : data.head;
   const zone = timeZone || "America/Chicago";
 
+  // Closing a sheet whose save went partway (the section was made, a later step failed) takes the latest, so a reopened sheet starts from what is on file.
   const closeSheet = useCallback(() => {
+    if (ticket.current.done.length > 0) void fresh();
+    ticket.current = newTicket();
+    setAsking(false);
     setSheet(NO_SHEET);
     const el = opener.current;
     opener.current = null;
     if (el && document.contains(el)) setTimeout(() => el.focus(), 0);
-  }, []);
+  }, [fresh]);
   const openSheet = useCallback((pop: Pop, F: Fields, extra: Partial<Sheet> = {}) => {
     if (!opener.current) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     ticket.current = newTicket();
@@ -58,37 +64,35 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
   }, []);
   const setField = useCallback((k: string, v: string) => setSheet((s) => ({ ...s, F: { ...s.F, [k]: v }, E: { ...s.E, [k]: "" }, msg: "" })), []);
 
-  /** The fields a sheet opens with, from the latest data (Reload latest). */
-  const refill = (s: Sheet, b: InspectionBody): Fields =>
-    s.pop === "PG-SEC" ? secFields(b, s.F.mode === "edit" ? (s.F.key ?? null) : null, s.F.struct ?? null) : s.pop === "PG-COR" || s.pop === "PG-RET" ? { ...(findSection(b, s.F.key ?? "") ? corFields(findSection(b, s.F.key ?? "")!) : s.F) } : s.pop === "PG-STR" ? strFields() : s.pop === "PG-EDGE" ? edgeFields(b) : s.F;
-
-  const save = useCallback(async () => {
+  const save = useCallback(async (reason?: string): Promise<Done> => {
     const s = sheet;
     const b = bodyRef.current;
-    if (!s.pop || !b || s.busy || !online) return;
-    const plan = planOf(s.pop, s.F, b);
-    if (!plan) return;
-    if (plan.E) {
-      const n = Object.values(plan.E).filter(Boolean).length;
-      setSheet((x) => ({ ...x, E: plan.E!, msg: plan.msg ?? (n > 1 ? tp("Fix the {1} marked fields. Nothing was saved.", n) : "") }));
-      setTimeout(() => document.getElementById(plan.msg || n > 1 ? "pg-msg" : `pg-f-${Object.keys(plan.E!).find((k) => plan.E![k])}`)?.focus(), 0);
-      return;
-    }
+    if (!s.pop || !b || s.busy || !online) return { ok: false, status: 0, code: "busy", message: "" };
     setSheet((x) => ({ ...x, busy: true, msg: "", E: {} }));
-    const r = await plan.run(fetch, jobId, ticket.current);
-    if (r.ok) {
+    const r = await saveSheet(s, b, fetch, jobId, ticket.current, reason);
+    if (r.kind === "ok") {
+      ticket.current = newTicket();
       closeSheet();
-      say(plan.done);
+      say(r.done);
       await fresh();
-    } else if (isStale(r)) {
-      setSheet((x) => ({ ...x, busy: false, stale: { changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null } }));
-    } else setSheet((x) => ({ ...x, busy: false, msg: r.message }));
+      return { ok: true, body: null };
+    }
+    if (r.kind === "errors") {
+      setSheet((x) => ({ ...x, busy: false, E: r.E, msg: r.msg }));
+      setTimeout(() => document.getElementById(r.msg ? "pg-msg" : `pg-f-${Object.keys(r.E).find((k) => r.E[k])}`)?.focus(), 0);
+    } else if (r.kind === "reason") {
+      setSheet((x) => ({ ...x, busy: false }));
+      setAsking(true);
+    } else if (r.kind === "stale") setSheet((x) => ({ ...x, busy: false, stale: r.stale }));
+    else setSheet((x) => ({ ...x, busy: false, msg: r.message }));
+    return r.kind === "stale" ? { ok: false, status: 409, code: "stale_revision", message: "", details: r.stale } : { ok: false, status: 400, code: r.kind, message: r.kind === "refused" ? r.message : "" };
   }, [sheet, online, jobId, closeSheet, fresh]);
+  /** Reload latest (the typing dropped, new keys) or Keep my text (the typing and the save's progress stay): either way the next Save meets the latest data. */
   const takeLatest = useCallback(async (keepText: boolean) => {
     setSheet((x) => ({ ...x, busy: true }));
     const b = (await fresh()) ?? bodyRef.current;
     if (b) bodyRef.current = b;
-    setSheet((x) => ({ ...x, busy: false, stale: null, staleOk: true, ...(keepText || !b ? {} : { F: refill(x, b), E: {}, msg: "" }) }));
+    setSheet((x) => ({ ...x, busy: false, stale: null, staleOk: true, ...(keepText || !b ? {} : { F: refillFields(x, b), E: {}, msg: "" }) }));
     if (!keepText) ticket.current = newTicket();
   }, [fresh]);
 
@@ -145,14 +149,10 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
         setScope({ id });
       },
       back: (id: string) => void bringBack(id),
-      key: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => {
-        if (e.key === "Tab") {
-          e.preventDefault();
-          closeSheet();
-        }
-      },
+      key: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => menuKey(e, closeSheet),
     };
-    return { ...base, ...sheetBag({ s: sheet, body, jobNumber: head.jobNumber, offline: !online, zone, setField, close: closeSheet, save: () => void save(), reload: () => void takeLatest(false), keep: () => void takeLatest(true), menu }) };
+    const sh = sheetBag({ s: sheet, body, jobNumber: head.jobNumber, offline: !online, zone, setField, close: closeSheet, save: () => void save(), reload: () => void takeLatest(false), keep: () => void takeLatest(true), menu });
+    return { ...base, ...sh, ...(sheet.pop ? { shp: { ...((base.shp as Bag | undefined) ?? {}), ...((sh.shp as Bag | undefined) ?? {}) } } : {}) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, now, online, readAt, ui, act, office, role, timeZone, sheet, body, head, zone, save, takeLatest, closeSheet, setField]);
 
@@ -187,8 +187,9 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
       };
     }
     syncModal(false);
-    setTimeout(() => document.getElementById(DIALOG_FOCUS[pop] ?? "")?.focus(), 0);
+    if (!asking) setTimeout(() => document.getElementById(DIALOG_FOCUS[pop] ?? "")?.focus(), 0);
     const key = (e: KeyboardEvent) => {
+      if (asking) return; // the reason dialog on top takes the keys
       if (e.key === "Escape") closeSheet();
       else if (e.key === "Tab") trapTab(e, false);
     };
@@ -197,7 +198,7 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
       document.removeEventListener("keydown", key);
       setTimeout(() => syncModal(false), 0);
     };
-  }, [pop, closeSheet]);
+  }, [pop, closeSheet, asking]);
 
   const scoped = scope && body ? findSection(body, scope.id) : null;
   const loading = data.head === "loading" || data.inspection === "loading";
@@ -219,14 +220,19 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
             <>
               {PageAfter(v)}
               {scoped ? (
-                <ScopeDialog
-                  name={scoped.name}
+                <ReasonDialog
+                  title={tp("Leave {1} out of scope", scoped.name)}
+                  label={t("Why it is not in this scope")}
+                  hint={t("This prints under Work not included on the quote.")}
+                  confirm={t("Leave out")}
+                  empty={t("Say why it is not in this scope.")}
+                  closeLabel={t("Close leave out of scope")}
                   zone={zone}
                   latest={async () => {
                     const b = (await fresh()) ?? bodyRef.current;
                     if (b) bodyRef.current = b;
                   }}
-                  leave={async (reason) => {
+                  submit={async (reason) => {
                     const s = bodyRef.current && findSection(bodyRef.current, scoped.id);
                     return setSectionScope(fetch, scoped.id, { revision: s?.revision ?? 0, excluded: true, reason });
                   }}
@@ -241,6 +247,24 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
                   }}
                 />
               ) : null}
+              {asking && sheet.pop === "PG-EDGE" ? (
+                <ReasonDialog
+                  title={tp("Replace values on file · {1}", head?.jobNumber ?? "")}
+                  label={t("Why the values change")}
+                  hint={t("One reason covers every value that is replaced. The old values stay in the history.")}
+                  confirm={t("Save the changes")}
+                  empty={t("Say why it changes.")}
+                  closeLabel={t("Close replace values on file")}
+                  zone={zone}
+                  latest={async () => {
+                    const b = (await fresh()) ?? bodyRef.current;
+                    if (b) bodyRef.current = b;
+                  }}
+                  submit={(reason) => save(reason)}
+                  onClose={() => setAsking(false)}
+                  onDone={() => setAsking(false)}
+                />
+              ) : null}
             </>,
             host,
           )
@@ -249,11 +273,16 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
   );
 }
 
-/** Leave a section out of scope: the reason that prints under Work not included is asked first, and nothing is sent without it. */
-function ScopeDialog(p: {
-  name: string;
+/** A reason asked before a write that needs one (leave a section out of scope; replace edges and counts on file): nothing is sent without it. */
+function ReasonDialog(p: {
+  title: string;
+  label: string;
+  hint: string;
+  confirm: string;
+  empty: string;
+  closeLabel: string;
   zone: string;
-  leave: (reason: string) => Promise<import("./writes-measure").Done>;
+  submit: (reason: string) => Promise<Done>;
   latest: () => Promise<void>;
   onClose: () => void;
   onDone: () => void;
@@ -281,9 +310,9 @@ function ScopeDialog(p: {
   }, []);
   const confirm = async () => {
     if (busy) return;
-    if (!reason.trim()) return setErr(t("Say why it is not in this scope."));
+    if (!reason.trim()) return setErr(p.empty);
     setBusy(true);
-    const r = await p.leave(reason.trim());
+    const r = await p.submit(reason.trim());
     setBusy(false);
     if (r.ok) p.onDone();
     else if (isStale(r)) setStale({ changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null });
@@ -299,12 +328,12 @@ function ScopeDialog(p: {
   return (
     <div className="sh-modal">
       <div className="sh-scrim" aria-hidden="true" onClick={p.onClose} />
-      <div ref={box} className="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-out-h" data-sh-pop="PG-OUT" style={{ width: "420px" }}>
+      <div ref={box} className="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-why-h" data-sh-pop="PG-WHY" style={{ width: "420px" }}>
         <div className="sh-dlgh">
-          <h2 id="pg-out-h" tabIndex={-1}>
-            {tp("Leave {1} out of scope", p.name)}
+          <h2 id="pg-why-h" tabIndex={-1}>
+            {p.title}
           </h2>
-          <button type="button" className="sh-x sv-f" aria-label={t("Close leave out of scope")} onClick={p.onClose}>
+          <button type="button" className="sh-x sv-f" aria-label={p.closeLabel} onClick={p.onClose}>
             <svg width="14" height="14" aria-hidden="true">
               <use href="#kitg-x" />
             </svg>
@@ -324,10 +353,10 @@ function ScopeDialog(p: {
           </div>
         ) : null}
         <label className="sv-lab">
-          {t("Why it is not in this scope")}
+          {p.label}
           <textarea className="sv-fld sv-f kit-ta" value={reason} aria-invalid={err ? "true" : "false"} onChange={(e) => { setReason(e.target.value); setErr(""); }} />
         </label>
-        <p className="kit-p kit-muted">{t("This prints under Work not included on the quote.")}</p>
+        <p className="kit-p kit-muted">{p.hint}</p>
         {err ? (
           <p className="sv-err" role="alert">
             {err}
@@ -338,7 +367,7 @@ function ScopeDialog(p: {
             {t("Cancel")}
           </button>
           <button type="button" className="sv-btn sv-pri sv-f" disabled={busy} onClick={() => void confirm()}>
-            {t("Leave out")}
+            {p.confirm}
           </button>
         </div>
       </div>

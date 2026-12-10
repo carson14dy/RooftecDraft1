@@ -5,14 +5,14 @@
 // A sheet never accepts a field the server drops (decision 5, docs/briefs/a30-measure-screen.md). What the board draws and the server has no place for:
 //   * Note (a section's free note): no column. Its input is drawn and reads blank; typing in it changes nothing.
 //   * Hips (edges): the board's one "Ridge and hip" row writes the ridge only. Hips are held.
-//   * Correcting an edge or count on file: the sheet has no reason field. It saves new values only, and says so. Held.
+//   * Correcting an edge or count on file: the sheet has no reason field, so the page asks for the one shared reason in a dialog before it sends.
 //   * Edges and counts of a second structure: the sheet has no structure choice. It writes the first structure's. Held.
 //   * Leaving a whole structure out of scope: held (engine contract). The bag draws no control for it.
 import type { Bag } from "../../../ui/runtime";
 import { fromHundredths, hundredths, type InspectionBody, type MeasurementV, pitchOf, riseText, type SectionV, type StructureV } from "./bag";
 import { t, tp } from "./words";
 import type { AreaIn, BatchItem, Done, Fetch, Label, PitchIn, Ticket } from "./writes-measure";
-import { addSection, addStructure, correctArea, correctPitch, editSection, retractArea, retractPitch, saveEdges } from "./writes-measure";
+import { addSection, addStructure, correctArea, correctPitch, editSection, isStale, retractArea, retractPitch, saveEdges } from "./writes-measure";
 
 export type Pop = "PG-RM" | "PG-SEC" | "PG-COR" | "PG-RET" | "PG-STR" | "PG-EDGE";
 export type Fields = Record<string, string>;
@@ -45,6 +45,12 @@ const EDGE_ROWS: ReadonlyArray<readonly [string, string, "eave" | "rake" | "ridg
 const COUNT_ROWS: ReadonlyArray<readonly [string, "roof_vent" | "pipe_boot"]> = [["vents", "roof_vent"], ["boots", "pipe_boot"]];
 const noop = () => {};
 const trim = (s: string | undefined) => (s ?? "").trim();
+/** Square feet as text with exactly two decimals ("1840" and "1840.00" are the same area), for comparing by whole hundredths. */
+const two = (v: string | number): string => {
+  const [w = "0", f = ""] = String(v).trim().split(".");
+  return `${w}.${(f + "00").slice(0, 2)}`;
+};
+const sameArea = (a: string | number, b: string | number): boolean => hundredths(two(a)) === hundredths(two(b));
 
 // ---------- reading the job ----------
 
@@ -114,7 +120,9 @@ export function edgeFields(b: InspectionBody): Fields {
 // ---------- what a save does ----------
 
 /** What a Save found: the fields that are wrong (nothing is sent), or the write to make and what to say when it went through. */
-export type Plan = { E: Fields; msg?: string } | { E?: undefined; run: (f: Fetch, projectId: string, k: Ticket) => Promise<Done>; done: string };
+export type Plan =
+  | { E: Fields; msg?: string }
+  | { E?: undefined; run: (f: Fetch, projectId: string, k: Ticket, reason?: string) => Promise<Done>; done: string; /** The save replaces values on file and the sheet has no reason field: the page asks for one first. */ needsReason?: boolean };
 
 type Rise = { blank: true } | { err: string } | { n: number; text: string };
 function rise(v: string | undefined): Rise {
@@ -157,7 +165,7 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
   const eave = trim(F.eave);
   if (eave && !/^\d{1,4}(\.\d)?$/.test(eave)) E.eave = t("Enter the overhang in inches, like 12.");
   const stories = wholeIn(F.stories);
-  if (stories === undefined || (stories !== null && (stories < 1 || stories > 6))) E.stories = t("Enter stories as a whole number from 1 to 6.");
+  if (stories === undefined || (stories !== null && (stories < 1 || stories > 10))) E.stories = t("Enter stories as a whole number from 1 to 10.");
   const layers = wholeIn(F.layers);
   if (layers === undefined || (layers !== null && layers > 5)) E.layers = t("Enter layers as a whole number from 0 to 5.");
   const sysText = trim(F.system).toLowerCase();
@@ -169,7 +177,7 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
   if (s0 && want && !pitch && !E.rise && !E.rise2) E.rise = t("A measured pitch is never cleared here. Use Retract a value in the row menu.");
   const chain = s0 ? (kind === "roof_area" ? s0.roofArea : s0.planArea) : null;
   const onFile = chain ? headOf(chain as never) : null;
-  const cSq = !!onFile && !!sqft && !E.sqft && hundredths(sqft.includes(".") ? sqft : `${sqft}.00`) !== hundredths(`${onFile.value}${String(onFile.value).includes(".") ? "" : ".00"}`);
+  const cSq = !!onFile && !!sqft && !E.sqft && !sameArea(sqft, onFile.value ?? "0");
   const cP = !!want && !!pitch && !samePitch(pitch, want);
   if ((cSq || cP) && !trim(F.why)) E.why = t("Say why the measured value changes.");
   if (Object.keys(E).length) return { E };
@@ -178,18 +186,19 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
     ? { kind, value: sqft, method: kind === "plan_area" ? "footprint" : label === "entered" ? "typed_report_total" : "sloped_area_on_roof", source: label === "entered" ? "Typed from a report" : "Measured on the roof", ...(kind === "plan_area" ? { footprintEdge: F.traced === "drip line" ? "drip_line" as const : "walls" as const } : {}), ...(onFile && chain?.headId ? { supersedes: chain.headId, reason: trim(F.why) } : {}) }
     : null;
   if (!s0) {
-    return { run: (f, projectId, k) => addSection(f, projectId, F.struct!, { name, pitch, label, stories: stories ?? null, layers: layers ?? null, system, eave: eave || null, area }, k), done: tp("{1} saved.", name) };
+    return { run: (f, projectId, k) => addSection(f, projectId, F.struct!, { name, pitch, label, stories: stories ?? null, layers: layers ?? null, system, eave: eave || null, area }, k), done: tp("The section {1} was saved.", name) };
   }
   const sameN = (a: string, c: string | number | null | undefined) => (c === null || c === undefined ? a === "" : a !== "" && Number(a) === Number(c));
   return {
-    done: cSq || cP ? tp("Correction recorded on {1}. The old value stays in the history.", name) : tp("{1} saved.", name),
+    done: cSq || cP ? tp("Correction recorded on {1}. The old value stays in the history.", name) : tp("The section {1} was saved.", name),
     run: (f, projectId, k) =>
       editSection(f, projectId, {
         section: { id: s0.id, revision: s0.revision ?? 0 },
         ...(name !== s0.name ? { name } : {}),
         ...(pitch && !samePitch(pitch, want) ? { pitch: { value: pitch, label, ...(want ? { reason: trim(F.why) } : {}) } } : {}),
-        ...(stories !== null && stories !== s0.stories ? { stories } : {}), ...(layers !== null && layers !== s0.layers ? { layers } : {}), ...(system !== null && system !== s0.system ? { system } : {}),
-        ...(eave && !sameN(eave, s0.eaveOverhangIn) ? { eave } : {}),
+        // A field cleared on the sheet is cleared on the section (null), not dropped.
+        ...((stories ?? null) !== (s0.stories ?? null) ? { stories: stories ?? null } : {}), ...((layers ?? null) !== (s0.layers ?? null) ? { layers: layers ?? null } : {}), ...(system !== (s0.system ?? null) ? { system } : {}),
+        ...(!sameN(eave, s0.eaveOverhangIn) ? { eave: eave || null } : {}),
         ...(area ? { area } : {}),
       }, k),
   };
@@ -213,7 +222,7 @@ export function planCorrect(F: Fields, b: InspectionBody): Plan {
     else {
       const [w, fr = ""] = conv.split(".");
       sqft = String(BigInt(w!) * 100n + BigInt((fr + "00").slice(0, 2)));
-      if (ar.head && hundredths(`${ar.head.value}.00`) === hundredths(`${sqft}.00`)) E.val = t("That is the current value.");
+      if (ar.head && sameArea(ar.head.value ?? "0", sqft)) E.val = t("That is the current value.");
     }
   } else {
     pitch = pitchOfFields(F, E);
@@ -293,9 +302,8 @@ export function planEdges(F: Fields, b: InspectionBody): Plan {
     items.push({ kind, method: typed ? "typed_report_total" : "count", count: c as string, ...(head && st.counts[kind]?.headId ? { supersedes: st.counts[kind]!.headId! } : {}) });
   }
   if (Object.keys(E).length) return { E };
-  if (corrects) return { E: {}, msg: t("A value on file is replaced only with a reason, and this sheet has no reason field yet. Nothing was saved.") };
   if (!items.length) return { E: {}, msg: t("Type at least one edge or count, or 0 where there is none.") };
-  return { run: (f, projectId, k) => saveEdges(f, projectId, { structureId: st.id, source: typed ? "Typed from a report" : "Taped and counted on the roof", items }, k), done: t("Edges and counts saved.") };
+  return { run: (f, projectId, k, reason) => saveEdges(f, projectId, { structureId: st.id, source: typed ? "Typed from a report" : "Taped and counted on the roof", items, ...(corrects ? { reason } : {}) }, k), done: t("Edges and counts saved."), ...(corrects ? { needsReason: true } : {}) };
 }
 
 export const planOf = (pop: Pop, F: Fields, b: InspectionBody): Plan | null =>
@@ -329,7 +337,7 @@ export function staleText(st: Stale | null, zone: string): string {
     time = "";
   }
   const lead = t("This changed since you opened it.");
-  return st.changedBy ? `${lead} ${time ? tp("{1} edited it at {2}.", st.changedBy, time) : tp("{1} edited it.", st.changedBy)}` : lead;
+  return st.changedBy ? `${lead} ${time ? tp("{1} edited it at {2}.", st.changedBy, time) : tp("It was edited by {1}.", st.changedBy)}` : lead;
 }
 
 /** The popups' values, to be laid over the page's bag. All quiet when no sheet is open. */
@@ -369,10 +377,10 @@ export function sheetBag(i: SheetIn): Bag {
   const sqNow = kind === "roof_area" && /^\d{1,10}$/.test(sqft) ? fromHundredths(Number(sqft)) : null;
   const ar = sec ? areaChain(sec) : null;
   const onFile = sec ? headOf((kind === "roof_area" ? sec.roofArea : sec.planArea) as never) : null;
-  const chSq = edit && !!onFile && !!sqft && /^\d+(\.\d{1,2})?$/.test(sqft) && hundredths(sqft.includes(".") ? sqft : `${sqft}.00`) !== hundredths(`${onFile.value}.00`);
+  const chSq = edit && !!onFile && !!sqft && /^\d+(\.\d{1,2})?$/.test(sqft) && !sameArea(sqft, onFile.value ?? "0");
   const want = sec ? pitchIn(sec) : null;
   const chP = edit && !!want && !!pNow && !samePitch(pNow, want);
-  const corrParts = [chSq ? tp("{1} sq ft becomes {2} sq ft", String(onFile?.value ?? ""), sqft) : "", chP ? tp("{1} becomes {2}", pitchWord(want), pitchWord(pNow)) : ""].filter(Boolean).join("; ");
+  const corrParts = [chSq ? tp("{1} sq ft becomes {2} sq ft", String(onFile?.value ?? ""), sqft) : "", chP ? tp("The pitch {1} becomes {2}", pitchWord(want), pitchWord(pNow)) : ""].filter(Boolean).join("; ");
   const label = s.busy ? t("Saving…") : chSq || chP ? t("Save as a correction") : t("Save");
 
   const rm = pop === "PG-RM" ? findSection(body, s.rm) : null;
@@ -385,8 +393,8 @@ export function sheetBag(i: SheetIn): Bag {
   const csAr = cs ? areaChain(cs) : null;
 
   return {
-    shp: { PGRM: pop === "PG-RM", PGSEC: pop === "PG-SEC", PGCOR: pop === "PG-COR", PGRET: pop === "PG-RET", PGSTR: pop === "PG-STR", PGEDGE: pop === "PG-EDGE" },
-    shCloseBtn: i.close, shScrim: i.close, shMenuKey: i.menu.key, kitAnch: s.anchor,
+    // The shell's own sh keys are not replaced while no sheet of this page is open.
+    ...(pop ? { shp: { PGRM: pop === "PG-RM", PGSEC: pop === "PG-SEC", PGCOR: pop === "PG-COR", PGRET: pop === "PG-RET", PGSTR: pop === "PG-STR", PGEDGE: pop === "PG-EDGE" }, shCloseBtn: i.close, shScrim: i.close, shMenuKey: i.menu.key, kitAnch: s.anchor } : {}),
     kitStale: !!s.stale, pgStaleText: staleText(s.stale, i.zone), pgStaleReload: i.reload, kitStaleKeep: i.keep,
     pgF: Object.fromEntries(FIELDS.map((k) => [k, k === "note" ? "" : (F[k] ?? "")])),
     pgErr: s.E, pgBadA: Object.fromEntries(FIELDS.map((k) => [k, s.E[k] ? "true" : "false"])),
@@ -400,7 +408,7 @@ export function sheetBag(i: SheetIn): Bag {
       pmodes: opts("pmode", [["one", t("One pitch")], ["range", t("A range")]]), range: F.pmode === "range", hint, hintCls,
       hows: opts("how", [[HOW_GAUGE, t("Gauge on the roof")], [HOW_TYPED, t("Typed from a report")]]), areas: opts("area", [[AREA_ROOF, t("Sloped area on the roof")], [AREA_FOOT, t("Footprint")]]), foot: F.area === AREA_FOOT,
       areaLab: F.area === AREA_FOOT ? t("Footprint area (sq ft)") : t("Sloped area on the roof (sq ft)"), traced: opts("traced", [["walls", t("At the walls")], ["drip line", t("At the drip line")]]),
-      sqT: sqNow !== null ? tp("Squares: {1}", sqNow) : F.area === AREA_FOOT && sqft ? t("Squares: the server works them out from the footprint and the pitch.") : t("Squares: unknown until an area is entered."),
+      sqT: sqNow !== null ? tp("Squares at this area: {1}", sqNow) : F.area === AREA_FOOT && sqft ? t("Squares: the server works them out from the footprint and the pitch.") : t("Squares: unknown until an area is entered."),
       corr: chSq || chP, corrT: tp("Saving records a correction: {1}. The old value stays in the history.", corrParts), label,
     },
     pgRm: {
@@ -417,15 +425,46 @@ export function sheetBag(i: SheetIn): Bag {
       name: cs?.name ?? "",
       fields: csHas.map(([k, lab]) => ({ label: lab, pressed: cf === k ? "true" : "false", pick: pick("field", k!) })),
       isSq: cf === "sq", isPitch: cf === "pitch",
-      cur: !cs ? "" : cf === "sq" ? (csAr?.head ? `${fromHundredths(Number(csAr.head.value))} sq` : t("unknown")) : pitchOf(cs.pitchText),
+      cur: !cs ? "" : cf === "sq" ? (cs.area.squares.known ? `${cs.area.squares.value} sq` : t("unknown")) : pitchOf(cs.pitchText),
       pmodes: opts("pmode", [["one", t("One pitch")], ["range", t("A range")]]), range: F.pmode === "range", label: s.busy ? t("Saving…") : t("Save the correction"), retLabel: s.busy ? t("Saving…") : t("Retract"),
     },
     pgStrKinds: opts("kind", [["House", t("House")], ["Detached garage", t("Detached garage")], ["Other", t("Other")]]),
     pgEdgeHows: opts("how", [[EDGE_GAUGE, t("Taped and counted on the roof")], [HOW_TYPED, t("Typed from a report")]]),
     pgEdgeRows: EDGE_ROWS.map(([k, name]) => ({
       name: t(name), ftId: `pg-f-${k}Ft`, inId: `pg-f-${k}In`, ft: F[`${k}Ft`] ?? "", inch: F[`${k}In`] ?? "", inFt: inF(`${k}Ft`), inIn: inF(`${k}In`),
-      err: s.E[`${k}Ft`] || s.E[`${k}In`] || "", bad: s.E[`${k}Ft`] || s.E[`${k}In`] ? "true" : "false", ftAria: tp("{1}, feet", t(name)), inAria: tp("{1}, inches", t(name)),
+      err: s.E[`${k}Ft`] || s.E[`${k}In`] || "", bad: s.E[`${k}Ft`] || s.E[`${k}In`] ? "true" : "false", ftAria: tp("Enter the feet for {1}", t(name)), inAria: tp("Enter the inches for {1}", t(name)),
     })),
     pgSecSave: i.save, pgCorSave: i.save, pgRetSave: i.save, pgStrSave: i.save, pgEdgeSave: i.save,
   };
+}
+
+// ---------- a Save, and taking the latest after a 409 (pure over an injected fetch; the page only draws what these return) ----------
+
+export type Outcome =
+  | { kind: "errors"; E: Fields; msg: string }
+  | { kind: "reason"; plan: Extract<Plan, { run: unknown }> }
+  | { kind: "ok"; done: string }
+  | { kind: "stale"; stale: Stale }
+  | { kind: "refused"; message: string };
+
+/** Save the sheet on the data as it is now: the fields that are wrong, a reason to ask for, a 409 (who and when, as the server gave them), or what went through. */
+export async function saveSheet(s: Sheet, b: InspectionBody, f: Fetch, jobId: string, k: Ticket, reason?: string): Promise<Outcome> {
+  if (!s.pop) return { kind: "refused", message: "" };
+  const plan = planOf(s.pop, s.F, b);
+  if (!plan) return { kind: "refused", message: "" };
+  if (plan.E) {
+    const n = Object.values(plan.E).filter(Boolean).length;
+    return { kind: "errors", E: plan.E, msg: plan.msg ?? (n > 1 ? tp("Fix the {1} marked fields. Nothing was saved.", n) : "") };
+  }
+  if (plan.needsReason && !reason) return { kind: "reason", plan };
+  const r = await plan.run(f, jobId, k, reason);
+  if (r.ok) return { kind: "ok", done: plan.done };
+  if (isStale(r)) return { kind: "stale", stale: { changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null } };
+  return { kind: "refused", message: r.message };
+}
+
+/** The fields a sheet opens with from the latest data: what "Reload latest" puts back (the typing dropped). */
+export function refillFields(s: Sheet, b: InspectionBody): Fields {
+  const sec = findSection(b, s.F.key ?? "");
+  return s.pop === "PG-SEC" ? secFields(b, s.F.mode === "edit" ? (s.F.key ?? null) : null, s.F.struct ?? null) : (s.pop === "PG-COR" || s.pop === "PG-RET") && sec ? corFields(sec) : s.pop === "PG-STR" ? strFields() : s.pop === "PG-EDGE" ? edgeFields(b) : s.F;
 }

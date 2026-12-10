@@ -122,7 +122,7 @@ test("F1: each role lands on its own home from sign-in and from /", async ({ bro
   }
 });
 
-test("F14: the Pipeline, Settings and New project h1s follow the templates", async ({ browser }) => {
+test("F14: the Pipeline and Settings h1s follow the templates", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 6);
   try {
     await page.goto("/pipeline");
@@ -134,13 +134,6 @@ test("F14: the Pipeline, Settings and New project h1s follow the templates", asy
     // Settings is the live office page since A49 (tests/e2e/a49-settings.spec.ts): its h1 is the design's own.
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
     await expect(page).toHaveTitle(/^Settings/);
-    await page.goto("/projects/new");
-    await ready(page);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create a project");
-    const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(crumbs.getByRole("link", { name: "Pipeline" })).toHaveAttribute("href", "/pipeline");
-    await expect(crumbs).toContainText("Create project");
-    await expect(page).toHaveTitle(/^New project/);
   } finally {
     await ctx.close();
   }
@@ -160,37 +153,8 @@ test("F9: the map's New lead form heading is a section heading", async ({ browse
   }
 });
 
-test("F8: the typed pin and the password match mark their fields invalid and point at the message", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 8);
-  try {
-    await page.goto("/projects/new");
-    await ready(page);
-    const main = page.locator("main");
-    await main.getByRole("radio", { name: /Add manually/ }).check();
-    const lat = main.locator("#np-lat");
-    const lng = main.locator("#np-lng");
-    await lat.fill("200");
-    await lng.fill("300");
-    const line = main.locator(".field-error-line");
-    await expect(line).toBeVisible();
-    for (const f of [lat, lng]) {
-      await expect(f).toHaveAttribute("aria-invalid", "true");
-      const id = await f.getAttribute("aria-describedby");
-      expect(id, "describedby").toBeTruthy();
-      expect(id!.split(" ")).toContain((await line.getAttribute("id")) ?? "none");
-    }
-    await shot(page, "R3-newproject-pin-invalid");
-    await lat.fill("43.55");
-    await lng.fill("-96.7");
-    await expect(line).toHaveCount(0);
-    for (const f of [lat, lng]) {
-      await expect(f).not.toHaveAttribute("aria-invalid", "true");
-      await expect(f).not.toHaveAttribute("aria-describedby", /./);
-    }
-  } finally {
-    await ctx.close();
-  }
-
+// A29: the typed-pin half of F8 tested /projects/new (retired); New lead (P-15) takes an address, and its fields are covered by tests/e2e/a29-lead.spec.ts.
+test("F8: the password match marks its field invalid and points at the message", async ({ browser }) => {
   const anon = await browser.newContext({ baseURL, extraHTTPHeaders: client(9) });
   const p = await anon.newPage();
   try {

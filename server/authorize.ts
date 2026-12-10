@@ -309,6 +309,15 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * Whether the person may do the job writes behind project.manage (log a call, book a visit): the Pipeline's Full cell, except the General
+ * contractor, whom the server refuses every one of them but a stage move (job-scope.ts). One answer for the job's `may` (projects.ts mayOnJob)
+ * and for GET /api/me/access, so the New menu's Log a contact never reads a role name.
+ */
+export function mayManageJobs(actor: Actor): boolean {
+  return can(actor, "project.manage") && actor.role !== "general_contractor";
+}
+
 /** Throws 401 without a session's actor and 403 when the role lacks the action. */
 export function authorize(actor: Actor | null, action: Action): Actor {
   if (!actor) throw new HttpError(401, "unauthenticated", "Sign in first.");

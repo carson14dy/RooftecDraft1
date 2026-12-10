@@ -64,6 +64,13 @@ const BOARDS: Board[] = [
     literals: ['<span class="pg-mono">14.60 sq · 6.00/12</span>', '<span class="pg-mono">8.20 sq<br>4.00/12</span>'],
   },
   {
+    // A29 re-pin (2026-12-10): the offline banner and contact-log as-of lines, the stale-edit alert (every copy, one key) and the storm card's
+    // three runs. The as-of lines and the alert are hidden in the sample; the storm runs show. ".pg-stl li/b" are plain rules (no span/*).
+    file: "Project-Lead",
+    holes: ["pgAsOfText", "pgLogAsOfText", "pgStaleText", "pgStHitB", "pgStHitT", "pgStRadarT"],
+    lone: ["Hail reported 1.4 km away on Fri Nov 13", " · 1.25 in reported · early report", "Radar estimate above zero at this spot on Nov 13: any size, even a trace. "],
+  },
+  {
     // A31a R re-pin (coordinator, 2026-12-10): the sample job's street, name and job number, the preparer's and the setter's names, the "As of" time and the
     // sent-for-approval time as holes; the five drawn-sample cards and the warranty fieldset behind show keys (pgShowPlan, pgShowScale, pgShowInsp,
     // pgShowAsk, pgShowMat, pgWarrShow). The fix-up added pgPrAdjShow (the prepare sheet's engine-less "Adjustments, Owner only" fieldset) and pgTpFloorShow (the typed-price sheet's margin-floor row), and

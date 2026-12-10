@@ -99,7 +99,7 @@ describe("the Overview bag's keys", () => {
       expect(b.pgTabHi).toBe(tab === "history");
     }
     expect(bag().pgTabs).toEqual([
-      { label: "Summary", href: `/projects/${JOB}`, cur: "page" },
+      { label: "Summary", href: `/projects/${JOB}?tab=summary`, cur: "page" },
       { label: "Photos", href: `/projects/${JOB}?tab=photos`, cur: null },
       { label: "History", href: `/projects/${JOB}?tab=history`, cur: null },
     ]);

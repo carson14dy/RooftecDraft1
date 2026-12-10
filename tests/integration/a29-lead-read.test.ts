@@ -138,9 +138,21 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
       const may = (await read(seller3, id)).body.may;
       expect(may.manage).toBe(true);
       expect(may.language).toBe(false);
+      // The New menu's Log a contact reads the person's own answer, GET /api/me/access may.logCall: plain Sales no, Sales with a stored Pipeline Full yes.
+      expect((await w.request(seller3, "GET", "/api/me/access")).body.may).toEqual({ logCall: true });
+      expect((await w.request(seller2, "GET", "/api/me/access")).body.may).toEqual({ logCall: false });
       const r = await w.request(seller3, "POST", `/api/projects/${id}/sales-language`, { salesLanguage: cur.sales_language === "en" ? "es" : "en", note: "x", revision: cur.revision });
       expect([401, 403, 404]).toContain(r.status);
       expect((await read(w.ownerA, id)).body.sales_language).toBe(cur.sales_language);
+    });
+
+    it("GET /api/me/access may.logCall equals the job's may.logCall for every role (the General contractor: never)", async () => {
+      for (const [label, m] of who()) {
+        const job = (await read(m, id)).body.may.logCall === true;
+        const mine = (await w.request(m, "GET", "/api/me/access")).body.may.logCall;
+        expect({ label, mine }).toEqual({ label, mine: job });
+      }
+      expect((await w.request(gc, "GET", "/api/me/access")).body.may.logCall).toBe(false);
     });
 
     it("Crew cannot read the lead at all", async () => {

@@ -171,7 +171,7 @@ for (const width of [390, 320]) {
 test("F4: input hints use the muted colour, at 4.5:1 or more on the card and the raised fill", async ({ browser }) => {
   const own = await signedIn(browser, owner, 9);
   try {
-    await own.page.goto("/projects/new");
+    await own.page.goto("/map");
     await ready(own.page);
     const result = await own.page.evaluate(() => {
       const probe = document.createElement("input");

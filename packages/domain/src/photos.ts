@@ -14,6 +14,15 @@ export const PHOTO_STAGES = {
 } as const;
 export type PhotoStage = keyof typeof PHOTO_STAGES;
 
+/**
+ * A30: the inspection stage holds the photos of the pre-work inspection. It is not a required closeout stage, so it is not in
+ * PHOTO_STAGES (closeout and the crew's stage list read that); the database enum photo_stage holds it too (075).
+ */
+export const INSPECTION_STAGE = { inspection: "Inspection" } as const;
+/** The stages an upload may name: the four required stages and the inspection stage. */
+export const UPLOAD_STAGES = { ...PHOTO_STAGES, ...INSPECTION_STAGE } as const;
+export type UploadStage = keyof typeof UPLOAD_STAGES;
+
 /** Accepted photo types: what phone cameras save. The database checks the same list. */
 export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] as const;
 export type PhotoType = (typeof PHOTO_TYPES)[number];
@@ -73,7 +82,7 @@ export function photoProblems(p: { mime: string; sizeBytes: number; sha256: stri
     problems.push({ field: "size", message: `The photo is larger than ${PHOTO_MAX_BYTES / 1_000_000} MB (PHO-3).` });
   }
   if (!/^[0-9a-f]{64}$/.test(p.sha256)) problems.push({ field: "sha256", message: "The photo's SHA-256 fingerprint is missing." });
-  if (!(p.stage in PHOTO_STAGES)) problems.push({ field: "stage", message: "Choose the photo's stage." });
+  if (!Object.hasOwn(UPLOAD_STAGES, p.stage)) problems.push({ field: "stage", message: "Choose the photo's stage." });
   return problems;
 }
 

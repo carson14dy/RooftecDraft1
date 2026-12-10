@@ -538,7 +538,7 @@ export const CHAIN_HEAD_SQL = `select m.id from measurement m
         and not exists (select 1 from measurement n where n.company_id = m.company_id and n.supersedes_id = m.id)`;
 
 /** The current head of a chain, or null when the chain is empty. */
-async function chainHead(c: pg.PoolClient, propertyId: string, structureId: string, sectionId: string | null, kind: MeasurementKind): Promise<string | null> {
+export async function chainHead(c: pg.PoolClient, propertyId: string, structureId: string, sectionId: string | null, kind: MeasurementKind): Promise<string | null> {
   const { rows } = await c.query<{ id: string }>(CHAIN_HEAD_SQL, [propertyId, structureId, sectionId, kind]);
   return rows[0]?.id ?? null;
 }

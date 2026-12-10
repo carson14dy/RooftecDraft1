@@ -160,6 +160,10 @@ export async function compareFacts(facts: DatabaseFacts, restored: pg.Pool): Pro
       try {
         await b.query("set local role rooftec_app");
         await b.query("select set_config('app.company_id', $1, true)", [companyId]);
+        // A view that answers only to a member (migration 140: studio_import_estimate_visible, cost.read) is counted as the company's own
+        // active Owner/Admin; a company with none counts nothing there, and the check reports it.
+        const owner = (await b.query<{ user_id: string }>("select user_id from membership where role = 'owner_admin' and revoked_at is null order by created_at, user_id limit 1")).rows[0];
+        if (owner) await b.query("select set_config('app.user_id', $1, true)", [owner.user_id]);
         // A table the runtime role may not read (migration 055: custom_rate and standing_price) is counted through its role-limited view.
         const viewOnly = new Set((await b.query<{ t: string }>("select c.relname as t from pg_class c where c.relname = any ($1) and c.relkind = 'r' and not has_any_column_privilege('rooftec_app', c.oid, 'select')", [owned])).rows.map((r) => r.t));
         for (const t of owned) {

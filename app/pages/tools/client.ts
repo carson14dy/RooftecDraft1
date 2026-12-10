@@ -5,7 +5,7 @@ import { STEP_LABELS, type Step } from "@rooftec/domain";
 
 import { api, newKey } from "../../lib/api";
 import { stageColor, type Stage } from "../../ui/runtime";
-import type { JobRef, ListRecord, NoteRecord, TaskRecord, ToolsData } from "./values";
+import type { AvailabilityAnswer, BookingRecord, BookingsAnswer, CalEvent, CalFeed, CalendarData, JobRef, ListRecord, NoteRecord, TaskRecord, ToolsData } from "./values";
 
 /** An open job the member may link, with the id the job's address needs. */
 export interface ToolsJob extends JobRef {
@@ -85,5 +85,70 @@ export async function loadTools(): Promise<ToolsLoad> {
     defaultListId: tasks.status === "fulfilled" ? tasks.value.defaultListId : null,
     lists: lists.status === "fulfilled" ? lists.value : [],
     jobs: jobs.status === "fulfilled" ? jobs.value : [],
+  };
+}
+
+// ---- Calendar (A22): the engine's routes under /api/tools (server/tools/calendar.ts)
+/** The week of events and dates. No `from` and `to`: the engine's default, this week in the company's zone (and its `today`). */
+export async function calendar(from?: string, to?: string): Promise<CalFeed> {
+  const q = from && to ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : "";
+  return api<CalFeed>("GET", "/api/tools/calendar" + q);
+}
+/** Confirm a tentative appointment. A write quotes the revision read; a 409 means it changed elsewhere. */
+export async function confirmEvent(e: Pick<CalEvent, "id" | "revision">): Promise<CalEvent> {
+  return (await api<{ event: CalEvent }>("PATCH", `/api/tools/calendar/events/${encodeURIComponent(e.id)}`, { revision: e.revision, state: "confirmed" })).event;
+}
+export async function cancelEvent(e: Pick<CalEvent, "id" | "revision">, reason: string): Promise<CalEvent> {
+  return (await api<{ event: CalEvent }>("PATCH", `/api/tools/calendar/events/${encodeURIComponent(e.id)}`, { revision: e.revision, state: "cancelled", cancelReason: reason })).event;
+}
+export async function bookings(): Promise<BookingsAnswer> {
+  return api<BookingsAnswer>("GET", "/api/tools/bookings");
+}
+export async function acceptBooking(b: Pick<BookingRecord, "id" | "revision">): Promise<BookingRecord> {
+  return (await api<{ booking: BookingRecord }>("POST", `/api/tools/bookings/${encodeURIComponent(b.id)}/accept`, { revision: b.revision })).booking;
+}
+export async function declineBooking(b: Pick<BookingRecord, "id" | "revision">, reason: string): Promise<BookingRecord> {
+  return (await api<{ booking: BookingRecord }>("POST", `/api/tools/bookings/${encodeURIComponent(b.id)}/decline`, { revision: b.revision, reason })).booking;
+}
+export async function availability(): Promise<AvailabilityAnswer> {
+  return api<AvailabilityAnswer>("GET", "/api/tools/booking-availability");
+}
+/** Switch an event type on or off on the booking page (Owner or Admin). Quotes the revision read (0 when nothing is stored yet). */
+export async function setTypeAllowed(revision: number, type: "inspection" | "estimate_review", on: boolean): Promise<AvailabilityAnswer> {
+  return api<AvailabilityAnswer>("PUT", "/api/tools/booking-availability", { revision, ...(type === "inspection" ? { allowInspection: on } : { allowEstimateReview: on }) });
+}
+/** The booking contact as one line ("email · phone"). A 409 booking_contact_missing carries the engine's reason. */
+export async function bookingContact(): Promise<{ text: string; email: string | null; phone: string | null }> {
+  return api("GET", "/api/tools/booking-contact");
+}
+export interface BookingContactValues { email: string | null; phone: string | null }
+/** Owner or Admin: set or clear the email and the phone (each text, or null to clear). */
+export async function saveBookingContact(v: { bookingEmail?: string | null; bookingPhone?: string | null }): Promise<BookingContactValues> {
+  return api("PUT", "/api/tools/booking-contact", v);
+}
+
+/**
+ * The Calendar tab's reads. The week is the feed's: with no range, this week in the company's zone. A feed that fails is "unavailable"
+ * (never "none", invariant 6); the booking requests, the availability and the contact are secondary, and a read that fails leaves them
+ * out (null). The board draws a null as "cannot be shown right now" (never as no requests, "Bookable", "Off" or "Not set"), and no contact.
+ */
+export async function loadCalendar(range?: { from: string; to: string }): Promise<CalendarData> {
+  let feed: CalFeed;
+  try {
+    feed = await calendar(range?.from, range?.to);
+  } catch {
+    return { state: "unavailable", feed: null, bookings: null, availability: null, contactText: null };
+  }
+  const [bk, av, ct] = await Promise.allSettled([
+    bookings(),
+    availability(),
+    feed.can.decide ? bookingContact() : Promise.resolve(null),
+  ]);
+  return {
+    state: "ready",
+    feed,
+    bookings: bk.status === "fulfilled" ? bk.value : null,
+    availability: av.status === "fulfilled" ? av.value : null,
+    contactText: ct.status === "fulfilled" && ct.value ? ct.value.text : null,
   };
 }

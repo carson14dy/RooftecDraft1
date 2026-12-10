@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -74,6 +74,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.(costViews\.(byState\.(estimated|committed|invoiced|paid)(\.total)?|counted\.cents|lines\[\d+\]\.(counted\.cents|states\.(estimated|committed|invoiced|paid)(\.cents)?))|jobCosts\.(direct|recorded|permitFee|cardFee)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.(paid|pricePaid)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.events\[\d+\]\.pricePaid(\.cents)?)$/, why: "A35: the price paid on his purchases and the job's costs by state on his Costs tab" },
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
   { route: /^GET \/projects\/:id\/inspection$/, path: /^\.locked\.sections\[\d+\]\.(pitch|squares)\.value$/, why: "A30: the lock card's pitch (rise per 12) and squares, measured values from the accepted version's pins, never dollars" },
+  { route: /^GET \/projects\/:id\/studio-imports$/, path: /^\.sets\[\d+\]\.lines\[\d+\]\.(value|uncertainty|studioValue|current\[\d+\]\.measurement\.(value|uncertainty))$/, why: "Roof Layer Studio intake (2026-12-10): draft and current measurements (square feet, inches, waste %, pitch), the same kind of values GET /projects/:id/measurements serves, never dollars; the studio estimate is a separate key sent only with cost.read" },
   { route: /^GET \/projects\/:id\/inspection$/, path: /^\.measure\..*(\.value|\.value\.value)$/, why: "A30: the Measure view's measurements (lengths, counts, squares), the same values GET /projects/:id/measurements serves, never dollars" },
   { route: /^GET \/projects\/:id\/inspection$/, path: /^\.takeoff\.(materials\[\d+\]\.(price|extended)|materialsTotal)(\.|$)/, only: "gc", why: "A30: the takeoff with material prices and their total for the General contractor (plan row 283; seesSupplierPrices), what the company pays, never a customer price (customerPrice is absent for him)" },
   { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
@@ -127,7 +128,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -276,6 +277,10 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect((await w.request(w.ownerA, "POST", `/api/properties/${propertyId}/history`, { year: "2009", work: "Reroof", source: { kind: "Homeowner statement", givenBy: "Phone call" } })).status).toBe(201);
     const doc = await w.send(w.ownerA, "POST", `/api/projects/${gabes.projectId}/job-documents`, jpeg, { "x-rooftec-kind": "delivery_photo", "x-rooftec-idempotency-key": key("jdoc"), "content-type": "image/jpeg" });
     expect(doc.status, JSON.stringify(doc.body)).toBeLessThan(300);
+    // Roof Layer Studio intake (2026-12-10): one synthetic measured-model file on the job, so the import routes have a record.
+    const studioFile = readFileSync(new URL("../../fixtures/studio/synthetic-detail.json", import.meta.url));
+    const studio = await w.send(w.ownerA, "POST", `/api/projects/${gabes.projectId}/studio-imports`, studioFile, { "content-type": "application/vnd.rooftec-studio+json" });
+    expect(studio.status, JSON.stringify(studio.body)).toBeLessThan(300);
     // A28: a model file (generated bytes), so the sweep reaches the record and the content route with a live row.
     const model = await w.send(w.ownerA, "POST", `/api/projects/${gabes.projectId}/model-file`, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(300, 5)]), { "content-type": "image/png", "x-rooftec-file-name": "sweep.png" });
     expect(model.status, JSON.stringify(model.body)).toBe(201);

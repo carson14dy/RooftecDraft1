@@ -145,8 +145,8 @@ export interface DiskFigures {
   usedPct: number;
 }
 
-/** The notice's line: the backups disk is over this share used (A50a). Exactly this share does not warn. */
-export const DISK_WARN_PCT = 80;
+/** The notice's line: the backups disk is over this share used (PHO-6, A50a). Exactly this share does not warn. */
+export const DISK_WARN_PCT = Number(CONSTANTS["PHO-6"].warnAbovePercent);
 
 /**
  * The disk figures, or null when either is unknown (never 0 for unknown), or cannot be a disk (no size, more free than the whole).

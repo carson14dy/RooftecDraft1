@@ -117,13 +117,13 @@ describe("A1a: the ten golden files signed on 2026-11-17", () => {
 describe("A1a: the constants page's machine-readable block and version", () => {
   // The SHA-256 of each block as signed at constants 0.5 and rules pack 0.1 (main at 4fd481d). A1a adds table lines
   // only. A later task that changes a block on purpose changes these hashes with its own dated line: the machine
-  // block's hash changed on 2026-11-29 for A52b's one new line, PHO-5 (upload link life), see CHANGELOG.md; and on 2026-12-08 for COM-3 and COM-4 (the commission rates, no value changed) with the version 0.6; and on 2026-12-09 for A47's IDX-1 (the restore window, 90 days, Carson 2026-11-17), a row A47 adds from that answer, see the dated note in constants.md.
+  // block's hash changed on 2026-11-29 for A52b's one new line, PHO-5 (upload link life), see CHANGELOG.md; and on 2026-12-08 for COM-3 and COM-4 (the commission rates, no value changed) with the version 0.6; and on 2026-12-09 for A47's IDX-1 (the restore window, 90 days, Carson 2026-11-17), a row A47 adds from that answer, see the dated note in constants.md; and on 2026-12-10 for A50a's PHO-6 (the backup disk warning, 80 percent, plan G23).
   const page = read("docs/spec/constants.md");
   const block = (heading: string) => page.split(heading)[1]?.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? "";
 
   it("the machine-readable block is unchanged", () => {
     expect(sha256(block("## Machine-readable values"))).toBe(
-      "fde9fb73d9fffb95ae8cb686d3432f267a7e32ba543596cf65a3f2433c0ece60",
+      "45b6e0e621c812f00d8a7173ec786680272065ffdbaa09c10fab58396349adb3",
     );
     expect(JSON.parse(block("## Machine-readable values")).version).toBe("0.6");
   });

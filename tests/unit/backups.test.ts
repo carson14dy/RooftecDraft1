@@ -1,3 +1,4 @@
+import { CONSTANTS } from "@rooftec/domain/server";
 import { describe, expect, it } from "vitest";
 
 import { type BackupRunSummary, backupNotice, DISK_WARN_PCT, diskFigures, diskOverLimit, MAX_DATA_LOSS_HOURS, publicReason, RUN_GRACE_HOURS } from "../../server/backups";
@@ -96,6 +97,8 @@ describe("diskFigures and diskOverLimit", () => {
 
   it("is over only above 80% used, in whole bytes", () => {
     expect(DISK_WARN_PCT).toBe(80);
+    // The line comes from PHO-6 in constants.md, not from a literal in the server.
+    expect(DISK_WARN_PCT).toBe(Number(CONSTANTS["PHO-6"].warnAbovePercent));
     expect(diskOverLimit(diskFigures("200", "1000"))).toBe(false);
     expect(diskOverLimit(diskFigures("199", "1000"))).toBe(true);
     expect(diskOverLimit(null)).toBe(false);

@@ -178,6 +178,8 @@ This file is entity-level. Column names, types and value lists the plan does not
   - **WorkflowState.**
   - **ExportBundle:** with its manifest ([backup-restore.md](backup-restore.md)).
   - **BackupRecord, RestoreDrill.**
+    - `backup_run` also keeps `disk_total_bytes` (migration 081, A50a): the size of the backups folder's disk when the run finished, beside `free_disk_bytes`. Null on older runs and when `df` cannot say; never 0 for unknown.
+    - `restore_check` (migration 081, A50a): one row for each restore drill, pass or fail (`id`, `checked_at`, `backup_file`, `result` in passed or failed, `detail`, a short fixed phrase with no ids, counts or names). Installation-wide like `backup_run`: no `company_id` and no row-level security, written only by the drill. The Owner and Admins read `id`, `checked_at`, `result` and `detail` through `backup.read`; the file name stays unreadable to the app.
   - **CapabilityLedger:** per feature, its mode and cost (A12).
   - **TaskRecord** (G7).
   - An operational error queue (CG16).

@@ -182,6 +182,7 @@ The page is signed before migration 001.
 | PHO-3 | Largest single photo | 50 MB; a larger file is refused with a recovery path | Provisional; set in T8 by the implementer | Carson | photo-contract.md item 5 (A22, FX12) |
 | PHO-4 | Low-storage warning on a phone | Warn when Rooftec has less than 600 MB of room left on the device: one job's photos (about 100 at up to 6 MB). Capture is never refused for low storage; only a full device stops it | Provisional; set in T8 by the implementer | Carson | photo-contract.md open item 4, S38 |
 | PHO-5 | Upload link life | 15 minutes: the S3 photo store's upload link for one photo stops working after that, and the phone asks for a new one | Provisional; set in A52b by the implementer | Carson | photo-contract.md rule 4, plan A52b |
+| PHO-6 | Backup disk warning | The Owner and an Admin get a bell notice when a nightly backup finds its disk more than 80 percent full (exactly 80 does not warn) | Recorded | Carson | plan 3.5, G23; A50a |
 
 ## Approvals (2026-11-06)
 
@@ -201,6 +202,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 - DUP-2 carries only its distance, the 15 m in the table above; the matching rules are in the table and in code.
 - PHO-1, PHO-3 and PHO-4 are bytes written as text. 1 GB is read as 10⁹ bytes and 1 MB as 10⁶, the smaller readings, so a cap never passes its stated value.
 - PHO-5 is written as whole seconds (900).
+- PHO-6 is a percent of the disk used, written as text (80). The test is "more than", worked out in whole bytes, so exactly 80 does not warn.
 - PHO-2 carries its 24 hours of data loss, the figure in the table above; the Owner is warned when no backup has completed within it, plus two hours for the nightly run itself.
 
 ```json
@@ -234,6 +236,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "PHO-3": { "maxBytes": "50000000" },
   "PHO-4": { "warnBelowBytes": "600000000" },
   "PHO-5": { "linkLifeSeconds": "900" },
+  "PHO-6": { "warnAbovePercent": "80" },
   "IDX-1": { "restoreWindowDays": "90" }
 }
 ```

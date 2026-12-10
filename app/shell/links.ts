@@ -82,8 +82,8 @@ export const OLD: Readonly<Record<string, string>> = {
   Index: "/settings#st-backup",
 };
 
-/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id). */
-export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project"]);
+/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id). A31a: the job's Quote (/projects/:id/quote). */
+export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote"]);
 
 /**
  * The old screens that do a job tab's work today, kept by the job: a design link to one of these tabs that names its job (#job=…) leads to the old
@@ -92,7 +92,6 @@ export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "
  */
 const OLD_JOB_TAB: Readonly<Record<string, string>> = {
   "Project-Measure": "/measurements",
-  "Survey2-Quote": "/quote",
   "Project-Agreement": "/agreement",
   "Project-Payments": "/payments",
 };

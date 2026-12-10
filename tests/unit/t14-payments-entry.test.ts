@@ -81,7 +81,7 @@ describe("route wiring", () => {
   });
   it("the tab bar gates Payments on the mirror, and every project page passes the signed-in role to it (review F30)", () => {
     expect(read("app/components/ProjectTabs.tsx")).toContain("if (canReadPayments(me)) tabs.push({ key: \"payments\"");
-    for (const page of ["project-quote", "project-measurements", "project-agreement"]) {
+    for (const page of ["project-measurements", "project-agreement"]) {
       expect(read(`app/routes/${page}.tsx`), page).toMatch(/<ProjectTabs projectId=\{id\} current="[a-z]+" me=\{me\} \/>/);
     }
   });

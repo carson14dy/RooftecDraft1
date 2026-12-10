@@ -50,7 +50,7 @@
 | Pixels, same Chromium (158), before and after the re-pin, all 50 Dashboard cases | 0 different pixels. `dashboard-gc-1440x900` showed one 1,196-pixel sticky-row raster flake that also differs from itself on one tree; four re-shots on each side gave 0 |
 | `dashboard-week-1440x900` against the committed golden | 0 different pixels |
 | End-to-end: `tests/e2e/a25b-dashboard.spec.ts` | 2 tests, plus the a25a spec's text fix; full end-to-end suite on the merged tree (main `34291a2`): 162 passed, 1 skipped. The schedule-height assertion fails on the page before the fix (box 65px) and passes after |
-| CI pixel gate in the pinned browser image | the deciding check; pull request CI (filled at merge) |
+| CI pixel gate in the pinned browser image | the deciding check; green on pull request 114's head `cfe5406` (pixel gate 2 of 2, canvas checks 4 of 4, database 3 of 3, end-to-end, sample build smoke) |
 
 Verify again: `npm run typecheck && npm test && npm run port:verify-canvas && npx vitest run tests/integration/a25b-dashboard.test.ts`.
 

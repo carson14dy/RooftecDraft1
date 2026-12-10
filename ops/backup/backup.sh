@@ -115,13 +115,14 @@ finish() {
   if [ -n "$holding" ]; then exec 3>&-; fi
   if [ "$status" = "failed" ] && [ -z "$detail" ]; then detail="stopped while $step (exit $code)"; fi
   prune || true
-  # Free bytes on the backups disk, as the run leaves it (empty when df cannot say).
+  # Free and total bytes on the backups disk, as the run leaves it (empty when df cannot say).
   free=$(df -Pk "$BACKUP_DIR" 2>/dev/null | awk 'NR == 2 { printf "%.0f", $4 * 1024 }') || free=""
+  total=$(df -Pk "$BACKUP_DIR" 2>/dev/null | awk 'NR == 2 { printf "%.0f", $2 * 1024 }') || total=""
   if [ -n "$run_id" ]; then
     cli backup-finish "$run_id" --status "$status" --snapshot-at "$snapshot_at" --encrypted "$encrypted" \
       --remotes "$verified" --dump-file "$dump_name" --dump-sha256 "$dump_sha" --photos-in-backup "$photos_total" \
       --photos-copied "$photos_copied" --marked "$marked" --detail "$detail" \
-      --free-disk-bytes "$free" --second-copy "$second" >/dev/null \
+      --free-disk-bytes "$free" --disk-total-bytes "$total" --second-copy "$second" >/dev/null \
       || echo "backup: could not record the outcome in the database" >&2
   fi
   rm -rf "$work"

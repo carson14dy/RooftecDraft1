@@ -29,6 +29,8 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 - **Who and when.** A second person named by Carson restores the database plus photos from the offsite copy within one business day, with matching checksums, before the first real customer record.
 - **How.** Restore into an isolated environment. Reconcile counts, hashes and relationships, and prove tenant access afterward (FX13).
 - **Runbook.** Kept in `ops/`. It documents key recovery, retention and failure notification (A11/S45).
+- **Record (A50a, migration 081).** The drill writes one `restore_check` record, pass or fail, after its cleanup, into the live database named by `RESTORE_RECORD_DB` (default `rooftec`). The record never changes the drill's exit code: a drill with no live database to write to prints one line and goes on. Settings, Data and backups shows the last five.
+- **Disk.** `ops/backup/backup.sh` records the backups disk's total bytes beside its free bytes (`backup_run.disk_total_bytes`). A run that finds its disk more than 80 percent full (PHO-6; exactly 80 does not warn) raises one bell notice to the Owner and Admins for each crossing.
 - **Numbering.** Document numbers are never reused across a restore (S46).
 
 ## Export (G18, CG21)

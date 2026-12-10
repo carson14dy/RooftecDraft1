@@ -34,8 +34,8 @@ test("the Owner sees the backup notice and downloads the records with the photo 
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    // Changed in design draft 1: sign-in now lands on /pipeline (approved decision 6); the backup note is in the shell.
-    await expect(page).toHaveURL(/\/pipeline/);
+    // A26: the Owner/Admin signs in to the Dashboard at /; the backup note is in the old shell on the map.
+    await expect(page).toHaveURL(/:\d+\/$/);
     // A27a: the Pipeline is in the office shell, which does not carry the backup note or the export button yet; Maps is still under the old shell.
     await page.goto("/map");
     // No backup has run on this test server: the Owner is told, and that photos stay on the phones.

@@ -195,3 +195,38 @@ describe("the schedule and productivity keys equal the design logic's on the reg
     expect(got.pgStats.every((s: Bag) => s.hasMine)).toBe(true);
   }, 30_000);
 });
+
+describe("the Approvals and Paperwork cards have the design logic's structure (A26)", () => {
+  // Exclusions: the design's rows (P-1036, P-1041, rate changes, reply drafts, Owner override, its chips) are sample data; only the shape is compared.
+  // Our rows carry no amount (nothing is summed here) and no chip; the design's Drafts "Reply draft" and "Rate change" kinds have no data yet.
+  const approvals = { approvals: [{ id: "a", jobId: "j", jobNumber: "P-1001", versionNumber: 2, isChangeOrder: false, preparedBy: { userId: "u", name: "Gabe" }, preparedAt: "2026-11-14T15:00:00Z", href: "/projects/j/quote" }] };
+  const paperwork = { rows: [
+    { kind: "sd_signing" as const, jobId: "j", jobNumber: "P-1001", label: "SD signing window ends", dueAt: "2026-11-16T20:10:00Z", dueDay: "2026-11-16", href: "/projects/j/agreement" },
+    { kind: "hold" as const, jobId: "j", jobNumber: "P-1001", label: "Order hold releases", dueAt: null, dueDay: null, unknownReason: "mail grace not set", href: "/projects/j/agreement" },
+  ] };
+
+  it("pgAp: the same keys as the design's Owner card, and groups with head, hasHead, rows, empty, emptyText", async () => {
+    const { bag: want } = await design();
+    const got = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: NOW, approvals: { ...approvals, drafts: [] }, paperwork }).pgAp;
+    expect(Object.keys(got).sort()).toEqual(Object.keys(want.pgAp).sort());
+    expect(got.title).toBe(want.pgAp.title);
+    expect(got.sub).toBe(want.pgAp.sub);
+    for (const [g, w] of got.groups.map((g: Bag, i: number) => [g, want.pgAp.groups[i]] as const)) {
+      expect(Object.keys(g).sort()).toEqual(Object.keys(w).sort());
+      expect(g.head).toMatch(new RegExp(`^${w.head.split(" · ")[0]} · \\d+$`));
+    }
+    expect(got.groups.map((g: Bag) => g.emptyText)).toEqual(want.pgAp.groups.map((g: Bag) => g.emptyText));
+    // A row has the design's fields, bar the amount-less ones the design fills only for a change order.
+    const row = got.groups[0].rows[0], wantRow = want.pgAp.groups[0].rows[0];
+    for (const k of Object.keys(wantRow)) expect(k in row, k).toBe(true);
+    expect(row).toMatchObject({ kind: "Quote v2", job: "P-1001", go: "Review", href: "/projects/j/quote" });
+  });
+
+  it("pgDates: the same row keys as the design's (key, job, what, when, note, chip, href, aria), and the unknown row says unknown", async () => {
+    const { bag: want } = await design();
+    const got = dashBag({ pipeline: "loading", projects: "loading", leads: "loading", now: NOW, approvals, paperwork }).pgDates;
+    expect(Object.keys(got).sort()).toEqual(Object.keys(want.pgDates).sort());
+    expect(Object.keys(got.rows[0]).sort()).toEqual(Object.keys(want.pgDates.rows[0]).sort());
+    expect(got.rows[1]).toMatchObject({ when: "unknown", note: "mail grace not set" });
+  });
+});

@@ -7,6 +7,9 @@ import { STEP_LABELS, type Step } from "@rooftec/domain";
 import type { Bag } from "../../ui/runtime";
 import type { GroupCount, LeadsBody, PipelineBody, ProductivityBody, ProjectsBody } from "../../../server/dashboard-cards";
 import type { CalendarFeedBody } from "../../../server/tools/calendar";
+import type { ApprovalsBody } from "../../../server/approvals";
+import type { PaperworkBody } from "../../../server/paperwork-dates";
+import { approvalsKeys, bannerKeys, paperworkKeys } from "./paperwork";
 import { productivityKeys } from "./productivity";
 import { scheduleKeys, type SchedView } from "./schedule";
 
@@ -20,6 +23,9 @@ export interface DashInput {
   /** A25b: the Calendar feed for the week and the productivity counts. Missing: still loading. */
   schedule?: CardData<CalendarFeedBody>;
   productivity?: CardData<ProductivityBody>;
+  /** A26: what waits on the person (approvals, drafts) and the running legal and money dates. Missing: still loading. */
+  approvals?: CardData<ApprovalsBody>;
+  paperwork?: CardData<PaperworkBody>;
   /** The schedule's day or week view and the day picked in the strip (YYYY-MM-DD; null is today), with what changes them. */
   view?: SchedView;
   selDay?: string | null;
@@ -68,12 +74,17 @@ export function whenText(iso: string | undefined, now: Date, zone?: string): str
 
 const partsOf = (now: Date, timeZone: string, o: Intl.DateTimeFormatOptions) => new Map(new Intl.DateTimeFormat("en-US", { timeZone, ...o }).formatToParts(now).map((x) => [x.type, x.value]));
 
+/** The company's zone as a person says it ("Central": the zone's long name with no "Standard" or "Daylight"). */
+export function zoneName(now: Date, zone?: string): string {
+  return (partsOf(now, validZone(zone), { timeZoneName: "long" }).get("timeZoneName") ?? "").replace(/ (Standard|Daylight) Time$/, "");
+}
+
 /** The design's date line: "Saturday, November 14 · 10:12 am Central" (the zone's plain name, with no "Standard" or "Daylight"). */
 export function dateLine(now: Date, zone?: string): string {
   const tz = validZone(zone);
   const d = partsOf(now, tz, { weekday: "long", month: "long", day: "numeric" });
   const t = partsOf(now, tz, { hour: "numeric", minute: "2-digit", hour12: true });
-  const name = (partsOf(now, tz, { timeZoneName: "long" }).get("timeZoneName") ?? "").replace(/ (Standard|Daylight) Time$/, "");
+  const name = zoneName(now, zone);
   return `${d.get("weekday")}, ${d.get("month")} ${d.get("day")} · ${t.get("hour")}:${t.get("minute")} ${(t.get("dayPeriod") ?? "").toLowerCase()} ${name}`.trimEnd();
 }
 
@@ -224,16 +235,13 @@ export function dashBag(input: DashInput): Bag {
     pgDateLine: at(dateLine), pgProdPeriod: at(prodPeriod), pgStatsAria: at(statsAria),
     pgWeekAria: at(weekAria), pgNowTime: at(nowTime), pgNowLabel: at((d, z) => `Now ${nowTime(d, z)}`), pgNowMark: at((d, z) => `Now ${nowTime(d, z)}`),
     pgRevHead: at((d, z) => `Company totals, ${periodOf(d, z).long}: `), pgBoardHead: at((d, z) => `Leaderboard, ${periodOf(d, z).long}`),
-    // No clock reaches the Dashboard yet (the data has none), so the banner stays out.
-    pgClockBanner: null,
+    // The clock banner (A26): the running SD or FTC clock that ends soonest, from the Paperwork dates.
+    ...bannerKeys(input.paperwork, validZone(timeZone)),
     pgReportsOn: false, ...productivityKeys(input.productivity ?? "loading"),
     pgRevOn: false, pgRevHint: false, pgRevPlain: false, pgRevPaid: "", pgRevOwed: "", pgRevPaidAria: "", pgRevOwedAria: "",
-    // Approvals and Paperwork dates (A26): the design's empty groups, without a count.
-    pgAp: { title: "Waiting on you", sub: "Approvals and your own drafts", groups: [
-      { head: "Approvals", hasHead: true, rows: [], empty: true, emptyText: "Nothing waits on your approval." },
-      { head: "Drafts", hasHead: true, rows: [], empty: true, emptyText: "No draft waits on you." },
-    ] },
-    pgDates: { rows: [], empty: true },
+    // Approvals and Paperwork dates (A26): the server's groups and rows; loading and unavailable are never "Nothing waits".
+    ...approvalsKeys(input.approvals, now, validZone(timeZone)), ...paperworkKeys(input.paperwork, validZone(timeZone)),
+    pgDatesSub: at((d, z) => `Soonest first · times are ${zoneName(d, z)}`),
     // Team Hub: no crew, board or chats.
     pgCrew: [], pgBoardCols: [], pgBoardRows: [], pgBoardCaption: "", pgChats: [], pgUnread: NONE,
     // The booking match dialog and the two map popovers are closed.

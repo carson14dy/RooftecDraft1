@@ -117,6 +117,8 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(owner.email);
   await page.getByLabel("Password", { exact: true }).fill(owner.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/:\d+\/$/); // A26: the Owner/Admin signs in to the Dashboard
+  await page.goto("/pipeline");
   await expect(page).toHaveURL(/\/pipeline$/);
   await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
 }

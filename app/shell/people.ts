@@ -9,7 +9,7 @@ import { useRevalidator } from "react-router";
 import { api, ApiError } from "../lib/api";
 import type { Language } from "../lib/people";
 import type { RevenueSwitch, Viewer } from "../lib/viewer";
-import { markViewerStale } from "../lib/viewer";
+import { clearViewerStale, markViewerStale } from "../lib/viewer";
 
 export type PeopleResult = { ok: true } | { ok: false; message: string };
 
@@ -76,7 +76,7 @@ export function usePeopleActions(viewer: Viewer): PeopleActions {
   const revalidator = useRevalidator();
   const refresh = useCallback(() => {
     markViewerStale();
-    void revalidator.revalidate();
+    void revalidator.revalidate().finally(clearViewerStale);
   }, [revalidator]);
   const reload = useCallback(() => window.location.reload(), []);
   const { companyId, companyRevision } = viewer;

@@ -203,7 +203,7 @@ describe.skipIf(!hasDatabase)("A41: the watched ring and the storm-day notice", 
     expect(lines.some((l) => /storm day 2025-07-09: 2 companies told/.test(l)), lines.join("|")).toBe(true);
     const first = await notices(w.ownerA);
     expect(first).toHaveLength(1);
-    expect(first[0]).toMatchObject({ text: `Storm day ${DAY}: 3 watched addresses within 3 km of a hail report`, href: null });
+    expect(first[0]).toMatchObject({ text: `Storm day ${DAY}: 3 watched addresses within 3 km of a hail report`, href: `/maps#storms=${DAY}` });
     expect(await notices(admin)).toHaveLength(1);
     for (const m of [pm, sales, gc, w.crewA]) expect(await notices(m), m.email).toEqual([]);
     // Company B has one watched address: the singular form, its own notice, and nothing of company A's.

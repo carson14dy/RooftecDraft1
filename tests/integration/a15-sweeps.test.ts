@@ -119,7 +119,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -316,6 +316,12 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         await w.pool.query("insert into tool_task (company_id, membership_id, list_id, project_id, title, due) values ($1, $2, $3, $4, $5, current_date + $6::int)", [w.companyA, m.membershipId, listId, project, `Sweep task ${n} for ${label}`, n === 1 ? -1 : 3]);
         await w.pool.query("insert into tool_note (company_id, membership_id, project_id, title, body, pinned) values ($1, $2, $3, $4, $5, $6)", [w.companyA, m.membershipId, project, `Sweep note ${n} for ${label}`, `Walk the roof edge first, then the garage. #P-1 is the job.`, n === 1]);
       }
+    }
+    // A22: Calendar events (one on the job, one with none) and two pending booking requests, so the event and booking routes are reached; no amount in any of them.
+    const owner = await w.pool.query<{ id: string }>("select id from membership where company_id = $1 and role = 'owner_admin' limit 1", [w.companyA]);
+    for (const [n, project] of [[1, gabes.projectId], [2, null]] as const) {
+      await w.pool.query("insert into calendar_event (company_id, membership_id, project_id, kind, title, starts_on, ends_on) values ($1, $2, $3, 'install', $4, current_date + 3, current_date + 3)", [w.companyA, owner.rows[0]!.id, project, `Sweep event ${n}`]);
+      await w.pool.query("insert into booking_request (company_id, event_type, requested_start, requested_end, address_line) values ($1, 'inspection', now() + make_interval(days => $2::int), now() + make_interval(days => $2::int, hours => 1), '1 Synthetic Sweep Ln')", [w.companyA, 10 + n]);
     }
     for (const t of Object.values(TABLE)) {
       const { rows } = await w.pool.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = 'project_id'", [t]);

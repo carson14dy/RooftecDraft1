@@ -7,7 +7,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Task | A30 of the app plan (`docs/plan/rooftec-app-plan.md`, "A30 · Project: measure and inspect"), engine only, tier L (role rules, a lock, a database guard rewrite). The screen `app/pages/project/measure/` waits for A28 |
 | Approved | The coordinator, 2026-12-10, under Carson DeYoung's standing approval of working through the plan's tasks in order (2026-11-06). Brief `docs/briefs/a30-measure-engine.md`. Migrations 075 and 076 from the screens lane's block 075–079 |
 | Goal | The brief's acceptance checks: FX03 and FX04 unchanged; draft values never reach a customer line; checklist and findings locked after acceptance; the General contractor (Jaran) reads without the Customer price column, adds photos and reports a hidden condition only on a job assigned to him, and changes no measurement |
-| Branch | `claude/a30-measure-engine` (main at `9c185e0` merged in) |
+| Branch | `claude/a30-measure-engine` (main at `f6cc8f1` merged in) |
 | Effort | Not measured |
 | Wall clock | Not measured |
 | Provider wait, user wait | Not measured |
@@ -42,7 +42,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 |---|---|
 | Baseline before any change | t11-draft-quote, t11-measurements, t15-closeout-sql, t15-closeout-api, t8-photos, a15-job-scope and migrations: 7 files, 141 tests passed (local PostgreSQL 16 + PostGIS 3.4) |
 | `npm run typecheck` | Passed (after the merge of main) |
-| `npm test` | 3,512 passed, 5 skipped, 1 to do (after the merge of `9c185e0`) |
+| `npm test` | 3,513 passed, 5 skipped, 1 to do (after the merge of `f6cc8f1`; A22 joined the two action and export lists) |
 | Integration, mission files | a30-inspection-api, a30-inspection-sql, t12-fx07-version-chain, t15-change-order-api, a14-roles, t11-measurements and migrations: 7 files, 129 passed. t9-export-restore, a47-purge, a30 api and SQL, a14-roles and migrations after the merge: 6 files, 160 passed |
 | Full integration suite | See the pull request's CI run on the final head |
 | Review | One review (verdict fix-needed: one blocker, one should-fix, three nits). Three were fixed (the stored-rows nit went out with 077). One nit stays open for Carson: the Crew `inspection` stage. Done gate: 077 dropped, the answer and finding guards aligned, the A15 sweeps fixed (`total` absent for non-readers of amounts; two narrow exemptions). Re-review of the fix rounds on a database: pass (two nits, no change); a30 api and SQL, a15-sweeps, t9-export-restore and a47-purge 146 of 146; access and authorize 47 of 47 |

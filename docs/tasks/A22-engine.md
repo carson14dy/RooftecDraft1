@@ -35,7 +35,9 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npm test` | 201 files: 3,426 passed, 5 skipped, 1 to do (`84179d1`) |
 | `npx vitest run --config vitest.integration.config.ts` on 10 files (a22-calendar, t9-export-restore, a15-sweeps, migrations, a47-purge, t15-schema, a14-roles, a20c-support, a20a-notifications, a49-settings) | 198 passed (`84179d1`; local PostgreSQL 16 + PostGIS 3.4; CI runs PostgreSQL 18) |
 | `secrets:check`, `licenses:check`, `constants:check` | Passed: 1,860 files clean; 182 production packages, no copyleft; constants match v0.6 |
-| Fix round and CI on the head | See the bottom of this record |
+| Fix round (`0b270b2`): `npm run typecheck`; `tests/unit/notifications.test.ts`; integration a22-calendar, a20a-notifications, a20c-support | Clean; 7 passed; 46 passed (a22-calendar 24 of 24). The reviewer's re-check of the six findings passed with no new findings |
+| Hold chip day | Same rule as the Agreement page: the hold instant's day in the agreement's time zone (`server/agreements.ts:469`) |
+| CI on the final head | Recorded in pull request 98 (CI runs after this record is pushed) |
 
 ## Open questions for Carson
 

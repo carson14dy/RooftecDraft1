@@ -68,7 +68,7 @@ Plan A22 (`docs/plan/rooftec-app-plan.md:1485`). The screen half (`app/pages/too
    - A chip is a label, a day, the job number and the source id, with no amount for any role. Every Tools reader gets them, because plan 1.4a gives the General contractor clock dates.
    - Nothing is computed.
 5. **Bookings.**
-   - `GET /api/tools/bookings` lists the requests to every Tools reader.
+   - `GET /api/tools/bookings` lists the requests to every Tools reader. After review (2026-12-10), the address and notes go only to `booking.decide` holders, and the job fields go only to members with `project.read`.
    - Accept, decline (a reason is required), reschedule (a new time and a reason, the earlier time kept, the state stays pending) and match (a job the caller may read). Each is optimistic on `revision` and needs `booking.decide`.
    - An accept or reschedule outside the availability windows is allowed, with `outsideAvailability: true`.
 6. **Booking contact.**

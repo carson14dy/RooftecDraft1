@@ -40,7 +40,7 @@ export type HistoryRow =
   | { value: string | null; created_at?: string };
 
 /** What a source's read is: arrived, not arrived yet, or failed. A null answer is never "none" (invariant 6). */
-export type SourceName = "company" | "legal" | "laborWarranty" | "backups" | "city" | "notices" | "storm" | "words" | "me" | "bookingContact";
+export type SourceName = "company" | "legal" | "laborWarranty" | "backups" | "city" | "notices" | "storm" | "words" | "me";
 
 /** GET /api/system/backups' `disk` (server/backups.ts DiskFigures): null when unknown, never 0. */
 export interface BackupDisk { freeBytes: number; totalBytes: number; usedPct: number }
@@ -92,6 +92,8 @@ export interface SettingsPageData {
     restoreChecks?: RestoreCheck[];
   } | null;
   laborWarranty: { years: number | null; display: string; suggestion: { defaultYears: number; otherYears: number } } | null;
+  /** The booking contact (A22, GET /api/tools/booking-contact), read for the Owner and Admin only. Absent: not read, so no row is drawn. */
+  booking?: { email: string | null; phone: string | null } | null;
   /** A50 panes. Each is null or absent until read; `unavailable` says a read failed. */
   city?: CityStatus | null;
   notices?: NoticeChoices | null;
@@ -100,8 +102,6 @@ export interface SettingsPageData {
   storm?: StormSources | null;
   words?: WordsData | null;
   me?: { language: "en" | "es" } | null;
-  /** GET /api/tools/booking-contact (A22), Owner/Admin only: the stored email and phone, both null when none is stored (the route's 409 "none set" is read as that). */
-  bookingContact?: { email: string | null; phone: string | null } | null;
 }
 
 export interface SettingsActions {
@@ -319,6 +319,8 @@ export function settingsValues(i: SettingsInput): Bag {
   const sCo = state("company"), sLe = state("legal");
   const lic1 = notSet(c?.city_license_no), lic2 = notSet(c?.excise_license_no);
   const support = [notSet(ct?.supportEmail), notSet(ct?.supportPhone)].filter(Boolean).join(" · ") || null;
+  const bk = data.booking;
+  const booking = bk ? [notSet(bk.email), notSet(bk.phone)].filter(Boolean).join(" · ") || null : null;
   /** [label, value, the source's state when unread, sub line] */
   const coRows: [string, string | null, string | null, string][] = [
     ["Display name", c?.name ?? null, sCo, "Shown on screens and document headers."],
@@ -333,17 +335,15 @@ export function settingsValues(i: SettingsInput): Bag {
     ["Phone", notSet(ct?.companyPhone), sLe, ""],
     ["Email", notSet(ct?.companyEmail), sLe, ""],
     ...(support ? ([["Support contact", support, null, ""]] as [string, string | null, string | null, string][]) : []),
-    // A22's booking contact, read only, for Owner/Admin: drawn once its read has arrived or failed. "Not set" only after a read that found none.
-    ...(owner && (data.bookingContact || data.unavailable?.bookingContact)
-      ? ([["Booking contact", [notSet(data.bookingContact?.email), notSet(data.bookingContact?.phone)].filter(Boolean).join(" \u00b7 ") || null, data.bookingContact ? null : "unavailable", ""]] as [string, string | null, string | null, string][])
-      : []),
+    // Once read (Owner and Admin), the booking contact always has a row: its text, or "Not set" (the Copy booking contact button says so too).
+    ...(bk ? ([["Booking contact", booking, null, "Copied from Tools for booking requests."]] as [string, string | null, string | null, string][]) : []),
   ];
   // A value in hand is shown even when it came from the column while the legal store is unread; only an empty value takes the state's word.
   Object.assign(out, {
     pgCo: coRows.map(([k, v, st, sub]) => ({ k, v: v ?? st ?? "Not set", cls: v ? "" : "pg-ns", sub, hasSub: !!sub })),
     pgCoPractice: sCo || (lic1 && lic2) ? "" : "Real agreements stay practice copies until both numbers are entered.",
     pgCoEdit: (e?: unknown) => actions.editCompany(e),
-    hasSupport: !!support, hasBooking: false,
+    hasSupport: !!support, hasBooking: !!bk,
   });
 
   // Labor warranty: unknown until read; "Not set" with the offer only after a read that says not set; then the years with Change.

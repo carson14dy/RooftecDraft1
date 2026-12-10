@@ -583,18 +583,4 @@ describe("B3a: the live page behind the design (A50b)", () => {
   it("2. a custom price still says Custom", () => {
     expect(rowsOf(data()).find((x) => x.code === "PRC-1")!.status).toBe("Custom");
   });
-
-  const booking = { email: null, phone: "(555) 010-0199" };
-  it("4. the Booking contact: Owner/Admin read-only row from the stored contact; Not set after a read that says none; unavailable on a failed read", () => {
-    const find = (v: Bag) => v.pgCo.find((r: { k: string }) => r.k === "Booking contact");
-    expect(find(build("company", data({ bookingContact: booking } as Partial<SettingsPageData>)))).toMatchObject({ v: "(555) 010-0199", cls: "" });
-    expect(find(build("company", data({ bookingContact: { email: null, phone: null } } as Partial<SettingsPageData>)))).toMatchObject({ v: "Not set", cls: "pg-ns" });
-    expect(find(build("company", data({ bookingContact: null, unavailable: { bookingContact: true } } as Partial<SettingsPageData>)))).toMatchObject({ v: "unavailable" });
-    expect(find(build("company"))).toBeUndefined();
-  });
-  it("4. another seat never gets the Booking contact row, though the data was passed", () => {
-    const v = settingsValues({ viewer: sales, pane: "company", data: data({ bookingContact: booking } as Partial<SettingsPageData>), actions: actions(), bag });
-    expect(text(v)).not.toContain("0199");
-    expect(v.pgCo.some((r: { k: string }) => r.k === "Booking contact")).toBe(false);
-  });
 });

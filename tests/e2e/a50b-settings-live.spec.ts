@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { expect, request as apiRequest, test, type APIRequestContext, type Browser } from "@playwright/test";
 
 // A50b B3a: where the live Settings page lagged the design now that the engines exist. A Provisional line shows its recorded value and says
-// Provisional; the Owner reads the booking contact (A22) on Company, "Not set" until one is stored; Sales never asks for it and never sees it.
+// Provisional, not Set. (The Booking contact on Company is main's, from A22's calendar screen: tests/e2e/a22-calendar.spec.ts.)
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
@@ -32,20 +32,10 @@ async function signedIn(browser: Browser, baseURL: string, owner: APIRequestCont
   return { context, page: await context.newPage() };
 }
 
-test("a Provisional line shows its value and says Provisional; the Owner reads the booking contact, Sales never does", async ({ browser, baseURL }) => {
+test("a Provisional line shows its value and says Provisional, not Set", async ({ browser, baseURL }) => {
   const base = baseURL!;
   const { context, page } = await signedIn(browser, base, null, "owner", 1);
   const main = page.locator("main");
-
-  // Company: no booking contact is stored, so the read-only row says Not set (the route's 409 is a read that found none, not a failure).
-  await page.goto("/settings/company");
-  const row = main.locator("dl.pg-dl > div").filter({ has: page.getByText("Booking contact", { exact: true }) });
-  await expect(row).toContainText("Not set");
-  // A stored contact (phone only, synthetic) shows after a reload.
-  const put = await context.request.put("/api/tools/booking-contact", { data: { bookingPhone: "(555) 010-0199" }, headers: { origin: base, ...client(1) } });
-  expect(put.ok(), await put.text()).toBe(true);
-  await page.reload();
-  await expect(row).toContainText("(555) 010-0199");
 
   // Rates: CLK-3 is Provisional on the signed list. Its recorded words show as its value (no chip), and its status says Provisional, not Set.
   await page.goto("/settings/rates");
@@ -54,15 +44,5 @@ test("a Provisional line shows its value and says Provisional; the Owner reads t
   await expect(clk3.getByRole("cell", { name: "Provisional", exact: true })).toBeVisible();
   await expect(clk3.getByRole("button", { name: /^provisional ·/ })).toHaveCount(0);
 
-  // Sales: no booking request and no row.
-  const sales = await signedIn(browser, base, context.request, "estimator", 2);
-  const asked: string[] = [];
-  sales.page.on("request", (r) => asked.push(new URL(r.url()).pathname));
-  await sales.page.goto("/settings/company");
-  await expect(sales.page.locator("main").getByText("Display name", { exact: true })).toBeVisible();
-  await expect(sales.page.locator("main").getByText("Booking contact")).toHaveCount(0);
-  expect(await sales.page.evaluate(() => document.documentElement.textContent ?? "")).not.toContain("0199");
-  expect(asked.filter((p) => p.includes("booking-contact"))).toEqual([]);
-  await sales.context.close();
   await context.close();
 });

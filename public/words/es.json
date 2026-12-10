@@ -4485,5 +4485,19 @@
  "app.not-met": "No cumplido",
  "app.8-or-more-characters": "8 o más caracteres",
  "app.both-match": "Las dos coinciden",
- "app.saved-sign-in-button": "Guardada"
+ "app.saved-sign-in-button": "Guardada",
+ "app.activity-payment-settled": "Pago registrado · {1}",
+ "app.activity-payment-failed": "Pago fallido · {1}",
+ "app.activity-payment-reversal": "Pago revertido · {1}",
+ "app.activity-version-approved": "Versión {2} aprobada · {1}",
+ "app.activity-agreement-executed": "Contrato firmado · {1}",
+ "app.activity-agreement-voided": "Contrato anulado · {1}",
+ "app.activity-agreement-cancelled": "Contrato cancelado · {1}",
+ "app.activity-delivery-sent": "Documentos enviados · {1}",
+ "app.activity-delivery-handed": "Documentos entregados en mano · {1}",
+ "app.activity-step-entered": "El trabajo {1} pasó al paso {2}",
+ "app.activity-schedule-added": "Entrada de calendario añadida ({2}) · {1}",
+ "app.needs-photo-pending": "Foto pendiente de subir · {1} · desde {2}",
+ "app.needs-delivery-failed": "Entrega fallida · {1} · {2}",
+ "app.needs-backup-failed": "Copia de seguridad fallida · {1}"
 }

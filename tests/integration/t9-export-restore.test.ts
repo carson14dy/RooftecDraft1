@@ -208,7 +208,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         "deadline_clock", "signed_link", "delivery", "payment_schedule", "installment", "inbound_event", "payment_event",
         "payment_document", "work_day", "change_order", "change_order_return_file", "material_day", "job_document", "crew_member", "crew_document",
         "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
-        "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check", "inspection_answer", "inspection_finding", "hidden_condition", "inspection_photo", "project_waste",
+        "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check", "inspection_answer", "inspection_finding", "hidden_condition", "inspection_photo", "project_waste",
         "completion_record", "closeout_document", "warranty_record", "team", "role_permission", "member_permission", "word_change", "job_counter", "project_step_entered", "inquiry", "business_hours", "notification", "notification_choice", "tool_list", "tool_task", "tool_note", "project_gc_assignment", "commission_rate", "project_lead_type", "commission_line", "revenue_visibility", "project_sales_language_change", "calendar_event", "booking_request", "booking_availability", "company_booking_value",
         "city_tag_change", "city_refresh_run", "city_export_upload", "city_permit_export", "setting_value", "custom_rate", "company_legal_value", "company_support_value", "support_message", "price_import", "standing_price"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
@@ -709,7 +709,7 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
   let w: World;
   let files: Record<string, Uint8Array>;
   let manifest: any;
-  const A11_TABLES = ["supplier", "material_order", "material_order_line", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff"];
+  const A11_TABLES = ["supplier", "material_order", "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "cost_entry", "readiness_signoff"];
 
   async function download(): Promise<Uint8Array> {
     const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
@@ -723,7 +723,8 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     const e = await executedAt(w, "10000.00");
     const pid = e.projectId;
     await post(`/api/projects/${pid}/crew`, { userId: w.crewA.userId }).then((r) => expect(r.status, JSON.stringify(r.body)).toBe(201));
-    expect((await post("/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Lumber", kind: "local" })).status).toBe(201);
+    const sup = await post("/api/suppliers", { idempotencyKey: key("sup"), name: "Synthetic Lumber", kind: "local" });
+    expect(sup.status).toBe(201);
     // a schedule and the deposit, so the pre-start payment line can be ready; then the hold is released
     const s = await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" });
     expect(s.status, JSON.stringify(s.body)).toBe(201);
@@ -736,6 +737,9 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     const order = mats.body.orders[0];
     const lines = (order.lines as { id: string; ordered: string | null }[]).filter((l) => l.ordered !== null);
     const day = await today(w);
+    // A35 (121): the order's supplier and pick-up or delivery, chosen after the order was made
+    const chosen = await post(`/api/material-orders/${order.id}/settings`, { idempotencyKey: key("set"), supplierId: sup.body.supplier.id, fulfilment: "delivery", expectedSettingId: null });
+    expect(chosen.status, JSON.stringify(chosen.body)).toBe(201);
     for (const l of lines) {
       for (const kind of ["purchase", "delivered"]) {
         const r = await post(`/api/material-order-lines/${l.id}/events`, { idempotencyKey: key("ev"), kind, units: l.ordered, occurredOn: day, ...(kind === "delivered" ? { receivedAs: "delivered_to_site" } : {}) });

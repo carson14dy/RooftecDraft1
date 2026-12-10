@@ -282,6 +282,10 @@ interface OrderRow {
   change_version_id: string | null;
   warnings: Warning[];
   created_at: Date;
+  /** A35 (121): what the order has now, the order's own value or its newest setting row's (material_order_effective). */
+  effective_supplier_id: string | null;
+  effective_fulfilment: "pickup" | "delivery" | "undecided";
+  setting_id: string | null;
 }
 interface LineRow {
   id: string;
@@ -320,7 +324,7 @@ interface SupplierCostRow {
   job_document_id: string | null;
 }
 
-const ORDER_COLS = "o.id, o.agreement_id, o.source, o.fulfilment, o.supplier_id, o.contract_version_id, o.change_version_id, o.warnings, o.created_at";
+const ORDER_COLS = "o.id, o.agreement_id, o.source, o.fulfilment, o.supplier_id, o.contract_version_id, o.change_version_id, o.warnings, o.created_at, ef.supplier_id as effective_supplier_id, ef.fulfilment as effective_fulfilment, ef.setting_id";
 const LINE_COLS =
   "l.id, l.order_id, l.line_key, l.sku, l.label, l.unit, l.ordered_units::text, l.quantity_unknown_reason, l.unit_cents::text, l.price_unknown_reason, l.reorder_of_line_id";
 
@@ -357,9 +361,23 @@ const eventView = (e: EventRow, withPaid = false) => ({
   ...(withPaid && e.kind === "purchase" ? { pricePaid: money(pricePaidOf(e)), purchaseRef: e.purchase_ref ?? null } : {}),
 });
 
-async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): Promise<{ orders: OrderRow[]; lines: LineRow[]; events: EventRow[]; costs: SupplierCostRow[] }> {
-  const { rows: orders } = await c.query<OrderRow>(`select ${ORDER_COLS} from material_order o where ${where} order by o.created_at, o.id`, params);
+interface OrdersData {
+  orders: OrderRow[];
+  lines: LineRow[];
+  events: EventRow[];
+  costs: SupplierCostRow[];
+  /** The suppliers the orders have now, by id; shown only with purchase.read. */
+  suppliers: Map<string, SupplierRow>;
+}
+
+async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): Promise<OrdersData> {
+  const { rows: orders } = await c.query<OrderRow>(
+    `select ${ORDER_COLS} from material_order o cross join lateral material_order_effective(o.company_id, o.id) ef where ${where} order by o.created_at, o.id`,
+    params,
+  );
   const ids = orders.map((o) => o.id);
+  const { rows: supplierRows } = await c.query<SupplierRow>(`select ${SUPPLIER_COLS} from supplier s where s.id = any($1::uuid[])`, [orders.map((o) => o.effective_supplier_id).filter((x): x is string => x !== null)]);
+  const suppliers = new Map(supplierRows.map((r) => [r.id, r]));
   const { rows: lines } = await c.query<LineRow>(`select ${LINE_COLS} from material_order_line l where l.order_id = any($1::uuid[]) order by l.order_id, l.line_key`, [ids]);
   for (const l of lines) l.ordered_n = l.ordered_units === null ? null : BigInt(l.ordered_units);
   const { rows: events } = await c.query<EventRow>(
@@ -372,7 +390,7 @@ async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): P
        from supplier_cost_event s where s.order_id = any($1::uuid[]) order by (s.kind <> 'supplier_invoice'), s.created_at, s.id`,
     [ids],
   );
-  return { orders, lines, events, costs };
+  return { orders, lines, events, costs, suppliers };
 }
 
 /**
@@ -393,7 +411,7 @@ function paidSummary(l: LineRow, events: EventRow[]): { paid: unknown; pricePaid
 }
 
 /** The orders as a screen reads them. Prices, supplier costs and totals only with purchase.read (the Owner, an Admin, the General contractor, and a member with "Sees internal costs"); nothing of them exists without it. */
-function ordersView(actor: Actor, data: { orders: OrderRow[]; lines: LineRow[]; events: EventRow[]; costs: SupplierCostRow[] }) {
+function ordersView(actor: Actor, data: OrdersData) {
   const costs = can(actor, "purchase.read");
   const reorderedOf = new Map<string, bigint>();
   for (const l of data.lines) {
@@ -444,6 +462,10 @@ function ordersView(actor: Actor, data: { orders: OrderRow[]; lines: LineRow[]; 
       source: o.source,
       fulfilment: o.fulfilment,
       supplierId: o.supplier_id,
+      // A35: what the order has now. The id is as open as supplierId always was; the supplier's own record only with purchase.read.
+      effectiveSupplierId: o.effective_supplier_id,
+      effectiveFulfilment: o.effective_fulfilment,
+      settingId: o.setting_id,
       contractVersionId: o.contract_version_id,
       changeVersionId: o.change_version_id,
       warnings: o.warnings,
@@ -471,6 +493,7 @@ function ordersView(actor: Actor, data: { orders: OrderRow[]; lines: LineRow[]; 
     }
     return {
       ...base,
+      effectiveSupplier: o.effective_supplier_id !== null && data.suppliers.has(o.effective_supplier_id) ? supplierView(data.suppliers.get(o.effective_supplier_id)!) : null,
       total: money(total),
       supplierCosts: rows.map((s) => ({ id: s.id, kind: s.kind, amount: s.amount_cents, invoiceId: s.invoice_id, occurredOn: s.occurred_on, jobDocumentId: s.job_document_id })),
       supplierCost: supplier,
@@ -707,16 +730,43 @@ interface EventInput {
 export function registerMaterialRoutes(api: express.Router, route: Route, deps: { db: RequestPool; auth: Auth; orderGate: OrderGate }): void {
   const { db, auth, orderGate } = deps;
 
+  const SETTING_FULFILMENT = ["pickup", "delivery"] as const;
+  /** The supplier and fulfilment a request names (each optional). Neither empty is refused by the caller. */
+  function settingIn(b: Record<string, unknown>): { supplierId: string | null; fulfilment: (typeof SETTING_FULFILMENT)[number] | null } {
+    return {
+      supplierId: uuidIn(b, "supplierId", true),
+      fulfilment: b.fulfilment === undefined || b.fulfilment === null ? null : oneOf(b, "fulfilment", SETTING_FULFILMENT),
+    };
+  }
+  /** The hash holds only the fields the request names, so a later field never changes an older request's hash. */
+  const settingSha = (orderId: string, s: { supplierId: string | null; fulfilment: string | null }) =>
+    sha({ kind: "material_order_setting", orderId, ...(s.supplierId !== null ? { supplierId: s.supplierId } : {}), ...(s.fulfilment !== null ? { fulfilment: s.fulfilment } : {}) });
+  async function insertSetting(c: pg.PoolClient, orderId: string, s: { supplierId: string | null; fulfilment: string | null }, key: string, requestSha256: string) {
+    if (s.supplierId !== null) {
+      const { rows } = await c.query<{ active: boolean }>("select active from supplier where id = $1", [s.supplierId]);
+      if (!rows[0]) throw new HttpError(400, "invalid", "supplierId names no supplier of yours.", { field: "supplierId" });
+      if (!rows[0].active) throw new HttpError(409, "supplier_inactive", "That supplier is not active.", { field: "supplierId" });
+    }
+    const { rows } = await c.query<{ id: string }>(
+      `insert into material_order_setting (company_id, order_id, supplier_id, fulfilment, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2, $3, $4, $5) returning id`,
+      [orderId, s.supplierId, s.fulfilment, key, requestSha256],
+    );
+    return rows[0]!.id;
+  }
+
   /**
    * Writes one material event (the checks of migration 030 are pre-checked here) and, for a delivery-type kind, the delivery notice,
    * in the same transaction. The price paid is in request_sha256 only when present, so a key used before A35 still replays.
    */
   async function recordEvent(c: pg.PoolClient, actor: Actor, i: EventInput): Promise<{ replayed: boolean; event: ReturnType<typeof eventView> }> {
     const withPaid = can(actor, "purchase.read");
-    const { lineId, key, kind, units, occurredOn, note, jobDocumentId, receivedAs, paid, ref } = i;
-    const { rows: found } = await c.query<{ order_id: string; project_id: string; fulfilment: "pickup" | "delivery" | "undecided"; ordered_units: string | null; quantity_unknown_reason: string | null; label: string }>(
-      `select l.order_id, o.project_id, o.fulfilment, l.ordered_units::text, l.quantity_unknown_reason, l.label
-         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id where l.id = $1`,
+    const { lineId, key, kind, units, occurredOn, note, jobDocumentId, paid, ref } = i;
+    let receivedAs = i.receivedAs;
+    const { rows: found } = await c.query<{ order_id: string; project_id: string; fulfilment: "pickup" | "delivery" | "undecided"; effective: "pickup" | "delivery" | "undecided"; ordered_units: string | null; quantity_unknown_reason: string | null; label: string }>(
+      `select l.order_id, o.project_id, o.fulfilment, ef.fulfilment as effective, l.ordered_units::text, l.quantity_unknown_reason, l.label
+         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
+         cross join lateral material_order_effective(o.company_id, o.id) ef where l.id = $1`,
       [lineId],
     );
     const line = found[0];
@@ -734,6 +784,12 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     if (prior.rows[0]) {
       if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
       return { replayed: true, event: eventView(prior.rows[0], withPaid) };
+    }
+    // A35 (2026-12-10 reading): a delivery that says nothing about how it was received, on an order made 'undecided' whose pick-up or
+    // delivery was chosen since, takes that choice. It is resolved after the replay check (the hash holds what the client sent) and the
+    // stored row says it, so 030's day trigger and writesDeliveryDay agree. No choice means no stated receipt: no day, as before.
+    if (kind === "delivered" && receivedAs === null && line.fulfilment === "undecided") {
+      receivedAs = line.effective === "delivery" ? "delivered_to_site" : line.effective === "pickup" ? "picked_up" : null;
     }
     if (kind === "purchase") await requireOrderOpen(c, orderGate, line.project_id);
     // A delivery or a purchase over a day the agreement was not open is refused (the same dates the database checks).
@@ -882,6 +938,36 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
   }));
 
   /**
+   * The Supplier card and the Pickup/Delivery control (A35, migration 121): one append-only row, the newest of each field winning.
+   * An allowed choice while the order hold is on; refused on a cancelled agreement, on a supplier once bought or invoiced, and on a
+   * fulfilment once delivered or on an order made as pick-up or delivery (the database says the same). expectedSettingId is the
+   * settingId the screen read (null when none): a moved head is 409 stale_revision. The key is looked up first, so a replay answers.
+   */
+  api.post("/material-orders/:id/settings", route("material.manage", async (req, actor, c) => {
+    const orderId = idParam(req);
+    const b = obj(req.body);
+    const key = idempotency(b);
+    const chosen = settingIn(b);
+    if (chosen.supplierId === null && chosen.fulfilment === null) throw new HttpError(400, "invalid", "Choose a supplier or pick-up or delivery.", { field: "supplierId" });
+    if (b.expectedSettingId === undefined) throw new HttpError(400, "invalid", "expectedSettingId is the head you read, or null when there is none.", { field: "expectedSettingId" });
+    const expected = uuidIn(b, "expectedSettingId", true);
+    const requestSha256 = settingSha(orderId, chosen);
+    const { rows: orders } = await c.query<{ project_id: string }>("select project_id from material_order where id = $1", [orderId]);
+    if (!orders[0]) throw new HttpError(404, "not_found", "Not found.");
+    await lockProjectAgreements(c, orders[0].project_id);
+    await lockOrder(c, orderId);
+    const prior = await c.query<{ request_sha256: string }>("select request_sha256 from material_order_setting where idempotency_key = $1", [key]);
+    if (prior.rows[0]) {
+      if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
+      return { status: 200, body: { order: await orderResponse(c, actor, orderId), replayed: true } };
+    }
+    const head = (await c.query<{ setting_id: string | null }>("select setting_id from material_order_effective(app_company_id(), $1)", [orderId])).rows[0]!.setting_id;
+    if (head !== expected) throw new HttpError(409, "stale_revision", "This order's supplier or pick-up or delivery changed since you read it.", { settingId: head });
+    await insertSetting(c, orderId, chosen, key, requestSha256);
+    return { status: 201, body: { order: await orderResponse(c, actor, orderId) } };
+  }));
+
+  /**
    * "Place order" (P-71): one purchase event per line of an order, each with its quantity and price paid, in one transaction. The
    * units default to the line's ordered units; a price paid left out reads "not entered". The hold is checked before any write.
    */
@@ -891,6 +977,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const key = idempotency(b);
     const occurredOn = dayIn(b, "occurredOn");
     const ref = optionalText(b, "reference", 100) ?? null;
+    const chosen = settingIn(b);
     if (!Array.isArray(b.lines) || b.lines.length === 0 || b.lines.length > 200) throw new HttpError(400, "invalid", "lines is a list of the order's lines to purchase.", { field: "lines" });
     const picked = (b.lines as unknown[]).map((raw) => {
       const l = obj(raw);
@@ -911,6 +998,24 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     // The hold answers before any line is written (and a replay of an earlier purchase still answers from its own rows).
     const first = await c.query("select 1 from material_event where idempotency_key = $1", [lineKey(key, picked[0]!.lineId)]);
     if (!first.rowCount) await requireOrderOpen(c, orderGate, orders[0].project_id);
+    // A35: the supplier and pick-up or delivery chosen with the order go in ONE setting row in this transaction, before the first
+    // purchase (a bought order keeps its supplier). A value the order already has is no change and writes nothing, so a second Place
+    // order for other lines may repeat it. The row's key is derived from the purchase's, and a replay is checked against its hash.
+    if (chosen.supplierId !== null || chosen.fulfilment !== null) {
+      const setKey = `ps:${sha({ key, orderId }).slice(0, 48)}`;
+      const setSha = settingSha(orderId, chosen);
+      const prior = await c.query<{ request_sha256: string }>("select request_sha256 from material_order_setting where idempotency_key = $1", [setKey]);
+      if (prior.rows[0]) {
+        if (prior.rows[0].request_sha256 !== setSha) throw new HttpError(409, "key_reused", KEY_REUSED);
+      } else {
+        const eff = (await c.query<{ supplier_id: string | null; fulfilment: string }>("select supplier_id, fulfilment from material_order_effective(app_company_id(), $1)", [orderId])).rows[0]!;
+        const change = {
+          supplierId: chosen.supplierId !== null && chosen.supplierId !== eff.supplier_id ? chosen.supplierId : null,
+          fulfilment: chosen.fulfilment !== null && chosen.fulfilment !== eff.fulfilment ? chosen.fulfilment : null,
+        };
+        if (change.supplierId !== null || change.fulfilment !== null) await insertSetting(c, orderId, change, setKey, setSha);
+      }
+    }
     const events: unknown[] = [];
     let replayed = true;
     for (const l of picked) {
@@ -934,8 +1039,9 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const units = unitsIn(b, "units");
     const requestSha256 = sha({ kind: "reorder", lineId, units: units.toString() });
     const { rows: found } = await c.query<{ order_id: string; agreement_id: string; project_id: string; supplier_id: string | null; fulfilment: "pickup" | "delivery" | "undecided" }>(
-      `select l.order_id, o.agreement_id, o.project_id, o.supplier_id, o.fulfilment
-         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id where l.id = $1`,
+      `select l.order_id, o.agreement_id, o.project_id, ef.supplier_id, ef.fulfilment
+         from material_order_line l join material_order o on o.company_id = l.company_id and o.id = l.order_id
+         cross join lateral material_order_effective(o.company_id, o.id) ef where l.id = $1`,
       [lineId],
     );
     const orig = found[0];

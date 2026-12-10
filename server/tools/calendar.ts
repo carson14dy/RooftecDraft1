@@ -8,7 +8,7 @@ import { idParam, oneOf, revision } from "../http";
 import { hoursOf } from "../inquiries";
 import { assertGcScope } from "../job-scope";
 import { notify, recipientsOf } from "../notifications";
-import { body, checkProject, hashOf, jobNumbers, keyOf, optionalId, plain, type Route } from "./common";
+import { body, checkProject, companyToday, hashOf, jobNumbers, keyOf, optionalId, plain, type Route } from "./common";
 
 /**
  * The Calendar and its bookings (A22 engine). One feed, and each role sees only its share:
@@ -102,7 +102,7 @@ const EVENT_COLS = `e.id, e.project_id, e.kind, e.title, to_char(e.starts_on, 'Y
 const seesJobs = (a: Actor): boolean => can(a, "project.read");
 const seesBookingText = (a: Actor): boolean => can(a, "booking.decide");
 
-const eventView = (e: EventRow, jobs: Map<string, string>, showJob: boolean) => ({
+const eventView = (e: EventRow, jobs: Map<string, string>, showJob: boolean, canEdit = false) => ({
   source: "calendar" as const,
   id: e.id,
   kind: e.kind,
@@ -118,12 +118,34 @@ const eventView = (e: EventRow, jobs: Map<string, string>, showJob: boolean) => 
   crewMemberId: e.crew_member_id,
   notes: e.notes,
   revision: e.revision,
+  canEdit,
 });
+
+/** The viewer's Calendar rights, as the write routes hold them: office and decide only count with calendar.write (a stored Tools level of Read closes all). */
+const canOf = (a: Actor) => {
+  const write = can(a, "calendar.write");
+  return { write, office: write && can(a, "calendar.office"), decide: write && can(a, "booking.decide"), settings: can(a, "booking.settings") };
+};
+
+/** Whether this viewer may change or cancel this event: the PATCH route's rule (write, the kind's right, and the General contractor's job scope). */
+async function mayEdit(c: pg.PoolClient, a: Actor, e: EventRow): Promise<boolean> {
+  if (!can(a, "calendar.write")) return false;
+  if (OFFICE_KINDS.includes(e.kind) && !can(a, "calendar.office")) return false;
+  if (a.role === "general_contractor" && e.project_id) {
+    try {
+      await assertGcScope(c, a, e.project_id);
+    } catch (err) {
+      if (err instanceof HttpError) return false;
+      throw err;
+    }
+  }
+  return true;
+}
 
 async function oneEvent(c: pg.PoolClient, a: Actor, id: string) {
   const { rows } = await c.query<EventRow>(`select ${EVENT_COLS} from calendar_event e where e.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  return eventView(rows[0], await jobNumbers(c, [rows[0].project_id]), seesJobs(a));
+  return eventView(rows[0], await jobNumbers(c, [rows[0].project_id]), seesJobs(a), await mayEdit(c, a, rows[0]));
 }
 
 /** What a role may write: install, delivery and closeout with calendar.write; inspection and office also need calendar.office. */
@@ -140,13 +162,39 @@ interface FeedRange {
 }
 
 async function rangeOf(c: pg.PoolClient, query: Record<string, unknown>): Promise<FeedRange> {
-  const { from, to } = query;
+  let { from, to } = query;
+  const { rows: z } = await c.query<{ time_zone: string }>("select time_zone from company where id = app_company_id()");
+  const timeZone = z[0]!.time_zone;
+  if (from === undefined && to === undefined) {
+    // No range: this week, Sunday to Saturday, in the company's zone.
+    const today = await companyToday(c);
+    const w = await c.query<{ from: string; to: string }>(
+      "select to_char($1::date - extract(dow from $1::date)::int, 'YYYY-MM-DD') as from, to_char($1::date - extract(dow from $1::date)::int + 6, 'YYYY-MM-DD') as to",
+      [today],
+    );
+    from = w.rows[0]!.from;
+    to = w.rows[0]!.to;
+  }
   if (!isIsoDay(from) || !isIsoDay(to)) throw new HttpError(400, "invalid", "from and to are days, YYYY-MM-DD.");
-  const { rows } = await c.query<{ days: number; time_zone: string }>("select ($2::date - $1::date) + 1 as days, (select time_zone from company where id = app_company_id()) as time_zone", [from, to]);
+  const { rows } = await c.query<{ days: number }>("select ($2::date - $1::date) + 1 as days", [from, to]);
   const days = Number(rows[0]!.days);
   if (days < 1) throw new HttpError(400, "invalid", "to is not before from.");
   if (days > MAX_DAYS) throw new HttpError(400, "invalid", `The calendar covers at most ${MAX_DAYS} days at a time.`);
-  return { from, to, timeZone: rows[0]!.time_zone };
+  return { from, to, timeZone };
+}
+
+/** Whether the company has any event, schedule entry, visit or booking at all, whatever the range (what the viewer may see of them). */
+async function hasAnyOf(c: pg.PoolClient, a: Actor): Promise<boolean> {
+  const jobs = seesJobs(a);
+  const { rows } = await c.query<{ any: boolean }>(
+    `select exists (select 1 from calendar_event e left join project p on p.company_id = e.company_id and p.id = e.project_id where p.id is null or p.deleted_at is null)
+         or exists (select 1 from booking_request b left join project p on p.company_id = b.company_id and p.id = b.project_id where p.id is null or p.deleted_at is null)
+         or ($1::boolean and exists (select 1 from schedule_entry e join project p on p.company_id = e.company_id and p.id = e.project_id
+              where not exists (select 1 from schedule_entry n where n.company_id = e.company_id and n.supersedes_id = e.id) and e.status <> 'cancelled' and p.deleted_at is null))
+         or ($1::boolean and exists (select 1 from appointment x join project p on p.company_id = x.company_id and p.id = x.project_id where x.state <> 'cancelled' and p.deleted_at is null)) as any`,
+    [jobs],
+  );
+  return rows[0]!.any;
 }
 
 interface ScheduleRow {
@@ -186,7 +234,7 @@ async function feed(c: pg.PoolClient, a: Actor, r: FeedRange) {
     dayRange,
   );
   const jobs = await jobNumbers(c, own.rows.map((e) => e.project_id));
-  for (const e of own.rows) events.push(eventView(e, jobs, showJobs));
+  for (const e of own.rows) events.push(eventView(e, jobs, showJobs, await mayEdit(c, a, e)));
 
   // Visits: appointments that are not cancelled, on their local days.
   type VisitRow = { id: string; project_id: string; job_number: number; state: string; starts_on: string; ends_on: string; starts_time: string; ends_time: string | null; revision: number };
@@ -248,7 +296,7 @@ async function feed(c: pg.PoolClient, a: Actor, r: FeedRange) {
     else if (k.day >= r.from && k.day <= r.to) chips.push({ ...base, day: k.day });
   }
   chips.sort((x, y) => String(x.day).localeCompare(String(y.day)) || String(x.sourceId).localeCompare(String(y.sourceId)));
-  return { from: r.from, to: r.to, events, chips, undated };
+  return { from: r.from, to: r.to, today: await companyToday(c), timeZone: r.timeZone, hasAny: await hasAnyOf(c, a), can: canOf(a), events, chips, undated };
 }
 
 // ---------- booking requests ----------
@@ -511,7 +559,7 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
   // ---------- bookings ----------
   api.get("/tools/bookings", route("calendar.read", async (_req, a, c) => {
     const { rows } = await c.query<BookingRow>(`select ${BOOKING_COLS} from booking_request b order by (b.state = 'pending') desc, b.requested_start, b.id limit 500`);
-    return { body: { bookings: await bookingView(c, a, rows, true) } };
+    return { body: { bookings: await bookingView(c, a, rows, true), can: canOf(a) } };
   }));
 
   api.post("/tools/bookings/:id/accept", route("calendar.write", async (req, a, c) => {

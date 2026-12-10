@@ -69,7 +69,7 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
       const to = dayFrom(tz, 20);
       for (const m of [w.ownerA, admin, pm, sales, gc]) {
         const f = await feedOf(m, from, to);
-        expect(Object.keys(f).sort(), m.email).toEqual(["chips", "events", "from", "to", "undated"]);
+        expect(Object.keys(f).sort(), m.email).toEqual(["can", "chips", "events", "from", "hasAny", "timeZone", "to", "today", "undated"]);
       }
       expect((await api(w.crewA, "GET", `calendar?from=${from}&to=${to}`)).status).toBe(403);
       expect((await api(w.crewA, "GET", "bookings")).status).toBe(403);
@@ -85,7 +85,8 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
       expect((await api(w.ownerA, "GET", `calendar?from=${dayFrom(tz, 0)}&to=${dayFrom(tz, 62)}`)).status).toBe(400);
       expect((await api(w.ownerA, "GET", `calendar?from=${dayFrom(tz, 5)}&to=${dayFrom(tz, 0)}`)).status).toBe(400);
       expect((await api(w.ownerA, "GET", "calendar?from=2027-02-30&to=2027-03-02")).status).toBe(400);
-      expect((await api(w.ownerA, "GET", "calendar")).status).toBe(400);
+      expect((await api(w.ownerA, "GET", "calendar")).status).toBe(200);
+      expect((await api(w.ownerA, "GET", `calendar?from=${dayFrom(tz, 0)}`)).status).toBe(400);
     });
   });
 
@@ -171,6 +172,66 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
         expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "tools", level: "full" })).status).toBe(201);
       }
       expect((await api(sales, "POST", "calendar/events", event())).status).toBe(201);
+    });
+  });
+
+  describe("what the screen needs from the feed (T1)", () => {
+    const can = (m: Member) => api(m, "GET", "bookings").then((r) => r.body.can);
+    it("today, timeZone, and a default range of this week, Sunday to Saturday, in the company's zone", async () => {
+      const r = await api(w.ownerA, "GET", "calendar");
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.timeZone).toBe(tz);
+      expect(r.body.today).toBe(dayFrom(tz, 0));
+      const dow = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
+      expect(dow(r.body.from)).toBe(0);
+      expect(dow(r.body.to)).toBe(6);
+      expect(r.body.from <= r.body.today && r.body.today <= r.body.to).toBe(true);
+      expect((new Date(`${r.body.to}T00:00:00Z`).getTime() - new Date(`${r.body.from}T00:00:00Z`).getTime()) / DAY_MS).toBe(6);
+    });
+
+    it("hasAny is false on an empty company and true with one event outside the range", async () => {
+      expect((await api(w.ownerB, "GET", "calendar")).body.hasAny).toBe(false);
+      const far = dayFrom(tz, 200);
+      expect((await api(w.ownerB, "POST", "calendar/events", event({ startsOn: far }))).status).toBe(201);
+      const r = await api(w.ownerB, "GET", "calendar");
+      expect(r.body.hasAny).toBe(true);
+      expect(r.body.events).toEqual([]);
+    });
+
+    it("can follows the role, on the feed and on the booking list", async () => {
+      const all = { write: true, office: true, decide: true, settings: true };
+      const staff = { write: true, office: true, decide: true, settings: false };
+      const field = { write: true, office: false, decide: false, settings: false };
+      const none = { write: false, office: false, decide: false, settings: false };
+      for (const [m, want] of [[w.ownerA, all], [admin, all], [pm, staff], [sales, staff], [gc, field]] as const) {
+        expect((await api(m, "GET", "calendar")).body.can, m.email).toEqual(want);
+        expect(await can(m), m.email).toEqual(want);
+      }
+      expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "tools", level: "read" })).status).toBe(201);
+      try {
+        expect((await api(sales, "GET", "calendar")).body.can).toEqual(none);
+        expect(await can(sales)).toEqual(none);
+      } finally {
+        expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "tools", level: "full" })).status).toBe(201);
+      }
+    });
+
+    it("canEdit: the General contractor may change a closeout event, not an office one; the Project manager may change both", async () => {
+      const day = dayFrom(tz, 8);
+      const closeout = await api(gc, "POST", "calendar/events", event({ kind: "closeout", title: "Closeout walk T1", startsOn: day }));
+      const office = await api(pm, "POST", "calendar/events", event({ kind: "office", title: "Office T1", startsOn: day }));
+      expect([closeout.status, office.status]).toEqual([201, 201]);
+      expect(closeout.body.event.canEdit).toBe(true);
+      const editable = async (m: Member, id: string) => (await feedOf(m, day, day)).events.find((e) => e.id === id)?.canEdit;
+      expect(await editable(gc, closeout.body.event.id)).toBe(true);
+      expect(await editable(gc, office.body.event.id)).toBe(false);
+      expect(await editable(pm, office.body.event.id)).toBe(true);
+      // A job he may not write on closes the event to him, as the PATCH route does.
+      const linked = await api(w.ownerA, "POST", "calendar/events", event({ kind: "closeout", title: "Linked T1", startsOn: day, projectId: plain.projectId }));
+      expect(linked.status).toBe(201);
+      const gcCan = await editable(gc, linked.body.event.id);
+      const patch = await api(gc, "PATCH", `calendar/events/${linked.body.event.id}`, { revision: 1, title: "Try" });
+      expect(gcCan).toBe(patch.status === 200);
     });
   });
 
@@ -561,7 +622,7 @@ describe.skipIf(!hasDatabase)("A22: the Calendar and its bookings", () => {
       await expect(asPm((c) => c.query("insert into company_booking_value (company_id, field, value) values (app_company_id(), 'booking_email', 'x@example.test')"))).rejects.toThrow();
       await expect(asPm((c) => c.query("update booking_availability set daily_cap = 9"))).rejects.toThrow(/only an active Owner\/Admin/);
       expect((await w.pool.query("select daily_cap from booking_availability")).rows[0].daily_cap).toBe(1);
-      const owner = await withTenant(w.requests, { companyId: w.companyB, userId: w.ownerB.userId }, (c) => c.query("select count(*) as n from calendar_event"));
+      const owner = await withTenant(w.requests, { companyId: w.companyB, userId: w.ownerB.userId }, (c) => c.query("select count(*) as n from calendar_event where company_id <> app_company_id()"));
       expect(owner.rows[0].n).toBe("0");
     });
 

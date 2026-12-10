@@ -5344,5 +5344,18 @@
  "app.adding-a-photo-needs-a-connection-nothing-was-saved": "Adding a photo needs a connection. Nothing was saved.",
  "app.the-answer-for-x-is-now-x": "The answer for {1} is now {2}.",
  "app.nothing-was-changed-so-nothing-was-saved": "Nothing was changed, so nothing was saved.",
- "app.the-area-keeps-how-it-was-taken-to-change-that-correct-the-area-or-set-the-toggle-back": "The area keeps how it was taken. To change that, correct the area, or set the toggle back."
+ "app.the-area-keeps-how-it-was-taken-to-change-that-correct-the-area-or-set-the-toggle-back": "The area keeps how it was taken. To change that, correct the area, or set the toggle back.",
+ "app.canvass-result-not-visited": "Not visited",
+ "app.canvass-result-no-answer": "No answer",
+ "app.canvass-result-not-interested": "Not interested",
+ "app.canvass-result-interested": "Interested",
+ "app.canvass-result-inspection-booked": "Inspection booked",
+ "app.canvass-result-do-not-knock": "Do not knock",
+ "app.canvass-result-come-back": "Come back",
+ "app.canvass-dnk-sign-posted": "Sign posted",
+ "app.canvass-dnk-asked-not-to-return": "Asked not to return",
+ "app.canvass-dnk-not-recorded": "reason not recorded",
+ "app.canvass-dnk-why": "Why is this a Do not knock?",
+ "app.canvass-dnk-reason-x": "Reason given: {1}",
+ "app.canvass-dnk-reason-required": "Do not knock needs a reason: Sign posted, or Asked not to return."
 }

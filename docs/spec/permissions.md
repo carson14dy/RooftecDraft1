@@ -32,8 +32,15 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 - Crew have no Maps access and are refused.
 - The database enforces two rules besides the role check:
   - Do not knock is permanent for the company's building (LP3);
-  - a door-knock outcome (No answer, Not interested, Interested, Inspection booked) needs the recorder's current peddler licence on file (W6).
+  - a door-knock outcome (No answer, Not interested, Interested, Inspection booked, Come back) needs the recorder's current peddler licence on file (W6): the results whose `needs_licence` is set (data-model.md).
 - A canvass status never creates a lead: creating stays Owner/Admin through T7.
+- **Roles as built (2026-12-10, A42a-1, rows W19 and W20).** The permission store and the database guards (migrations 037 and 038) give:
+  - the Owner and Admins: read, record and manage;
+  - Sales (the Estimator) and the Project manager: read and record, no manage;
+  - the General contractor: read only; record and manage are refused in the route and in the database guard;
+  - Crew: none.
+  `canvass.manage` stays assigning, territories, peddler licences and the export. Do not knock needs a reason, Sign posted or Asked not to return (W20), for every role that records it. The 500-building cap is per request, on a bulk assignment, and is a route rule.
+  - 2026-12-10 (A42a-1, rows W19 and W20): this list replaces the two role lines above, which named only Owner/Admin and Estimators. The tests are `tests/integration/a42-canvass.test.ts`.
 
 **Rules from Carson's answers of 2026-11-17 and 2026-11-18.** The roles General contractor, Project manager and Sales arrive with task A14 of the app plan, which writes their rows in the matrix above. These rules are what that task and the tasks named below build.
 - **The payment schedule** (Carson, 2026-11-17: "yes to both, they can see the amounts"): on a quote, an agreement or a contract, the deposit and installment amounts show to Sales on their own jobs and to the Project manager on every job. Recording a payment, the ledger, received payments, receipts, invoices and the outstanding amount stay with Owner/Admin. The General contractor sees no customer amount.

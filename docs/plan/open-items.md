@@ -118,6 +118,13 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 - Found by A24 (2026-12-09), the SignIn board: the public sign-in page shows the subtitle "DeYoung Contracting · Sioux Falls" and "Carson DeYoung · Owner · (712) 230-4608" (the old invite and access-ended states), typed in the design and kept as drawn (app/ui/generated/SignIn.tsx). The company name and the support contact should come from the company's settings. For Carson to decide; the A24 follow-up builds it.
 - Found by A24 (2026-12-09), the SignIn board: after "Password saved. Opening the Dashboard…" the page goes to /sign-in, because setting a password does not sign the person in, while the board's wording promises the Dashboard. For Carson to decide whether set-password should sign the person in.
 
+## A35 (2026-12-10, the materials engine)
+
+- Delivery notices (`material_delivery`) go to every member who manages Materials. Should they go only to the General contractor assigned to the job? This is for Carson.
+- "Place order" (P-71) records the purchase with each line's price paid. Choosing the supplier and pickup or delivery inside the sheet needs an order-update path, because `material_order` is fixed when it is created. Screen part of A35.
+- The canvas words item "fixed by A35" (`tests/e2e/canvas-gate/words.txt:110`) is deferred to the screen part.
+- No test yet for a Project manager or Sales member with a stored Cost Read and no grant. They see the job's costs but not the permit fee (permissions.md, the Costs tab reading).
+
 ## T15 engine over-refusals (A12b, 2026-11-29)
 
 - Change order, D2: any credit memo on the agreement refuses a change (`schedule_has_credits`), even a credit on the deposit or progress installment, which a change never touches. It fails closed. Narrowing it to credits on the final installment would make the refusal unreachable (a credit on the final needs a final invoice, and `final_invoiced` answers first) and would contradict FX10-c3's own wording ("a credit memo exists on the agreement"), so A12b left it as signed. Recommended: keep it until the CPA has reviewed billing; then narrow it in one task that edits FX10-c3 with Carson's dated sign-off. Until then the route for such a job is the adjustment invoice (question E8), which is not built.
@@ -258,6 +265,17 @@ Row E6:
 A15 review round 2:
 
 - Sales' and the Project manager's property writes (location, roof history and its sources) stay refused. The table gives them Maps "do", but the property edit screens with their source lines are A41 (`property.tsx` stays until A41). Moved from "until A15" to A41. What runs meanwhile: the Owner, an Admin and the General contractor's rights as before; the control is refused for one plain reason.
+
+A29 (2026-12-10):
+
+- The screen part of A29 is deferred: `app/pages/project/lead/`, the New lead sheet, Log a call, retiring `project-new.tsx` and `NewLeadForm.tsx`, and the test that the page is read-only for Jaran. It waits for A27a and A28 and the screen pattern.
+- DUP-2, the duplicate warning while typing: the existing rule (`packages/domain/src/leads.ts`) warns when the lead is saved; the warning as the address or phone is typed comes with the New lead sheet.
+- "Lead from" reaches the Owner and an Admin only; whether the Project manager or Sales see it waits for the screen.
+- A Sales person changing the sales language on his own jobs (plan, sixteenth round) is not built (Owner first, 2026-12-09).
+- A Sales person may answer consent when creating a lead; only the Owner or an Admin changes it afterward. Carson may widen this.
+- A language change on a retired job stays allowed, like the job's other edits.
+- Spanish paperwork for a job whose sales language is Spanish comes with A32 and A33.
+- The job's `mayText` is true when any contact on the job may be texted; sending allows only the owner, signer and payer. The screen task shows it per person. The agreement send form's `consent` field now means "may contact" (consent and no stop or opt-out); the screen task names it.
 
 A43 (2026-12-09):
 

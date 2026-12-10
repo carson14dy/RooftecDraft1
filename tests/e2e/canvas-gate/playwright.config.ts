@@ -4,12 +4,15 @@
 // browser image.
 import { defineConfig } from "@playwright/test";
 
+import { parseShard, runsPopupSuite } from "./shard";
+
 const PORT = 3201;
 
 export default defineConfig({
   testDir: ".",
-  // The canvas checks, and the popup behaviour of the office frame (A5).
-  testMatch: /(canvas-gate|a5-popups)\.spec\.ts$/,
+  // The canvas checks, and the popup behaviour of the office frame (A5). The popup suite runs once: unsharded, or in the
+  // last shard (CANVAS_GATE_SHARD=k/N, shard.ts); the spec itself crawls only its shard's pages.
+  testMatch: runsPopupSuite(parseShard(process.env.CANVAS_GATE_SHARD)) ? /(canvas-gate|a5-popups)\.spec\.ts$/ : /canvas-gate\.spec\.ts$/,
   outputDir: "../../../test-results/canvas-gate",
   forbidOnly: !!process.env.CI,
   reporter: "list",

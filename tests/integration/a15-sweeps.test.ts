@@ -68,7 +68,13 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   { route: /^GET \/pricebook\/costs$/, path: /./, only: "gc", why: "the General contractor's supplier prices and labor rates (what the company pays, never a customer rate)" },
   { route: /^(GET \/pricebook|(POST|PATCH) \/pricebook\/products(\/:id(\/(prices|flags|restore))?)?)$/, path: /^(\.lines\[\d+\]\.products\[\d+\]|\.product)?\.(unitPrice|lastGood\.|history\[\d+\]\.)/, only: "gc", why: "the General contractor's supplier prices on the Pricebook (plan 1.4c rule 3, A43 review round 2); never a customer rate, margin or overhead" },
   { route: /^GET \/projects\/:id\/materials$/, path: /^\.orders\[\d+\]\.(lines\[\d+\]\.)?(unitPrice|lineTotal|total|supplierCosts)\b/, why: "purchase prices and totals on his own Materials screen" },
+  // A35 (2026-12-10): the Costs tab is his. The price paid on a purchase and the job's costs by state are purchase and labor costs
+  // (permissions.md dated line 2: he sees purchase costs, supplier prices and labor rates), never a customer amount; the contract,
+  // profit, margin and commission stay out of his answer (tests/integration/a35-materials.test.ts, check e).
+  { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.(costViews\.(byState\.(estimated|committed|invoiced|paid)(\.total)?|counted\.cents|lines\[\d+\]\.(counted\.cents|states\.(estimated|committed|invoiced|paid)(\.cents)?))|jobCosts\.(direct|recorded|permitFee|cardFee)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.(paid|pricePaid)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.events\[\d+\]\.pricePaid(\.cents)?)$/, why: "A35: the price paid on his purchases and the job's costs by state on his Costs tab" },
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
+  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.measure\..*(\.value|\.value\.value)$/, why: "A30: the Measure view's measurements (lengths, counts, squares), the same values GET /projects/:id/measurements serves, never dollars" },
+  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.takeoff\.materials\[\d+\]\.(price|extended)(\.|$)/, only: "gc", why: "A30: the takeoff with material prices for the General contractor (plan row 283; seesSupplierPrices), what the company pays, never a customer price (customerPrice is absent for him)" },
   { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
   { route: /^GET \/(storms\/\w+|buildings\/:id)$/, path: /\.credit$/, why: "the data source's attribution line" },
   { route: /^(GET \/city\/|GET \/projects\/:id\/permit-history$|POST \/(projects\/:id\/permit-lookup|permit-checks)$)/, path: /\.credit$/, why: "the City's attribution line (CC BY 4.0)" },
@@ -80,6 +86,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   // kind of price, so the General contractor reads LAB-1 to LAB-4, Sales and the Project manager read the customer rates and LAB-2 and LAB-4, and Crew none.
   // The route already leaves out the value of any line the role may not see; the sweeps below name which lines carry one.
   { route: /^GET \/index\/:tab$/, path: /^\.rows\[\d+\]\.contract$/, why: "A47: the Jobs tab's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); null for the General contractor and for Crew (refused), so the exemption never covers him. tests/integration/a47-lists.test.ts holds the matrix", except: "gc" },
+  { route: /^GET \/pipeline$/, path: /^\.rows\[\d+\]\.contract(Cents|Word)$/, why: "A27a: the Pipeline row's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); withheld for the General contractor, so the exemption never covers him. tests/integration/a27a-pipeline.test.ts holds the matrix", except: "gc" },
   { route: /^GET \/settings$/, path: /^\.settings\[\d+\]\.value$/, why: "a price line's value, only for a role that sees that kind of price (server/settings.ts maySee)" },
 ];
 /** Routes that answer bytes or text, each with the reason it holds no customer money for the roles that can open it. */
@@ -118,7 +125,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message",
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -318,6 +325,12 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         await w.pool.query("insert into tool_task (company_id, membership_id, list_id, project_id, title, due) values ($1, $2, $3, $4, $5, current_date + $6::int)", [w.companyA, m.membershipId, listId, project, `Sweep task ${n} for ${label}`, n === 1 ? -1 : 3]);
         await w.pool.query("insert into tool_note (company_id, membership_id, project_id, title, body, pinned) values ($1, $2, $3, $4, $5, $6)", [w.companyA, m.membershipId, project, `Sweep note ${n} for ${label}`, `Walk the roof edge first, then the garage. #P-1 is the job.`, n === 1]);
       }
+    }
+    // A22: Calendar events (one on the job, one with none) and two pending booking requests, so the event and booking routes are reached; no amount in any of them.
+    const owner = await w.pool.query<{ id: string }>("select id from membership where company_id = $1 and role = 'owner_admin' limit 1", [w.companyA]);
+    for (const [n, project] of [[1, gabes.projectId], [2, null]] as const) {
+      await w.pool.query("insert into calendar_event (company_id, membership_id, project_id, kind, title, starts_on, ends_on) values ($1, $2, $3, 'install', $4, current_date + 3, current_date + 3)", [w.companyA, owner.rows[0]!.id, project, `Sweep event ${n}`]);
+      await w.pool.query("insert into booking_request (company_id, event_type, requested_start, requested_end, address_line) values ($1, 'inspection', now() + make_interval(days => $2::int), now() + make_interval(days => $2::int, hours => 1), '1 Synthetic Sweep Ln')", [w.companyA, 10 + n]);
     }
     for (const t of Object.values(TABLE)) {
       const { rows } = await w.pool.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = 'project_id'", [t]);

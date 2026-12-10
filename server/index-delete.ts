@@ -20,8 +20,11 @@ import { body, hashOf, keyOf, plain, type Route } from "./tools/common";
  * line: index_purge_project() (migration 074) deletes only the emptied tables and the project, and every other key refuses with 23503.
  */
 
-/** Tables the purge empties first: draft or log rows that hold no approved, used or append-only business data of their own. */
-export const PURGE_EMPTIED = ["project_stage_status", "project_step_entered", "project_lead_type", "project_contact"] as const;
+/**
+ * Tables the purge empties first: draft or log rows that hold no approved, used or append-only business data of their own. A22 (migration 090):
+ * a job's calendar events are deleted with it, and a booking request that matched it keeps its row and loses the match (index_purge_project).
+ */
+export const PURGE_EMPTIED = ["project_stage_status", "project_step_entered", "project_lead_type", "project_contact", "calendar_event", "booking_request"] as const;
 
 /** Every other table with a key onto project (or onto project_contact, see PURGE_CONTACT_REFS), and what its rows are called when they refuse. */
 export const PURGE_REASONS: Record<string, string> = {
@@ -43,7 +46,7 @@ export const PURGE_REASONS: Record<string, string> = {
   ...Object.fromEntries(
     [
       "appointment", "call_activity", "closeout_check", "closeout_document", "commission_line", "completion_record", "cost_entry", "crew_assignment",
-      "inbound_event", "inquiry", "job_document", "measurement", "permit", "punch_item", "readiness_signoff", "schedule_entry", "signed_link",
+      "hidden_condition", "inbound_event", "inquiry", "inspection_answer", "inspection_finding", "inspection_photo", "job_document", "measurement", "permit", "project_sales_language_change", "project_waste", "punch_item", "readiness_signoff", "schedule_entry", "signed_link",
       "site_review", "tool_note", "tool_task", "warranty_record",
     ].map((t) => [t, "other records"]),
   ),

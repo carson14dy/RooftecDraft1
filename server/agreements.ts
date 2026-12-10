@@ -695,10 +695,13 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     );
     // For the send and consent forms (T13 screens): each contact's phone and email, masked as the delivery log shows
     // them, with their channel consent, and the manual e-records consent already on file per channel (N18-7).
-    const { rows: points } = await c.query<{ id: string; contact_id: string; kind: "phone" | "email"; normalized: string; consent_text: boolean; consent_email: boolean }>(
-      `select cp.id, cp.contact_id, cp.kind, cp.normalized, cp.consent_text, cp.consent_email from contact_point cp
+    const { rows: points } = await c.query<{ id: string; contact_id: string; kind: "phone" | "email"; normalized: string; may_text: boolean; may_email: boolean }>(
+      // Text and email are offered by the one rule the project read's mayText uses (058): consent, no opt-out, no customer stop, merge group included.
+      `select cp.id, cp.contact_id, cp.kind, cp.normalized,
+              contact_point_may_contact(cp.id, 'text', $2) as may_text, contact_point_may_contact(cp.id, 'email', $2) as may_email
+         from contact_point cp
         where cp.contact_id = any($1::uuid[]) order by cp.created_at, cp.id`,
-      [contacts.map((p) => p.contact_id)],
+      [contacts.map((p) => p.contact_id), project.id],
     );
     const { rows: consents } = await c.query<{ contact_id: string; channel: string; at: string }>(
       `select pc.contact_id, e.detail ->> 'channel' as channel, ${ISO_US("min(e.captured_at)")} as at from evidence e
@@ -748,7 +751,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
           name: p.name,
           points: points
             .filter((x) => x.contact_id === p.contact_id)
-            .map((x) => ({ id: x.id, kind: x.kind, masked: masked(x.kind, x.normalized), consent: x.kind === "phone" ? x.consent_text : x.consent_email })),
+            .map((x) => ({ id: x.id, kind: x.kind, masked: masked(x.kind, x.normalized), consent: x.kind === "phone" ? x.may_text : x.may_email })),
           eRecords: {
             sms: consentLocal(consents.find((r) => r.contact_id === p.contact_id && r.channel === "sms")?.at ?? null),
             email: consentLocal(consents.find((r) => r.contact_id === p.contact_id && r.channel === "email")?.at ?? null),

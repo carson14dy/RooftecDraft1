@@ -93,7 +93,7 @@ async function noSideways(page: Page, label: string) {
 
 test("F1: each role lands on its own home from sign-in and from /", async ({ browser }) => {
   for (const [who, n, path, h1] of [
-    [owner, 3, "/pipeline", "Projects at a glance"],
+    [owner, 3, "/pipeline", "Pipeline"], // A27a: the Pipeline page's own h1 (the design's), no longer the old "Projects at a glance"
     [estimator, 4, "/map", "Map and properties"],
   ] as const) {
     const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(n) });
@@ -127,12 +127,12 @@ test("F14: the Pipeline, Settings and New project h1s follow the templates", asy
   try {
     await page.goto("/pipeline");
     await ready(page);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Projects at a glance");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pipeline"); // A27a: the new page's h1 is the design's
     await expect(page).toHaveTitle(/^Pipeline/);
     await page.goto("/settings");
     await ready(page);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Company & workspace");
-    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Settings");
+    // Settings is the live office page since A49 (tests/e2e/a49-settings.spec.ts): its h1 is the design's own.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
     await expect(page).toHaveTitle(/^Settings/);
     await page.goto("/projects/new");
     await ready(page);

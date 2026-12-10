@@ -66,6 +66,11 @@ const TABLES: TableSpec[] = [
   // A member's own notes, tasks and lists on the Tools page (A21, migration 071); the lists come before the tasks that name them.
   { table: "tool_list", sql: "select id, company_id, membership_id, name, is_default, idempotency_key, request_sha256, revision, created_at, updated_at from tool_list order by created_at, id" },
   { table: "tool_task", sql: "select id, company_id, membership_id, list_id, project_id, title, due, done_at, idempotency_key, request_sha256, revision, created_at, updated_at from tool_task order by created_at, id" },
+  // The Calendar's own events, booking requests, availability and booking contact (A22, migration 090); no amount in any of them.
+  { table: "calendar_event", sql: "select id, company_id, membership_id, project_id, kind, title, starts_on, ends_on, starts_time, ends_time, state, cancel_reason, crew_member_id, notes, idempotency_key, request_sha256, revision, created_at, updated_at from calendar_event order by created_at, id" },
+  { table: "booking_request", sql: "select id, company_id, event_type, requested_start, requested_end, address_line, notes, state, decline_reason, earlier_start, earlier_end, reschedule_reason, project_id, decided_by_membership_id, decided_at, idempotency_key, request_sha256, revision, created_at, updated_at from booking_request order by created_at, id" },
+  { table: "booking_availability", sql: "select id, company_id, weekly, notice_hours, daily_cap, allow_inspection, allow_estimate_review, revision, updated_at from booking_availability order by company_id" },
+  { table: "company_booking_value", sql: "select seq, id, company_id, field, value, created_by, created_at from company_booking_value order by seq" },
   { table: "index_action", sql: "select id, company_id, idempotency_key, request_sha256, action, project_id, by_user_id, created_at from index_action order by created_at, id" },
   { table: "tool_note", sql: "select id, company_id, membership_id, project_id, title, body, pinned, idempotency_key, request_sha256, revision, created_at, updated_at from tool_note order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },
@@ -104,12 +109,12 @@ const TABLES: TableSpec[] = [
   },
   { table: "roof_history_source", sql: "select id, company_id, entry_id, kind, given_by, claim, evidence, created_at from roof_history_source order by created_at, id" },
   { table: "contact", sql: "select id, company_id, name, revision, created_at, updated_at, retain_until, merged_into, merged_by, merged_at, stop_call_at, stop_call_by, stop_text_at, stop_text_by, stop_email_at, stop_email_by from contact order by created_at, id" },
-  { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, revision, created_at from contact_point order by created_at, id" },
+  { table: "contact_point", sql: "select id, company_id, contact_id, kind, value, normalized, consent_call, consent_text, consent_email, consent_recorded_by, consent_recorded_at, revision, created_at from contact_point order by created_at, id" },
   {
     table: "project",
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, job_number,
-            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by,
+            inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by, sales_language,
             deleted_at, deleted_by, delete_note
           from project order by created_at, id`,
   },
@@ -128,6 +133,7 @@ const TABLES: TableSpec[] = [
     table: "commission_rate",
     sql: "select id, company_id, company_lead_pct, found_by_pct, to_char(start_day, 'YYYY-MM-DD') as start_day, set_by, set_at from commission_rate order by start_day, id",
   },
+  { table: "project_sales_language_change", sql: "select seq, id, company_id, project_id, previous_language, new_language, note, changed_by, changed_at from project_sales_language_change order by seq" },
   { table: "project_lead_type", sql: "select seq, id, company_id, project_id, previous_lead_type, lead_type, reason, changed_by, changed_at from project_lead_type order by seq" },
   {
     table: "commission_line",
@@ -140,7 +146,7 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, project_id, stage, section_id, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state,
             blob_key, evidence_id, uploaded_by, synced_at, durable_at, created_at from photo order by captured_at, id`,
   },
-  { table: "appointment", sql: "select id, company_id, project_id, starts_at, ends_at, state, rescheduled_from, cancel_reason, revision, created_at from appointment order by created_at, id" },
+  { table: "appointment", sql: "select id, company_id, project_id, starts_at, ends_at, state, rescheduled_from, cancel_reason, arrived_at, arrived_by, confirm_note, revision, created_at from appointment order by created_at, id" },
   { table: "encounter_outcome", sql: "select id, company_id, project_id, appointment_id, kind, note, at, by_user_id from encounter_outcome order by at, id" },
   // The pricebook (T11): products and their append-only price events, prices in integer cents. The stored seq
   // counts every company's events, so the export numbers this company's events in order instead (review F14).
@@ -254,7 +260,7 @@ const TABLES: TableSpec[] = [
   { table: "supplier", sql: `select id, company_id, name, kind, store_ref, phone, email, address_line, note, active, revision, idempotency_key, request_sha256, created_by, created_at, created_xact, updated_at from supplier order by created_at, id` },
   { table: "material_order", sql: `select id, company_id, project_id, agreement_id, contract_version_id, supplier_id, fulfilment, source, change_version_id, warnings, idempotency_key, request_sha256, created_by, created_at, created_xact from material_order order by created_at, id` },
   { table: "material_order_line", sql: `select id, company_id, order_id, line_key, product_id, sku, label, unit, ordered_units, quantity_unknown_reason, unit_cents, price_unknown_reason, price_event_id, reorder_of_line_id, created_by, created_at, created_xact from material_order_line order by created_at, id` },
-  { table: "material_event", sql: `select id, company_id, line_id, kind, units, job_document_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, received_as, note, idempotency_key, request_sha256, created_by, created_at, created_xact from material_event order by created_at, id` },
+  { table: "material_event", sql: `select id, company_id, line_id, kind, units, job_document_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, received_as, note, paid_unit_cents, paid_price_unknown_reason, purchase_ref, idempotency_key, request_sha256, created_by, created_at, created_xact from material_event order by created_at, id` },
   { table: "supplier_cost_event", sql: `select id, company_id, order_id, kind, amount_cents, invoice_id, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, job_document_id, idempotency_key, request_sha256, created_by, created_at, created_xact from supplier_cost_event order by created_at, id` },
   { table: "cost_entry", sql: `select id, company_id, project_id, posts_to_project_id, line_key, state, amount_cents, unknown_reason, no_charge_reason, crew_member_id, material_order_id, kind, corrects_id, paid_reference, note, idempotency_key, request_sha256, created_by, created_at, created_xact from cost_entry order by created_at, id` },
   { table: "readiness_signoff", sql: `select id, company_id, project_id, agreement_id, contract_version_id, work_order_version_id, schedule_entry_id, schema, facts_json, facts_sha256, signed_by, signed_at, signed_xact, idempotency_key, request_sha256 from readiness_signoff order by signed_at, id` },
@@ -269,6 +275,13 @@ const TABLES: TableSpec[] = [
   { table: "completion_record", sql: `select id, company_id, project_id, kind, to_char(completed_on, 'YYYY-MM-DD') as completed_on, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from completion_record order by created_at, id` },
   { table: "closeout_document", sql: `select id, company_id, project_id, agreement_id, kind, schema, contract_version_id, media_type, canonical_json, canonical_sha256, byte_size, sha256, number, number_unknown_reason, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from closeout_document order by created_at, id` },
   { table: "warranty_record", sql: `select id, company_id, project_id, labor_years, manufacturer_registration_number, product, color, to_char(starts_on, 'YYYY-MM-DD') as starts_on, shift_code_document_id, receipt_document_id, registration_document_id, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from warranty_record order by created_at, id` },
+  // Inspection and measure records (A30): the checklist answers, findings, hidden conditions, their photo links and the order waste. All
+  // append-only; a correction or a retraction is a new row naming the one it supersedes. The photo bytes are in photos/.
+  { table: "inspection_answer", sql: `select id, company_id, project_id, line, answer, note, supersedes_id, created_by, created_at from inspection_answer order by created_at, id` },
+  { table: "inspection_finding", sql: `select id, company_id, project_id, kind, note, retracted, supersedes_id, idempotency_key, created_by, created_at from inspection_finding order by created_at, id` },
+  { table: "hidden_condition", sql: `select id, company_id, project_id, what, section_id, sheets, note, supersedes_id, created_by, created_at from hidden_condition order by created_at, id` },
+  { table: "inspection_photo", sql: `select id, company_id, project_id, photo_id, line, finding_id, hidden_condition_id, created_by, created_at from inspection_photo order by created_at, id` },
+  { table: "project_waste", sql: `select id, company_id, project_id, percent, reason, idempotency_key, created_by, created_at from project_waste order by created_at, id` },
   // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },

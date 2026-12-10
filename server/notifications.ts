@@ -60,6 +60,15 @@ export interface NoticeKind {
   href(p: NoticePayload): string | null;
 }
 
+/** A word, or the English line until the word file holds it. */
+const wordOr = (w: Words, key: string, l: Language, fallback: string): string => {
+  try {
+    return w.wordFor(key, l);
+  } catch (e) {
+    if (e instanceof MissingWordError) return fallback;
+    throw e;
+  }
+};
 const returned = (p: NoticePayload) => p.decision === "returned";
 const quoteHref = (p: NoticePayload) => (p.projectId ? `/projects/${p.projectId}/quote` : null);
 
@@ -114,6 +123,44 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     },
     // No link: the app has no screen that reads a message yet (the Owner reads them with GET /api/support), and /support/:id is an
     // API path, not a page. A link goes here when a reading screen exists (A20c reading, 2026-12-09).
+    href: () => null,
+  },
+  {
+    // A35: a delivery, a short, a wrong item, a substitution decision, a return or a supplier cancellation, recorded by someone else. The
+    // payload holds the job number, the event kind, the line label and the units; never an amount.
+    key: "material_delivery",
+    label: "Deliveries and delivery check-ins",
+    receive: ["material.manage"],
+    needsYou: false,
+    text: (p, w, l) => {
+      try {
+        return w.wordFor("app.notice-material-delivery", l, [p.jobNumber]);
+      } catch (e) {
+        if (e instanceof MissingWordError) return `A materials delivery update was recorded for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`; // until the word file holds the line
+        throw e;
+      }
+    },
+    href: (p) => (p.projectId ? `/projects/${p.projectId}/materials` : null),
+  },
+  {
+    // A22: a new booking request, for the people who may decide it. The payload holds the request's id and its type, never a name or contact.
+    key: "booking_request",
+    label: "New booking requests",
+    receive: ["booking.decide", "calendar.read"],
+    needsYou: false,
+    text: (_p, w, l) => wordOr(w, "app.notice-booking-request", l, "A new booking request is waiting."),
+    href: () => null, // the Calendar screen is not built yet (A22 screen); a link goes here when it is
+  },
+  {
+    // A22: a booking request was accepted or declined by someone else who holds the right.
+    key: "booking_decided",
+    label: "Booking requests accepted or declined",
+    receive: ["booking.decide", "calendar.read"],
+    needsYou: false,
+    text: (p, w, l) =>
+      p.decision === "declined"
+        ? wordOr(w, "app.notice-booking-declined", l, "A booking request was declined.")
+        : wordOr(w, "app.notice-booking-accepted", l, "A booking request was accepted."),
     href: () => null,
   },
   {

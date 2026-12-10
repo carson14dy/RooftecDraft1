@@ -44,11 +44,12 @@ describe.skipIf(!hasDatabase)("A47: delete for good", () => {
       await client.query("begin");
       await client.query("set local session_replication_role = replica");
       const prop = (await client.query("select property_id from project where id = $1", [propertyOf])).rows[0].property_id;
+      // created_by defaults to the signed-in user, which a seed has none of: it is seeded like any other required column.
       const { rows } = await client.query<{ name: string; ft: string; typtype: string; oid: number }>(
         `select quote_ident(a.attname) as name, format_type(a.atttypid, a.atttypmod) as ft, t.typtype, a.atttypid::int as oid
            from pg_attribute a join pg_type t on t.oid = a.atttypid
           where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated = '' and a.attidentity = ''
-            and (a.attnotnull and not a.atthasdef or a.attname = $2)`,
+            and (a.attnotnull and (not a.atthasdef or a.attname = 'created_by') or a.attname = $2)`,
         [table, column.replace(/"/g, "")],
       );
       const cols: string[] = [];

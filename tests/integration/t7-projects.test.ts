@@ -109,6 +109,29 @@ describe.skipIf(!hasDatabase)("T7: idempotent lead and Project creation", () => 
     });
   });
 
+  // A29: "duplicate warning while typing" is the same preview called after each keystroke. The rule stays DUP-2's exact one: the whole normalized
+  // address, or the full ten-digit phone or whole email. A partial address or number matches nothing (no prefix matching: an open item for Carson).
+  describe("the duplicate preview typed step by step (A29, DUP-2)", () => {
+    it("matches only the whole address or the whole phone, however far along the typing is", async () => {
+      const made = await w.request(w.ownerA, "POST", "/api/projects", lead({ property: { addressLine: "700 Typing Way", city: "Sioux Falls" }, contact: { name: "Typed Person", phone: "605-555-0188", email: "typed@example.test" } }));
+      expect(made.status).toBe(201);
+      const preview = async (q: string) => (await w.request(w.ownerA, "GET", `/api/duplicates?${q}`)).body;
+      const typed = ["7", "700", "700 Typ", "700 Typing", "700 Typing Wa"];
+      for (const address of typed) {
+        expect((await preview(`addressLine=${encodeURIComponent(address)}&city=Sioux%20Falls`)).sameAddressPropertyId, address).toBeNull();
+      }
+      for (const address of ["700 Typing Way", "700 typing way.", "700 TYPING WAY"]) {
+        expect((await preview(`addressLine=${encodeURIComponent(address)}&city=Sioux%20Falls`)).sameAddressPropertyId, address).toBe(made.body.project.property_id);
+      }
+      for (const digits of ["6", "605", "605555", "605555018", "(605) 555-018"]) {
+        expect((await preview(`phone=${encodeURIComponent(digits)}`)).warnings, digits).toEqual([]);
+      }
+      expect((await preview("phone=605-555-0188")).warnings.map((x: { kind: string }) => x.kind)).toEqual(["same_phone"]);
+      expect((await preview("email=typed%40example")).warnings).toEqual([]);
+      expect((await preview("email=typed%40example.test")).warnings.map((x: { kind: string }) => x.kind)).toEqual(["same_email"]);
+    });
+  });
+
   describe("what every lead carries", () => {
     it("needs a lead source from the list, with a name for Other (N18-2, LP1)", async () => {
       expect((await w.request(w.ownerA, "POST", "/api/projects", lead({ leadSource: "billboard" }))).status).toBe(400);

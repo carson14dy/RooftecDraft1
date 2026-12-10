@@ -228,36 +228,51 @@ async function checkScreen(page: Page, label: string, nav: string, viewport: { w
   await shot(page, `8-${label}-${viewport.width}`);
 }
 
+// A27a: the Pipeline is the new page in the office layout (app/pages/pipeline), drawn from GET /api/pipeline; the old table and its cream-draft
+// layout checks (48 px controls, contrast, focus rings, which the new page's pixel gate and canvas checks cover) are retired with it.
+const pipelineReady = async (page: Page) => {
+  await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+  await expect(page.getByText("Loading the jobs…")).toHaveCount(0);
+};
+
 test("Pipeline: the list, an unknown due date, and the empty company", async ({ browser }) => {
   for (const viewport of VIEWPORTS) {
     const { ctx, page } = await signedIn(browser, owner, 3, viewport);
     try {
       // The database cannot hold an open project with no due date (the column is NOT NULL); the unknown path is
       // exercised by answering the list with one due date removed.
-      await page.route("**/api/projects", async (route) => {
-        if (route.request().method() !== "GET") return route.continue();
+      await page.route("**/api/pipeline**", async (route) => {
         const res = await route.fetch();
-        const rows = (await res.json()) as Array<Record<string, unknown>>;
-        const odd = rows.find((r) => r.id === projectIds[1]);
-        if (odd) odd.next_action_due = null;
-        await route.fulfill({ response: res, json: rows });
+        const body = (await res.json()) as { rows: Array<Record<string, any>> };
+        const odd = body.rows.find((r) => r.id === projectIds[1]);
+        if (odd) {
+          odd.nextActionDue = null;
+          odd.flags.overdue = false;
+        }
+        await route.fulfill({ response: res, json: body });
       });
       await page.goto("/pipeline");
-      await ready(page);
-      await expect(page.getByRole("heading", { level: 1, name: "Projects at a glance" })).toBeVisible(); // h1 follows Carson's template (review F14)
-      await expect(page.getByRole("heading", { level: 2, name: "All projects" })).toBeVisible();
-      const rows = viewport.width > 860 ? page.getByTestId("pipeline-row") : page.getByTestId("pipeline-card");
+      await pipelineReady(page);
+      const rows = page.locator("ul.pg-rows > li");
       await expect(rows).toHaveCount(2);
       // Rule checks: unknown stays unknown, no made-up date, each row opens its project.
       const odd = rows.filter({ has: page.locator(`a[href="/projects/${projectIds[1]}"]`) });
       await expect(odd).toContainText("unknown");
       await expect(odd).not.toContainText(/\b(19|20)\d\d\b/);
-      await expect(rows.filter({ has: page.locator(`a[href="/projects/${projectIds[0]}"]`) })).toContainText("Nov 20, 2026");
-      for (const id of projectIds) await expect(rows.locator(`a[href="/projects/${id}"]`)).toHaveCount(1);
+      await expect(rows.filter({ has: page.locator(`a[href="/projects/${projectIds[0]}"]`) })).toContainText("Nov 20");
+      for (const id of projectIds) await expect(rows.locator(`a.pg-ra[href="/projects/${id}"]`)).toHaveCount(1);
+      // The chips count what the server counts, and a press changes the rows.
+      await expect(page.getByRole("button", { name: "All open, 2 jobs" })).toBeVisible();
+      await page.getByRole("button", { name: /^Mine, / }).click();
+      await expect(page.getByRole("button", { name: /^Mine, / })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("button", { name: "Held, 0 jobs" })).toBeVisible();
+      await page.getByRole("button", { name: "Held, 0 jobs" }).click();
+      await expect(page.getByText("No job is held.")).toBeVisible();
+      await page.getByRole("button", { name: "Show all open jobs" }).click();
+      await expect(rows).toHaveCount(2);
       const body = await page.locator("main").innerText();
-      expect(body).not.toMatch(/Board|Needs attention|Save draft|\$0/);
-      await checkScreen(page, "pipeline-list", "pipeline", viewport);
-      await rows.locator(`a[href="/projects/${projectIds[0]}"]`).first().click();
+      expect(body).not.toMatch(/NaN|undefined|Needs attention|Save draft|\$0/);
+      await rows.locator(`a.pg-ra[href="/projects/${projectIds[0]}"]`).click();
       await expect(page).toHaveURL(new RegExp(`/projects/${projectIds[0]}$`));
     } finally {
       await ctx.close();
@@ -267,74 +282,37 @@ test("Pipeline: the list, an unknown due date, and the empty company", async ({ 
     const { ctx, page } = await signedIn(browser, emptyOwner, 4, viewport);
     try {
       await page.goto("/pipeline");
-      await ready(page);
-      await expect(page.getByText("No projects yet")).toBeVisible();
-      await expect(page.locator("main").getByRole("link", { name: /Project/ })).toHaveAttribute("href", "/projects/new");
-      await checkScreen(page, "pipeline-empty", "pipeline", viewport);
+      await pipelineReady(page);
+      await expect(page.getByText("No jobs yet. A lead is the start of every job.")).toBeVisible();
     } finally {
       await ctx.close();
     }
   }
 });
 
-test("Pipeline and New project answer the Estimator with the permission panel", async ({ browser }) => {
+test("Pipeline answers the Estimator (Sales) with their own jobs first and no amount; New project answers them with the permission panel", async ({ browser }) => {
   for (const viewport of VIEWPORTS) {
     const { ctx, page } = await signedIn(browser, estimator, 5, viewport);
     try {
-      for (const [path, label] of [
-        ["/pipeline", "pipeline-estimator"],
-        ["/projects/new", "new-estimator"],
-      ] as const) {
-        await page.goto(path);
-        await ready(page);
-        await expect(page.locator('main [data-state="permission"]')).toBeVisible();
-        await expect(page.locator("main").getByRole("link", { name: "Back to Maps" })).toHaveAttribute("href", "/map");
-        await checkScreen(page, label, "pipeline", viewport);
-      }
+      await page.goto("/pipeline");
+      await pipelineReady(page);
+      await expect(page.getByRole("button", { name: /^Mine, / })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByText("None of the open jobs are yours.")).toBeVisible();
+      await page.getByRole("button", { name: /^All open, / }).click();
+      await expect(page.locator("ul.pg-rows > li")).toHaveCount(2);
+      expect(await page.locator("ul.pg-rows").innerText()).not.toMatch(/\$|contract/);
+      await page.goto("/projects/new");
+      await ready(page);
+      await expect(page.locator('main [data-state="permission"]')).toBeVisible();
+      await expect(page.locator("main").getByRole("link", { name: "Back to Maps" })).toHaveAttribute("href", "/map");
+      await checkScreen(page, "new-estimator", "pipeline", viewport);
     } finally {
       await ctx.close();
     }
   }
 });
 
-test("Settings: the hub for the Owner and for the Estimator", async ({ browser }) => {
-  for (const viewport of VIEWPORTS) {
-    const o = await signedIn(browser, owner, 6, viewport);
-    try {
-      await o.page.goto("/settings");
-      await ready(o.page);
-      const main = o.page.locator("main");
-      await expect(main.getByRole("heading", { level: 1, name: "Company & workspace" })).toBeVisible(); // h1 follows Carson's template (review F14)
-      await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible(); // the h1 now also contains "Company" (review F14)
-      await expect(main.getByText(COMPANY, { exact: true })).toBeVisible();
-      // read-only: no input, an unset legal field says "Not completed"
-      await expect(main.locator("input, textarea, select")).toHaveCount(0);
-      await expect(main.getByText("Not completed").first()).toBeVisible();
-      await expect(main.getByRole("link", { name: /Pricebook/ })).toHaveAttribute("href", "/pricebook");
-      await expect(main.getByRole("link", { name: /Crew view/ })).toHaveAttribute("href", "/crew");
-      await expect(main.getByRole("link", { name: /Team and permissions/ })).toHaveAttribute("href", "/planned/team");
-      await expect(main.getByRole("heading", { name: "Backup and export" })).toBeVisible();
-      await expect(main.getByTestId("settings-backup-note")).toBeVisible();
-      await checkScreen(o.page, "settings-owner", "settings", viewport);
-    } finally {
-      await o.ctx.close();
-    }
-    const e = await signedIn(browser, estimator, 7, viewport);
-    try {
-      await e.page.goto("/settings");
-      await ready(e.page);
-      const main = e.page.locator("main");
-      await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible(); // the h1 now also contains "Company" (review F14)
-      await expect(main.getByRole("heading", { name: "Backup and export" })).toHaveCount(0);
-      await expect(main.getByRole("link", { name: /Crew view/ })).toHaveCount(0);
-      await expect(main.getByRole("link", { name: /Pricebook/ })).toHaveCount(1);
-      await checkScreen(e.page, "settings-estimator", "settings", viewport);
-    } finally {
-      await e.ctx.close();
-    }
-  }
-});
-
+// The Settings hub test moved with the page: Settings is a live office page since A49 (tests/e2e/a49-settings.spec.ts).
 test("New project: each source, Create waits and says why, a duplicate warning, one Project from two clicks", async ({ browser }) => {
   for (const viewport of VIEWPORTS) {
     const { ctx, page } = await signedIn(browser, owner, 8, viewport);

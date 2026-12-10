@@ -27,6 +27,8 @@
     "licenses:check": "node scripts/licenses.mjs --check",
     "constants": "node scripts/gen-constants.mjs --write",
     "constants:check": "node scripts/gen-constants.mjs --check",
+    "templates": "node scripts/document-templates.mjs --write",
+    "templates:check": "node scripts/document-templates.mjs --check",
     "words:check": "node scripts/words-check.mjs",
     "words:sync": "node scripts/words-check.mjs --sync",
     "access": "node scripts/gen-access.mjs --write",

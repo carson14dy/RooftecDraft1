@@ -2472,3 +2472,24 @@ Asked with the build spec `docs/plan/map-toolbar-spec.md` §13; his answers are 
   - Commission on a filed storm opportunity (D11): "It's the same as a canvassing lead. Company leads will be less." A storm opportunity a rep files counts like a lead he found canvassing (COM-4, 20% of profit); company leads stay at the lower company rate (COM-3, 12%).
   - Icons: keep the Rooftec design's existing icons, not Apple's SF Symbols.
 - 2026-11-30. The opening distance. Carson: "I want the distance to be the same as Google Maps". The map opens around the device's location at the zoom Google Maps uses when it shows "your location": about zoom 15, a few blocks across (roughly 1 to 2 km on a phone screen; Google does not publish the number, so it is matched by eye and stays adjustable (unchecked)). The company's location, when location is not allowed, opens at the same zoom.
+
+### H. A32 customer documents: the dated lines written before the templates (2026-12-10)
+
+Written by A32b before it built a template (plan 1.4e; A32's dated-lines rule). Each line is also in `docs/changes/2026-12-10-A32b.md`, which carries the split and the checks.
+
+- 2026-12-10. The split: 38 template files (19 switched-on kinds, English and Spanish) pass the 30-file rule of plan 4.1. A32b (the English wording and the renderer) goes first, A32c (the Spanish wording versions) next, then A32 (the engine and the screen, after A31a). The task count goes from 72 to 74.
+- 2026-12-10. Question 43: the drafts are the templates for practice mode; "pending counsel" prints once in the footer and never inside a statutory form; the draft wins over the engine's old wording from A32 on.
+- 2026-12-10. 1.4e: two notice forms (door-to-door on every agreement; storm-damage when the work repairs storm damage, insurance pays any part, or either answer is unknown), and SDCL 37-24-5.4 cited beside 16 CFR 429.1.
+- 2026-12-10. 1.4e, rule 3: the statute text was read again on 2026-12-10 and saved in `docs/reference/legal/statutes/`; a test allows only the two named differences in the door-to-door form ("YOUR RESIDENCE"; "OR SEND A TELEGRAM").
+- 2026-12-10. Question 45, Path B: no emergency authorization is issued; D12 gets no template.
+- 2026-12-10. Question 47: a change order stays a practice copy.
+- 2026-12-10. Question 48: the excise sentence prints under each total on the quote, agreement, change order and invoice, for the accountant to confirm.
+- 2026-12-10. Question 55: the Owner or an Admin signs the certificate of completion for the company.
+- 2026-12-10. Question 56: "license" and "color" print; the selection sheet is titled "Material and Color Selection Sheet"; a test fails on "licence" or "colour" outside a statute's own words.
+- 2026-12-10. Question 57: the proposals REVIEW.md section 11 lists as applied are taken on practice-mode papers; the crew's warranty to the company and the ten-year keep time stay held.
+- 2026-12-10. Question 54 and 1.4j: the party line and signature block come from the company's legal settings; no template carries "doing business as".
+- 2026-12-10. Not switched on, no template: the adjustment invoice, D18, D22, D06 part 2, the app-sent part of D11, D23 and D12.
+- 2026-12-10. Spanish papers (rows W38, W40, W59; 1.4h): written at $0 in A32c as stored wording versions with fingerprints, in practice mode with "pending counsel"; no paid translation.
+- 2026-12-10. A32b readings for Carson to overrule: the D11 drafting note "(counsel to confirm, header note, item 6)" prints as the pending-counsel mark instead; the D06 work order and D21 reminders keep their drafts' footers; the D14 office record stays off the customer letter; the D02 emergency sentence stays while Path B is in effect (A32 passes every emergency flag as false); D17 is one kind with two parts.
+- 2026-12-10. 16 CFR 701.3 was read again on 2026-12-10 and saved; the warranty's three quoted sentences are compared with it word for word.
+- 2026-12-10. A32c: the Spanish statutory forms and bold statements are translated in full, with the State's caption kept beside the Spanish one ("AVISO DE CANCELACIÓN (NOTICE OF CANCELLATION)"); the word-for-word statute test covers English only, and the Spanish forms are for counsel to confirm. A Spanish version records the day it was translated and no approval date. Word choices for counsel: "garantía real", "instrumento negociable", "pagaré", "tarifa de reposición", "nuestro estimado", "tapajuntas (flashing)", "entablado", "lista de pendientes". The approved English oral script (D09) names "Carson"; the Spanish keeps it until Carson's dated line moves it to a field. The translation rules are kept in `docs/reference/legal/spanish-translation-rules.md`.

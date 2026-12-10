@@ -104,6 +104,8 @@ describe.skipIf(!hasDatabase)("A30: the recommended answers", () => {
     expect((await post(w.ownerA, insp(typed, "/waste"), { percent: "10", reason: "synthetic: waste over a typed total" })).status).toBe(201);
     const after = (await get(w.ownerA, insp(typed, ""))).body;
     expect(after.takeoff.warnings.some((x: { code: string; line?: string }) => x.code === "waste-twice" && x.line === "shingles")).toBe(true);
+    // `complete` is the labor completeness (every in-scope section priced), which no waste changes: the job's waste never makes Measure read ready.
+    expect(after.takeoff.complete).toBe(none.takeoff.complete);
   });
 
   it("reads a job with no waste of its own from the company setting: source company, unknown while QTY-3 is unset", async () => {

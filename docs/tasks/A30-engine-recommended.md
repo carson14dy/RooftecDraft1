@@ -12,7 +12,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Wall clock | Not measured |
 | Provider wait, user wait | Not measured |
 | Cost | $0 |
-| Checks | See the change note's run in the session report: typecheck, unit tests, the listed integration files, secret scan |
+| Checks | Main at `922c99f` merged in. `npm run typecheck` clean; `npm test` 3,705 passed; integration: the a30 files, t11, t12-fx07, t15-change-order, a15-sweeps, t9-export-restore, a47-purge and migrations pass (local PostgreSQL 16 + PostGIS). Review: fix-needed (two should-fix, three nits); the waste-warnings fix, provenance and change-note lines done; setWaste kept as the route (dated line); the locked section prices stay an open item. Full suites: the pull request's CI |
 | Exit lines | F.8 ($0 new spend): passed. FX03, FX04 (`t11-draft-quote`): passed unchanged. No other exit line touched |
 | Legal audit | None |
 

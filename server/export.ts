@@ -87,10 +87,14 @@ const TABLES: TableSpec[] = [
             city_source_id, city_source_at, building_id, revision, created_at, updated_at, retain_until
           from property order by created_at, id`,
   },
+  // Watched past-customer addresses, their append-only events and the storm-day notices sent (A41, migration 150); no name, contact or amount.
+  { table: "watched_address", sql: "select id, company_id, property_id, created_at from watched_address order by created_at, id" },
+  { table: "watched_address_event", sql: "select seq, id, company_id, watched_address_id, kind, by_user, at, reason from watched_address_event order by seq" },
+  { table: "storm_day_notice_sent", sql: "select id, company_id, storm_day, watched_count, sent_at from storm_day_notice_sent order by storm_day, id" },
   { table: "structure", sql: "select id, company_id, property_id, name, kind, idempotency_key, revision, created_at, updated_at from structure order by created_at, id" },
   {
     table: "roof_section",
-    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label, pitch_source, pitch_at,
+    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label, pitch_source, pitch_at, pitch_reason,
             stories, layers, system, eave_overhang_in, excluded_from_scope, exclusion_reason, idempotency_key, revision, created_at, updated_at
           from roof_section order by created_at, id`,
   },

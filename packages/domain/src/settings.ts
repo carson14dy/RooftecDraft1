@@ -219,8 +219,8 @@ export function isTypeable(entry: Pick<SettingsListEntry, "id" | "signed" | "set
   return entry.signed === "Unset" && entry.setters.length === 1 && entry.setters[0] === "Owner" && !CUSTOM_PRICE_IDS.includes(entry.id);
 }
 
-/** The typed lines an engine reader reads today (settingsFromConstants); a typed value on any other line is stored and shown, not yet read. */
-export const READ_TYPED_IDS: readonly string[] = ["PRC-3", "PRC-6", "PRC-7", "PRC-8"];
+/** The typed lines a reader reads today (settingsFromConstants, and the storm ring's STM-6, server/map/watched.ts); a typed value on any other line is stored and shown, not yet read. */
+export const READ_TYPED_IDS: readonly string[] = ["PRC-3", "PRC-6", "PRC-7", "PRC-8", "STM-6"];
 
 /** The word a line shows: a custom price or a typed value the engine reads shows Set; a typed value nothing reads yet keeps the line's own word. */
 export function displayWord(entry: Pick<SettingsListEntry, "id" | "signed">, source: ValueSource): DesignWord {
@@ -256,7 +256,8 @@ export const parseCustom = (id: string, text: string): unknown => (id === "LAB-4
 export function effectiveConstants(typed: Readonly<Record<string, string>> = {}, custom: Readonly<Record<string, string>> = {}, base: ConstantsInput = CONSTANTS): ConstantsInput {
   const out: Record<string, unknown> = { ...base };
   for (const entry of SETTINGS_LIST) {
-    if (!READ_TYPED_IDS.includes(entry.id)) continue;
+    // A line the constants page has no machine-readable key for (STM-6) is read straight from the stored value by its own reader, not through here.
+    if (!READ_TYPED_IDS.includes(entry.id) || !(entry.id in out)) continue;
     out[entry.id] = resolveTyped(entry, out[entry.id], typed[entry.id]).value;
   }
   for (const [id, text] of Object.entries(custom)) out[id] = resolvePrice(id, out[id], parseCustom(id, text)).value;

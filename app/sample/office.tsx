@@ -139,47 +139,18 @@ export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void }
     shDragEnd(e: never) {
       this.$pop.dragEnd(e);
     }
-    // A7a: under 820 px Settings keeps the open pane's button in view in its sideways strip, measured 60 ms after its
-    // logic mounts (pgNavShow). The design draws its board well before its logic mounts, so the button's bold face has
-    // loaded by then; here the logic mounts as the frame first draws, and the measure fell on the fallback font (the
-    // strip 21 px short of the design's, on 9 of the 14 panes that sit past the strip's first view at 390 wide). The
-    // design's own measure runs here once the faces the page asked for have loaded. Loading the faces before the board
-    // mounts instead changed how Chromium rasters sticky text (about 7,000 pixels on each Settings pane at 1440).
-    pgNavShow(...a: unknown[]) {
-      const f = own("pgNavShow");
-      if (!f) return;
-      void document.body.offsetWidth; // lay the page out, so every face it uses is asked for
-      void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
-    }
     // A7d: the Team Hub, its Customers page and the Customer panel scroll each chat thread to its newest message when
     // their logic mounts (pgScrollEnd), measured a tick later. Here the logic mounts as the frame first draws, so the
     // measure fell on the fallback font and the thread's scrollTop differed from one load to the next; the design mounts
-    // it after its faces have loaded. The design's own scroll runs here once the faces have loaded, as pgNavShow's.
+    // it after its faces have loaded. The design's own scroll runs here once the faces have loaded.
     pgScrollEnd(...a: unknown[]) {
       const f = own("pgScrollEnd");
       if (!f) return;
       void document.body.offsetWidth;
       void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
     }
-    // A7a, review: Settings opened by a `#set-<ID>` link (every "Open in Settings" link of a setting chip, and the
-    // Getting ready links) rings that row on the Rates pane: a first pass 60 ms on scrolls the row to the middle of the
-    // window, a second pass at 320 ms only focuses it (pgRingGo). Measured in the pinned image on `#set-LAB-4` at 1440
-    // (4 loads each): the design draws the ringed row 687 to 813 ms after the page opens, after both passes have run, so
-    // its page stays at the top (scrollY 0, no scroll event); the sample build draws the row 634 to 766 ms after the
-    // page opens and scrolls to 640 px at 778 to 992 ms. Which of the two is right is an open question for Carson
-    // (docs/tasks/A7a.md); no reference picture covers a `#set-` address. The first pass also measured while the faces
-    // were still loading, so the row could land apart from one load to the next. The design's own passes run here once
-    // the faces have loaded, as pgNavShow's.
-    pgRingGo(...a: unknown[]) {
-      const f = own("pgRingGo");
-      if (!f) return;
-      void document.body.offsetWidth;
-      void document.fonts.ready.then(() => this.$gone || f.apply(this, a));
-    }
-    // A7a, review: the two passes above wait for the faces, so one can resolve after the board has unmounted (leaving
-    // Settings while a face is still loading); the design's pgUnmount has cleared its timers by then, and a late pass
-    // would start a new one that sets state on the unmounted logic. The flag stops them (a logic that mounts again, as
-    // React's development double run does, clears it).
+    // A7d: the scroll above waits for the faces, so it can resolve after the board has unmounted; the flag stops it (a logic that
+    // mounts again, as React's development double run does, clears it).
     $gone = false;
     pgMount(...a: unknown[]) {
       this.$gone = false;
@@ -189,9 +160,10 @@ export function withInstance(Logic: LogicClass, opts: { onAddress?: () => void }
       this.$gone = true;
       return own("pgUnmount")?.apply(this, a);
     }
-    // A7a, review: a pane button writes its pane into the hash with history.replaceState, which fires no hashchange,
-    // so the sample build's address (/settings/:pane, plan 1.2) kept the pane it was loaded at. The screen's address
-    // writer (opts.onAddress, ./screen.tsx) runs after the design's own move.
+    // A7a, review: a pane or tab button writes its place into the hash with history.replaceState, which fires no hashchange, so the
+    // sample build's address (/settings/:pane, plan 1.2; the Tools and project tabs likewise) kept the place it was loaded at. The
+    // screen's address writer (opts.onAddress, ./screen.tsx) runs after the design's own move. Settings, Tools and the project page
+    // define pgGo; the others have none.
     pgGo(...a: unknown[]) {
       const f = own("pgGo");
       if (!f) return;

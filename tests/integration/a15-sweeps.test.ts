@@ -73,11 +73,13 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   // profit, margin and commission stay out of his answer (tests/integration/a35-materials.test.ts, check e).
   { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.(costViews\.(byState\.(estimated|committed|invoiced|paid)(\.total)?|counted\.cents|lines\[\d+\]\.(counted\.cents|states\.(estimated|committed|invoiced|paid)(\.cents)?))|jobCosts\.(direct|recorded|permitFee|cardFee)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.(paid|pricePaid)(\.cents)?|orders\[\d+\]\.lines\[\d+\]\.events\[\d+\]\.pricePaid(\.cents)?)$/, why: "A35: the price paid on his purchases and the job's costs by state on his Costs tab" },
   { route: /^GET \/(projects\/:id\/(measurements|summary)|projects\/:id|projects\/:id\/materials|projects\/:id\/closeout)$/, path: /\.(value|current\.value|measured\.value|squares\.value|ready\.value|points\[\d+\]\.value|slopeFactor\.value)$|\.value\.value$/, why: "a measurement, a contact point or a state wrapper's value: lengths, counts, squares, a phone or an email, never dollars" },
+  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.locked\.sections\[\d+\]\.(pitch|squares)\.value$/, why: "A30: the lock card's pitch (rise per 12) and squares, measured values from the accepted version's pins, never dollars" },
   { route: /^GET \/projects\/:id\/studio-imports$/, path: /^\.sets\[\d+\]\.lines\[\d+\]\.(value|uncertainty|studioValue|current\[\d+\]\.measurement\.(value|uncertainty))$/, why: "Roof Layer Studio intake (2026-12-10): draft and current measurements (square feet, inches, waste %, pitch), the same kind of values GET /projects/:id/measurements serves, never dollars; the studio estimate is a separate key sent only with cost.read" },
   { route: /^GET \/projects\/:id\/inspection$/, path: /^\.measure\..*(\.value|\.value\.value)$/, why: "A30: the Measure view's measurements (lengths, counts, squares), the same values GET /projects/:id/measurements serves, never dollars" },
-  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.takeoff\.materials\[\d+\]\.(price|extended)(\.|$)/, only: "gc", why: "A30: the takeoff with material prices for the General contractor (plan row 283; seesSupplierPrices), what the company pays, never a customer price (customerPrice is absent for him)" },
+  { route: /^GET \/projects\/:id\/inspection$/, path: /^\.takeoff\.(materials\[\d+\]\.(price|extended)|materialsTotal)(\.|$)/, only: "gc", why: "A30: the takeoff with material prices and their total for the General contractor (plan row 283; seesSupplierPrices), what the company pays, never a customer price (customerPrice is absent for him)" },
   { route: /^(GET|POST) \/(projects\/:id\/draft-quote|quote-versions\/:id|projects\/:id\/quote-versions)$/, path: /\.costDerived$/, why: "the name of a pricing mode (its customer total, on a job the person may read); overhead and margin sit under it only with cost.read" },
   { route: /^GET \/(storms\/\w+|buildings\/:id)$/, path: /\.credit$/, why: "the data source's attribution line" },
+  { route: /^GET \/maps\/(layers|credits|buildings\/:id\/drawer)$/, path: /\.credits?$/, why: "A41: a licence credit line (the data source's attribution), not money" },
   { route: /^(GET \/city\/|GET \/projects\/:id\/permit-history$|POST \/(projects\/:id\/permit-lookup|permit-checks)$)/, path: /\.credit$/, why: "the City's attribution line (CC BY 4.0)" },
   { route: /^GET \/suppliers$/, path: /./, only: "gc", why: "supplier records, which are his" },
   { route: /^GET \/crew-members$/, path: /^\.crewMembers\[\d+\]\.rateOverride(Cents)?$/, only: "gc", why: "the crew rate override, which he reads and changes" },
@@ -128,6 +130,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     pipeline: "project", appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
     refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import",
+    watched: "watched_address", // A41: its own line, so other lanes' edits to the lines above do not conflict with it
   };
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
@@ -306,6 +309,9 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
        values (990003, 'SYN-B-SWEEP-JOB', 'Residential Building', 'Reshingle', 'Finaled', $1, 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
       [gabesAddress],
     );
+    // A41: one watched address (the job's own property, started), so POST /maps/watched/:id/stop has a record to reach.
+    const watched = await w.pool.query<{ id: string }>("insert into watched_address (company_id, property_id) values ($1, $2) returning id", [w.companyA, propertyId]);
+    await w.pool.query("insert into watched_address_event (company_id, watched_address_id, kind) values ($1, $2, 'started')", [w.companyA, watched.rows[0]!.id]);
     await w.pool.query("insert into city_source (layer, data_as_of, last_read_at, row_count, source_line) values ('permits', current_date, now(), 1, 'synthetic'), ('parcels', current_date, now(), 1, 'synthetic')");
     await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($1, 'permits', $2, 'done', 1, 1, 1, current_date, now())", [w.companyA, w.ownerA.userId]);
     await w.pool.query("insert into city_export_upload (company_id, uploaded_by, file_sha256, rows_in_file, matched, unmatched, has_contractor_column) values ($1, $2, repeat('a', 64), 1, 1, 0, false)", [w.companyA, w.ownerA.userId]);

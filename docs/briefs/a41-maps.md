@@ -1,0 +1,149 @@
+# Brief: A41, Maps (server and data first, then the live page)
+
+Project: Rooftec (porting from Storm Atlas)
+Tier guess: L (public data, owner names by role, shared map stores, a migration)
+Skill stack (DYT Brain, Skill stacks): Feature build, then Screen build
+
+## Carson's decisions (2026-12-10, word for word)
+- 2026-12-10, Carson: "for the mapping I eventually plan on pulling information we have already from storm atlas my local app."
+- 2026-12-10, Carson: "its still a work in progress but the property maps section is the most advanced we have got so far. so implement what you want from that into our plan instead of starting from scratch. It can be for mapping and canvassing."
+
+Source of the port: the private repository `carson14dy/storm-atlas`, commit `e969d5e`, a code-only snapshot of Storm Atlas commit `6a338b0`. It is read only: nothing is changed, pushed, branched or opened there. Rooftec has no submodule, dependency or runtime link to it. Each ported piece carries a header naming its source file and "storm-atlas e969d5e / Storm Atlas 6a338b0", and a dated line in the change note.
+
+## Goal
+The Maps page runs on the server's own stores through one typed layer seam, so a later Storm Atlas data import plugs in as one more source. A building's drawer answers each role as 1.4i says. Watched past-customer addresses raise a storm-day notice to the Owner and Admins. Then `/maps` goes live in the office layout, and `map.tsx`, `property.tsx` and the old map panels retire.
+
+## Why
+Plan A41 (`docs/plan/rooftec-app-plan.md` ~1762), the Maps row of the screen table (~748), W15, W17 and W18, and map-toolbar spec T24 and l.298-304. Carson wants the Storm Atlas property map's work reused rather than redone.
+
+## What Storm Atlas gives A41 (read 2026-12-10; corrected at the plan gate)
+Rooftec already has a fuller live map engine (`app/map/`, and the draft's `draft/live-maps.ts`). So the port takes Storm Atlas's shapes, wordings and a few small pure functions, not its page or its data. Where only a shape or a wording is taken, the header says "shape from" or "wording from", not "ported from".
+
+Storm Atlas does not merge storms and permits into one timeline, and it has no roof-age inference. Its drawer keeps them in separate sections.
+- **Storm history at an address** (`property_history.py:268-297` `history`; `property-map.js:472-512` the drawer): storm events within a radius of the address, newest first by day, time and id (`property_history.py:248`). It carries a coverage line naming the archive's start and end and the newest preliminary day (`property_history.py:255-257`, `property-map.js:493`). The empty text says "no matching storm observations in the available records", never "no storms".
+  - This becomes W15's storm-day count at the building inside a chosen range, read from Rooftec's own storm tables, with the same coverage line ("Storm records from <start> to <end>").
+  - Shape from `property_history.py`, and the pure distance helpers (`miles`/`_miles`, `property_history.py:145-148`, `permit_history.py:51-54`) are ported. Rooftec's `app/map/geometry.ts` `distanceM` already exists and is reused, so no code is copied for them.
+- **Honest permit wording** (`permit_history.py:67-127`, `property-map.js:495`): an address that cannot be matched is "unverified", which is not the same as "no record".
+  - This becomes the drawer's three states: "no City record since 2015" (an address is known, and the store has no matching permit); "City records unverified for this building" (no address, or no single parcel, is known); and the permit list.
+  - Wording from `permit_history.py` and `property-map.js`.
+- **The layer list with credits** (`data/property-map-sources.txt`, `data/map-credits.txt`): each layer names its source and credit. This becomes the typed layer registry and `docs/reference/map-sources.md`, whose lines are checked against Rooftec's own licences.
+- **Named fields only**, as Storm Atlas already does (`permit_history.py:45-46`).
+- **Not ported:**
+  - Storm Atlas's address key (`street_key`): Rooftec has `addressKey` and `packages/domain/src/permit-match.ts`.
+  - Its evidence words (`_evidence`): Rooftec has the six signed permit states.
+  - The keyless Google tiles (`data/basemaps.js:9-14`, `data/property_tiles.py:40-41`), which break their terms.
+  - Esri imagery, which stays display-only (decision 3).
+  - The hail footprint store and every Storm Atlas data file: they wait for the Storm Atlas data import, an open item.
+  - The `montana_points.py` addresses.
+- **For A42:** the storm-lead score (`storm_leads.py:102-124`), the stage and campaign words (`data/canvass-map.js:6`, `data/map-campaign.js:46`) and the lead-to-canvass conversion (`data/storm-leads.js:188-208`).
+
+## The join rule (plan gate, 2026-12-10)
+A building in the index has no address and no owner (`022_building_index.sql`).
+- **The parcel.** It is the parcel whose outline covers the building's point (`building_index.location`). It is read through the role's own view, `city_parcel_site`, `city_parcel_owner` or `city_parcel_private` (`051_city_stores.sql:326-395`, `PARCEL_VIEW` in `server/city-routes.ts:184`).
+  - No parcel, or more than one distinct `parcel_id`, means owner "unknown" and History "City records unverified for this building". The app never guesses.
+  - Crew has no parcel view and gets no parcel section.
+- **The address.** It is that parcel's site address, or else the company's own property at the building (`property.building_id`, else the property point inside the footprint, as `server/buildings/routes.ts:121-127` does).
+- **The permits.** They are the `city_permit_facts` rows (and `city_permit_private` for the contractor name) whose address matches by `addressMatches` (`packages/domain/src/permit-match.ts:32`), using `storedRows` from `server/permit-lookup.ts:130-147` where it fits.
+  - A row whose point lies in a different parcel (`city_same_parcel`, migration 052) is listed with its flag and never dates the roof, as A15d does.
+  - Roof age reuses `roofAgeOf` (`server/city-routes.ts:121`).
+- **Jobs at the building** go through A15's rules. The drawer lists only the jobs the viewer's scope reads (`jobScopeFor`, `server/job-scope.ts:118-158`), and no amount appears unless `mayReadJobAmounts` allows it.
+
+## Scope, part 1: server and data (`claude/a41-maps-server`; migrations 150 to 159)
+- **The layer-source seam** (`server/map/layers.ts`, pure types in `packages/domain/src/map-layers.ts`; the server's `Actor` stays out of `packages/domain`). It is a thin registry over the existing routes; the building, storm and city routes are left as they are in part 1, because `map.tsx` still calls them:
+  - `MapLayerSource { id, title, kind: "points" | "outlines" | "storm" | "reference", fields: readonly string[] (named, never "*"), credit: string, roles: (actor) => "full" | "limited" | "none", read(c, actor, query) }`.
+  - Registered sources wrap what exists: buildings (`server/buildings/routes.ts`), storm reports and days (`server/storm/routes.ts`), City permits and City parcels (`server/city-routes.ts` with its views), and the company's properties and jobs (`server/properties.ts`).
+  - The future `storm-atlas` source is a typed placeholder that is listed as "not imported" and reads nothing.
+  - `GET /api/maps/layers` lists the layers this viewer may see, each with its credit line.
+- **The building drawer** (`GET /api/maps/buildings/:id/drawer`, `server/map/drawer.ts`):
+  - It returns the building, the property and jobs at it, and a History: each City permit at the address with its tag, its description in quotes, "City permit record", "City data as of <date>" and the credit.
+  - It carries the roof-age line, always "inferred", with its source: "from a re-shingle permit", "from a reviewed repair permit" or "original roof, built <year>".
+  - "Owner on record: <names>" with "Owner occupied" or "Not owner occupied" goes to the Owner, an Admin, the Project manager and Sales. The mailing address and a permit's contractor name go to the Owner and an Admin only. The General contractor and Crew get none of the three.
+  - "Change tag" and "Open on the City's site" are offered to the Owner and an Admin.
+  - An address with no permit reads "no City record since 2015", never "no work".
+  - The storm days at the building inside a chosen range (W15). Unknown sizes stay unknown.
+  - It reuses A15c's readers (`permitView`, `roofAgeOf`, `provenance`, the role tiers in `server/city-routes.ts:19-21,183-184`) rather than new SQL where they fit. The database views keep the role rule as the second layer.
+- **The watched ring and the storm-day notice** (migration `150_watched_address.sql`; `server/map/watched.ts`):
+  - `watched_address` (company, property, created; one row per property) plus `watched_address_event` (started or stopped, who, when, why; append-only), as `change_request` does. A watch is on while its newest event is "started". Both tables have row-level security and the audit trigger, and both join the export and the restore check. A37 (closeout) starts a watch through the same function; until A37, the Owner or an Admin starts one by hand from the drawer.
+  - `storm_day_notice_sent` (company, storm day; unique): a company gets one notice per storm day, so importing again sends nothing.
+  - `GET /api/maps/watched?day=` returns the watched addresses within the storm-alert distance of a hail report on that day.
+  - `POST /api/maps/watched` and `POST /api/maps/watched/:id/stop` are for people with Maps "do".
+  - After a storm import day (`importStorms` in `server/app.ts:214`, started by a person through the CLI), one notice per company that has a watched address within the distance goes to the Owner and Admins (a new notice kind in `server/notifications.ts`): "Storm day {day}: {n} watched addresses within {km} km of a hail report", linking to `#storms=<date>`.
+    - It is written inside each company's own tenant transaction (`set local role rooftec_app` with `app.company_id`, the `server/db.ts:130-145` pattern), because `notify()` reads `app_company_id()`.
+    - Only the daily sources (`spc_daily`, `mesh`) notify. SPC database years are back-fills and never notify, and `--no-notify` turns notices off for a daily range. No timer and no queue schedule starts it.
+  - The distance and the smallest hail size are Settings lines (W18). They are new lines in `docs/spec/constants.md`:
+    - STM-5, "Storm alert distance for watched addresses": 3 km. Its status is "Provisional: the design's value (map-toolbar spec l.298-304), for Carson to confirm".
+    - STM-6, "Storm alert smallest hail size": Unset.
+    - `npm run constants` is run, and the lines are registered the way `server/settings.ts` registers a Settings line.
+    - While STM-6 is unset, every hail report counts, whatever its size or an unknown size, and the notice names no size.
+- **Pin distance (W17):** a property pin's distance to the nearest building outline is in the drawer's answer, or "unknown". There is no warning beyond STM-4.
+- **Credits:** `docs/reference/map-sources.md` lists every map and data source with the exact credit line its licence requires, taken from the licence text. `GET /api/maps/credits` serves the same lines for the credits page.
+- **Lead from a building:** it goes through `createOrOpenProject` (`server/projects.ts`) as today. Only the Maps "do" right and the re-pointed mx2 tests change.
+
+## Scope, part 2: the live page (`claude/a41-maps-page`, after part 1 merges)
+- `/maps` in the office layout: `app/pages/maps/` with a pure values builder (the A49 and A25a pattern, `useOffice()`). The generated `Maps` board gets its data from the part 1 routes, and the MapLibre engine is `app/map/live-map.ts`. `draft/` is never imported.
+- Retire `app/routes/map.tsx`, `app/routes/property.tsx`, `MapView.tsx`, `BuildingPanel.tsx`, `PropertyPanel.tsx` and `StormPanel.tsx`, after checking their importers. The MapLibre code in `app/map/` is kept. Re-point `/map` and `/properties/:id`. Sales' front door moves from `/map` to `/maps`.
+- The credits page, and the credit lines inside the live map area.
+- The Dashboard's `pgMapOn` turns on.
+- Pixel rules (PR 95): run a hole audit for descendant, child and sibling rules ending in `span` or `*` that reach a hole's wrapper (`tests/unit/repin-text-nodes.test.ts`). The pixel gate, the canvas checks and integration must all be green on the same head. A third pixel-gate failure means stop and report.
+
+## Seam scope, corrected at the done gate (2026-12-10)
+- Part 1 builds the seam's descriptor half: a typed list of sources with named fields, a credit line, a read right and a status (`GET /api/maps/layers`, `GET /api/maps/credits`). It has no `read` function yet, so nothing plugs in through it today.
+- The read half (each source's `read(c, actor, query)`) moves to part 2, where the live page first needs it. A Storm Atlas import then plugs in through that half.
+
+## Out
+- The Storm Atlas data import (hail footprints, Montana stores, Storm Atlas permit archives): an open item.
+- Any call or text to an owner, any mail, and any list built from owner names.
+- Timers. A person starts every refresh and every import.
+- A37's closeout screen.
+
+## Constraints
+- PUBLIC DATA rules of `CLAUDE.md`, hard: named fields only; no phone or email from a public source; owner names only to the Owner, an Admin, the Project manager and Sales; the mailing address and a permit's contractor name only to the Owner and an Admin; the General contractor and Crew see none; nothing real in git or fixtures (invented layers and names only).
+- Unknown is not zero. Roof age is always "inferred".
+- No new dependencies. Migrations 150 to 159 only.
+- Words in English and Español (`words:check`).
+
+## Acceptance checks (part 1)
+- [ ] `tests/integration/a41-drawer.test.ts`, `a41-watched.test.ts` and `a41-layers.test.ts` (one file per ticket):
+  - the drawer answer for each of the six roles (Owner, Admin, Project manager, Sales, General contractor, Crew), cell by cell against 1.4i, in the route and on the database views;
+  - the credit line, word for word;
+  - no roof age without "inferred";
+  - "no City record since 2015";
+  - no drawer action calls or texts;
+  - another company's watched addresses and properties never show;
+  - the watched ring counts only reports within the distance; unset size counts every hail report, unknown sizes included;
+  - the notice goes to the Owner and Admins only, once per company per day; running the import twice sends no second notice;
+  - no schedule or timer starts it (the job queue's registered schedules);
+  - stop-watching keeps history;
+  - export and restore count `watched_address` and `watched_address_event`;
+  - the General contractor is refused on every Maps write (watch, stop, lead from a building), and Crew on every Maps read but what its rights give;
+  - the drawer lists only jobs the viewer's A15 scope reads, with amounts only where `mayReadJobAmounts` allows;
+  - zero or several parcels under a building give owner "unknown", never a guess;
+  - the new `/api/maps/*` routes join `tests/integration/a15-sweeps.test.ts` (auto-discovered; seeds for path parameters, and the CITY_OWNER_TEXT leak check) and the tenancy sweep.
+- [ ] `tests/unit/map-layers.test.ts`: every registered source lists named fields (none is `*`) and a credit line, and the Storm Atlas placeholder reads nothing.
+- [ ] The re-pointed `tests/integration/mx2-lead-from-building.test.ts` passes.
+- [ ] `npm run typecheck`, `npm test`, `npm run test:integration`, `npm run words:check`, `npm run secrets:check`, `npm run licenses:check` and `npm run constants:check` exit 0.
+
+## Tickets (part 1)
+Every builder uses its own test database on the one local PostGIS server (`rooftec_a41_t1`, `_t2`, `_t3`), so runs do not interfere. The coordinator first writes stub files: `server/map/routes.ts` (`registerMapRoutes`, calling `registerLayerRoutes`, `registerDrawerRoutes` and `registerWatchedRoutes`), their three empty files, and the single line in `server/api.ts`. Each builder then fills only its own files.
+- **T1, the seam and the credits.**
+  - Owns `packages/domain/src/map-layers.ts`, `server/map/layers.ts`, `docs/reference/map-sources.md`, `tests/unit/map-layers.test.ts` and `tests/integration/a41-layers.test.ts`.
+  - Check: `npx vitest run tests/unit/map-layers.test.ts`, and the integration file.
+  - Depends on: the stubs.
+- **T2, watched and the notice.**
+  - Owns `db/migrations/150_watched_address.sql`, `server/map/watched.ts`, `server/notifications.ts` (the new kind), `server/app.ts` (the importStorms hook and the CLI flag in `server/cli.js`), `docs/spec/constants.md` (STM-5, STM-6) with its generated files, the Settings registration, `server/export.ts` with the restore check, the words files, and `tests/integration/a41-watched.test.ts`.
+  - Check: the integration file, `npm run constants:check`, `npm run words:check`, and the t9 export and restore tests.
+  - Depends on: the stubs.
+- **T3, the drawer.**
+  - Owns `server/map/drawer.ts`, `packages/domain/src/map-drawer.ts` (pure: the storm days in a range with the coverage line, the three History states, the owner line by tier), `tests/unit/map-drawer.test.ts` and `tests/integration/a41-drawer.test.ts`.
+  - It reads T2's `watched_address` only through a function T2 exports (the drawer's "Watched since…" line), added after T2.
+  - Check: both test files, and `tests/integration/a15-sweeps.test.ts`.
+  - Depends on: the stubs.
+- **T4, wiring.**
+  - Owns the a15 sweep seeds, the re-pointed `tests/integration/mx2-lead-from-building.test.ts`, the change note, the record and CURRENT_STATE.
+  - Check: the full `npm run test:integration`, `npm test` and `npm run typecheck`.
+  - Depends on: T1 to T3.
+
+## Open questions (answered by the recommended option, dated in the change note)
+- The watched-address table is made here, not in A37: A41 needs it first, and A37 reuses it.
+- While the smallest hail size is unset, every hail report counts (W18 leaves it unset; counting nothing would hide alerts).
+- The storm-alert distance is 3 km, from the design, as a Settings line Carson can change.

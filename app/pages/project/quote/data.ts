@@ -308,7 +308,9 @@ export interface VersionRef {
 
 /** Prepare a version (the Owner, an Admin, the Project manager, Sales): the created version's body is returned. A retry with the same key and request gets the same version. */
 export async function prepareVersion(projectId: string, i: PrepareInput, f: Fetch): Promise<Done<QuoteDetail>> {
-  return send<QuoteDetail>(f, "POST", `/api/projects/${projectId}/quote-versions`, { json: prepareBody(i) });
+  const r = await send<QuoteDetail>(f, "POST", `/api/projects/${projectId}/quote-versions`, { json: prepareBody(i) });
+  // The request may have reached the server before the answer was lost, so "nothing was saved" would be a guess: say what is known, and that the retry is safe.
+  return !r.ok && r.code === "offline" ? { ...r, message: t("The answer did not arrive, so the version may have been made. Reload the page to see; trying again uses the same request and makes no second version.") } : r;
 }
 
 export const refOf = (d: QuoteDetail): VersionRef => ({ id: d.version.id, revision: d.version.revision, snapshotSha256: d.version.snapshotSha256 });

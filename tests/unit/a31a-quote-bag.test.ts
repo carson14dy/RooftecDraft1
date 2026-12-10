@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { NO_ACTIONS, NO_UI, quoteBag, type QuoteInput, type UiState } from "../../app/pages/project/quote/bag";
 import {
-  acceptMethod, acceptVersion, approveVersion, LOADING, type JobHead, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, type DeliveryView,
+  acceptMethod, acceptVersion, approveVersion, LOADING, prepareVersion, type JobHead, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, type DeliveryView,
   typedDay, typedDollars, typedFinalPrice, uploadSignedCopy, withdrawVersion, returnVersion, voidVersion, declineVersion,
 } from "../../app/pages/project/quote/data";
 import { SHOW_KEYS } from "../../app/pages/project/quote/repin-keys";
@@ -353,6 +353,18 @@ describe("the calls", () => {
     const retry = await typedFinalPrice({ projectId: JOB, headId: V1, total: "8950.00", validUntil: "2026-12-30", key: "key-12345678", prepared: first.prepared }, f);
     expect(retry.done.ok).toBe(true);
     expect(calls.map((c) => c.url)).toEqual([`/api/projects/${JOB}/quote-versions`, `/api/quote-versions/${V2}/approve`, `/api/quote-versions/${V2}/approve`]);
+  });
+
+  it("a prepare whose answer was lost does not say nothing was saved, and the retry reuses its key", async () => {
+    const f = vi.fn(async () => { throw new TypeError("network"); }) as unknown as typeof fetch;
+    const input = { idempotencyKey: "key-12345678", expectedHeadVersionId: V1, pricing: { mode: "direct-rate" as const, basis: "cash" as const }, extras: [], workNotIncluded: [], laborOverrides: [], steepAddOns: [] };
+    for (const r of [await prepareVersion(JOB, input, f), (await typedFinalPrice({ projectId: JOB, headId: V1, total: "8950.00", validUntil: null, key: "key-12345678" }, f)).done]) {
+      expect(r).toMatchObject({ ok: false, code: "offline" });
+      const m = (r as { message: string }).message;
+      expect(m).not.toMatch(/nothing was saved/i);
+      expect(m).toMatch(/did not arrive/i);
+      expect(m).toMatch(/reload/i);
+    }
   });
 
   it("does not approve when prepare itself fails", async () => {

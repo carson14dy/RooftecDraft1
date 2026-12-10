@@ -346,7 +346,6 @@ A43 (2026-12-09):
 - The Owner's "Adjustments" on the prepare sheet (discount lines, the excise line, overhead override, back-solve), the warranty choice and a per-version "leave a section off" have no engine behind them and are off live.
 - 13 pattern texts ("Total {1}", "{1}: {2}" and the like) stay English in Spanish: the words check bans loose pattern rows.
 - The P-31 popup only opens and closes in the end-to-end test (the seeded job has no contact); a 409 during approve is covered by a source-level test only.
-- The cost and margin warnings are hidden from every role without `cost.read`, not only the General contractor (A31a lane's reading); Carson may want Sales or the Project manager to see "margin unset".
 
 ## A34a (engine, 2026-12-10)
 

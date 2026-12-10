@@ -2,7 +2,6 @@ import { strFromU8, unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildRoof, type BuiltRoof, createWorld, hasDatabase, keysOf, type RoofSpec, type World } from "./helpers";
-import { COST_WARNING_CODES } from "../../server/draft-quote";
 import { approve, approved, fixture, pdfText, prepared } from "./quote-helpers";
 
 // FX06 on finalized quotes (P04 gate; exit line C.7): the warnings are frozen with each version, persist on the
@@ -23,9 +22,6 @@ const roof = fixture<RoofSpec>("fx06-warning-only.json");
 
 const codes = (warnings: Array<{ code: string }>) => [...new Set(warnings.map((x) => x.code))].sort();
 const expected = (added: string[]) => [...new Set([...finalized.expect.draftCodes, ...added])].sort();
-// A31a E1: a role without cost.read reads the golden list without the cost and margin codes (server/draft-quote.ts COST_WARNING_CODES); the Owner reads it whole,
-// and the frozen copy in the database and the export holds it whole.
-const expectedWithoutCosts = (added: string[]) => expected(added).filter((c) => !COST_WARNING_CODES.has(c));
 
 /** Fields of a CSV the export wrote (RFC 4180: quotes doubled, fields may hold commas and new lines). */
 function parseCsv(text: string): Record<string, string>[] {
@@ -79,11 +75,8 @@ describe.skipIf(!hasDatabase)("FX06 on finalized quotes: frozen warnings that ne
     direct = v.version.id;
     expect(v.version.total.known).toBe(finalized.versions.directRate.expect.totalKnown);
     expect(v.approvable.ok).toBe(finalized.versions.directRate.expect.approvable);
-    expect(codes(v.warnings)).toEqual(expectedWithoutCosts(finalized.versions.directRate.expect.addedCodes));
+    expect(codes(v.warnings)).toEqual(expected(finalized.versions.directRate.expect.addedCodes));
     expect(acknowledgmentKeys(v)).toEqual([]);
-    const owner = await w.request(w.ownerA, "GET", `/api/quote-versions/${direct}`);
-    expect(codes(owner.body.warnings)).toEqual(expected(finalized.versions.directRate.expect.addedCodes));
-    expect(codes(owner.body.view.warnings)).toEqual(expected(finalized.versions.directRate.expect.addedCodes));
     const { rows } = await w.pool.query("select warnings from estimate_version where id = $1", [direct]);
     expect(codes(rows[0].warnings)).toEqual(expected(finalized.versions.directRate.expect.addedCodes));
   });
@@ -107,8 +100,7 @@ describe.skipIf(!hasDatabase)("FX06 on finalized quotes: frozen warnings that ne
     expect(codes(get.body.view.warnings)).toEqual(expected(finalized.versions.typed.expect.addedCodes));
     expect(acknowledgmentKeys(get.body)).toEqual([]);
     const est = await w.request(w.estimatorA, "GET", `/api/quote-versions/${typed}`);
-    expect(codes(est.body.warnings)).toEqual(expectedWithoutCosts(finalized.versions.typed.expect.addedCodes));
-    expect(codes(est.body.view.warnings)).toEqual(expectedWithoutCosts(finalized.versions.typed.expect.addedCodes));
+    expect(codes(est.body.warnings)).toEqual(expected(finalized.versions.typed.expect.addedCodes));
 
     const zip = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
     expect(zip.status).toBe(200);

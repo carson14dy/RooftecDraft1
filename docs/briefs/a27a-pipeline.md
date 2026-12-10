@@ -95,3 +95,23 @@ The Pipeline is where jobs move between steps. A27b (board and lead work list) a
   - A withheld amount is not "unknown".
   - Remember A25a's traps: the port-isolation allowance for `_pages/Pipeline`, the `$link` passthrough, the key-coverage test, and clock values rendered only after mount.
 - Done: the A25a exemption paper trail is commit `b357a0e` on this branch.
+
+## Pre-check results (2026-12-10, read-only)
+1. **Filters.** For each chip, what backs it:
+   - **all:** `project.status='open'` and `deleted_at is null` (`server/projects.ts:318-320`).
+   - **mine:** `project.sold_by` (`db/migrations/042_job_scope.sql:12`) or `project.accountable_user_id` (`server/projects.ts:112-113`). There is no PM-assignment column.
+   - **wait** ("Waiting on Carson"): a quote version or change order waiting for Owner approval (`docs/spec/permissions.md:61-62`). The table and column names are not verified yet.
+   - **overdue:** `project.next_action_due` before today, in the company's time zone. The design's "customer reply overdue" fact has no column.
+   - **held:** either stage state `held` (`server/projects.ts:44,399-403`) or the Hold entity (`docs/spec/data-model.md:114`, S32). It is not settled which is authoritative.
+2. **Sales move rule.**
+   - `POST /projects/:id/stages/:key` needs `project.manage` (`server/projects.ts:399`), and Sales lack it (`server/authorize.ts:127`). So Sales are already refused every stage move, past Agreement or not. The exact 403 body is not checked.
+   - `docs/spec/permissions.md:93` names no Sales stage move.
+   - No test expects Sales to succeed or be refused. Add a test for the refusal; the reading "Sales move no stage" needs a dated line, or the rule narrows to past Agreement if Carson wants Sales to move early steps.
+   - The General contractor's gate is `server/job-scope.ts:135-136`, returning 403 `{error:"forbidden", message}`.
+3. **Literals in `_pages/Pipeline.tsx`.**
+   - :18 the date line, under `v.shPageOk`, renders live; no CSS rule reaches a wrapper.
+   - :229 "As of 10:12 am", under `v.pgAsOf`, renders live only if the bag sets `pgAsOf`; no rule reaches a wrapper.
+   - :80 "All 12 steps" renders live. It is real (12 steps), so it can stay a literal.
+   - :86 "Front end" and :89 "Back end" are labels, not sample data. `.sv-trg span` (`Pipeline.css:32`) would reach a wrapper, so they must stay literals.
+   - Design sample strings also sit in the legacy logic (`Pipeline.logic.ts:110-122`: day names, "Thu 7:05 pm", "Nov 5"). The bag must not copy them.
+   - So the re-pin is two holes, :18 and :229, both clear of CSS wrapper rules.

@@ -43,6 +43,9 @@ import { ratesOf } from "./rates";
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 export type SettingsFor = (c: pg.PoolClient) => Promise<EngineSettings>;
 
+/** The company's default settings as of a time (A31a): the signed list plus the typed company values, no custom price. */
+export type DefaultsAsOf = (c: pg.PoolClient, versionId: string) => Promise<EngineSettings>;
+
 export interface Stored {
   readonly typed: Record<string, string>;
   readonly custom: Record<string, string>;
@@ -116,6 +119,22 @@ export const seamSettingsFor = (base: EngineSettings): SettingsFor => async (c) 
     },
   };
 };
+
+/**
+ * What a custom price is compared with on the changed-price list: constants.md plus the company list (setting_value rows made at or
+ * before the version's creation, newest per line; the table is append-only), with no custom price applied. A version's list reads at its preparation time.
+ */
+export const defaultsAsOf: DefaultsAsOf = async (c, versionId) => {
+  const { rows } = await c.query<{ constant_id: string; v: string | null }>(
+    "select distinct on (constant_id) constant_id, value as v from setting_value where created_at <= (select created_at from estimate_version where id = $1) order by constant_id, seq desc",
+    [versionId],
+  );
+  const typed = Object.fromEntries(rows.filter((r) => r.v !== null).map((r) => [r.constant_id, r.v!]));
+  return settingsFromConstants(effectiveConstants(typed, {}));
+};
+
+/** The test seam's twin: its synthetic settings are the defaults, whatever custom prices are stored. */
+export const seamDefaultsAsOf = (base: EngineSettings): DefaultsAsOf => async () => base;
 
 export const entryOf = (id: string): SettingsListEntry => {
   const e = SETTINGS_LIST.find((x) => x.id === id);

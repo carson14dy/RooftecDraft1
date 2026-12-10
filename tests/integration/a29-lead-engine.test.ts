@@ -20,13 +20,15 @@ describe.skipIf(!hasDatabase)("A29: the lead engine", () => {
   }, 120_000);
   afterAll(async () => w?.close());
 
+  // A fresh address per lead: a repeated address reuses its property's open job (server/projects.ts), which made a random one flaky.
+  let street = 100;
   const lead = (over: Record<string, unknown> = {}) => ({
     idempotencyKey: randomUUID(),
     workType: "replacement",
     leadSource: "phone_call",
     nextAction: "Call back with an inspection time",
     nextActionDue: "2026-12-20",
-    property: { addressLine: `${Math.floor(Math.random() * 9000) + 100} Lead Engine Ave`, city: "Sioux Falls" },
+    property: { addressLine: `${street++} Lead Engine Ave`, city: "Sioux Falls" },
     contact: { name: "Dana Lindqvist", phone: "605-555-0143", consentCall: true, consentText: true },
     ...over,
   });
@@ -300,7 +302,7 @@ describe.skipIf(!hasDatabase)("A29: the lead engine", () => {
         expect([id, p.mayText, phonePoint(p).mayText]).toEqual([id, false, false]);
       }
       expect(phonePoint(await read(other)).mayText).toBe(true);
-      const pts = (await w.pool.query<{ id: string }>("select cp.id from contact_point cp join project_contact pc on pc.contact_id = cp.contact_id where pc.project_id = $1", [a])).rows;
+      const pts = (await w.pool.query<{ id: string }>("select cp.id from contact_point cp join project_contact pc on pc.contact_id = cp.contact_id where pc.project_id = $1 and cp.kind = 'phone' order by cp.id", [a])).rows;
       expect((await asMember(w, w.ownerA, async (c) => (await c.query("select contact_point_opted_out($1) as o", [pts[0]!.id])).rows[0].o))).toBe(true);
       // the agreement send form offers SMS by the same rule
       const form = await w.request(w.ownerA, "GET", `/api/projects/${a}/agreement`);

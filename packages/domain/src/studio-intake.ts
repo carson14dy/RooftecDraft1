@@ -1,13 +1,16 @@
 // Roof Layer Studio file reader (draft 1). Pure: no I/O, no clock.
 // Two documents are read: the studio project file (.rooftec.json) and the pipeline's per-house detail.json.
-// Only the shape (field names, units) is matched; no code is copied (blender-suite has no licence file). Sources:
+// Only the shape (field names, units) is matched; no code is copied here (blender-suite has no licence file). Sources:
 //   carson14dy/blender-suite@ac02c0b property-model-pipeline/scripts/studio/package_house.py
 //     (detail_json, verified_block, sigma_block);
 //   carson14dy/blender-skills, branch claude/missoula-project, handoffs/studio-lab/site/js/project-file.js
 //     (buildProject, parseProject) and quote.js (toQuantities).
 // Carson, 2026-12-10: "Make sure it's just a copy." The copy and the original drift independently.
+// Pitch text ("7.35/12 ± 0.1") is read by studio-pitch.ts, a copy of Blender-Suite parse_pitch (first-party code, Carson 2026-12-10).
 // Format note: docs/reference/roof-layer-studio-format.md. Unknown is not zero: a missing, invalid or 0 studio value
 // stays unknown (value null). Address, lat/lon, selections, product names and item prices are never carried over.
+
+import { pitchTextToIn12 } from "./studio-pitch";
 
 export const STUDIO_FORMAT = "rooftec-studio-project";
 export const STUDIO_VERSIONS_READ = [1] as const;
@@ -162,7 +165,7 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
   for (const [kind, key] of edges) {
     zeroAware(kind, "in", verified[key], (m) => Math.round(m / 0.0254), sigOf(key, (s) => s / 0.0254));
   }
-  const wp = verified.wasteSuggestedPct;
+  const wp = verified.wasteSuggestedPct !== undefined ? verified.wasteSuggestedPct : raw.wasteSuggestedPct;
   const wasteOk = isNum(wp) && wp >= 0 && wp <= CAPS.waste_pct;
   lines.push({
     kind: "waste_pct",
@@ -174,8 +177,25 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
     studioValue: wasteOk ? wp : null,
     uncertainty: null,
   });
-  const anyRise = (raw.facets as unknown[]).some((f) => isObj(f) && isNum(f.rise));
-  const rises = (raw.facets as unknown[]).map((f) => (isObj(f) ? f.rise : undefined)).filter((r): r is number => isNum(r) && r >= 0 && r <= CAPS.pitch);
+  let rises: number[];
+  let anyRise: boolean;
+  let pitchWord: string;
+  let pitchCount = -1;
+  if (Array.isArray(raw.facets)) {
+    anyRise = raw.facets.some((f) => isObj(f) && isNum(f.rise));
+    rises = raw.facets.map((f) => (isObj(f) ? f.rise : undefined)).filter((r): r is number => isNum(r) && r >= 0 && r <= CAPS.pitch);
+    pitchWord = "roof planes";
+  } else {
+    // The studio-lab site variant: pitch text by roof name, "main": "7.35/12 ± 0.1".
+    const texts = isObj(raw.pitch) ? Object.entries(raw.pitch) : [];
+    const parsed = texts.map(([name, t]) => ({ name, r: pitchTextToIn12(t) })).filter((p): p is { name: string; r: number } => p.r !== null);
+    anyRise = parsed.length > 0;
+    const inRange = parsed.filter((p) => p.r >= 0 && p.r <= CAPS.pitch);
+    const main = inRange.find((p) => p.name === "main");
+    rises = main ? [main.r] : inRange.map((p) => p.r);
+    pitchWord = "roof pitches";
+    pitchCount = inRange.length;
+  }
   let best: number | null = null;
   if (rises.length > 0) {
     const counts = new Map<number, number>();
@@ -189,7 +209,7 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
     unit: "in12",
     label: "draft",
     studioZero: false,
-    note: best === null ? (anyRise ? OUT_OF_RANGE_NOTE : "The source gave no roof plane pitches.") : `${rises.length} roof planes`,
+    note: best === null ? (anyRise ? OUT_OF_RANGE_NOTE : "The source gave no roof plane pitches.") : `${pitchCount >= 0 ? pitchCount : rises.length} ${pitchWord}`,
     studioValue: best,
     uncertainty: null,
   });
@@ -230,7 +250,7 @@ export function parseStudioExport(
     return { ok: false, errors: [`Expected a JSON object (a Roof Layer Studio project file); found ${describe(raw)}.`] };
   }
   if (raw.format !== STUDIO_FORMAT) {
-    if (typeof raw.modelFrame === "string" && isObj(raw.verified) && Array.isArray(raw.facets)) return parseDetail(raw);
+    if (typeof raw.modelFrame === "string" && isObj(raw.verified) && (Array.isArray(raw.facets) || raw.facets === undefined)) return parseDetail(raw);
     return {
       ok: false,
       errors: ["This file is not a Roof Layer Studio file (a project .rooftec.json or a measured-model detail.json)."],

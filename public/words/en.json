@@ -4677,7 +4677,6 @@
  "app.enter-whole-square-feet-for-the-sloped-area-like-1840": "Enter whole square feet for the sloped area, like 1840.",
  "app.enter-the-area-in-square-feet-like-1840": "Enter the area in square feet, like 1840.",
  "app.enter-the-overhang-in-inches-like-12": "Enter the overhang in inches, like 12.",
- "app.enter-stories-as-a-whole-number-from-1-to-6": "Enter stories as a whole number from 1 to 6.",
  "app.enter-layers-as-a-whole-number-from-0-to-5": "Enter layers as a whole number from 0 to 5.",
  "app.write-asphalt-shingle-low-slope-metal-or-other": "Write asphalt shingle, low slope, metal or other.",
  "app.a-measured-area-is-never-cleared-here-use-retract-a-value-in-the-row-menu": "A measured area is never cleared here. Use Retract a value in the row menu.",
@@ -4704,7 +4703,6 @@
  "app.enter-inches-from-0-to-11": "Enter inches from 0 to 11.",
  "app.enter-the-feet-too-or-leave-both-blank": "Enter the feet too, or leave both blank.",
  "app.enter-a-whole-count-like-0-or-6": "Enter a whole count, like 0 or 6.",
- "app.a-value-on-file-is-replaced-only-with-a-reason-and-this-sheet-has-no-reason-field-yet-noth": "A value on file is replaced only with a reason, and this sheet has no reason field yet. Nothing was saved.",
  "app.edges-and-counts-saved": "Edges and counts saved.",
  "app.saving-a-section": "Saving a section",
  "app.recording-a-correction": "Recording a correction",
@@ -4745,5 +4743,11 @@
  "app.the-pitch-x-becomes-x": "The pitch {1} becomes {2}",
  "app.squares-at-this-area-x": "Squares at this area: {1}",
  "app.enter-the-feet-for-x": "Enter the feet for {1}",
- "app.enter-the-inches-for-x": "Enter the inches for {1}"
+ "app.enter-the-inches-for-x": "Enter the inches for {1}",
+ "app.enter-stories-as-a-whole-number-from-1-to-10": "Enter stories as a whole number from 1 to 10.",
+ "app.replace-values-on-file-x": "Replace values on file · {1}",
+ "app.why-the-values-change": "Why the values change",
+ "app.one-reason-covers-every-value-that-is-replaced-the-old-values-stay-in-the-history": "One reason covers every value that is replaced. The old values stay in the history.",
+ "app.save-the-changes": "Save the changes",
+ "app.close-replace-values-on-file": "Close replace values on file"
 }

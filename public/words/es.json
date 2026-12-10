@@ -4677,7 +4677,6 @@
  "app.enter-whole-square-feet-for-the-sloped-area-like-1840": "Escriba pies cuadrados enteros para el área inclinada, como 1840.",
  "app.enter-the-area-in-square-feet-like-1840": "Escriba el área en pies cuadrados, como 1840.",
  "app.enter-the-overhang-in-inches-like-12": "Escriba el alero en pulgadas, como 12.",
- "app.enter-stories-as-a-whole-number-from-1-to-6": "Escriba los pisos como número entero de 1 a 6.",
  "app.enter-layers-as-a-whole-number-from-0-to-5": "Escriba las capas como número entero de 0 a 5.",
  "app.write-asphalt-shingle-low-slope-metal-or-other": "Escriba teja asfáltica, pendiente baja, metal u otro.",
  "app.a-measured-area-is-never-cleared-here-use-retract-a-value-in-the-row-menu": "Aquí nunca se borra un área medida. Use Retirar un valor en el menú de la fila.",
@@ -4704,7 +4703,6 @@
  "app.enter-inches-from-0-to-11": "Escriba pulgadas de 0 a 11.",
  "app.enter-the-feet-too-or-leave-both-blank": "Escriba también los pies, o deje ambos en blanco.",
  "app.enter-a-whole-count-like-0-or-6": "Escriba una cantidad entera, como 0 o 6.",
- "app.a-value-on-file-is-replaced-only-with-a-reason-and-this-sheet-has-no-reason-field-yet-noth": "Un valor registrado solo se reemplaza con un motivo, y esta hoja aún no tiene campo de motivo. No se guardó nada.",
  "app.edges-and-counts-saved": "Bordes y cantidades guardados.",
  "app.saving-a-section": "Guardar una sección",
  "app.recording-a-correction": "Registrar una corrección",
@@ -4745,5 +4743,11 @@
  "app.the-pitch-x-becomes-x": "La pendiente {1} pasa a {2}",
  "app.squares-at-this-area-x": "Cuadros de esta área: {1}",
  "app.enter-the-feet-for-x": "Escriba los pies de {1}",
- "app.enter-the-inches-for-x": "Escriba las pulgadas de {1}"
+ "app.enter-the-inches-for-x": "Escriba las pulgadas de {1}",
+ "app.enter-stories-as-a-whole-number-from-1-to-10": "Escriba los pisos como número entero de 1 a 10.",
+ "app.replace-values-on-file-x": "Reemplazar valores registrados · {1}",
+ "app.why-the-values-change": "Por qué cambian los valores",
+ "app.one-reason-covers-every-value-that-is-replaced-the-old-values-stay-in-the-history": "Un motivo cubre todos los valores que se reemplazan. Los valores anteriores quedan en el historial.",
+ "app.save-the-changes": "Guardar los cambios",
+ "app.close-replace-values-on-file": "Cerrar reemplazar valores registrados"
 }

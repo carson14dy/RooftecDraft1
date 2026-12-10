@@ -6,7 +6,7 @@ import { StaticRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import type { InspectionBody, MeasurementV, SectionV, StructureV } from "../../app/pages/project/measure/bag";
-import { corFields, edgeFields, HOW_TYPED, NO_SHEET, planCorrect, planEdges, planRetract, planSection, planStructure, secFields, sheetBag, staleText } from "../../app/pages/project/measure/sheets";
+import { corFields, edgeFields, HOW_TYPED, NO_SHEET, planCorrect, planEdges, planRetract, planSection, planStructure, refillFields, saveSheet, secFields, sheetBag, staleText } from "../../app/pages/project/measure/sheets";
 import { Measure } from "../../app/pages/project/measure/Measure";
 import * as W from "../../app/pages/project/measure/writes-measure";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Measure";
@@ -295,12 +295,101 @@ describe("the edges and counts sheet", () => {
     expect(calls[0]!.body).toMatchObject({ structureId: "st1", items: [{ kind: "rake", method: "tape", edge: { feet: "20" } }, { kind: "roof_vent", method: "count", count: "0" }] });
     expect(calls[0]!.body.items).toHaveLength(2);
   });
-  it("holds a change to a value on file (the sheet has no reason field) and a blank row, and checks the numbers", () => {
-    expect(planEdges({ ...edgeFields(body()), eavesFt: "40" }, body())).toMatchObject({ E: {}, msg: expect.stringContaining("reason") });
+  it("asks for the one shared reason before it replaces a value on file, then sends the batch with each head and the reason", async () => {
+    const plan = planEdges({ ...edgeFields(body()), eavesFt: "40", rakesFt: "20" }, body());
+    expect(plan).toMatchObject({ needsReason: true });
+    const o = await saveSheet({ ...NO_SHEET, pop: "PG-EDGE", F: { ...edgeFields(body()), eavesFt: "40", rakesFt: "20" } }, body(), fake().f, "job1", W.newTicket());
+    expect(o.kind).toBe("reason");
+    const { f, calls } = fake({ body: {} });
+    const done = await saveSheet({ ...NO_SHEET, pop: "PG-EDGE", F: { ...edgeFields(body()), eavesFt: "40", rakesFt: "20" } }, body(), f, "job1", W.newTicket(), "Re-taped the eaves");
+    expect(done.kind).toBe("ok");
+    expect(calls[0]!.body).toMatchObject({ reason: "Re-taped the eaves", items: [{ kind: "eave", supersedes: "eaveHead", edge: { feet: "40" } }, { kind: "rake" }] });
+    expect(calls[0]!.body.items[1]).not.toHaveProperty("supersedes");
+  });
+  it("saves nothing for a blank sheet, and checks the numbers", () => {
     expect(planEdges(edgeFields(body()), body())).toMatchObject({ E: {}, msg: expect.stringContaining("at least one") });
     expect(planEdges({ ...edgeFields(body()), rakesFt: "2x" }, body())).toMatchObject({ E: { rakesFt: "Enter whole feet, like 42." } });
     expect(planEdges({ ...edgeFields(body()), valleysIn: "3" }, body())).toMatchObject({ E: { valleysFt: expect.any(String) } });
     expect(planEdges({ ...edgeFields(body()), rakesFt: "1", rakesIn: "12" }, body())).toMatchObject({ E: { rakesIn: "Enter inches from 0 to 11." } });
+  });
+});
+
+describe("a section whose area is a footprint", () => {
+  const footBody = (): InspectionBody => {
+    const b = body();
+    const foot: SectionV = { ...front(), id: "s3", name: "Porch", roofArea: NONE, planArea: { current: ok(head("plan_area", "1582.50", "footprint")), headId: "plan1", versions: 1 }, area: { squares: ok("18.32"), method: "footprint", exactSqFt: "1582.50" } };
+    b.measure.structures[0]!.sections.push(foot);
+    return b;
+  };
+  it("opens on the footprint and is not a correction until the value changes", async () => {
+    const F = secFields(footBody(), "s3", null);
+    expect(F).toMatchObject({ area: "Footprint", sqft: "1582.50" });
+    const same = sheetBag({ s: { ...NO_SHEET, pop: "PG-SEC", F }, body: footBody(), jobNumber: "P-1", offline: false, zone: "America/Chicago", setField: () => {}, close: () => {}, save: () => {}, reload: () => {}, keep: () => {}, menu: { edit: () => {}, correct: () => {}, retract: () => {}, out: () => {}, back: () => {}, key: () => {} } });
+    expect((same.pgSec as Record<string, unknown>).label).toBe("Save");
+    const { f, calls } = fake({ body: {} });
+    const plan = planSection({ ...F, sqft: "1600" }, footBody());
+    expect(plan).toMatchObject({ E: { why: expect.any(String) } });
+    await run(planSection({ ...F, sqft: "1600", why: "Re-walked" }, footBody()), f);
+    expect(calls[0]!.body).toMatchObject({ kind: "plan_area", value: "1600", footprintEdge: "walls", supersedes: "plan1", reason: "Re-walked" });
+  });
+  it("shows the server's squares as the current area, and sends a footprint correction to the Edit sheet, not to a sloped area", () => {
+    const b = footBody();
+    const cor = sheetBag({ s: { ...NO_SHEET, pop: "PG-COR", F: { ...corFields(findOf(b)), field: "sq" } }, body: b, jobNumber: "P-1", offline: false, zone: "America/Chicago", setField: () => {}, close: () => {}, save: () => {}, reload: () => {}, keep: () => {}, menu: { edit: () => {}, correct: () => {}, retract: () => {}, out: () => {}, back: () => {}, key: () => {} } });
+    expect((cor.pgCor as Record<string, string>).cur).toBe("18.32 sq");
+    expect(planCorrect({ ...corFields(findOf(b)), field: "sq", val: "19", why: "x" }, b)).toMatchObject({ E: { val: expect.stringContaining("footprint") } });
+  });
+});
+const findOf = (b: InspectionBody) => b.measure.structures[0]!.sections.find((x) => x.id === "s3")!;
+
+describe("a section edit clears what was cleared", () => {
+  it("sends null for stories, layers, system and overhang that were blanked", async () => {
+    const b = body();
+    b.measure.structures[0]!.sections[0] = { ...front(), eaveOverhangIn: "12" };
+    const F = { ...secFields(b, "s1", null), stories: "", layers: "", system: "", eave: "" };
+    const { f, calls } = fake({ body: {} });
+    await run(planSection(F, b), f);
+    expect(calls[0]!.body).toEqual({ revision: 5, stories: null, layers: null, system: null, eaveOverhangIn: null });
+  });
+});
+
+describe("a Save that meets a 409, then Keep my text or Reload latest", () => {
+  const sheet = (F: Record<string, string>) => ({ ...NO_SHEET, pop: "PG-SEC" as const, F });
+  const bumped = (rev: number, name = "Front"): InspectionBody => {
+    const b = body();
+    b.measure.structures[0]!.sections[0] = { ...front(), revision: rev, name };
+    return b;
+  };
+  it("raises the alert with who and when, and writes nothing more", async () => {
+    const F = { ...secFields(body(), "s1", null), name: "Front slope" };
+    const { f, calls } = fake({ status: 409, body: { error: "stale_revision", message: "changed", details: { changedBy: "Wren Tester", changedAt: "2026-12-10T16:09:00.000Z" } } });
+    const o = await saveSheet(sheet(F), body(), f, "job1", W.newTicket());
+    expect(o).toEqual({ kind: "stale", stale: { changedBy: "Wren Tester", changedAt: "2026-12-10T16:09:00.000Z" } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body.revision).toBe(5);
+  });
+  it("Keep my text: the next Save is made on the re-read data, so it carries the new revision", async () => {
+    const F = { ...secFields(body(), "s1", null), name: "Front slope" };
+    const k = W.newTicket();
+    await saveSheet(sheet(F), body(), fake({ status: 409, body: { error: "stale_revision", message: "x" } }).f, "job1", k);
+    const { f, calls } = fake({ body: { revision: 7 } });
+    const o = await saveSheet(sheet(F), bumped(6, "Front"), f, "job1", k);
+    expect(o.kind).toBe("ok");
+    expect(calls[0]!.body).toEqual({ revision: 6, name: "Front slope" });
+  });
+  it("a correction that met already_measured meets the new head on the re-read data", async () => {
+    const F = { ...corFields(front()), field: "sq", val: "19.00", why: "Tape was short" };
+    const k = W.newTicket();
+    const o1 = await saveSheet({ ...NO_SHEET, pop: "PG-COR", F }, body(), fake({ status: 409, body: { error: "stale_revision", message: "x", headId: "area2" } }).f, "job1", k);
+    expect(o1.kind).toBe("stale");
+    const b = body();
+    b.measure.structures[0]!.sections[0] = { ...front(), roofArea: { current: ok(head("roof_area", "1850")), headId: "area2", versions: 2 } };
+    const { f, calls } = fake({ body: {} });
+    await saveSheet({ ...NO_SHEET, pop: "PG-COR", F }, b, f, "job1", k);
+    expect(calls[0]!.body.supersedes).toBe("area2");
+  });
+  it("Reload latest: the fields come back from the re-read data, the typing dropped", () => {
+    const typed = sheet({ ...secFields(body(), "s1", null), name: "Front slope", why: "x" });
+    expect(refillFields(typed, bumped(6, "Front (re-walked)"))).toMatchObject({ name: "Front (re-walked)", why: "" });
   });
 });
 
@@ -320,7 +409,7 @@ describe("the sheets' values", () => {
   });
   it("draws each sheet only while it is open, and the stale alert with the server's words and Reload latest and Keep my text", () => {
     const closed = sheetBag(input());
-    expect(closed.shp).toEqual({ PGRM: false, PGSEC: false, PGCOR: false, PGRET: false, PGSTR: false, PGEDGE: false });
+    expect(closed).not.toHaveProperty("shp");
     const open = sheetBag(input({ s: { ...NO_SHEET, pop: "PG-COR", F: corFields(front()), stale: { changedBy: "Wren Tester", changedAt: "2026-12-10T16:09:00.000Z" } } }));
     expect(open).toMatchObject({ shp: { PGCOR: true }, kitStale: true, pgStaleText: "This changed since you opened it. Wren Tester edited it at 10:09 am." });
     const html = renderToStaticMarkup(createElement(Fragment, null, PageAfter({ ...open, pgP: "P-1001" })));
@@ -335,6 +424,11 @@ describe("the sheets' values", () => {
     b.measure.structures[0]!.sections[1] = { ...garage(), excluded: true, exclusionReason: "porch", scope: { kind: "excluded", reason: "porch" } };
     const off = sheetBag(input({ body: b, offline: true, s: { ...NO_SHEET, pop: "PG-RM", rm: "s2" } })).pgRm as { items: Array<{ label: string; dis: boolean }> };
     expect(off.items.at(-1)).toMatchObject({ label: "Bring back into scope (needs a connection)", dis: true });
+  });
+  it("lays the shell's keys over the office's only while a sheet is open", () => {
+    expect(sheetBag(input())).not.toHaveProperty("shCloseBtn");
+    expect(sheetBag(input())).not.toHaveProperty("kitAnch");
+    expect(sheetBag(input({ s: { ...NO_SHEET, pop: "PG-RM", rm: "s1", anchor: "top:1px" } }))).toMatchObject({ kitAnch: "top:1px", shp: { PGRM: true } });
   });
   it("does not let a typed Note change anything, and does not move a section to another structure", () => {
     const b = sheetBag(input({ s: { ...NO_SHEET, pop: "PG-SEC", F: { ...secFields(body(), "s1", null), note: "typed" } } }));

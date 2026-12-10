@@ -329,7 +329,7 @@ describe("client bundle: the office shell stays off the phone and public pages (
     expect(shellLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(SHELL_MARKERS.map(([w]) => w).sort());
   });
 
-  for (const route of ["routes/crew", "routes/link", "routes/index", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
+  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
     it(`${route} loads no part of the office shell`, () => {
       const manifest = readManifest(sources);
       const set = chunkSet(sources, manifest, route);
@@ -342,12 +342,12 @@ describe("client bundle: the office shell stays off the phone and public pages (
   // A8a (plan 1.1, tree 3): the paper layout draws no shell and loads no shared style sheet of its own (no shell.css, no kit.css).
   // The manifest's own `css` list is empty for every route (sheets arrive through `links`), so the real check reads the chunks:
   // the office layout's set names the kit and shell sheets and the paper layout's set names none.
-  it("the paper layout is in the build, holds the front door, sign in and set password only, and loads no shared style sheet (the office layout does)", () => {
+  it("the paper layout is in the build, holds sign in and set password only, and loads no shared style sheet (the office layout does)", () => {
     const manifest = readManifest(sources);
     const paper = manifest.routes["routes/_paper"] as ManifestRoute & { css?: string[] };
     expect(paper, "the paper layout route").toBeDefined();
     expect(paper.css ?? []).toEqual([]);
-    expect(Object.keys(manifest.routes).filter((k) => manifest.routes[k]!.parentId === "routes/_paper").sort()).toEqual(["routes/index", "routes/set-password", "routes/sign-in"]);
+    expect(Object.keys(manifest.routes).filter((k) => manifest.routes[k]!.parentId === "routes/_paper").sort()).toEqual(["routes/set-password", "routes/sign-in"]);
     const set = chunkSet(sources, manifest, "routes/_paper");
     expect(set.has(manifest.routes["routes/_office"]!.module)).toBe(false);
     const office = sharedSheets(sources, chunkSet(sources, manifest, "routes/_office"));
@@ -461,7 +461,7 @@ describe("client bundle: Motion stays off the crew phone and the link page (A5)"
     expect(motionLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(MOTION_MARKERS.map(([w]) => w).sort());
   });
 
-  for (const route of ["routes/crew", "routes/link", "routes/index", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
+  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
     it(`${route} loads no Motion code`, () => {
       const manifest = readManifest(sources);
       const set = chunkSet(sources, manifest, route);

@@ -193,7 +193,18 @@ export function convertFragment(text, opts = {}) {
         out.push(`src={logo}`);
         continue;
       }
-      if (rn === "href" && v.kind === "literal" && /\.dc\.html(?:#|$)/.test(value)) {
+      // A25a: in the page parts a design link goes through hr() too, in any attribute: a literal (below) or a cat(...)
+      // expression that starts with one (`Pipeline.dc.html#stage-{{g.slug}}`), its hash built from the original expression.
+      if (opts.linkHelper && rn !== "style" && v.kind === "interp" && /^[A-Za-z0-9_-]+\.dc\.html(?:#|$)/.test(v.parts[0])) {
+        const m = /^([A-Za-z0-9_-]+)\.dc\.html([\s\S]*)$/.exec(v.parts[0]);
+        stats.links++;
+        uses.add("hr");
+        uses.add("cat");
+        const args = [m[2], ...v.parts.slice(1)].map((p, i) => (i % 2 === 0 ? js(p) : pathExpr(p, scope, err)));
+        out.push(`${rn}={hr(v, ${js(m[1])}, cat(${args.filter((a, i) => !(i % 2 === 0 && a === '""')).join(", ")}))}`);
+        continue;
+      }
+      if ((rn === "href" || (opts.linkHelper && rn !== "style")) && v.kind === "literal" && /\.dc\.html(?:#|$)/.test(value)) {
         stats.links++;
         // A4: in the shared shell blocks a design link goes through hr(v, file, fragment), so the office layout can
         // give it its app address (app/shell/links.ts) and the generated text names no design file. It stays a plain
@@ -202,7 +213,7 @@ export function convertFragment(text, opts = {}) {
           const m = /^([A-Za-z0-9_-]+)\.dc\.html(#.*)?$/.exec(value);
           if (!m) throw err(`design link ${value} is not <File>.dc.html with an optional fragment`);
           uses.add("hr");
-          out.push(`href={hr(v, ${js(m[1])}${m[2] ? ", " + js(m[2]) : ""})}`);
+          out.push(`${rn}={hr(v, ${js(m[1])}${m[2] ? ", " + js(m[2]) : ""})}`);
           continue;
         }
       }

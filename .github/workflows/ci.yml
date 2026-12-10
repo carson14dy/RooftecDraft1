@@ -384,11 +384,11 @@ jobs:
           signin=$(ran '%"auth_user"%')
           echo "sign-in: $signin"
           test "$signin" = "rooftec_auth/rooftec-auth"
-      - name: "Home page renders (the front door: the title, the loading panel, then each role's own home)"
+      - name: "Home page renders (the front door: a visitor at / is sent to the sign-in page, which draws its title and heading)"
         run: |
-          body=$(curl -fsS http://127.0.0.1:3000/)
-          echo "$body" | grep -q '<title>Rooftec</title>'
-          echo "$body" | grep -q '<h1 class="pg-h1">Opening Rooftec</h1>'
+          body=$(curl -fsSL http://127.0.0.1:3000/)
+          echo "$body" | grep -q '<title>Sign in · Rooftec</title>'
+          echo "$body" | grep -q '<h1 id="pg-h1" class="pg-h1" tabindex="-1">Sign in</h1>'
       - name: API needs a session and public sign-up is closed
         run: |
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/me)" = 401

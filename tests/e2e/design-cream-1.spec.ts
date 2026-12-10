@@ -223,7 +223,7 @@ test("a revoked member who types the right password is shown Access ended; a wro
   }
 });
 
-test("/ sends a visitor to sign-in, the owner to /pipeline and Crew to /crew; the form sends the owner to /pipeline", async ({ browser }) => {
+test("/ sends a visitor to sign-in, shows the owner the Dashboard and sends Crew to /crew; the form sends the owner to /pipeline", async ({ browser }) => {
   const v = await visitor(browser, 12);
   try {
     await v.page.goto("/");
@@ -238,8 +238,10 @@ test("/ sends a visitor to sign-in, the owner to /pipeline and Crew to /crew; th
   }
   const o = await signedIn(browser, owner, 7);
   try {
+    // A25a: the Dashboard is the office layout's page at /, so the owner stays there.
     await o.page.goto("/");
-    await expect(o.page).toHaveURL(/\/pipeline$/);
+    await expect(o.page).toHaveURL(/:\d+\/$/);
+    await expect(o.page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
   } finally {
     await o.ctx.close();
   }

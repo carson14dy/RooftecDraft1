@@ -28,6 +28,7 @@ import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerDashboardCardRoutes } from "./dashboard-cards";
 import { registerPricebookImportRoutes } from "./pricebook-import";
 import { registerCustomerRoutes } from "./customers";
 import { registerInquiryRoutes } from "./inquiries";
@@ -360,6 +361,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- leads and Projects (T7) ----------
   registerProjectRoutes(api, route);
   registerInquiryRoutes(api, route);
+  registerDashboardCardRoutes(api, route); // A25a: /home/* (not /dashboard: counts and one job's own figure, no sum)
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);

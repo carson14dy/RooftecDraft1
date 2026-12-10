@@ -6,8 +6,8 @@ import { type RouteConfig, index, layout, route } from "@react-router/dev/routes
 // task that replaces it moves its route into the new layout of its tree and deletes the old screen.
 export default [
   // 1. Office: the one shared shell (A4, routes/_office.tsx) around every office page. It reads the viewer once for
-  // every page beneath it. No office page is replaced yet (A7a: no production address changes), so it holds none.
-  layout("routes/_office.tsx", []),
+  // every page beneath it. The Dashboard (A25a, routes/dashboard.tsx) is its first page, at /; the front door (routes/index.tsx) is not routed any more.
+  layout("routes/_office.tsx", [index("routes/dashboard.tsx")]),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
     route("pipeline", "routes/pipeline.tsx"),
@@ -31,7 +31,7 @@ export default [
   // 3. Public and paper: no shell. The paper layout (A8a, routes/_paper.tsx) draws no shell, loads no shell or kit sheet
   // and reads no viewer. The front door, sign in and set password (A24) are its first pages; each loads its own sheets. The customer's
   // link (T13: standalone; the token rides in the fragment, never the path) is an old screen until A34. Every other address: 404, with the old styles (A2).
-  layout("routes/_paper.tsx", [index("routes/index.tsx"), route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")]),
+  layout("routes/_paper.tsx", [route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")]),
   layout("routes/_old-screens.tsx", { id: "old-screens-public" }, [
     route("l", "routes/link.tsx"),
     route("*", "routes/not-found.tsx"),

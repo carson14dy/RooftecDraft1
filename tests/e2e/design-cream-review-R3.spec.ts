@@ -107,9 +107,15 @@ test("F1: each role lands on its own home from sign-in and from /", async ({ bro
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
+      // A25a: the owner's / is the Dashboard; Sales (estimator) are still sent to Maps.
       await page.goto("/");
-      await expect(page).toHaveURL(new RegExp(`${path}$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
+      if (who === owner) {
+        await expect(page).toHaveURL(/:\d+\/$/);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
+      } else {
+        await expect(page).toHaveURL(new RegExp(`${path}$`));
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText(h1);
+      }
     } finally {
       await ctx.close();
     }

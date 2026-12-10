@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while no page is replaced (production today)", () => {
-    expect(REPLACED.size).toBe(0);
+  it("sends every link of the office frame to an old screen while its page is not replaced (production today: only the Dashboard, A25a)", () => {
+    expect([...REPLACED]).toEqual(["Artboard-brj7"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");
@@ -77,7 +77,8 @@ describe("the address map (app/shell/links.ts)", () => {
       // The old screen exists in the production route table (its first segment is a route there).
       expect(seg === "" || routes.includes(`route("${seg}`) || routes.includes(`route("${seg}/`), `${href} -> ${to}`).toBe(true);
     }
-    expect(shellHref("Artboard-brj7")).toBe("/planned/dashboard");
+    expect(shellHref("Artboard-brj7")).toBe("/"); // A25a: the Dashboard is replaced, its link leads to /
+    expect(OLD["Artboard-brj7"]).toBe("/planned/dashboard"); // the old page still exists
     expect(shellHref("Canvass")).toBe("/map?tab=canvass");
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/map?tab=storms");
     expect(shellHref("Tools", "#tool-inbox")).toBe("/planned/calendar");

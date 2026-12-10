@@ -36,8 +36,11 @@ export const links = () => [shell, kit, live].map((href) => ({ rel: "stylesheet"
 export async function loader({ url, context }: LoaderFunctionArgs): Promise<Viewer> {
   const record = await context.get(viewerSource)();
   // `url` is the normalized address; `request.url` on a client navigation is `/page.data?_routes=…`, which 404s after sign-in.
-  if (!record) throw redirect(`/sign-in?next=${encodeURIComponent(url.pathname + url.search)}`);
+  // The front door has nothing to come back to: a visitor at / goes to plain sign-in (A24), and sign-in then lands them by role.
+  if (!record) throw redirect(url.pathname === "/" && !url.search ? "/sign-in" : `/sign-in?next=${encodeURIComponent(url.pathname + url.search)}`);
   if (record.role === "crew") throw redirect("/crew");
+  // Sales (stored as estimator) open Maps from the front door, as A24 sent them (the Dashboard is the Owner's view, A25a).
+  if (record.role === "estimator" && url.pathname === "/") throw redirect("/map");
   return viewerFrom(record);
 }
 
@@ -108,7 +111,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   });
   return (
     <OfficeFrame bag={bag}>
-      <Outlet />
+      <Outlet context={bag} />
     </OfficeFrame>
   );
 }

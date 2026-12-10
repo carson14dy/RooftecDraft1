@@ -7,6 +7,7 @@ import { dollars, extensionsSoFar, formatDollars, known, lineExtension, unknown 
 import { newKey } from "../../../lib/api";
 import { sha256Hex } from "../overview/data";
 import type { Figures, LineView, ScheduleEntry } from "./data";
+import type { FileSlot } from "./ui";
 import { t, tp } from "./words";
 
 export type Fetch = typeof fetch;
@@ -259,9 +260,19 @@ export function fileProblem(file: { name: string; type: string; size: number }):
   const ok = DOC_TYPES.includes(file.type) || /\.(pdf|jpe?g|png)$/i.test(file.name);
   return !ok ? t("This file is not a PDF or photo.") : file.size > 50 * 1048576 ? t("Larger than 50 MB.") : "";
 }
+/**
+ * Why a chosen file is not taken, by role and slot, or "". The route refuses the General contractor the delivery photo (403), on Confirm
+ * delivery and on Record delivery alike, so the page says so when he picks one rather than dropping it (A35b).
+ */
+export function fileRefusal(role: string, slot: FileSlot): string {
+  if (role !== "general_contractor") return "";
+  if (slot === "confirm") return t("Only the Owner or an Admin attaches this file. Confirm without it.");
+  if (slot === "drop") return t("Only the Owner or an Admin attaches a photo. Record the delivery without it.");
+  return t("Only the Owner or an Admin attaches a photo. Record it without one.");
+}
 export const sizeText = (n: number): string => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 
-/** File a delivery photo on the job (the General contractor files any kind but a supplier file on a job assigned to him). The key follows the file, so a retry finds the same document. */
+/** File a delivery photo on the job (the Owner and an Admin; the route refuses the General contractor, so the page sends him no file). The key follows the file, so a retry finds the same document. */
 export async function uploadDeliveryPhoto(f: Fetch, jobId: string, file: PickedFile, key: string): Promise<Done<{ document: { id: string } }>> {
   const bytes = await file.arrayBuffer();
   const type = DOC_TYPES.includes(file.type) ? file.type : /\.pdf$/i.test(file.name) ? "application/pdf" : /\.png$/i.test(file.name) ? "image/png" : "image/jpeg";

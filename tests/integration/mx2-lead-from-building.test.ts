@@ -44,6 +44,10 @@ describe.skipIf(!hasDatabase)("a lead from a building dot (MX2)", () => {
     const again = await w.request(w.ownerA, "POST", "/api/projects", lead({ buildingId: b, lat: 43.5101, lng: -96.7101, locationSource: "manual_pin" }));
     expect(again.body).toMatchObject({ created: false, reason: "open_project_exists" });
     expect(again.body.project.property_id).toBe(first.body.project.property_id);
+    // A29: the reopen changes nothing on the project: another language or consent in the request is ignored.
+    const reopened = await w.request(w.ownerA, "POST", "/api/projects", { ...lead({ buildingId: b, lat: 43.51, lng: -96.71, locationSource: "manual_pin" }), salesLanguage: "es", contact: { name: "Late Person", phone: "605-555-0190", consentText: true } });
+    expect(reopened.body).toMatchObject({ created: false, reason: "open_project_exists", project: { id: first.body.project.id, sales_language: "en" } });
+    expect((await w.pool.query("select count(*)::int as n from contact where name = 'Late Person'")).rows[0].n).toBe(0);
     // The building shows the property as started from it.
     const detail = await w.request(w.ownerA, "GET", `/api/buildings/${b}`);
     expect(detail.body.myProperties[0]).toMatchObject({ id: first.body.project.property_id, match: "linked", matchWords: "Your property was started from this building" });

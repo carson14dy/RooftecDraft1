@@ -519,6 +519,24 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       await expectSuppressed(paper!.id, "opted_out");
     });
 
+    it("A29: an opt-out recorded on another job of the same person (or the same number) suppresses a queued text", async () => {
+      const q = await queuedSms();
+      const other = await approvedProject(w, false);
+      // the same contact on a second job, and the opt-out is recorded there
+      await w.pool.query("insert into project_contact (company_id, project_id, contact_id, role) values ($1, $2, $3, 'other')", [w.companyA, other.projectId, q.owner.contactId]);
+      await w.pool.query("insert into encounter_outcome (company_id, project_id, kind, by_user_id) values ($1, $2, 'opt_out', $3)", [w.companyA, other.projectId, w.ownerA.userId]);
+      await expectSuppressed(q.delivery.id, "opted_out");
+      // the same number under another contact on another job
+      const q2 = await queuedSms();
+      const third = await approvedProject(w, false);
+      const num = (await w.pool.query<{ normalized: string }>("select normalized from contact_point where id = $1", [q2.owner.phonePointId])).rows[0]!.normalized;
+      const stranger = (await w.pool.query<{ id: string }>("insert into contact (company_id, name) values ($1, 'Same Number') returning id", [w.companyA])).rows[0]!.id;
+      await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_text) values ($1, $2, 'phone', $3, $3, true)", [w.companyA, stranger, num]);
+      await w.pool.query("insert into project_contact (company_id, project_id, contact_id, role) values ($1, $2, $3, 'owner')", [w.companyA, third.projectId, stranger]);
+      await w.pool.query("insert into encounter_outcome (company_id, project_id, kind, by_user_id) values ($1, $2, 'opt_out', $3)", [w.companyA, third.projectId, w.ownerA.userId]);
+      await expectSuppressed(q2.delivery.id, "opted_out");
+    });
+
     it("FX15-e2: consent_text false gives no_channel_consent", async () => {
       const p = await approvedProject(w, false);
       const noText = await seedContact(w, w.companyA, p.projectId, "Robin Notext", "signer", { text: false });

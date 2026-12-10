@@ -312,44 +312,7 @@ test("Pipeline answers the Estimator (Sales) with their own jobs first and no am
   }
 });
 
-test("Settings: the hub for the Owner and for the Estimator", async ({ browser }) => {
-  for (const viewport of VIEWPORTS) {
-    const o = await signedIn(browser, owner, 6, viewport);
-    try {
-      await o.page.goto("/settings");
-      await ready(o.page);
-      const main = o.page.locator("main");
-      await expect(main.getByRole("heading", { level: 1, name: "Company & workspace" })).toBeVisible(); // h1 follows Carson's template (review F14)
-      await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible(); // the h1 now also contains "Company" (review F14)
-      await expect(main.getByText(COMPANY, { exact: true })).toBeVisible();
-      // read-only: no input, an unset legal field says "Not completed"
-      await expect(main.locator("input, textarea, select")).toHaveCount(0);
-      await expect(main.getByText("Not completed").first()).toBeVisible();
-      await expect(main.getByRole("link", { name: /Pricebook/ })).toHaveAttribute("href", "/pricebook");
-      await expect(main.getByRole("link", { name: /Crew view/ })).toHaveAttribute("href", "/crew");
-      await expect(main.getByRole("link", { name: /Team and permissions/ })).toHaveAttribute("href", "/planned/team");
-      await expect(main.getByRole("heading", { name: "Backup and export" })).toBeVisible();
-      await expect(main.getByTestId("settings-backup-note")).toBeVisible();
-      await checkScreen(o.page, "settings-owner", "settings", viewport);
-    } finally {
-      await o.ctx.close();
-    }
-    const e = await signedIn(browser, estimator, 7, viewport);
-    try {
-      await e.page.goto("/settings");
-      await ready(e.page);
-      const main = e.page.locator("main");
-      await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible(); // the h1 now also contains "Company" (review F14)
-      await expect(main.getByRole("heading", { name: "Backup and export" })).toHaveCount(0);
-      await expect(main.getByRole("link", { name: /Crew view/ })).toHaveCount(0);
-      await expect(main.getByRole("link", { name: /Pricebook/ })).toHaveCount(1);
-      await checkScreen(e.page, "settings-estimator", "settings", viewport);
-    } finally {
-      await e.ctx.close();
-    }
-  }
-});
-
+// The Settings hub test moved with the page: Settings is a live office page since A49 (tests/e2e/a49-settings.spec.ts).
 test("New project: each source, Create waits and says why, a duplicate warning, one Project from two clicks", async ({ browser }) => {
   for (const viewport of VIEWPORTS) {
     const { ctx, page } = await signedIn(browser, owner, 8, viewport);

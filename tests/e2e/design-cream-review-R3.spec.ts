@@ -131,8 +131,8 @@ test("F14: the Pipeline, Settings and New project h1s follow the templates", asy
     await expect(page).toHaveTitle(/^Pipeline/);
     await page.goto("/settings");
     await ready(page);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Company & workspace");
-    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Settings");
+    // Settings is the live office page since A49 (tests/e2e/a49-settings.spec.ts): its h1 is the design's own.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
     await expect(page).toHaveTitle(/^Settings/);
     await page.goto("/projects/new");
     await ready(page);

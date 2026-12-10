@@ -83,7 +83,7 @@ Found by A6 (2026-11-29), porting the kit:
 - `_Shell.dc.html`, kit map base (K17, the Aerial caption and the office pin): the caption types the flight date ("Aerial photo flown September 19, 2023 (about 2 ft per pixel) …") and the office pin's label types "Office, Sioux Falls" in the markup, not as holes, so the map block that production code may import (`app/kit/MapBase.tsx`) carries both; the live map reads the flight date per place, can show a range, and names the company's own office. No production route draws the block yet. Fixed by A41.
 - `_Shell.dc.html`, kit stale-edit alert after Reload latest (K4): focus falls to the page body while the sheet stays open (the same path as Keep my text); it belongs on the sheet's first field. Fixed by A28.
 - `_Shell.dc.html`, kit reason dialog with a list (K6, Retire job): Confirm with no reason chosen shows "Choose a reason." but focus stays on the Retire button, because the design asks for `kit-f-list`, which no element has; it belongs on the first reason. Fixed by A28.
-- `_Shell.dc.html`, kit panel states after Retry (K2): the Retry button goes and focus falls to the page body; it belongs on the panel. Fixed by A27a on 2026-12-10.
+- `_Shell.dc.html`, kit panel states after Retry (K2): the Retry button goes and focus falls to the page body; it belongs on the panel. Fixed by A27a.
 - `_Shell.dc.html`, toast Undo pressed by keyboard (K13): focus falls to the page body; it belongs back where the undone action started. Fixed by A21.
 - `_Shell.dc.html`, kit send sheet, evidence sheet, next number and track (K7, K8, K14 and the project frame): the ported rules take input the sample data never has as the design takes it. The contact mask leaves a phone written without dashes ("6055550139", "+1 605 555 0139", "605.555.0139") or with an extension, and an email with no name before the @, whole; the link's last day accepts a past date ("Nov 1, 2020") and one that does not exist ("Feb 31"); the file check accepts a name that does not match its type (`virus.exe` sent as a PDF) and an empty file, shown as "1 KB"; the counter gives "P-1001" from a value it could not read; the track calls the first step "Next" for a step not in its list. The real rules mask by digits, check the date is real and ahead, refuse an empty file, and start no counter without a read value. Fixed by A13, A28, A31a, A31b, A32, A33 and A34.
 - `_Shell.dc.html`, kit sheet while its create is busy (K5, New task): Esc or Close pressed in the busy time after Add asks "Discard what you typed?", and then the create completes anyway and closes the question and the sheet (the task added once); a sheet ignores Esc and Close while its create is busy. Fixed by A20c.
@@ -258,6 +258,17 @@ Row E6:
 A15 review round 2:
 
 - Sales' and the Project manager's property writes (location, roof history and its sources) stay refused. The table gives them Maps "do", but the property edit screens with their source lines are A41 (`property.tsx` stays until A41). Moved from "until A15" to A41. What runs meanwhile: the Owner, an Admin and the General contractor's rights as before; the control is refused for one plain reason.
+
+A29 (2026-12-10):
+
+- The screen part of A29 is deferred: `app/pages/project/lead/`, the New lead sheet, Log a call, retiring `project-new.tsx` and `NewLeadForm.tsx`, and the test that the page is read-only for Jaran. It waits for A27a and A28 and the screen pattern.
+- DUP-2, the duplicate warning while typing: the existing rule (`packages/domain/src/leads.ts`) warns when the lead is saved; the warning as the address or phone is typed comes with the New lead sheet.
+- "Lead from" reaches the Owner and an Admin only; whether the Project manager or Sales see it waits for the screen.
+- A Sales person changing the sales language on his own jobs (plan, sixteenth round) is not built (Owner first, 2026-12-09).
+- A Sales person may answer consent when creating a lead; only the Owner or an Admin changes it afterward. Carson may widen this.
+- A language change on a retired job stays allowed, like the job's other edits.
+- Spanish paperwork for a job whose sales language is Spanish comes with A32 and A33.
+- The job's `mayText` is true when any contact on the job may be texted; sending allows only the owner, signer and payer. The screen task shows it per person. The agreement send form's `consent` field now means "may contact" (consent and no stop or opt-out); the screen task names it.
 
 A43 (2026-12-09):
 

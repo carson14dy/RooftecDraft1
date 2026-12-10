@@ -120,7 +120,6 @@ test("the shell holds at 1440, 390 and 320 px: no sideways scroll, every control
       ["map", "/map", "#sidebar, #topbar, .app-head"],
       ["pricebook", "/pricebook", "#sidebar, #topbar, .app-head, main"], // A27a: /pipeline moved to the office shell (its own check is below the loop)
       ["planned-dashboard", "/planned/dashboard", "#sidebar, #topbar, .app-head, main"],
-      ["settings", "/settings", "#sidebar, #topbar, .app-head, main"],
       ["project", `/projects/${projectId}`, "#sidebar, #topbar, .app-head, main"],
     ] as const) {
       for (const viewport of VIEWPORTS) {
@@ -173,7 +172,6 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
       [`/projects/${projectId}/payments`, "pipeline"],
-      ["/settings", "settings"],
       ["/pricebook", "settings"],
       ["/planned/dashboard", "dashboard"],
       ["/planned/calendar", "calendar"],
@@ -290,7 +288,7 @@ test("the collapsed rail is remembered across a reload and every item keeps its 
 test("on a phone the menu opens the sheet; Escape and a link close it", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 7, VIEWPORTS[1]);
   try {
-    await page.goto("/settings"); // A27a: /pipeline is in the office shell now
+    await page.goto("/map"); // A27a, A49: /pipeline and /settings are in the office shell now
     await ready(page);
     const sidebar = page.locator("#sidebar");
     const menu = page.getByRole("button", { name: "Open menu" });
@@ -318,7 +316,7 @@ test("on a phone the menu opens the sheet; Escape and a link close it", async ({
 test("tabbing through the shell shows a 2 px focus outline on every control", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 8);
   try {
-    await page.goto("/settings"); // A27a: /pipeline is in the office shell now
+    await page.goto("/map"); // A27a, A49: /pipeline and /settings are in the office shell now
     await ready(page);
     await page.locator("body").focus();
     const seen: string[] = [];

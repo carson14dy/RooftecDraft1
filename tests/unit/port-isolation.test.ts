@@ -26,6 +26,14 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Artboard-brj7$/, "app/pages/dashboard/"],
   [/^app\/ui\/generated\/_pages\/Pipeline$/, "app/pages/pipeline/"],
 ];
+/**
+ * A49: the Settings page's generated parts, by exact file and only from the one file that draws them: its page parts (A1b's _pages
+ * split) and the shell's sheet block for the Company edit sheet (P-60). tests/unit/client-bundle.test.ts checks that no settings
+ * list (holdsBack) rides along, and tests/unit/design-leftovers.test.ts pins the design text these files draw.
+ */
+const LET_IN_SETTINGS: Record<string, readonly string[]> = {
+  "app/pages/settings/SettingsPage.tsx": ["app/ui/generated/_pages/Settings", "app/ui/generated/_shell/Sheets"],
+};
 const FORBIDDEN = [/app\/ui\/legacy\b/, /(^|\/)legacy\/[^"']*\.logic/, /fixtures\/canvas\b/, /(^|\/)ui\/dc(\.ts)?$/, /^draft(\/|$)/, /ui\/generated\b/, /^app\/sample(\/|$)/];
 
 function files(rel: string): string[] {
@@ -78,6 +86,7 @@ describe("production code does not import the ported design", () => {
         if (LET_IN.test(r) && f.startsWith("app/shell/")) continue;
         if (LET_IN_KIT.test(r) && f.startsWith("app/kit/")) continue;
         if (LET_IN_PAGE.some(([re, dir]) => re.test(r) && f.startsWith(dir))) continue;
+        if (LET_IN_SETTINGS[f]?.includes(r)) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }
     }

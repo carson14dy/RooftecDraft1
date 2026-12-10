@@ -115,7 +115,7 @@ test("F11: Planned pages reached from Settings and the project hub mark their se
 test("F15: the header carries the account chip, which opens the account menu", async ({ browser }) => {
   const own = await signedIn(browser, owner, 6);
   try {
-    await own.page.goto("/settings");
+    await own.page.goto("/map"); // A27a, A49: /pipeline and /settings are in the office shell now; the map is still under the old one
     await ready(own.page);
     const head = own.page.locator(".app-head");
     const chip = head.getByRole("group").or(head.locator("details.account-chip"));
@@ -139,7 +139,7 @@ for (const width of [390, 320]) {
   test(`F2 and F24: at ${width} px the open sheet keeps keyboard focus, and each ring stays inside its scroll edge`, async ({ browser }) => {
     const own = await signedIn(browser, owner, width === 390 ? 7 : 8, { width, height: width === 390 ? 844 : 568 });
     try {
-      await own.page.goto("/settings"); // A27a: the old shell's sheet, on a route still under it
+      await own.page.goto("/map"); // A27a: the old shell's sheet, on a route still under it
       await ready(own.page);
       await own.page.getByRole("button", { name: "Open menu" }).click();
       await expect(own.page.getByRole("button", { name: "Close menu" })).toBeFocused();

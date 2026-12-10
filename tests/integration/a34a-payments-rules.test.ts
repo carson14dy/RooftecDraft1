@@ -117,16 +117,38 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
       for (const m of [sales, pm, gc]) expect((await w.request(m, "POST", `/api/commission-lines/${lines[0]!.id}/approve`)).status, m.email).toBe(403);
     });
 
+    it("a job with its costs complete gives a known amount, and the answer holds only the allowed keys", async () => {
+      const k = await executedAt(w, "10000.00");
+      await w.pool.query("update project set sold_by = $2 where id = $1", [k.projectId, sales.userId]);
+      expect((await postSchedule(w, k.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+      const permit = await w.request(w.ownerA, "POST", `/api/projects/${k.projectId}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" });
+      expect(permit.status, JSON.stringify(permit.body)).toBe(201);
+      const labor = await w.request(w.ownerA, "POST", `/api/projects/${k.projectId}/cost-entries`, { idempotencyKey: key("cost"), lineKey: "labor", state: "estimated", amount: "6000.00" });
+      expect(labor.status, JSON.stringify(labor.body)).toBe(201);
+      expect((await pay(w, k.agreementId, settled("3000.00", "deposit", day))).status).toBe(201);
+      const own = await w.request(sales, "GET", `/api/projects/${k.projectId}/commission`);
+      expect(own.status, JSON.stringify(own.body)).toBe(200);
+      const lines = own.body.commission.lines as Array<Record<string, any>>;
+      expect(lines.length).toBeGreaterThan(0);
+      // $3,000.00 x ($4,000.00 / $10,000.00) x 12% = $144.00
+      expect(lines[0]!.amount).toEqual({ known: true, dollars: "144.00" });
+      expect([...new Set(keysOf(lines))].filter((x) => !ALLOWED.has(x))).toEqual([]);
+      expect(Object.keys(own.body.commission).sort()).toEqual(["carry", "leadType", "lines"]);
+      expect(JSON.stringify(lines)).not.toMatch(/profit|working|received|cleared|cost\b|margin/i);
+    });
+
     it("the Project manager and the General contractor are refused whatever the permission store holds", async () => {
       for (const m of [pm, gc]) {
         for (const level of ["read", "full"]) {
+          // The API refuses to store the grant, with the lock's own status and error.
           const stored = await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: m.membershipId, area: "commission", level });
-          expect([201, 400, 403, 409, 422], `${m.email} store ${level}: ${JSON.stringify(stored.body)}`).toContain(stored.status);
+          expect([stored.status, stored.body.error], `${m.email} store ${level}: ${JSON.stringify(stored.body)}`).toEqual([403, "locked"]);
+          // A row written past the guard (the database owner's own session) opens nothing: the lock answers first.
+          await w.pool.query("insert into member_permission (company_id, membership_id, area, level, created_by) values ($1, $2, 'commission', $3, $4)", [w.companyA, m.membershipId, level, w.ownerA.userId]);
           for (const path of [`/api/projects/${e.projectId}/commission`, "/api/commission"]) {
             expect((await w.request(m, "GET", path)).status, `${m.email} ${level} ${path}`).toBe(403);
           }
         }
-        await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: m.membershipId, area: "commission", level: "removed" });
       }
     });
   });

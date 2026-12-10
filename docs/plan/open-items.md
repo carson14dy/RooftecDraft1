@@ -326,3 +326,4 @@ A43 (2026-12-09):
 
 - "Send by email" and "Send by text" on an invoice, a receipt and a credit memo are held until A38 adds the money-paper link kind (`signed_link` purposes today are `documents` and `review_and_sign`; plan 1.4d). They are absent from the payments read meanwhile; the in-person hand-over the engine already records stays. A34b and the payments screen add the controls once A38 has the link kind.
 - The payment reminder cadence (7, 21 and 45 days, three at most, the send hours; question 57) has no line in `docs/spec/constants.md`, and draft D21 says 8 p.m. where plan 1.4e says 9 p.m. The next reminder day reads "not set" and no draft is made automatically until Carson signs those constants.
+- A34b must not print the two invoice sentences that offer a pay link ("Pay now (bank or card) through the pay link" and its mortgage-company twin) until A38b switches the payment service on.

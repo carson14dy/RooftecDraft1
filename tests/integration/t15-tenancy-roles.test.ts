@@ -247,13 +247,13 @@ describe.skipIf(!hasDatabase)("T15 tenancy and roles: every new route", () => {
       build: async () => ({ path: `/api/crew-members/${memberCM2}/documents`, bytes: pdf("sub"), headers: { "content-type": "application/pdf", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": "subcontract" } }),
     },
     { name: "crew member 1099 view", method: "GET", owner: 200, crew: 403, est: 403, other: 404, build: async () => ({ path: `/api/crew-members/${memberCM2}/1099` }) },
-    // ---- job documents
+    // ---- job documents (A28 S3, migration 102: Sales file on the job they sold; the world's project W is theirs)
     {
-      name: "job document upload (delivery photo)", method: "POST", owner: 201, crew: 201, est: 403, other: 404,
+      name: "job document upload (delivery photo)", method: "POST", owner: 201, crew: 201, est: 201, other: 404,
       build: async () => ({ path: PROJECT(W, "job-documents"), bytes: jpeg(), headers: { "content-type": "image/jpeg", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": "delivery_photo" } }),
     },
     {
-      name: "job document upload (permit file)", method: "POST", owner: 201, crew: 403, est: 403, other: 404,
+      name: "job document upload (permit file)", method: "POST", owner: 201, crew: 403, est: 201, other: 404,
       build: async () => ({ path: PROJECT(W, "job-documents"), bytes: pdf("permit"), headers: { "content-type": "application/pdf", "x-rooftec-idempotency-key": idem(), "x-rooftec-kind": "permit" } }),
     },
     // A28: the file is a permit, which everyone who may open the job opens (Sales included).

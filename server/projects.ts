@@ -18,7 +18,7 @@ import {
   WORK_TYPES,
 } from "@rooftec/domain/server";
 
-import { type Action, type Actor, can, canSeeCommission, HttpError } from "./authorize";
+import { type Action, type Actor, can, canSeeCommission, HttpError, mayManageJobs } from "./authorize";
 import { isUuid } from "./db";
 import { assertStageWrite, jobFacts } from "./job-scope";
 import { recordStep, stepsOf } from "./steps";
@@ -159,7 +159,7 @@ async function namesOf(c: pg.PoolClient, ids: readonly (string | null)[]): Promi
  * "Lead from" is the commission lock; do-not-contact follows customers.ts: Sales only on a job they own).
  */
 export function mayOnJob(actor: Actor, own: boolean) {
-  const manage = can(actor, "project.manage") && actor.role !== "general_contractor";
+  const manage = mayManageJobs(actor);
   return {
     manage,
     consent: manage && actor.role === "owner_admin",

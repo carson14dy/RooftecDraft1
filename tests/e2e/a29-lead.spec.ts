@@ -199,3 +199,38 @@ test("the old shell's + Project opens the New lead sheet through the Pipeline", 
     await ctx.close();
   }
 });
+
+/** The New menu's items for one person, read after the layout has the server's access answer. */
+async function newMenuItems(page: Page) {
+  const access = page.waitForResponse((r) => r.url().includes("/api/me/access"));
+  await page.goto("/pipeline");
+  await access;
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "New" });
+  await expect(menu).toBeVisible();
+  return (await menu.getByRole("menuitem").allTextContents()).map((s) => s.trim());
+}
+
+test("the New menu offers Log a contact from the server's answer: the Owner yes, plain Sales and the General contractor no", async ({ browser }) => {
+  for (const [who, n, yes] of [[owner, 20, true], [sales, 21, false], [gc, 22, false]] as const) {
+    const { ctx, page } = await signedIn(browser, who, n);
+    try {
+      const items = await newMenuItems(page);
+      expect(items.some((s) => s.startsWith("Log a contact")), `${who.email}: ${items.join(" | ")}`).toBe(yes);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+test("/projects/new is not a page any more: it reads as a job that is not found", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 23);
+  try {
+    await page.goto("/projects/new");
+    await expect(page.getByText("Job not found").first()).toBeVisible();
+    await expect(page.getByText("This job does not exist, or it belongs to another company.")).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});

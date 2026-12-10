@@ -10,7 +10,7 @@ import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
 import { useNotices } from "../shell/notices";
 import { useNoticeChoices } from "../shell/notice-choices";
-import { useHelp, useMayAddLead } from "../shell/help";
+import { useHelp, useMayFromAccess } from "../shell/help";
 import { kindsOn, useSearch } from "../shell/search";
 import { useRail } from "../shell/rail";
 import { useRailCal } from "../shell/rail-cal";
@@ -69,7 +69,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   useSignOut(m);
   // Help's message to support and its contact (app/shell/help.ts), and whether the New menu offers New lead (GET /api/me/access).
   const help = useHelp(loaderData, location.pathname, !online);
-  const mayAddLead = useMayAddLead(loaderData);
+  const may = useMayFromAccess(loaderData);
+  const mayAddLead = may.addLead;
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState<LiveLocal>(LIVE_LOCAL);
@@ -111,7 +112,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const openers = useMemo(() => makeOpeners(m, store), [m, store]);
   const viewing = !!loaderData.viewingAs || !!loaderData.previewing;
   const canNewLead = mayAddLead && !viewing;
-  const canLogCall = canNewLead && (loaderData.role === "owner_admin" || loaderData.role === "project_manager");
+  // Log a contact follows the server's answer on the Pipeline's Full cell (project.manage), never a role name.
+  const canLogCall = may.logCall && !viewing;
   const zone = loaderData.timeZone || "America/Chicago";
   const today = useCallback(() => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), [zone]);
   // A29: "/pipeline?new=lead" (the old shell's "+ Project", and the old map's hand-off) opens New lead (P-15), prefilled from

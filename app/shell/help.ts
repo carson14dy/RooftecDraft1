@@ -168,16 +168,21 @@ export function mayAddLead(answer: unknown): boolean {
   return leads.level === "full" || (Array.isArray(leads.partial) && leads.partial.includes("lead.create"));
 }
 
-/** The office layout's hook: false until the server has answered, and false when it refuses or does not answer. */
-export function useMayAddLead(who: { userId: string; companyId: string }): boolean {
-  const [may, setMay] = useState(false);
+/** The access answer's other question: may the person log a call. The server answers it (GET /api/me/access `may.logCall`, server/authorize.ts mayManageJobs), so no role name is read here. */
+export function mayLogCall(answer: unknown): boolean {
+  return (answer as { may?: { logCall?: unknown } } | null)?.may?.logCall === true;
+}
+
+/** The office layout's hook: both answers from one read of GET /api/me/access. False until the server has answered, and false when it refuses or does not answer. */
+export function useMayFromAccess(who: { userId: string; companyId: string }): { addLead: boolean; logCall: boolean } {
+  const [may, setMay] = useState({ addLead: false, logCall: false });
   const { userId, companyId } = who;
   useEffect(() => {
     const ctl = new AbortController();
-    setMay(false);
+    setMay({ addLead: false, logCall: false });
     api("GET", "/api/me/access", undefined, ctl.signal).then(
       (a) => {
-        if (!ctl.signal.aborted) setMay(mayAddLead(a));
+        if (!ctl.signal.aborted) setMay({ addLead: mayAddLead(a), logCall: mayLogCall(a) });
       },
       () => undefined,
     );

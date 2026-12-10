@@ -71,6 +71,8 @@ const TABLES: TableSpec[] = [
   { table: "booking_request", sql: "select id, company_id, event_type, requested_start, requested_end, address_line, notes, state, decline_reason, earlier_start, earlier_end, reschedule_reason, project_id, decided_by_membership_id, decided_at, idempotency_key, request_sha256, revision, created_at, updated_at from booking_request order by created_at, id" },
   { table: "booking_availability", sql: "select id, company_id, weekly, notice_hours, daily_cap, allow_inspection, allow_estimate_review, revision, updated_at from booking_availability order by company_id" },
   { table: "company_booking_value", sql: "select seq, id, company_id, field, value, created_by, created_at from company_booking_value order by seq" },
+  // The Website tab's daily visit figures (A23, migration 091): nothing writes it on the live app; no amount, no person.
+  { table: "website_visit_day", sql: "select id, company_id, day, visitors, visits, views, bounce_rate, avg_duration_seconds, source_note, created_at from website_visit_day order by company_id, day" },
   { table: "index_action", sql: "select id, company_id, idempotency_key, request_sha256, action, project_id, by_user_id, created_at from index_action order by created_at, id" },
   { table: "tool_note", sql: "select id, company_id, membership_id, project_id, title, body, pinned, idempotency_key, request_sha256, revision, created_at, updated_at from tool_note order by created_at, id" },
   { table: "team", sql: "select id, company_id, name, revision, created_at, updated_at from team order by created_at, id" },

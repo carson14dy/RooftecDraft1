@@ -94,6 +94,7 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
 const NON_JSON: Array<{ route: RegExp; why: string }> = [
   { route: /^GET \/material-orders\/:id\/pick-list\.(pdf|csv)$/, why: "quantities only (t15-materials-api b)" },
   { route: /^GET \/closeout-documents\/:id\/document\.pdf$/, why: "the certificate and warranty print no customer amount" },
+  { route: /^GET \/projects\/:id\/inspection-report\.pdf$/, why: "entered inspection entries under fixed labels; no amount (A32)" },
   { route: /^GET \/job-documents\/:id$/, why: "a stored field file" },
   { route: /^GET \/photos\/:id\/original$/, why: "a stored photo" },
   { route: /^GET \/(quote-versions\/:id\/document\.pdf|agreements\/:id\/documents\/:file|agreements\/:id\/returns\/:fileId|payment-documents\/:id\/pdf|quote-versions\/:id\/change-return-files\/:fileId)$/, why: "customer papers: only the roles that may open amounts reach them (the sweeps check the status)" },
@@ -252,6 +253,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect(crew.status, JSON.stringify(crew.body)).toBe(201);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/crew`, { userId: w.crewA.userId })).status).toBeLessThan(300);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch before tear-off."] })).status).toBeLessThan(300);
+    // A32: the General contractor is assigned to this job, so the sweep reads his assigned-job answers (the work order among them) instead of a refusal.
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/gc-assignment`, { membershipId: jaran.membershipId })).status).toBe(201);
     // Four synced photos (one per stage, the Crew member took them), physical completion and a completion certificate.
     for (const stage of ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"]) {
       const id = randomUUID();

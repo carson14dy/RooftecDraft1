@@ -52,6 +52,7 @@ export * from "./pricing";
 export * from "./project-summary";
 export * from "./quantity";
 export * from "./quote";
+export * from "./quote-changes";
 export * from "./quote-document";
 export * from "./readiness";
 export * from "./recipe";
@@ -61,6 +62,7 @@ export type { ConstantsInput, EngineSettings, PaymentSettings } from "./settings
 export * from "./slope";
 export * from "./steps";
 export * from "./task-groups";
+export * from "./quick-task";
 export * from "./storm";
 export * from "./units";
 export * from "./unknown";

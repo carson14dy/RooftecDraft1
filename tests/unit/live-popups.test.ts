@@ -41,10 +41,14 @@ function tree(n: ReactNode): Node[] {
  * offline, the design's sample time in the connection popup (`[data-sh-pop="CONN"] .sh-off`) and in the Notifications
  * header (`#sh-ntf .sh-asof`). `pop` is the popup the node is inside.
  */
-function undrawn(n: Exclude<Node, string>, pop: string): boolean {
+function undrawn(n: Exclude<Node, string>, pop: string, parent?: Exclude<Node, string>, nth = 0): boolean {
   const cls = String(n.props.className ?? "");
   if (pop === "CONN" && cls.split(" ").includes("sh-off")) return true;
   if (pop === "P-06" && cls.split(" ").includes("sh-asof")) return true;
+  // A21, single user: the rail's mention button (the 4th button of the formatting bar, P-11) and its My tasks / Team switch (the
+  // first thing in the body, P-12). By place, as live.css has them: Español rewrites the labels.
+  if (pop === "P-11" && n.tag === "button" && String(parent?.props.className ?? "") === "rt-edbar" && nth === 4) return true;
+  if (pop === "P-12" && cls === "rt-seg" && parent?.props.id === "rt-body" && nth === 1) return true;
   if (cls === "sh-addr") {
     const first = n.kids.find((k) => typeof k !== "string");
     return !!first && typeof first !== "string" && first.tag === "span" && first.kids.length === 0;
@@ -54,23 +58,24 @@ function undrawn(n: Exclude<Node, string>, pop: string): boolean {
 
 const text = (n: Node): string => (typeof n === "string" ? n : n.tag === "svg" ? "" : n.kids.map(text).join(""));
 /** Every drawn element of `ns`, depth first; `pop` is the popup they are inside. */
-function* all(ns: Node[], pop = ""): Generator<Exclude<Node, string>> {
-  for (const n of ns) {
-    if (typeof n === "string") continue;
+function* all(ns: Node[], pop = "", parent?: Exclude<Node, string>): Generator<Exclude<Node, string>> {
+  const els = ns.filter((k): k is Exclude<Node, string> => typeof k !== "string");
+  for (const n of els) {
     const inside = typeof n.props["data-sh-pop"] === "string" ? (n.props["data-sh-pop"] as string) : pop;
-    if (undrawn(n, inside)) continue;
+    if (undrawn(n, inside, parent, els.indexOf(n) + 1)) continue;
     yield n;
-    yield* all(n.kids, inside);
+    yield* all(n.kids, inside, n);
   }
 }
 
 /** The text a person sees in `n`: only what is drawn (live.css's undrawn parts left out). */
 function shownText(n: Exclude<Node, string>): string {
-  const own = (k: Node, pop: string): string => {
+  const own = (k: Node, pop: string, parent?: Exclude<Node, string>, nth = 0): string => {
     if (typeof k === "string") return k;
     const inside = typeof k.props["data-sh-pop"] === "string" ? (k.props["data-sh-pop"] as string) : pop;
-    if (k.tag === "svg" || undrawn(k, inside)) return "";
-    return k.kids.map((c) => own(c, inside)).join("");
+    if (k.tag === "svg" || undrawn(k, inside, parent, nth)) return "";
+    const els = k.kids.filter((c) => typeof c !== "string");
+    return k.kids.map((c) => own(c, inside, k, typeof c === "string" ? 0 : els.indexOf(c) + 1)).join("");
   };
   return own(n, "");
 }
@@ -231,6 +236,10 @@ describe("the office layout's popups before their data: nothing drawn does nothi
     expect(css).toContain(".sv-setlist > li:has(> #sh-alerts:not([aria-checked]))");
     expect(css).toContain('[data-sh-pop="CONN"] .sh-off');
     expect(css).toContain("#sh-ntf .sh-asof");
+    // By place, never by label: Español rewrites the labels (app/shell/words.ts).
+    expect(css).toContain('[data-sh-pop="P-11"] .rt-edbar > button:nth-child(4)');
+    expect(css).toContain('[data-sh-pop="P-12"] .rt-body > .rt-seg:first-child');
+    expect(css).not.toMatch(/aria-label/);
     expect(readFileSync(new URL("../../app/routes/_office.tsx", import.meta.url), "utf8")).toMatch(/import live from "\.\.\/shell\/popups\/live\.css\?url"[^]*\[shell, kit, live\]/);
   });
 });

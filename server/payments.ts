@@ -22,7 +22,7 @@ import type pg from "pg";
 
 import { AGREEMENT_SELECT, type AgreementRow, getAgreement, lockedAgreement, memberNames, obj, dayField, uuidField } from "./agreements";
 import { type Auth, resolveActor } from "./auth";
-import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
+import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { assertJobVisible } from "./job-scope";
 import { isUuid, withTenant } from "./db";
 import type { RequestPool } from "./db-logins";
@@ -432,6 +432,7 @@ export function registerPaymentRoutes(
 
   // A payment document's stored bytes, served as stored.
   api.get("/payment-documents/:id/pdf", custom("payment.read", async (req, res, actor, tenant) => {
+    refuseCustomerPaper(actor, "payment"); // A32: customer paper is not the General contractor's unless his Payments permission is stored
     const id = idParam(req);
     const out = await withTenant(db, tenant, async (c) => {
       // A47: a deleted job's document is 404 for all but the Owner or an Admin.

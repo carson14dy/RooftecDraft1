@@ -224,7 +224,17 @@ export interface RoofInput {
 /** The engine's input from the stored roof: current heads only, and the latest draft area beside each section. */
 export function roofToDraftInput(roof: Roof): RoofInput {
   const current = currentMeasurements(roof.measurements.map(domainRow));
-  const studioIds = new Set(roof.measurements.filter((m) => m.fromStudio === true).map((m) => m.id));
+  // A studio whole-roof total stays one after a hand correction: the flag follows the chain back to any row a studio confirmation wrote, so the
+  // double-count warning does not stop while both areas still count (done gate, 2026-12-10). Nonblocking, so a warning that errs toward showing is safe.
+  const rowById = new Map(roof.measurements.map((m) => [m.id, m]));
+  const chainFromStudio = (id: string): boolean => {
+    const seen = new Set<string>();
+    for (let m = rowById.get(id); m !== undefined && !seen.has(m.id); m = m.supersedesId === null ? undefined : rowById.get(m.supersedesId)) {
+      if (m.fromStudio === true) return true;
+      seen.add(m.id);
+    }
+    return false;
+  };
   const head = (key: string): MeasurementRow | null => {
     const cur = current.get(key);
     return cur === undefined || cur.retracted ? null : cur.head.value;
@@ -265,7 +275,7 @@ export function roofToDraftInput(roof: Roof): RoofInput {
             : draft(draftArea, latest.source, latest.producedAt),
       measurementIds: [...(roofHead ? [roofHead.id] : []), ...(planHead ? [planHead.id] : [])],
       ...(roofHead?.includesWaste ? { roofIncludesWaste: true } : {}),
-      ...(roofHead !== null && studioIds.has(roofHead.id) ? { roofWholeRoofStudio: true } : {}),
+      ...(roofHead !== null && chainFromStudio(roofHead.id) ? { roofWholeRoofStudio: true } : {}),
       // The ± recorded with each current area row: the engine warns on it and prices the value as recorded (Dec. 6).
       uncertainty: {
         ...(roofHead?.uncertainty ? { roof_area: roofHead.uncertainty } : {}),

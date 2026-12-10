@@ -351,7 +351,7 @@ describe("studio-lab site detail.json (no facets array)", () => {
     expect(line(e, "headwall").value).toBe(50);
     expect(line(e, "drip_edge").value).toBe(200);
     expect(line(e, "waste_pct")).toMatchObject({ value: 12, note: null });
-    expect(line(e, "pitch")).toMatchObject({ value: 5.95, unit: "in12", note: "2 roof pitches" });
+    expect(line(e, "pitch")).toMatchObject({ value: 7.35, unit: "in12", note: "2 roof pitches" });
   });
 
   it("keeps hipM 0 unknown with studioZero", () => {
@@ -377,8 +377,8 @@ describe("studio-lab site detail.json (no facets array)", () => {
 
   it("falls back to the largest pitch when there is no main, and handles bad or out-of-range text", () => {
     const d = site();
-    d.pitch = { garage: "5.9/12 ± 0.15", porch: "3:12" };
-    expect(line(ok(d), "pitch").value).toBe(5.9);
+    d.pitch = { garage: "4.6/12 ± 0.2", porch: "3:12" };
+    expect(line(ok(d), "pitch").value).toBe(4.6);
     d.pitch = { main: "steep" };
     expect(line(ok(d), "pitch")).toMatchObject({ value: null, note: "The source gave no roof plane pitches." });
     d.pitch = { main: "40/12" };
@@ -414,8 +414,8 @@ describe("parsePitch (copy of Blender-Suite parse_pitch)", () => {
     for (const bad of ["garbage", "", "6/0", "NaN", "Infinity", "6/", null, undefined, {}, NaN]) expect(parsePitch(bad)).toBeNull();
   });
   it("strips an uncertainty and returns rise per 12", () => {
-    expect(pitchTextToIn12("5.95/12 ± 0.05")).toBe(5.95);
-    expect(pitchTextToIn12("5.9/12 +/- 0.15")).toBe(5.9);
+    expect(pitchTextToIn12("7.35/12 ± 0.1")).toBe(7.35);
+    expect(pitchTextToIn12("4.6/12 +/- 0.2")).toBe(4.6);
     expect(pitchTextToIn12("26.6deg")).toBe(6.01);
     expect(pitchTextToIn12("garbage")).toBeNull();
   });

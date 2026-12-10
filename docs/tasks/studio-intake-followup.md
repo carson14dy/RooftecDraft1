@@ -11,8 +11,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Goal files | See "Files" below |
 | Effort | Not measured |
 | Tier | L (measurements reach customer documents; a product rule changes; migrations 141 and 142) |
-| Agents | Explore x1; builder x2 (T1 label and warning, T2 parser); checker x1; reviewer x1; fixer x1 |
-| Gates | Advisor plan gate: passed with fixes (2026-12-10). Done gate: see the change note |
+| Agents | Explore x1; builder x2 (T1 label and warning, T2 parser); checker x2; reviewer x2 (review, re-check); fixer x1; the coordinator ported the fixes to A30's Measure screen after the main merge and added the done-gate tests |
+| Gates | Advisor plan gate: passed with fixes (2026-12-10). Done gate: first call not passed (a real pitch value in test data, Blender-Suite#2 wording, the flag after a hand correction, missing tests); all fixed, see the change note |
 | Checks | See the change note |
 | Defects found in review | 2 SHOULD-FIX: the Measure screen sent `studio_model_total` back on retract and correct (400); a studio roof area was labelled "Measured on the roof". 2 NIT |
 | Exit lines | See the change note |

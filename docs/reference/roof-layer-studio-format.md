@@ -67,7 +67,7 @@ The studio-lab site writes the same file with a different shape (shape only; the
   "modelFrame": "synthetic-local-frame",
   "verified": { "areaM2": 200, "eaveM": 30.48, "rakeM": 20.32, "ridgeM": 10.16, "hipM": 0, "valleyM": null, "stepFlashingM": 2.54, "headwallM": 1.27, "dripEdgeM": 5.08 },
   "sigma": { "areaM2": 2, "eaveM": 0.254 },
-  "pitch": { "main": "5.95/12 ± 0.05", "garage": "5.9/12 ± 0.15" },
+  "pitch": { "main": "7.35/12 ± 0.1", "garage": "4.6/12 ± 0.2" },
   "wasteSuggestedPct": 12,
   "sources": ["synthetic LiDAR"],
   "review": "Synthetic example"

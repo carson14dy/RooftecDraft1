@@ -320,6 +320,59 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
       expect(has(q.body.warnings)).toBe(true);
     });
 
+    it("keeps warning on a third section's area and after a hand correction of the studio total (the flag follows the chain)", async () => {
+      const spec = oneSection("1800", "6");
+      const blank = { ...spec.sections[0]!, roofSqFt: undefined };
+      const job = await buildRoof(w, w.ownerA, "62 Studio Ave", {
+        structures: [{ id: "h", name: "House", kind: "house" }],
+        sections: [blank, { ...blank, id: "B", name: "B garage" }, { ...blank, id: "C", name: "C porch" }],
+      });
+      const set = (await save(w.ownerA, job, V1)).body.set;
+      expect((await confirm(w.ownerA, job, set.id, { lineIds: [line(set, "roof_area").id] })).status).toBe(200);
+      const has = (ws: { code: string; sectionId?: string }[]) => ws.some((x) => x.code === "whole-roof-may-double-count" && x.sectionId === job.sections.A);
+      const area = (sectionId: string | undefined, value: string, extra: Record<string, unknown> = {}) =>
+        w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/measurements`, { sectionId, kind: "roof_area", value, method: "sloped_area_on_roof", source: "Synthetic tape", ...extra });
+      const b = await area(job.sections.B, "400");
+      expect(b.status, JSON.stringify(b.body)).toBe(201);
+      const c = await area(job.sections.C, "120");
+      expect(c.status, JSON.stringify(c.body)).toBe(201);
+      expect(has(c.body.warnings)).toBe(true);
+      // A hand correction of the studio total is still a whole-roof total beside B's and C's areas.
+      const studio = (await heads(job, "roof_area")).find((m) => m.section_id === job.sections.A)!;
+      const fixed = await area(job.sections.A, "2000", { supersedes: studio.id, reason: "Synthetic: re-measured the whole roof" });
+      expect(fixed.status, JSON.stringify(fixed.body)).toBe(201);
+      expect(has(fixed.body.warnings)).toBe(true);
+      expect(has((await w.request(w.ownerA, "GET", `/api/projects/${job.projectId}/draft-quote`)).body.warnings)).toBe(true);
+    });
+
+    it("warns for a draft-1 studio total (typed_report_total, entered) beside another section's area", async () => {
+      const spec = oneSection("1800", "6");
+      const job = await buildRoof(w, w.ownerA, "63 Studio Ave", {
+        structures: [{ id: "h", name: "House", kind: "house" }],
+        sections: [{ ...spec.sections[0]!, roofSqFt: undefined }, { ...spec.sections[0]!, id: "B", name: "B garage", roofSqFt: undefined }],
+      });
+      const set = (await save(w.ownerA, job, V1)).body.set;
+      const l = line(set, "roof_area") as { id: string; kind: string; value: string | null; uncertainty: string | null };
+      const c = await w.pool.connect();
+      try {
+        const { rows } = await c.query<{ id: string }>(
+          `insert into measurement (company_id, property_id, structure_id, section_id, project_id, kind, value, method, label, source, uncertainty, includes_waste, retracted, measured_at, recorded_by)
+           values ($1, $2, $3, $4, $5, 'roof_area', $6, 'typed_report_total', 'entered', 'Synthetic draft 1', $7, false, false, now(), $8) returning id`,
+          [w.companyA, job.propertyId, job.structures.h, job.sections.A, job.projectId, l.value, l.uncertainty, w.ownerA.userId],
+        );
+        await c.query("insert into studio_import_confirmation (company_id, line_id, measurement_id, confirmed_by, confirmed_at) values ($1, $2, $3, $4, now())", [
+          w.companyA, l.id, rows[0]!.id, w.ownerA.userId,
+        ]);
+      } finally {
+        c.release();
+      }
+      const post = await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/measurements`, {
+        sectionId: job.sections.B, kind: "roof_area", value: "400", method: "sloped_area_on_roof", source: "Synthetic tape",
+      });
+      expect(post.status, JSON.stringify(post.body)).toBe(201);
+      expect(post.body.warnings.some((x: { code: string; sectionId?: string }) => x.code === "whole-roof-may-double-count" && x.sectionId === job.sections.A)).toBe(true);
+    });
+
     it("keeps the 409 when an ordinary area is on section B first, and the ordinary route answers 400 for studio_model_total", async () => {
       const spec = oneSection("1800", "6");
       const job = await buildRoof(w, w.ownerA, "61 Studio Ave", {

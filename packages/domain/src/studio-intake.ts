@@ -6,7 +6,7 @@
 //   carson14dy/blender-skills, branch claude/missoula-project, handoffs/studio-lab/site/js/project-file.js
 //     (buildProject, parseProject) and quote.js (toQuantities).
 // Carson, 2026-12-10: "Make sure it's just a copy." The copy and the original drift independently.
-// Pitch text ("5.95/12 ± 0.05") is read by studio-pitch.ts, a copy of Blender-Suite parse_pitch (first-party code, Carson 2026-12-10).
+// Pitch text ("7.35/12 ± 0.1") is read by studio-pitch.ts, a copy of Blender-Suite parse_pitch (first-party code, Carson 2026-12-10).
 // Format note: docs/reference/roof-layer-studio-format.md. Unknown is not zero: a missing, invalid or 0 studio value
 // stays unknown (value null). Address, lat/lon, selections, product names and item prices are never carried over.
 
@@ -186,7 +186,7 @@ function parseDetail(raw: Record<string, unknown>): { ok: true; export: ParsedSt
     rises = raw.facets.map((f) => (isObj(f) ? f.rise : undefined)).filter((r): r is number => isNum(r) && r >= 0 && r <= CAPS.pitch);
     pitchWord = "roof planes";
   } else {
-    // The studio-lab site variant: pitch text by roof name, "main": "5.95/12 ± 0.05".
+    // The studio-lab site variant: pitch text by roof name, "main": "7.35/12 ± 0.1".
     const texts = isObj(raw.pitch) ? Object.entries(raw.pitch) : [];
     const parsed = texts.map(([name, t]) => ({ name, r: pitchTextToIn12(t) })).filter((p): p is { name: string; r: number } => p.r !== null);
     anyRise = parsed.length > 0;

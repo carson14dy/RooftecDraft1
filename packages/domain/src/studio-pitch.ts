@@ -29,12 +29,12 @@ export function parsePitch(value: unknown): number | null {
   return slope !== null && Number.isFinite(slope) ? slope : null;
 }
 
-/** Drops a trailing uncertainty such as " ± 0.05" or " +/- 0.15". */
+/** Drops a trailing uncertainty such as " ± 0.1" or " +/- 0.2". */
 export function stripPitchUncertainty(text: string): string {
   return text.replace(/\s*(?:±|\+\/-)\s*[\d.]+\s*$/, "").trim();
 }
 
-/** Pitch text such as "5.95/12 ± 0.05" as rise per 12 (rounded to 2 decimals), or null when it cannot be read. */
+/** Pitch text such as "7.35/12 ± 0.1" as rise per 12 (rounded to 2 decimals), or null when it cannot be read. */
 export function pitchTextToIn12(text: unknown): number | null {
   const slope = parsePitch(typeof text === "string" ? stripPitchUncertainty(text) : text);
   return slope === null ? null : Math.round(slopeToPitch(slope) * 100) / 100;

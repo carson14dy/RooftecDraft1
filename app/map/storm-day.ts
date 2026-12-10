@@ -13,16 +13,15 @@
  * radarSpot and radarSpotLine give the building drawer each day's band or that day's unknown line.
  */
 
-import { outageFor } from "@rooftec/domain";
+import {
+  bandWords, dayLabel, inches, MM_PER_INCH, outageFor, radarBand, radarCellIndex, radarGridShape, radarValueKind, reportedInches, RADAR_STEPS_IN, shortDay, utcDate, WIND_MARK_MPH,
+  type OpportunityRadarGrid, type RadarValueKind,
+} from "@rooftec/domain";
 
-// ---- Settings from docs/spec/constants.md -------------------------------------------------------------------------
-
-/** STM-1 and STM-2 (Carson, 2026-11-17): the hail shading steps, in inches. tests/unit/storm-day.test.ts checks them against constants.md. */
-export const RADAR_STEPS_IN = [1, 2] as const;
-/** STM-3 (Carson, 2026-11-17): wind of 58 mph and over carries the wind mark. It never hides a report (O9). */
-export const WIND_MARK_MPH = 58;
-
-export const MM_PER_INCH = 25.4;
+// The settings, the radar cell lookup and the day and size words are the domain's (packages/domain/src/opportunities.ts), so the server
+// and the app run one copy; they are re-exported here under their old names.
+export { bandWords, dayLabel, inches, MM_PER_INCH, radarBand, radarCellIndex, radarValueKind, reportedInches, RADAR_STEPS_IN, shortDay, WIND_MARK_MPH };
+export type { RadarValueKind };
 
 // ---- Reports ------------------------------------------------------------------------------------------------------
 
@@ -71,19 +70,6 @@ export function reportInstant(r: Pick<StormPoint, "time" | "occurredAt">): strin
   return r.time ?? r.occurredAt ?? "";
 }
 
-/** A step in inches as the pinned band and tile words print it: "1", "2", "1.75". */
-export function inches(n: number): string {
-  return String(Math.round(n * 100) / 100);
-}
-
-/**
- * A reported hail size in inches, to two places as the app's other storm words print it (packages/domain reportWords,
- * BuildingPanel): "1.75", "1.50", "1.00". The pinned examples (1.25, 1.75) read the same either way.
- */
-export function reportedInches(n: number): string {
-  return n.toFixed(2);
-}
-
 /** A tornado with no strength given, in the domain's words (packages/domain reportWords). */
 export const TORNADO_NOT_RATED = "strength not rated";
 
@@ -103,28 +89,6 @@ export function windMarked(r: Pick<StormPoint, "kind" | "magnitude">): boolean {
 }
 
 // ---- Days and times -----------------------------------------------------------------------------------------------
-
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function utcDate(dateIso: string): Date {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso);
-  const d = m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : new Date(NaN);
-  if (!m || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== dateIso) throw new RangeError(`not a YYYY-MM-DD date: ${dateIso}`);
-  return d;
-}
-
-/** "Jul 9" for 2025-07-09: the short date the Map key's radar lines use (K1). */
-export function shortDay(dateIso: string): string {
-  const d = utcDate(dateIso);
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
-}
-
-/** "Wed Jul 9, 2025": the day label in the pinned form ("Fri Nov 13, 2026"). */
-export function dayLabel(dateIso: string): string {
-  const d = utcDate(dateIso);
-  return `${WEEKDAYS[d.getUTCDay()]} ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
-}
 
 /** "Wed Jul 9": the day label with its year dropped, as the pinned report words use it. */
 export function dayLabelShort(dateIso: string): string {
@@ -305,12 +269,6 @@ export function noReportStored(f: { hail: number; wind: number; tornado: number 
 
 // ---- Radar bands (O7, O8) -----------------------------------------------------------------------------------------
 
-/** The band words for the steps: with STM-1 and STM-2, "Under 1 in", "1 in to under 2 in", "2 in and larger" (pinned MAP_HAIL). */
-export function bandWords(stepsIn: readonly [number, number] | readonly number[] = RADAR_STEPS_IN): [string, string, string] {
-  const [a, b] = stepsIn as [number, number];
-  return [`Under ${inches(a)} in`, `${inches(a)} in to under ${inches(b)} in`, `${inches(b)} in and larger`];
-}
-
 /** The Map key's radar lines for the day on the map (K1, live form): "Jul 9 radar hail: under 1 in", and so on. */
 export function radarKeyLines(dateIso: string, stepsIn: readonly number[] = RADAR_STEPS_IN): string[] {
   return bandWords(stepsIn).map((w) => `${shortDay(dateIso)} radar hail: ${w.charAt(0).toLowerCase()}${w.slice(1)}`);
@@ -321,21 +279,7 @@ export function radarKeyLines(dateIso: string, stepsIn: readonly number[] = RADA
  * north, cols, rows, di, dj). Values are millimetres, row by row from the north-west cell, north to south; west and
  * north are the outer cell centres, and each cell spans one step around its centre.
  */
-export interface RadarGridInput {
-  values: ArrayLike<number>;
-  west: number;
-  north: number;
-  nx?: number;
-  ny?: number;
-  dlon?: number;
-  dlat?: number;
-  cols?: number;
-  rows?: number;
-  di?: number;
-  dj?: number;
-  /** "mm" where given; any other unit is refused, never guessed. */
-  units?: string;
-}
+export type RadarGridInput = OpportunityRadarGrid;
 
 type Ring = [number, number][];
 
@@ -360,45 +304,9 @@ export interface RadarBands {
   maxMm: number | null;
 }
 
-/** Grid sizes and steps under either naming. Throws on a grid whose values do not fill it. */
-function gridShape(grid: RadarGridInput) {
-  const cols = grid.nx ?? grid.cols;
-  const rows = grid.ny ?? grid.rows;
-  const di = grid.dlon ?? grid.di;
-  const dj = grid.dlat ?? grid.dj;
-  if (grid.units !== undefined && grid.units !== "mm") throw new RangeError(`radar values in ${grid.units}: only mm is read`);
-  if (!Number.isInteger(cols) || !Number.isInteger(rows) || !(di! > 0) || !(dj! > 0)) throw new RangeError("the radar grid has no size or step");
-  if (grid.values.length !== cols! * rows!) throw new RangeError(`the radar grid has ${grid.values.length} values for ${cols} × ${rows} cells`);
-  return { cols: cols!, rows: rows!, di: di!, dj: dj! };
-}
+const gridShape = radarGridShape;
 
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
-
-/**
- * What one MESH value is (§5.3, MX §5 rule 2, invariant 6):
- * - "estimate": above zero, an estimate in mm;
- * - "zero": 0, an estimate of no hail (MESH_Max_1440min writes none in the packed grids); counted, not drawn;
- * - "no_estimate": −1, no estimate computed there (no qualifying radar echo; decided 2026-11-08). Counted, not drawn,
- *   never read as "no hail" and never as a gap in coverage;
- * - "no_coverage": −3, outside radar coverage. Unknown: drawn hatched;
- * - "other": anything else, a value that is not a number included (JSON writes a lost value as null). Unknown, never
- *   read as zero.
- */
-export type RadarValueKind = "estimate" | "zero" | "no_estimate" | "no_coverage" | "other";
-
-export function radarValueKind(v: unknown): RadarValueKind {
-  if (typeof v !== "number" || !Number.isFinite(v)) return "other";
-  if (v > 0) return "estimate";
-  if (v === 0) return "zero";
-  if (v === -1) return "no_estimate";
-  if (v === -3) return "no_coverage";
-  return "other";
-}
-
-/** The band of an estimate in mm for the steps in inches: 0 under STM-1, 1 from STM-1 to under STM-2, 2 from STM-2. */
-export function radarBand(mm: number, stepsIn: readonly number[] = RADAR_STEPS_IN): 0 | 1 | 2 {
-  return mm >= stepsIn[1]! * MM_PER_INCH ? 2 : mm >= stepsIn[0]! * MM_PER_INCH ? 1 : 0;
-}
 
 type Rect = { k: number; c0: number; c1: number; r0: number; r1: number };
 
@@ -738,17 +646,6 @@ function betweenLines(cls: Int32Array, rows: number, cols: number, x: (c: number
 }
 
 // ---- The radar estimate at one spot (S0g, S2) ---------------------------------------------------------------------
-
-/**
- * The grid cell that holds a point, by the server's rule (server/storm/routes.ts): row = floor((north − lat) / dlat
- * + 0.5) and col = floor((lon − west) / dlon + 0.5). Its index in the values, or null outside the grid ("not stored").
- */
-export function radarCellIndex(grid: RadarGridInput, lat: number, lon: number): number | null {
-  const { cols, rows, di, dj } = gridShape(grid);
-  const r = Math.floor((grid.north - lat) / dj + 0.5);
-  const c = Math.floor((lon - grid.west) / di + 0.5);
-  return r >= 0 && r < rows && c >= 0 && c < cols ? r * cols + c : null;
-}
 
 /** One storm day's radar at a spot: an estimate with its band, or what the cell holds instead (radarValueKind), or "no_grid" (no grid stored for the day) or "outside" (outside the stored grid). */
 export type RadarSpot = { kind: "estimate"; mm: number; band: 0 | 1 | 2 } | { kind: Exclude<RadarValueKind, "estimate"> | "no_grid" | "outside" };

@@ -1,5 +1,5 @@
 import {
-  addressMatches, CITY_CREDIT, distanceMetres, isCompletedWork, layerDay, OPPORTUNITY_CAUTION, type OpportunityRadarGrid, type OpportunityReport, OPPORTUNITY_RULE,
+  addressMatches, CITY_CREDIT, distanceMetres, inCityExtent, isCompletedWork, layerDay, OPPORTUNITY_CAUTION, type OpportunityRadarGrid, type OpportunityReport, OPPORTUNITY_RULE,
   stormOpportunities, tagPermit,
 } from "@rooftec/domain";
 import {
@@ -203,7 +203,7 @@ interface RoofRecord {
   address: string | null;
 }
 
-/** The roof record of each building: the latest completed Roof permit at its one parcel's address, none at a known address, or unknown. */
+/** The roof record of each building: the latest completed Roof permit at its one parcel's address and on that parcel, none at a known address, or unknown. */
 async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>): Promise<Map<string, RoofRecord>> {
   const out = new Map<string, RoofRecord>();
   if (!buildings.length) return out;
@@ -238,9 +238,24 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     : [];
   const tags = await tagsFor(c, permits);
   const roofPermits = permits.filter((p) => isCompletedWork(p.status) && (tags(p)?.tag ?? tagPermit({ workClass: p.work_class, description: p.description }).tag) === "Roof");
+  // Each Roof permit's point against the parcels (city_parcel_at, set-based, as the drawer's city_same_parcel): the object_ids of the parcels that cover it.
+  // A permit whose point lies on none of the building's parcels, or outside the City's extent, is flagged and never dates the roof; a permit with no point
+  // is "parcel not checked" and still counts, as in the drawer (server/map/drawer.ts).
+  const pointed = roofPermits.filter((p) => p.lat !== null && p.lon !== null);
+  const permitParcels = new Map<string, Set<string>>();
+  if (pointed.length) {
+    const rows = (await c.query<{ permit_id: string; object_id: string }>(
+      `select a.id as permit_id, at.object_id::text as object_id
+         from unnest($1::text[], $2::float8[], $3::float8[]) as a(id, lon, lat) cross join lateral city_parcel_at(a.lon, a.lat) as at(object_id)`,
+      [pointed.map((p) => p.object_id), pointed.map((p) => p.lon), pointed.map((p) => p.lat)],
+    )).rows;
+    for (const r of rows) permitParcels.set(r.permit_id, (permitParcels.get(r.permit_id) ?? new Set()).add(r.object_id));
+  }
   const dated = roofPermits.flatMap((p) => {
     const d = layerDay(p.finalized_ms === null ? null : Number(p.finalized_ms)) ?? layerDay(p.issued_ms === null ? null : Number(p.issued_ms));
-    return d ? [{ address: p.address, day: d.day }] : [];
+    if (!d) return [];
+    const point = p.lat !== null && p.lon !== null ? { lat: p.lat, lon: p.lon } : null;
+    return [{ address: p.address, day: d.day, point, parcels: permitParcels.get(p.object_id) ?? new Set<string>() }];
   });
 
   for (const b of buildings) {
@@ -249,7 +264,9 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     else if (!one) out.set(b.id, { input: { kind: "unknown", why: "no City parcel at the building" }, address: null });
     else if ((one.address ?? "").trim() === "") out.set(b.id, { input: { kind: "unknown", why: "the parcel has no site address" }, address: null });
     else {
-      const latest = dated.filter((p) => addressMatches(one.address, p.address)).map((p) => p.day).sort().pop();
+      const mine = new Set((byBuilding.get(b.id) ?? []).map((r) => r.object_id));
+      const onParcel = (p: (typeof dated)[number]) => p.point === null || (inCityExtent(p.point) !== false && [...p.parcels].some((o) => mine.has(o)));
+      const latest = dated.filter((p) => addressMatches(one.address, p.address) && onParcel(p)).map((p) => p.day).sort().pop();
       out.set(b.id, { input: latest ? { kind: "permit", date: latest } : { kind: "none" }, address: one.address });
     }
   }

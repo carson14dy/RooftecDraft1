@@ -12,8 +12,6 @@ const DAY = "2026-06-10";
 const CITY_OWNER_TEXT = /SYNTHETIC OWNER/;
 const CITY_MAILING_TEXT = /Example Mailing|Samplecity/;
 const CITY_CONTRACTOR_TEXT = /SYNTHETIC ROOFING/;
-// The permit store's contractor column, named in pieces: this file only seeds an invented value to prove it never reaches the list.
-const CONTRACTOR_COLUMN = ["contractor", "name"].join("_");
 const noon = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d, 12);
 
 // The hail report sits at (43.55, -96.73); the invented buildings lie 0.0008 degrees apart in a row east of it, all inside 1 km.
@@ -49,12 +47,13 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
   }
 
   let permitNo = 4300000;
-  async function permit(address: string, status: string, workClass: string, finalizedMs: number) {
+  async function permit(address: string, status: string, workClass: string, finalizedMs: number, point?: { lat: number; lng: number }) {
     permitNo++;
     await w.pool.query(
-      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, ${CONTRACTOR_COLUMN}, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
-       values ($1, $2, 'Residential Building', $3, $4, $5, 'SYNTHETIC ROOFING WALK CO', 5000, $6, $6, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
-      [permitNo, `SYN-WALK-${permitNo}`, workClass, status, address, finalizedMs],
+      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, point, raw, data_as_of, source_line)
+       values ($1, $2, 'Residential Building', $3, $4, $5, 'SYNTHETIC ROOFING WALK CO', 5000, $6, $6,
+               case when $7::float8 is null then null else st_setsrid(st_makepoint($8::float8, $7::float8), 4326)::geography end, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
+      [permitNo, `SYN-WALK-${permitNo}`, workClass, status, address, finalizedMs, point?.lat ?? null, point?.lng ?? null],
     );
   }
 
@@ -187,6 +186,31 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     expect(order(b.body)).toContain("dnk");
     expect(order(b.body)).toContain("territory");
     expect(order(b.body)).not.toContain("bdnk");
+  });
+
+  it("dates the roof only by a Roof permit whose point lies on the building's own parcel (the drawer's parcel check)", async () => {
+    const DAY2 = "2026-06-12";
+    const same = { lat: 43.4504, lng: -96.5992 };
+    const diff = { lat: 43.4504, lng: -96.5976 };
+    const off = { lat: 43.4504, lng: -96.596 };
+    await report("hail", 1.75, 43.45, -96.6, `${DAY2}T22:00:00Z`);
+    await building("p-same", same, { address: "2100 Walk Ave" });
+    await building("p-diff", diff, { address: "2200 Walk Ave" });
+    await building("p-off", off, { address: "2300 Walk Ave" });
+    // The same address string and a finaled Roof permit each; only the first has its point on the building's parcel.
+    await permit("2100 Walk Ave", "Finaled", "Reshingle", noon(2008, 5, 1), same);
+    // The point lies in the neighbour's parcel (p-same), and for p-off in no stored parcel at all: neither dates the roof.
+    await permit("2200 Walk Ave", "Finaled", "Reshingle", noon(2008, 5, 1), same);
+    await permit("2300 Walk Ave", "Finaled", "Reshingle", noon(2008, 5, 1), { lat: 43.4604, lng: -96.596 });
+    const r = await get(w.ownerA, `day=${DAY2}`);
+    expect(r.status).toBe(200);
+    const row = (k: string) => r.body.rows.find((x: { buildingId: string }) => x.buildingId === ids[k]) as { score: number; parts: Array<{ points: number; label: string }> };
+    expect(row("p-same")).toMatchObject({ score: 68 });
+    expect(row("p-same").parts.map((p) => p.points)).toEqual([53, 15]);
+    for (const k of ["p-diff", "p-off"]) {
+      expect(row(k), k).toMatchObject({ score: 63 });
+      expect(row(k).parts[1]!.label, k).toBe("no City roof record since 2015");
+    }
   });
 
   it("gives the same list when run twice, and honours the limit (at most 500)", async () => {

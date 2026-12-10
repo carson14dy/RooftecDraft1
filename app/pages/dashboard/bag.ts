@@ -5,7 +5,10 @@
 import { STEP_LABELS, type Step } from "@rooftec/domain";
 
 import type { Bag } from "../../ui/runtime";
-import type { GroupCount, LeadsBody, PipelineBody, ProjectsBody } from "../../../server/dashboard-cards";
+import type { GroupCount, LeadsBody, PipelineBody, ProductivityBody, ProjectsBody } from "../../../server/dashboard-cards";
+import type { CalendarFeedBody } from "../../../server/tools/calendar";
+import { productivityKeys } from "./productivity";
+import { scheduleKeys, type SchedView } from "./schedule";
 
 /** A card's data: still loading, cannot be read (error), refused (403), or the API's answer. */
 export type CardData<T> = "loading" | "unavailable" | "denied" | T;
@@ -14,6 +17,14 @@ export interface DashInput {
   pipeline: CardData<PipelineBody>;
   projects: CardData<ProjectsBody>;
   leads: CardData<LeadsBody>;
+  /** A25b: the Calendar feed for the week and the productivity counts. Missing: still loading. */
+  schedule?: CardData<CalendarFeedBody>;
+  productivity?: CardData<ProductivityBody>;
+  /** The schedule's day or week view and the day picked in the strip (YYYY-MM-DD; null is today), with what changes them. */
+  view?: SchedView;
+  selDay?: string | null;
+  onView?: (v: SchedView) => void;
+  onDay?: (iso: string, index: number) => void;
   /** The moment to read the clock at; null before the page has mounted, when every time-dependent text is empty (server and first client render must match). */
   now: Date | null;
   /** The company's IANA time zone (company.time_zone, which A19's business hours read, carried on the viewer). Missing or unreadable: America/Chicago. */
@@ -76,6 +87,21 @@ function periodOf(now: Date, zone?: string) {
   const day = Number(p.get("day"));
   const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.get("weekday") ?? "");
   return { tz, m, day, year: Number(p.get("year")), weekday, short: monthName(m - 1, "short"), long: monthName(m - 1, "long"), lastLong: monthName(m - 2, "long") };
+}
+
+/** Today in the company's zone as YYYY-MM-DD, and the week holding it, Sunday to Saturday (the week the design's strip and the rail's calendar show). */
+export function todayIso(now: Date, zone?: string): string {
+  const q = periodOf(now, zone);
+  return new Date(Date.UTC(q.year, q.m - 1, q.day)).toISOString().slice(0, 10);
+}
+export function weekDays(now: Date, zone?: string): string[] {
+  const q = periodOf(now, zone);
+  return [0, 1, 2, 3, 4, 5, 6].map((i) => new Date(Date.UTC(q.year, q.m - 1, q.day - q.weekday + i)).toISOString().slice(0, 10));
+}
+/** The company-local time as hours (10:12 is 10.2). */
+export function hourNow(now: Date, zone?: string): number {
+  const t = partsOf(now, validZone(zone), { hour: "numeric", minute: "2-digit", hour12: false });
+  return (Number(t.get("hour")) % 24) + Number(t.get("minute")) / 60;
 }
 
 /** The Productivity period: this month so far against all of last month ("Dec 1–9 vs all of November"). */
@@ -188,17 +214,19 @@ export function dashBag(input: DashInput): Bag {
     ...pipelineKeys(input.pipeline),
     ...projectsKeys(input.projects, now, timeZone),
     ...leadsKeys(input.leads),
-    // Schedule (A25b): first use, as the design's panel state; no day or week content.
-    pgSchedPn: { ...PANEL_BASE, first: true, firstText: "Nothing scheduled today." },
-    pgStrip: [], pgDays: [], pgCalCls: "", pgCalAria: day ? `${day}, by the hour.` : "", pgDayPressed: "true", pgWeekPressed: "false", pgShowDay: noop, pgShowWeek: noop,
+    // Schedule (A25b): the Calendar feed's rows; loading, unavailable and denied are the card's own states, never "Nothing scheduled".
+    ...scheduleKeys({
+      feed: input.schedule ?? "loading", days: now ? weekDays(now, timeZone) : [], today: now ? todayIso(now, timeZone) : "", nowHour: now ? hourNow(now, timeZone) : null,
+      view: input.view ?? "day", selDay: input.selDay ?? null, onView: input.onView ?? noop, onDay: input.onDay ?? noop,
+    }, day ? `${day}, by the hour.` : ""),
     pgOvOpen: false, pgOvText: "", pgOvAria: "", pgOvGo: noop,
-    // Productivity (A25b): no cards, no pace line; the report link and the revenue totals stay off (the totals switch is off).
+    // Productivity (A25b): the six counts against last month; the report link and the revenue totals stay off (the totals switch is off).
     pgDateLine: at(dateLine), pgProdPeriod: at(prodPeriod), pgStatsAria: at(statsAria),
     pgWeekAria: at(weekAria), pgNowTime: at(nowTime), pgNowLabel: at((d, z) => `Now ${nowTime(d, z)}`), pgNowMark: at((d, z) => `Now ${nowTime(d, z)}`),
     pgRevHead: at((d, z) => `Company totals, ${periodOf(d, z).long}: `), pgBoardHead: at((d, z) => `Leaderboard, ${periodOf(d, z).long}`),
     // No clock reaches the Dashboard yet (the data has none), so the banner stays out.
     pgClockBanner: null,
-    pgReportsOn: false, pgProdLine: "", pgStats: [],
+    pgReportsOn: false, ...productivityKeys(input.productivity ?? "loading"),
     pgRevOn: false, pgRevHint: false, pgRevPlain: false, pgRevPaid: "", pgRevOwed: "", pgRevPaidAria: "", pgRevOwedAria: "",
     // Approvals and Paperwork dates (A26): the design's empty groups, without a count.
     pgAp: { title: "Waiting on you", sub: "Approvals and your own drafts", groups: [

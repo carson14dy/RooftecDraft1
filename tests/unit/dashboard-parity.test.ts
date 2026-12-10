@@ -4,7 +4,8 @@ import { dashBag } from "../../app/pages/dashboard/bag";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
-import type { HomeProject, LeadsBody, PipelineBody, ProjectsBody } from "../../server/dashboard-cards";
+import type { HomeProject, LeadsBody, PipelineBody, ProductivityBody, ProjectsBody } from "../../server/dashboard-cards";
+import type { CalendarFeedBody, CalendarFeedEvent } from "../../server/tools/calendar";
 
 // A25a: the Dashboard's page bag, fed the design registry's values, gives the same card keys as the design's own logic (the Owner, a fresh
 // story). The sample render stays on the design logic; this test is what keeps the production page bag and the design from drifting.
@@ -18,13 +19,17 @@ const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Ar
 const NOW = new Date("2026-11-14T16:12:00Z"); // the design's own day: Saturday Nov 14, 10:12 am Central
 
 /** The design's bag and its registry, evaluated afresh (the logic sets the page constant when first loaded). */
-async function design() {
+async function design(opts: { week?: boolean; viewAs?: string } = {}) {
   vi.resetModules();
+  // The design keeps its day or week choice in browser storage; a small stand-in holds it for this one evaluation.
+  const kv = new Map<string, string>(opts.week ? [["rooftec.dash.view", "week"]] : []);
+  vi.stubGlobal("window", { localStorage: { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k) } });
   const s = await screens["../../app/ui/generated/Artboard-brj7.tsx"]!();
   const l = await logics["../../app/ui/legacy/Artboard-brj7.logic.ts"]!();
   const registry = await import("../../fixtures/canvas/registry");
-  const host = new DcHost({ file: "Artboard-brj7", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) });
+  const host = new DcHost({ file: "Artboard-brj7", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: opts.viewAs ?? "owner" }) });
   const { bag, error } = host.bag();
+  vi.unstubAllGlobals();
   expect(error, "renderVals").toBeNull();
   return { bag: bag as Bag, registry };
 }
@@ -94,5 +99,99 @@ describe("the Dashboard's page bag equals the design logic's on the registry's v
     expect(got.pgOppOpen).toBe(want.pgOppOpen);
     expect(got.pgLeadsNow).toBe(want.pgLeadsNow);
     expect(got.pgMapOn).toBe(want.pgMapOn);
+  }, 30_000);
+});
+
+// A25b: the schedule and productivity keys. The feed is built from the design registry's own week (Sunday Nov 8 to Saturday Nov 14), so the
+// production bag and the design logic are fed the same appointments. Compared: the strip, the day heads, the view buttons and labels, and each
+// appointment's time, title, span and place on the grid and in the agenda (Sunday to Friday). Not compared, because the design's logic carries
+// them and the Calendar feed cannot: the to-do rows and their ticks, gates and actions, the overdue list, the design's own hrefs, Saturday's
+// grid (the design fixes today's grid at 10 am to 8 pm and adds sample to-dos), the design's hour reading (a start under 7 is read as pm; the feed
+// carries 24-hour times, converted here), the badge a design "kind" wears, and the count of a day (it counts the to-dos).
+const KIND: Record<string, { kind: string; source: CalendarFeedEvent["source"] }> = {
+  "Roof inspection": { kind: "inspection", source: "booking" }, "Estimate review": { kind: "estimate_review", source: "booking" }, Install: { kind: "install", source: "schedule" },
+  "First visit": { kind: "visit", source: "visit" }, Canvass: { kind: "office", source: "calendar" }, "Closeout walk": { kind: "closeout", source: "calendar" }, Delivery: { kind: "delivery", source: "calendar" },
+};
+const hhmm = (s: string) => { const [h, m] = s.split(":").map(Number); const hh = h! < 7 ? h! + 12 : h!; return `${String(hh).padStart(2, "0")}:${String(m).padStart(2, "0")}`; };
+
+describe("the schedule and productivity keys equal the design logic's on the registry's values (A25b)", () => {
+  const feedOf = (R2: Record<string, any>): CalendarFeedBody => ({
+    from: "2026-11-08", to: "2026-11-14", chips: [], undated: [],
+    events: R2.WEEK.flatMap((d: any, i: number) => d.items.filter((it: any) => !it.todo).map((it: any, j: number): CalendarFeedEvent => {
+      const k = KIND[it.kind] ?? { kind: "office", source: "calendar" as const };
+      const day = `2026-11-${String(8 + i).padStart(2, "0")}`;
+      return { source: k.source, id: `w${i}-${j}`, kind: k.kind, title: it.title, startsOn: day, endsOn: day, startTime: hhmm(it.at), endTime: it.end ? hhmm(it.end) : null, state: "confirmed", projectId: null, jobNumber: null };
+    })),
+  });
+  const base = { pipeline: "loading", projects: "loading", leads: "loading", now: NOW } as const;
+  const evRows = (days: Bag[], i: number, key: "items" | "agenda") => (days.find((d) => d.idx === i)![key] as Bag[]).filter((r) => r.isEv || (key === "agenda" && r.isItem && !r.isTd)).filter((r) => !r.isTd)
+    .map((r) => ({ when: r.when, title: key === "agenda" ? r.title : r.t, ...(key === "items" ? { span: r.span, top: r.top, h: r.h } : {}) }));
+
+  it("the day view: the strip, the labels, the buttons and Sunday to Friday's grid rows", async () => {
+    const { bag: want, registry } = await design();
+    const feed = feedOf(registry as unknown as Record<string, any>);
+    const got = dashBag({ ...base, schedule: feed });
+    expect(got.pgStrip.map((d: Bag) => [d.w, d.n, d.on, d.cls, d.label])).toEqual(want.pgStrip.map((d: Bag) => [d.w, d.n, d.on, d.cls, d.label]));
+    for (const k of ["pgDayPressed", "pgWeekPressed", "pgCalCls", "pgCalAria"]) expect(got[k], k).toBe(want[k]);
+    expect(got.pgDays.map((d: Bag) => d.head)).toEqual(want.pgDays.map((d: Bag) => d.head));
+    expect(got.pgSchedPn).toMatchObject({ ready: true });
+    // Every other day, picked in turn (the design shows one day in this view).
+    for (let i = 0; i < 6; i++) {
+      const sel = dashBag({ ...base, schedule: feed, selDay: `2026-11-${String(8 + i).padStart(2, "0")}` });
+      const wantDay = (registry as any).WEEK[i];
+      expect(sel.pgDays[0].head).toBe(`${wantDay.day}, ${wantDay.date}`);
+      expect(evRows(sel.pgDays, i, "items").length, "day " + i).toBe(wantDay.items.filter((it: any) => !it.todo).length);
+    }
+  }, 30_000);
+
+  it("the week view: the label, the heads, and each appointment's time, title, span and place", async () => {
+    const { bag: want, registry } = await design({ week: true });
+    const feed = feedOf(registry as unknown as Record<string, any>);
+    const got = dashBag({ ...base, schedule: feed, view: "week" });
+    for (const k of ["pgDayPressed", "pgWeekPressed", "pgCalCls", "pgCalAria"]) expect(got[k], k).toBe(want[k]);
+    expect(got.pgDays.map((d: Bag) => [d.idx, d.sid, d.head, d.today, d.selCls])).toEqual(want.pgDays.map((d: Bag) => [d.idx, d.sid, d.head, d.today, d.selCls]));
+    for (let i = 0; i < 6; i++) {
+      const g = got.pgDays.find((d: Bag) => d.idx === i)!;
+      const w = want.pgDays.find((d: Bag) => d.idx === i)!;
+      expect(evRows(got.pgDays, i, "items"), "grid " + i).toEqual(evRows(want.pgDays, i, "items"));
+      expect(evRows(got.pgDays, i, "agenda"), "agenda " + i).toEqual(evRows(want.pgDays, i, "agenda"));
+      expect(g.hours, "hours " + i).toEqual(w.hours);
+      expect(g.empty).toBe(!(registry as any).WEEK[i].items.some((it: any) => !it.todo) && w.empty);
+    }
+    expect(evRows(got.pgDays, 1, "items")).toHaveLength(2); // Monday's two appointments are compared, not an empty list
+    // Today carries the Now row in the week agenda in both.
+    expect(got.pgDays[6].agenda.filter((r: Bag) => r.isNow)).toHaveLength(1);
+    expect(want.pgDays[6].agenda.filter((r: Bag) => r.isNow)).toHaveLength(1);
+    expect(got.pgNowMark).toBe(want.pgNowMark);
+  }, 30_000);
+
+  const prodOf = (R2: Record<string, any>, who?: string): ProductivityBody => {
+    const keys = ["leads", "inspections", "proposals", "agreements", "installs", "calls"];
+    const rows = R2.COUNTS.productivity.map((p: [string, number, number], i: number) => ({ key: keys[i], thisMonth: i === 0 ? R2.COUNTS.leadsFiledThisMonth : p[1], lastMonth: p[2] }));
+    const body: ProductivityBody = { period: { thisStart: "2026-11-01", thisEnd: "2026-11-14", lastStart: "2026-10-01", lastEnd: "2026-10-31", dayOfMonth: 14, daysInMonth: 30 }, rows };
+    if (who) body.mine = rows.map((r: { key: string }, i: number) => ({ key: r.key, thisMonth: R2.COUNTS.productivitySales[who][i], lastMonth: 0 }));
+    return body;
+  };
+  // The design's names, with the one the reading changes ("Follow-up calls" is every call logged on a job: "Calls logged").
+  const named = (s: Bag) => ({ ...s, name: s.name === "Calls logged" ? "Follow-up calls" : s.name });
+  const pick = (s: Bag) => ({ name: s.name, big: s.big, cmp: s.cmp, note: s.note, w: s.w, gap: s.gap, behind: s.behind, tip: s.tip, sr: s.sr, hasMine: s.hasMine, mine: s.hasMine ? s.mine : "" }); // the design stringifies a missing count ("null")
+
+  it("the Owner's six stat cards, the pace line and the period", async () => {
+    const { bag: want, registry } = await design();
+    const got = dashBag({ ...base, productivity: prodOf(registry as unknown as Record<string, any>) });
+    expect(got.pgStats.map((s: Bag) => pick(named(s)))).toEqual(want.pgStats.map((s: Bag) => pick(s)));
+    expect(got.pgProdLine).toBe(want.pgProdLine);
+    expect(got.pgProdPeriod).toBe(want.pgProdPeriod);
+    expect(got.pgStatsAria).toBe(want.pgStatsAria);
+    expect(got.pgReportsOn).toBe(false); // the design shows the report link to a role that reads Reports; A25a keeps it off
+  }, 30_000);
+
+  it("Sales' own counts", async () => {
+    const { bag: want, registry } = await design({ viewAs: "sales-gabe" });
+    const R2 = registry as unknown as Record<string, any>;
+    const got = dashBag({ ...base, productivity: prodOf(R2, "gabe") });
+    // The design adds the leads Gabe filed in the walk (none yet); the counts are the registry's.
+    expect(got.pgStats.map((s: Bag) => [s.hasMine, s.mine])).toEqual(want.pgStats.map((s: Bag) => [s.hasMine, s.mine]));
+    expect(got.pgStats.every((s: Bag) => s.hasMine)).toBe(true);
   }, 30_000);
 });

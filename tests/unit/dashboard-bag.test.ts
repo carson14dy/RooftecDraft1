@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import type { Bag } from "../../app/ui/runtime";
 import { dashBag, dateLine, nowTime, prodPeriod, statsAria, weekAria, whenText, type DashInput } from "../../app/pages/dashboard/bag";
-import type { LeadsBody, PipelineBody, ProjectsBody } from "../../server/dashboard-cards";
+import type { LeadsBody, PipelineBody, ProductivityBody, ProjectsBody } from "../../server/dashboard-cards";
+import type { CalendarFeedBody, CalendarFeedEvent } from "../../server/tools/calendar";
 
 // A25a: the Dashboard's page bag. The keys come from the generated screen itself, so a key the screen adds is caught here.
 const src = readFileSync(new URL("../../app/ui/generated/_pages/Artboard-brj7.tsx", import.meta.url), "utf8").split("\n");
@@ -29,12 +31,43 @@ const projects: ProjectsBody = { projects: [
 const leads: LeadsBody = { opportunities: 4, inLeads: 2 };
 const now = new Date("2026-12-09T16:00:00Z");
 
+// A25b: a week of the Calendar feed (Sunday Dec 6 to Saturday Dec 12, 2026) and this month's counts, on Wed Dec 9, 12:05 pm Central.
+const ev = (o: Partial<CalendarFeedEvent> & Pick<CalendarFeedEvent, "id" | "title" | "startsOn">): CalendarFeedEvent => ({
+  source: "calendar", kind: "office", endsOn: o.startsOn, startTime: null, endTime: null, state: "confirmed", projectId: null, jobNumber: null, ...o,
+});
+const P1 = "11111111-1111-1111-1111-111111111111";
+const feed: CalendarFeedBody = {
+  from: "2026-12-06", to: "2026-12-12",
+  events: [
+    ev({ id: "e-install", source: "schedule", kind: "install", title: "Install P-1001", startsOn: "2026-12-08", endsOn: "2026-12-10", projectId: P1, jobNumber: "P-1001", readOnly: true }),
+    ev({ id: "e-visit", source: "visit", kind: "visit", title: "Visit P-1001", startsOn: "2026-12-09", startTime: "09:00", endTime: "10:30", projectId: P1, jobNumber: "P-1001", readOnly: true }),
+    ev({ id: "e-noend", source: "booking", kind: "inspection", title: "Roof inspection", startsOn: "2026-12-09", startTime: "14:00", endTime: null }),
+    ev({ id: "e-allday", kind: "office", title: "Supplier day", startsOn: "2026-12-09" }),
+    ev({ id: "e-cancelled", kind: "delivery", title: "Delivery cancelled", startsOn: "2026-12-09", startTime: "11:00", endTime: "12:00", state: "cancelled" }),
+    ev({ id: "e-declined", source: "visit", kind: "visit", title: "Visit declined", startsOn: "2026-12-09", startTime: "13:00", state: "declined" }),
+    ev({ id: "e-early", kind: "delivery", title: "Early delivery", startsOn: "2026-12-11", startTime: "06:30", endTime: "07:30", state: "tentative" }),
+  ],
+  chips: [{ kind: "sd_signing", category: "legal", label: "SD signing window ends", jobNumber: "P-1001", projectId: P1, sourceId: "k1", day: "2026-12-09" }],
+  undated: [{ kind: "ftc", category: "legal", label: "FTC cancellation window ends", jobNumber: "P-1002", projectId: P1, sourceId: "k2", unknownReason: "holiday table" }],
+};
+const prod: ProductivityBody = {
+  period: { thisStart: "2026-12-01", thisEnd: "2026-12-10", lastStart: "2026-11-01", lastEnd: "2026-11-30", dayOfMonth: 10, daysInMonth: 31 },
+  rows: [
+    { key: "leads", thisMonth: 3, lastMonth: 10 }, { key: "inspections", thisMonth: 5, lastMonth: 10 }, { key: "proposals", thisMonth: 0, lastMonth: 0 },
+    { key: "agreements", thisMonth: 1, lastMonth: 4 }, { key: "installs", thisMonth: 4, lastMonth: 4 }, { key: "calls", thisMonth: 0, lastMonth: 6 },
+  ],
+};
+const fed = { pipeline, projects, leads, schedule: feed, productivity: prod, now: new Date("2026-12-09T18:05:00Z") };
+
 const states: Array<[string, DashInput]> = [
   ["data", { pipeline, projects, leads, now }],
   ["empty data", { pipeline, projects: { projects: [] }, leads: { opportunities: 0, inLeads: 0 }, now }],
   ["loading", { pipeline: "loading", projects: "loading", leads: "loading", now }],
   ["unavailable", { pipeline: "unavailable", projects: "unavailable", leads: "unavailable", now }],
-  ["denied", { pipeline: "denied", projects: "denied", leads: "denied", now }],
+  ["denied", { pipeline: "denied", projects: "denied", leads: "denied", schedule: "denied", productivity: "denied", now }],
+  ["feeds", fed],
+  ["feeds, week view", { ...fed, view: "week" }],
+  ["feeds, empty week", { ...fed, schedule: { from: "2026-12-06", to: "2026-12-12", events: [], chips: [], undated: [] }, productivity: { ...prod, rows: prod.rows.map((r) => ({ ...r, thisMonth: 0, lastMonth: 0 })) } }],
 ];
 const input = (i: number): DashInput => states[i]![1];
 
@@ -189,5 +222,187 @@ describe("A25a: the date line, the period and the clocks banner", () => {
     expect(b.pgDateLine).toBe("Wednesday, December 9 · 12:05 pm Central");
     expect(b.pgProdPeriod).toBe("Dec 1–9 vs all of November");
     expect(b.pgClockBanner).toBeNull();
+  });
+});
+
+describe("A25b: the schedule from the Calendar feed", () => {
+  const day = (b: Bag, i: number) => b.pgDays.find((d: any) => d.idx === i);
+  const week = () => dashBag({ ...fed, view: "week" });
+
+  it("shows the week Sunday to Saturday in the company's zone, with the strip, today and the pressed view", () => {
+    const b = dashBag(fed);
+    expect(b.pgStrip.map((d: any) => [d.w, d.n, d.on, d.cls])).toEqual([["Sun", "6", "false", ""], ["Mon", "7", "false", ""], ["Tue", "8", "false", ""], ["Wed", "9", "true", " is-today"], ["Thu", "10", "false", ""], ["Fri", "11", "false", ""], ["Sat", "12", "false", ""]]);
+    expect(b.pgStrip[3].label).toBe("Wednesday, Dec 9, today. Show this day");
+    expect(b.pgSchedPn).toMatchObject({ ready: true, first: false, loading: false, unavailable: false });
+    expect(b.pgDayPressed).toBe("true");
+    expect(b.pgWeekPressed).toBe("false");
+    expect(b.pgDays.map((d: any) => d.head)).toEqual(["Wednesday, Dec 9"]);
+    expect(b.pgCalAria).toBe("Wednesday, Dec 9, today, by the hour.");
+    expect(week().pgDays.map((d: any) => d.head)).toEqual(["Sunday, Dec 6", "Monday, Dec 7", "Tuesday, Dec 8", "Wednesday, Dec 9", "Thursday, Dec 10", "Friday, Dec 11", "Saturday, Dec 12"]);
+    expect(week()).toMatchObject({ pgCalCls: " is-week", pgDayPressed: "false", pgWeekPressed: "true", pgCalAria: "This week, Sunday Dec 6 to Saturday Dec 12, as a list, one day after another." });
+  });
+
+  it("the rows equal the feed's events: all-day first, timed in order, cancelled and declined hidden, nothing at 12:00", () => {
+    const wed = day(week(), 3);
+    expect(wed.agenda.filter((r: any) => r.isItem).map((r: any) => [r.when, r.title])).toEqual([
+      ["All day", "Install P-1001"], ["All day", "Supplier day"], ["All day", "P-1001 SD signing window ends"], ["9:00 am", "Visit P-1001"], ["2:00 pm", "Roof inspection"],
+    ]);
+    expect(wed.count).toBe("5 items");
+    expect(wed.all.some((r: any) => /Delivery cancelled|declined/.test(r.title))).toBe(false);
+    expect(wed.all.some((r: any) => r.when === "12:00 pm")).toBe(false);
+    // The day view's grid holds only the timed rows; an all-day row has no place on it and is listed under it.
+    const d = day(dashBag(fed), 3);
+    expect(d.items.filter((r: any) => r.isEv).map((r: any) => [r.t, r.span])).toEqual([["Visit P-1001", "9–10:30 am"], ["Roof inspection", "2–3 pm"]]);
+    expect(d.agenda.map((r: any) => r.title)).toEqual(["Install P-1001", "Supplier day", "P-1001 SD signing window ends"]);
+    expect(d).toMatchObject({ showGrid: true, weekView: true, empty: false });
+  });
+
+  it("a multi-day entry is an all-day row on every day it spans; a chip sits on its day; undated chips are left off", () => {
+    const b = week();
+    const subs = [2, 3, 4].map((i) => day(b, i).all.find((r: any) => r.title === "Install P-1001").sub);
+    expect(subs).toEqual(["Install, Day 1 of 3", "Install, Day 2 of 3", "Install, Day 3 of 3"]);
+    expect([0, 1, 5, 6].some((i) => day(b, i).all.some((r: any) => r.title === "Install P-1001"))).toBe(false);
+    expect(b.pgDays.flatMap((d: any) => d.all).some((r: any) => /FTC/.test(r.title))).toBe(false);
+    expect(day(b, 3).all.find((r: any) => /SD signing/.test(r.title))).toMatchObject({ href: `/projects/${P1}`, sym: "rts-agreement" });
+  });
+
+  it("links a row to its job when it has one, and to the Calendar when it has not", () => {
+    const wed = day(week(), 3);
+    expect(wed.all.find((r: any) => r.title === "Visit P-1001").href).toBe(`/projects/${P1}`);
+    expect(wed.all.find((r: any) => r.title === "Supplier day").href).toBe("/tools#tool-cal");
+  });
+
+  it("widens the grid to the earliest and latest event and, for today, the current hour; an empty day says so", () => {
+    const b = week();
+    expect(day(b, 4).hours[0].t).toBe("8 am");
+    expect(day(b, 5).hours[0].t).toBe("6 am"); // the 6:30 am delivery
+    expect(day(b, 5).all[0]).toMatchObject({ sub: "Delivery, Tentative", when: "6:30 am" });
+    expect(day(b, 3).hours.map((h: any) => h.t)[0]).toBe("8 am");
+    const early = dashBag({ ...fed, now: new Date("2026-12-09T10:20:00Z") }); // 4:20 am Central
+    expect(day(early, 3).hours[0].t).toBe("4 am");
+    expect(day(b, 0)).toMatchObject({ empty: true, count: "", showGrid: false, weekView: false });
+  });
+
+  it("puts the Now row in the week agenda on today only, by the real time", () => {
+    const b = week();
+    const at = (i: number) => day(b, i).agenda.findIndex((r: any) => r.isNow);
+    // 12:05 pm: after the three all-day rows and the 9:00 am visit, before the 2:00 pm inspection.
+    expect(at(3)).toBe(4);
+    expect([0, 1, 2, 4, 5, 6].map(at)).toEqual([-1, -1, -1, -1, -1, -1]);
+    expect(b.pgNowMark).toBe("Now 12:05");
+    const late = dashBag({ ...fed, view: "week", now: new Date("2026-12-09T23:30:00Z") }); // 5:30 pm
+    expect(day(late, 3).agenda.findIndex((r: any) => r.isNow)).toBe(5);
+    const dayView = day(dashBag(fed), 3);
+    expect(dayView.agenda.some((r: any) => r.isNow)).toBe(false);
+    expect(dayView.nowTop).toBe(`${Math.round((12 + 5 / 60 - 8) * 80) + 10}px`);
+  });
+
+  it("the picked day is the one shown, and the buttons report the view and the day", () => {
+    const calls: unknown[] = [];
+    const b = dashBag({ ...fed, selDay: "2026-12-11", onView: (v) => calls.push(v), onDay: (iso, i) => calls.push([iso, i]) });
+    expect(b.pgDays.map((d: any) => d.head)).toEqual(["Friday, Dec 11"]);
+    expect(b.pgCalAria).toBe("Friday, Dec 11, by the hour.");
+    expect(b.pgStrip.map((d: any) => d.on)).toEqual(["false", "false", "false", "false", "false", "true", "false"]);
+    b.pgShowWeek();
+    b.pgShowDay(); // already the day view: no call
+    b.pgStrip[1].pick();
+    expect(calls).toEqual(["week", ["2026-12-07", 1]]);
+    expect(dashBag({ ...fed, selDay: "2027-01-01" }).pgDays.map((d: any) => d.head)).toEqual(["Wednesday, Dec 9"]);
+  });
+
+  it("loading, unavailable and denied are the card's own states, never an empty schedule", () => {
+    for (const [feedIn, key] of [["loading", "loading"], ["unavailable", "unavailable"], ["denied", "unavailable"]] as const) {
+      const b = dashBag({ ...fed, schedule: feedIn });
+      expect(b.pgSchedPn).toMatchObject({ ready: false, first: false, [key]: true });
+      expect(b.pgDays).toEqual([]);
+      expect(b.pgStrip).toEqual([]);
+      expect(JSON.stringify(b.pgSchedPn)).not.toMatch(/Nothing scheduled/);
+    }
+    expect(dashBag({ ...fed, schedule: {} as any }).pgSchedPn).toMatchObject({ unavailable: true, ready: false });
+    expect(dashBag({ ...fed, now: null }).pgSchedPn).toMatchObject({ ready: false, loading: true });
+    expect(dashBag({ ...fed, now: null }).pgDays).toEqual([]);
+  });
+
+  it("keeps the clock banner off, and the day's rows hold no design sample text", () => {
+    expect(dashBag(fed).pgClockBanner).toBeNull();
+    const text = JSON.stringify(week().pgDays.map((d: any) => d.all));
+    expect(text).not.toMatch(/Gabe|Canvass|Morgan|P-1041|P-1039|Brandon/);
+  });
+});
+
+describe("A25b: productivity", () => {
+  const stat = (b: Bag, name: string) => b.pgStats.find((s: any) => s.name === name);
+
+  it("reads the six rows in order, with the real month names and the server's period", () => {
+    const b = dashBag(fed);
+    expect(b.pgStats.map((s: any) => s.name)).toEqual(["Leads filed", "Inspections", "Proposals sent", "Agreements signed", "Installs", "Calls logged"]);
+    expect(b.pgStats.map((s: any) => [s.big, s.cmp])).toEqual([["3", "/ 10"], ["5", "/ 10"], ["0", "/ 0"], ["1", "/ 4"], ["4", "/ 4"], ["0", "/ 6"]]);
+    expect(b.pgProdPeriod).toBe("Dec 1–10 vs all of November");
+    expect(b.pgStatsAria).toBe("Work done, December 1 to 10, against all of November");
+    expect(b.pgReportsOn).toBe(false);
+    expect(b.pgStats.every((s: any) => s.go.startsWith("/pipeline#stage-") && !s.hasMine)).toBe(true);
+  });
+
+  it("is behind when this month's share of last month is under the month's pace (10 of 31 days)", () => {
+    const b = dashBag(fed);
+    expect(b.pgStats.map((s: any) => s.behind)).toEqual([true, false, false, true, false, true]);
+    expect(stat(b, "Leads filed")).toMatchObject({ note: "7 to match", tip: "7 more by Dec 31 to match November", w: "30%", gap: "2.3%" });
+    expect(stat(b, "Inspections")).toMatchObject({ note: "On pace", tip: "On pace to match November", w: "50%", gap: "0.0%" });
+    expect(stat(b, "Installs")).toMatchObject({ w: "100%", behind: false });
+    expect(b.pgProdLine).toBe("3 of 6 behind November’s pace");
+    expect(stat(b, "Leads filed").sr).toBe("3 done, 10 in November, 30 percent of November, behind pace");
+  });
+
+  it("last month at 0 is not behind and says so, with no NaN or Infinity", () => {
+    const s = stat(dashBag(fed), "Proposals sent");
+    expect(s).toMatchObject({ behind: false, note: "None last month", tip: "None last month, so there is no pace to match", w: "0%", gap: "0.0%" });
+    const n = stat(dashBag({ ...fed, productivity: { ...prod, rows: prod.rows.map((r) => ({ ...r, thisMonth: 2, lastMonth: 0 })) } }), "Leads filed");
+    expect(n).toMatchObject({ behind: false, w: "100%", big: "2" });
+    const zero = dashBag({ ...fed, productivity: { ...prod, rows: prod.rows.map((r) => ({ ...r, thisMonth: 0, lastMonth: 0 })) } });
+    expect(zero.pgProdLine).toBe("All 6 on November’s pace");
+  });
+
+  it("says all six are on pace only when they are", () => {
+    const on = dashBag({ ...fed, productivity: { ...prod, rows: prod.rows.map((r) => ({ ...r, thisMonth: 10, lastMonth: 10 })) } });
+    expect(on.pgProdLine).toBe("All 6 on November’s pace");
+    // A month name follows the period, not the device: January's counts read against December.
+    const jan = { ...prod, period: { thisStart: "2027-01-01", thisEnd: "2027-01-02", lastStart: "2026-12-01", lastEnd: "2026-12-31", dayOfMonth: 2, daysInMonth: 31 } };
+    const j = dashBag({ ...fed, productivity: jan });
+    expect(j.pgProdPeriod).toBe("Jan 1–2 vs all of December");
+    expect(j.pgProdLine).toMatch(/December’s pace$/);
+  });
+
+  it("a row the server did not send is unknown, never 0, and the line does not claim a pace", () => {
+    const b = dashBag({ ...fed, productivity: { ...prod, rows: prod.rows.filter((r) => r.key !== "calls") } });
+    expect(stat(b, "Calls logged")).toMatchObject({ big: "–", cmp: "/ –", behind: false, hasMine: false });
+    expect(b.pgStats).toHaveLength(6);
+    expect(b.pgProdLine).toBe("1 of 6 counts cannot be shown right now");
+  });
+
+  it("Sales read their own count beside each; others have none", () => {
+    const mine = prod.rows.map((r, i) => ({ ...r, thisMonth: i, lastMonth: 1 }));
+    const b = dashBag({ ...fed, productivity: { ...prod, mine } });
+    expect(b.pgStats.map((s: any) => [s.hasMine, s.mine])).toEqual([[true, "0"], [true, "1"], [true, "2"], [true, "3"], [true, "4"], [true, "5"]]);
+    expect(b.pgStats[3].aria).toContain("Yours: 3");
+    expect(dashBag(fed).pgStats.map((s: any) => s.hasMine)).toEqual([false, false, false, false, false, false]);
+  });
+
+  it("loading, unavailable and denied show no counts and never a pace", () => {
+    for (const p of ["loading", "unavailable", "denied"] as const) {
+      const b = dashBag({ ...fed, productivity: p });
+      expect(b.pgStats, p).toEqual([]);
+      expect(b.pgProdLine, p).not.toMatch(/pace/);
+    }
+    expect(dashBag({ ...fed, productivity: "loading" }).pgProdLine).toBe("Loading the counts…");
+    expect(dashBag({ ...fed, productivity: "denied" }).pgProdPeriod).toBe("Dec 1–9 vs all of November"); // the clock's own wording
+  });
+});
+
+describe("A25b: the Team Hub and the leads map stay as A25a left them", () => {
+  it.each([["no feeds", input(0)], ["feeds", fed]])("Team Hub is the first-use state and the map is unchanged: %s", (_n, i) => {
+    const b = dashBag(i);
+    expect([b.pgCrew, b.pgBoardRows, b.pgBoardCols, b.pgChats]).toEqual([[], [], [], []]);
+    expect([b.pgBoardCaption, b.pgUnread]).toEqual(["", "–"]);
+    expect(b).toMatchObject({ kitMapShow: false, pgLegend: [], pgRefOn: false, pgRefNote: "", pgMapOn: true, pgOppOpen: 4, pgLeadsNow: 2 });
   });
 });

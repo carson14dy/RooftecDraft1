@@ -39,8 +39,8 @@ type DncChannel = (typeof CHANNELS)[number];
 
 
 /** Jobs in scope, never a deleted one (A47; the opt-out read in stateOf is not scoped and still counts a deleted job). Sales: jobs they sold or are accountable for ($1 is their user id); everyone else with the action: every job ($1 null). */
-const JOB_SCOPE = "(p.deleted_at is null and ($1::text is null or p.sold_by = $1 or p.accountable_user_id = $1))";
-const scopeParam = (actor: Actor): string | null => (actor.role === "estimator" ? actor.userId : null);
+export const JOB_SCOPE = "(p.deleted_at is null and ($1::text is null or p.sold_by = $1 or p.accountable_user_id = $1))";
+export const scopeParam = (actor: Actor): string | null => (actor.role === "estimator" ? actor.userId : null);
 
 interface JobRow {
   project_id: string;

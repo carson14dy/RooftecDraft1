@@ -27,9 +27,12 @@ const LIFECYCLE = [
   "accepted_at", "accepted_evidence_id", "acceptance_key", "closed_by", "closed_at", "revision", "updated_at",
   // T13 (migration 014): a version issued by a confirmed manual delivery.
   "issued_by", "issued_at", "issued_delivery_id",
+  // A31b (migration 059): a draft returned by its own preparer.
+  "withdrawn",
 ];
 const APP_UPDATABLE = [
   "state", "state_reason", "approved_snapshot_sha256", "document_sha256", "valid_until", "accepted_evidence_id", "acceptance_key", "issued_delivery_id",
+  "withdrawn",
 ];
 const T12_TABLES = ["estimate_option", "estimate_version", "estimate_version_measurement", "estimate_version_price_event", "estimate_document"];
 
@@ -275,9 +278,9 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
       await expect(
         tx(owner, async (c) => {
           const d2 = await rawDocument(c, wrong.id);
-          await rawApprove(c, wrong.id, d2.rows[0]!.sha256, "(now() at time zone 'America/Chicago')::date + hold_days + 1");
+          await rawApprove(c, wrong.id, d2.rows[0]!.sha256, "(now() at time zone 'America/Chicago')::date - 1");  // A31b: a date after the approval day is now a typed one; only a date before it is refused
         }),
-      ).rejects.toThrow(/valid_until is the approval day/);
+      ).rejects.toThrow(/valid_until is on or after the approval day/);
       // The document guard: only an active Owner/Admin (or a Project manager, for a quote) renders it, and only while its version is a draft.
       const est = await draft();
       await expect(tx(w.estimatorA.userId, (c) => rawDocument(c, est.id))).rejects.toThrow(/only an active Owner, Admin or Project manager renders/);

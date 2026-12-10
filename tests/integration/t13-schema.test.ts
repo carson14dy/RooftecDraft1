@@ -81,7 +81,7 @@ describe.skipIf(!hasDatabase)("T13: the agreement schema in raw SQL", () => {
     );
     expect(Object.fromEntries(cols.map((r) => [r.t, r.c.split(",")]))).toEqual({
       agreement: [
-        "acceptance_evidence_id", "cancellation_file_id", "cancellation_method", "cancellation_note", "cancellation_received_at", "cancellation_sent_at",
+        "acceptance_evidence_id", "cancellation_file_id", "cancellation_method", "cancellation_note", "cancellation_postmark_unreadable", "cancellation_received_at", "cancellation_sent_at",
         "execution_key", "hold_override_reason", "hold_release_kind", "oral_notice_at", "oral_notice_by", "refund_due_by", "state", "void_reason",
       ],
       agreement_signature: ["ack_returned_file_id", "notice_acknowledged_at"],

@@ -255,7 +255,7 @@ describe.skipIf(!hasDatabase)("A47: delete for good", () => {
   it("a deleted job's photo, job document and payment document answer 404 by id to everyone but the Owner or an Admin", async () => {
     const { projectId } = await deleted();
     await seed("photo", "project_id", projectId);
-    await seed("job_document", "project_id", projectId, { kind: "'permit'" }); // A28: a permit is the kind every role who may open the job opens
+    await seed("job_document", "project_id", projectId);
     await seed("payment_document", "project_id", projectId);
     const ids = {
       photos: (await w.pool.query("select id from photo where project_id = $1", [projectId])).rows[0].id,

@@ -186,10 +186,11 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   const jobNumber = head.jobNumber;
   const tabHref = (k: string) => projectTabHref(k, jobId);
-  // A tab is drawn, and linked to from the page, only where the person's access to its area is not "none" (GET /api/me/access). Until that
-  // answer is read only Payments (Owner/Admin alone today) is held back.
-  const levels = i.data.levels ?? null;
-  const mayOpen = (tab: string): boolean => (levels ? (levels[tab] ?? "full") !== "none" : tab !== "payments");
+  // Every tab is drawn for every role, and linked to, as the pinned design draws them (the `role-overview-gc` golden draws all eight; delta 6 F2.3):
+  // a page the role cannot open shows its own refusal when the person lands on it. OPEN QUESTION FOR CARSON: should a tab a role has no
+  // access to ("none" in GET /api/me/access, today Payments for every role but the Owner/Admin) be left out of the bar? Until he decides
+  // the seam stays (`frameValues` takes mayOpen) and the page passes an always-true answer, so the access answer (i.data.levels) changes nothing drawn.
+  const mayOpen = (_tab: string): boolean => true;
   const retired = head.status === "retired";
 
   // ---- the frame

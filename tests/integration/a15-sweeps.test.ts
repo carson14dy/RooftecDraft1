@@ -123,7 +123,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
 
   const TABLE: Record<string, string> = {
     projects: "project", properties: "property", structures: "structure", sections: "roof_section", sources: "source_definition", evidence: "evidence",
-    members: "membership", companies: "company", teams: "team", "quote-versions": "estimate_version", agreements: "agreement", "payment-documents": "payment_document",
+    members: "membership", companies: "company", teams: "team", "quote-versions": "estimate_version", compare: "estimate_version", agreements: "agreement", "payment-documents": "payment_document",
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",

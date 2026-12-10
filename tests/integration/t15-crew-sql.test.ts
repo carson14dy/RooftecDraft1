@@ -174,11 +174,9 @@ describe.skipIf(!hasDatabase)("T15: crew records (migration 028)", () => {
     });
 
     it("13: Estimator is refused; a foreign project or crew member is a foreign key error", async () => {
-      // A28 S3 (migration 102): Sales file on a job they sold; on another's job they are refused.
-      const notTheirs = (await newProject(w, w.ownerA, "8 Not Theirs St")).projectId;
-      await w.pool.query("update project set sold_by = $2 where id = $1", [notTheirs, w.ownerA.userId]);
-      expect(await tryDoc(w.estimatorA, { kind: "delivery_photo", project: notTheirs })).toMatch(/^42501: /);
-      expect(await tryDoc(w.estimatorA, { kind: "receipt", project: notTheirs })).toMatch(/^42501: /);
+      // A28 S3 (migration 102): an older kind keeps its Owner/Admin and Crew filers, so Sales are refused even on a job they sold.
+      expect(await tryDoc(w.estimatorA, { kind: "delivery_photo", project: assigned })).toMatch(/^42501: /);
+      expect(await tryDoc(w.estimatorA, { kind: "receipt", project: assigned })).toMatch(/^42501: /);
       const b = await newProject(w, w.ownerB, "9 Other Co St");
       expect(await tryDoc(w.ownerA, { kind: "receipt", project: b.projectId })).toMatch(/^23503: /);
       expect(await tryDoc(w.ownerA, { kind: "w9", crew: randomUUID() })).toMatch(/^23503: /);

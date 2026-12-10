@@ -79,12 +79,16 @@ Beside the rows, found on 2026-11-23 and 2026-11-24 (row E6):
 
 Found by A6 (2026-11-29), porting the kit:
 
-- `_Shell.dc.html`, kit stale-edit alert (K4, in the kit's popups block): the sentence that names who changed the record and when is typed in the markup ("… edited it at 10:09 am"), not a hole, so the kit's popups block stays in the test build; the alert must name the person and the time the server's 409 answer gives (plan 2.1). Fixed by A28 (2026-12-10) on the live page: the frame's Retire dialog shows the person and time from the 409's `details` (`app/shell/ProjectFrame.tsx`); the design file's own sentence in the draft-reply panel stays until A44a.
 - `_Shell.dc.html`, kit map base (K17, the Aerial caption and the office pin): the caption types the flight date ("Aerial photo flown September 19, 2023 (about 2 ft per pixel) …") and the office pin's label types "Office, Sioux Falls" in the markup, not as holes, so the map block that production code may import (`app/kit/MapBase.tsx`) carries both; the live map reads the flight date per place, can show a range, and names the company's own office. No production route draws the block yet. Fixed by A41.
-- `_Shell.dc.html`, kit stale-edit alert after Reload latest (K4): focus falls to the page body while the sheet stays open (the same path as Keep my text); it belongs on the sheet's first field. Fixed by A28 (2026-12-10) in the frame's own dialog (`app/shell/ProjectFrame.tsx`); the `app/kit` hook is unchanged.
-- `_Shell.dc.html`, kit reason dialog with a list (K6, Retire job): Confirm with no reason chosen shows "Choose a reason." but focus stays on the Retire button, because the design asks for `kit-f-list`, which no element has; it belongs on the first reason. Fixed by A28 (2026-12-10) in the frame's own Retire dialog (`app/shell/ProjectFrame.tsx`); the `app/kit` hook is unchanged.
 - `_Shell.dc.html`, kit panel states after Retry (K2): the Retry button goes and focus falls to the page body; it belongs on the panel. Fixed by A27a.
 - `_Shell.dc.html`, toast Undo pressed by keyboard (K13): focus falls to the page body; it belongs back where the undone action started. Fixed by A21.
+- `Survey2-Project.dc.html`, house card 3D model sheet (P-34): the live Overview opens the model file in a new tab; the full-screen sheet and its own attach control are not built (A28, 2026-12-10). Fixed by A28.
+- `Survey2-Project.dc.html`, photo viewer (P-32): a photo tile opens the original in a new tab; the viewer sheet is not built (A28, 2026-12-10). Fixed by A28.
+- `Survey2-Project.dc.html`, Photos tab add control: uploading photos from this page is not built (a browser file has no capture time, and the photo flow has two store paths), so a plain line stands in (A28, 2026-12-10). Fixed by A28.
+- `Survey2-Project.dc.html`, lien line (P-70): the CLK-9 chip leads to Settings; the explanation sheet is not built (A28, 2026-12-10). Fixed by A28.
+- `Survey2-Project.dc.html`, frame accountable person (P-26): the person picker is not built (A28, 2026-12-10). Fixed by A28.
+- `Survey2-Project.dc.html`, Activity Log a call (P-17): the call sheet is not built on the live Overview (A28, 2026-12-10). Fixed by A29.
+- `Survey2-Project.dc.html`, job file rows for funding, product line and sales language: no table stores them yet, so the rows are left out live (A28, 2026-12-10). Fixed by A29, A34 and A35.
 - `_Shell.dc.html`, kit send sheet, evidence sheet, next number and track (K7, K8, K14 and the project frame): the ported rules take input the sample data never has as the design takes it. The contact mask leaves a phone written without dashes ("6055550139", "+1 605 555 0139", "605.555.0139") or with an extension, and an email with no name before the @, whole; the link's last day accepts a past date ("Nov 1, 2020") and one that does not exist ("Feb 31"); the file check accepts a name that does not match its type (`virus.exe` sent as a PDF) and an empty file, shown as "1 KB"; the counter gives "P-1001" from a value it could not read; the track calls the first step "Next" for a step not in its list. The real rules mask by digits, check the date is real and ahead, refuse an empty file, and start no counter without a read value. Fixed by A13, A28, A31a, A31b, A32, A33 and A34.
 - `_Shell.dc.html`, kit sheet while its create is busy (K5, New task): Esc or Close pressed in the busy time after Add asks "Discard what you typed?", and then the create completes anyway and closes the question and the sheet (the task added once); a sheet ignores Esc and Close while its create is busy. Fixed by A20c.
 
@@ -118,10 +122,18 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 - Found by A24 (2026-12-09), the SignIn board: the public sign-in page shows the subtitle "DeYoung Contracting · Sioux Falls" and "Carson DeYoung · Owner · (712) 230-4608" (the old invite and access-ended states), typed in the design and kept as drawn (app/ui/generated/SignIn.tsx). The company name and the support contact should come from the company's settings. For Carson to decide; the A24 follow-up builds it.
 - Found by A24 (2026-12-09), the SignIn board: after "Password saved. Opening the Dashboard…" the page goes to /sign-in, because setting a password does not sign the person in, while the board's wording promises the Dashboard. For Carson to decide whether set-password should sign the person in.
 
+## A28 (2026-12-10, the project frame and the Overview)
+
+- Job documents have no server-side write on the S3 store (`server/blob/s3.ts` refuses `commitPartial`), so Add file fails while `PHOTO_BUCKET` is set. Pre-existing since A10; the model file uses the photo upload link instead. Owner: the first deploy on the go-live stack (A54) or a job-documents follow-up.
+- The nightly backup copies photo rows only (`ops/backup/backup.sh`), so job documents and model files are in the export but not in the nightly backup. Pre-existing for job documents. Owner: a backup follow-up before real customer records (exit line B1.6).
+- The project frame draws all eight tabs for every role, as the pinned design does (`_shell.logic.ts`, `hide = []`). For the General contractor, Sales and the Project manager, Payments leads to a page that refuses them. Question for Carson: hide a tab whose access is "none", or keep the design's tabs and let each page show its permission panel?
+- `Survey2-Project.dc.html`, draft-reply panel stale alert: the design types "Carson changed this at 10:09 am" in the markup (never drawn live; the live alert names the person and time from the 409). Fixed by A44a.
+
 ## A35 (2026-12-10, the materials engine)
 
 - Delivery notices (`material_delivery`) go to every member who manages Materials. Should they go only to the General contractor assigned to the job? This is for Carson.
 - "Place order" (P-71) records the purchase with each line's price paid. Choosing the supplier and pickup or delivery inside the sheet needs an order-update path, because `material_order` is fixed when it is created. Screen part of A35.
+- Carson: may the General contractor's delivery to the site write the lien delivery day? Recommendation: yes, only the day the event trigger writes for an event he recorded; a direct material-day entry stays Owner/Admin (A14.md:92).
 - The canvas words item "fixed by A35" (`tests/e2e/canvas-gate/words.txt:110`) is deferred to the screen part.
 - No test yet for a Project manager or Sales member with a stored Cost Read and no grant. They see the job's costs but not the permit fee (permissions.md, the Costs tab reading).
 
@@ -298,3 +310,14 @@ A43 (2026-12-09):
 - Known limit: a company-list or custom-price write that commits while a version is being prepared can be in the version's snapshot but not in its as-of defaults (read by time), so a line may show as changed with no origin. A constants.md version change after preparation also moves an old version's defaults (only the company list and custom prices are read as of preparation).
 - Free text on the changed-price list: an extra's description and a section's name are shown where amounts are withheld. Nothing puts an amount there, but a preparer who types a dollar figure into an extra's description would show it (A31a review, 2026-12-10). Screen free text for dollar figures only if Carson wants it.
 - The company list (`setting_value`) holds only PRC-3, PRC-6, PRC-7 and PRC-8 today. None of them is a default the changed-price list compares: its "PRC-8" line is the per-job overhead override, compared with the version's own frozen overhead (PRC-5), and the company-list PRC-8 (the override's maximum) is not a default of it. So a list value never shows as a default yet; the as-of reader is in place for when one does.
+
+## A31b (engine, 2026-12-10)
+
+- The quote screen parts (compare, withdraw, signed copy, the valid-until field on the Approve sheet) wait for A28 and the A31a screen. Question 4's "while price-hold days is unset, the Approve step asks for it" is the screen's: the engine still accepts an approval with no date while hold days is unset.
+- A signed copy can be attached by "the member who handed the version over", but today only the Owner or an Admin records a hand-over with `handed_by` (a hand-over needs `delivery.send`, Owner/Admin; an in-person delivery sets no `handed_by`), so Sales and the Project manager cannot attach one yet. Tied to the A31a item on Sales hand-over.
+- A withdrawal uses up its version number; the design says "version N is a draft again". Carson may prefer the same number reopened.
+- A typed valid-until has no upper bound (CLK-11 unset).
+- Compare has no discount or warranty rows: the stored customer view holds neither.
+- Sales "submit for approval with a note" and "withdraw the request" (design D54) are not modelled: preparing is submitting today.
+- Compare shows a General contractor and Sales on another rep's job the section names, extras descriptions and work-not-included lines (no amounts), which the detail's customer preview hides; like A31a's free-text item, a dollar figure typed into such text would show. Hide the text too if Carson wants it.
+- CLK-10's title in `docs/spec/constants.md` reads "Price-hold days (equal to `valid_until`)"; since A31b the approver can type another date, so it is only the default. Carson may want the title reworded (not edited here).

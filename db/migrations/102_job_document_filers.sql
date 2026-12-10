@@ -3,6 +3,8 @@
 --   * job_document_guard now lets, for a project file (project_id set): the Owner/Admin file any kind; the Project manager file any kind but
 --     a supplier file on a job that is not deleted; Sales file on a job they sold or are accountable for (sales_own_job_guard's rule, 042);
 --     the General contractor file on a job assigned to him (gc_assigned_member, 042); Crew keep the 028 rule (assigned, four field kinds).
+--     That wider rule is for the four W34 kinds only (permit, insurance_paper, other, supplier_file); an older kind (receipt, delivery, return and
+--     shift code photos, inspection papers, warranty registrations, field forms) keeps its 028 filers: the Owner/Admin and assigned Crew.
 --     A supplier file (supplier costs) is the Owner's or an Admin's alone. A crew member's papers (no project) stay the Owner's or an Admin's.
 --   * job_document.file_name: the name the uploader typed, a plain name (no path, no control character), at most 200 characters; null for
 --     the rows filed before. Rows stay append-only: a name never changes and a file is never overwritten.
@@ -19,6 +21,11 @@ begin
     end if;
     if new.kind = 'supplier_file' then
       raise exception 'only an active Owner/Admin files a supplier file' using errcode = 'insufficient_privilege';
+    end if;
+    -- Only the four W34 kinds take the wider filers; an older operational kind keeps its 028 filers (Owner/Admin, assigned Crew).
+    if new.kind not in ('permit', 'insurance_paper', 'other', 'supplier_file')
+       and not is_active_member(new.company_id, array['crew']::member_role[]) then
+      raise exception 'only an active Owner/Admin files this kind of document, and Crew the delivery, return, shift code and field form photos of a job they are assigned to' using errcode = 'insufficient_privilege';
     end if;
     if is_active_member(new.company_id, array['crew']::member_role[]) then
       if new.kind not in ('delivery_photo', 'return_photo', 'shift_code_photo', 'field_form')

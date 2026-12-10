@@ -7,7 +7,7 @@ import { RouterContextProvider } from "react-router";
 import { viewerSource } from "../app/lib/viewer";
 
 import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
-import { type BackupOutcome, finishBackupRun, holdSnapshot, markDurable, startBackupRun } from "./backups";
+import { type BackupOutcome, holdSnapshot, markDurable, startBackupRun } from "./backups";
 import { createPool, getOwnerPool } from "./db";
 import { ownerReadsAllCompanies } from "./owner-reach";
 import { loginSecretFromEnv, parseDatabaseUrl } from "./db-logins";
@@ -15,6 +15,7 @@ import { frameGuard } from "./frame-guard";
 import { checkHealth, type Queryable } from "./health";
 import { headersOf } from "./http";
 import { migrate, type MigrationResult } from "./migrate";
+import { recordBackupFinish } from "./notifications";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
 import { daysBetween, importMeshDay, importSpcDay, importSpcYear, SERVICE_AREA } from "./storm/import";
@@ -190,7 +191,7 @@ export async function backupSnapshot(emit: (line: string) => void, released: Pro
 }
 
 export async function backupFinish(id: string, outcome: BackupOutcome): Promise<void> {
-  await finishBackupRun(livePool(), id, outcome);
+  await recordBackupFinish(livePool(), id, outcome);
 }
 
 export async function markPhotosDurable(ids: string[]): Promise<number> {

@@ -16,7 +16,7 @@ import { Kit, Sheets } from "../../app/ui/generated/_shell";
 import type { Bag } from "../../app/ui/runtime";
 import { SampleOffice, withInstance } from "../../app/sample/office";
 import { PopupManager, POPUP_IDS } from "../../app/shell/popups/manager";
-import { LIVE_LOCAL, liveValues, NOTICES_FOR } from "../../app/shell/popups/live";
+import { LIVE_LOCAL, liveValues } from "../../app/shell/popups/live";
 import { localStore } from "../../app/shell/popups/state";
 import { popupValues } from "../../app/shell/popups/values";
 import { viewerFrom, type Viewer } from "../../app/lib/viewer";
@@ -361,7 +361,8 @@ describe("what the office layout's popups show, by role (permissions.md; A5)", (
   it("Settings: the Owner/Admin gets the revenue switches and held settings; an Estimator gets their own access", () => {
     expect(values(viewer("owner_admin"))).toMatchObject({ shSetOwner: true, shSetRead: false, shSetTitle: "Settings" });
     expect(values(viewer("estimator"))).toMatchObject({ shSetOwner: false, shSetRead: true });
-    expect(values(viewer("estimator")).shNfmRows).toEqual(NOTICES_FOR.sales.map((t) => ({ t })));
+    // No seat has a list of its own: until the choices are read there is no row.
+    expect(values(viewer("estimator")).shNfmRows).toEqual([]);
   });
 
   it("View as is offered to nobody until A16b; renaming and adding a company or team is the Owner's alone (A13)", () => {

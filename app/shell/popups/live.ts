@@ -15,8 +15,8 @@
 //
 // Role rules (permissions.md; the shell template's own gates): only the Owner/Admin sees the revenue-total switches and
 // the settings held at unknown in Settings; everyone else sees their own access there instead. View as is the Owner's
-// and is off until A16b. Renaming or adding a company or a team is the Owner's (A13). The notices each
-// person can choose are their role's own.
+// and is off until A16b. Renaming or adding a company or a team is the Owner's (A13). The notices shown
+// in Settings are the person's own choices that are on, as the server answers them (../notice-choices.ts).
 import { ROLE_LABEL } from "../../lib/people";
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
@@ -26,7 +26,8 @@ import { toTop } from "../hooks";
 import { navFor, shellHref } from "../links";
 import { NO_NOTICE_ACTIONS, NO_NOTICES, noticeCounts, type NoticeActions, type NoticeState } from "../notices";
 import type { PeopleActions } from "../people";
-import { NO_SEARCH, type SearchState } from "../search";
+import { NO_SEARCH, SEARCH_KINDS, type SearchState } from "../search";
+import { noticeChoiceRows, NO_CHOICES, type NoticeChoicesRead } from "../notice-choices";
 import type { Help } from "../help";
 import type { PopupManager } from "./manager";
 import { helpValues } from "./help";
@@ -37,16 +38,8 @@ import { railValues, type RailActions, type RailState } from "./rail";
 import { searchKey, searchTotal, searchValues } from "./search";
 import { NO_REVENUE, revenueValues, type RevenueState } from "./revenue";
 
-/** The notices a person can choose in Settings, by seat: the shell template's own words. */
-export const NOTICES_FOR: Readonly<Record<Viewer["seat"], readonly string[]>> = {
-  gc: ["Deliveries and delivery check-ins", "Site reviews before an install", "Open punch items on your jobs", "Change orders you sent for pricing"],
-  pm: ["Quote versions waiting for approval", "Jobs to assign", "Readiness sign-offs", "Leads waiting on a first call"],
-  owner: ["Leads waiting on a first call", "Visits and inspections to confirm", "The Owner’s approvals and returns on your quotes", "Change orders waiting on the Owner"],
-  sales: ["Leads waiting on a first call", "Visits and inspections to confirm", "The Owner’s approvals and returns on your quotes", "Change orders waiting on the Owner"],
-};
-
-/** The places search looks in (the shell template's own list for every office role; the crew phone has no search). */
-export const SEARCH_IN = ["Jobs", "Customers", "Addresses", "Messages", "Notes", "Documents"] as const;
+/** The places search looks in: the ones the server has a source for (../search.ts). The crew phone has no search. */
+export const SEARCH_IN: readonly string[] = SEARCH_KINDS.map((k) => k.label);
 
 /** Activity's filter (the shell template's own, for every office role). */
 const ACT_FILTERS = [
@@ -114,6 +107,8 @@ export interface LiveInput {
   notices?: { state: NoticeState; act: NoticeActions };
   /** The search results for what is typed and the row the arrow keys are on (../search.ts); none until read (the popup then shows its empty state). */
   search?: { state: SearchState; hi: number; setHi: (hi: number) => void };
+  /** The notices the person has chosen (../notice-choices.ts); none until read (the popup then draws no row). */
+  choices?: NoticeChoicesRead;
   /** The person's notes and tasks for the rail's Notes and Tasks popups (../rail.ts); none until read (the popups then show their empty state). */
   rail?: { state: RailState; act: RailActions };
   /** Help's form, contact and calls (../help.ts); none until read (the popup then shows an empty form and "Not set"). */
@@ -295,7 +290,7 @@ export function liveValues(m: PopupManager, i: LiveInput): Bag {
     shAccRows: [],
     // Alerts on this device come with notices (A20a): unset, the switch's row is left undrawn (./live.css).
     shAlertsOn: undefined,
-    shNfmRows: NOTICES_FOR[me.seat].map((t) => ({ t })),
+    shNfmRows: noticeChoiceRows(i.choices ?? NO_CHOICES),
 
     // New (P-09): the items the server says the person may use; a task and a note open their rail tool (./new-menu.ts).
     ...newMenuValues(m, { mayAddLead: i.mayAddLead ?? false, go: i.go ?? (() => undefined) }),

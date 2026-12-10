@@ -14,7 +14,8 @@ import { HeaderBar } from "../../app/ui/generated/_shell/Header";
 import { Popups } from "../../app/ui/generated/_shell/Popups";
 import { Popups as OfficePopups } from "../../app/shell/popups/Popups";
 import type { Bag } from "../../app/ui/runtime";
-import { LIVE_LOCAL, liveValues, NOTICES_FOR, officeBag, thisWeek, type LiveLocal } from "../../app/shell/popups/live";
+import { NOTICE_LABELS } from "../../app/shell/notice-labels";
+import { LIVE_LOCAL, liveValues, officeBag, thisWeek, type LiveLocal } from "../../app/shell/popups/live";
 import { PopupManager, POPUP_IDS } from "../../app/shell/popups/manager";
 import { localStore } from "../../app/shell/popups/state";
 import { SIGN_IN_PATH } from "../../app/shell/signout";
@@ -207,7 +208,7 @@ describe("the office layout's popups before their data: nothing drawn does nothi
   it("names nobody but the person signed in: no name from the design's sample people", () => {
     const names = [...new Set(Object.values(PEOPLE as Record<string, { name: string }>).flatMap((p) => p.name.split(/\s+/)).filter((w) => /^[A-Z][a-z]{2,}$/.test(w)))];
     expect(names.length).toBeGreaterThan(3);
-    const words = JSON.stringify(NOTICES_FOR);
+    const words = JSON.stringify(NOTICE_LABELS);
     for (const role of ["owner_admin", "estimator"] as const) {
       for (const id of POPUP_IDS) {
         const root = popupRoot(bagWith(viewer(role), id, id === "P-01" ? "ab" : ""), id);

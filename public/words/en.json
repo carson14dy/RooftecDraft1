@@ -4553,5 +4553,7 @@
  "app.tools-no-note-matches-x": "No note matches “{1}”.",
  "app.tools-untitled-note": "Untitled note",
  "app.rail-your-notes-and-tasks-could-not-be-refreshed": "Your notes and tasks could not be refreshed. What is shown may be out of date.",
- "app.rail-your-notes-and-tasks-could-not-be-read": "Your notes and tasks could not be read. Check the connection and try again."
+ "app.rail-your-notes-and-tasks-could-not-be-read": "Your notes and tasks could not be read. Check the connection and try again.",
+ "app.your-notification-choices-are-unavailable-right-now": "Your notification choices are unavailable right now.",
+ "app.no-notices-are-on-for-you-choose-them-in-your-profile": "No notices are on for you. Choose them in your profile."
 }

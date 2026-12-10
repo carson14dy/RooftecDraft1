@@ -14,6 +14,7 @@ export type RevisedTable =
   | "source_definition"
   | "property"
   | "contact"
+  | "contact_point"
   | "project"
   | "project_stage_status"
   | "appointment"

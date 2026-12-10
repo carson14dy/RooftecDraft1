@@ -1,0 +1,8 @@
+## 2026-12-10: The deploy trust names the ID-form subject
+
+- **Why:** GitHub's sign-in token for this repository carries the ID form of the subject, `repo:carson14dy@295004403/RooftecDraft1@1441473622:ref:refs/heads/main` (owner and repository each followed by `@` and their GitHub number). The deploy role on main named the name form, `repo:carson14dy/RooftecDraft1:ref:refs/heads/main`, so AWS refused the sign-in; CloudTrail recorded the ID-form subject on the failed `AssumeRoleWithWebIdentity` call. The live role already trusts the ID form. Without this change a `tofu apply` from a fresh copy of main would put the name form back and break deploys again.
+- **Decision:** 2026-12-10, Carson approved and applied the ID-form subject live.
+- **Change:** `infra/aws/iam.tf:152` (still `StringEquals`, exact, no wildcard), `scripts/infra-check.mjs:65` (`GITHUB_SUB`), `tests/unit/infra-check.test.ts:177-178` (expected message; the old-name case now proves the name form is refused), the comment at `.github/workflows/deploy.yml:13` (nothing else in that workflow), and the current-truth lines of `docs/briefs/aws-deploy-trust.md` and `docs/tasks/aws-deploy-trust.md`. Historical notes such as `2026-12-09-dlm-description-fix.md` keep the name form they recorded.
+- **Numbers:** owner 295004403 and repository 1441473622, read from the GitHub API (`repos/carson14dy/RooftecDraft1`) on 2026-12-10. The ID form still carries both names, so a rename or transfer changes the subject and needs the trust changed again.
+- **Not done here:** no `tofu plan`, `tofu apply` or AWS call; no deploy.
+- Tier L (infra, deploy trust); no product rule or fixture value changes.

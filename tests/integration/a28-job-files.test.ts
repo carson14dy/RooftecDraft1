@@ -111,6 +111,48 @@ describe.skipIf(!hasDatabase)("A28 S3: who adds a file to a job", () => {
     });
   });
 
+  // Who files, per kind and role. Only the four W34 kinds take the wider filers; an older kind keeps its pre-A28 filers (Owner/Admin; Crew the
+  // four field kinds on an assigned job). Route status and the direct SQL guard must agree on every row.
+  describe("every kind by role: the route and the guard agree", () => {
+    type Row = [string, () => Member, () => string, boolean]; // who, member, job, may file
+    const roles: Row[] = [
+      ["owner", () => w.ownerA, () => mine, true],
+      ["pm", () => pm, () => mine, true],
+      ["sales own", () => seller, () => mine, true],
+      ["sales other", () => seller, () => theirs, false],
+      ["gc assigned", () => gc, () => mine, true],
+      ["gc unassigned", () => gc, () => theirs, false],
+      ["crew assigned", () => w.crewA, () => mine, false],
+    ];
+    const older: [string, boolean][] = [["receipt", false], ["delivery_photo", true], ["inspection_document", false]]; // [kind, crew may file]
+    const w34 = ["permit", "insurance_paper", "other", "supplier_file"];
+
+    it("an older kind: Owner/Admin always, assigned Crew the field kinds, nobody else", async () => {
+      for (const [kind, crewMay] of older) {
+        for (const [who, m, pid, may] of roles) {
+          const expected = who === "owner" || (who === "crew assigned" && crewMay);
+          void may;
+          expect((await add(m(), pid(), kind)).status, `route ${who} ${kind}`).toBe(expected ? 201 : 403);
+          const got = await direct(m(), pid(), kind);
+          if (expected) expect(got, `sql ${who} ${kind}`).toBe("no error");
+          else expect(got, `sql ${who} ${kind}`).toMatch(/^42501: /);
+        }
+      }
+    });
+
+    it("a W34 kind: the wider filers, a supplier file only the Owner/Admin, Crew none", async () => {
+      for (const kind of w34) {
+        for (const [who, m, pid, may] of roles) {
+          const expected = who === "owner" || (may && kind !== "supplier_file");
+          expect((await add(m(), pid(), kind)).status, `route ${who} ${kind}`).toBe(expected ? 201 : 403);
+          const got = await direct(m(), pid(), kind);
+          if (expected) expect(got, `sql ${who} ${kind}`).toBe("no error");
+          else expect(got, `sql ${who} ${kind}`).toMatch(/^42501: /);
+        }
+      }
+    });
+  });
+
   describe("the file name and never overwriting", () => {
     it("round-trips the name through the list and the row, and refuses a path or a long name", async () => {
       const r = await add(pm, mine, "insurance_paper", { "x-rooftec-file-name": encodeURIComponent("  Roof cert – 2026 (final).pdf ") });

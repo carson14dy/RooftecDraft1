@@ -168,13 +168,15 @@ describe.skipIf(!hasDatabase)("T13 review F43/F48: timeliness, refund local day 
           expect(res.body.error ?? res.body.code, `${who} POST ${path}`).toBe("forbidden");
         }
       }
-      // The raw-bytes return upload, too.
+      // The raw-bytes return upload, too. Crew is refused by authorize(). Sales may attach a signed copy on a job he sold, while the agreement
+      // is approved (A33a, migration 110; a33a-agreement-rules.test.ts); a Sales member who did not sell this job is refused with the job's reason.
       const paper = signedPaper();
-      for (const m of [w.crewA, w.estimatorA]) {
-        const up = await w.send(m, "POST", `/api/agreements/${a.id}/returns?purpose=signature`, paper, { "content-type": "application/pdf", "x-rooftec-sha256": sha256(paper) });
-        expect(up.status).toBe(403);
-        expect(up.body.message).toBe(AUTHORIZE_MESSAGE);
-      }
+      const up0 = await w.send(w.crewA, "POST", `/api/agreements/${a.id}/returns?purpose=signature`, paper, { "content-type": "application/pdf", "x-rooftec-sha256": sha256(paper) });
+      expect(up0.status).toBe(403);
+      expect(up0.body.message).toBe(AUTHORIZE_MESSAGE);
+      const stranger = await w.addMember(w.companyA, "estimator", "sales-stranger@f48.test");
+      const up1 = await w.send(stranger, "POST", `/api/agreements/${a.id}/returns?purpose=signature`, paper, { "content-type": "application/pdf", "x-rooftec-sha256": sha256(paper) });
+      expect([up1.status, up1.body.error]).toEqual([403, "not_your_job"]);
 
       // A returned signed paper: the owner reads it; an Estimator and Crew member are refused by authorize().
       const up = await uploadReturn(w, a.id, signedPaper("download"));

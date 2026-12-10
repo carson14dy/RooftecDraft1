@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { checkName, nextTeamDraft, NAME_MAX, ROLE_LABEL, sameName } from "../../app/lib/people";
-import { initials, markViewerStale, takeViewerStale, viewerFrom, type Viewer } from "../../app/lib/viewer";
+import { clearViewerStale, initials, markViewerStale, viewerIsStale, viewerFrom, type Viewer } from "../../app/lib/viewer";
 import { ApiError } from "../../app/lib/api";
 import { failure, makePeopleActions, SAVE_FAILED, type PeopleActions, type PeopleResult } from "../../app/shell/people";
 import { PopupManager } from "../../app/shell/popups/manager";
@@ -57,11 +57,13 @@ describe("the viewer the shell draws (app/lib/viewer.ts)", () => {
     expect(initials("one")).toBe("O");
   });
 
-  it("is read again once after a change the person made, and not otherwise", () => {
-    expect(takeViewerStale()).toBe(false);
+  it("is read again after a change the person made, however often the router asks, until the read finishes", () => {
+    expect(viewerIsStale()).toBe(false);
     markViewerStale();
-    expect(takeViewerStale()).toBe(true);
-    expect(takeViewerStale()).toBe(false);
+    expect(viewerIsStale()).toBe(true);
+    expect(viewerIsStale()).toBe(true);
+    clearViewerStale();
+    expect(viewerIsStale()).toBe(false);
   });
 });
 
@@ -110,11 +112,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 describe("one viewer read per page load (app/routes/_office.tsx)", () => {
   const args = (over: object) => ({ defaultShouldRevalidate: true, ...over }) as Parameters<typeof shouldRevalidate>[0];
 
-  it("moving between office pages never reads it again; a sent form does; a change the person made does, once", () => {
+  it("moving between office pages never reads it again; a sent form does; a change the person made does, until it is cleared", () => {
     expect(shouldRevalidate(args({}))).toBe(false);
     expect(shouldRevalidate(args({ formMethod: "POST" }))).toBe(true);
     markViewerStale();
     expect(shouldRevalidate(args({}))).toBe(true);
+    expect(shouldRevalidate(args({}))).toBe(true);
+    clearViewerStale();
     expect(shouldRevalidate(args({}))).toBe(false);
   });
 });

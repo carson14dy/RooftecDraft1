@@ -40,6 +40,10 @@ const LET_IN_SETTINGS: Record<string, readonly string[]> = {
 const LET_IN_TOOLS: Record<string, readonly string[]> = {
   "app/pages/tools/ToolsPage.tsx": ["app/ui/generated/_pages/Tools"],
 };
+/** A45: the Customers page's generated page parts (both boards), by exact file and only from the one file that draws them. */
+const LET_IN_CUSTOMERS: Record<string, readonly string[]> = {
+  "app/pages/team/customers/CustomersPage.tsx": ["app/ui/generated/_pages/TeamHub-Customers", "app/ui/generated/_pages/CustomerDrawer"],
+};
 const FORBIDDEN = [/app\/ui\/legacy\b/, /(^|\/)legacy\/[^"']*\.logic/, /fixtures\/canvas\b/, /(^|\/)ui\/dc(\.ts)?$/, /^draft(\/|$)/, /ui\/generated\b/, /^app\/sample(\/|$)/];
 
 function files(rel: string): string[] {
@@ -94,6 +98,7 @@ describe("production code does not import the ported design", () => {
         if (LET_IN_PAGE.some(([re, dir]) => re.test(r) && f.startsWith(dir))) continue;
         if (LET_IN_SETTINGS[f]?.includes(r)) continue;
         if (LET_IN_TOOLS[f]?.includes(r)) continue;
+        if (LET_IN_CUSTOMERS[f]?.includes(r)) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }
     }

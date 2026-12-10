@@ -82,8 +82,8 @@ export const OLD: Readonly<Record<string, string>> = {
   Index: "/settings#st-backup",
 };
 
-/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A28: the job's Overview (its link leads to /projects/:id); A35a: the job's Materials tab (its link leads to /projects/:id/materials); A21: Tools. */
-export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Survey2-Project", "Project-Materials", "Tools"]);
+/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A35a: the job's Materials tab (its link leads to /projects/:id/materials). A28: the job's Overview (its link leads to /projects/:id). */
+export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Project-Materials"]);
 
 /**
  * The old screens that do a job tab's work today, kept by the job: a design link to one of these tabs that names its job (#job=…) leads to the old
@@ -185,7 +185,10 @@ export function newAddress(file: string, hash: string): string | null {
  * storm tab is kept).
  */
 export function shellHref(file: string, hash = "", replaced: ReadonlySet<string> = REPLACED): string {
-  if (replaced.has(file)) {
+  // A45: the Team Hub is live for its Customers tab only; a link into a conversation (#chat=…, the Dashboard's "Message team") keeps its old
+  // address until the conversations land (A44b), rather than opening the customer list.
+  const chatLink = file === "TeamHub" && hashParams(hash).has("chat");
+  if (replaced.has(file) && !chatLink) {
     const to = newAddress(file, hash);
     if (to) return to + (file in PROJECT_TAB || file === "Document" || file === "CustomerDrawer" ? "" : hash);
   }

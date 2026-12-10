@@ -116,7 +116,7 @@ describe("where the job stands, by role", () => {
       expect(t.map((r) => r.k)).toEqual(["Physical work", "Paperwork", "Balance"]);
       expect(t[2]!.v).toBe(word);
       expect(t[1]!.cls).toContain("is-ok");
-      expect(t[2]!.href).toBe(`/projects/${JOB}/payments`); // with every tab open (the access answer below withdraws it)
+      expect(t[2]!.href).toBe(`/projects/${JOB}/payments`); // every tab is drawn and linked for every role (the page's own refusal answers a role with no access)
     }
     expect(trioFor("estimator", "Unknown")[2]!.cls).toContain("is-unk");
   });
@@ -163,31 +163,29 @@ describe("the job file", () => {
   });
 });
 
-describe("the frame's tabs follow the person's access (A28 round 1)", () => {
+describe("the frame's tabs are the pinned design's, for every role (A28 done gate: the open question for Carson)", () => {
   const tabLabels = (b: Record<string, unknown>) => (b.kitFrTabsList as Array<{ label: string }>).map((x) => x.label);
   const ALL = ["Overview", "Measure", "Quote", "Agreement", "Payments", "Materials", "Production", "Closeout"];
 
-  it("draws all eight tabs for the Owner and seven (no Payments) for a role whose access to Payments is none; before the answer is read Payments is held back", () => {
-    expect(tabLabels(bag())).toEqual(ALL);
-    for (const role of ["project_manager", "estimator", "general_contractor"] as const) expect(tabLabels(bag({ role, data: data({ levels: LEVELS_OFFICE }) }))).toEqual(ALL.filter((x) => x !== "Payments"));
-    expect(tabLabels(bag({ data: data({ levels: null }) }))).toEqual(ALL.filter((x) => x !== "Payments"));
+  it("draws all eight tabs for every role, whatever the access answer says, and before the answer is read", () => {
+    for (const role of ["owner_admin", "project_manager", "estimator", "general_contractor"] as const) {
+      expect(tabLabels(bag({ role })), role).toEqual(ALL);
+      expect(tabLabels(bag({ role, data: data({ levels: LEVELS_OFFICE }) })), `${role} with Payments none`).toEqual(ALL);
+      expect(tabLabels(bag({ role, data: data({ levels: null }) })), `${role} before the answer`).toEqual(ALL);
+    }
   });
 
-  it("leaves no link to Payments anywhere for such a role: the Balance row, the rail, the job file, the track's Paid step and the context button", () => {
+  it("links to Payments for a role whose access to it is none: the Balance row, the rail, the job file, the track's Paid step and the context button", () => {
     const ov = { trio: [{ k: "Physical work", v: "Not recorded" }, { k: "Paperwork", v: "Not recorded" }, { k: "Balance", v: "Unknown" }], rail: [{ id: "pre_start_payment", text: "Deposit paid before work starts", word: "Not ready", block: true, who: null }], railCount: 1, step: { id: "paid" as const, label: "Paid", accountable: null, due: null }, file: [{ k: "Balance", v: "Unknown" }, { k: "Collected", v: "$1.00" }] };
     for (const role of ["project_manager", "estimator"] as const) {
       const b = bag({ role, data: data({ levels: LEVELS_OFFICE }, ov) });
       const tri = b.pgTrio as Array<{ href?: string; go: string; aria: string }>;
-      expect(tri[2]).toMatchObject({ href: undefined, go: "", aria: "Balance: Unknown" });
-      expect((b.pgRail as Array<{ link: boolean; href: string }>)[0]).toMatchObject({ link: false, href: "" });
-      expect((b.pgFile as Array<{ href: string; plain: boolean }>).every((r) => r.href === "" && r.plain)).toBe(true);
-      expect((b.kitFrTrack as Array<{ sid: string; link: boolean; text: boolean }>).find((x) => x.sid === "paid")).toMatchObject({ link: false, text: true });
-      expect(b.kitFrActs).toEqual([]);
-      expect(text(b)).not.toContain("/payments");
+      expect(tri[2]).toMatchObject({ href: `/projects/${JOB}/payments`, go: "Open Payments" });
+      expect((b.pgRail as Array<{ link: boolean; href: string }>)[0]).toMatchObject({ link: true, href: `/projects/${JOB}/payments` });
+      expect((b.pgFile as Array<{ k: string; href: string }>).filter((r) => r.k === "Balance" || r.k === "Collected").every((r) => r.href === `/projects/${JOB}/payments`)).toBe(true);
+      expect((b.kitFrTrack as Array<{ sid: string; link: boolean; text: boolean }>).find((x) => x.sid === "paid")).toMatchObject({ link: true, text: false });
+      expect((b.kitFrActs as Array<{ label: string }>)[0]!.label).toBe("Open Payments");
     }
-    const owner = bag({ data: data({}, ov) });
-    expect(text(owner)).toContain("/payments");
-    expect((owner.kitFrActs as Array<{ label: string }>)[0]!.label).toBe("Open Payments");
   });
 });
 

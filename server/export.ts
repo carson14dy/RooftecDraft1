@@ -94,7 +94,7 @@ const TABLES: TableSpec[] = [
   { table: "structure", sql: "select id, company_id, property_id, name, kind, idempotency_key, revision, created_at, updated_at from structure order by created_at, id" },
   {
     table: "roof_section",
-    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label, pitch_source, pitch_at,
+    sql: `select id, company_id, structure_id, name, pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label, pitch_source, pitch_at, pitch_reason,
             stories, layers, system, eave_overhang_in, excluded_from_scope, exclusion_reason, idempotency_key, revision, created_at, updated_at
           from roof_section order by created_at, id`,
   },

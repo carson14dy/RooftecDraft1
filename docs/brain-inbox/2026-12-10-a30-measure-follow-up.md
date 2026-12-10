@@ -1,0 +1,36 @@
+# A30, Measure follow-up and screen (2026-12-10)
+
+- Mission: Rooftec A30 follow-up (PR 120, branch `claude/a30-engine-recommended`) and A30 screen (branch `claude/a30-measure-screen`, stacked on A28, then main). Merge state: (unchecked).
+- Carson's answer to the six A30 open items: "just do recommended".
+  - Measure editors link existing job photos to inspection records on an open job. Upload from the office page stays held.
+  - Crew stays off the inspection stage.
+  - The job's order waste feeds the Measure takeoff's order quantities. Customer prices keep QTY-3.
+- Engine contract (PR 120):
+  - Locked block comes from the accepted version's frozen snapshot. Customer prices show only to amount readers.
+  - `may` flags are decided by the server and tested against the routes.
+  - `takeoff.materialsTotal` is for supplier-price readers.
+  - 409 details carry `{changedBy, changedAt}`.
+  - Optional pitch reason (migration 077).
+  - Edges and counts are written as one atomic batch.
+  - `staleOrMissing` text kept identical to A28 so the branches merge cleanly.
+  - Review fix: takeoff warnings follow the run that made the order quantities.
+- Measure screen (branch `claude/a30-measure-screen`):
+  - Project-Measure is live at `/projects/:id/measure`.
+  - Minimal re-pin (`pgAsOfText`, `pgStaleText`); 0 pixels changed.
+  - Parity test feeds the live bag the design's sample jobs and compares key by key with the design logic. The pixel gate only proves the sample build.
+  - Old Measurements screen retired. Roof Layer Studio linked to its route; that link must be removed.
+  - Review blocker fixed: area corrections dropped `includesWaste`. An e2e now reads the stored value back.
+- Lessons:
+  - The pixel gate shoots the sample build, so a live bag needs its own parity test.
+  - When retiring a screen, grep other lanes' new pages and e2e for its route.
+  - Stacked branches: keep shared helpers byte-identical to the other lane's text.
+  - Batch pushes when CI runners are saturated.
+  - Local PostgreSQL 16 differs from CI's 18: one A28 job-files test fails locally and on main too.
+- Checks: (unchecked). No check results were in the hand-off.
+- Cost: $0.
+- Open items for Carson:
+  - First typed total "includes waste" checkbox.
+  - Sales and PM photo listing for links.
+  - Held controls.
+  - Golden pictures for role and first-use views (coordinator).
+- Vault: DYT Brain not reachable this session; parked here, not committed.

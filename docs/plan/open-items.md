@@ -101,8 +101,6 @@ The sample figures of the pin (app plan 1.3, rule 2). The pin puts a sample figu
 - `Pricebook.dc.html`, price source label and price history: a default price reads "Store web listing · Sample price", "store web listing · the default" and "before mail-in rebates and tax", which names a store listing the sample figures do not come from. Fixed by A43.
 - `Pricebook.dc.html`, the notes "Sample price" and "sample figures for the design": the canvas gate's word list allows them on every page it crawls (`tests/e2e/canvas-gate/words.txt`, list [A], the `sample` line), a gate relaxation made in A7c without a dated line from Carson; A43 (its screen part, A43b) deletes the `| Sample price|sample figures for the design` allowance when it replaces the words. Fixed by A43.
 - `_Shell.dc.html`, map tool buttons (Layers, Locate me, Street, Aerial, zoom): Enter or Space on a focused tool button never presses it, because the map's key handler (`kitMapKey` on `#kit-map`, app/sample/kit.ts) calls `preventDefault` for any target; mouse clicks work. A41 acts on the keys only when `e.target === e.currentTarget` and adds a keyboard check to the canvas suite; A7c keeps the design's behaviour. Fixed by A41.
-- `Project-Materials.dc.html`, pick list prices note: "Prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax." is not true of the sample figures; the real note names the source of the prices it shows. Fixed by A35.
-- `Project-Materials.dc.html`, pick list price source label: prints "Sample price" (the pin's `PRICEBOOK.captured`, the sample note of the sample figures), which is not a source. The canvas checks' word list sets the exact phrase "Sample price" aside on every page it reads, not on Materials alone (`tests/e2e/canvas-gate/words.txt`, list C, A7b), so Pricebook's "Store web listing · Sample price" (A43, above) passes it too when A7c adds that page; any other use of "sample" still fails. The real label names the price's source. Fixed by A35.
 - `Project-Measure.dc.html`, takeoff prices note: "Unit prices come from the stores’ online listings, captured Nov 15, before mail-in rebates and tax." is not true of the sample figures. Fixed by A30.
 - `Tools.dc.html`, price check notice: its next step reads "Prices stay as captured from the stores’ online listings on Nov 15.", which is not true of the sample figures. Fixed by A20a.
 
@@ -129,6 +127,22 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 - The project frame draws all eight tabs for every role, as the pinned design does (`_shell.logic.ts`, `hide = []`). For the General contractor, Sales and the Project manager, Payments leads to a page that refuses them. Question for Carson: hide a tab whose access is "none", or keep the design's tabs and let each page show its permission panel?
 - `Survey2-Project.dc.html`, draft-reply panel stale alert: the design types "Carson changed this at 10:09 am" in the markup (never drawn live; the live alert names the person and time from the 409). Fixed by A44a.
 
+## A30 (2026-12-10, the Measure tab)
+
+- The Measure tab's held controls, each listed until its write exists:
+  - structure-level scope;
+  - hips in the "Ridge and hip" row (it records the ridge only);
+  - edges and counts of a second structure (the sheet has no structure picker);
+  - the section note (no server column);
+  - the footprint correction in "Correct a value" (it points to the section's Edit sheet);
+  - the Owner's waste button (the P-72 sheet lives in the shell template and belongs to A35).
+  Owner: an A30 follow-up.
+- The new sheets cannot mark a first typed report total as including waste. The old screen could. A correction keeps the flag the first record had. Question for Carson: add the checkbox to the add-section sheet? Recommended: yes, as an A30 follow-up.
+- Sales and the Project manager may link inspection photos (Carson, 2026-12-10, item 2), but they hold no photo read, so the Measure tab cannot list the job's photos for them and draws no Add photo. It needs an engine change that lets a holder of `inspection.record` list the job's photos. Question for Carson.
+- The old `/projects/:id/measurements` address has no redirect, so an old bookmark lands on "not found". Owner: an A30 follow-up if wanted.
+- The role and first-use pictures for Measure (Gabe, Eli, Jaran, first use, at both sizes) need golden pictures from the pinned image. The parity test covers them key by key in the meantime. Owner: the coordinator.
+- The lock card's per-section customer price is the section's direct-rate figure from the accepted version's snapshot, while the total is the version's stored total, so the rows need not sum to the total (PR 120).
+
 ## A35 (2026-12-10, the materials engine)
 
 - Delivery notices (`material_delivery`) go to every member who manages Materials. Should they go only to the General contractor assigned to the job? This is for Carson.
@@ -136,8 +150,9 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 - Carson: may the General contractor's delivery to the site write the lien delivery day? Recommendation: yes, only the day the event trigger writes for an event he recorded; a direct material-day entry stays Owner/Admin (A14.md:92).
 - The canvas words item "fixed by A35" (`tests/e2e/canvas-gate/words.txt:110`) is deferred to the screen part.
 - No test yet for a Project manager or Sales member with a stored Cost Read and no grant. They see the job's costs but not the permit fee (permissions.md, the Costs tab reading).
-
-## T15 engine over-refusals (A12b, 2026-11-29)
+- Found by A35a (2026-12-10): the generated shell sheets chunk (`app/ui/generated/_shell/Sheets`) carries design sample text into production ("Thu Nov 12", "Carson DeYoung edited ...", "10:09 am"). The Move delivery sheet's date fields also carry the literal placeholder "Thu Nov 19" (`Sheets.tsx:1913`, :1918), shown live; the bag has no key for it. Same fix. Settings imports it statically and Materials loads it on demand when P-73, P-75 or P-76 opens. Materials' client-bundle sentinel test reads static imports only, so it does not see these strings. A re-pin of the shell template for those sheets is the fix; it belongs to the shell's owner, not A35.
+- Not built in A35a (2026-12-10): Place order for a change-order order's own line group (the fold rule promised it; the generated page has no key for a per-group button, so it needs a re-pin), and the "together" toggle of the Move delivery sheet (opened from Materials it is delivery-only; the body builder is tested). Both go to A35b or the next re-pin.
+- Unknown quantities on an executed job (A35a, 2026-12-10): an order's line quantities are fixed from the accepted quote version's frozen takeoff (`candidateLines` in `server/materials.ts`), which needs the waste factor QTY-3 (unset in `constants.md`), a pricebook product with its coverage for each line, and the measured edges and counts. The per-job waste entered in Measure (`project_waste`) is read by no quote and no order, and entering anything after execution changes no order line. A job's quantities can become known only through a new accepted version (a change order) made after Carson sets QTY-3 and the products exist. The page therefore links nowhere; each unknown row says its reason. (A12b, 2026-11-29)
 
 - Change order, D2: any credit memo on the agreement refuses a change (`schedule_has_credits`), even a credit on the deposit or progress installment, which a change never touches. It fails closed. Narrowing it to credits on the final installment would make the refusal unreachable (a credit on the final needs a final invoice, and `final_invoiced` answers first) and would contradict FX10-c3's own wording ("a credit memo exists on the agreement"), so A12b left it as signed. Recommended: keep it until the CPA has reviewed billing; then narrow it in one task that edits FX10-c3 with Carson's dated sign-off. Until then the route for such a job is the adjustment invoice (question E8), which is not built.
 
@@ -288,6 +303,7 @@ A29 (2026-12-10):
 - A language change on a retired job stays allowed, like the job's other edits.
 - Spanish paperwork for a job whose sales language is Spanish comes with A32 and A33.
 - The job's `mayText` is true when any contact on the job may be texted; sending allows only the owner, signer and payer. The screen task shows it per person. The agreement send form's `consent` field now means "may contact" (consent and no stop or opt-out); the screen task names it.
+- Question for Carson (2026-12-10): should typed text on a job (call notes, outcome notes, the visit confirm note, language-change notes, the next action, lead source and class reasons, the retirement reason) be hidden from the General contractor, and on which jobs (not assigned to him / all)? The design hides contact details and calls on a job not his (gcLock); the plan (line 271, row 282) gives him read on leads, calls and visits. If yes, it is built across GET /projects/:id, GET /projects, GET /pipeline and GET /properties/:id at once.
 
 A43 (2026-12-09):
 

@@ -166,14 +166,12 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       ["/map", "maps"],
       [`/properties/${propertyId}`, "maps"],
       ["/projects/new", "pipeline"],
-      // A28: /projects/:id is the Overview in the new office shell (tests/e2e/a28-project.spec.ts), not the old shell this test reads.
-      [`/projects/${projectId}/measurements`, "pipeline"],
+      // A28: /projects/:id is the Overview in the new office shell (tests/e2e/a28-project.spec.ts), not the old shell this test reads; the same holds for the Measure tab (A30, tests/e2e/a30-measure.spec.ts).
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
       [`/projects/${projectId}/payments`, "pipeline"],
       ["/pricebook", "settings"],
       ["/planned/dashboard", "dashboard"],
-      ["/planned/calendar", "calendar"],
       ["/planned/productivity", "productivity"],
     ] as const) {
       await page.goto(path);
@@ -186,10 +184,13 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     await page.goto("/pipeline");
     await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
     await expect(nav.locator('[aria-current="page"]')).toHaveText("Pipeline");
+    // A23: /tools is an office page too (its nav has no data-nav): its Tools link is the one current item.
+    await page.goto("/tools");
+    await expect(nav.locator('[aria-current="page"]')).toHaveText("Tools");
     await page.goto("/map");
     await ready(page);
-    // Nine items in Carson's order; no Pricebook or Crew view among them.
-    await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Calendar", "Planner", "Aerial Imagery", "Documents", "Productivity", "Settings"]);
+    // Eight items in Carson's order; no Pricebook or Crew view among them.
+    await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Tools", "Aerial Imagery", "Documents", "Productivity", "Settings"]);
     await expect(nav.getByRole("link", { name: /Pricebook|Crew view/ })).toHaveCount(0);
     // "+ Project" leads to the new-project page; the pricebook drops it (template 18).
     await page.goto("/map");
@@ -212,8 +213,6 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
     const nav = page.getByRole("navigation", { name: "Main" });
     const expected: Record<string, [string, string]> = {
       dashboard: ["Dashboard", "Not in the plan: Carson decides"],
-      calendar: ["Calendar", "Backed by T15"],
-      planner: ["Planner", "Not in the plan: Carson decides"],
       aerial: ["Aerial Imagery", "Backed by T16"],
       documents: ["Documents", "Not in the plan: Carson decides"],
       productivity: ["Productivity", "Backed by T17"],
@@ -233,8 +232,8 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
       await expect(page.locator("main table, main input, main select, main textarea")).toHaveCount(0);
       await expect(page.locator("main")).not.toContainText("$");
     }
-    // The three live items are not marked Planned.
-    for (const key of ["pipeline", "maps", "settings"]) await expect(nav.locator(`[data-nav=${key}] .planned-chip`)).toHaveCount(0);
+    // The live items are not marked Planned.
+    for (const key of ["pipeline", "maps", "tools", "settings"]) await expect(nav.locator(`[data-nav=${key}] .planned-chip`)).toHaveCount(0);
     await page.goto("/planned/nothing-here");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not found");
     for (const width of [1440, 390]) {

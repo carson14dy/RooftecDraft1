@@ -6,7 +6,7 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 // Roof Layer Studio import, draft 1 (docs/briefs/studio-intake-draft1.md): the Owner previews and saves synthetic studio
 // files, confirms lines one by one (a studio zero as 0), sees illustrative lines with no Confirm button and the internal
 // studio estimate; the General contractor reads the list but sees no estimate and cannot import; the page does not scroll
-// sideways at 1440 and 390 px. Synthetic fixtures only (fixtures/studio). Needs DATABASE_URL, like t11-measurements.spec.ts.
+// sideways at 1440 and 390 px. Synthetic fixtures only (fixtures/studio). Needs DATABASE_URL, like a30-measure.spec.ts.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial" });
 
@@ -73,7 +73,6 @@ async function signedIn(browser: Browser, who: Login, n: number, viewport = { wi
 }
 
 const studioPath = () => `/projects/${projectId}/studio-import`;
-const measurementsPath = () => `/projects/${projectId}/measurements`;
 
 async function previewAndSave(page: Page, file: string) {
   await page.getByLabel("Studio file (.json)").setInputFiles(file);
@@ -95,19 +94,15 @@ async function noSidewaysScroll(page: Page) {
 test("the Owner previews, saves and confirms a studio file; illustrative lines stay unconfirmable", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 3);
   try {
-    // A structure and a section to confirm into (the measurements page, as in t11-measurements.spec.ts).
-    await page.goto(measurementsPath());
-    await page.getByLabel("Structure name").fill("House");
-    await page.getByRole("button", { name: "Add structure" }).click();
-    await expect(page.getByRole("heading", { name: "House", level: 2 })).toBeVisible();
-    await page.getByText("+ Add a section to House").click();
-    const form = page.getByRole("form", { name: "Add a section to House" });
-    await form.getByLabel("Section name").fill("A · Main house");
-    await form.getByLabel("Pitch, rise per 12").fill("6.00");
-    await form.getByLabel("Stories").selectOption("1");
-    await form.getByLabel("Layers to tear off").selectOption("1");
-    await form.getByRole("button", { name: "Add section" }).click();
-    await expect(page.locator('article[data-section="A · Main house"]')).toBeVisible();
+    // A structure and a section to confirm into, through the API (as in a30-measure.spec.ts; the old Measurements page is retired).
+    const call = async (method: "GET" | "POST", path: string, data?: unknown) => {
+      const res = await ctx.request.fetch(path, { method, data, headers: { origin: baseURL } });
+      expect(res.ok(), `${method} ${path} ${res.status()}`).toBe(true);
+      return res.json();
+    };
+    const roof = await call("GET", `/api/projects/${projectId}/measurements`);
+    const house = (await call("POST", `/api/properties/${roof.property.id}/structures`, { name: "House", kind: "house" })).id as string;
+    await call("POST", `/api/structures/${house}/sections`, { name: "A · Main house", pitch: "6.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", stories: 1, layers: 1, system: "asphalt_shingle" });
 
     await page.goto(studioPath());
     await expect(page.getByRole("heading", { name: "Roof Layer Studio import", level: 1 })).toBeVisible();
@@ -158,7 +153,7 @@ test("the Owner previews, saves and confirms a studio file; illustrative lines s
     // 6. Narrow width.
     await page.setViewportSize({ width: 390, height: 844 });
     await noSidewaysScroll(page);
-    // The lines and their Confirm buttons stay on a phone (the measurements page's phone rule hides `.table-wrap`).
+    // The lines and their Confirm buttons stay on a phone (the studio page keeps its own table on a phone).
     await expect(setCard(page, "detail.json").locator("table").first()).toBeVisible();
     await expect(setCard(page, "detail.json").getByTestId("studio-estimate")).toHaveCount(0);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/studio-390.png`, fullPage: true });

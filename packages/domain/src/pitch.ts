@@ -1,3 +1,4 @@
+import { CLIENT_CONSTANTS } from "./constants.client.generated";
 import { formatScaled, parseScaled } from "./fixed";
 
 /**
@@ -8,6 +9,9 @@ export type Pitch =
   | { readonly kind: "exact"; readonly rise: string }
   | { readonly kind: "range"; readonly low: string; readonly high: string; readonly highInclusive: boolean }
   | { readonly kind: "unknown" };
+
+/** The first pitch threshold as rise per 12 text, "7.00" (LAB-2, from the constants page; a rise, not a price, so client code may hold it). */
+export const STEEP_FROM_RISE: string = CLIENT_CONSTANTS.pitch.steepFromRise;
 
 export interface FirstBandUpper {
   readonly rise: string;

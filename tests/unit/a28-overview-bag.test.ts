@@ -255,8 +255,8 @@ describe("the house card: model first use and the model", () => {
 
   it("lists the sections with their squares and draft marks, and an unknown area is left off, never 0", () => {
     expect(bag().pgSecs).toEqual([
-      { t: "Main roof, 14.60 sq at 6/12", href: `/projects/${JOB}/measurements`, lock: true, draft: false, note: "" },
-      { t: "Garage", href: `/projects/${JOB}/measurements`, lock: false, draft: true, note: "" },
+      { t: "Main roof, 14.60 sq at 6/12", href: `/projects/${JOB}/measure`, lock: true, draft: false, note: "" },
+      { t: "Garage", href: `/projects/${JOB}/measure`, lock: false, draft: true, note: "" },
     ]);
   });
 });
@@ -328,8 +328,8 @@ describe("the frame on a real job", () => {
     expect(track[3]).toMatchObject({ name: "Quote", cur: "step", href: `/projects/${JOB}/quote` });
     expect(b).toMatchObject({ kitFrTitle: "700 Dash Test Ave", kitFrCrumbJob: "P-1001 700 Dash Test Ave", kitFrWho: "Wren Tester", kitFrWhoInit: "WT", kitFrNextText: "Send the quote", kitFrDue: "Due Dec 20, 2026", kitFrDueCls: "kit-due", kitFrStepName: "Quote" });
     expect((b.kitFrTabsList as Array<{ label: string; href: string; cur: string | null }>).map((t) => [t.label, t.href, t.cur])).toEqual([
-      ["Overview", `/projects/${JOB}`, "page"], ["Measure", `/projects/${JOB}/measurements`, null], ["Quote", `/projects/${JOB}/quote`, null], ["Agreement", `/projects/${JOB}/agreement`, null],
-      ["Payments", `/projects/${JOB}/payments`, null], ["Materials", "/planned/materials", null], ["Production", "/planned/production", null], ["Closeout", "/planned/closeout", null],
+      ["Overview", `/projects/${JOB}`, "page"], ["Measure", `/projects/${JOB}/measure`, null], ["Quote", `/projects/${JOB}/quote`, null], ["Agreement", `/projects/${JOB}/agreement`, null],
+      ["Payments", `/projects/${JOB}/payments`, null], ["Materials", `/projects/${JOB}/materials`, null], ["Production", "/planned/production", null], ["Closeout", "/planned/closeout", null],
     ]);
     expect(b.kitFrSub).toBe("P-1001 · Replacement · 14.60 squares measured · Source: Referral");
     expect(trackWord(TRACK, 0, "quote").word).toBe("Done");

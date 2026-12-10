@@ -1,0 +1,54 @@
+// A48a (plan A48a; W8; invariants 6 and 10): the pure maths behind the Reports routes. No I/O, integer cents in bigint.
+// The ledger rules stay in payments.ts: a receivable is read from ledgerSummary's per-installment figures, never recomputed from events.
+import { type InstallmentKind, type LedgerSummary, installmentPaid } from "./payments";
+import type { Cents } from "./units";
+import { type Maybe, known, unknown } from "./unknown";
+
+/** One invoiced installment's unpaid balance: unknown while the installment amount is unset. */
+export interface InstallmentReceivable { readonly kind: InstallmentKind; readonly balance: Maybe<Cents> }
+/** A job's receivable: the invoiced installments' balances and their sum (unknown when any one is). */
+export interface JobReceivable { readonly installments: readonly InstallmentReceivable[]; readonly total: Maybe<Cents> }
+
+const ORDER: readonly InstallmentKind[] = ["deposit", "progress", "final"];
+
+/**
+ * The unpaid balance of each invoiced installment: amount, less what is paid on it (settled less refunds and reversals) and
+ * what credit memos took off it, never below zero. An installment with no invoice is not a receivable (FX10), whatever the
+ * schedule says. Paid-ness is installmentPaid's. Unknown (with the ledger's reason) while the amount is unset: never 0.
+ */
+export function jobReceivable(summary: LedgerSummary, invoiced: readonly InstallmentKind[]): JobReceivable {
+  const installments: InstallmentReceivable[] = [];
+  let total: Maybe<Cents> = known(0n);
+  for (const kind of ORDER) {
+    if (!invoiced.includes(kind)) continue;
+    const st = summary.perInstallment[kind];
+    const paid = installmentPaid(summary, kind);
+    let balance: Maybe<Cents>;
+    if (!st.amount.known) balance = unknown(st.amount.reason);
+    else if (paid.known && paid.value) balance = known(0n);
+    else balance = known(st.amount.value - st.paid - st.credited);
+    installments.push({ kind, balance });
+    if (!balance.known) total = balance;
+    else if (total.known) total = known(total.value + balance.value);
+  }
+  return { installments, total };
+}
+
+/**
+ * W8 "unpaid invoices by age" buckets. The constants page signs none, so these are the reading used (A31a lane, 2026-12-10, for
+ * Carson to overrule): whole days since the invoice was issued, 0 to 30, 31 to 60, 61 to 90, 91 and over.
+ */
+export const AGE_BUCKETS: readonly { readonly key: string; readonly label: string; readonly from: number }[] = [
+  { key: "0-30", label: "0 to 30 days", from: 0 },
+  { key: "31-60", label: "31 to 60 days", from: 31 },
+  { key: "61-90", label: "61 to 90 days", from: 61 },
+  { key: "91+", label: "91 days or more", from: 91 },
+];
+
+/** Counts of invoice ages (whole days) per bucket: counts only. A negative age counts in the first bucket. */
+export function countByAge(ages: readonly number[]): { key: string; label: string; count: number }[] {
+  return AGE_BUCKETS.map((b, i) => {
+    const next = AGE_BUCKETS[i + 1]?.from ?? Infinity;
+    return { key: b.key, label: b.label, count: ages.filter((d) => (i === 0 ? d < next : d >= b.from && d < next)).length };
+  });
+}

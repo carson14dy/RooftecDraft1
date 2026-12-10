@@ -1,0 +1,141 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { hasDatabase, type Member, type World } from "./helpers";
+import { executedAt, invoice, pay, paymentApiWorld, postSchedule, settled, today } from "./payment-api-helpers";
+import { asMember } from "./payment-sql-helpers";
+import { fixture } from "./quote-helpers";
+import { writeChangeSchedule } from "../../server/payment-ledger";
+import { acceptChange, rawApproveChange, rawChangeVersion } from "./t15-sql-helpers";
+
+// A48a R1: receivables by job and unpaid invoices by age, over HTTP. Synthetic. The amounts are the golden files': FX09-a1's
+// 3,000 / 3,000 / 4,000 plan and FX10-m1's ledger (3,000 deposit, 4,000 progress less a 500 refund, then the 1,200 change that
+// makes the final 4,200). Neither golden file holds a figure for an invoiced receivable (FX09/FX10 state "receivable 0 until
+// invoiced"), so each expectation below is worked by hand from those amounts and the comment says how.
+
+const fx09 = fixture<{ cases: Array<{ id: string; schedule?: { amounts: Record<string, string> }; ledger?: { contract: string; installments: Record<string, string> } }> }>("fx09-installments.json").cases;
+const a1 = fx09.find((c) => c.id === "FX09-a1")!.schedule!.amounts as { deposit: string; progress: string; final: string };
+const m1 = fx09.find((c) => c.id === "FX10-m1")!.ledger!;
+const text = (cents: bigint) => `${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
+const asText = (o: Record<string, string>) => ({ deposit: text(BigInt(o.deposit!)), progress: text(BigInt(o.progress!)), final: text(BigInt(o.final!)) });
+const HOLD_DAYS = 14;
+
+describe.skipIf(!hasDatabase)("A48a: receivables by job", () => {
+  let w: World;
+  let pm: Member;
+  let gc: Member;
+  let fx10Job: string;
+  let fx09Job: string;
+  let deletedJob: string;
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a48arec");
+    pm = await w.addMember(w.companyA, "project_manager", "pm@company-a.test");
+    gc = await w.addMember(w.companyA, "general_contractor", "gc@company-a.test");
+    const day = await today(w);
+
+    // FX10: a 10,000 contract, 3,000 / 4,000 / 3,000; deposit and progress invoiced and paid, 500 of progress refunded, then the change.
+    const e10 = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, e10.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    expect((await invoice(w, e10.agreementId, "deposit")).status).toBe(201);
+    expect((await pay(w, e10.agreementId, settled("3000.00", "deposit", day))).status).toBe(201);
+    expect((await invoice(w, e10.agreementId, "progress")).status).toBe(201);
+    const prog = await pay(w, e10.agreementId, settled("4000.00", "progress", day));
+    expect(prog.status, JSON.stringify(prog.body)).toBe(201);
+    expect((await pay(w, e10.agreementId, { kind: "refund", amount: "500.00", relatesTo: prog.body.payment.id, payerType: "homeowner", occurredOn: day })).status).toBe(201);
+    await asMember(w, w.ownerA, async (c) => {
+      const v = await rawChangeVersion(c, { rootVersionId: e10.versionId, totalCents: BigInt(m1.contract), holdDays: HOLD_DAYS });
+      await rawApproveChange(c, v.versionId);
+      await acceptChange(c, v.versionId);
+      await writeChangeSchedule(c, e10.agreementId, v.versionId);
+    });
+    fx10Job = e10.projectId;
+
+    // FX09-a1's plan on a 10,000 contract: deposit invoiced and paid, progress invoiced and unpaid, final not invoiced.
+    const e9 = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, e9.agreementId, asText(a1))).status).toBe(201);
+    expect((await invoice(w, e9.agreementId, "deposit")).status).toBe(201);
+    expect((await pay(w, e9.agreementId, settled("3000.00", "deposit", day))).status).toBe(201);
+    expect((await invoice(w, e9.agreementId, "progress")).status).toBe(201);
+    fx09Job = e9.projectId;
+
+    // A job with an invoice that is then deleted: left out of both reports.
+    const eDel = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, eDel.agreementId, asText(a1))).status).toBe(201);
+    expect((await invoice(w, eDel.agreementId, "deposit")).status).toBe(201);
+    // A job with an executed agreement cannot be retired (a database guard), so the deleted state is forced with the triggers off
+    // for this one statement: it keeps the agreement executed, which is what makes the deleted_at filter itself the thing tested.
+    const forced = await w.pool.connect();
+    try {
+      await forced.query("set session_replication_role = replica");
+      await forced.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [eDel.projectId, w.ownerA.userId]);
+    } finally {
+      await forced.query("reset session_replication_role");
+      forced.release();
+    }
+    deletedJob = eDel.projectId;
+
+    // A job with a schedule and nothing invoiced: no receivable at all.
+    const eNone = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, eNone.agreementId, asText(a1))).status).toBe(201);
+  }, 240_000);
+  afterAll(async () => w?.close());
+
+  const byJob = (m: Member = w.ownerA) => w.request(m, "GET", "/api/receivables/by-job");
+  const rowOf = (body: { jobs: Array<{ jobId: string }> }, id: string) => body.jobs.find((j) => j.jobId === id) as
+    | { receivableCents: string | null; installments: Array<{ kind: string; receivable: { cents: string | null } }> }
+    | undefined;
+
+  it("FX10: the paid deposit owes 0 and the progress 4,000 - 500 refund owes 500; the uninvoiced final (4,200) is not a receivable", async () => {
+    const r = await byJob();
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const row = rowOf(r.body, fx10Job)!;
+    // By hand from FX10-m1: progress 4,000 settled less 500 refunded is 3,500 paid, so 4,000 - 3,500 = 500 (50000 cents).
+    expect(row.installments.map((i) => [i.kind, i.receivable.cents])).toEqual([["deposit", "0"], ["progress", "50000"]]);
+    expect(row.receivableCents).toBe("50000");
+    // The ledger's remaining-not-invoiced is 4,700 and stays out of the receivable (the final 4,200 plus the 500).
+    expect(BigInt(m1.installments.final!)).toBe(420000n);
+  });
+
+  it("FX09-a1: the unpaid progress invoice is the receivable (3,000); the final installment, not invoiced, is not", async () => {
+    const row = rowOf((await byJob()).body, fx09Job)!;
+    expect(row.installments.map((i) => [i.kind, i.receivable.cents])).toEqual([["deposit", "0"], ["progress", "300000"]]);
+    expect(row.receivableCents).toBe("300000");
+  });
+
+  it("leaves out a deleted job and a job with nothing invoiced", async () => {
+    const body = (await byJob()).body;
+    expect(rowOf(body, deletedJob)).toBeUndefined();
+    expect(body.jobs.map((j: { jobId: string }) => j.jobId).sort()).toEqual([fx10Job, fx09Job].sort());
+  });
+
+  it("refuses the Project manager, Sales, the General contractor and Crew on both routes (403)", async () => {
+    for (const m of [pm, w.estimatorA, gc, w.crewA]) {
+      for (const path of ["/api/receivables/by-job", "/api/receivables/unpaid-by-age"]) expect((await w.request(m, "GET", path)).status, `${m.email} ${path}`).toBe(403);
+    }
+  });
+
+  it("leaves the company sum out while the revenue switch is off, and gives it once the Owner turns it on", async () => {
+    const off = (await byJob()).body;
+    expect(off).not.toHaveProperty("outstandingTotal");
+    expect(JSON.stringify(off)).not.toMatch(/outstandingTotal/);
+    const on = await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "owner_admin", on: true, confirmed: true });
+    expect(on.status).toBe(200);
+    const after = (await byJob()).body;
+    expect(after.outstandingTotal).toEqual({ known: true, cents: "350000" }); // 500 + 3,000 by hand
+    expect((await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "owner_admin", on: false })).status).toBe(200);
+    expect(await byJob().then((r) => r.body)).not.toHaveProperty("outstandingTotal");
+  });
+
+  it("counts unpaid invoices by age: the two unpaid ones (FX10 progress, FX09 progress), counts only", async () => {
+    const r = await w.request(w.ownerA, "GET", "/api/receivables/unpaid-by-age");
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toEqual({
+      buckets: [
+        { key: "0-30", label: "0 to 30 days", count: 2 },
+        { key: "31-60", label: "31 to 60 days", count: 0 },
+        { key: "61-90", label: "61 to 90 days", count: 0 },
+        { key: "91+", label: "91 days or more", count: 0 },
+      ],
+    });
+  });
+});

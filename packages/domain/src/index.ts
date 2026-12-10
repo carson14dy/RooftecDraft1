@@ -61,6 +61,7 @@ export * from "./quote-compare";
 export * from "./quote-document";
 export * from "./readiness";
 export * from "./recipe";
+export * from "./reports";
 export * from "./roof-age";
 export * from "./rules-pack";
 export type { ConstantsInput, EngineSettings, PaymentSettings } from "./settings";

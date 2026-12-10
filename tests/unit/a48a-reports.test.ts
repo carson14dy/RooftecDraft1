@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+
+import { type InstallmentAmounts, type LedgerEvent, ledgerSummary, known, unknown } from "../../packages/domain/src";
+import { AGE_BUCKETS, countByAge, jobReceivable } from "../../packages/domain/src/reports";
+import fx09 from "../../fixtures/golden/fx09-installments.json";
+
+// A48a R1: receivables by job and the unpaid-invoices-by-age counts. Synthetic. FX09 holds no figure for an invoiced receivable (its
+// receivable lines are all "0 until invoiced"), so the expectations below are worked by hand from the amounts FX10-m1 states.
+
+const fx10m1 = fx09.cases.find((c) => c.id === "FX10-m1")!.ledger!;
+const events: LedgerEvent[] = fx10m1.events.map((e) => ({ id: e.id, kind: e.kind as LedgerEvent["kind"], amount: BigInt(e.amount), installment: e.installment as LedgerEvent["installment"], relatesTo: e.relatesTo, mode: "manual", payer: "homeowner" }));
+const amounts: InstallmentAmounts = { deposit: 300000n, progress: 400000n, final: 420000n };
+const summary = (credits = 0n, installmentCredits = { deposit: 0n, progress: 0n, final: 0n }) =>
+  ledgerSummary({ contract: 1120000n, installments: known(amounts), invoicedThrough: "final", invoicedDue: 0n, credits, installmentCredits, events });
+
+describe("A48a jobReceivable", () => {
+  it("FX10-m1: nothing invoiced is no receivable (known zero), and the uninvoiced remainder 4,700 is not one", () => {
+    const r = jobReceivable(summary(), []);
+    expect(r.installments).toEqual([]);
+    expect(r.total).toEqual(known(0n));
+  });
+  it("FX10-m1: deposit and progress invoiced: deposit paid 3,000 (0 left), progress 4,000 - 500 refund = 3,500 paid (500 left)", () => {
+    const r = jobReceivable(summary(), ["deposit", "progress"]);
+    expect(r.installments).toEqual([{ kind: "deposit", balance: known(0n) }, { kind: "progress", balance: known(50000n) }]);
+    expect(r.total).toEqual(known(50000n));
+  });
+  it("all three invoiced: 500 + 4,200 = 4,700", () => {
+    expect(jobReceivable(summary(), ["deposit", "progress", "final"]).total).toEqual(known(470000n));
+  });
+  it("a credit memo lowers the invoiced installment it corrects", () => {
+    const r = jobReceivable(summary(20000n, { deposit: 0n, progress: 0n, final: 20000n }), ["final"]);
+    expect(r.total).toEqual(known(400000n));
+  });
+  it("an overpaid installment owes nothing (never negative)", () => {
+    const s = ledgerSummary({
+      contract: 1120000n, installments: known(amounts), invoicedThrough: "deposit", invoicedDue: 0n, credits: 0n,
+      events: [{ id: "s", kind: "settled", amount: 350000n, installment: "deposit", relatesTo: null, mode: "manual", payer: "homeowner" }],
+    });
+    expect(jobReceivable(s, ["deposit"]).total).toEqual(known(0n));
+  });
+  it("unknown installment amounts stay unknown, never 0", () => {
+    const s = ledgerSummary({ contract: 1120000n, installments: unknown("installment amounts not set (MNY-7)"), invoicedThrough: null, invoicedDue: 0n, credits: 0n, events: [] });
+    const r = jobReceivable(s, ["deposit"]);
+    expect(r.installments[0]!.balance.known).toBe(false);
+    expect(r.total.known).toBe(false);
+  });
+  it("ignores simulated rows as the ledger does", () => {
+    const s = ledgerSummary({
+      contract: 1120000n, installments: known(amounts), invoicedThrough: "deposit", invoicedDue: 0n, credits: 0n,
+      events: [{ id: "s", kind: "settled", amount: 300000n, installment: "deposit", relatesTo: null, mode: "simulated", payer: "homeowner" }],
+    });
+    expect(jobReceivable(s, ["deposit"]).total).toEqual(known(300000n));
+  });
+});
+
+describe("A48a countByAge", () => {
+  it("buckets by whole days and returns counts only", () => {
+    expect(AGE_BUCKETS.map((b) => b.key)).toEqual(["0-30", "31-60", "61-90", "91+"]);
+    expect(countByAge([0, 30, 31, 60, 61, 90, 91, 400])).toEqual([
+      { key: "0-30", label: "0 to 30 days", count: 2 }, { key: "31-60", label: "31 to 60 days", count: 2 },
+      { key: "61-90", label: "61 to 90 days", count: 2 }, { key: "91+", label: "91 days or more", count: 2 },
+    ]);
+    expect(countByAge([]).every((b) => b.count === 0)).toBe(true);
+  });
+  it("a negative age (clock skew) counts in the first bucket", () => {
+    expect(countByAge([-1])[0]!.count).toBe(1);
+  });
+});

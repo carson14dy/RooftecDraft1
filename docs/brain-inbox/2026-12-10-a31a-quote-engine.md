@@ -1,0 +1,26 @@
+# A31a engine, the quote version's changed-price list (2026-12-10)
+
+- Mission: A31a engine only (`GET /quote-versions/:id` carries `changedPrices`, plus the approval-rule tests); tier L (money); branch `claude/a31a-quote-engine`; no migration (059 stays spare); the screen waits for A28.
+- Agents: not recorded in the sources (unchecked). Advisor gates: not recorded in the sources (unchecked).
+- Decisions:
+  - Coordinator (2026-12-10, approved): "default" means the constants.md value or the company list value, never the previous version; the list holds only prices used on the version's lines.
+  - Supplier prices are not listed: the pricebook is the company list, so a version's supplier price is its own default. No per-version supplier override exists (A31a lane, recommended; for Carson to overrule).
+  - Defaults are read as of the version's preparation for the company list and custom prices (both append-only); a later constants.md version still moves them (A31a lane, recommended; for Carson to overrule).
+  - The plan's "preview equals stored PDF lines" is read as: the approved preview equals the stored PDF text; a draft differs only in the approval-dated lines (for Carson to overrule).
+  - A custom price's who and when come from the latest custom-price row at or before preparation, only when its value matches the version's (for Carson to overrule).
+  - The list follows the route's amount rules: without `cost.read` a changed cost keeps its line, who and when, with no amount; where customer amounts are withheld, every line keeps its line with no amount.
+- Lesson: a new response field that carries amounts must be withheld by the shared route step. The route's `stripAmounts` in `server/job-scope.ts` removes keys by name, so a new key such as `value` is not removed unless the step is taught about it. The brief's first dated reading ("no extra exposure") was wrong. The integration run caught it: `a15-job-scope` and `a15-sweeps` (three cases) failed because `changedPrices[].value` reached a role whose customer amounts are withheld. Fixed in cf8fbcd. Check any new amount-bearing field against the a15 amount sweeps before merge.
+- Held back: the screen (after A28); Sales hand-over of an approved version and the crew's read of quote versions (Owner first); the plan's "re-pointed t12" test line (the screen half).
+- Checks (2026-12-10, recorded in the task record):
+  - `npm run typecheck` passed; `npx vitest run tests/unit/quote-changes.test.ts` 9 passed.
+  - `npm test`: 3,377 passed, 5 skipped, 1 to do (after merging main `e5cb610`).
+  - Integration after cf8fbcd: `a15-job-scope`, `a15-sweeps`, `a31a-quote-engine`, `t12-quote-api` passed (76 tests); full `npm run test:integration` on a fresh database: 135 files, 1,788 tests passed.
+  - Secret, licence and constants checks passed.
+  - Exit lines: F.8 passed; invariant 2 passed; invariant 6 passed; B1.5 passed for the new field; invariant 3 and R8 not touched.
+- Cost: $0.
+- Open items:
+  - The quote screen (after A28).
+  - Sales hand-over of an approved version; the crew's read of quote versions.
+  - A company-list or custom-price write that commits during preparation can appear in the snapshot but not in the as-of defaults, so a line may show as changed with no origin.
+  - Supplier prices: Carson may want a supplier price that differs from a signed or standing value listed instead.
+- Record: docs/tasks/A31a-engine.md; change note docs/changes/2026-12-10-a31a-quote-engine.md; brief docs/briefs/a31a-quote-engine.md.

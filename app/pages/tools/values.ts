@@ -214,7 +214,7 @@ function whenText(iso: string, today: string, zone: string): string {
   return plainDay(day, today);
 }
 
-/** The job chip's label and colour: "P-1042 · Quote" with the step's colour; with no step, the number and address on the neutral colour. */
+/** The job chip's label and colour: "P-0001 · Quote" with the step's colour; with no step, the number and address on the neutral colour. */
 export function jobChip(number: string, jobs: readonly JobRef[]): { label: string; color: string } {
   const j = jobs.find((x) => x.number === number);
   if (j?.stepName) return { label: number + " · " + j.stepName, color: j.stepColor || NEUTRAL };

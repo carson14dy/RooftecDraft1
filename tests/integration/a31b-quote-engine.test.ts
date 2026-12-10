@@ -295,3 +295,70 @@ describe.skipIf(!hasDatabase)("A31b: the withdraw route", () => {
     expect((await withdraw(w.ownerA, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
   });
 });
+
+describe.skipIf(!hasDatabase)("A31b: compare", () => {
+  let w: World;
+  let gc: Member;
+  let other: Member;
+  let projectId: string;
+  let first: string;
+  let second: string;
+  const cmp = (m: Member, a: string, b: string) => w.request(m, "GET", `/api/quote-versions/${a}/compare/${b}`);
+  const rawBody = async (m: Member, a: string, b: string) => {
+    const r = await w.fetchBytes(m, `/api/quote-versions/${a}/compare/${b}`);
+    return { status: r.status, text: Buffer.from(r.bytes).toString("utf8") };
+  };
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a31b-compare");
+    gc = await w.addMember(w.companyA, "general_contractor", "gc-c-a31b@company-a.test");
+    other = await w.addMember(w.companyA, "estimator", "other-c-a31b@company-a.test");
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    projectId = built.projectId;
+    await w.pool.query("update project set sold_by = $2, accountable_user_id = $3 where id = $1", [projectId, w.estimatorA.userId, w.ownerA.userId]);
+    first = (await prepared(w, w.ownerA, projectId, { pricing: CASH })).version.id;
+    second = (await prepared(w, w.ownerA, projectId, { pricing: CASH, extras: [{ description: "Gutter guard", amount: "150.00" }] })).version.id;
+  }, 120_000);
+  afterAll(async () => w?.close());
+
+  it("shows the changed rows from the stored views, amounts as structured fields", async () => {
+    const r = await cmp(w.ownerA, first, second);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const rows = r.body.compare.rows as Array<{ key: string; diff: string; amountA?: { known: boolean; cents?: string } | null; amountB?: { known: boolean; cents?: string } | null }>;
+    const total = rows.find((x) => x.key === "total")!;
+    expect(total.diff).toBe("changed");
+    expect(BigInt(total.amountB!.cents!) - BigInt(total.amountA!.cents!)).toBe(15000n);
+    expect(rows.find((x) => x.key === "extra:Gutter guard#1")).toMatchObject({ diff: "added", amountA: null });
+    expect(rows.find((x) => x.key === "state")!.diff).toBe("same");
+    expect(JSON.stringify(rows.map(({ amountA: _a, amountB: _b, ...rest }) => rest))).not.toMatch(/\$|150\.00/);
+    // The same version against itself: nothing changed. An unknown id is 404.
+    expect((await cmp(w.ownerA, first, first)).body.compare.changedRows).toBe(0);
+    expect((await cmp(w.ownerA, first, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
+  });
+
+  it("refuses two versions of different projects with 400", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const elsewhere = (await prepared(w, w.ownerA, built.projectId, { pricing: CASH })).version.id as string;
+    const r = await cmp(w.ownerA, first, elsewhere);
+    expect([r.status, r.body.error]).toEqual([400, "different_projects"]);
+  });
+
+  it("withholds every amount from a General contractor and from Sales on another rep's job, in the raw body; the job's own seller sees them", async () => {
+    for (const m of [gc, other]) {
+      const raw = await rawBody(m, first, second);
+      if (raw.status === 403) continue; // refused outright is withheld too
+      expect(raw.status, m.email).toBe(200);
+      expect(raw.text, m.email).not.toMatch(/amountA|amountB|cents|"known":true,"cents"|925000|15000/);
+      expect(JSON.parse(raw.text).compare.rows.find((x: { key: string }) => x.key === "total").diff).toBe("changed");
+    }
+    const own = await rawBody(w.estimatorA, first, second);
+    expect(own.status).toBe(200);
+    expect(own.text).toContain("amountA");
+  });
+
+  it("reads a deleted job's versions for the Owner only", async () => {
+    await w.pool.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [projectId, w.ownerA.userId]);
+    expect((await cmp(w.ownerA, first, second)).status).toBe(200);
+    expect((await cmp(w.estimatorA, first, second)).status).toBe(404);
+  });
+});

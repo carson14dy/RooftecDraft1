@@ -37,6 +37,8 @@ import {
   documentLines,
   documentToCanonical,
   changedPrices,
+  compareVersions,
+  type ComparableVersion,
   dollars,
   withoutCostAmounts,
   entered,
@@ -918,6 +920,33 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   }
 
   api.get("/quote-versions/:id", route("estimate.read", async (req, actor, c) => ({ body: await detail(c, actor, idParam(req)) })));
+
+  // Compare (A31b): two versions of one project, line by line, from their stored customer views only (never a re-price). Amounts are
+  // structured fields; stripAmounts drops them for a role that may not read amounts (job-scope.ts).
+  api.get("/quote-versions/:a/compare/:b", route("estimate.read", async (req, _actor, c) => {
+    const aId = String(req.params.a ?? "").toLowerCase();
+    const bId = String(req.params.b ?? "").toLowerCase();
+    if (!isUuid(aId) || !isUuid(bId)) throw new HttpError(404, "not_found", "Not found.");
+    const load = async (id: string): Promise<{ v: VersionRow; comparable: ComparableVersion }> => {
+      const v = await getVersion(c, id);
+      const { rows } = await c.query<{ customer_json: string }>("select customer_json from estimate_version where id = $1", [id]);
+      return {
+        v,
+        comparable: {
+          number: v.number,
+          state: v.state,
+          withdrawn: v.withdrawn,
+          pricing: { mode: v.pricing_mode, basis: v.price_basis },
+          validUntil: v.valid_until,
+          customer: customerFromCanonical(rows[0]!.customer_json),
+        },
+      };
+    };
+    const a = await load(aId);
+    const b = await load(bId);
+    if (a.v.project_id !== b.v.project_id) throw new HttpError(400, "different_projects", "Compare two versions of the same project.");
+    return { body: { compare: compareVersions(a.comparable, b.comparable) } };
+  }));
 
   /** An optional typed valid-until: an ISO calendar date, or null when none was typed. */
   const typedValidUntil = (value: unknown): string | null => {

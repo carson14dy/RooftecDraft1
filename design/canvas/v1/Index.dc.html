@@ -1083,7 +1083,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shPageOk}}" hint-placeholder-val="{{true}}">
 <!-- PAGE:CONTENT begin -->
 <div class="pg-hd">
-<div class="pg-hdt"><h1 id="pg-h1" tabindex="-1">Index</h1><p>Saturday, November 14 · 10:12 am Central · Everything on file</p></div>
+<div class="pg-hdt"><h1 id="pg-h1" tabindex="-1">Index</h1><p>{{pgDateLine}}</p></div>
 <sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}"><div class="kit-row"><a class="kit-act sv-f" href="Reports.dc.html">Reports and exports</a><button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgExOpen}}">Export…</button></div></sc-if>
 </div>
 <div class="pg-find">
@@ -1095,7 +1095,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="pg-cols">
 <div class="pg-mainc">
 <section class="sv-card sv-sf pg-sec" data-s="{{pgTab}}" aria-labelledby="pg-sec-h">
-<div class="sv-hdr"><h2 id="pg-sec-h" class="sv-h2" tabindex="-1">{{pgSecTitle}}</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-sec-h" class="sv-h2" tabindex="-1">{{pgSecTitle}}</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <sc-if value="{{pgReady}}" hint-placeholder-val="{{true}}">
 
 <sc-if value="{{pgIs.jobs}}" hint-placeholder-val="{{true}}">
@@ -1145,13 +1145,13 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <thead><tr><th scope="col">Job</th><th scope="col">Address</th><th scope="col">Completed on</th><th scope="col">Labor warranty</th><th scope="col">Registration</th><th scope="col">Callbacks</th><sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}"><th scope="col"><span class="sv-vh">Action</span></th></sc-if></tr></thead>
 <tbody><sc-for list="{{pgWRows}}" as="r" hint-placeholder-count="7"><tr><th scope="row"><a class="pg-lk sv-f sv-num" href="{{r.href}}">{{r.id}}</a></th><td class="pg-wr2">{{r.addr}}</td><td class="pg-wr2">{{r.done}}</td><td class="pg-wrc"><button type="button" class="{{kitChips.WARRANTY.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.WARRANTY.aria}}" onClick="{{kitChips.WARRANTY.open}}">{{kitChips.WARRANTY.label}}</button></td><td class="pg-wr2">{{r.reg}}</td><td class="pg-wr">{{r.cb}}</td><sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}"><td><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="Create a callback on {{r.id}}" onClick="{{r.callback}}">Create a callback…</button></td></sc-if></tr></sc-for></tbody></table></div></sc-if></sc-if>
 
-<sc-if value="{{pgIs.archive}}" hint-placeholder-val="{{false}}"><p class="pg-note">Retired jobs stay here for 90 days. Retention after 90 days: <button type="button" class="{{kitChips.RETJOBS.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.RETJOBS.aria}}" onClick="{{kitChips.RETJOBS.open}}">{{kitChips.RETJOBS.label}}</button></p>
+<sc-if value="{{pgIs.archive}}" hint-placeholder-val="{{false}}"><p class="pg-note">{{pgArchiveNote}}<button type="button" class="{{kitChips.RETJOBS.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.RETJOBS.aria}}" onClick="{{kitChips.RETJOBS.open}}">{{kitChips.RETJOBS.label}}</button></p>
 <sc-if value="{{pgAny}}" hint-placeholder-val="{{true}}"><div class="pg-tw"><table class="sv-t"><caption class="sv-vh">Retired jobs</caption>
 <thead><tr><th scope="col">Job</th><th scope="col">Address</th><th scope="col">Reason</th><th scope="col">Retired by</th><th scope="col">When</th><th scope="col">Kept here until</th><sc-if value="{{pgArchActs}}" hint-placeholder-val="{{true}}"><th scope="col"><span class="sv-vh">Actions</span></th></sc-if></tr></thead>
 <tbody><sc-for list="{{pgARows}}" as="r" hint-placeholder-count="2"><tr><th scope="row"><a class="pg-lk sv-f sv-num" href="{{r.href}}">{{r.id}}</a></th><td>{{r.addr}}</td><td class="pg-wr">{{r.why}}</td><td>{{r.who}}</td><td>{{r.on}}</td><td>{{r.until}}</td><sc-if value="{{pgArchActs}}" hint-placeholder-val="{{true}}"><td><span class="pg-acts"><sc-if value="{{r.canRestore}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="Restore {{r.id}}" onClick="{{r.restore}}">Restore…</button></sc-if><sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="Delete {{r.id}}" onClick="{{r.del}}">Delete…</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="Delete {{r.id}} for good" onClick="{{r.purge}}">Delete for good…</button></sc-if></span></td></sc-if></tr></sc-for></tbody></table></div></sc-if></sc-if>
 
-<sc-if value="{{pgIs.deleted}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Deleted jobs stay in this list for 90 days. After that the Owner or an Admin can still restore one under “Deleted more than 90 days ago”. Delete for good asks for its P-number.</p>
-<div class="pg-chips" role="group" aria-label="Which deleted jobs"><button type="button" class="pg-chip sv-f" aria-pressed="{{pgOldP}}" onClick="{{pgOldTog}}">Deleted more than 90 days ago</button></div>
+<sc-if value="{{pgIs.deleted}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{pgDeletedNote}}</p>
+<div class="pg-chips" role="group" aria-label="Which deleted jobs"><button type="button" class="pg-chip sv-f" aria-pressed="{{pgOldP}}" onClick="{{pgOldTog}}">{{pgOldLabel}}</button></div>
 <sc-if value="{{pgAny}}" hint-placeholder-val="{{true}}"><div class="pg-tw"><table class="sv-t"><caption class="sv-vh">Deleted records</caption>
 <thead><tr><th scope="col">Record</th><th scope="col">What it was</th><th scope="col">Deleted by</th><th scope="col">When</th><th scope="col">Restorable until</th><th scope="col"><span class="sv-vh">Actions</span></th></tr></thead>
 <tbody><sc-for list="{{pgXRows}}" as="r" hint-placeholder-count="1"><tr><th scope="row" class="sv-num">{{r.id}}</th><td class="pg-wr">{{r.what}}</td><td>{{r.who}}</td><td>{{r.on}}</td><td>{{r.until}}</td><td><span class="pg-acts"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="Restore {{r.id}}" onClick="{{r.restore}}">Restore…</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="Delete {{r.id}} for good" onClick="{{r.purge}}">Delete for good…</button></span></td></tr></sc-for></tbody></table></div></sc-if></sc-if>
@@ -8724,6 +8724,7 @@ pgCount: tab === 'deleted' && old ? '0 deleted more than 90 days ago' : narrowed
 pgTabs: tabs.map((t) => ({ label: t[1], n: ql ? per[t[0]][1] : per[t[0]][0], cur: t[0] === tab ? 'page' : null, href: '#tab=' + t[0] + (st.pgQ ? '&q=' + encodeURIComponent(st.pgQ) : '') + (st.pgSrc ? '&source=' + encodeURIComponent(st.pgSrc) : '') })),
 pgSecTitle: unf ? 'Not filed yet' : tabRow[1], pgIs: { [tab]: true }, pgAny: shown > 0, pgNone: shown === 0, pgNoneText: emptyText, pgNoneAct: narrowed && !(tab === 'deleted' && old), pgOldP: old ? 'true' : 'false', pgOldTog: () => this.setState({ pgOld: !S().pgOld }),
 pgClearAll: () => { this.setState(Object.assign(this.pgFilters0(), { pgQ: '', pgFocus: 'pg-q' })); this.pgHashSet({ pgQ: '', pgSrc: '' }); },
+pgDateLine: NOW.line + ' · Everything on file', pgAsOfText: NOW.asOf, pgArchiveNote: 'Retired jobs stay here for 90 days. Retention after 90 days: ', pgDeletedNote: 'Deleted jobs stay in this list for 90 days. After that the Owner or an Admin can still restore one under “Deleted more than 90 days ago”. Delete for good asks for its P-number.', pgOldLabel: 'Deleted more than 90 days ago',
 pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgAsOf: pn.offline, pgRetry: pn.retry, pgFirstText: pn.first ? pnl.first : '', pgWhat: pnl.what,
 pgUnavailText: pnl.what.charAt(0).toUpperCase() + pnl.what.slice(1) + ' cannot be shown right now. That is not the same as none.',
 // Jobs

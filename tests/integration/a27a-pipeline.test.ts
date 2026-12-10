@@ -3,8 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { STEP_GROUPS, STEPS } from "@rooftec/domain";
 import { deriveStep, type QuoteState, type StageState } from "@rooftec/domain/server";
 import { buildRoof, hasDatabase, type Member, newProject, type World } from "./helpers";
+import { seedContact } from "./agreement-helpers";
 import { executedAt, type ExecutedAt, paymentApiWorld } from "./payment-api-helpers";
-import { oneSection, prepared } from "./quote-helpers";
+import { approved, oneSection, prepared } from "./quote-helpers";
 
 // A27a: the Pipeline page's list on real data: GET /api/pipeline. Synthetic data only.
 // Readings (2026-12-10): mine = sold_by or accountable_user_id is the viewer; wait = a version in state draft; overdue = due before the
@@ -17,7 +18,7 @@ describe.skipIf(!hasDatabase)("A27a: pipeline list", () => {
   let elis: ExecutedAt;
   const ids: Record<"sold" | "acc" | "overdue" | "held" | "wait" | "plain", string> = {} as never;
   const get = (m: Member | null, q = "") => w.request(m, "GET", `/api/pipeline${q}`);
-  type Row = { id: string; step: string; nextActionDue: string; lastActivityAt: string; flags: Record<string, boolean>; contractCents?: number | null; contractWord?: string; amountsWithheld?: true };
+  type Row = { id: string; step: string; customer?: string | null; customerWithheld?: true; nextActionDue: string; lastActivityAt: string; flags: Record<string, boolean>; contractCents?: number | null; contractWord?: string; amountsWithheld?: true };
   const seeded = (rows: Row[]) => rows.filter((r) => Object.values(ids).includes(r.id)).map((r) => r.id);
   const idOf = (v: string) => Object.entries(ids).find(([, x]) => x === v)![0];
 
@@ -28,6 +29,7 @@ describe.skipIf(!hasDatabase)("A27a: pipeline list", () => {
     gabes = await executedAt(w, "10000.00");
     elis = await executedAt(w, "12000.00");
     for (const k of ["sold", "acc", "overdue", "held", "plain"] as const) ids[k] = (await newProject(w, w.ownerA, `${k} Pipe Rd`)).projectId;
+    await seedContact(w, w.companyA, ids.plain, "Pia Plain-Customer");
     const built = await buildRoof(w, w.ownerA, "wait Pipe Rd", oneSection("2200", "6.00"), w.ownerA);
     ids.wait = built.projectId;
     await prepared(w, w.ownerA, built.projectId, { pricing: { mode: "final-entered", total: "9000.00" } });
@@ -194,6 +196,92 @@ describe.skipIf(!hasDatabase)("A27a: pipeline list", () => {
     expect((await get(jaran)).body.rows.find((r: Row) => r.id === ids.plain).step).toBe("materials");
   });
 
+  it("the customer's name follows customer.read: Sales see it on their own jobs only, withheld (absent, flagged) elsewhere", async () => {
+    const o = (await get(w.ownerA)).body.rows as Row[];
+    expect(o.find((r) => r.id === ids.plain)).toMatchObject({ customer: "Pia Plain-Customer" });
+    expect(o.find((r) => r.id === gabes.projectId)!.customer).toBe(gabes.owner.name);
+    expect(o.find((r) => r.id === elis.projectId)!.customer).toBe(elis.owner.name);
+    expect(o.every((r) => !("customerWithheld" in r))).toBe(true);
+    // Sales: the name on a job they sold, none on another's. Absent, never null or "unknown".
+    const s = (await get(gabe)).body.rows as Row[];
+    expect(s.find((r) => r.id === gabes.projectId)).toMatchObject({ customer: gabes.owner.name });
+    expect(s.find((r) => r.id === gabes.projectId)).not.toHaveProperty("customerWithheld");
+    for (const r of s.filter((x) => x.id !== gabes.projectId && x.id !== ids.sold && x.id !== ids.acc)) {
+      expect(r, r.id).not.toHaveProperty("customer");
+      expect(r.customerWithheld, r.id).toBe(true);
+    }
+    expect(JSON.stringify(s.filter((r) => r.id === elis.projectId))).not.toContain(elis.owner.name);
+    // The General contractor and the Project manager read customers (customer.read), so they see the name; a role change that removes
+    // the customers area takes it away at the next call.
+    const gc = (await get(jaran)).body.rows as Row[];
+    expect(gc.find((r) => r.id === elis.projectId)!.customer).toBe(elis.owner.name);
+    expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "general_contractor", area: "customers", level: "none" })).status).toBe(201);
+    try {
+      const cut = (await get(jaran)).body.rows as Row[];
+      expect(cut.length).toBe(gc.length);
+      for (const r of cut) {
+        expect(r, r.id).not.toHaveProperty("customer");
+        expect(r.customerWithheld, r.id).toBe(true);
+      }
+    } finally {
+      expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "general_contractor", area: "customers", level: "read" })).status).toBe(201);
+    }
+    expect(((await get(jaran)).body.rows as Row[]).find((r) => r.id === elis.projectId)!.customer).toBe(elis.owner.name);
+  });
+
+  it("a deleted retired job is in neither strip, and the two strips agree", async () => {
+    const { projectId } = await newProject(w, w.ownerA, "Deleted Pipe Rd");
+    await w.pool.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now() where id = $1", [projectId]);
+    const lostDead = async () => {
+      const mine = (await get(w.ownerA)).body.steps.groups;
+      const dash = (await w.request(w.ownerA, "GET", "/api/home/pipeline")).body.groups;
+      expect(mine).toEqual(dash);
+      return mine.find((g: { key: string }) => g.key === "lost-dead").now as number;
+    };
+    const counted = await lostDead();
+    await w.pool.query("update project set deleted_at = now(), deleted_by = $2 where id = $1", [projectId, w.ownerA.userId]);
+    expect(await lostDead()).toBe(counted - 1);
+  });
+
+  it("only a quote version in state draft sets wait: returned, voided, approved, issued and accepted do not", async () => {
+    const flag = async (id: string) => ((await get(w.ownerA)).body.rows as Row[]).find((r) => r.id === id)!.flags.wait;
+    const fresh = async (name: string) => {
+      const b = await buildRoof(w, w.ownerA, `${name} Wait Rd`, oneSection("2200", "6.00"), w.ownerA);
+      const v = await prepared(w, w.ownerA, b.projectId, { pricing: { mode: "final-entered", total: "9000.00" } });
+      expect(await flag(b.projectId), `${name}: draft`).toBe(true);
+      return { projectId: b.projectId, versionId: v.version.id as string };
+    };
+    const closeWith = async (name: string, verb: "return" | "void") => {
+      const p = await fresh(name);
+      const v = await w.request(w.ownerA, "GET", `/api/quote-versions/${p.versionId}`);
+      const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/${verb}`, { revision: v.body.version.revision, reason: "Synthetic: pipeline wait check" });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(await flag(p.projectId), name).toBe(false);
+    };
+    await closeWith("returned", "return");
+    await closeWith("voided", "void");
+    const a = await fresh("approved");
+    await approved(w, w.ownerA, a.versionId);
+    expect(await flag(a.projectId), "approved").toBe(false);
+    // Issued: a delivery confirms it in the same transaction in production; here the row is set directly, with the database's own guards off.
+    const delivery = (await w.pool.query<{ id: string }>("select id from delivery where company_id = $1 limit 1", [w.companyA])).rows[0]!.id;
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query("update estimate_version set state = 'issued', issued_by = $2, issued_at = now(), issued_delivery_id = $3 where id = $1", [a.versionId, w.ownerA.userId, delivery]);
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    expect((await w.pool.query("select state::text from estimate_version where id = $1", [a.versionId])).rows[0].state).toBe("issued");
+    expect(await flag(a.projectId), "issued").toBe(false);
+    // Accepted: the two executed jobs.
+    expect((await w.pool.query("select state::text from estimate_version where id = $1", [gabes.versionId])).rows[0].state).toBe("accepted");
+    expect(await flag(gabes.projectId), "accepted").toBe(false);
+    expect(await flag(elis.projectId), "accepted").toBe(false);
+  });
+
   it("Sales are refused a move past Agreement (and every other stage move)", async () => {
     const proj = (await w.request(gabe, "GET", `/api/projects/${gabes.projectId}`)).body;
     const stage = proj.stages.find((s: { key: string }) => s.key === "materials");
@@ -203,5 +291,14 @@ describe.skipIf(!hasDatabase)("A27a: pipeline list", () => {
     const untouched = (await w.request(w.ownerA, "GET", `/api/projects/${gabes.projectId}`)).body.stages.find((s: { key: string }) => s.key === "materials");
     expect(untouched.state).toBe("not_started");
     expect((await get(w.ownerA)).body.rows.find((x: Row) => x.id === gabes.projectId).step).toBe("agreement");
+    // A step before Agreement too: Sales move no stage (they lack project.manage).
+    const fresh = (await w.request(w.ownerA, "GET", `/api/projects/${ids.sold}`)).body;
+    const insp = fresh.stages.find((s: { key: string }) => s.key === "inspection");
+    const early = await w.request(gabe, "POST", `/api/projects/${ids.sold}/stages/inspection`, { state: "in_progress", revision: insp.revision });
+    expect(early.status).toBe(403);
+    expect(early.body).toMatchObject({ error: "forbidden" });
+    const still = (await w.request(w.ownerA, "GET", `/api/projects/${ids.sold}`)).body.stages.find((s: { key: string }) => s.key === "inspection");
+    expect(still.state).toBe("not_started");
+    expect(still.revision).toBe(insp.revision);
   });
 });

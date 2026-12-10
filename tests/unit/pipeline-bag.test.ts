@@ -137,16 +137,36 @@ describe("pipelineBag", () => {
 
   it("the date line and the as-of line read the clock: empty before mount, real values after, never the design's sample", () => {
     const fetchedAt = new Date("2026-12-10T15:07:00Z");
-    const b = pipelineBag({ ...base, data, fetchedAt });
+    const b = pipelineBag({ ...base, data, fetchedAt, offline: true });
     expect(b).toMatchObject({ pgDateLine: "Thursday, December 10 · 10:00 am Central", pgAsOf: true, pgAsOfText: "As of 9:07 am" });
-    expect(pipelineBag({ ...base, data, fetchedAt, timeZone: "America/Denver" })).toMatchObject({ pgDateLine: "Thursday, December 10 · 9:00 am Mountain", pgAsOfText: "As of 8:07 am" });
+    expect(pipelineBag({ ...base, data, fetchedAt, offline: true, timeZone: "America/Denver" })).toMatchObject({ pgDateLine: "Thursday, December 10 · 9:00 am Mountain", pgAsOfText: "As of 8:07 am" });
     // Before mount (no clock) both are empty and the as-of line is off.
-    expect(pipelineBag({ ...base, data, fetchedAt, now: null })).toMatchObject({ pgDateLine: "", pgAsOf: false, pgAsOfText: "" });
+    expect(pipelineBag({ ...base, data, fetchedAt, offline: true, now: null })).toMatchObject({ pgDateLine: "", pgAsOf: false, pgAsOfText: "" });
     // Nothing fetched yet, or the fetch failed: no as-of line (a time is never made up).
-    expect(pipelineBag({ ...base, data })).toMatchObject({ pgAsOf: false, pgAsOfText: "" });
-    expect(pipelineBag({ ...base, data: "unavailable", fetchedAt })).toMatchObject({ pgAsOf: false });
+    expect(pipelineBag({ ...base, data, offline: true })).toMatchObject({ pgAsOf: false, pgAsOfText: "" });
+    expect(pipelineBag({ ...base, data: "unavailable", fetchedAt, offline: true })).toMatchObject({ pgAsOf: false });
     const text = JSON.stringify([b.pgDateLine, b.pgAsOfText]);
     expect(text).not.toMatch(/November 14|10:12/);
+  });
+
+  it("the as-of line shows only while the client is offline (the design's pgAsOf is pn.offline); its text is still the fetch time", () => {
+    const fetchedAt = new Date("2026-12-10T15:07:00Z");
+    expect(pipelineBag({ ...base, data, fetchedAt, offline: false })).toMatchObject({ pgAsOf: false, pgAsOfText: "As of 9:07 am" });
+    expect(pipelineBag({ ...base, data, fetchedAt })).toMatchObject({ pgAsOf: false, pgAsOfText: "As of 9:07 am" });
+    expect(pipelineBag({ ...base, data, fetchedAt, offline: true })).toMatchObject({ pgAsOf: true, pgAsOfText: "As of 9:07 am" });
+  });
+
+  it("a withheld customer name shows nothing in the row, its title or its label, whatever else the row carries", () => {
+    const withheld: PipelineRowIn = { ...row(4), customerWithheld: true };
+    delete withheld.customer;
+    const leaky: PipelineRowIn = { ...row(5), customerWithheld: true };
+    for (const r of [withheld, leaky]) {
+      const b = pipelineBag({ ...base, data: { ...data, rows: [r] } });
+      const x = b.pgRows[0];
+      expect(x).toMatchObject({ cust: "", addrT: `${r.address}`, place: `${r.address}` });
+      expect(x.aria).not.toMatch(/Customer|unknown|·/);
+    }
+    expect(pipelineBag({ ...base, data: { ...data, rows: [row(6)] } }).pgRows[0]).toMatchObject({ cust: "Customer 6" });
   });
 
   it("the sort menu: the current sort is checked and a pick asks for it", () => {

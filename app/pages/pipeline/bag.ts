@@ -6,7 +6,8 @@
 //
 // The date line under the title (pgDateLine) and "As of 10:12 am" (pgAsOfText) are holes of the page (A27a re-pin). This bag fills the
 // date line with dateLine(now) from ../dashboard/bag and the as-of with the time the list was fetched. Both read the clock, so both are
-// empty until the page has mounted (now is null) and the as-of is empty, and its line hidden, until a list has been fetched.
+// empty until the page has mounted (now is null) and the as-of is empty until a list has been fetched. The as-of line itself (pgAsOf) shows
+// only while the client is offline, as the design does (pgAsOf: pn.offline).
 import { STEP_GROUPS, STEP_LABELS, STEPS, type Step } from "@rooftec/domain";
 
 import type { Bag } from "../../ui/runtime";
@@ -46,6 +47,8 @@ export interface PipelineInput {
   now: Date | null;
   /** When the list on screen was fetched; null until one has been (and before mount). */
   fetchedAt?: Date | null;
+  /** True while the client is offline (navigator.onLine === false, read after mount). The design shows "As of" only then (pgAsOf: pn.offline). */
+  offline?: boolean;
   timeZone?: string;
   /** The signed-in person: "You" and their initials on a job they are accountable for. */
   me?: { userId: string; initials: string };
@@ -165,7 +168,8 @@ function stripKeys(i: PipelineInput, counts: Counts): Bag {
 /** One row of the jobs list (legacy row()). A withheld amount shows nothing: not "unknown", not a zero. */
 function rowOf(r: PipelineRow, i: PipelineInput, today: string): Bag {
   const addr = r.address ? (r.unit ? `${r.address}, ${r.unit}` : r.address) : "";
-  const cust = r.customer ?? "";
+  // A withheld name (the viewer may not read this customer) shows nothing, even if a name came with the row.
+  const cust = r.customerWithheld ? "" : r.customer ?? "";
   const stage = label(r.step);
   const when = i.now ? whenText(r.lastActivityAt, i.now, i.timeZone) : "";
   const hasMoney = !r.amountsWithheld;
@@ -230,7 +234,7 @@ export function pipelineBag(i: PipelineInput): Bag {
     pgJobsTitle: i.step ? `Jobs in ${stepName}` : "Jobs",
     pgJobsSub: !ready ? "" : i.step ? `${plural(rows.length)} in ${stepName}` : `${rows.length} open`,
     pgDateLine: i.now ? dateLine(i.now, i.timeZone) : "",
-    pgAsOf: known && !!i.now && !!i.fetchedAt, pgAsOfText: i.now ? asOfText(i.fetchedAt, i.timeZone) : "",
+    pgAsOf: known && !!i.now && !!i.fetchedAt && !!i.offline, pgAsOfText: i.now ? asOfText(i.fetchedAt, i.timeZone) : "",
     pgStepOn: !!i.step, pgClearStep: () => { act.step?.(""); act.group?.(""); act.say?.("Showing all jobs."); }, pgLostOn: i.step === "lost-dead",
     pgNewOn: false, pgNewLead: noop,
     pgBarOn: !i.step, pgChipsOn: ready,

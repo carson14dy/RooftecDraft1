@@ -49,6 +49,15 @@ export function Pipeline({ office, who }: { office: Bag; who: Who }) {
     const id = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(id);
   }, []);
+  // Offline is read after mount too (navigator does not exist on the server): the "As of" line shows only while offline.
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const read = () => setOffline(navigator.onLine === false);
+    read();
+    window.addEventListener("online", read);
+    window.addEventListener("offline", read);
+    return () => { window.removeEventListener("online", read); window.removeEventListener("offline", read); };
+  }, []);
   // The fragment is read after mount and when it changes (the Dashboard's strip links here with #stage-<group>).
   useEffect(() => {
     const read = () => {
@@ -80,7 +89,7 @@ export function Pipeline({ office, who }: { office: Bag; who: Who }) {
   const v = useMemo(
     () =>
       pipelineBag({
-        data: list.data, fetchedAt: list.fetchedAt, chip, sort, step, hl, now, timeZone: who.timeZone, me: { userId: who.userId, initials: who.initials }, roles: list.roles, message,
+        data: list.data, fetchedAt: list.fetchedAt, offline, chip, sort, step, hl, now, timeZone: who.timeZone, me: { userId: who.userId, initials: who.initials }, roles: list.roles, message,
         sortOpen: !!menu, sortAnchor: menu ?? undefined,
         // The sort menu's keys: arrows move between its items, Tab closes it.
         office: { ...office, shMenuKey: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => menuKey(e, () => setMenu(null)) },
@@ -94,7 +103,7 @@ export function Pipeline({ office, who }: { office: Bag; who: Who }) {
           say,
         },
       }),
-    [list.data, list.fetchedAt, list.roles, list.retry, chip, sort, step, hl, now, who.timeZone, who.userId, who.initials, message, menu, office, toggleSort],
+    [list.data, list.fetchedAt, list.roles, list.retry, offline, chip, sort, step, hl, now, who.timeZone, who.userId, who.initials, message, menu, office, toggleSort],
   );
   return (
     <>

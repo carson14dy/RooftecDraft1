@@ -22,6 +22,10 @@ import { stepsOf } from "./steps";
  *     (a photo, a call) does not move it; the audit log is not scanned per job.
  *   - The strip counts every job that is not deleted, retired ones included (Follow Up, Lost & Dead), plus open storm inquiries as
  *     Opportunity Leads, so it equals the Dashboard strip. The chips count the open list only, before the chip filter.
+ *   - A job's customer name follows customer.read, as server/customers.ts reads it: the Owner/Admin, the Project manager and the General
+ *     contractor (read only) see it on every job unless their customers area was cut; Sales see it on a job they sold or are accountable
+ *     for (isOwnJob) and not on another's; Crew has no project.read. Where it is withheld the key is absent and customerWithheld is set,
+ *     the way the amount is (never null, never "unknown").
  *   - A job's amount is the contract figure, per job: withheld keys are absent and amountsWithheld is set. Nothing is summed.
  */
 
@@ -38,7 +42,9 @@ export interface PipelineRow {
   address: string | null;
   unit: string | null;
   city: string | null;
-  customer: string | null;
+  /** The primary contact's name; absent (with customerWithheld) where the viewer may not read the customer. */
+  customer?: string | null;
+  customerWithheld?: true;
   workType: string;
   step: Step;
   nextAction: string | null;
@@ -73,7 +79,8 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
     const sort = pick<Sort>(req.query.sort, SORTS, "due", "sort");
     const stepKey = req.query.step === undefined || req.query.step === "" ? null : pick<Step>(req.query.step, STEPS, "leads", "step");
 
-    const today = (await c.query<{ today: string }>("select to_char((now() at time zone time_zone)::date, 'YYYY-MM-DD') as today from company")).rows[0]!.today;
+    // company_id is named beside row-level security (defence in depth): $1 is the viewer's company.
+    const today = (await c.query<{ today: string }>("select to_char((now() at time zone time_zone)::date, 'YYYY-MM-DD') as today from company where id = $1", [actor.companyId])).rows[0]!.today;
 
     const { rows } = await c.query<{
       id: string; job_number: number; address_line: string | null; unit: string | null; city: string | null; customer: string | null; work_type: string;
@@ -82,22 +89,23 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
     }>(
       `select p.id, p.job_number, pr.address_line, pr.unit, pr.city, p.work_type::text as work_type, p.next_action,
               to_char(p.next_action_due, 'YYYY-MM-DD') as next_action_due, p.accountable_user_id, p.sold_by,
-              (select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id where pc.project_id = p.id order by pc.is_primary desc, ct.name limit 1) as customer,
+              (select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id and ct.company_id = $1 where pc.project_id = p.id and pc.company_id = $1 order by pc.is_primary desc, ct.name limit 1) as customer,
               greatest(p.updated_at, (select max(s.updated_at) from project_stage_status s where s.project_id = p.id),
                        (select max(v.updated_at) from estimate_version v where v.project_id = p.id)) as last_at,
               exists (select 1 from estimate_version v where v.project_id = p.id and v.state = 'draft') as wait,
               exists (select 1 from project_stage_status s where s.project_id = p.id and s.state = 'held') as held,
               (select contract_total_cents(app_company_id(), a.id)::text from agreement a where a.project_id = p.id and a.state = 'executed' order by a.executed_at desc nulls last, a.created_at desc limit 1) as contract
          from project p join property pr on pr.id = p.property_id
-        where p.status = 'open' and p.deleted_at is null
+        where p.company_id = $1 and pr.company_id = $1 and p.status = 'open' and p.deleted_at is null
         order by p.next_action_due, p.created_at`,
+      [actor.companyId],
     );
 
     // The strip: every job that is not deleted (retired ones too), as the Dashboard counts, plus the open storm inquiries.
-    const all = (await c.query<{ id: string }>("select id from project where deleted_at is null")).rows.map((r) => r.id);
+    const all = (await c.query<{ id: string }>("select id from project where company_id = $1 and deleted_at is null", [actor.companyId])).rows.map((r) => r.id);
     const steps = await stepsOf(c, all);
     const counted = countSteps(steps.values());
-    counted["opportunity-leads"] = (await c.query<{ n: number }>(`select count(*)::int as n from inquiry where ${OPEN_STORM}`)).rows[0]!.n;
+    counted["opportunity-leads"] = (await c.query<{ n: number }>(`select count(*)::int as n from inquiry where company_id = $1 and ${OPEN_STORM}`, [actor.companyId])).rows[0]!.n;
 
     const removed = actor.stored?.roleChanges?.amounts === "none";
     const built: PipelineRow[] = rows.map((r) => {
@@ -114,7 +122,11 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
         ...contractFigure(r.contract === null ? null : BigInt(r.contract)),
       };
       const own = isOwnJob(actor.role, actor.userId, { soldBy: r.sold_by, accountableUserId: r.accountable_user_id });
-      return mayReadJobAmounts(actor.role, own, can(actor, "amounts.read"), removed) ? job : ({ ...(stripAmounts(job) as object), amountsWithheld: true } as PipelineRow);
+      // The same rule as server/customers.ts: customer.read, and for Sales (estimator) only a customer on a job of their own.
+      const customerOk = can(actor, "customer.read") && (actor.role !== "estimator" || own);
+      const { customer, ...noName } = job;
+      const shown = customerOk ? job : { ...noName, customerWithheld: true as const };
+      return mayReadJobAmounts(actor.role, own, can(actor, "amounts.read"), removed) ? shown : ({ ...(stripAmounts(shown) as object), amountsWithheld: true } as PipelineRow);
     });
 
     const chips = Object.fromEntries(CHIPS.map((k) => [k, k === "all" ? built.length : built.filter((r) => r.flags[k]).length])) as Record<Chip, number>;

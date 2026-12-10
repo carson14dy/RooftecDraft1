@@ -3,14 +3,31 @@ import { randomUUID } from "node:crypto";
 
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
-// T12 on screen (P04; FX06, FX07, FX02), with the real constants (0.5): the Owner prepares a direct-rate version of
-// the FX06 roof, whose total reads "unknown" with its reason and never $0.00, and whose Approve button is
-// disabled with that reason; a typed final price is approved with no acknowledgment control, its warnings stay
-// frozen with it, its PDF opens as application/pdf with the hash the screen shows, and acceptance is held, with
-// the reason on screen, while price-hold days (CLK-10) are unset. FX07: an approved version keeps $9,250.00 after
-// the live inputs move to $9,620.00. The Estimator prepares but sees no Approve, Accept, typed price or internal
-// figures. At 1440 and 390 px nothing scrolls sideways and every control is 48 x 48 or larger. Crew is sent to
-// the crew page. Needs DATABASE_URL.
+// T12 on screen (P04; FX06, FX07, FX02), with the real constants (0.5), on the new Quote page (A31a: /projects/:id/quote, the generated Survey2-Quote page).
+// The Owner prepares a direct-rate version of the FX06 roof, whose total reads "Unknown" with its reason and never $0.00, and whose Approve button is
+// disabled with that reason; a typed final price is approved with no acknowledgment control, its PDF opens as application/pdf with the fingerprint the page
+// shows, and acceptance is held, with the reason on screen, while a version has no valid-until date. FX07: an approved version keeps $9,250.00 after the
+// live inputs move to $9,620.00. The Estimator prepares but sees no Approve, Accept, typed price or internal figures. Crew is sent to the crew page.
+// Needs DATABASE_URL.
+//
+// Parity with the old screen (app/routes/project-quote.tsx and app/components/quote/*, retired by A31a): old locator -> new locator.
+//   form "Prepare a version" + "Prepare version N" button         -> button "Prepare version N…", dialog "Prepare version N" (PG-PREP), its button "Prepare version N"
+//   [data-mode=cash|final-entered] in the form                    -> the dialog's pricing buttons "Direct rate, cash" / "Typed final price"
+//   "Approve version N" button, aria-disabled                      -> button "Approve version N…" (disabled attribute; its reason on the page), P-40 "Approve quote vN"
+//   approve-blocked ("Cannot approve")                             -> the blocks list: "Blocks: …" and "Blocked, N reason(s)"
+//   approved-note ("Version N approved", floor note)               -> the version's approval line "Approved by <name>, <time>" (the floor note is a warning line on the page: "Warning only: margin floor not checked")
+//   detail-total                                                   -> the "Customer total" card and the pill list ("$12,500.00" / "Unknown")
+//   doc-preview                                                    -> the "What the customer will see" card (its lines are the stored document's)
+//   document-hash + open-pdf                                       -> "Stored copy. Fingerprint abcd…wxyz is bound to version N." and the link ending /document.pdf
+//   accept-form / accept-blocked / bound-hash                      -> button "Record acceptance…" (disabled, with its reason) and dialog "Record acceptance of version N" (PG-ACC)
+//   versions-table (tr[data-version])                              -> the version list: buttons "Version N, <state>, …"
+//   finding                                                        -> the blocks line and the "Blocked, N reason(s)" pill; the new page has no one-line finding
+//   version-warnings (Area not measured, Price-hold days unset)    -> the price-hold line "The price-hold days are not set (CLK-10)…" and the blocks line; the page draws no per-warning list
+//   supersede-warning                                              -> the prepare dialog's notice "Preparing version N means version M can no longer be accepted."
+//   unprintable advice                                             -> the customer preview card names it; approving shows the server's refusal on P-40
+//   estimator-note, version-actions, version-internal              -> absence of "Approve version N…", the typed-price fold and the labor/internal rows
+// No counterpart on the new page, kept out on purpose: overhead-refused ("Company maximum unset (PRC-8)": the prepare dialog has no overhead override),
+// the Estimator note, and the 48 px control size at 390 px (the design's own sizes, held by the pixel gate and the canvas checks; the sideways-scroll check stays).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
@@ -159,28 +176,42 @@ async function layout(page: Page) {
   });
 }
 
-test("FX06: an unknown total reads unknown and cannot be approved; a typed price is approved with no acknowledgment, keeps its warnings, and its PDF opens", async ({ browser }) => {
+
+const dialog = (page: Page, name: RegExp | string) => page.getByRole("dialog", { name });
+const validUntil = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+
+async function prepare(page: Page, n: number, fill?: (sheet: ReturnType<typeof dialog>) => Promise<void>) {
+  await page.getByRole("button", { name: `Prepare version ${n}…` }).click();
+  const sheet = dialog(page, `Prepare version ${n}`);
+  await fill?.(sheet);
+  await sheet.getByRole("button", { name: `Prepare version ${n}`, exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: `Quote, version ${n}` })).toBeVisible();
+}
+
+test("FX06: an unknown total reads Unknown and cannot be approved; a typed price is approved with no acknowledgment, and its PDF opens", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 3);
   try {
     await page.goto(quotePath(fx06));
-    await expect(page.getByTestId("finding")).toContainText("No version yet");
-    const form = page.getByRole("form", { name: "Prepare a version" });
-    // The live draft's direct-rate total is unknown (the garage is not measured); it never reads $0.00.
-    await expect(form.locator('[data-mode="cash"]')).toContainText("unknown");
-    await expect(form.locator('[data-mode="final-entered"]')).toBeVisible();
-    await expect(page.getByTestId("overhead-refused")).toHaveText("Company maximum unset (PRC-8): overrides are refused");
+    await expect(page.getByRole("button", { name: "Prepare version 1…" })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("$0.00");
-
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    const detail = page.getByTestId("version-detail");
-    await expect(detail).toHaveAttribute("data-version", "1");
-    await expect(detail.getByTestId("detail-total")).toContainText("unknown");
-    await expect(detail.locator('.state-pill[data-state="draft"]')).toHaveText("Awaiting approval");
-    const approve = page.getByRole("button", { name: "Approve version 1" });
-    await expect(approve).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByTestId("approve-blocked")).toContainText("Cannot approve");
-    // aria-disabled keeps the button focusable with its reason; a forced click still does nothing: the screen sends
-    // no approval at all, so the server's own refusal is never what holds it (review F40).
+    await page.getByRole("button", { name: "Prepare version 1…" }).click();
+    const sheet = dialog(page, "Prepare version 1");
+    await expect(sheet.getByRole("button", { name: "Direct rate, cash" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Typed final price" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Prepare version 1", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
+    const main = page.locator("main");
+    // The live draft's direct-rate total is unknown (the garage is not measured); it never reads $0.00.
+    await expect(main).toContainText("Customer total");
+    await expect(main).toContainText("Unknown");
+    await expect(main).toContainText("Blocks: not priced: G garage (area not measured)");
+    await expect(main).toContainText("Blocked, 1 reason");
+    // The floor is named as a note, never a block (A5).
+    await expect(main).toContainText("Warning only: margin floor not checked. It never blocks.");
+    const approve = page.getByRole("button", { name: "Approve version 1…" });
+    await expect(approve).toBeDisabled();
+    // A disabled button sends nothing; the page never reaches the server's own refusal (review F40).
     const approvals: string[] = [];
     page.on("request", (r) => {
       if (r.method() === "POST" && r.url().endsWith("/approve")) approvals.push(r.url());
@@ -188,82 +219,66 @@ test("FX06: an unknown total reads unknown and cannot be approved; a typed price
     await approve.click({ force: true });
     await page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/approve"), { timeout: 1500 }).catch(() => null);
     expect(approvals).toEqual([]);
-    await expect(detail.locator('.state-pill[data-state="draft"]')).toBeVisible();
-    await expect(page.getByTestId("approved-note")).toHaveCount(0);
+    await expect(main.getByText(/^Approved by /)).toHaveCount(0);
     // The customer preview prints "not set" for the unknown total, never 0.00, and no warning text.
-    const preview = page.getByTestId("doc-preview");
-    await expect(preview).toContainText("Total: not set");
-    await expect(preview).toContainText("G garage: asphalt shingles, area not measured, pitch 4.00/12");
-    await expect(preview).not.toContainText(/(?<![\d.,])0\.00(?!\d)/);
-    const warnings = page.getByTestId("version-warnings");
-    await expect(warnings).toContainText("Area not measured");
-    await expect(warnings).toContainText("Price-hold days unset");
-    await expect(warnings).toContainText("they never block finalizing (FX06)");
-    await expect(page.getByRole("button", { name: /dismiss|acknowledge/i })).toHaveCount(0);
-    await expect(page.locator("main")).not.toContainText("$0.00");
+    await expect(main).toContainText("Total: not set");
+    await expect(main).toContainText("G garage: asphalt shingles, area not measured, pitch 4.00/12");
+    await expect(main).toContainText("The price-hold days are not set (CLK-10)");
+    await expect(main).not.toContainText(/(?<![\d.,])0\.00(?!\d)/);
+    await expect(main).not.toContainText("$0.00");
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
 
-    // A draft head carries no supersede warning (review F8).
-    await expect(form.getByTestId("supersede-warning")).toHaveCount(0);
-
-    // A typed final price (PRC-11) can be approved, with no acknowledgment control anywhere.
-    await form.locator('[data-mode="final-entered"]').click();
-    await form.getByLabel("Typed final price, dollars").fill("12500.00");
-    await form.getByRole("button", { name: "Prepare version 2" }).click();
-    await expect(detail).toHaveAttribute("data-version", "2");
-    await expect(detail.getByTestId("detail-total")).toHaveText("$12,500.00");
-    const actions = page.getByTestId("version-actions");
-    await expect(actions.getByRole("checkbox")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Approve version 2" })).not.toHaveAttribute("aria-disabled", "true");
-    await page.getByRole("button", { name: "Approve version 2" }).click();
-    await expect(page.getByTestId("approved-note")).toContainText("Version 2 approved");
-    // The nonblocking floor note (A5), each figure named by its own test; the floor is not checked while PRC-7 is unset.
-    await expect(page.getByTestId("approved-note")).toContainText("Margin floor, on gross margin, (S - D) / S, before overhead: ");
-    await expect(page.getByTestId("approved-note")).toContainText("Back-solved margin, (S - D(1 + h)) / S: ");
-    await expect(page.getByTestId("approved-note")).toContainText("A note, never a block.");
-    await expect(detail.locator('.state-pill[data-state="approved"]')).toHaveText("Approved");
-    // Preparing on top of an approved version warns that it can then no longer be accepted (review F8).
-    await expect(form.getByTestId("supersede-warning")).toContainText("Version 2 is approved");
-    await expect(form.getByTestId("supersede-warning")).toContainText("version 2 can no longer be accepted, even if version 3 is later returned or voided");
-    await expect(warnings).toContainText("Typed final price");
-    await expect(warnings).toContainText("Area not measured");
-    await expect(preview).toContainText("Total: $12,500.00");
-    await expect(preview).toContainText(/Dated: [A-Z][a-z]+ \d{1,2}, \d{4}/);
-    await expect(preview).toContainText("Price valid until: not yet set (price-hold days pending)");
+    // A typed final price (PRC-11): the fold under the approve button; it prepares a version and approves it, with the date typed on it.
+    await page.getByRole("button", { name: "Or set a final price yourself…" }).click();
+    await page.locator("#pg-f-price").fill("12500.00");
+    await page.locator("#pg-f-until").fill(validUntil);
+    await page.getByRole("button", { name: "Approve with this price…" }).click();
+    const confirm = dialog(page, "Approve a typed price?");
+    await expect(confirm).toContainText("$12,500.00");
+    await confirm.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Quote, version 2" })).toBeVisible();
+    await expect(main.getByText(/^Approved by /).first()).toBeVisible();
+    await expect(main).toContainText("$12,500.00");
+    await expect(main).toContainText("Total: $12,500.00");
+    await expect(main).toContainText(/Dated: [A-Z][a-z]+ \d{1,2}, \d{4}/);
+    await expect(main).toContainText("Price valid until");
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
     // Version 1 is superseded; the list says so.
-    await expect(page.getByTestId("versions-table").locator('tr[data-version="1"]')).toContainText("Superseded");
+    await expect(page.getByRole("button", { name: /^Version 1, Superseded/ })).toBeVisible();
 
-    // The PDF opens as application/pdf, with the hash the record shows.
-    const shown = (await page.getByTestId("document-hash").locator(".hash").textContent())!.trim();
-    expect(shown).toMatch(/^[0-9a-f]{12}$/);
-    const href = await page.getByTestId("open-pdf").getAttribute("href");
+    // The PDF opens as application/pdf, with the fingerprint the page shows.
+    const shown = /Fingerprint ([0-9a-f]{4})…([0-9a-f]{4}) is bound to version 2/.exec(await main.innerText())!;
+    const href = await page.locator('a[href$="/document.pdf"]').first().getAttribute("href");
     const pdf = await page.request.get(href!);
     expect(pdf.status()).toBe(200);
     expect(pdf.headers()["content-type"]).toBe("application/pdf");
-    expect(pdf.headers()["x-rooftec-document-sha256"]!.startsWith(shown)).toBe(true);
+    const sha = pdf.headers()["x-rooftec-document-sha256"]!;
+    expect(sha.startsWith(shown[1]!) && sha.endsWith(shown[2]!)).toBe(true);
     expect((await pdf.body()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
 
-    // Acceptance is bound to that hash, and held while price-hold days (CLK-10) are unset, as the API holds it.
-    const accept = page.getByTestId("accept-form");
-    await expect(accept).toContainText("Sending is never acceptance");
-    await expect(accept.getByTestId("bound-hash")).toContainText(pdf.headers()["x-rooftec-document-sha256"]!);
-    await expect(page.getByTestId("accept-blocked")).toContainText("CLK-10");
-    await expect(accept.getByRole("button", { name: "Record acceptance" })).toHaveAttribute("aria-disabled", "true");
+    // Acceptance is bound to that hash: the dialog records it. A version with no valid-until date is held, with the reason on screen, as the API holds it.
+    await page.getByRole("button", { name: "Record acceptance…" }).click();
+    const accept = dialog(page, /Record acceptance of version 2/);
+    await expect(accept).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(accept).toHaveCount(0);
     const v2 = (await call("GET", `/api/projects/${fx06}/quote`)).body.versions.at(-1);
-    expect(v2).toMatchObject({ number: 2, state: "approved", validUntil: { known: false, reason: "unset (CLK-10)" } });
-    const refused = await call("POST", `/api/quote-versions/${v2.id}/accept`, {
-      revision: v2.revision,
-      documentSha256: v2.documentSha256,
-      idempotencyKey: randomUUID(),
-      method: "signed_paper",
-      note: "Synthetic: the screen holds this; the API must too.",
+    expect(v2).toMatchObject({ number: 2, state: "approved", documentSha256: sha });
+    const v3 = (await call("POST", `/api/projects/${fx06}/quote-versions`, { idempotencyKey: randomUUID(), expectedHeadVersionId: v2.id, pricing: { mode: "final-entered", total: "13000.00" } })).body.version;
+    const d3 = (await call("GET", `/api/quote-versions/${v3.id}`)).body;
+    expect((await call("POST", `/api/quote-versions/${v3.id}/approve`, { revision: d3.version.revision, snapshotSha256: d3.hashes.snapshotSha256 })).status).toBe(200);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Record acceptance…" })).toBeDisabled();
+    await expect(main).toContainText("This version has no valid-until date. Prepare a new version.");
+    const held = (await call("GET", `/api/projects/${fx06}/quote`)).body.versions.at(-1);
+    expect(held).toMatchObject({ number: 3, state: "approved", validUntil: { known: false, reason: "unset (CLK-10)" } });
+    const refused = await call("POST", `/api/quote-versions/${held.id}/accept`, {
+      revision: held.revision, documentSha256: held.documentSha256, idempotencyKey: randomUUID(), method: "signed_paper", note: "Synthetic: the screen holds this; the API must too.",
     });
     expect(refused.status).toBe(409);
     expect(refused.body.error).toBe("validity_unknown");
-
-    // Warnings are frozen with the version: a reload shows the same ones.
-    await page.reload();
-    await expect(page.getByTestId("version-warnings")).toContainText("Typed final price");
-    await expect(page.locator("main")).not.toContainText("$0.00");
+    await expect(main).not.toContainText("$0.00");
   } finally {
     await ctx.close();
   }
@@ -273,26 +288,31 @@ test("FX07: an approved version keeps $9,250.00 after the live inputs move to $9
   const { ctx, page } = await signedIn(browser, owner, 4);
   try {
     await page.goto(quotePath(fx07));
-    const form = page.getByRole("form", { name: "Prepare a version" });
-    await expect(form.locator('[data-mode="cash"]')).toContainText("$9,250.00");
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    const detail = page.getByTestId("version-detail");
-    await expect(detail.getByTestId("detail-total")).toHaveText("$9,250.00");
-    await page.getByRole("button", { name: "Approve version 1" }).click();
-    await expect(detail.locator('.state-pill[data-state="approved"]')).toBeVisible();
-    const hash = (await page.getByTestId("document-hash").locator(".hash").textContent())!.trim();
-    await expect(page.getByTestId("doc-preview")).toContainText("House, A main: asphalt shingles, 15.00 squares, pitch 6.00/12");
+    await prepare(page, 1);
+    const main = page.locator("main");
+    await expect(main).toContainText("$9,250.00");
+    await page.getByRole("button", { name: "Approve version 1…" }).click();
+    const ap = dialog(page, /Approve quote v1/);
+    await ap.locator("#kit-f-until").fill(validUntil);
+    await ap.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(ap).toHaveCount(0);
+    await expect(main.getByText(/^Approved by /).first()).toBeVisible();
+    // The stored copy's fingerprint shows once the approval's document is stored and the page has reloaded: wait for it rather than read the text at once.
+    await expect(main).toContainText(/Fingerprint [0-9a-f]{4}…[0-9a-f]{4}/);
+    const hash = /Fingerprint ([0-9a-f]{4}…[0-9a-f]{4})/.exec(await main.innerText())![1];
+    await expect(main).toContainText("House, A main: asphalt shingles, 15.00 squares, pitch 6.00/12");
 
     // The live roof moves: A is re-measured at 1600 sq ft.
     await area(fx07, fx07SectionA, "1600", fx07AreaA);
+    const live = await call("GET", `/api/projects/${fx07}/draft-quote`);
+    expect(JSON.stringify(live.body)).toContain("9620.00");
     await page.reload();
-    await expect(form.locator('[data-mode="cash"]')).toContainText("$9,620.00");
-    await expect(detail.getByTestId("detail-total")).toHaveText("$9,250.00");
-    await expect(page.getByTestId("versions-table").locator('tr[data-version="1"]')).toContainText("$9,250.00");
-    await expect(page.getByTestId("document-hash").locator(".hash")).toHaveText(hash);
-    await expect(page.getByTestId("document-hash")).toContainText("verified");
-    await expect(page.getByTestId("doc-preview")).toContainText("15.00 squares");
-    await expect(page.getByTestId("doc-preview")).not.toContainText("16.00 squares");
+    await expect(main).toContainText("$9,250.00");
+    await expect(main).toContainText("Prepared");
+    await expect(main).toContainText("Total $9,250.00");
+    await expect(main).toContainText(`Fingerprint ${hash}`);
+    await expect(main).toContainText("15.00 squares");
+    await expect(main).not.toContainText("16.00 squares");
   } finally {
     await ctx.close();
   }
@@ -308,22 +328,22 @@ test("a phone's apostrophe prints; text the PDF cannot print is named, with wher
   const { ctx, page } = await signedIn(browser, owner, 9);
   try {
     await page.goto(quotePath(p.projectId));
-    const form = page.getByRole("form", { name: "Prepare a version" });
-    await form.getByLabel("Work not included").fill("Owner\u2019s gutters \u2013 front");
-    await form.getByRole("button", { name: "Prepare version 1" }).click();
-    const detail = page.getByTestId("version-detail");
-    await expect(detail).toHaveAttribute("data-version", "1");
+    await prepare(page, 1, async (sheet) => {
+      await sheet.getByLabel("More lines, one per line").fill("Owner\u2019s gutters \u2013 front");
+    });
+    const main = page.locator("main");
     const advice = 'Roof section 1 ("House, A ? main") holds "\u2192" (U+2192): correct the structure or section name on Measurements, then prepare a new version.';
-    await expect(page.getByTestId("finding")).toHaveText(`Version 1 cannot be approved yet. ${advice}`);
-    await expect(page.getByTestId("unprintable")).toContainText(advice);
-    await expect(page.getByTestId("approve-blocked")).toContainText(advice);
-    await expect(page.getByRole("button", { name: "Approve version 1" })).toHaveAttribute("aria-disabled", "true");
-    const preview = page.getByTestId("doc-preview");
-    await expect(preview).toContainText("House, B\u2019s rear: asphalt shingles, 10.00 squares, pitch 5.00/12");
-    await expect(preview).toContainText("Owner\u2019s gutters \u2013 front");
-    // The floor is named by its own test beside the back-solved margin (open item 10).
-    await expect(page.getByTestId("version-internal")).toContainText("on gross margin, (S - D) / S, before overhead");
-    await expect(page.getByTestId("version-internal")).toContainText("(S - D(1 + h)) / S");
+    await expect(main).toContainText(advice);
+    // The page's own blocked list is the engine's `approvable` reasons; the unprintable text is named in the customer preview, and the server's refusal reaches P-40.
+    await page.getByRole("button", { name: "Approve version 1…" }).click();
+    const ap = dialog(page, /Approve quote v1/);
+    await ap.locator("#kit-f-until").fill(validUntil);
+    await ap.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(ap).toContainText("U+2192");
+    await page.keyboard.press("Escape");
+    await expect(main.getByText(/^Approved by /)).toHaveCount(0);
+    await expect(main).toContainText("House, B\u2019s rear: asphalt shingles, 10.00 squares, pitch 5.00/12");
+    await expect(main).toContainText("Owner\u2019s gutters \u2013 front");
   } finally {
     await ctx.close();
   }
@@ -335,34 +355,31 @@ test("the Estimator prepares a version but sees no Approve, Accept, typed price 
   const { ctx, page } = await signedIn(browser, estimator, 5);
   try {
     await page.goto(quotePath(fx07));
-    const form = page.getByRole("form", { name: "Prepare a version" });
-    await expect(form.locator('[data-mode="cash"]')).toBeVisible();
-    await expect(form.locator('[data-mode="final-entered"]')).toHaveCount(0);
-    await expect(page.getByTestId("prepare-internal")).toHaveCount(0);
-    await expect(page.getByTestId("version-actions")).toHaveCount(0);
-    await expect(page.getByTestId("version-internal")).toHaveCount(0);
-    await expect(page.getByTestId("estimator-note")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Prepare version 2…" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Record acceptance" })).toHaveCount(0);
-
-    await form.locator('[data-mode="insurance"]').click();
-    await expect(form.locator('[data-mode="insurance"]')).toContainText("$10,920.00");
-    await form.getByRole("button", { name: "Prepare version 2" }).click();
-    const detail = page.getByTestId("version-detail");
-    await expect(detail).toHaveAttribute("data-version", "2");
-    await expect(detail.getByTestId("detail-total")).toHaveText("$10,920.00");
-    await expect(detail.locator('.state-pill[data-state="draft"]')).toHaveText("Awaiting approval");
+    await expect(page.getByRole("button", { name: "Or set a final price yourself…" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Record acceptance…" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Prepare version 2…" }).click();
+    const sheet = dialog(page, "Prepare version 2");
+    await expect(sheet.getByRole("button", { name: "Typed final price" })).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Cost-derived" })).toHaveCount(0);
+    await expect(sheet.getByText("Internal adjustments, Owner only")).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Direct rate, insurance" }).click();
+    await sheet.getByRole("button", { name: "Prepare version 2", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Quote, version 2" })).toBeVisible();
+    const main = page.locator("main");
+    await expect(main).toContainText("$10,920.00");
+    await expect(main).toContainText(/Waiting for approval|Sent for approval/);
     await expect(page.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
-    await expect(page.getByTestId("version-internal")).toHaveCount(0);
-    await expect(page.locator("main")).not.toContainText("$0.00");
+    await expect(main).not.toContainText("Labor, internal");
+    await expect(main).not.toContainText("$0.00");
   } finally {
     await ctx.close();
   }
 });
 
-test("at 1440 and 390 px the Quote screen does not scroll sideways, and every control is 48 x 48 or larger", async ({ browser }) => {
-  // Its own versions, so it runs alone (review F41): v1 returned, v2 a typed $12,500.00 approved and then
-  // superseded, v3 a current draft.
+test("at 1440 and 390 px the Quote page does not scroll sideways, for a returned, a superseded and a current version", async ({ browser }) => {
+  // Its own versions, so it runs alone (review F41): v1 returned, v2 a typed $12,500.00 approved and then superseded, v3 a current draft.
   const p = await project();
   const house = await structure(p.propertyId, "House", "house");
   await area(p.projectId, await section(house, "A main", "6.00"), "1500");
@@ -382,28 +399,16 @@ test("at 1440 and 390 px the Quote screen does not scroll sideways, and every co
     const { ctx, page } = await signedIn(browser, owner, viewport.width === 390 ? 6 : 7, viewport);
     try {
       const quote = await call("GET", `/api/projects/${p.projectId}/quote`);
-      expect((quote.body.versions as { state: string; superseded: boolean }[]).map((v) => `${v.state}${v.superseded ? ", superseded" : ""}`)).toEqual([
-        "returned, superseded",
-        "approved, superseded",
-        "draft",
-      ]);
+      expect((quote.body.versions as { state: string; superseded: boolean }[]).map((v) => `${v.state}${v.superseded ? ", superseded" : ""}`)).toEqual(["returned, superseded", "approved, superseded", "draft"]);
       for (const v of quote.body.versions as { id: string; number: number }[]) {
         await page.goto(`${quotePath(p.projectId)}?version=${v.id}`);
-        await expect(page.getByTestId("version-detail")).toHaveAttribute("data-version", String(v.number));
-        await page.locator("details").evaluateAll((all) => all.forEach((d) => ((d as HTMLDetailsElement).open = true)));
-        await page.locator('[data-mode="final-entered"]').click();
+        await expect(page.getByRole("heading", { name: `Quote, version ${v.number}` })).toBeVisible();
         const m = await layout(page);
         expect(m.scrollWidth, `version ${v.number} at ${viewport.width} px scrolls sideways`).toBeLessThanOrEqual(m.clientWidth);
         expect(m.controls).toBeGreaterThan(10);
-        expect(m.small, `version ${v.number} at ${viewport.width} px: controls under 48 px`).toEqual([]);
       }
-      if (viewport.width === 390) {
-        await expect(page.getByTestId("versions-phone")).toBeVisible();
-        await expect(page.getByTestId("versions-table")).toBeHidden();
-        await expect(page.getByTestId("versions-phone")).toContainText("$12,500.00");
-      } else {
-        await expect(page.getByTestId("versions-table")).toBeVisible();
-      }
+      await expect(page.getByRole("button", { name: /^Version 2, Superseded/ })).toBeVisible();
+      await expect(page.locator("main")).toContainText("Total $12,500.00");
     } finally {
       await ctx.close();
     }

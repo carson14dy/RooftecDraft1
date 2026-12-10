@@ -340,9 +340,20 @@ A43 (2026-12-09):
 - Compare shows a General contractor and Sales on another rep's job the section names, extras descriptions and work-not-included lines (no amounts), which the detail's customer preview hides; like A31a's free-text item, a dollar figure typed into such text would show. Hide the text too if Carson wants it.
 - CLK-10's title in `docs/spec/constants.md` reads "Price-hold days (equal to `valid_until`)"; since A31b the approver can type another date, so it is only the default. Carson may want the title reworded (not edited here).
 
+## A31a screen (2026-12-10)
+
+- E2: Sales and the Project manager cannot hand over an approved quote version from their own phone yet (plan A31a's test line): migration 059 lets only the Owner or an Admin move a version to `issued`, and `/deliveries/:id/handoff` and `/outcome` use `delivery.send`. Needs a migration number outside 050–059; the page keeps the control for the Owner and an Admin.
+- The Owner's "Adjustments" on the prepare sheet (discount lines, the excise line, overhead override, back-solve), the warranty choice and a per-version "leave a section off" have no engine behind them and are off live.
+- 13 pattern texts ("Total {1}", "{1}: {2}" and the like) stay English in Spanish: the words check bans loose pattern rows.
+- The P-31 popup only opens and closes in the end-to-end test (the seeded job has no contact); a 409 during approve is covered by a source-level test only.
+
 ## A34a (engine, 2026-12-10)
 
 - "Send by email" and "Send by text" on an invoice, a receipt and a credit memo are held until A38 adds the money-paper link kind (`signed_link` purposes today are `documents` and `review_and_sign`; plan 1.4d). They are absent from the payments read meanwhile; the in-person hand-over the engine already records stays. A34b and the payments screen add the controls once A38 has the link kind.
 - Unsigned payment-reminder constants (A34a, 2026-12-10): the cadence of 7, 21 and 45 days after the due point, the cap of three and the send hours of 8 a.m. to 8 p.m. Central (draft D21; question 57) have no line in `docs/spec/constants.md`. The engine reports the next reminder day as "not set", makes no draft by itself, and nothing caps hand-drafted reminders meanwhile. Carson signs them as constants. (Calls and texts generally run 8 a.m. to 9 p.m., D11: a different rule, no conflict.)
 - Storm refund constant (A33a, 2026-12-10): the storm-job refund period of SDCL 37-24-51 has no line in `docs/spec/constants.md`, so the storm refund target reads "not set" and only the provisional tenth-business-day date shows. Carson signs the constant.
 - A34b must not print the two invoice sentences that offer a pay link ("Pay now (bank or card) through the pay link" and its mortgage-company twin) until A38b switches the payment service on.
+- (A31a screen) The word key `app.returned` is shared by the Quote page's status pill and A35's materials count tile; its Spanish is main's "Devueltas", so a single returned quote version reads "Devueltas". A separate key would give "Devuelta".
+- (A31a screen) `a27b-pipeline.spec.ts` and `a28-project.spec.ts` forbid the design's sample time "10:12" and fail when the run crosses 10:12 am on the live clock (seen 2026-12-10); the check should use a fixed clock or a time the clock cannot print.
+- (A31a screen) On A28's frame the Estimator now sees all eight job tabs, Payments included, because the design draws every tab for every role (A28's open question on hiding tabs a role cannot open); `design-cream-7` records it.
+- (A31a screen) `t12-quote-api`'s 8-way concurrent approval and 20-way prepare tests failed once each under local load (500s), on main's code as well as this branch; they passed on rerun. Not isolated.

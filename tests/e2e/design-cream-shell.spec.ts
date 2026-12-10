@@ -175,8 +175,15 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       ["/planned/productivity", "productivity"],
     ] as const) {
       await page.goto(path);
-      await ready(page);
       const current = nav.locator('[aria-current="page"]');
+      if (path.endsWith("/quote")) {
+        // A31a: the Quote page is in the new office shell. Old: `#sidebar [data-nav=pipeline]` attached and `data-nav` on the current item; new: the "Main" nav's Pipeline link is the one current item.
+        await expect(nav.getByRole("link", { name: "Pipeline" })).toBeAttached();
+        await expect(current, `${path}: one current item`).toHaveCount(1);
+        await expect(current, `${path}: current item`).toHaveText("Pipeline");
+        continue;
+      }
+      await ready(page);
       await expect(current, `${path}: one current item`).toHaveCount(1);
       await expect(current, `${path}: current item`).toHaveAttribute("data-nav", item);
     }

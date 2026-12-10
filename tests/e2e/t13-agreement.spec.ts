@@ -328,13 +328,24 @@ test("Prepare, send from Carson's phone, the simulated link, the signed return, 
     await expect(page.locator("main")).not.toContainText(token);
     await expect(page.getByTestId("signer")).toContainText("Delivered: an agreement message confirmed sent");
 
-    // The Quote page: the version is Issued, with its sent history and a link back to the Agreement.
+    // The Quote page (A31a: the new page; the old test ids are gone): the version is Sent, with a link back to the Agreement.
     await page.goto(`/projects/${main}/quote`);
-    await expect(page.getByTestId("version-detail").locator('.state-pill[data-state="issued"]')).toHaveText("Issued");
-    await expect(page.getByTestId("sent-history")).toContainText("Agreement: Sent by SMS from Carson's phone");
-    await expect(page.getByTestId("finding")).toContainText("Version 1 is with the customer. Acceptance waits on price-hold days (CLK-10).");
-    await expect(page.getByTestId("agreement-link")).toBeVisible();
-    await look(page, "03-quote-issued");
+    // old: version-detail .state-pill[data-state="issued"] "Issued"; new: the version list's button for version 1 says Sent (the engine's state is still issued).
+    await expect(page.getByRole("button", { name: /^Version 1, Sent/ })).toBeVisible();
+    // old: sent-history held "Agreement: Sent by SMS from Carson's phone". The new page's Sent history (K2) lists quote deliveries only (purpose "quote"); the agreement's
+    // delivery is read on the Agreement page, asserted above (the delivery row), so it no longer applies to the Quote page.
+    await expect(page.getByRole("heading", { name: "Sent history" })).toBeVisible();
+    // old: finding "Version 1 is with the customer. Acceptance waits on price-hold days (CLK-10)." New: the accept control is off and says why.
+    await expect(page.locator("main")).toContainText("This version has no valid-until date. Prepare a new version.");
+    // old: agreement-link visible. New: the Agreement tab of the job frame is the link.
+    await expect(page.getByRole("navigation", { name: "Job tabs" }).getByRole("link", { name: "Agreement" })).toHaveAttribute("href", `/projects/${main}/agreement`);
+    // old: look() also held every control to 48 px; the office shell's own chrome is drawn at the design's fixed 34 to 36 px (pixel-gated), so only the sideways-scroll half applies to the new page.
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(150);
+      const m = await layout(page);
+      expect(m.scrollWidth, `03-quote-issued at ${width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
+    }
   } finally {
     await ctx.close();
   }
@@ -513,21 +524,36 @@ test("a quote handed over in person is Issued; the customer's no is recorded as 
   const { ctx, page } = await signedIn(browser, owner, 9);
   try {
     await page.goto(`/projects/${declineProject}/quote`);
-    await expect(page.getByTestId("sent-history-empty")).toHaveText("Not sent yet.");
-    await page.locator("summary", { hasText: "Send quote version 1" }).click();
-    const send = page.getByRole("form", { name: "Send the quote" });
+    // A31a: the new Quote page. old: sent-history-empty "Not sent yet."; new: the Sent history says "Nothing sent yet.".
+    await expect(page.getByText("Nothing sent yet.").first()).toBeVisible();
+    // old: summary "Send quote version 1" opened the form "Send the quote"; new: the Send button opens the dialog P-31 "Send the quote".
+    await page.getByRole("button", { name: /^Send by email/ }).click();
+    const send = page.getByRole("dialog", { name: "Send the quote" });
     await send.getByLabel(/^Pat Example/).selectOption("in_person");
     await send.getByRole("button", { name: "Queue for sending" }).click();
-    await page.getByTestId("handoff-button").click();
-    await expect(page.getByTestId("version-detail").locator('.state-pill[data-state="issued"]')).toHaveText("Issued");
-    await expect(page.getByTestId("sent-history")).toContainText("Quote: Handed over in person");
-    await page.locator("summary", { hasText: "Record that the customer declined" }).click();
-    await page.getByLabel("What the customer said").fill("Synthetic: chose to wait until spring");
-    await page.getByRole("button", { name: "Record the decline" }).click();
-    await expect(page.getByTestId("version-detail").locator('.state-pill[data-state="declined"]')).toHaveText("Declined");
-    await expect(page.getByTestId("closed-note")).toContainText("Declined by the customer");
-    await expect(page.getByTestId("closed-note")).toContainText("Synthetic: chose to wait until spring");
-    await look(page, "12-quote-declined");
+    // old: handoff-button, then the version was Issued. New: the dialog hands off for you, and a paper hand-over is recorded as sent at once, so the version is Sent (the engine's issued).
+    await expect(send).toContainText("Paper, in person");
+    await send.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Version 1, Sent/ })).toBeVisible(); // old: state-pill issued "Issued"
+    await expect(page.locator("main")).toContainText(/Quote v1, .* to Pat Example/);
+    await expect(page.locator("main")).toContainText("In person"); // old: sent-history "Quote: Handed over in person"
+    // old: summary "Record that the customer declined" and the field "What the customer said"; new: More actions, "Mark declined…", K6 reason dialog.
+    await page.getByRole("button", { name: "More actions for version 1" }).click();
+    await page.getByRole("menuitem", { name: "Mark declined…" }).click();
+    const declined = page.getByRole("dialog", { name: "Mark version 1 declined" });
+    await declined.getByRole("textbox").fill("Synthetic: chose to wait until spring");
+    await declined.getByRole("button", { name: "Mark declined", exact: true }).click();
+    await expect(declined).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Version 1, Declined/ })).toBeVisible(); // old: state-pill declined "Declined"
+    // old: closed-note "Declined by the customer" and the customer's words.
+    await expect(page.locator("main")).toContainText("Declined by the customer: Synthetic: chose to wait until spring.");
+    // old: look() held every control to 48 px, which the office shell's fixed 34 to 36 px chrome does not meet (pixel-gated); the sideways-scroll half stays.
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(150);
+      const m = await layout(page);
+      expect(m.scrollWidth, `12-quote-declined at ${width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
+    }
   } finally {
     await ctx.close();
   }

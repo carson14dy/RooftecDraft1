@@ -90,7 +90,7 @@ function literals(text: string): string[] {
 /** The money modules and screens no crew or /l chunk may carry, each by text only that module prints. */
 const MONEY_MARKERS: [string, RegExp][] = [
   ["the Payments screens (components/payments)", /Record a payment|Installment schedule|Lien deadline/],
-  ["the quote components (components/quote)", /Internal figures stay in the fold below/],
+  ["the Quote page (pages/project/quote)", /An Owner, an Admin or a Project manager approves a quote version\./],
   ["the Measure page (pages/project/measure)", /Measured values behind version/],
   ["the office shell, which links every money page", /Export records and photos/],
 ];

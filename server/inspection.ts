@@ -28,7 +28,7 @@ import type pg from "pg";
 
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import { isUuid } from "./db";
-import { loadPricingInputs } from "./draft-quote";
+import { loadPricingInputs, mayReadCostWarnings, visibleWarnings } from "./draft-quote";
 import { changeDetails, type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { assertGcScope, assertJobVisible, jobFacts } from "./job-scope";
 import { assertQuoteNotAccepted, getProjectRef, maybeView, measurementsView, sectionResultView } from "./measurements";
@@ -263,7 +263,7 @@ async function takeoffView(c: pg.PoolClient, actor: Actor, projectId: string, pr
       provenance: jobWaste === null ? l.provenance : { ...l.provenance, constants: [...l.provenance.constants.filter((k) => k !== "QTY-3"), "job waste (entered)"] },
       ...(prices ? { price: statusView(l.price, true), extended: money(l.extended) } : {}),
     })),
-    warnings,
+    warnings: visibleWarnings(warnings, mayReadCostWarnings(actor)),
   };
 }
 

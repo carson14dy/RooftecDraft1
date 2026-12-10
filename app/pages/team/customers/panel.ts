@@ -146,13 +146,13 @@ const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 /** A job's step word: its status as the server gives it ("open" reads "Open"). */
 export const statusWord = (status: string) => cap(status.replace(/_/g, " "));
 
-/** "4812 S Larkspur Ave 2, Sioux Falls", or "no address yet" when the property has none. */
+/** "12 Example St Apt 2, Sioux Falls", or "no address yet" when the property has none. */
 export function addressLine(j: Pick<CustomerJob, "address" | "unit" | "city"> | undefined): string {
   if (!j?.address) return "no address yet";
   return j.address + (j.unit ? " " + j.unit : "") + (j.city ? ", " + j.city : "");
 }
 
-/** A job's chip: "P-1042 · Open". */
+/** A job's chip: "P-1 · Open". */
 export const jobLabel = (j: CustomerJob) => j.jobNumber + " · " + statusWord(j.status);
 
 /** Where a job opens. */

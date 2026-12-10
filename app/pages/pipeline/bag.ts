@@ -1,6 +1,7 @@
 // The Pipeline's page bag (A27a): every value the generated page (app/ui/generated/_pages/Pipeline.tsx, Page and PageAfter) reads.
 // Pure: no I/O, no design logic, no sample data. The stage strip, the chip counts and the jobs list come from GET /api/pipeline
-// (server/pipeline.ts); the board and the lead work list are A27b's, so their gates are off. Shapes and wording follow the design logic
+// (server/pipeline.ts). A27b adds the List/Board switch and the board, the lead work list (opportunity leads from GET /api/inquiries and the jobs
+// in the Leads steps), the Archive (retired jobs, GET /api/pipeline?archive=1: the Follow Up and Lost & Dead steps) and the row menu. Shapes and wording follow the design logic
 // (app/ui/legacy/Pipeline.logic.ts, pageVals), copied here and not imported. Every date is formatted from the data; the design's own
 // sample strings (day names, times, blocker lines) are not copied.
 //
@@ -14,8 +15,14 @@ import type { Bag } from "../../ui/runtime";
 import type { GroupCount } from "../../../server/dashboard-cards";
 import type { PipelineListBody, PipelineRow } from "../../../server/pipeline";
 import { dateLine, whenText } from "../dashboard/bag";
+import { type InquiryIn, jobLeadRow, NO_PERSON_AVATAR, oppRow } from "./leads";
+import { groupOf, mayMoveFrom, mayRetire, STEP_COLOR } from "./moves";
 
 export type PipelineRowIn = PipelineRow;
+export type { InquiryIn };
+export type View = "list" | "board";
+/** A list the page asks for apart from the main one: still loading, cannot be read, refused (403), or the answer. */
+export type Part<T> = "loading" | "unavailable" | "denied" | T;
 export type Chip = "all" | "mine" | "wait" | "overdue" | "held";
 export type Sort = "due" | "last" | "step";
 /** The list's data: still loading, cannot be read (error), refused (403), or the API's answer. */
@@ -33,6 +40,22 @@ export interface PipelineActions {
   retry?: () => void;
   /** The live-region message ("Showing 3 jobs in Quote."). */
   say?: (message: string) => void;
+  /** The List/Board switch. */
+  view?: (v: View) => void;
+  /** The board's drag: a card picked up, a column passed over and left, a card dropped on a column (a drop only asks; it never moves a job), the drag ended. `id` is the job's id. */
+  dragStart?: (id: string) => void;
+  dragOver?: (group: string) => void;
+  dragLeave?: (group: string) => void;
+  drop?: (group: string) => void;
+  dragEnd?: () => void;
+  /** File an open inquiry as a lead (POST /api/inquiries/:id/file). */
+  file?: (inquiryId: string, e: unknown) => void;
+  /** The row menu's trigger, and its items (Move to step…, Retire…, Restore…, Next action). `id` is the job's id. */
+  rowMenu?: (id: string, e: { currentTarget: EventTarget | null }) => void;
+  moveTo?: (id: string, e: unknown) => void;
+  retire?: (id: string, e: unknown) => void;
+  restore?: (id: string, e: unknown) => void;
+  nextAction?: (id: string) => void;
 }
 
 export interface PipelineInput {
@@ -50,8 +73,22 @@ export interface PipelineInput {
   /** True while the client is offline (navigator.onLine === false, read after mount). The design shows "As of" only then (pgAsOf: pn.offline). */
   offline?: boolean;
   timeZone?: string;
-  /** The signed-in person: "You" and their initials on a job they are accountable for. */
-  me?: { userId: string; initials: string };
+  /** The signed-in person: "You" and their initials on a job they are accountable for. Two letters, from the real name. */
+  me?: { userId: string; initials: string; name?: string };
+  /** The signed-in person's role (stored value). It decides who may move, retire and restore; unset, nobody may. */
+  role?: string;
+  /** List or Board (default List). */
+  view?: View;
+  /** Retired jobs (GET /api/pipeline?archive=1): the Follow Up and Lost & Dead steps and the board's last columns. */
+  archive?: Part<PipelineListBody>;
+  /** Every open job (GET /api/pipeline?chip=all), for the board. */
+  board?: Part<PipelineListBody>;
+  /** The open inquiries (GET /api/inquiries, lead.create); "denied" for a role without it. */
+  inquiries?: Part<InquiryIn[]>;
+  /** The board drag in progress: the job's id and the column under the pointer. */
+  drag?: { id: string; over: string };
+  /** The row menu that is open: the job's id and where its button is. */
+  rowMenu?: { id: string; right: number; top: number };
   /** The role of each accountable person by user id (GET /api/members, Owner/Admin only); a person not in it reads "Assigned". */
   roles?: ReadonlyMap<string, string>;
   /** The live-region message. */
@@ -78,12 +115,8 @@ export const CHIPS: ReadonlyArray<{ key: Chip; label: string; empty: string }> =
 export const SORTS: ReadonlyArray<{ key: Sort; label: string }> = [{ key: "due", label: "Due date" }, { key: "last", label: "Last worked" }, { key: "step", label: "Step" }];
 /** The strip's group badge (the step whose picture marks the group) and the step colours, from the design's own table (the tree's ticks and bars). */
 const BADGE: Record<string, string> = { leads: "leads", bids: "quote", agreement: "agreement", install: "install", closeout: "closeout", "lost-dead": "lost-dead" };
-const STEP_COLOR: Record<Step, string> = {
-  "opportunity-leads": "#2E6BFF", leads: "#7A1FC2", inspection: "#FF6800", quote: "#FFBA0A", proposal: "#00A0A8", agreement: "#10236C",
-  materials: "#6B4A27", install: "#B3381C", closeout: "#977909", paid: "#0FA14A", "follow-up": "#FF6FB5", "lost-dead": "#7C7C82",
-};
 const GROUP_COLOR = (key: string): string => (key === "bids" ? "#C98F00" : STEP_COLOR[BADGE[key] as Step] ?? "#7C7C82");
-const NEUTRAL_AVATAR = "background:#F1F4F7;color:#3B4A5A";
+const NEUTRAL_AVATAR = NO_PERSON_AVATAR;
 
 /** The request's query: a step lists its jobs whatever the chip was, so it asks for every chip. The sort is always sent (the design's default is Last worked, the API's is Due date). */
 export const queryOf = (chip: Chip, sort: Sort, step: string): string => `chip=${step ? "all" : chip}&sort=${sort}${step ? `&step=${encodeURIComponent(step)}` : ""}`;
@@ -96,7 +129,6 @@ export const asOfText = (at: Date | null | undefined, zone?: string): string => 
 
 const plural = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
 const label = (s: string) => STEP_LABELS[s as Step] ?? s;
-const groupOf = (step: string) => STEP_GROUPS.find((g) => (g.steps as readonly string[]).includes(step))?.key ?? "";
 
 /** The shell's own keys with safe defaults, then whatever the office layout passes. */
 function shellKeys(office: Bag | undefined): Bag {
@@ -116,6 +148,11 @@ export function dayText(ymd: string | null, today: string): string {
   if (Number.isNaN(d.getTime())) return "";
   const year = m[1] === today.slice(0, 4) ? {} : { year: "numeric" as const };
   return d.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", ...year });
+}
+
+/** Up to two initials from a real name (the first letter of its first two words), upper case; "" when there is no name. */
+export function initialsOf(name: string | undefined | null): string {
+  return String(name ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("");
 }
 
 interface Counts { group: (key: string) => GroupCount | undefined; step: (step: string) => number | undefined }
@@ -165,44 +202,73 @@ function stripKeys(i: PipelineInput, counts: Counts): Bag {
   };
 }
 
+/** Where a row comes from: the open list, or the Archive (a retired job: it has Restore, no menu and no next action). */
+type Origin = "open" | "archive";
+const whoOf = (r: PipelineRow, i: PipelineInput): { who: string; ini: string } => {
+  if (!r.accountableUserId) return { who: "Needs a person", ini: "?" };
+  if (i.me && r.accountableUserId === i.me.userId) return { who: "You", ini: initialsOf(i.me.name) || i.me.initials || "Y" };
+  // GET /api/members names no person, only a role: a person whose name is not known has no letters to show (never a letter of the role).
+  return { who: i.roles?.get(r.accountableUserId) ?? "Assigned", ini: NONE };
+};
+
 /** One row of the jobs list (legacy row()). A withheld amount shows nothing: not "unknown", not a zero. */
-function rowOf(r: PipelineRow, i: PipelineInput, today: string): Bag {
+function rowOf(r: PipelineRow, i: PipelineInput, today: string, origin: Origin = "open"): Bag {
   const addr = r.address ? (r.unit ? `${r.address}, ${r.unit}` : r.address) : "";
   // A withheld name (the viewer may not read this customer) shows nothing, even if a name came with the row.
   const cust = r.customerWithheld ? "" : r.customer ?? "";
   const stage = label(r.step);
   const when = i.now ? whenText(r.lastActivityAt, i.now, i.timeZone) : "";
-  const hasMoney = !r.amountsWithheld;
+  const retired = origin === "archive";
+  const hasMoney = !r.amountsWithheld && !retired;
   const money = hasMoney ? r.contractWord ?? "unknown" : "";
-  const next = r.nextAction || "No next action set";
+  const next = retired ? "Retired" : r.nextAction || "No next action set";
   const date = dayText(r.nextActionDue, today);
   const due = date ? (r.flags.overdue ? `Overdue ${date}` : date) : "unknown";
   const dueCls = "pg-due" + (!date ? " is-none" : r.flags.overdue ? " is-ov" : "");
-  const who = !r.accountableUserId ? "Needs a person" : i.me && r.accountableUserId === i.me.userId ? "You" : i.roles?.get(r.accountableUserId) ?? "Assigned";
-  const ini = !r.accountableUserId ? "?" : i.me && r.accountableUserId === i.me.userId ? i.me.initials || "Y" : who.charAt(0).toUpperCase();
+  const { who, ini } = whoOf(r, i);
   // One blocker chip per job, as the design shows one: the active filter's fact first, else held, waiting, overdue.
   const facts = [
     { k: "held", t: "Held" },
     { k: "wait", t: "Waiting on the Owner" },
     { k: "overdue", t: "Next action overdue" },
   ].filter((f) => r.flags[f.k as "held" | "wait" | "overdue"]);
-  const b = facts.find((f) => f.k === i.chip) ?? facts[0];
+  const b = retired ? undefined : facts.find((f) => f.k === i.chip) ?? facts[0];
   const go = `/projects/${r.id}`;
+  const act = i.act ?? {};
+  const canMove = !retired && mayMoveFrom(i.role, r.step);
+  const menu = !retired && (canMove || mayRetire(i.role));
+  const open = i.rowMenu?.id === r.id;
   return {
     id: r.jobNumber, addr, addrT: addr + (cust ? ` · ${cust}` : ""), cust, act: false, noAddr: !addr, where: "no address yet",
     place: (addr || "No address yet") + (cust ? ` · ${cust}` : ""), when, go, sid: r.step, stage, money, hasMoney, next,
     model: false, noModel: true, mid: r.jobNumber.replace(/^P-/, ""), alt: "",
     ini, avs: NEUTRAL_AVATAR, accWho: who,
-    due, dueCls, canNext: false, noNext: true, live: true, nextAria: `Next action for ${r.jobNumber}: ${next}, due ${due}.`, nextGo: noop,
+    due, dueCls, canNext: false, noNext: !retired, live: !retired, nextAria: `Next action for ${r.jobNumber}: ${next}, due ${due}.`, nextGo: noop,
     blk: !!b, blkT: b?.t ?? "", blkHref: go, blkCls: b?.k === "wait" ? "pg-blk is-wait" : "pg-blk",
-    lost: false, why: "", restoreOn: false, restore: noop, menu: false, menuX: "false", menuAria: `More actions for ${r.jobNumber}`, menuGo: noop,
+    // A retired job: its reason and date are not on the list's row, so the line says where they are.
+    lost: retired, why: retired ? "The reason is on the job's page." : "", restoreOn: retired && mayRetire(i.role), restore: (e: unknown) => act.restore?.(r.id, e),
+    menu, menuX: open ? "true" : "false", menuAria: `More actions for ${r.jobNumber}`, menuGo: (e: { currentTarget: EventTarget | null }) => act.rowMenu?.(r.id, e),
     aria: `${r.jobNumber}${cust ? `, ${cust}` : ""}${addr ? `, ${addr}` : ", no address yet"}, ${stage}. ${[money, next].filter(Boolean).join(". ")}. Accountable: ${who}.${when ? ` Last worked ${when}.` : ""}`,
+    // The board card's own keys.
+    canMove, drag: canMove ? "true" : "false",
+    dragStart: (e: { dataTransfer?: DataTransfer }) => {
+      try { if (e.dataTransfer) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.jobNumber); } } catch { /* a browser without a data transfer */ }
+      act.dragStart?.(r.id);
+    },
+    moveGo: (e: unknown) => act.moveTo?.(r.id, e),
   };
 }
 
+/** The steps of the lead work list: the lead table replaces the jobs list there. */
+const LEAD_TABLE = new Set<string>(["opportunity-leads", "leads", "inspection"]);
+
+/** What to say where a part of the page cannot show its list. */
+const partNote = (part: "loading" | "unavailable" | "denied", what: string): string =>
+  part === "loading" ? `Loading ${what}…` : part === "denied" ? `${what.charAt(0).toUpperCase()}${what.slice(1)} are not shown for your role.` : `${what.charAt(0).toUpperCase()}${what.slice(1)} cannot be shown right now. That is not the same as none.`;
+
 /**
- * Every v.* key Page and PageAfter read. The board, the lead work list, the segmented List/Board control, New lead, Archive and the row menu
- * are off (A27b and later): the page's gates for them are false, and their values are the empty ones.
+ * Every v.* key Page and PageAfter read. New lead and the Archive link are off (A29 owns the New lead sheet; the Archive is the Lost & Dead step, whose
+ * jobs are listed here); the row menu's Log a call is off (P-17 draws channel, direction and time inputs the call route does not store).
  */
 export function pipelineBag(i: PipelineInput): Bag {
   const act = i.act ?? {};
@@ -211,33 +277,87 @@ export function pipelineBag(i: PipelineInput): Bag {
   const counts = countsOf(data);
   const rows = known ? data.rows : [];
   const today = known ? data.today : "";
+  const board = i.view === "board";
   const stepName = i.step ? label(i.step) : "";
   const first = known && data.chips.all === 0 && !i.step;
-  const ready = known && !first;
+  const boardOpen = i.board ?? "loading";
+  const archive = i.archive ?? "loading";
+  const boardReady = board && typeof boardOpen === "object" && typeof archive === "object";
+  const boardNote: "loading" | "unavailable" | "denied" | null = !board || boardReady ? null : [boardOpen, archive].includes("unavailable") ? "unavailable" : [boardOpen, archive].includes("denied") ? "denied" : "loading";
+  const ready = known && !first && (!board || boardReady);
   const stepCount = i.step ? counts.step(i.step) ?? 0 : 0;
   const chipMeta = CHIPS.find((c) => c.key === i.chip) ?? CHIPS[0]!;
   const sortMeta = SORTS.find((s) => s.key === i.sort) ?? SORTS[1]!;
   const denied = data === "denied";
-  const listRows = rows.map((r) => rowOf(r, i, today));
-  // A step the strip counts but the list does not hold (retired jobs, storm inquiries) is not "empty".
-  const unlisted = !!i.step && rows.length === 0 && stepCount > 0;
-  const emptyText = i.step ? (unlisted ? `The jobs in ${stepName} are not listed here yet.` : `No jobs in ${stepName} right now.`) : chipMeta.empty;
+  const inArchive = i.step === "follow-up" || i.step === "lost-dead";
+  const retiredHere = inArchive && typeof archive === "object" ? archive.rows.filter((r) => r.step === i.step) : [];
+  const leadTable = !board && LEAD_TABLE.has(i.step);
+  const inquiries = i.inquiries ?? "loading";
+
+  // The jobs list: the step's open jobs, and for Follow Up and Lost & Dead the retired ones as well.
+  const listRows: Bag[] = leadTable ? [] : [...rows.map((r) => rowOf(r, i, today)), ...retiredHere.map((r) => rowOf(r, i, today, "archive"))];
+  // A part the page could not read is not "empty": the step says why.
+  const archiveNote = inArchive && typeof archive === "string" ? partNote(archive, "the retired jobs") : "";
+  const oppNote = !board && i.step === "opportunity-leads" && typeof inquiries === "string" ? partNote(inquiries, "the opportunity leads") : "";
+  const oppOn = !board && i.step === "opportunity-leads" && typeof inquiries === "object";
+  const fileOf = (q: InquiryIn) => (typeof inquiries === "object" ? (e: unknown) => act.file?.(q.id, e) : null);
+
+  // The lead work list (legacy pgLeadRows): opportunity leads, or the jobs in a Leads step.
+  const leadJobs: Bag[] = leadTable && i.step !== "opportunity-leads"
+    ? rows.map((r) => {
+        const addr = r.address ? (r.unit ? `${r.address}, ${r.unit}` : r.address) : "No address yet";
+        const cust = r.customerWithheld ? "" : r.customer ?? "";
+        const w = whoOf(r, i);
+        return jobLeadRow(r, { now: i.now, zone: i.timeZone, go: `/projects/${r.id}`, lead: addr + (cust ? ` · ${cust}` : ""), acc: w.who, ini: w.ini, avs: NEUTRAL_AVATAR });
+      })
+    : [];
+  const leadRows: Bag[] = oppOn ? (inquiries as InquiryIn[]).map((q) => oppRow(q, fileOf(q))) : leadJobs;
+  const leadOn = leadTable && (i.step === "opportunity-leads" ? oppOn : true);
+
+  // A step the strip counts but the list does not hold is not "empty": retired jobs not yet read, storm inquiries.
+  const unlisted = !!i.step && !leadTable && listRows.length === 0 && stepCount > 0 && !archiveNote;
+  const emptyText = oppNote || archiveNote || (i.step ? (unlisted ? `The jobs in ${stepName} are not listed here yet.` : `No jobs in ${stepName} right now.`) : chipMeta.empty);
+  const plainEmpty = !leadOn && listRows.length === 0;
   const menuOpen = !!i.sortOpen;
   const shell = shellKeys(i.office);
   const anchor = i.sortAnchor ?? { right: 200, top: 120 };
+  const rowMenu = i.rowMenu;
+  const menuRow = rowMenu ? [...rows, ...(typeof boardOpen === "object" ? boardOpen.rows : []), ...retiredHere].find((r) => r.id === rowMenu.id) : undefined;
+  const sub = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const listN = leadTable ? (leadOn ? leadRows.length : 0) : listRows.length;
+
+  // The board: six columns by stage group. Open jobs and retired jobs fall by their step; the opportunity leads sit in the first column.
+  const cards = boardReady ? [...(boardOpen as PipelineListBody).rows.map((r) => rowOf(r, i, (boardOpen as PipelineListBody).today)), ...(archive as PipelineListBody).rows.map((r) => rowOf(r, i, today, "archive"))] : [];
+  const oppsKnown = typeof inquiries === "object";
+  const cols = boardReady
+    ? STEP_GROUPS.map((g) => {
+        const mine = cards.filter((c) => groupOf(String(c.sid)) === g.key);
+        const opps = g.key === "leads" && oppsKnown ? (inquiries as InquiryIn[]).map((q) => oppRow(q, fileOf(q))) : [];
+        const n = mine.length + opps.length;
+        return {
+          id: g.key, name: g.label, sym: BADGE[g.key]!, n: g.key === "leads" && !oppsKnown && inquiries !== "denied" ? NONE : n, none: n === 0 && (g.key !== "leads" || oppsKnown || inquiries === "denied"), cards: mine, opps,
+          over: i.drag?.over === g.key ? " is-over" : "",
+          dragOver: (e: { preventDefault(): void }) => { if (!i.drag) return; e.preventDefault(); if (i.drag.over !== g.key) act.dragOver?.(g.key); },
+          dragLeave: (e: { currentTarget: EventTarget | null; relatedTarget: EventTarget | null }) => { try { if ((e.currentTarget as Node).contains(e.relatedTarget as Node)) return; } catch { /* no node */ } if (i.drag?.over === g.key) act.dragLeave?.(g.key); },
+          drop: (e: { preventDefault(): void }) => { e.preventDefault(); act.drop?.(g.key); },
+        };
+      })
+    : [];
+
   return {
     ...shell,
     ...(denied ? { shPageOk: false, shPageDenied: true, shPermTitle: "This view is for the Owner", shPermText: "Your own work is on the Dashboard.", shPermLink: "Back to the Dashboard", shPermHref: "/" } : {}),
-    ...(menuOpen ? { shp: { ...(shell.shp as object), PGSORT: true }, shAnchRight: `left:${Math.round(anchor.right)}px;top:${Math.round(anchor.top)}px;transform:translateX(-100%)` } : {}),
+    ...(menuOpen || rowMenu ? { shp: { ...(shell.shp as object), ...(menuOpen ? { PGSORT: true } : {}), ...(rowMenu ? { PGROW: true } : {}) } } : {}),
+    ...(menuOpen ? { shAnchRight: `left:${Math.round(anchor.right)}px;top:${Math.round(anchor.top)}px;transform:translateX(-100%)` } : {}),
     ...stripKeys(i, counts),
     pgTitle: "Pipeline", pgMsg: i.message ?? "",
-    pgJobsTitle: i.step ? `Jobs in ${stepName}` : "Jobs",
-    pgJobsSub: !ready ? "" : i.step ? `${plural(rows.length)} in ${stepName}` : `${rows.length} open`,
+    pgJobsTitle: i.step ? `Jobs in ${stepName}` : board ? "Jobs by stage" : "Jobs",
+    pgJobsSub: !ready ? "" : i.step ? (i.step === "lost-dead" && !archiveNote ? `${listN} retired` : leadTable ? sub(listN, "lead", "leads") + ` in ${stepName}` : `${plural(listN)} in ${stepName}`) : board ? "" : `${listN} open`,
     pgDateLine: i.now ? dateLine(i.now, i.timeZone) : "",
     pgAsOf: known && !!i.now && !!i.fetchedAt && !!i.offline, pgAsOfText: i.now ? asOfText(i.fetchedAt, i.timeZone) : "",
     pgStepOn: !!i.step, pgClearStep: () => { act.step?.(""); act.group?.(""); act.say?.("Showing all jobs."); }, pgLostOn: i.step === "lost-dead",
     pgNewOn: false, pgNewLead: noop,
-    pgBarOn: !i.step, pgChipsOn: ready,
+    pgBarOn: !i.step, pgChipsOn: ready && !board,
     pgChips: CHIPS.map((c) => {
       const n = known ? data.chips[c.key] : undefined;
       return {
@@ -245,17 +365,26 @@ export function pipelineBag(i: PipelineInput): Bag {
         pick: () => { if (i.chip === c.key) return; act.chip?.(c.key); act.say?.(`${c.label}: ${n === undefined ? "unknown" : plural(n)}.`); },
       };
     }),
-    pgSegOn: false, pgListOn: "true", pgBoardOn: "false", pgBoardShow: false, pgShowList: noop, pgShowBoard: noop,
+    pgSegOn: known, pgListOn: board ? "false" : "true", pgBoardOn: board ? "true" : "false", pgBoardShow: boardReady,
+    pgShowList: () => { if (!board) return; act.view?.("list"); act.say?.("Showing the list."); },
+    pgShowBoard: () => { if (board) return; act.view?.("board"); act.say?.("Showing the board: six columns by stage."); },
     pgSortLabel: sortMeta.label, pgSortX: menuOpen ? "true" : "false", pgSortOpen: act.toggleSort ?? noop,
     pgSorts: SORTS.map((s) => ({ label: s.label, on: s.key === sortMeta.key, checked: s.key === sortMeta.key ? "true" : "false", pick: () => { act.sort?.(s.key); act.say?.(`Jobs sorted by ${s.label.toLowerCase()}.`); } })),
     pgArchOn: false,
-    pgReady: ready, pgFirst: first, pgLoading: data === "loading", pgUnavailable: data === "unavailable", pgRetry: act.retry ?? noop,
+    pgReady: ready, pgFirst: first, pgLoading: data === "loading" || boardNote === "loading", pgUnavailable: data === "unavailable" || boardNote === "unavailable" || boardNote === "denied", pgRetry: act.retry ?? noop,
     pgFirstTitle: "No jobs yet. A lead is the start of every job.",
-    pgListCls: "", pgPlainOn: true, pgRows: listRows, pgEmpty: ready && listRows.length === 0,
+    pgListCls: board ? " is-boardon" : "", pgPlainOn: !leadOn, pgRows: listRows, pgEmpty: ready && plainEmpty,
     pgEmptyText: emptyText, pgEmptyAct: !i.step && i.chip !== "all" ? "Show all open jobs" : "",
     pgEmptyGo: () => { act.chip?.("all"); act.say?.(`All open: ${known ? plural(data.chips.all) : "unknown"}.`); },
-    pgLeadOn: false, pgLeadRows: [], pgLeadEmpty: false, pgCols: [], pgDragEnd: noop,
-    pgRowAnch: "", pgRm: { id: "", title: "", go: "", canLog: false, retire: false, cancel: false, cancelHref: "", label26: "" },
-    pgRmNext: noop, pgRmMove: noop, pgRmCall: noop, pgRmRetire: noop,
+    pgLeadOn: leadOn, pgLeadRows: leadRows, pgLeadEmpty: leadOn && leadRows.length === 0, pgCols: cols, pgDragEnd: () => act.dragEnd?.(),
+    pgRowAnch: rowMenu ? `left:${Math.round(Math.max(rowMenu.right, 256))}px;top:${Math.round(rowMenu.top)}px;transform:translateX(-100%)` : "",
+    pgRm: {
+      id: menuRow?.jobNumber ?? "", title: menuRow ? `Actions for ${menuRow.jobNumber}` : "", go: menuRow ? `/projects/${menuRow.id}` : "",
+      canLog: false, retire: !!menuRow && menuRow.step !== "lost-dead" && mayRetire(i.role), cancel: false, cancelHref: "",
+      // The next action is changed on the job's own page: the design's P-26 draws sample text, so this item opens the job.
+      label26: "Change the next action on the job page",
+    },
+    pgRmNext: () => { if (rowMenu) act.nextAction?.(rowMenu.id); }, pgRmMove: (e: unknown) => { if (rowMenu) act.moveTo?.(rowMenu.id, e); }, pgRmCall: noop,
+    pgRmRetire: (e: unknown) => { if (rowMenu) act.retire?.(rowMenu.id, e); },
   };
 }

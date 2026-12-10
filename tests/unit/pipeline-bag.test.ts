@@ -98,7 +98,10 @@ describe("pipelineBag", () => {
   it("who is accountable: you, a role from the members list, assigned, or needs a person", () => {
     const rows = [row(1, { accountableUserId: "me" }), row(2, { accountableUserId: "u-2" }), row(3, { accountableUserId: "u-3" }), row(4, { accountableUserId: null })];
     const b = pipelineBag({ ...base, data: { ...data, rows }, me: { userId: "me", initials: "CD" }, roles: new Map([["u-2", "Project manager"]]) });
-    expect(b.pgRows.map((r: any) => [r.accWho, r.ini])).toEqual([["You", "CD"], ["Project manager", "P"], ["Assigned", "A"], ["Needs a person", "?"]]);
+    expect(b.pgRows.map((r: any) => [r.accWho, r.ini])).toEqual([["You", "CD"], ["Project manager", "–"], ["Assigned", "–"], ["Needs a person", "?"]]);
+    // Two letters from the real name; a person whose name is not known has no letters (never the first letter of their role).
+    const named = pipelineBag({ ...base, data: { ...data, rows: [rows[0]!] }, me: { userId: "me", initials: "G", name: "Gabe Anders" } });
+    expect(named.pgRows[0].ini).toBe("GA");
   });
 
   it("no jobs at all is the design's first-use state; an empty chip names itself and offers all open jobs", () => {
@@ -113,8 +116,10 @@ describe("pipelineBag", () => {
     expect(quote).toMatchObject({ pgStepOn: true, pgJobsTitle: "Jobs in Quote", pgJobsSub: "1 job in Quote", pgBarOn: false, pgLostOn: false, pgEmpty: false });
     const lost = pipelineBag(states[4]![1]);
     expect(lost).toMatchObject({ pgLostOn: true, pgEmpty: true });
+    // The retired jobs are read apart (A27b): until they are, the step says so, and it never says "no jobs".
     expect(lost.pgEmptyText).not.toMatch(/No jobs in/);
-    expect(lost.pgEmptyText).toMatch(/not listed here yet/);
+    expect(lost.pgEmptyText).toBe("Loading the retired jobs…");
+    expect(pipelineBag({ ...base, step: "lost-dead", hl: "lost-dead", data: { ...data, rows: [] }, archive: "unavailable" }).pgEmptyText).toMatch(/cannot be shown right now. That is not the same as none/);
     const none = pipelineBag({ ...base, step: "agreement", hl: "agreement", data: { ...data, rows: [] } });
     expect(none.pgEmptyText).toBe("No jobs in Agreement right now.");
   });
@@ -130,9 +135,11 @@ describe("pipelineBag", () => {
     expect(String(d.shPermText)).not.toMatch(/Carson/);
   });
 
-  it("the controls that do nothing yet are off: the board, the lead list, New lead, Archive, the row menu", () => {
+  it("the controls that have no source are off: New lead (A29), the Archive link, Log a call; the board and the lead list are off until asked for", () => {
     const b = pipelineBag({ ...base, data });
-    expect(b).toMatchObject({ pgSegOn: false, pgBoardOn: "false", pgBoardShow: false, pgLeadOn: false, pgLeadRows: [], pgCols: [], pgNewOn: false, pgArchOn: false });
+    expect(b).toMatchObject({ pgSegOn: true, pgBoardOn: "false", pgBoardShow: false, pgLeadOn: false, pgLeadRows: [], pgCols: [], pgNewOn: false, pgArchOn: false });
+    expect(b.pgRm.canLog).toBe(false);
+    expect(b.pgRows.every((r: any) => r.menu === false)).toBe(true); // no role given: nobody may move or retire
   });
 
   it("the date line and the as-of line read the clock: empty before mount, real values after, never the design's sample", () => {

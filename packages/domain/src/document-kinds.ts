@@ -1,5 +1,5 @@
 import type { MemberRole } from "./access";
-import type { TemplateKind } from "./document-templates.generated";
+import { DOCUMENT_WORDING_MANIFEST, type TemplateKind } from "./document-templates.generated";
 
 // The customer document kinds the engine has wording for (A32b, plan 1.4e), the ones it does not, who may open what,
 // and which language a paper may print in. Pure.
@@ -78,4 +78,25 @@ export function paperLanguage(salesLanguage: PaperLanguage, available: readonly 
   if (available.includes(salesLanguage)) return { ok: true, language: salesLanguage };
   const name = salesLanguage === "es" ? "Spanish" : "English";
   return { ok: false, reason: `There is no ${name} version of this paper yet, and the other language is never used in its place.` };
+}
+
+/** The mark a line carries until counsel has reviewed it, in the paper's own language (the value of {{pending_counsel}}). */
+export const PENDING_COUNSEL_MARK: Readonly<Record<PaperLanguage, string>> = { en: " (pending counsel)", es: " (pendiente de abogado)" };
+
+export interface WordingRef {
+  readonly source: string;
+  readonly version: number;
+  readonly fingerprint: string;
+}
+
+/** The stored wording version of a kind in a language: its source file, version and fingerprint. Pure. */
+export function wordingFor(kind: TemplateKind, language: PaperLanguage): WordingRef {
+  const row = DOCUMENT_WORDING_MANIFEST.find((r) => r.kind === kind && r.language === language);
+  if (!row) throw new Error(`No ${language} wording version of ${kind}.`);
+  return { source: row.source, version: row.version, fingerprint: row.fingerprint };
+}
+
+/** The languages a kind has wording in: both, for every kind the engine drafts (A32c). */
+export function availableLanguages(kind: TemplateKind): readonly PaperLanguage[] {
+  return (["en", "es"] as const).filter((l) => DOCUMENT_WORDING_MANIFEST.some((r) => r.kind === kind && r.language === l));
 }

@@ -9,6 +9,7 @@ import { useOfficePopups } from "../shell/popups/usePopups";
 import { useNotices } from "../shell/notices";
 import { useHelp, useMayAddLead } from "../shell/help";
 import { kindsOn, useSearch } from "../shell/search";
+import { useRail } from "../shell/rail";
 import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
@@ -77,6 +78,12 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const notices = useNotices(loaderData);
   // The search results (P-01) for what is typed and the places left on in the filter (P-02): read from GET /api/search (app/shell/search.ts).
   const search = useSearch(loaderData, query, kindsOn(local.searchIn), !online);
+  // The rail's Notes and Tasks popups (P-11, P-12): the person's own notes and tasks, read when one opens (app/shell/rail.ts).
+  const rail = useRail(loaderData, m, m.state.open, !online, {
+    note: () => onLocal({ note: "" }),
+    task: () => onLocal({ task: "" }),
+    restoreNote: (note) => onLocal({ note }),
+  });
   // The frame reads in the person's own language (A39a): Español through the word files, English as drawn.
   useShellWords(loaderData.language, loaderData.companyId);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
@@ -106,6 +113,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     act,
     notices,
     search,
+    rail,
     help,
     mayAddLead,
     go: navigate,

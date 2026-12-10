@@ -1,0 +1,22 @@
+{
+  "label": "Synthetic test roof",
+  "generated": "2026-12-10T09:15",
+  "modelFrame": "synthetic-local-frame",
+  "sources": ["synthetic LiDAR"],
+  "caveats": ["Synthetic example: made-up numbers, not a real roof."],
+  "verified": {
+    "areaM2": 224.1,
+    "areaFt2": 2412.2,
+    "eaveM": 36.7,
+    "rakeM": 25.7,
+    "ridgeM": 12.3,
+    "hipM": 0,
+    "valleyM": 5.7,
+    "stepFlashingM": 3.2,
+    "wasteSuggestedPct": 12
+  },
+  "sigma": { "areaM2": 2.5, "eaveM": 0.4 },
+  "facets": [{ "rise": 6 }, { "rise": 6 }, { "rise": 8 }],
+  "cardRows": [{ "text": "SECRET-EXTRA" }],
+  "media": ["SECRET-MEDIA"]
+}

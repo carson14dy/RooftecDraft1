@@ -37,7 +37,12 @@ describe.skipIf(!hasDatabase)("A47: delete for good", () => {
     return p;
   };
   /** A minimal row in `table` pointing at the job through `column`; every other required column gets a dummy value. */
+  // Columns whose checks refuse the seed's generic text (migration 140's studio_import): fixed values that fit them.
+  const TABLE_SEED: Record<string, Record<string, string>> = {
+    studio_import: { sha256: "repeat('ab', 32)", studio_format: "'rooftec-studio-project'", house_source: "'glb'" },
+  };
   const seed = async (table: string, column: string, projectId: string, extra: Record<string, string> = {}, propertyOf = projectId) => {
+    extra = { ...TABLE_SEED[table], ...extra };
     await relax(table);
     const client = await w.pool.connect();
     try {
@@ -49,7 +54,7 @@ describe.skipIf(!hasDatabase)("A47: delete for good", () => {
         `select quote_ident(a.attname) as name, format_type(a.atttypid, a.atttypmod) as ft, t.typtype, a.atttypid::int as oid
            from pg_attribute a join pg_type t on t.oid = a.atttypid
           where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated = '' and a.attidentity = ''
-            and (a.attnotnull and (not a.atthasdef or a.attname = 'created_by') or a.attname = $2)`,
+            and (a.attnotnull and (not a.atthasdef or a.attname in ('created_by', 'imported_by')) or a.attname = $2)`,
         [table, column.replace(/"/g, "")],
       );
       const cols: string[] = [];

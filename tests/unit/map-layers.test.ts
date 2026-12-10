@@ -1,8 +1,11 @@
+import { CITY_CREDIT, MAP_LAYER_SOURCES, STORM_ATLAS_PLACEHOLDER_CREDIT } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
 import { stormDayWords } from "../../app/components/StormPanel";
+import { CREDITS } from "../../app/map/credits";
 import { buildingTilesUrl, radarCells, reportFeatures } from "../../app/map/layers";
 import { APPROXIMATE_PLACE, jobPinLabel, OPPORTUNITY_COLOUR, opportunityFeatures, STEP_PINS, stepBadge, stepName } from "../../app/map/layers";
+import { creditLines } from "../../server/map/layers";
 import { STEPS } from "../../fixtures/canvas/registry";
 
 // MX2 (2026-11-08): the map's layer data, built in the browser from the storm and building APIs.
@@ -78,5 +81,41 @@ describe("storm opportunity features", () => {
     expect(fc.features.map((f) => f.id)).toEqual([3, 7]);
     expect(fc.features[1]!.properties).toEqual({ b: 7, days: "2025-07-09,2025-08-05", s: "S" });
     expect(fc.features[1]!.geometry).toEqual({ type: "Point", coordinates: [-96.7, 43.5] });
+  });
+});
+
+// A41 T1: the layer registry's rules.
+const byId = (id: string) => MAP_LAYER_SOURCES.find((s) => s.id === id)!;
+
+describe("A41 map layer sources", () => {
+  it("every source has an id once, named fields (none '*', none empty) and a credit line", () => {
+    const ids = MAP_LAYER_SOURCES.map((s) => s.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const s of MAP_LAYER_SOURCES) {
+      expect(s.fields.length, s.id).toBeGreaterThan(0);
+      for (const f of s.fields) {
+        expect(f.trim(), s.id).not.toBe("");
+        expect(f, s.id).not.toContain("*");
+      }
+      expect(s.credit.trim(), s.id).not.toBe("");
+    }
+  });
+
+  it("no layer carries an owner, mailing or contractor field", () => {
+    for (const s of MAP_LAYER_SOURCES) for (const f of s.fields) expect(f, s.id).not.toMatch(/owner|own_|mailing|contractor/i);
+  });
+
+  it("the Storm Atlas placeholder is 'not imported' and every other source is live", () => {
+    expect(byId("storm-atlas").status).toBe("not imported");
+    expect(byId("storm-atlas").credit).toBe(STORM_ATLAS_PLACEHOLDER_CREDIT);
+    expect(MAP_LAYER_SOURCES.filter((s) => s.status === "live").length).toBe(MAP_LAYER_SOURCES.length - 1);
+    expect(creditLines().some((l) => l.id === "storm-atlas")).toBe(false);
+  });
+
+  it("credit lines equal the map's own lines word for word where they overlap", () => {
+    const pairs: Array<[string, string]> = [["basemap", "street"], ["aerial", "aerial"], ["buildings", "buildings"], ["storm-reports", "reports"], ["storm-radar", "radar"]];
+    for (const [id, source] of pairs) expect(byId(id).credit, id).toBe(CREDITS.find((c) => c.source === source)!.draft);
+    expect(byId("city-permits").credit).toBe(CITY_CREDIT);
+    expect(byId("city-parcels").credit).toBe(CITY_CREDIT);
   });
 });

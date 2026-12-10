@@ -3,6 +3,7 @@ import { LABOR_WARRANTY_NOT_SET, LABOR_WARRANTY_SUGGESTION, LIEN_DAYS_READING, t
 import type pg from "pg";
 import express, { type NextFunction, type Request, type Response } from "express";
 
+import { registerMapRoutes } from "./map/routes";
 import { defaultsAsOf, effectiveEngineSettings, registerSettingsRoutes, seamDefaultsAsOf, seamSettingsFor, type DefaultsAsOf, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
 import { type Auth, hasEndedAccess, inviteUser, resolveActor, revokeSessions } from "./auth";
@@ -17,6 +18,7 @@ import { registerDeliveryRoutes } from "./deliveries";
 import { exportParts, NoSuchPartError, planExport, streamExport } from "./export";
 import { registerInspectionRoutes } from "./inspection";
 import { registerMeasurementRoutes } from "./measurements";
+import { registerStudioIntakeRoutes } from "./studio-intake";
 import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
 import { registerCommissionRoutes } from "./commission";
@@ -28,11 +30,13 @@ import { registerPhotoRoutes } from "./photos";
 import { registerProjectModelRoutes } from "./project-model";
 import { registerProjectHistoryRoutes } from "./project-history";
 import { registerProjectExportRoutes } from "./project-export";
+import { registerPaperworkRoutes } from "./paperwork-dates";
 import { registerProjectOverviewRoutes } from "./project-overview";
 import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
+import { registerApprovalRoutes } from "./approvals";
 import { registerDashboardCardRoutes } from "./dashboard-cards";
 import { registerPricebookImportRoutes } from "./pricebook-import";
 import { registerCustomerRoutes } from "./customers";
@@ -374,6 +378,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerInquiryRoutes(api, route);
   registerPipelineRoutes(api, route); // A27a: the Pipeline page's list, counts and chips for the viewer
   registerDashboardCardRoutes(api, route); // A25a: /home/* (not /dashboard: counts and one job's own figure, no sum)
+  registerApprovalRoutes(api, route); // A26: /home/approvals, the Approvals card's groups for the viewer (no amount, no sum)
+  registerPaperworkRoutes(api, route, { rulesPack, settings: paymentSettings }); // A26: /home/paperwork, the Paperwork dates card (stored clocks, lien, valid-until; no amount)
 
   // ---------- the bell: notices and each person's choice of kinds (A20a) ----------
   registerNotificationRoutes(api, route);
@@ -402,6 +408,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerBuildingRoutes(api, route, binaryRoute);
   registerCanvassRoutes(api, route, binaryRoute);
 
+  // ---------- Maps: the layer seam, the building drawer, watched addresses and the storm-day notice (A41) ----------
+  registerMapRoutes(api, route);
+
   // ---------- the City's permit and parcel stores: reads by role, refresh, upload and tag change by the Owner or an Admin (A15c) ----------
   registerCityRoutes(api, route, { db, auth, city });
   registerPermitLookupRoutes(api, route, { auth, city });
@@ -415,6 +424,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- measurements, the pricebook and the draft quote (T11) ----------
   registerMeasurementRoutes(api, route, { settingsFor });
+  registerStudioIntakeRoutes(api, route, { db, auth, blobs }); // Roof Layer Studio intake, draft 1: preview, save, confirm
   registerInspectionRoutes(api, route, { settingsFor }); // A30: the Measure tab's checklist, findings, hidden condition, order waste and takeoff
   registerPricebookRoutes(api, route, { settings });
   registerPricebookImportRoutes(api, route, { settings });

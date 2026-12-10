@@ -115,7 +115,7 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     await page.getByLabel("Email").fill(owner.email);
     await page.getByLabel("Password", { exact: true }).fill(owner.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/pipeline$/);
+    await expect(page).toHaveURL(/:\d+\/$/);
 
     await page.goto("/");
     await expect(page).toHaveURL(/:\d+\/$/);
@@ -157,7 +157,10 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     const mins = (s: string) => { const [h, m] = s.replace(/^Now /, "").split(":").map(Number); return (h! % 12) * 60 + m!; }; // the marker has no am or pm, so compare on a 12-hour dial
     const gap = Math.abs(mins(markText) - mins(clock));
     expect(Math.min(gap, 720 - gap)).toBeLessThanOrEqual(5);
-    expect(markText).not.toBe("Now 10:12");
+    // The design's sample reads "Now 10:12"; the real marker reads that twice a day (10:12 and 22:12, a minute either side for the
+    // tick between reading the clock and the marker), when the two cannot be told apart. Every "Now 10:12" check below is skipped then.
+    const liveTen12 = Math.min(Math.abs(mins(clock) - mins("10:12")), 720 - Math.abs(mins(clock) - mins("10:12"))) <= 1 || markText === "Now 10:12";
+    if (!liveTen12) expect(markText).not.toBe("Now 10:12");
 
     // Productivity: two leads filed and one call logged this month.
     const prod = page.locator("section", { has: page.getByText("Leads filed") }).first();
@@ -168,9 +171,9 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
     // Nothing of the design's sample data, and the clock banner's sample runs are not there either.
     const text = (await main.innerText()).replace(/\s+/g, " ");
     const sample = designSample();
-    for (const w of sample.words) expect(text, w).not.toContain(w);
+    for (const w of sample.words) if (!(liveTen12 && w === "Now 10:12")) expect(text, w).not.toContain(w);
     for (const m of sample.money) expect(text, m).not.toContain(m);
-    for (const s of ["Mon 2:10 pm", "Tue 11:59 pm", "Now 10:12", "Nov 1–14"]) expect(text, s).not.toContain(s);
+    for (const s of ["Mon 2:10 pm", "Tue 11:59 pm", "Now 10:12", "Nov 1–14"]) if (!(liveTen12 && s === "Now 10:12")) expect(text, s).not.toContain(s);
     expect(text).not.toMatch(/NaN|undefined/);
     expect(problems).toEqual([]);
   } finally {
@@ -188,7 +191,7 @@ test("picking a day in the strip shows that day's rows, in the day view and in t
     await page.getByLabel("Email").fill(owner.email);
     await page.getByLabel("Password", { exact: true }).fill(owner.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/pipeline$/);
+    await expect(page).toHaveURL(/:\d+\/$/);
     await page.goto("/");
     const main = page.locator("#sv-main");
     await expect(main.getByText("Zeta Install Crew").first()).toBeVisible();
@@ -231,7 +234,7 @@ test("the schedule box stays inside its card, clear of the Productivity card, fr
     await page.getByLabel("Email").fill(owner.email);
     await page.getByLabel("Password", { exact: true }).fill(owner.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/pipeline$/);
+    await expect(page).toHaveURL(/:\d+\/$/);
     for (const [width, height] of [[1440, 900], [1180, 820], [1024, 768], [820, 1180], [390, 844]] as const) {
       await page.setViewportSize({ width, height });
       await page.goto("/");

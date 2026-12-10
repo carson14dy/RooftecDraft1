@@ -87,6 +87,10 @@ const TABLES: TableSpec[] = [
             city_source_id, city_source_at, building_id, revision, created_at, updated_at, retain_until
           from property order by created_at, id`,
   },
+  // Watched past-customer addresses, their append-only events and the storm-day notices sent (A41, migration 150); no name, contact or amount.
+  { table: "watched_address", sql: "select id, company_id, property_id, created_at from watched_address order by created_at, id" },
+  { table: "watched_address_event", sql: "select seq, id, company_id, watched_address_id, kind, by_user, at, reason from watched_address_event order by seq" },
+  { table: "storm_day_notice_sent", sql: "select id, company_id, storm_day, watched_count, sent_at from storm_day_notice_sent order by storm_day, id" },
   { table: "structure", sql: "select id, company_id, property_id, name, kind, idempotency_key, revision, created_at, updated_at from structure order by created_at, id" },
   {
     table: "roof_section",
@@ -288,6 +292,12 @@ const TABLES: TableSpec[] = [
   { table: "hidden_condition", sql: `select id, company_id, project_id, what, section_id, sheets, note, supersedes_id, created_by, created_at from hidden_condition order by created_at, id` },
   { table: "inspection_photo", sql: `select id, company_id, project_id, photo_id, line, finding_id, hidden_condition_id, created_by, created_at from inspection_photo order by created_at, id` },
   { table: "project_waste", sql: `select id, company_id, project_id, percent, reason, idempotency_key, created_by, created_at from project_waste order by created_at, id` },
+  // Roof Layer Studio intake (migration 140): the saved file's record, its draft lines, who confirmed what, and the studio's own price totals.
+  // The estimate is read through its view (the app role cannot select the base table): the export is the Owner's or an Admin's, who hold cost.read.
+  { table: "studio_import", sql: `select id, company_id, project_id, property_id, blob_key, sha256, byte_size, file_name, studio_format, studio_version, studio_name, studio_saved_at, house_source, studio_tier, notes, imported_by, imported_at from studio_import order by imported_at, id` },
+  { table: "studio_import_line", sql: `select id, company_id, import_id, seq, kind, value, studio_value, unit, label, studio_zero, uncertainty, note from studio_import_line order by import_id, seq, id` },
+  { table: "studio_import_confirmation", sql: `select id, company_id, line_id, measurement_id, as_zero, confirmed_by, confirmed_at from studio_import_confirmation order by confirmed_at, id` },
+  { table: "studio_import_estimate", sql: `select id, company_id, import_id, store, amount_cents, status, saved_on from studio_import_estimate_visible order by import_id, store, id` },
   // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
   { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },
@@ -421,6 +431,12 @@ const EXPORT_QUOTE_COPIES_SQL = `select f.id, v.project_id, f.version_id, f.medi
 const EXPORT_JOB_DOCUMENTS_SQL = `select id, project_id, crew_member_id, blob_key, sha256, media_type, byte_size from job_document
   where created_at <= $1 order by created_at, id`;
 
+/**
+ * The Roof Layer Studio files an export holds (migration 140): each saved file's bytes, unchanged, from the same blob store as the job documents,
+ * sliced into parts with them. Listed as job documents (the plan's jobDocuments, the manifest's jobDocuments) under studio-imports/<project id>/.
+ */
+const EXPORT_STUDIO_IMPORTS_SQL = `select id, project_id, blob_key, sha256, byte_size from studio_import where imported_at <= $1 order by imported_at, id`;
+
 /** The model files an export holds (A28): attached by `asOf`, ended ones too; sliced into parts with the job documents, whose way they go. */
 const EXPORT_MODEL_FILES_SQL = `select id, project_id, blob_key, sha256, media_type, byte_size from job_model_file
   where attached_at <= $1 order by attached_at, id`;
@@ -436,12 +452,14 @@ export async function exportParts(c: pg.PoolClient, asOf: Date): Promise<{ asOf:
   const { rows: changeReturned } = await c.query<{ id: string; byte_size: number }>(EXPORT_CHANGE_RETURNS_SQL, [asOf]);
   const { rows: quoteCopies } = await c.query<{ id: string; byte_size: number }>(EXPORT_QUOTE_COPIES_SQL, [asOf]);
   const { rows: jobDocuments } = await c.query<{ id: string; byte_size: number }>(EXPORT_JOB_DOCUMENTS_SQL, [asOf]);
+  const { rows: studioImports } = await c.query<{ id: string; byte_size: number }>(EXPORT_STUDIO_IMPORTS_SQL, [asOf]);
   const { rows: modelFiles } = await c.query<{ id: string; byte_size: number }>(EXPORT_MODEL_FILES_SQL, [asOf]);
   const items = [
     ...returned.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...changeReturned.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...quoteCopies.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...jobDocuments.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
+    ...studioImports.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...modelFiles.map((r) => ({ id: r.id, size: Number(r.byte_size) })),
     ...photos,
   ];
@@ -619,6 +637,7 @@ export async function planExport(
     EXPORT_JOB_DOCUMENTS_SQL,
     [asOf],
   );
+  const { rows: studioRows } = await c.query<{ id: string; project_id: string; blob_key: string; sha256: string; byte_size: number }>(EXPORT_STUDIO_IMPORTS_SQL, [asOf]);
   const { rows: modelRows } = await c.query<{ id: string; project_id: string; blob_key: string; sha256: string; media_type: string; byte_size: number }>(EXPORT_MODEL_FILES_SQL, [asOf]);
   const jobDocItems = [
     ...jobDocRows.map((d) => ({
@@ -628,6 +647,14 @@ export async function planExport(
       sha256: d.sha256,
       blobKey: d.blob_key,
       path: `job-documents/${d.project_id ?? `crew/${d.crew_member_id}`}/${d.id}.${RETURN_EXT[d.media_type] ?? "bin"}`,
+    })),
+    ...studioRows.map((d) => ({
+      kind: "jobdoc" as const,
+      id: d.id,
+      size: Number(d.byte_size),
+      sha256: d.sha256,
+      blobKey: d.blob_key,
+      path: `studio-imports/${d.project_id}/${d.id}.json`,
     })),
     // A28: a job's model files (the live one and the ended ones), read by row from the store like a job document.
     ...modelRows.map((d) => ({
@@ -712,7 +739,7 @@ export async function planExport(
       quoteSignedCopies:
         "signed-copies/<project id>/<version id>-signed-<file id>.<pdf|jpg|png>: each signed copy of a sent quote version byte for byte (quote_signed_copy.sha256)",
       jobDocuments:
-        "job-documents/<project id>/<document id>.<pdf|jpg|png> and job-documents/crew/<crew member id>/<document id>.<pdf|jpg|png>: each job document byte for byte from the file store (job_document.sha256), in one part with the photos",
+        "job-documents/<project id>/<document id>.<pdf|jpg|png> and job-documents/crew/<crew member id>/<document id>.<pdf|jpg|png>: each job document byte for byte from the file store (job_document.sha256), in one part with the photos; studio-imports/<project id>/<import id>.json: each saved Roof Layer Studio file byte for byte (studio_import.sha256), counted with the job documents",
       clocks: "deadline_clock.starts_at and due_at in UTC; start_local_day, due_local_day and agreement.refund_due_by are days in agreement.time_zone (CLK-1)",
       area: "square feet (measurement.value for roof_area and plan_area; section_draft_value.value for areas)",
       length: "inches (measurement.value for eave, rake, hip, ridge and valley; roof_section.eave_overhang_in)",
@@ -901,6 +928,7 @@ export async function streamExport(
         "  - change-orders/ holds each returned signed change order, by Project; the change order's own document is in quotes/ as <version id>-change-order.pdf; csv/change_order.csv has each change's record.",
         "  - signed-copies/ holds each signed copy of a sent quote version, by Project; csv/quote_signed_copy.csv has each copy's record.",
         "  - job-documents/ holds each receipt, delivery or return photo, form, permit file and crew document, by Project or crew member; csv/job_document.csv has each one's record.",
+        "  - studio-imports/ holds each saved Roof Layer Studio file as it was loaded, by Project; csv/studio_import.csv has each one's record.",
         "  - payments/ holds each invoice, receipt and credit memo, by Project; csv/payment_document.csv has each one's record, and csv/payment_event.csv the ledger.",
         "Check it:",
         "  - On Linux or macOS, in this folder: sha256sum -c SHA256SUMS  (or: shasum -a 256 -c SHA256SUMS)",

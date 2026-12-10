@@ -26,6 +26,7 @@ export const EVERY_JOB = [
   ".github/workflows/ci.yml",
   "scripts/ci-changes.mjs",
   "scripts/ci-main-dedupe.mjs",
+  "scripts/ci-shards.mjs",
   "package.json",
   "package-lock.json",
   ".nvmrc",

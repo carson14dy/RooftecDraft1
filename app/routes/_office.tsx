@@ -2,6 +2,7 @@ import { useCallback, useState, type ChangeEvent } from "react";
 import { Outlet, redirect, useLocation, useNavigate, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
 
 import { OfficeFrame } from "../shell/Frame";
+import type { OfficeContext } from "../shell/office-context";
 import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
@@ -111,7 +112,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   });
   return (
     <OfficeFrame bag={bag}>
-      <Outlet context={bag} />
+      <Outlet context={{ bag, m } satisfies OfficeContext} />
     </OfficeFrame>
   );
 }

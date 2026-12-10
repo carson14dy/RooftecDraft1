@@ -169,3 +169,69 @@ The `Canvass` board and the canvass phone (`Canvass-Phone`) run on real data: ca
   - `tests/unit/canvass.test.ts`, `tests/integration/mx4-canvass.test.ts`, a new `tests/integration/a42-canvass.test.ts`, and `tests/e2e/mx4-canvass.spec.ts`;
   - the export and restore count, if `canvass_result` needs one (a shared reference table, as the City stores do).
 - **Checks:** typecheck; `npm test`; `words:check`; `secrets:check`; the integration files above plus `a14-roles`, `a15-sweeps`, `table-guard` and the t9 export test; the end-to-end `mx4-canvass` spec.
+
+## A42a-2, the storm walk list: plan (2026-12-10, the lane, under "recommended"; settles the plan gate's open points)
+Branch `claude/a42-canvass-walklist`, stacked on pull request 145 until it merges. Migration 153.
+
+### Inputs, as Rooftec holds them (recon, 2026-12-10)
+- **Hail.** Storm Atlas scores `hail_low`, a radar footprint estimate at the address (`storm_leads.py:102-104`). Rooftec stores SPC report points with sizes (`021_storm_data.sql:12-20`) and the MRMS MESH grid apart from them (W11; `server/storm/routes.ts:164-175`).
+  - **The hail part** is the larger of the largest reported hail within 1 km and the radar estimate at the building. Each source is named in the part's label: "hail 1.25 in reported within 1 km", "radar estimate 1.00 in (not a hail report)".
+  - **An unknown hail part:** a report of unknown size, a radar cell with no echo (-1) or no coverage (-3), or a wind-only building. Never 0 (W11: no echo is "no estimate, not no hail").
+- **Roof.** Only completed Roof-tagged permits count (`tagPermit`, with the tag changes from `tagsFor`, and `isCompletedWork`). New-home rows are not used, because Storm Atlas reads roof permits only. The building's parcel comes from `city_parcel_at` (migration 151), and the permits come by the parcel's site address, as the A41 drawer does (`server/map/drawer.ts:195-220`). It is set-based: one parcel query for all buildings and one permit query.
+  - No parcel, or more than one: the roof part is unknown.
+  - A known address with no Roof permit: +10, "no City roof record since 2015". The City's store is the searched source, as Storm Atlas's `since` is.
+  - Outside the City's extent: unknown.
+- **The opportunity rule** (`app/map/opportunities.ts`: hail within 1 km at or above STM-1, wind at or above STM-3, a radar cell at or above STM-1) moves as pure code into `packages/domain/src/opportunities.ts`. `app/map/opportunities.ts` re-exports it, so the map and the draft are unchanged, and the server runs the same rule.
+
+### The score, ported from Storm Atlas (`storm_leads.py:102-125`)
+- **Hail points:** `min(CNV-2, round(CNV-1 × inches))`.
+- **Roof points:**
+  - a Roof permit after the storm day: CNV-3 (−40);
+  - a Roof permit CNV-4 (5) years or less before it: CNV-5 (−15);
+  - one CNV-6 (15) years or more before it: CNV-7 (+15);
+  - one in between: 0;
+  - none on record at a known address: CNV-8 (+10).
+- **Tiers:** A at CNV-9 (55) and over, B at CNV-10 (40) and over, C below.
+- **Unknown parts:** a building with any unknown part has an unknown score and no tier. It still lists its known parts. It sorts after every scored building and is never read as 0.
+- **Order** (`storm_leads.py:449-452`): score, then hail inches, then the address key, then the building id.
+- **The weights** are the new lines CNV-1 to CNV-10 in `docs/spec/constants.md`, in a new section "Canvass storm walk list (from Storm Atlas)". Each is marked "Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm". The code reads them from `CONSTANTS` and holds no number of its own. They sit outside the "## Rules pack" block, so the pack and its golden tests do not change.
+
+### The route and the store
+- **`GET /api/canvass/storm-walk-list?day=&limit=`** (`canvass.manage`: the Owner and Admins only).
+  - The limit is at most 500, the assign cap.
+  - The answer has one row per opportunity building: the building id, its point, the parts with their labels, the score or unknown, the tier, the hail inches, and the City's site address (the Owner and Admins only, as `city_parcel_site`).
+  - It holds no owner, mailing address, contractor, phone or email.
+  - Do-not-knock buildings, buildings with an open job, and buildings already inside a territory made for that storm day are left out and counted.
+  - The same answer when run twice.
+- **Migration 153:** `territory.storm_day date null`. `POST /territories` takes an optional `stormDay`. "Already added for this day" means inside a territory with that storm day: a spatial test on its outline. This is ported in idea from `data/storm-leads.js:191` (shape, not code).
+
+### Headers
+- `packages/domain/src/storm-lead-score.ts`: "ported from storm-atlas e969d5e / Storm Atlas 6a338b0 storm_leads.py:102-125 (score), :28 (tiers), :449-452 (order)".
+- The route: "skip rule's idea from storm-atlas e969d5e data/storm-leads.js:191".
+
+### Ticket (one builder, the main checkout, branch `claude/a42-canvass-walklist`)
+- **Owns:**
+  - `packages/domain/src/opportunities.ts` (moved), with `app/map/opportunities.ts` re-exporting it;
+  - `packages/domain/src/storm-lead-score.ts`;
+  - `docs/spec/constants.md` (CNV-1 to CNV-10) and the generated files;
+  - `db/migrations/153_territory_storm_day.sql`;
+  - `server/canvass/walk-list.ts`, registered from `server/canvass/routes.ts`, plus the `stormDay` on territories;
+  - `tests/unit/storm-lead-score.test.ts`, `tests/integration/a42-walk-list.test.ts`, and the existing opportunity tests (unchanged results).
+- **Checks:** typecheck; `npm test` (the opportunity tests and the draft-map tests unchanged); `constants:check`; the rules-pack test; the integration file; `mx4-canvass`; `a15-sweeps`.
+
+### Acceptance (A42a-2)
+- [ ] **Unit:** worked figures.
+  - Hail 1.25 in with a roof 16 years old: 38 + 15 = 53, tier B.
+  - Hail 2 in with no Roof permit at a known address: 60 + 10 = 70, tier A.
+  - A Roof permit after the storm: −40.
+  - A wind-only building: unknown score, no tier, sorted last.
+  - Two parcels under a building: the roof part is unknown.
+- [ ] **Unit:** the moved opportunity rule gives the same rows as before (the existing tests are unchanged).
+- [ ] **Integration** (invented data):
+  - the Owner or an Admin gets the list; Sales, the Project manager, the General contractor and Crew are refused;
+  - no owner field appears in any answer;
+  - Do-not-knock, open-job and already-in-a-territory-for-the-day buildings are left out and counted;
+  - the same list when run twice;
+  - the limit is at most 500;
+  - another company's events and jobs never count.
+- [ ] Constants check and rules-pack test unchanged.

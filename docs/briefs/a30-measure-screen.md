@@ -68,6 +68,7 @@ Plan row A30 (`docs/plan/rooftec-app-plan.md:1642-1646`). The engine merged in P
 ## Open items carried
 - `docs/plan/open-items.md` lines 138, 140, 142, 145 and 229 stay open, so the "no open-items line" clause is not met.
 - The role and first-use pictures need the pinned image, and are not run locally.
+- Sales and the Project manager link inspection photos (Carson's item 2) but hold no photo.read, so the office page cannot list the job's photos for them; the control is not drawn for them until an engine change lets an inspection.record holder list the job's photos.
 
 ## Engine contract for the screen (coordinator, 2026-12-10)
 The engine follow-up PR (T0, off main, branch `claude/a30-engine-recommended`) adds the following to `GET /projects/:id/inspection`. The bag codes against these shapes.

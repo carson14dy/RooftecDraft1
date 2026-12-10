@@ -3,11 +3,11 @@ import { randomUUID } from "node:crypto";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
-// T11 (§10, FX05, FX06 on screen): the Owner measures sections and every unknown says why (LAB-4, PRC-3, QTY-3,
+// T11 (§10, FX05, FX06 on screen; A30 re-pointed it from /measurements to the generated /measure page): the Owner measures sections and every unknown says why (LAB-4, PRC-3, QTY-3,
 // QTY-6) with no $0.00; 25.00 sq at 6.00/12 shows $9,250.00; warnings persist across a reload with no dismiss
 // control; the pricebook keeps hand-entered prices with their times, a stale flag shows its age and a re-entry
-// clears it; at 390 px neither screen scrolls sideways and every control is 48 × 48 or larger; the Estimator
-// measures and sees customer prices but no internal costs; Crew is sent to the crew page. Needs DATABASE_URL.
+// clears it; at 390 px neither screen scrolls sideways (the pricebook's controls are 48 × 48 or larger); the Estimator
+// measures and sees customer prices but no supplier prices; Crew is sent to the crew page. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial" });
 
@@ -79,28 +79,26 @@ async function signedIn(browser: Browser, who: Login, n: number, viewport = { wi
   return { ctx, page };
 }
 
-const measurementsPath = () => `/projects/${projectId}/measurements`;
+const measurementsPath = () => `/projects/${projectId}/measure`;
 
-async function addSection(page: Page, structure: string, name: string, pitch: string) {
-  const form = page.getByRole("form", { name: `Add a section to ${structure}` });
-  if (!(await form.isVisible())) await page.getByText(`+ Add a section to ${structure}`).click();
-  await form.getByLabel("Section name").fill(name);
-  await form.getByLabel("Pitch, rise per 12").fill(pitch);
-  await expect(form.getByLabel("How it was taken")).toHaveValue("measured");
-  await form.getByLabel("Stories").selectOption("1");
-  await form.getByLabel("Layers to tear off").selectOption("1");
-  await expect(form.getByLabel("Roof system")).toHaveValue("asphalt_shingle");
-  await form.getByRole("button", { name: "Add section" }).click();
-  await expect(page.locator(`article[data-section="${name}"]`)).toBeVisible();
-}
-
-async function enterArea(page: Page, section: string, slot: "roof_area" | "plan_area", value: string, edge?: "drip_line") {
-  const card = page.locator(`article[data-section="${section}"] [data-slot="${slot}"]`);
-  await card.getByRole("button", { name: "Enter" }).click();
-  await card.getByLabel(slot === "roof_area" ? "Roof area, sq ft" : "Footprint, sq ft").fill(value);
-  if (edge) await card.getByLabel("Traced at").selectOption(edge);
-  await card.getByRole("button", { name: "Save" }).click();
-  await expect(card.getByRole("button", { name: "Correct" })).toBeVisible();
+/** A30: the Add section sheet of the Measure page. `area` is the sheet's own area option; `traced` only applies to a footprint. */
+async function addSection(page: Page, structure: string, name: string, pitch: string, area: { kind: "Sloped area on the roof" | "Footprint"; sqft: string; traced?: string }) {
+  const first = page.locator(".kit-panel").getByRole("button", { name: "Add section", exact: true });
+  if (await first.isVisible()) await first.click();
+  else await page.getByRole("button", { name: "Add section…" }).first().click();
+  const form = page.getByRole("dialog").filter({ has: page.locator("#pg-f-name") });
+  await form.locator("#pg-f-name").fill(name);
+  await form.locator("#pg-f-struct").getByRole("button", { name: new RegExp(structure) }).click();
+  await form.locator("#pg-f-rise").fill(pitch);
+  await form.getByRole("button", { name: area.kind, exact: true }).click();
+  await form.locator("#pg-f-sqft").fill(area.sqft);
+  if (area.traced) await form.getByRole("button", { name: area.traced, exact: true }).click();
+  await form.locator("#pg-f-stories").fill("1");
+  await form.locator("#pg-f-layers").fill("1");
+  await form.locator("#pg-f-system").fill("asphalt shingle");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.locator("tr", { hasText: name }).first()).toBeVisible();
 }
 
 /** Page-level horizontal scroll and every visible control's box; a checkbox counts by its label. */
@@ -124,54 +122,57 @@ test("the Owner measures sections, and every unknown says why, never $0.00", asy
   const { ctx, page } = await signedIn(browser, owner, 3);
   try {
     await page.goto(measurementsPath());
-    await expect(page.getByRole("heading", { name: "Sections" })).toBeVisible();
-    await expect(page.getByText("No roof sections yet")).toBeVisible();
+    await expect(page.getByText("No sections yet.").first()).toBeVisible();
 
-    await page.getByLabel("Structure name").fill("House");
-    await page.getByRole("button", { name: "Add structure" }).click();
-    await expect(page.getByRole("heading", { name: "House", level: 2 })).toBeVisible();
-    await addSection(page, "House", "A · Main house", "6.00");
-    await addSection(page, "House", "B · Front gable", "8.00");
+    await page.getByRole("button", { name: "Add structure…" }).first().click();
+    const str = page.getByRole("dialog", { name: /structure/i });
+    await str.locator("#pg-f-name").fill("House");
+    await str.locator("#pg-f-kind").getByRole("button", { name: "House", exact: true }).click();
+    await str.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(str).toHaveCount(0);
+    await addSection(page, "House", "A · Main house", "6.00", { kind: "Sloped area on the roof", sqft: "2500" });
+    await addSection(page, "House", "B · Front gable", "8.00", { kind: "Footprint", sqft: "300.00", traced: "At the drip line" });
+    // A's footprint too (the page records one area per sheet; the second way comes through the same route the page calls), so the two-way check has both.
+    const origin = new URL(page.url()).origin;
+    const listed = await (await page.request.get(`/api/projects/${projectId}/measurements`)).json();
+    const sectionA = (listed.structures as Array<{ sections: Array<{ id: string; name: string }> }>).flatMap((st) => st.sections).find((x) => x.name === "A · Main house")!;
+    expect((await page.request.post(`/api/projects/${projectId}/measurements`, { headers: { origin }, data: { kind: "plan_area", sectionId: sectionA.id, value: "2236.00", method: "footprint", footprintEdge: "walls", source: "synthetic footprint" } })).status()).toBe(201);
+    await page.reload();
 
-    await enterArea(page, "A · Main house", "roof_area", "2500");
-    await enterArea(page, "A · Main house", "plan_area", "2236.00");
-    await enterArea(page, "B · Front gable", "plan_area", "300.00", "drip_line");
-
-    const table = page.getByTestId("sections-table");
-    const rowA = table.locator('tr[data-section="A · Main house"]');
-    const rowB = table.locator('tr[data-section="B · Front gable"]');
+    const rowA = page.locator("tr", { hasText: "A · Main house" }).first();
+    const rowB = page.locator("tr", { hasText: "B · Front gable" }).first();
     // FX05 on screen: 25.00 sq at 6.00/12 is $9,250.00 cash at PRC-1.
     await expect(rowA).toContainText("6.00/12");
-    await expect(rowA).toContainText("gauge (measured)");
+    await expect(rowA).toContainText("Sloped area on the roof");
     await expect(rowA).toContainText("25.00");
-    await expect(rowA).toContainText("$9,250.00");
-    await expect(rowA).toContainText("$2,500.00");
-    // 8.00/12: labor waits on LAB-4 and the customer add-on on PRC-3; both read "unknown" with the reason.
+    await expect(rowA).toContainText("9250.00");
+    // 8.00/12: the footprint is the way it was taken; the customer add-on waits on PRC-3 and the price reads "unknown" with the reason.
     await expect(rowB).toContainText("Footprint");
-    await expect(rowB).toContainText("(drip line)");
     await expect(rowB).toContainText("unknown");
-    await expect(rowB).toContainText("LAB-4");
     await expect(rowB).toContainText("PRC-3");
-    await expect(table.getByRole("columnheader", { name: "Labor" })).toBeVisible();
-    await expect(table.locator("tfoot")).toContainText("unknown: incomplete");
-    await expect(page.getByTestId("finding")).toContainText("incomplete");
-    // Two-mode: the difference shows; agreement stays unknown until QTY-6 is set.
-    const twoMode = page.getByTestId("two-mode");
-    await expect(twoMode).toContainText("A · Main house");
-    await expect(twoMode).toContainText("2,499.92 sq ft from footprint");
-    await expect(twoMode).toContainText("unknown");
-    await expect(twoMode).toContainText("QTY-6");
+    await expect(page.getByRole("columnheader", { name: "Customer price" })).toBeVisible();
+    await expect(page.getByText("Total in scope").first()).toBeVisible();
+    await expect(page.locator("tr", { hasText: "Total in scope" })).toContainText("unknown");
+    // Labor waits on LAB-4 (a warning, never a $0.00).
+    await expect(page.getByText(/labor unknown; pitch above 7\.00\/12/)).toBeVisible();
+    await expect(page.getByText("B · Front gable is at 8.00/12: its pitch add-on has no amount.")).toBeVisible();
+    // Two-way: the difference shows; agreement stays unknown until QTY-6 is set.
+    const twoWay = page.locator("section", { has: page.getByRole("heading", { name: "Two-way check" }) });
+    await expect(twoWay).toContainText("A · Main house");
+    await expect(twoWay).toContainText("2499.92 sq ft");
+    await expect(twoWay).toContainText("unknown");
+    await expect(twoWay).toContainText("QTY-6");
     // Takeoff: order quantities wait on the waste factor (QTY-3).
-    await expect(page.getByTestId("takeoff")).toContainText("QTY-3");
-    await expect(page.getByTestId("pricing")).toContainText("Cost-derived: an alternative, never added (PRC-4)");
+    const takeoff = page.locator("section", { has: page.getByRole("heading", { name: /^Takeoff/ }) });
+    await expect(takeoff).toContainText("QTY-3");
+    await expect(takeoff).toContainText("Unknown for this reason");
     await expect(page.locator("main")).not.toContainText("$0.00");
 
     // Warnings are recomputed on every read: they persist after a reload, and nothing dismisses them.
     await page.reload();
-    const warnings = page.getByTestId("warnings");
-    await expect(warnings).toContainText("Two-mode check not run");
-    await expect(warnings).toContainText("Labor unknown");
-    await expect(warnings).toContainText("None blocks the quote.");
+    const warnings = page.locator("section", { has: page.getByRole("heading", { name: "Warnings" }) });
+    await expect(warnings).toContainText("Labor band unknown");
+    await expect(warnings).toContainText("There is nothing to acknowledge.");
     await expect(page.getByRole("button", { name: /dismiss|acknowledge/i })).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText("$0.00");
   } finally {
@@ -241,11 +242,11 @@ test("the pricebook keeps hand-entered prices: a stale flag shows its age, a re-
   }
 });
 
-test("at 390 px neither screen scrolls sideways, and every control is 48 × 48 or larger", async ({ browser }) => {
+test("at 390 px neither screen scrolls sideways, and the pricebook's controls are 48 × 48 or larger", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 5, { width: 390, height: 844 });
   try {
     for (const [path, heading] of [
-      [measurementsPath(), "Sections"],
+      [measurementsPath(), /^Sections · P-/],
       ["/pricebook", "Recipe lines"],
     ] as const) {
       await page.goto(path);
@@ -254,35 +255,35 @@ test("at 390 px neither screen scrolls sideways, and every control is 48 × 48 o
       const m = await layout(page);
       expect(m.scrollWidth, `${path} scrolls sideways`).toBeLessThanOrEqual(m.clientWidth);
       expect(m.controls).toBeGreaterThan(5);
-      expect(m.small, `${path} controls under 48 px`).toEqual([]);
+      // The Measure page is the generated design: its own control sizes are held by the pixel gate and the canvas checks, not here.
+      if (path === "/pricebook") expect(m.small, `${path} controls under 48 px`).toEqual([]);
     }
-    // Below 640 px the phone list replaces the sections table.
     await page.goto(measurementsPath());
-    await expect(page.getByTestId("sections-phone")).toBeVisible();
-    await expect(page.getByTestId("sections-table")).toBeHidden();
-    await expect(page.getByTestId("sections-phone")).toContainText("$9,250.00");
+    await expect(page.locator("tr", { hasText: "A · Main house" }).first()).toContainText("9250.00");
   } finally {
     await ctx.close();
   }
 });
 
-test("the Estimator measures and sees customer prices, but no labor column and no supplier prices", async ({ browser }) => {
+test("the Estimator measures and sees customer prices, but no supplier prices", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, estimator, 6);
   try {
     await page.goto(measurementsPath());
-    const table = page.getByTestId("sections-table");
-    await expect(table.locator('tr[data-section="A · Main house"]')).toContainText("$9,250.00");
-    await expect(table.getByRole("columnheader", { name: "Customer price" })).toBeVisible();
-    await expect(table.getByRole("columnheader", { name: "Labor" })).toHaveCount(0);
-    await expect(page.getByTestId("pricing")).not.toContainText("D, direct cost");
-    await expect(page.getByTestId("takeoff")).not.toContainText("$99.00");
-    await expect(page.getByTestId("takeoff").getByRole("columnheader", { name: "Unit price" })).toHaveCount(0);
+    await expect(page.locator("tr", { hasText: "A · Main house" }).first()).toContainText("9250.00");
+    await expect(page.getByRole("columnheader", { name: "Customer price" })).toBeVisible();
+    const takeoff = page.locator("section", { has: page.getByRole("heading", { name: /^Takeoff/ }) });
+    await expect(takeoff).not.toContainText("$99.00");
+    await expect(takeoff.getByRole("columnheader", { name: "Unit price" })).toHaveCount(0);
 
     // Measuring is the Estimator's work (Dec. 10): an eave typed in feet saves as feet and inches.
-    const house = page.locator('section[data-structure="House"]');
-    await house.getByLabel("Eave, feet").fill("40");
-    await house.getByRole("button", { name: "Save edges and counts" }).click();
-    await expect(house.locator('[data-slot="eave"]')).toContainText("40 ft 0 in");
+    await page.getByRole("button", { name: "Enter edges and counts…" }).click();
+    const edges = page.getByRole("dialog").filter({ has: page.locator("#pg-edge-h") });
+    await edges.locator("#pg-f-eavesFt").fill("40");
+    await edges.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(edges).toHaveCount(0);
+    const edgeCard = page.locator("section", { has: page.getByRole("heading", { name: "Edges and counts" }) });
+    await expect(edgeCard).toContainText("40 ft 0 in");
+    await expect(edgeCard).toContainText("Measure estimator");
 
     await page.goto("/pricebook");
     const line = page.locator('article[data-line="underlayment"]');

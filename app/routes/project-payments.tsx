@@ -50,7 +50,7 @@ function Denied({ id }: { id: string }) {
           <Link className="btn" to={`/projects/${id}/quote`}>
             Back to the quote
           </Link>
-          <Link className="btn" to={`/projects/${id}/measurements`}>
+          <Link className="btn" to={`/projects/${id}/measure`}>
             Measurements
           </Link>
         </p>

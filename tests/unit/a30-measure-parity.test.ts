@@ -169,7 +169,7 @@ const forJob = (job: string, r: Who2): Who2 => {
 };
 const bagFor = (job: string, r: Who2, body: InspectionBody, over: { offline?: boolean } = {}): Bag =>
   measureBag({
-    jobId: JOB, role: r.role, timeZone: "America/Chicago", data: { head: head(job), inspection: body, levels: null }, now: new Date("2026-11-14T16:12:00Z"), offline: over.offline ?? false,
+    jobId: JOB, role: r.role, timeZone: "America/Chicago", data: { head: head(job), inspection: body, levels: null, canListPhotos: true }, now: new Date("2026-11-14T16:12:00Z"), offline: over.offline ?? false,
     asOf: new Date("2026-11-14T16:12:00Z"), ui: NO_UI, act: NO_ACTIONS,
   });
 

@@ -264,7 +264,7 @@ function Detail({ id, isOwner, canConfirm }: { id: string; isOwner: boolean; can
                     </div>
                     <div className="row-links">
                       {isOwner ? <Link className="text-link" to={`/projects/${x.id}`}>Open project <span aria-hidden="true">→</span></Link> : null}
-                      <Link className="btn" to={`/projects/${x.id}/measurements`}>Measurements</Link>
+                      <Link className="btn" to={`/projects/${x.id}/measure`}>Measurements</Link>
                       <Link className="btn" to={`/projects/${x.id}/quote`}>Quote</Link>
                     </div>
                     {isOwner && x.status === "open" ? (

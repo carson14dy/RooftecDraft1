@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
@@ -464,10 +464,11 @@ describe("the page", () => {
     expect(a).toContain("Loading the job");
     expect(a).not.toContain("Add section");
   });
-  it("is routed at /projects/:id/measure inside the office layout, beside the old /measurements screen, which stays until T5", () => {
+  it("is routed at /projects/:id/measure inside the office layout, and the old /measurements screen is gone (T5)", () => {
     const routes = read("app/routes.ts");
     expect(routes).toContain('route("projects/:id/measure", "routes/project-measure.tsx")');
     expect(routes.indexOf('"routes/project-measure.tsx"')).toBeLessThan(routes.indexOf("_old-screens"));
-    expect(routes).toContain('route("projects/:id/measurements", "routes/project-measurements.tsx")');
+    expect(routes).not.toContain("project-measurements");
+    expect(existsSync(new URL("../../app/routes/project-measurements.tsx", import.meta.url))).toBe(false);
   });
 });

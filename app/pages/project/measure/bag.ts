@@ -181,6 +181,8 @@ export interface MeasureData {
   step?: MeasureStep | null;
   /** The role's level on each access area (GET /api/me/access); a tab whose area reads "none" is not drawn. null until read. */
   levels?: Record<string, string> | null;
+  /** photo.read: the role may list the job's photos (GET /api/projects/:id/overview, canOpenPhotos). Unread or false draws no Add photo. */
+  canListPhotos?: boolean;
 }
 
 /** What the person has chosen on the page (React state in the page). Sheets are closed here. */
@@ -404,7 +406,8 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
   const mayOpen = (tab: string): boolean => (levels ? (levels[tab] ?? "full") !== "none" : tab !== "payments");
   const edit = may.editMeasure && !locked;
   const answer = may.recordInspection && !locked;
-  const link = may.linkPhoto;
+  // Add photo and the picker draw only where the viewer can list the job's photos (photo.read) as well as link one; Sales and the Project manager hold no photo.read (open item).
+  const link = may.linkPhoto && i.data.canListPhotos === true;
   const by = (n: string | null | undefined) => n || t("not recorded");
 
   const common: Bag = {

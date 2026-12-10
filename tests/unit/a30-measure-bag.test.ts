@@ -82,7 +82,7 @@ const LOCKED = {
   total: { customerPrice: ok("$8,436.00") },
 };
 const input = (over: Partial<MeasureInput> = {}, data: Partial<MeasureInput["data"]> = {}): MeasureInput => ({
-  jobId: JOB, role: "owner_admin", timeZone: "America/Chicago", data: { head, inspection: body(), levels: null, ...data }, now: new Date("2026-12-10T16:00:00Z"), offline: false, asOf: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: NO_ACTIONS, ...over,
+  jobId: JOB, role: "owner_admin", timeZone: "America/Chicago", data: { head, inspection: body(), levels: null, canListPhotos: true, ...data }, now: new Date("2026-12-10T16:00:00Z"), offline: false, asOf: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: NO_ACTIONS, ...over,
 });
 const bag = (over: Partial<MeasureInput> = {}, data: Partial<MeasureInput["data"]> = {}) => measureBag(input(over, data));
 const rows = (b: Record<string, unknown>) => (b.pgRows as Array<Record<string, any>>).filter((r) => r.isSec);
@@ -210,6 +210,15 @@ describe("the General contractor reads", () => {
     expect(both.pgHcCan).toBe(true);
     // On an unlocked job his Add photo follows linkPhoto alone.
     expect(jaran({ ...NO_MAY, linkPhoto: true })).toMatchObject({ pgCanCam: true, pgCanAnswer: false, pgEditOn: false });
+  });
+  it("draws no Add photo and no hidden-condition button where the viewer cannot list the job's photos (no photo.read), though the server lets him link", () => {
+    const unlocked = bag({ role: "estimator" }, { canListPhotos: false, inspection: body({ may: MAY }) });
+    expect(unlocked).toMatchObject({ pgCanCam: false, pgCanAnswer: true });
+    expect(bag({ role: "project_manager" }, { canListPhotos: undefined, inspection: body({ may: MAY }) }).pgCanCam).toBe(false);
+    expect(bag({}, { inspection: body({ may: MAY }) }).pgCanCam).toBe(true);
+    const lockedBody = body({ may: MAY, locked: LOCKED });
+    expect(bag({ role: "estimator" }, { canListPhotos: false, inspection: lockedBody }).pgHcCan).toBe(false);
+    expect(bag({}, { inspection: lockedBody }).pgHcCan).toBe(true);
   });
   it("reads the recorded hidden condition on the locked card", () => {
     const rec = { id: "h1", createdByName: "Wren Tester", createdAt: "2026-12-05T16:00:00.000Z", what: "soft_decking", sectionId: "s1", sheets: 2, note: null, photos: [{ linkId: "l", photoId: "p", stage: "before_work", state: "uploaded" }] };

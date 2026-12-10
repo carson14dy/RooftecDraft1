@@ -102,7 +102,7 @@ export function PropertyPanel({ id }: { id: string }) {
                 {x.next_action ? <span>{x.next_action}{x.next_action_due ? `, due ${x.next_action_due}` : ""}</span> : x.next_action_due ? <span>due {x.next_action_due}</span> : null}
               </div>
               <div className="row-links">
-                <Link className="btn" to={`/projects/${x.id}/measurements`}>Measurements</Link>
+                <Link className="btn" to={`/projects/${x.id}/measure`}>Measurements</Link>
                 <Link className="btn" to={`/projects/${x.id}/quote`}>Quote</Link>
               </div>
             </li>

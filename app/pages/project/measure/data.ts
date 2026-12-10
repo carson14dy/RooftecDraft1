@@ -22,6 +22,7 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
 }
 
 interface OverviewStep {
+  canOpenPhotos?: boolean;
   step?: { id: string; label: string; accountable?: { name: string } | null; due?: { text: string; on: string | null } | null };
 }
 
@@ -43,7 +44,7 @@ export function useMeasureData(jobId: string): { data: MeasureData; readAt: Date
       set({ inspection });
       if (typeof inspection !== "string") !ctl.signal.aborted && setReadAt(new Date());
     });
-    void api<OverviewStep>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal).then((o) => set({ step: stepOf(o) })).catch(() => set({ step: null }));
+    void api<OverviewStep>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal).then((o) => set({ step: stepOf(o), canListPhotos: o?.canOpenPhotos === true })).catch(() => set({ step: null, canListPhotos: false }));
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));

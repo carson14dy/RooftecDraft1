@@ -4661,6 +4661,8 @@
  "app.tools-untitled-note": "Nota sin título",
  "app.rail-your-notes-and-tasks-could-not-be-refreshed": "No se pudieron actualizar sus notas y tareas. Lo que se muestra puede estar desactualizado.",
  "app.rail-your-notes-and-tasks-could-not-be-read": "No se pudieron leer sus notas y tareas. Revise la conexión e intente de nuevo.",
+ "app.your-notification-choices-are-unavailable-right-now": "Sus avisos elegidos no están disponibles por ahora.",
+ "app.no-notices-are-on-for-you-choose-them-in-your-profile": "No tiene avisos activados. Elíjalos en su perfil.",
  "app.cal-tentative": "Tentativo",
  "app.cal-sd-signing-window-ends": "Termina el plazo de firma de SD",
  "app.cal-ftc-cancellation-window-ends": "Termina el plazo de cancelación de la FTC",

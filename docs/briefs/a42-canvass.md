@@ -125,3 +125,47 @@ The `Canvass` board and the canvass phone (`Canvass-Phone`) run on real data: ca
 - No call or text from a door.
 - A person starts everything: no timer.
 - Invented data only.
+
+## A42a split and A42a-1 decisions (2026-12-10, the lane, under "recommended"; plan gate)
+- **A42a-1, the rules half, is built first.** A42a-2, the walk list, waits for its own gate. The gate's open points for it:
+  - the hail input: a report near the building, or radar;
+  - Roof permits only, never new-home rows;
+  - zero or several parcels read as unknown;
+  - whether the server may run the opportunity rule from `app/map/opportunities.ts`;
+  - how "already added for this day" is stored;
+  - the constants lines.
+- **The 500 cap is per request,** as MX4 built it (`SELECTION_LIMIT`, `server/canvass/routes.ts:37,293`): one assign call carries 500 buildings at most. No rule defines a per-canvasser total, and none is invented. A42a-1 adds the missing route test. The database has no request to check, so the cap stays a route rule, said so here.
+- **Roles, as built** (`access.ts` STORE_RULES `canvass`, migrations 037 and 038):
+  - the Owner and Admins: read, record and manage;
+  - Sales and the Project manager: read and record;
+  - the General contractor: read only;
+  - Crew: none.
+  - A42a-1 proves this with tests and brings `docs/spec/permissions.md` in line (it names neither the Project manager nor the General contractor today), with a dated line.
+- **W20, the reason for Do not knock** (migration 152):
+  - `canvass_event.dnk_reason` holds `sign_posted` or `asked_not_to_return`;
+  - the trigger requires it on a new Do-not-knock status event;
+  - earlier rows stay null and read "reason not recorded";
+  - the route requires it;
+  - `CanvassSection.tsx` on `/map` offers the two reasons, so the live screen keeps working;
+  - `mx4-canvass.spec.ts` is updated.
+- **W19, door results as a list with behaviours** (migration 152):
+  - `canvass_result` is a shared reference table, readable by every company, written only by migrations. Each row holds a key, the words key, and the behaviours `counts_as_knock`, `needs_licence`, `locks_building` and `offers_lead`.
+  - `canvass_event.status` gets a foreign key to it in place of the check list.
+  - The trigger reads `locks_building` and `needs_licence` from it.
+  - Rows: the six current results, plus `come_back` (a knock that needs a licence and does not lock).
+  - `packages/domain/src/canvass.ts` holds the same list, and a test keeps the two equal.
+  - The words, the CSV, `app/map/layers.ts` (dot colour) and `app/styles/old/map.css` get "Come back".
+- **W10 (two optional columns on a lead: the job or customer that sent it, and the storm day)** is shared by A19, A29, A41, A42 and A48a. No route turns a door into a lead today. A42a-1 does not build it; the first task that files a lead from a door does (A42b's New lead), and it stays an open item.
+
+### A42a-1 ticket (one builder; the main checkout, branch `claude/a42-canvass-server`)
+- **Owns:**
+  - `db/migrations/152_canvass_results.sql`;
+  - `packages/domain/src/canvass.ts`;
+  - `server/canvass/routes.ts`;
+  - `app/components/CanvassSection.tsx` and `CanvassPanel.tsx` (only where they list statuses);
+  - `app/map/layers.ts` and `app/styles/old/map.css` (Come back only);
+  - the words files;
+  - `docs/spec/permissions.md` and `docs/spec/data-model.md` (the door-result list and the roles);
+  - `tests/unit/canvass.test.ts`, `tests/integration/mx4-canvass.test.ts`, a new `tests/integration/a42-canvass.test.ts`, and `tests/e2e/mx4-canvass.spec.ts`;
+  - the export and restore count, if `canvass_result` needs one (a shared reference table, as the City stores do).
+- **Checks:** typecheck; `npm test`; `words:check`; `secrets:check`; the integration files above plus `a14-roles`, `a15-sweeps`, `table-guard` and the t9 export test; the end-to-end `mx4-canvass` spec.

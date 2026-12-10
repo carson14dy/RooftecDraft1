@@ -126,17 +126,17 @@ export async function ringOf(c: pg.PoolClient, day: string, km: number = alertKm
   };
 }
 
-/** Whether a property is watched now, since when and by whom (the user id of the newest "started" event). The drawer reads this. */
-export async function watchOf(c: pg.PoolClient, propertyId: string): Promise<{ watching: boolean; since: string | null; by: string | null }> {
-  const { rows } = await c.query<{ kind: string; at: Date; by_user: string | null }>(
-    `select e.kind, e.at, e.by_user
+/** Whether a property is watched now, the watch's id, since when and by whom (the user id of the newest "started" event). The drawer reads this. */
+export async function watchOf(c: pg.PoolClient, propertyId: string): Promise<{ watching: boolean; id: string | null; since: string | null; by: string | null }> {
+  const { rows } = await c.query<{ id: string; kind: string; at: Date; by_user: string | null }>(
+    `select wa.id, e.kind, e.at, e.by_user
        from watched_address wa join watched_address_event e on e.watched_address_id = wa.id
       where wa.property_id = $1 order by e.seq desc limit 1`,
     [propertyId],
   );
   const head = rows[0];
-  if (!head || head.kind !== "started") return { watching: false, since: null, by: null };
-  return { watching: true, since: head.at.toISOString(), by: head.by_user };
+  if (!head || head.kind !== "started") return { watching: false, id: null, since: null, by: null };
+  return { watching: true, id: head.id, since: head.at.toISOString(), by: head.by_user };
 }
 
 /**
@@ -181,7 +181,7 @@ export function registerWatchedRoutes(api: express.Router, route: Route): void {
     const propertyId = (req.body as { propertyId?: unknown } | undefined)?.propertyId;
     if (typeof propertyId !== "string") throw new HttpError(400, "invalid", "propertyId is a property id.");
     const out = await startWatch(c, propertyId);
-    return { status: out.started ? 201 : 200, body: { id: out.id, ...(await watchOf(c, propertyId)) } };
+    return { status: out.started ? 201 : 200, body: { ...(await watchOf(c, propertyId)), id: out.id } };
   }));
 
   api.post("/maps/watched/:id/stop", route("lead.create", async (req, _a, c) => {

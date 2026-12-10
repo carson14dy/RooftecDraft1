@@ -2530,3 +2530,5 @@ How it is read (the studio intake follow-up lane, recommended, 2026-12-10; detai
 - 2026-12-10. A studio 0 or null is unknown in Rooftec. The studio-side change is a draft pull request on carson14dy/Blender-Suite, for Carson to merge.
 - 2026-12-10. Blender-Suite is first-party code. Pure logic may be copied with a header naming its source file and commit; nothing that imports bpy is copied.
 - 2026-12-10. The Measurements route saves and warns "may double count the roof area". The studio confirm's 409 stays (open item for Carson).
+
+- 2026-12-10. A41 split under the size rule: part 1, the Maps server (pull request 126); A41b, the live `/maps` page beside the old screens; A41c, the rail's drawing tools, territories, note pins, the several-day storm calendar, opportunity leads and the Dashboard's leads map card. `map.tsx` stays until A42 and `property.tsx` until its writes have a home, so A41's "done when" line is not met until then.

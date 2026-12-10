@@ -139,6 +139,17 @@ export function afterFailedSave(keep: boolean, gone: boolean): "later" | "once-m
   return gone ? "once-more" : "later";
 }
 
+/** fetch keepalive refuses a body over 64 KB; stay under it with room for the headers the browser counts. */
+export const KEEPALIVE_MAX_BYTES = 60_000;
+
+/**
+ * Whether a save may use fetch keepalive: only when the page-going kind is wanted and the JSON body is under the limit (UTF-8 bytes,
+ * not characters). A larger body goes as a plain fetch, which a single-page navigation does not cancel.
+ */
+export function keepaliveFits(want: boolean, payload: unknown): boolean {
+  return want && new TextEncoder().encode(JSON.stringify(payload)).length < KEEPALIVE_MAX_BYTES;
+}
+
 export const NO_TOOLS_UI: ToolsUi = { noteId: null, noteQ: "", titles: {}, saved: "", taskDraft: "", taskJob: "", taskDue: "", taskErr: "", taskView: "list", listId: null, pop: null };
 
 type Ev = { target?: { value?: string }; key?: string; preventDefault?: () => void; currentTarget?: unknown };

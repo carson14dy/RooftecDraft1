@@ -9,7 +9,7 @@ import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Tools";
 import { createNote, createTask, loadTools, markDone, reopenTask, saveNote, type ToolsLoad } from "./client";
-import { afterFailedSave, NO_TOOLS_UI, TOOLS_UNDRAWN, toolOf, toolsValues, type Pop, type TaskRecord, type ToolsActions, type ToolsUi } from "./values";
+import { afterFailedSave, keepaliveFits, NO_TOOLS_UI, TOOLS_UNDRAWN, toolOf, toolsValues, type Pop, type TaskRecord, type ToolsActions, type ToolsUi } from "./values";
 
 // Tools, Notes and Tasks (A21): the third live office page, built on A49's pattern. It sits inside the office layout, reads the frame
 // bag and the one popup manager through useOffice(), reads and writes through app/pages/tools/client.ts (the same client the shell
@@ -28,6 +28,26 @@ const RETRY_MS = 5000;
 /** A save that failed for a reason that may pass (no answer, a server fault, a busy server, a lapsed session) is kept and tried again. */
 const retryable = (e: unknown) => !(e instanceof ApiError) || e.status >= 500 || e.status === 401 || e.status === 408 || e.status === 429;
 
+const NOT_SAVED = "Your last note edit is not saved yet. It is kept and will be tried again when you open Notes.";
+
+// Unsaved note edits and the revision each was made on live here, outside the component, so they outlive the page: an edit that could
+// not be sent as the page went is picked up by the next ToolsPage (which draws it over the server's text and tries again). A stale
+// revision is still refused with a 409 and said, never overwritten. Kept for one person only: another sign-in starts clean.
+type NotePatch = { title?: string; body?: string; projectId?: string | null };
+const pendingDirty: Record<string, NotePatch> = {};
+const pendingRevs: Record<string, number> = {};
+let pendingOwner: string | null = null;
+/** The mounted page's "pick up what is waiting", or null while none is mounted. */
+let pickUp: (() => void) | null = null;
+function ownPending(userId: string): Record<string, NotePatch> {
+  if (pendingOwner !== userId) {
+    for (const k of Object.keys(pendingDirty)) delete pendingDirty[k];
+    for (const k of Object.keys(pendingRevs)) delete pendingRevs[k];
+    pendingOwner = userId;
+  }
+  return pendingDirty;
+}
+
 const jobKey = (n: string) => String(Number(n.replace(/\D/g, "")));
 
 export function ToolsPage() {
@@ -42,7 +62,12 @@ export function ToolsPage() {
 
   const [data, setData] = useState<ToolsLoad>(EMPTY);
   const [tries, setTries] = useState(0);
-  const [ui, setUi] = useState<ToolsUi>(() => ({ ...NO_TOOLS_UI, noteId: noteParam }));
+  const [ui, setUi] = useState<ToolsUi>(() => {
+    // Titles typed on a page that has gone and not yet saved are drawn again.
+    const titles: Record<string, string> = {};
+    for (const [id, p] of Object.entries(ownPending(viewer.userId))) if (p.title !== undefined) titles[id] = p.title;
+    return { ...NO_TOOLS_UI, noteId: noteParam, titles };
+  });
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const root = useRef<HTMLDivElement | null>(null);
@@ -79,8 +104,8 @@ export function ToolsPage() {
   selRef.current = sel;
 
   // ---- saving a note: title and body wait together, one revision-checked PATCH at a time
-  const dirty = useRef<Record<string, { title?: string; body?: string; projectId?: string | null }>>({});
-  const revs = useRef<Record<string, number>>({});
+  const dirty = useRef(pendingDirty);
+  const revs = useRef(pendingRevs);
   const busy = useRef(false);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -105,6 +130,7 @@ export function ToolsPage() {
         // What could not be saved goes back under anything typed since, and is tried again; it is never dropped.
         const restore = () => {
           dirty.current[id] = { ...patch, ...dirty.current[id] };
+          if (rev !== undefined) revs.current[id] = rev; // the edit keeps the revision it was made on
           failed.add(id);
         };
         const rev =
@@ -117,7 +143,7 @@ export function ToolsPage() {
         }
         const body = { ...patch, ...(patch.title !== undefined ? { title: patch.title.trim() || "Untitled note" } : {}) };
         try {
-          const n = await saveNote(id, rev, body, keep);
+          const n = await saveNote(id, rev, body, keepaliveFits(keep, { ...body, revision: rev }));
           revs.current[id] = n.revision;
           wrote = true;
           warned.current = false;
@@ -161,6 +187,11 @@ export function ToolsPage() {
         leaving.current = true;
         return flush();
       }
+      // The last try as the page goes failed: the edit stays in the pending store for the next page, and the person is told once.
+      if (next === "stop" && gone.current) {
+        toast(NOT_SAVED);
+        pickUp?.();
+      }
       return;
     }
     if (wrote) setUi((u) => ({ ...u, saved: "saved" }));
@@ -178,13 +209,19 @@ export function ToolsPage() {
   useEffect(() => {
     gone.current = false;
     leaving.current = false;
+    const mine = () => {
+      if (Object.keys(dirty.current).length) void refresh().then(() => flushRef.current());
+    };
+    pickUp = mine;
+    mine(); // edits a page that has gone left behind
     return () => {
+      if (pickUp === mine) pickUp = null;
       gone.current = true;
       clearTimeout(timer.current);
       leaving.current = true;
       if (Object.keys(dirty.current).length) void flushRef.current();
     };
-  }, []);
+  }, [refresh]);
   useEffect(() => {
     const go = () => {
       leaving.current = true;

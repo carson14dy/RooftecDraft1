@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Outlet, redirect, useLocation, useNavigate, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
 
 import { OfficeFrame } from "../shell/Frame";
@@ -113,6 +113,19 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const canLogCall = canNewLead && (loaderData.role === "owner_admin" || loaderData.role === "project_manager");
   const zone = loaderData.timeZone || "America/Chicago";
   const today = useCallback(() => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), [zone]);
+  // A29: "/pipeline?new=lead" (the old shell's "+ Project", and the old map's hand-off) opens New lead (P-15), prefilled from
+  // lat, lng, building and address when they are given, then drops the question so a reload does not open it again.
+  const askedNewLead = location.search.includes("new=lead");
+  useEffect(() => {
+    if (!askedNewLead || !canNewLead) return; // the question waits for the server's answer on who may add leads
+    const q = new URLSearchParams(location.search);
+    if (q.get("new") !== "lead") return;
+    const lat = q.get("lat") === null ? NaN : Number(q.get("lat"));
+    const lng = q.get("lng") === null ? NaN : Number(q.get("lng"));
+    openers.openNewLead({ ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}), building: q.get("building") ?? undefined, address: q.get("address") ?? undefined });
+    navigate(location.pathname, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedNewLead, canNewLead]);
   m.opts = { keysOn: () => keys.on, canNewLead: () => canNewLead };
   const bag = officeBag(m, {
     viewer: loaderData,

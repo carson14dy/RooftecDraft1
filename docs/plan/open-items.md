@@ -321,3 +321,21 @@ A43 (2026-12-09):
 - Sales "submit for approval with a note" and "withdraw the request" (design D54) are not modelled: preparing is submitting today.
 - Compare shows a General contractor and Sales on another rep's job the section names, extras descriptions and work-not-included lines (no amounts), which the detail's customer preview hides; like A31a's free-text item, a dollar figure typed into such text would show. Hide the text too if Carson wants it.
 - CLK-10's title in `docs/spec/constants.md` reads "Price-hold days (equal to `valid_until`)"; since A31b the approver can type another date, so it is only the default. Carson may want the title reworded (not edited here).
+
+## A29 screen (2026-12-10)
+
+Held controls (drawn by the design, not live), each waiting on the item named:
+
+- **P-20 Book a visit, Reschedule and Cancel the visit:** the sheet needs the visit kind (G9). The writes exist in `app/pages/project/lead/writes.ts`.
+- **G4 speed to lead, G6 changing the lead source after create, G7 editing a contact, G8 logging a text or email or an inbound contact (Log a call offers Call only), G9 visit kind and outcomes, G10 an area-only lead, "Sent by" and the storm day, G11 Keep separate and lifting an opt-out:** engine items held in the brief.
+- **Text and Email send:** the buttons show the consent state; sending waits for the kit's MSG sender.
+- **Offline New lead:** held. The sheet says it needs a connection.
+- **`NewLeadForm.tsx` kept until A41 (coordinator, 2026-12-10):** `app/routes/map.tsx` is the maps lane's file and the only importer, so the plan's "retires `NewLeadForm.tsx`" is deferred. Its `NewProjectForm` export is unused. When A41 moves the map to the office layout, it hands off to `/pipeline?new=lead&lat=…&lng=…&building=…` and the component and its styles are deleted.
+- **No redirect from `/projects/new`:** it now meets `projects/:id` and shows the job-not-found panel.
+
+Questions for Carson:
+
+1. **Sales lead writes.** May Sales log calls, book and change visits and record outcomes on their own jobs? Today they cannot: those writes need `project.manage`, and Sales get no level from the Pipeline "own" cell (`packages/domain/src/access.ts`), so Gabe and Eli read the Lead page with the read-only banner. The design draws Sales as "own" on Pipeline and "do" on Leads, and plan 1.4 says "Sales create leads". Recommended: yes, on their own jobs only (sold or accountable), by the same own-job rule A15 uses for quotes. It widens a role, so it waits for his answer.
+2. **Typed text for the General contractor.** Call notes are typed sentences, and plan row 299 keeps typed threads from him because they can carry an amount; plan row 282 and main today let him read the lead. The engine did not withhold them (G1 dropped). Should the General contractor read call notes on a job that is not his? Recommended: no.
+
+Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads the office outlet context as a `Bag` (`useOutletContext<Bag>()`), while `app/routes/_office.tsx` passes `{ bag, m, ...openers }`. The Pipeline therefore reads the context object, not the frame bag, for its shell values.

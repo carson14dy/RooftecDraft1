@@ -15,7 +15,6 @@ export default [
     route("planned/:item", "routes/planned.tsx"),
     route("map", "routes/map.tsx"),
     route("properties/:id", "routes/property.tsx"),
-    route("projects/new", "routes/project-new.tsx"),
     route("projects/:id/measurements", "routes/project-measurements.tsx"),
     route("projects/:id/studio-import", "routes/project-studio-import.tsx"),
     route("projects/:id/quote", "routes/project-quote.tsx"),

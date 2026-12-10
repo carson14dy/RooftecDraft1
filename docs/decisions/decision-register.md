@@ -2477,7 +2477,7 @@ Asked with the build spec `docs/plan/map-toolbar-spec.md` §13; his answers are 
 
 Written by A32b before it built a template (plan 1.4e; A32's dated-lines rule). Each line is also in `docs/changes/2026-12-10-A32b.md`, which carries the split and the checks.
 
-- 2026-12-10. The split: 34 template files (17 switched-on kinds, English and Spanish) pass the 30-file rule of plan 4.1. A32b (the English wording and the renderer) goes first, A32c (the Spanish wording versions) next, then A32 (the engine and the screen, after A31a). The task count goes from 72 to 74.
+- 2026-12-10. The split: 38 template files (19 switched-on kinds, English and Spanish) pass the 30-file rule of plan 4.1. A32b (the English wording and the renderer) goes first, A32c (the Spanish wording versions) next, then A32 (the engine and the screen, after A31a). The task count goes from 72 to 74.
 - 2026-12-10. Question 43: the drafts are the templates for practice mode; "pending counsel" prints once in the footer and never inside a statutory form; the draft wins over the engine's old wording from A32 on.
 - 2026-12-10. 1.4e: two notice forms (door-to-door on every agreement; storm-damage when the work repairs storm damage, insurance pays any part, or either answer is unknown), and SDCL 37-24-5.4 cited beside 16 CFR 429.1.
 - 2026-12-10. 1.4e, rule 3: the statute text was read again on 2026-12-10 and saved in `docs/reference/legal/statutes/`; a test allows only the two named differences in the door-to-door form ("YOUR RESIDENCE"; "OR SEND A TELEGRAM").

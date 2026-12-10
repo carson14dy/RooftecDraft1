@@ -97,6 +97,71 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
     });
   });
 
+  describe("role lines on the payments read (plan A34, sixth round; also covered in a15-job-scope and t14-permissions)", () => {
+    const hasMoneyKey = (b: unknown) => keysOf(b).filter((k) => /paid|received|collected|receipt|invoice|outstanding|receivable|ledger|summary|documents/i.test(k));
+    let r: Awaited<ReturnType<typeof executedAt>>;
+    let sales2: Member;
+    let admin2: Member;
+
+    beforeAll(async () => {
+      sales2 = await w.addMember(w.companyA, "estimator", "sales2-a34a@company-a.test");
+      admin2 = await w.addMember(w.companyA, "owner_admin", "admin2-a34a@company-a.test");
+      r = await executedAt(w, "10000.00");
+      await w.pool.query("update project set sold_by = $2 where id = $1", [r.projectId, sales.userId]);
+      expect((await postSchedule(w, r.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    }, 120_000);
+
+    const balance = (m: Member, projectId = r.projectId) => w.request(m, "GET", `/api/projects/${projectId}/balance`);
+
+    it("a non-owner gets the balance word and no ledger, receipt, invoice or outstanding amount; the ledger read is refused", async () => {
+      for (const m of [sales, sales2, pm, gc]) {
+        const b = await balance(m);
+        expect(b.status, m.email).toBe(200);
+        expect(typeof b.body.balance.word, m.email).toBe("string");
+        expect(hasMoneyKey(b.body), m.email).toEqual([]);
+        expect((await ledger(w, r.projectId, m)).status, m.email).toBe(403);
+      }
+      // Crew cannot read the balance at all.
+      expect((await balance(w.crewA)).status).toBe(403);
+      expect((await ledger(w, r.projectId, w.crewA)).status).toBe(403);
+    });
+
+    it("Sales get the schedule's amounts and the contract amount on a job they sold, and neither on another's job", async () => {
+      const own = await balance(sales);
+      expect(own.body.schedule.installments.map((i: { kind: string; amount: string }) => [i.kind, i.amount])).toEqual([["deposit", "3000.00"], ["progress", "4000.00"], ["final", "3000.00"]]);
+      expect((await balance(sales2)).body).toEqual({ balance: { word: own.body.balance.word } });
+      const mine = JSON.stringify((await w.request(sales, "GET", `/api/projects/${r.projectId}/quote`)).body);
+      expect(mine).toMatch(/total/i);
+      const other = await w.request(sales2, "GET", `/api/projects/${r.projectId}/quote`);
+      expect(other.status).toBe(200);
+      expect(JSON.stringify(other.body)).not.toMatch(/10000|1000000|total|"price|deposit|installment/i);
+    });
+
+    it("the Project manager gets the schedule's amounts on every job; the General contractor gets no amount at all", async () => {
+      for (const id of [r.projectId, e.projectId]) {
+        const p = await balance(pm, id);
+        expect(p.body.schedule.installments, id).toHaveLength(3);
+        expect(hasMoneyKey(p.body), id).toEqual([]);
+      }
+      const g = await balance(gc);
+      expect(g.status).toBe(200);
+      expect(g.body).toEqual({ balance: { word: "Not paid" } });
+      expect(JSON.stringify(g.body)).not.toMatch(/\d/);
+    });
+
+    it("only the Owner or an Admin creates an invoice or records a payment; Sales, a Project manager, a General contractor and Crew are refused and nothing is written", async () => {
+      const rows = async () => (await w.pool.query("select (select count(*) from payment_document) as d, (select count(*) from payment_event) as p")).rows[0];
+      const before = await rows();
+      for (const m of [sales, pm, gc, w.crewA]) {
+        expect((await invoice(w, r.agreementId, "deposit", m)).status, `invoice ${m.email}`).toBe(403);
+        expect((await pay(w, r.agreementId, settled("3000.00", "deposit", day), m)).status, `pay ${m.email}`).toBe(403);
+      }
+      expect(await rows()).toEqual(before);
+      expect((await invoice(w, r.agreementId, "deposit", admin2)).status).toBe(201);
+      expect((await pay(w, r.agreementId, settled("3000.00", "deposit", day), admin2)).status).toBe(201);
+    });
+  });
+
   describe("the commission answer and its lock", () => {
     // The installment, lead type and rate, the amount and the state, and the ids and flags the view needs (Carson, 2026-11-17, rows W51 to W55).
     const ALLOWED = new Set(["id", "projectId", "kind", "installment", "leadType", "rate", "amount", "known", "dollars", "reason", "text", "state", "nettedAgainst", "payable"]);

@@ -29,6 +29,7 @@ import { loadLedger } from "./payment-ledger";
 import { headPermit } from "./production";
 import { idempotency } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { companyToday } from "./tools/common";
 
 /**
  * Closeout (T15, migration 032; C.5, C.6). Physical completion, paperwork completion and closing are three independent,
@@ -69,6 +70,59 @@ async function replayOf(c: pg.PoolClient, table: "punch_item" | "closeout_check"
   if (!rows[0]) return null;
   if (rows[0].request_sha256 !== sha) throw new HttpError(409, "key_reused", KEY_REUSED);
   return rows[0].id;
+}
+
+/**
+ * A37 (D46): closing writes one follow-up task. 30 is the design's own number (Project-Closeout.logic.ts, pgCloseSave); no constants.md line
+ * names it (dated reading 2026-12-10, for Carson). The title is built from it.
+ */
+export const CLOSEOUT_FOLLOW_UP_DAYS = 30;
+
+const followUpKey = (projectId: string) => `closeout-follow-up:${projectId}`;
+
+/** The follow-up's person: the seller while active, else the accountable person while active, else the company's Owner (D46's hand-over step is left out: no stored hand-over until A46). */
+async function followUpPerson(c: pg.PoolClient, projectId: string): Promise<{ membershipId: string; userId: string } | null> {
+  const { rows } = await c.query<{ membership_id: string; user_id: string }>(
+    `with p as (select sold_by, accountable_user_id from project where id = $1),
+          cands as (
+            select 1 as rank, m.id, m.user_id from membership m, p where m.user_id = p.sold_by and m.revoked_at is null
+            union all select 2, m.id, m.user_id from membership m, p where m.user_id = p.accountable_user_id and m.revoked_at is null
+            union all select 3, m.id, m.user_id from membership m where m.is_owner and m.revoked_at is null
+            union all select 4, m.id, m.user_id from membership m where m.role = 'owner_admin' and m.revoked_at is null)
+     select id as membership_id, user_id from cands order by rank, id limit 1`, [projectId]);
+  return rows[0] ? { membershipId: rows[0].membership_id, userId: rows[0].user_id } : null;
+}
+
+/** The follow-up as stored for a closed job: the person's name and the due day, or null when none could be written. */
+async function followUpView(c: pg.PoolClient, projectId: string) {
+  const { rows } = await c.query<{ id: string; title: string; due: string; user_id: string }>(
+    `select t.id, t.title, to_char(t.due, 'YYYY-MM-DD') as due, m.user_id from tool_task t join membership m on m.company_id = t.company_id and m.id = t.membership_id
+      where t.idempotency_key = $1`, [followUpKey(projectId)]);
+  const t = rows[0];
+  if (!t) return null;
+  return { taskId: t.id, title: t.title, due: t.due, assignee: { userId: t.user_id, name: (await memberNames(c, [t.user_id])).get(t.user_id) ?? null } };
+}
+
+/** Writes the follow-up in the close's transaction. It never fails the close: no person means no task, and the answer says so (null). */
+async function writeFollowUp(c: pg.PoolClient, projectId: string) {
+  const person = await followUpPerson(c, projectId);
+  if (!person) return null;
+  const customer = (await c.query<{ name: string }>(
+    `select ct.name from project_contact pc join contact ct on ct.company_id = pc.company_id and ct.id = pc.contact_id
+      where pc.project_id = $1 order by pc.is_primary desc, pc.created_at, pc.id limit 1`, [projectId])).rows[0]?.name ?? "the customer";
+  const title = `Follow Up: check in with ${customer}, ${CLOSEOUT_FOLLOW_UP_DAYS} days after closing`.slice(0, 300);
+  const day = new Date(`${await companyToday(c)}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + CLOSEOUT_FOLLOW_UP_DAYS);
+  const due = day.toISOString().slice(0, 10);
+  await c.query(
+    `insert into tool_list (company_id, membership_id, name, is_default) values (app_company_id(), $1, 'Tasks', true)
+     on conflict (company_id, membership_id) where is_default do nothing`, [person.membershipId]);
+  const list = (await c.query<{ id: string }>("select id from tool_list where membership_id = $1 and is_default", [person.membershipId])).rows[0]!.id;
+  await c.query(
+    `insert into tool_task (company_id, membership_id, list_id, project_id, title, due, idempotency_key, request_sha256)
+     values (app_company_id(), $1, $2, $3, $4, $5::date, $6, $7) on conflict (company_id, membership_id, idempotency_key) do nothing`,
+    [person.membershipId, list, projectId, title, due, followUpKey(projectId), sha256Hex(canonicalJson({ projectId, title, due }))]);
+  return followUpView(c, projectId);
 }
 
 const lockCloseout = (c: pg.PoolClient, projectId: string) => c.query("select pg_advisory_xact_lock(hashtextextended('closeout:' || $1::text, 0))", [projectId]);
@@ -292,7 +346,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     };
     await lockCloseout(c, project.id);
     const prior = await replayOf(c, "completion_record", key, sha);
-    if (prior) return { status: 200, body: { record: await view(prior), replayed: true } };
+    if (prior) return { status: 200, body: { record: await view(prior), replayed: true, ...(kind === "closed" ? { followUp: await followUpView(c, project.id) } : {}) } };
     const head = (await c.query<{ id: string; completed_on: string }>(
       `select id, to_char(completed_on, 'YYYY-MM-DD') as completed_on from completion_record where project_id = $1 and kind = $2 and ${RECORD_HEAD}`, [project.id, kind])).rows[0];
     if (head && supersedesId === null) throw new HttpError(409, "already_recorded", kind === "physical" ? "Physical completion is already recorded; a correction names it as supersedesId." : "This completion is already recorded.");
@@ -317,7 +371,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
       const adjusted = await closeoutCommissionSafely(c, project.id);
       return {
         status: 201,
-        body: { record, commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), adjustmentLineId: adjusted.made, held: adjusted.held } : null },
+        body: { record, followUp: await writeFollowUp(c, project.id), commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), adjustmentLineId: adjusted.made, held: adjusted.held } : null },
       };
     } catch (error) {
       if ((error as { code?: string }).code === "23505") throw new HttpError(409, "already_recorded", "This completion is already recorded.");

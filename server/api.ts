@@ -25,6 +25,7 @@ import { registerCommissionRoutes } from "./commission";
 import { registerPaymentRoutes } from "./payments";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPermissionRoutes } from "./permissions";
+import { registerReviewRequestRoutes } from "./review-request";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
 import { registerProjectModelRoutes } from "./project-model";
@@ -395,6 +396,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerIndexListRoutes(api, route, binaryRoute); // A47: the Index lists and "this list as CSV"
   registerDocumentRoutes(api, route, binaryRoute); // A32: a job's document list and the inspection report
   registerSearchRoutes(api, route); // A20b: the shell's search box
+  registerReviewRequestRoutes(api, route); // A37: the review request draft and its result
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 

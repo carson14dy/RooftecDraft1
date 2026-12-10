@@ -40,6 +40,7 @@ const WORDS: Record<string, readonly [string, Kind]> = {
   evidence: ["Acceptance evidence", "Customer"],
   agreement_signature: ["Customer signature", "Customer"],
   agreement_signer: ["Signer", "Customer"],
+  review_request: ["Review request", "Customer"],
   agreement_return_file: ["Signed file returned", "Customer"],
   change_order_return_file: ["Signed change order returned", "Customer"],
   estimate_option: ["Quote option", "Paperwork"],

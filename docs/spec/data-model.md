@@ -108,6 +108,7 @@ This file is entity-level. Column names, types and value lists the plan does not
 
 ### Documents
 - **Document:** quote, contract, notice, change order, invoice, receipt, credit memo, lien waiver, completion certificate, warranty.
+- **QuoteSignedCopy** (A31b, migration 059, `quote_signed_copy`): append-only; the signed copy of a sent quote version: bytes, media type, `method`, the SHA-256 of the file and of the version's stored document, who filed it and when. Filed by the Owner or an Admin, or by the member who handed the version over, while the version is approved or issued. A quote version also carries `withdrawn`: a draft returned by its own preparer (the `returned` state with the flag; never a change-order version).
 - **DeliveryRecord:** recipient, channel, sent-at and file hash (S4). Each recipient's outcome is one of: queued, handed to Carson's phone or mailbox, sent, failed (CG5).
 - **SignatureEvidence:** bound to one document, version and signer, and carries its evidence mode (CG4, invariant 10).
 - **DeadlineClock:** type, trigger, start, due, status and rules-pack version (S31, N18-5).

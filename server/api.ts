@@ -476,7 +476,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
         withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
           // An agreement's returned paper (T13) or a change order's returned signed file (A9); ids are unique across both.
           const { rows } = await c.query<{ bytes: Buffer }>(
-            "select bytes from agreement_return_file where id = $1 union all select bytes from change_order_return_file where id = $1",
+            "select bytes from agreement_return_file where id = $1 union all select bytes from change_order_return_file where id = $1 union all select bytes from quote_signed_copy where id = $1",
             [id],
           );
           return rows[0] ? new Uint8Array(rows[0].bytes) : null;

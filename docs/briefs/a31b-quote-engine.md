@@ -16,7 +16,7 @@ Plan A31b ("Project: quote, compare, withdraw, signed copy, valid-until"), plan 
     - **No new enum value** (an enum value added in a file cannot be used in that file's transaction). A withdraw is written as the `returned` state plus a new column `estimate_version.withdrawn boolean not null default false`. The guard allows `withdrawn = true` only together with the `draft -> returned` move, only when `closed_by = prepared_by` (the database enforces "preparer only"), and only on a quote version (`amends_id is null`; a change-order version is not withdrawn, it is returned or voided by the Owner or an Admin).
     - **Valid-until at approval:** the guard's approve branch accepts a `valid_until` on or after the approval's local day instead of forcing `approval day + hold_days`; a null stays allowed only when hold days is unset (today's T12 path, `t12-quote-api.test.ts:44-105`, kept). `valid_until_needs_hold` relaxed so a typed date needs no hold days. Only the approve transition sets it; it never changes after (existing immutability). Start the new guard body from `pg_get_functiondef` on a fully migrated database (it is patched by 037's substitution), so the reviewer can diff old against new.
     - **`quote_signed_copy`** (append-only, RLS by company, grants and triggers like `change_order_return_file`, 026:482-545): `version_id` (key onto `estimate_version`), bytes, media type, `method` (same values as the change-order file), `document_sha256` of the version's stored document, `created_by`, `created_at`, idempotency key. Add it to every inventory that lists `change_order_return_file`: `server/export.ts` (268, 405, 665), `tests/integration/t9-export-restore.test.ts` (209, 217), `t15-schema`/`t15-tenancy-roles` style table lists where they enumerate tables, and `docs/spec/data-model.md`.
-  - **Domain** `packages/domain/src/quote.ts`: `VersionState` and `VERSION_TRANSITIONS` gain `withdrawn` (draft only); a pure `compareVersions(a, b)` over two stored customer views: each section, pricing mode, extras, discounts, total, valid-until, warranty and state, marking changed rows; unknown stays unknown; no cost or internal value.
+  - **Domain** `packages/domain/src/quote.ts`: `VersionState` and `VERSION_TRANSITIONS` do **not** change (a withdrawal is `draft -> returned` with the flag); the version view gains `withdrawn`. A pure `compareVersions(a, b)` over two stored customer views: each section, pricing mode, extras, discounts, total, valid-until, warranty and state, marking changed rows; unknown stays unknown; no cost or internal value.
   - **Server** `server/quotes.ts`:
     - `POST /quote-versions/:id/withdraw` (action `estimate.prepare`): the version's preparer only (`prepared_by = actor`), while `draft`, quote versions only; 403 for anyone else, 409 for another state or a change-order version; optional reason. It writes `returned` with `withdrawn = true`, `closed_by` the preparer; the detail and the version list show "withdrawn". Approver notices for a returned version (`server/notifications.ts:72, :251`) are not sent for a withdrawal.
     - Approve takes optional `validUntil` (ISO date). With no typed date the default is computed in SQL exactly as `holdDays()` does today (`server/change-orders.ts:166-172`), so an approval with no typed date stores the same document as today; with hold days unset and no typed date it stays null (unchanged). A typed date before the approval's local day is 400. The stored document prints the typed date (`validUntilTerm`). The same for a change-order version's approval (tested).
@@ -42,9 +42,20 @@ Plan A31b ("Project: quote, compare, withdraw, signed copy, valid-until"), plan 
 - [ ] `npm run secrets:check`, `licenses:check`, `constants:check` pass
 
 ## Build order
-1. Migration 059 and the domain states; schema tests (TS and SQL transition tables agree).
+1. Migration 059 (flag, guard, valid-until rule, signed-copy table); the TS and SQL transition tables stay equal. Stop and report if any of these fails:
+   - **Who writes `returned`:** the guard's role check (037:164) and the return route (`estimate.approve`) refuse Sales. Widen only for `withdrawn = true`, checking the actor with `app_user_id() = prepared_by` (not the `closed_by` column unless a trigger already forces it). Raw-SQL tests: a non-preparer cannot write a withdrawal; Sales still cannot write a plain return.
+   - **Reason:** if `returned` requires a non-blank `state_reason`, a withdrawal writes the typed reason or the fixed text "Withdrawn by the preparer".
+   - **Deployed order:** apply every migration except 059, then 059, and diff a schema-only dump against the fresh-order dump; any difference stops the build.
+   - **Readers of `hold_days` after approval** (the derived expired state 014:164, `validity` in `server/quotes.ts`, `acceptCheck`, reminders, any printed hold period) read `valid_until`, so a typed date is honoured.
+   - **Backups:** `withdrawn` is in the `estimate_version` export and restore lists and in `VERSION_SELECT`.
 2. Valid-until at approval (quotes and change orders).
 3. Withdraw.
 4. Compare.
 5. Signed copy and its inventories.
 Then the full `npm run test:integration` before the PR.
+
+## More tests (plan gate)
+- A change-order version's withdraw is refused; the null valid-until path is unchanged; no "returned" notice goes out for a withdrawal, and the pending approval notice closes as on a return.
+- Check how the A15 sweep fills route parameters (`tests/integration/a15-sweeps.test.ts`), so `:a/compare/:b` and the signed-copy routes are called with real ids; if not, assert the raw body in the A31b test.
+- Task record: W11 (a new valid-until on an approved version is a new version) recorded as passed, failed or not run.
+- Workers: if every integration suite skips with ECONNREFUSED, the local PostgreSQL stopped (`service postgresql start`), not a test failure.

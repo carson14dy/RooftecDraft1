@@ -12,6 +12,7 @@ import { useHelp, useMayAddLead } from "../shell/help";
 import { kindsOn, useSearch } from "../shell/search";
 import { useRail } from "../shell/rail";
 import { useRailCal } from "../shell/rail-cal";
+import { useRailActivity, useRailBadges, useRailWebsite } from "../shell/rail-activity";
 import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
@@ -91,6 +92,10 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   });
   // The rail's Calendar popup (P-10): the Tools page's calendar feed, read when it opens (app/shell/rail-cal.ts).
   const railCal = useRailCal(loaderData, m.state.open, !online);
+  // Activity and Website (P-13, P-14) read when they open; the rail's two badges once with the page (app/shell/rail-activity.ts). The crew phone has no Tools rail.
+  const railAct = useRailActivity(loaderData, m.state.open, !online);
+  const railSite = useRailWebsite(loaderData, m.state.open, !online);
+  const badges = useRailBadges(loaderData, !online);
   // The frame reads in the person's own language (A39a): Español through the word files, English as drawn.
   useShellWords(loaderData.language, loaderData.companyId);
   // The search field (S2): two letters or more open the results (P-01) under it; fewer close them.
@@ -123,6 +128,9 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     search,
     rail,
     railCal,
+    railAct,
+    railSite,
+    badges,
     help,
     mayAddLead,
     go: navigate,

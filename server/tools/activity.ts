@@ -5,13 +5,14 @@ import type pg from "pg";
 import { memberNames } from "../agreements";
 import { type Actor, can, HttpError } from "../authorize";
 import { ISO_US } from "../clocks";
-import type { Route } from "./common";
+import { companyToday, type Route } from "./common";
 
 /**
  * The Activity tab and its needs-attention queue (A23 engine).
  *
  *   GET /api/tools/activity?filter=all|customers|team|approvals|paperwork|money|needs|audit&before=<audit id>&limit=<1..100>     activity.read
  *
+ * Every answer also holds `today`, `timeZone` and `can: { money, audit, filters }` (the filters this viewer may use; audit is not listed).
  * The feed is shaped from the audit trail through the registry below: each entry names a table, an action and (where needed) a state change.
  * The registry is applied in SQL, and pages are taken by an audit-id cursor, so events the registry does not map never hide a mapped one. An
  * event the registry does not map, or whose job cannot be resolved, appears only under the Audit filter (audit.read).
@@ -182,19 +183,37 @@ async function needs(c: pg.PoolClient, a: Actor) {
   return { filter: "needs", rows, nextBefore: null, truncated };
 }
 
+/** The filters this viewer may use (audit is left off: the screen does not offer it, though the route stays). Follows the visibility above and the money refusal below. */
+function filtersOf(a: Actor): string[] {
+  const jobs = can(a, "project.read");
+  const out = ["all"];
+  if (jobs) out.push("customers");
+  out.push("team");
+  if (jobs && a.role !== "general_contractor") out.push("approvals", "paperwork");
+  if (jobs && can(a, "payment.read")) out.push("money");
+  out.push("needs");
+  return out;
+}
+
+/** What the screen needs beside the rows: the company's day and zone, and what this viewer may use. */
+async function frame(c: pg.PoolClient, a: Actor) {
+  const { rows } = await c.query<{ time_zone: string }>("select time_zone from company where id = app_company_id()");
+  return { today: await companyToday(c), timeZone: rows[0]!.time_zone, can: { money: can(a, "payment.read"), audit: can(a, "audit.read"), filters: filtersOf(a) } };
+}
+
 export function registerActivityRoutes(api: express.Router, route: Route): void {
   api.get("/tools/activity", route("activity.read", async (req, a, c) => {
     const q = req.query as Record<string, unknown>;
     const filter = q.filter === undefined ? "all" : q.filter;
     const before = cursorOf(q.before);
     const limit = limitOf(q.limit);
-    if (filter === "needs") return { body: await needs(c, a) };
+    if (filter === "needs") return { body: { ...(await needs(c, a)), ...(await frame(c, a)) } };
     if (filter === "audit") {
       if (!can(a, "audit.read")) refuse("The audit trail is for the Owner or an Admin.");
-      return { body: await audit(c, before, limit) };
+      return { body: { ...(await audit(c, before, limit)), ...(await frame(c, a)) } };
     }
     if (typeof filter !== "string" || !Object.prototype.hasOwnProperty.call(FILTERS, filter)) throw new HttpError(400, "invalid", "filter is all, customers, team, approvals, paperwork, money, needs or audit.");
     if (filter === "money" && !can(a, "payment.read")) refuse("Payment rows are for the Owner or an Admin.");
-    return { body: await feed(c, a, FILTERS[filter as keyof typeof FILTERS], before, limit) };
+    return { body: { ...(await feed(c, a, FILTERS[filter as keyof typeof FILTERS], before, limit)), ...(await frame(c, a)) } };
   }));
 }

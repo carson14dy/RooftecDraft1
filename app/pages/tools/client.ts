@@ -11,7 +11,7 @@ import type { JobRef, ListRecord, NoteRecord, TaskRecord, ToolsData } from "./va
 export interface ToolsJob extends JobRef {
   id: string;
 }
-export type ToolsLoad = ToolsData & { jobs: readonly ToolsJob[] };
+export type ToolsLoad = Omit<ToolsData, "jobs"> & { jobs: readonly ToolsJob[] };
 
 // ---- notes
 export async function listNotes(): Promise<NoteRecord[]> {

@@ -1,11 +1,13 @@
+import { createHash, randomBytes } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
 import { flat, pdfText } from "../pdf-text";
-import { localDay } from "./agreement-helpers";
+import { approvedProject, erecordsConsent, localDay } from "./agreement-helpers";
 import { executedAt, paymentApiWorld } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
-import { CASH, approve, oneSection, prepare, prepared } from "./quote-helpers";
+import { CASH, accept, approve, key, oneSection, prepare, prepared } from "./quote-helpers";
 import { preparedChange } from "./t15-api-helpers";
 import { rawChangeDocument, rawChangeVersion } from "./t15-sql-helpers";
 
@@ -360,5 +362,118 @@ describe.skipIf(!hasDatabase)("A31b: compare", () => {
     await w.pool.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [projectId, w.ownerA.userId]);
     expect((await cmp(w.ownerA, first, second)).status).toBe(200);
     expect((await cmp(w.estimatorA, first, second)).status).toBe(404);
+  });
+});
+
+describe.skipIf(!hasDatabase)("A31b: signed copy", () => {
+  let w: World;
+  let bystander: Member;
+  let gc: Member;
+  const pdf = (tag = "") => Buffer.from(`%PDF-1.4\n% synthetic signed quote ${tag}${randomBytes(6).toString("hex")}\n`, "latin1");
+  const attach = (m: Member, versionId: string, bytes: Buffer = pdf(), headers: Record<string, string> = {}) =>
+    w.send(m, "POST", `/api/quote-versions/${versionId}/signed-copy`, bytes, {
+      "content-type": "application/pdf",
+      "x-rooftec-sha256": createHash("sha256").update(bytes).digest("hex"),
+      "x-rooftec-idempotency-key": key("sgncopy"),
+      "x-rooftec-method": "paper_in_person",
+      ...headers,
+    });
+  let seq = 0;
+  /**
+   * An approved quote handed over in person. Only an Owner or an Admin hands a delivery off (delivery.send), so the hand-over member who is
+   * Sales or a Project manager is a former Admin: made an Admin, hands the quote over, then moved to `role` (the job is theirs by sold_by).
+   */
+  const sent = async (role: "estimator" | "project_manager" = "estimator") => {
+    const p = await approvedProject(w, false);
+    await erecordsConsent(w, p.owner, p.projectId);
+    const handler = await w.addMember(w.companyA, "owner_admin", `hand-${(seq += 1)}-a31b@company-a.test`);
+    const queued = await w.request(handler, "POST", "/api/deliveries", {
+      idempotencyKey: key("hand"), purpose: "quote", versionId: p.versionId, mode: "manual", recipients: [{ projectContactId: p.owner.projectContactId, channel: "sms_carson_phone", contactPointId: p.owner.phonePointId }],
+      linkExpiresOn: await localDay(w, 10),
+    });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(201);
+    const h = await w.request(handler, "POST", `/api/deliveries/${queued.body.deliveries[0].id}/handoff`, {});
+    expect([h.status, h.body.status], JSON.stringify(h.body)).toEqual([200, "handed"]);
+    await w.pool.query("update membership set role = $2 where id = $1", [handler.membershipId, role]);
+    await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, handler.userId]);
+    return { ...p, handler: { ...handler, role } as Member };
+  };
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a31b-copy");
+    bystander = await w.addMember(w.companyA, "estimator", "by-s-a31b@company-a.test");
+    gc = await w.addMember(w.companyA, "general_contractor", "gc-s-a31b@company-a.test");
+  }, 120_000);
+  afterAll(async () => w?.close());
+
+  it("the member who handed the quote over attaches it; the detail shows attached, by and when; the download is byte-identical", async () => {
+    const p = await sent();
+    const handler = p.handler;
+    const bytes = pdf("hand");
+    const r = await attach(handler, p.versionId, bytes);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.file).toMatchObject({ versionId: p.versionId, method: "paper_in_person", mediaType: "application/pdf", byteSize: bytes.length });
+    const d = await w.request(w.ownerA, "GET", `/api/quote-versions/${p.versionId}`);
+    expect(d.body.signedCopy).toMatchObject({ attached: true, id: r.body.file.id, by: { userId: handler.userId } });
+    expect(typeof d.body.signedCopy.at).toBe("string");
+    for (const m of [handler, w.ownerA]) {
+      const got = await w.fetchBytes(m, `/api/quote-versions/${p.versionId}/signed-copy`);
+      expect(got.status, m.email).toBe(200);
+      expect(Buffer.compare(got.bytes, bytes)).toBe(0);
+    }
+    // Another member does not read it.
+    expect((await w.fetchBytes(bystander, `/api/quote-versions/${p.versionId}/signed-copy`)).status).toBe(403);
+    // The same bytes again, a new key: the same file, nothing new.
+    const again = await attach(handler, p.versionId, bytes);
+    expect([again.status, again.body.file.id]).toEqual([200, r.body.file.id]);
+  });
+
+  it("the Owner attaches one too, and a version with none says so", async () => {
+    const p = await sent("project_manager");
+    const handler = p.handler;
+    expect((await w.request(w.ownerA, "GET", `/api/quote-versions/${p.versionId}`)).body.signedCopy).toEqual({ attached: false });
+    expect((await w.fetchBytes(w.ownerA, `/api/quote-versions/${p.versionId}/signed-copy`)).status).toBe(404);
+    const bytes = pdf("owner");
+    expect((await attach(w.ownerA, p.versionId, bytes)).status).toBe(201);
+    const got = await w.fetchBytes(w.ownerA, `/api/quote-versions/${p.versionId}/signed-copy`);
+    expect(Buffer.compare(got.bytes, bytes)).toBe(0);
+    // The Owner's copy is not the handler's to read: he did not attach it.
+    expect((await w.fetchBytes(handler, `/api/quote-versions/${p.versionId}/signed-copy`)).status).toBe(403);
+  });
+
+  it("refuses anyone else with 403 (never a 500): Sales who did not hand it over, even on their own job; a General contractor; a Project manager who did not", async () => {
+    const p = await sent();
+    await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, bystander.userId]);
+    const pmNone = await w.addMember(w.companyA, "project_manager", "pm-s-a31b@company-a.test");
+    for (const m of [bystander, gc, pmNone, w.crewA]) {
+      const r = await attach(m, p.versionId);
+      expect(r.status, `${m.email} ${JSON.stringify(r.body)}`).toBe(403);
+    }
+    // Sales on a job that is not theirs: the job-scope refusal, also 403.
+    await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, p.handler.userId]);
+    expect((await attach(bystander, p.versionId)).status).toBe(403);
+    expect((await w.pool.query("select count(*)::int as n from quote_signed_copy where version_id = $1", [p.versionId])).rows[0].n).toBe(0);
+  });
+
+  it("refuses a draft, an accepted, a voided, a withdrawn and a change-order version with 409; a bad method or key is 400", async () => {
+    const draft = (await prepared(w, w.ownerA, (await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"))).projectId, { pricing: CASH })).version.id as string;
+    expect((await attach(w.ownerA, draft)).status).toBe(409);
+    const withdrawn = (await prepared(w, w.estimatorA, (await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"))).projectId, { pricing: CASH })).version.id as string;
+    expect((await w.request(w.estimatorA, "POST", `/api/quote-versions/${withdrawn}/withdraw`, {})).status).toBe(200);
+    expect((await attach(w.ownerA, withdrawn)).status).toBe(409);
+    const voided = (await approvedProject(w, false)).versionId;
+    expect((await w.request(w.ownerA, "POST", `/api/quote-versions/${voided}/void`, { revision: (await w.request(w.ownerA, "GET", `/api/quote-versions/${voided}`)).body.version.revision, reason: "Synthetic void" })).status).toBe(200);
+    expect((await attach(w.ownerA, voided)).status).toBe(409);
+    const accepted = (await approvedProject(w, false)).versionId;
+    expect((await attach(w.ownerA, accepted)).status).toBe(201);
+    expect((await accept(w, w.ownerA, accepted)).status).toBe(200);
+    expect((await attach(w.ownerA, accepted)).status).toBe(409);
+    const e = await executedAt(w, "10000.00");
+    const change = await preparedChange(w, w.ownerA, e.projectId, { total: "11500.00" });
+    expect((await approve(w, w.ownerA, change.version.id)).status).toBe(200);
+    expect((await attach(w.ownerA, change.version.id)).status).toBe(409);
+    const ok = (await approvedProject(w, false)).versionId;
+    expect((await attach(w.ownerA, ok, pdf(), { "x-rooftec-method": "carrier_pigeon" })).status).toBe(400);
+    expect((await attach(w.ownerA, ok, pdf(), { "x-rooftec-idempotency-key": "short" })).status).toBe(400);
   });
 });

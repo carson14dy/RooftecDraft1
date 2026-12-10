@@ -36,6 +36,7 @@ import {
   documentFromCanonical,
   documentLines,
   documentToCanonical,
+  canonicalJson,
   changedPrices,
   compareVersions,
   type ComparableVersion,
@@ -79,6 +80,7 @@ import {
   type ChangeContract,
 } from "./change-orders";
 import { pdfLines } from "./pdf";
+import { rawUpload } from "./raw-upload";
 import { renderQuotePdf, sha256Hex } from "./quote-pdf";
 
 /**
@@ -885,6 +887,12 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     const { rows: events } = costs
       ? await c.query<{ id: string }>("select price_event_id as id from estimate_version_price_event where version_id = $1 order by price_event_id", [id])
       : { rows: [] };
+    const { rows: copies } = await c.query<{ id: string; method: string; media_type: string; byte_size: number; sha256: string; created_by: string; by_name: string | null; created_at: Date }>(
+      `select f.id, f.method, f.media_type, f.byte_size, f.sha256, f.created_by, (select n.name from company_member_names() n where n.user_id = f.created_by) as by_name, f.created_at
+         from quote_signed_copy f where f.version_id = $1 order by f.created_at desc, f.id limit 1`,
+      [id],
+    );
+    const copy = copies[0];
     const totalKnown = v.total_cents !== null;
     // The Approve sheet's list: every price used that differs from its default, as of the version's preparation. A changed cost shows who and when, not its amounts, to a role without cost.read.
     const changed = changedPrices({
@@ -905,6 +913,11 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       // What the PDF cannot print, by field, and for each what to correct and where (approval refuses it).
       customerPreview: { fromStoredDocument: doc !== null, lines, unprintable: unprintableFields, advice },
       ...(changeOrder === null ? {} : { changeOrder }),
+      // A31b: whether a signed copy of the sent quote is attached, by whom and when (the file itself goes to the Owner, an Admin and the uploader).
+      signedCopy:
+        copy === undefined
+          ? { attached: false as const }
+          : { attached: true as const, id: copy.id, method: copy.method, mediaType: copy.media_type, byteSize: copy.byte_size, sha256: copy.sha256, by: { userId: copy.created_by, name: copy.by_name }, at: copy.created_at.toISOString() },
       pins: {
         measurementIds: measured.map((m) => m.id),
         sectionRevisions: Object.fromEntries(snapshot.sections.map((s) => [s.id, s.revision])),
@@ -1201,6 +1214,80 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       res.setHeader("x-rooftec-document-sha256", row.sha256);
       res.setHeader("x-content-type-options", "nosniff");
       res.end(row.pdf);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Signed copy (A31b): the customer's signed copy of an approved or issued quote version, attached by the Owner, an Admin or the member who
+  // handed it over. The route asks what the 059 guard asks, so a refusal is a 403 or 409 with a plain reason, never the guard's raw error.
+  const COPY_METHODS = ["pdf_returned", "field_form_photo", "paper_in_person"] as const;
+  api.post(
+    "/quote-versions/:id/signed-copy",
+    rawUpload({ db, auth }, "delivery.handover", async (req, actor, c, file) => {
+      const id = idParam(req);
+      const method = String(req.headers["x-rooftec-method"] ?? "");
+      if (!(COPY_METHODS as readonly string[]).includes(method)) throw new HttpError(400, "invalid", `x-rooftec-method must be one of ${COPY_METHODS.join(", ")}.`);
+      await jobScopeFor(c, actor, "delivery.handover", req); // A15: Sales act on a job they sold
+      const v = await lockedVersion(c, id);
+      const handedOver = actor.role === "owner_admin" ? true : ((await c.query("select 1 from delivery where version_id = $1 and handed_by = $2 limit 1", [id, actor.userId])).rowCount ?? 0) > 0;
+      if (!handedOver || (actor.role !== "owner_admin" && actor.role !== "estimator" && actor.role !== "project_manager")) {
+        throw new HttpError(403, "forbidden", "Only the Owner, an Admin or the member who handed this quote over attaches its signed copy.");
+      }
+      if (v.amends_id !== null) throw new HttpError(409, "not_quote", "A change order's signed file is its returned file; this is for a quote version.");
+      if (v.state !== "approved" && v.state !== "issued") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.withdrawn ? "withdrawn" : v.state}; only an approved or issued quote takes a signed copy.`);
+      if (v.document_sha256 === null) throw new HttpError(409, "version_closed", "This version has no customer document yet.");
+      const fileSha = sha256Hex(file.bytes);
+      const requestSha256 = sha256Hex(canonicalJson({ versionId: id, method, mediaType: file.mediaType, sha256: fileSha }));
+      const cols = "id, version_id, method, media_type, byte_size, sha256, document_sha256, created_by, created_at";
+      type CopyRow = { id: string; version_id: string; method: string; media_type: string; byte_size: number; sha256: string; document_sha256: string; created_by: string; created_at: Date };
+      const view = (r: CopyRow) => ({ id: r.id, versionId: r.version_id, method: r.method, mediaType: r.media_type, byteSize: r.byte_size, sha256: r.sha256, documentSha256: r.document_sha256, createdAt: r.created_at.toISOString() });
+      const { rows: keyed } = await c.query<CopyRow & { request_sha256: string }>(`select ${cols}, request_sha256 from quote_signed_copy where idempotency_key = $1`, [file.key]);
+      if (keyed[0]) {
+        if (keyed[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+        return { body: { file: view(keyed[0]) } };
+      }
+      const { rows } = await c.query<CopyRow>(
+        `insert into quote_signed_copy (company_id, version_id, method, media_type, bytes, byte_size, sha256, document_sha256, idempotency_key, request_sha256)
+         values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+         on conflict (company_id, version_id, sha256) do nothing returning ${cols}`,
+        [id, method, file.mediaType, file.bytes, file.bytes.length, fileSha, v.document_sha256, file.key, requestSha256],
+      );
+      if (rows[0]) {
+        await recordStep(c, v.project_id);
+        return { status: 201, body: { file: view(rows[0]) } };
+      }
+      const { rows: same } = await c.query<CopyRow>(`select ${cols} from quote_signed_copy where version_id = $1 and sha256 = $2`, [id, fileSha]);
+      return { body: { file: view(same[0]!) } };
+    }),
+  );
+
+  // The signed copy's bytes, as stored, for the Owner, an Admin and the member who attached it; sandboxed, never cached.
+  api.get("/quote-versions/:id/signed-copy", async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const actor = authorize(await resolveActor(auth, db, headersOf(req)), "estimate.read");
+      const id = idParam(req);
+      const row = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
+        await jobScopeFor(c, actor, "estimate.read", req);
+        const { rows } = await c.query<{ bytes: Buffer; media_type: string; sha256: string; created_by: string }>(
+          "select bytes, media_type, sha256, created_by from quote_signed_copy where version_id = $1 order by created_at desc, id limit 1",
+          [id],
+        );
+        return rows[0];
+      });
+      if (!row) throw new HttpError(404, "not_found", "Not found.");
+      if (actor.role !== "owner_admin" && row.created_by !== actor.userId) throw new HttpError(403, "forbidden", "Only the Owner, an Admin or the member who attached the signed copy opens it.");
+      const ext = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" }[row.media_type] ?? "bin";
+      res.status(200);
+      res.setHeader("content-type", row.media_type);
+      res.setHeader("content-length", String(row.bytes.length));
+      res.setHeader("content-disposition", `attachment; filename="signed-copy-${row.sha256.slice(0, 12)}.${ext}"`);
+      res.setHeader("content-security-policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
+      res.setHeader("cache-control", "private, no-store");
+      res.setHeader("etag", `"${row.sha256}"`);
+      res.setHeader("x-rooftec-document-sha256", row.sha256);
+      res.setHeader("x-content-type-options", "nosniff");
+      res.end(row.bytes);
     } catch (error) {
       next(error);
     }

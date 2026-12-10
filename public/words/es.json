@@ -4543,7 +4543,7 @@
  "app.choose-a-file-first": "Elija un archivo primero.",
  "app.attaching-the-model-file": "Adjuntando el archivo del modelo…",
  "app.model-file-attached": "Archivo del modelo adjuntado.",
- "app.photos-are-added-from-the-crew-phone-for-now-nothing-was-uploaded": "Por ahora las fotos se agregan desde el teléfono de la cuadrilla. No se subió nada.",
+ "app.photos-are-added-from-the-crew-phone-for-now-this-page-does-not-upload-photos-yet": "Por ahora las fotos se agregan desde el teléfono de la cuadrilla. Esta página aún no sube fotos.",
  "app.loading-the-job": "Cargando el trabajo…",
  "app.the-job-was-retired": "El trabajo se retiró.",
  "app.close-retire-job": "Cerrar retirar trabajo",

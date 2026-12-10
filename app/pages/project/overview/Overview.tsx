@@ -96,11 +96,10 @@ export function Overview({ office, jobId, userId, role, timeZone }: { office: Ba
           reload();
         });
       },
-      // Uploading photos from this tab is not wired yet: the phone's upload loop (app/lib/uploader.ts) sends photos in chunks from its own
-      // store, which this page does not have. The control stays and says so, and nothing is sent.
-      addPhotos: (files) => {
-        if (files.length) say(t("Photos are added from the crew phone for now. Nothing was uploaded."));
-      },
+      // Uploading photos from this tab is not wired (A28 round 1): the page draws no Add photos control. A photo is evidence of when and where it
+      // was taken, which a file picked in a browser does not carry (only its modified time), and the two stores differ (chunks with Content-Range,
+      // or an upload link and a confirm). Project managers and Sales hold no photo.upload either. Photos come from the crew phone.
+      addPhotos: () => {},
       viewPhoto: (id) => void window.open(`/api/photos/${id}/original`, "_blank", "noopener"),
       openModel: () => void window.open(`/api/projects/${jobId}/model-file/content`, "_blank", "noopener"),
       retry: reload,

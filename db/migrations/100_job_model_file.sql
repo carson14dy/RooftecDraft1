@@ -26,7 +26,25 @@ create table job_model_file (
 create unique index job_model_file_live on job_model_file (company_id, project_id) where ended_at is null;
 create index job_model_file_by_project on job_model_file (company_id, project_id, attached_at desc);
 
--- Only the ending may change, once; nothing else about the row, ever.
+-- Only an active Owner or Admin of the company attaches a model file or ends one (permissions.md; the route checks the same: the database
+-- is the second layer, as job_document_guard is for files, 028 and 102).
+create function job_model_file_insert_guard() returns trigger
+  language plpgsql
+  set search_path = public, pg_temp
+  as $$
+begin
+  if not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
+    raise exception 'only an active Owner/Admin attaches a model file' using errcode = 'insufficient_privilege';
+  end if;
+  if new.attached_by <> app_user_id() or new.ended_at is not null or new.ended_by is not null then
+    raise exception 'a model file is attached by the person who attaches it, and is live when attached' using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end
+$$;
+create trigger job_model_file_only_owner_admin before insert on job_model_file for each row execute function job_model_file_insert_guard();
+
+-- Only the ending may change, once, and only an active Owner or Admin ends it; nothing else about the row, ever.
 create function job_model_file_guard() returns trigger
   language plpgsql
   set search_path = public, pg_temp
@@ -37,6 +55,9 @@ begin
       or new.attached_by <> old.attached_by or new.attached_at <> old.attached_at or new.created_at <> old.created_at
       or old.ended_at is not null or new.ended_at is null then
     raise exception 'a model file only ends, once; it is never changed or deleted' using errcode = 'insufficient_privilege';
+  end if;
+  if not is_active_member(old.company_id, array['owner_admin']::member_role[]) or new.ended_by <> app_user_id() then
+    raise exception 'only an active Owner/Admin ends a model file' using errcode = 'insufficient_privilege';
   end if;
   return new;
 end

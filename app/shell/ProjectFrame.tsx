@@ -177,6 +177,11 @@ export interface FrameInput {
   due: string | null;
   /** The clock, null until the page has mounted (so the server and the first client render match). */
   today: string | null;
+  /**
+   * Whether the viewer may open a tab's page (their access to the tab's area is not "none"; the page passes it from GET /api/me/access, so only a
+   * tab the role can open is drawn). A tab that is not open is left out of the tab bar, and no button or step on the frame leads to it.
+   */
+  mayOpen: (tab: JobTab) => boolean;
   moreOpen: boolean;
   moreToggle: () => void;
   moreItems: Array<{ label: string; pick: () => void }>;
@@ -190,10 +195,12 @@ export function frameValues(i: FrameInput): Bag {
     const w = trackWord(TRACK, n, i.step.id);
     const fact = w.cur && exit ? t("retired") : x.id === EXIT_STEP && !w.cur ? t("only if lost") : "";
     const tab = STEP_TAB[x.id] ?? "overview";
+    // A step whose tab the viewer cannot open is drawn as plain text, with no link.
+    const open = i.mayOpen(tab);
     return {
-      name: x.name, sid: x.id, word: w.word, fact, href: projectTabHref(tab, i.jobId), link: true, text: false,
+      name: x.name, sid: x.id, word: w.word, fact, href: open ? projectTabHref(tab, i.jobId) : "", link: open, text: !open,
       cls: w.cls, cur: w.cur ? "step" : null, done: w.done, color: x.color,
-      aria: x.name + ": " + w.word + (fact ? ", " + fact : "") + ". Open its tab",
+      aria: x.name + ": " + w.word + (fact ? ", " + fact : "") + (open ? ". Open its tab" : ""),
     };
   });
   const due = i.due ? dayText(i.due) : "";
@@ -201,13 +208,13 @@ export function frameValues(i: FrameInput): Bag {
   const who = accountable(i.accountable ? { name: i.accountable, init: initialsOf(i.accountable) } : null);
   const nextTab = STEP_TAB[i.step.id] ?? "overview";
   const OPEN: Record<string, string> = { measure: t("Open Measure"), quote: t("Open Quote"), agreement: t("Open Agreement"), payments: t("Open Payments"), materials: t("Open Materials"), production: t("Open Production"), closeout: t("Open Closeout") };
-  const acts = nextTab === "overview" ? [] : frameActions([{ label: OPEN[nextTab] ?? "", href: projectTabHref(nextTab, i.jobId) }]);
+  const acts = nextTab === "overview" || !i.mayOpen(nextTab) ? [] : frameActions([{ label: OPEN[nextTab] ?? "", href: projectTabHref(nextTab, i.jobId) }]);
   return {
     kitFrOn: true, kitFrEmpty: false, kitFrFull: true, kitFrModeText: "", kitFrFirst: { title: "", text: "" },
     kitFrCrumb: t("Pipeline"), kitFrCrumbJob: i.jobNumber + " " + (i.address ?? t("no address yet")), kitFrCrumbHref: projectTabHref("overview", i.jobId), kitFrCrumbTab: t("Overview"),
     kitFrTitle: i.address ?? t("Property without an address"), kitFrSub: i.sub.filter(Boolean).join(" · "),
     kitFrActs: acts, kitFrHasActs: acts.length > 0,
-    kitFrTabsList: JOB_TABS.map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, i.jobId) }, "overview", [])),
+    kitFrTabsList: JOB_TABS.filter(([k]) => i.mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, i.jobId) }, "overview", [])),
     kitFrTrack: track, kitFrStepName: i.step.label,
     kitFrMore: i.moreItems.map((m) => ({ label: m.label, popup: "dialog", pick: m.pick })), kitFrHasMore: i.moreItems.length > 0,
     kitFrMoreX: i.moreOpen ? "true" : "false", kitFrMoreOpen: i.moreToggle, kitOn: { FRMORE: i.moreOpen }, kitJobId: i.jobNumber, shMenuKey: i.menuKey,

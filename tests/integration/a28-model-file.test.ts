@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { blobStoreFromEnv } from "../../server/blob";
 import { type FakeBucket, roleEnv, startFakeBucket } from "../support/fake-bucket";
+import { attemptWithMessage } from "./agreement-helpers";
+import { asMember } from "./payment-sql-helpers";
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
 
 // A28 S1: a job's model file. The Owner or an Admin attaches one PNG, JPEG or WebP picture; the bytes go to the blob store under the
@@ -158,6 +160,27 @@ describe.skipIf(!hasDatabase)("A28 S1: the model file, disk store", () => {
     expect((await w.request(w.crewA, "GET", `/api/projects/${p}/model-file`)).status).toBe(200);
     expect((await w.fetchBytes(w.crewA, `/api/projects/${p}/model-file/content`)).status).toBe(200);
     expect((await w.request(null, "GET", `/api/projects/${p}/model-file`)).status).toBe(401);
+  });
+
+  it("the database itself refuses a model file inserted or ended by anyone but an active Owner or Admin (second layer, migration 100)", async () => {
+    const p = (await newProject(w, w.ownerA, "7 Synthetic Model Way")).projectId;
+    const hash = sha(Buffer.from("db-guard"));
+    const ins = `insert into job_model_file (company_id, project_id, blob_key, sha256, byte_size, file_name, media_type, attached_by)
+                 values ($1, $2, $3, $4, 100, 'x.png', 'image/png', $5)`;
+    const params = (m: Member) => [w.companyA, p, `companies/${w.companyA}/photos/aa/${hash}`, hash, m.userId];
+    for (const [who, m] of [["project manager", pm], ["Sales", sales], ["General contractor", gc], ["Crew", w.crewA]] as const) {
+      expect(await asMember(w, m, (c) => attemptWithMessage(c, ins, params(m))), who).toMatch(/^42501: only an active Owner\/Admin attaches a model file/);
+    }
+    // An Owner or an Admin may, but only in their own name.
+    expect(await asMember(w, admin, (c) => attemptWithMessage(c, ins, params(admin)))).toBe("no error");
+    expect(await asMember(w, admin, (c) => attemptWithMessage(c, ins, params(pm)))).toMatch(/^42501: /);
+    expect(await rows(p)).toHaveLength(0);
+    // Ending a live row is the Owner's or an Admin's too: a Project manager's direct update is refused.
+    expect((await attach(w.ownerA, png(), "image/png", "live.png", p)).status).toBe(201);
+    const live = (await rows(p))[0];
+    expect(await asMember(w, pm, (c) => attemptWithMessage(c, "update job_model_file set ended_by = $2, ended_at = now() where id = $1", [live.id, pm.userId]))).toMatch(/^42501: only an active Owner\/Admin ends a model file/);
+    expect(await asMember(w, admin, (c) => attemptWithMessage(c, "update job_model_file set ended_by = $2, ended_at = now() where id = $1", [live.id, admin.userId]))).toBe("no error");
+    expect((await rows(p))[0].ended_at).toBeNull();
   });
 
   it("the company export lists the table and carries the bytes by row, ended rows too", async () => {

@@ -4543,7 +4543,7 @@
  "app.choose-a-file-first": "Choose a file first.",
  "app.attaching-the-model-file": "Attaching the model file…",
  "app.model-file-attached": "Model file attached.",
- "app.photos-are-added-from-the-crew-phone-for-now-nothing-was-uploaded": "Photos are added from the crew phone for now. Nothing was uploaded.",
+ "app.photos-are-added-from-the-crew-phone-for-now-this-page-does-not-upload-photos-yet": "Photos are added from the crew phone for now. This page does not upload photos yet.",
  "app.loading-the-job": "Loading the job…",
  "app.the-job-was-retired": "The job was retired.",
  "app.close-retire-job": "Close retire job",

@@ -1,4 +1,4 @@
-import { balanceWord, type BalanceState, formatDollars, INSTALLMENT_KINDS, mayReadJobAmounts, readinessFacts, STEP_LABELS, type PaymentSettings } from "@rooftec/domain";
+import { balanceWord, type BalanceState, formatDollars, gcMayWriteAssigned, INSTALLMENT_KINDS, mayReadJobAmounts, readinessFacts, STEP_LABELS, type PaymentSettings } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
@@ -41,14 +41,17 @@ const RAIL_TEXT: Record<string, string> = {
 };
 const RAIL_WORD = { ready: "Ready", not_ready: "Not ready", unknown: "Unknown" } as const;
 const LIEN_NO_AGREEMENT = "Unknown: no agreement yet, so no lien deadline is running.";
+const LIEN_CANCELLED = "Unknown: the agreement was cancelled, so no lien deadline is running.";
 
 const day = (d: Date | string | null): string | null => (d === null ? null : typeof d === "string" ? d : d.toISOString().slice(0, 10));
 const squares = (sqft: string | null): string | null => (sqft === null ? null : (Number(sqft) / 100).toFixed(2));
 
-async function balanceOf(c: pg.PoolClient, agreement: { id: string; version_id: string } | null): Promise<{ state: BalanceState; collectedCents: bigint | null }> {
+/** `cancelled`: the agreement the job stood on was cancelled; the balance is then unknown (nothing is owed on it), and Collected still reads that agreement's ledger. */
+async function balanceOf(c: pg.PoolClient, agreement: { id: string; version_id: string } | null, cancelled = false): Promise<{ state: BalanceState; collectedCents: bigint | null }> {
   if (!agreement) return { state: "unknown", collectedCents: null };
   const facts = await loadLedger(c, agreement);
   if (!facts.schedule) return { state: "unknown", collectedCents: null };
+  if (cancelled) return { state: "unknown", collectedCents: facts.summary.collected };
   const paid = INSTALLMENT_KINDS.map((k) => facts.summary.perInstallment[k].isPaid);
   const collectedCents = facts.summary.collected;
   if (paid.some((p) => p.known && !p.value)) return { state: "outstanding", collectedCents };
@@ -75,6 +78,10 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
       where project_id = $1 and state = 'executed' order by executed_at desc nulls last, created_at desc limit 1`,
     [projectId],
   )).rows[0] ?? null;
+  // No executed agreement: the newest cancelled one (a dated reading, 2026-12-10: say "Agreement cancelled", not "No agreement yet"; its ledger still gives Collected).
+  const cancelled = agreement
+    ? null
+    : (await c.query<{ id: string; version_id: string }>("select id, version_id from agreement where project_id = $1 and state = 'cancelled' order by cancelled_at desc nulls last, created_at desc limit 1", [projectId])).rows[0] ?? null;
 
   // step
   const step = (await stepsOf(c, [projectId])).get(projectId)!;
@@ -82,7 +89,7 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
 
   // trio
   const done = new Set((await c.query<{ kind: string }>("select distinct kind from completion_record where project_id = $1", [projectId])).rows.map((r) => r.kind));
-  const { state, collectedCents } = await balanceOf(c, agreement);
+  const { state, collectedCents } = await balanceOf(c, agreement ?? cancelled, !agreement && !!cancelled);
   const word = (k: string) => (done.has(k) ? "Recorded" : "Not recorded");
   const trio = [
     { k: "Physical work", v: word("physical") },
@@ -112,7 +119,7 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
   const ends = items.filter((i) => i.kind === "sd_signing" || i.kind === "ftc");
   const clocks = {
     line: !agreement
-      ? "No agreement yet, so no clock is running."
+      ? cancelled ? "Agreement cancelled, so no clock is running." : "No agreement yet, so no clock is running."
       : [
           ends.length ? `Cancellation windows end ${ends.map((i) => i.dueOn ?? "unknown").join(" and ")}.` : "Cancellation windows: unknown.",
           agreement.hold_released_at ? "Hold released." : "Order hold in place.",
@@ -120,7 +127,7 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
     items,
   };
   let lien: { known: boolean; deadline: string | null; label: string; basis: string | null };
-  if (!agreement) lien = { known: false, deadline: null, label: LIEN_NO_AGREEMENT, basis: null };
+  if (!agreement) lien = { known: false, deadline: null, label: cancelled ? LIEN_CANCELLED : LIEN_NO_AGREEMENT, basis: null };
   else {
     const l = await lienView(c, agreement.id, { days: deps.settings.lienDays, coversThrough: deps.rulesPack.pack.holidays.coversThrough });
     lien = { known: l.lienDeadline.known, deadline: l.lienDeadline.known ? l.lienDeadline.value : null, label: l.lienDeadlineLabel, basis: l.lienBasis };
@@ -165,7 +172,7 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
   file.push(accepted ? { k: "Accepted version", v: `Quote v${accepted.number}${accepted.accepted_at ? `, accepted ${day(accepted.accepted_at)}` : ""}` } : { k: "Quote", v: "no accepted version yet" });
   if (!gc) {
     if (agreement && accepted) file.push({ k: "Contract", v: seeAmounts && accepted.total_cents !== null ? formatDollars(BigInt(accepted.total_cents)) : `executed ${day(agreement.executed_at)}` });
-    else file.push({ k: "Contract", v: "none yet" });
+    else file.push({ k: "Contract", v: cancelled ? "Agreement cancelled" : "none yet" });
     if (change) file.push({ k: "Change order", v: `v${change.number} ${change.state}${seeAmounts && change.change_cents !== null ? `, ${formatDollars(BigInt(change.change_cents))}` : ""}` });
   }
   file.push({ k: "Measured", v: sections.some((s) => s.measured) ? `${measuredTotal.toFixed(2)} squares measured` : "nothing measured" });
@@ -174,11 +181,11 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
   file.push({ k: "Crew", v: crewIds.length ? crewIds.map((i) => crewNames.get(i) ?? "not recorded").join(", ") : "Not assigned" });
 
   // job documents the caller may open (S2's rule), and the stored customer documents
-  const files: Array<{ id: string; kind: string; by: string | null; at: string }> = [];
+  const files: Array<{ id: string; kind: string; fileName: string | null; by: string | null; at: string }> = [];
   {
-    const rows = (await c.query<{ id: string; kind: string; created_by: string; created_at: Date }>("select id, kind, created_by, created_at from job_document where project_id = $1 order by created_at desc, id", [projectId])).rows;
+    const rows = (await c.query<{ id: string; kind: string; file_name: string | null; created_by: string; created_at: Date }>("select id, kind, file_name, created_by, created_at from job_document where project_id = $1 order by created_at desc, id", [projectId])).rows;
     const nm = await memberNames(c, rows.map((r) => r.created_by));
-    for (const r of rows) if (await mayOpenProjectFile(c, actor, projectId, r.kind, r.created_by)) files.push({ id: r.id, kind: r.kind, by: nm.get(r.created_by) ?? null, at: r.created_at.toISOString() });
+    for (const r of rows) if (await mayOpenProjectFile(c, actor, projectId, r.kind, r.created_by)) files.push({ id: r.id, kind: r.kind, fileName: r.file_name, by: nm.get(r.created_by) ?? null, at: r.created_at.toISOString() });
   }
   const docs: Array<{ id: string; kind: string; label: string; state: string; href: string }> = [];
   if (!gc && f.own) {
@@ -218,6 +225,13 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
     model,
     funding: null as string | null,
     canAttach: owner,
+    // What this person may do with the job's files and photos, as the routes answer it (the page offers nothing the server would refuse).
+    // canAddFile: POST /projects/:id/job-documents (Owner/Admin and the Project manager any job, Sales a job they sold, the General contractor a job assigned to him).
+    // canOpenPhotos: GET /photos/:id/original needs photo.read (Owner/Admin and the General contractor; the Project manager and Sales hold none).
+    // canAddSupplierFile: a supplier file is the Owner's or an Admin's alone.
+    canAddFile: owner || actor.role === "project_manager" || (actor.role === "estimator" && f.own) || (gc && gcMayWriteAssigned(f)),
+    canAddSupplierFile: owner,
+    canOpenPhotos: can(actor, "photo.read"),
   };
 }
 

@@ -43,18 +43,24 @@ const overview = (over: Partial<OverviewBody> = {}): OverviewBody => ({
   ],
   sections: [{ id: "s1", name: "Main roof", squares: "14.60", pitch: "6/12", measured: true }, { id: "s2", name: "Garage", squares: null, pitch: null, measured: false }],
   file: [{ k: "Accepted version", v: "Quote v1, accepted 2026-12-01" }, { k: "Contract", v: "$12,400.00" }, { k: "Measured", v: "14.60 squares measured" }, { k: "Collected", v: "no payment schedule yet" }, { k: "Crew", v: "Not assigned" }],
-  files: [{ id: "f1", kind: "permit", by: "Wren Tester", at: "2026-12-05T15:00:00.000Z" }],
+  files: [{ id: "f1", kind: "permit", fileName: "permit-card.pdf", by: "Wren Tester", at: "2026-12-05T15:00:00.000Z" }],
   docs: [{ id: "d1", kind: "Quote", label: "Quote v1", state: "accepted", href: "/api/quote-versions/d1/document.pdf" }],
   model: null,
   funding: null,
   canAttach: true,
+  canAddFile: true,
+  canAddSupplierFile: true,
+  canOpenPhotos: true,
   ...over,
 });
+/** GET /api/me/access, as the server answers it today for the tab areas: only Payments reads "none" for every role but the Owner/Admin. */
+const LEVELS_ALL: Record<string, string> = { measure: "full", quote: "full", agreement: "full", payments: "full", materials: "full", production: "full", closeout: "full" };
+const LEVELS_OFFICE: Record<string, string> = { ...LEVELS_ALL, agreement: "read", payments: "none" };
 const rows: HistoryRow[] = [
   { at: "2026-12-09T15:00:00.000Z", who: "Wren Tester", whoId: "u1", record: "Quote version", action: "added", kind: "Paperwork" },
   { at: "2026-12-08T15:00:00.000Z", who: "The customer", whoId: null, record: "Customer signature", action: "added", kind: "Customer" },
 ];
-const data = (over: Partial<OverviewData> = {}, ov: Partial<OverviewBody> = {}): OverviewData => ({ head, overview: overview(ov), history: { history: rows, truncated: false }, mayManage: true, assignedToMe: null, ...over });
+const data = (over: Partial<OverviewData> = {}, ov: Partial<OverviewBody> = {}): OverviewData => ({ head, overview: overview(ov), history: { history: rows, truncated: false }, mayManage: true, levels: LEVELS_ALL, assignedToMe: null, ...over });
 const input = (over: Partial<OverviewInput> = {}): OverviewInput => ({ jobId: JOB, role: "owner_admin", userId: "u1", tab: "summary", data: data(), now: new Date("2026-12-10T16:00:00Z"), offline: false, ui: NO_UI, act: NO_ACTIONS, ...over });
 const bag = (over: Partial<OverviewInput> = {}) => overviewBag(input(over));
 /** The bag's output as text: functions dropped. */
@@ -110,7 +116,7 @@ describe("where the job stands, by role", () => {
       expect(t.map((r) => r.k)).toEqual(["Physical work", "Paperwork", "Balance"]);
       expect(t[2]!.v).toBe(word);
       expect(t[1]!.cls).toContain("is-ok");
-      expect(t[2]!.href).toBe(`/projects/${JOB}/payments`);
+      expect(t[2]!.href).toBe(`/projects/${JOB}/payments`); // with every tab open (the access answer below withdraws it)
     }
     expect(trioFor("estimator", "Unknown")[2]!.cls).toContain("is-unk");
   });
@@ -145,31 +151,82 @@ describe("the job file", () => {
   it("links a row to the tab that holds it for the other roles, and lists the files and documents given", () => {
     const b = bag();
     expect(b.pgFile).toContainEqual({ k: "Contract", v: "$12,400.00", href: `/projects/${JOB}/agreement`, plain: false });
-    expect(b.pgFiles).toEqual([{ name: "Permit", line: "Permit · added by Wren Tester, Dec 5, 2026, 9:00 am", note: "" }]);
+    expect(b.pgFiles).toEqual([{ name: "permit-card.pdf", line: "Permit · added by Wren Tester, Dec 5, 2026, 9:00 am", note: "" }]);
     expect(b.pgDocs).toMatchObject([{ label: "Quote v1", href: "/api/quote-versions/d1/document.pdf", send: false }]);
     expect(b.pgFund).toBe("Funding: unknown");
   });
 
-  it("offers Add file to the office roles, and to a General contractor only on his own job", () => {
+  it("offers Add file exactly where the server says it takes one (its canAddFile: the office roles, Sales on their own job, a General contractor on his)", () => {
     expect(bag().pgCanFile).toBe(true);
-    expect(bag({ role: "general_contractor", data: data({ assignedToMe: false }) }).pgCanFile).toBe(false);
-    expect(bag({ role: "general_contractor", data: data({ assignedToMe: null }) }).pgCanFile).toBe(false);
-    expect(bag({ role: "general_contractor", data: data({ assignedToMe: true }) }).pgCanFile).toBe(true);
+    expect(bag({ role: "general_contractor", data: data({ assignedToMe: false }, { canAddFile: false }) }).pgCanFile).toBe(false);
+    expect(bag({ role: "general_contractor", data: data({ assignedToMe: true }, { canAddFile: true }) }).pgCanFile).toBe(true);
+  });
+});
+
+describe("the frame's tabs follow the person's access (A28 round 1)", () => {
+  const tabLabels = (b: Record<string, unknown>) => (b.kitFrTabsList as Array<{ label: string }>).map((x) => x.label);
+  const ALL = ["Overview", "Measure", "Quote", "Agreement", "Payments", "Materials", "Production", "Closeout"];
+
+  it("draws all eight tabs for the Owner and seven (no Payments) for a role whose access to Payments is none; before the answer is read Payments is held back", () => {
+    expect(tabLabels(bag())).toEqual(ALL);
+    for (const role of ["project_manager", "estimator", "general_contractor"] as const) expect(tabLabels(bag({ role, data: data({ levels: LEVELS_OFFICE }) }))).toEqual(ALL.filter((x) => x !== "Payments"));
+    expect(tabLabels(bag({ data: data({ levels: null }) }))).toEqual(ALL.filter((x) => x !== "Payments"));
+  });
+
+  it("leaves no link to Payments anywhere for such a role: the Balance row, the rail, the job file, the track's Paid step and the context button", () => {
+    const ov = { trio: [{ k: "Physical work", v: "Not recorded" }, { k: "Paperwork", v: "Not recorded" }, { k: "Balance", v: "Unknown" }], rail: [{ id: "pre_start_payment", text: "Deposit paid before work starts", word: "Not ready", block: true, who: null }], railCount: 1, step: { id: "paid" as const, label: "Paid", accountable: null, due: null }, file: [{ k: "Balance", v: "Unknown" }, { k: "Collected", v: "$1.00" }] };
+    for (const role of ["project_manager", "estimator"] as const) {
+      const b = bag({ role, data: data({ levels: LEVELS_OFFICE }, ov) });
+      const tri = b.pgTrio as Array<{ href?: string; go: string; aria: string }>;
+      expect(tri[2]).toMatchObject({ href: undefined, go: "", aria: "Balance: Unknown" });
+      expect((b.pgRail as Array<{ link: boolean; href: string }>)[0]).toMatchObject({ link: false, href: "" });
+      expect((b.pgFile as Array<{ href: string; plain: boolean }>).every((r) => r.href === "" && r.plain)).toBe(true);
+      expect((b.kitFrTrack as Array<{ sid: string; link: boolean; text: boolean }>).find((x) => x.sid === "paid")).toMatchObject({ link: false, text: true });
+      expect(b.kitFrActs).toEqual([]);
+      expect(text(b)).not.toContain("/payments");
+    }
+    const owner = bag({ data: data({}, ov) });
+    expect(text(owner)).toContain("/payments");
+    expect((owner.kitFrActs as Array<{ label: string }>)[0]!.label).toBe("Open Payments");
   });
 });
 
 describe("the Photos tab", () => {
-  it("is full on a job assigned to the General contractor and read only on another, and never full while it is not known", () => {
-    const own = bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: true }) });
-    expect(own).toMatchObject({ pgPhCanAdd: true, pgPhRO: false });
-    const other = bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: false }) });
-    expect(other).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Read only: this job is not assigned to you." });
-    expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: null }) })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true });
-    for (const role of ["owner_admin", "project_manager", "estimator"] as const) expect(bag({ role, tab: "photos" })).toMatchObject({ pgPhCanAdd: true, pgPhRO: false });
+  it("draws no Add photos control (the page uploads nothing), and says so, or that the job is not the General contractor's", () => {
+    for (const role of ["owner_admin", "project_manager", "estimator"] as const) {
+      expect(bag({ role, tab: "photos" })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Photos are added from the crew phone for now. This page does not upload photos yet." });
+    }
+    expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: true }) })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: expect.stringContaining("crew phone") });
+    for (const assigned of [false, null]) {
+      expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: assigned }) })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Read only: this job is not assigned to you." });
+    }
   });
 
-  it("cannot add while offline, and says so", () => {
-    expect(bag({ tab: "photos", offline: true })).toMatchObject({ pgPhCanAdd: false, pgPhOffline: true, pgPhRO: false });
+  it("opens a photo only for a role that may read originals; the others see its stage and state, with no button", () => {
+    const yes = bag({ tab: "photos" });
+    expect((yes.pgStages as Array<{ tiles: Array<{ btn: boolean; flat: boolean }> }>).flatMap((g) => g.tiles).every((x) => x.btn && !x.flat)).toBe(true);
+    expect((bag().pgHTiles as unknown[]).length).toBe(2);
+    for (const role of ["project_manager", "estimator"] as const) {
+      const b = bag({ role, tab: "photos", data: data({}, { canOpenPhotos: false }) });
+      const tiles = (b.pgStages as Array<{ tiles: Array<{ btn: boolean; flat: boolean; subject: string }> }>).flatMap((g) => g.tiles);
+      expect(tiles.length).toBe(2);
+      expect(tiles.every((x) => !x.btn && x.flat)).toBe(true);
+      expect(bag({ role, data: data({}, { canOpenPhotos: false }) }).pgHTiles).toEqual([]);
+    }
+  });
+
+  it("shows Add file and the Supplier kind only where the server would take them", () => {
+    const kinds = (b: Record<string, unknown>) => (b.pgFileKinds as Array<{ v: string }>).map((k) => k.v);
+    expect(kinds(bag())).toEqual(["Permit", "Insurance", "Supplier", "Other"]);
+    expect(kinds(bag({ role: "project_manager", data: data({}, { canAddSupplierFile: false }) }))).toEqual(["Permit", "Insurance", "Other"]);
+    expect(bag({ role: "estimator", data: data({}, { canAddFile: false, canAddSupplierFile: false }) }).pgCanFile).toBe(false);
+    expect(bag({ role: "general_contractor", data: data({ assignedToMe: true }, { canAddFile: true, canAddSupplierFile: false }) }).pgCanFile).toBe(true);
+  });
+
+  it("names a file by what its uploader typed, and by its kind when none was", () => {
+    const names = (b: Record<string, unknown>) => (b.pgFiles as Array<{ name: string }>).map((f) => f.name);
+    expect(names(bag())).toEqual(["permit-card.pdf"]);
+    expect(names(bag({ data: data({}, { files: [{ id: "f2", kind: "insurance_paper", fileName: null, by: null, at: "2026-12-05T15:00:00.000Z" }] }) }))).toEqual(["Insurance"]);
   });
 
   it("groups the job's photos by stage with their upload state, and counts them", () => {
@@ -297,7 +354,7 @@ describe("the frame on a real job", () => {
   });
 
   it("builds the frame's values alone, with no strip buttons that have no sheet", () => {
-    const f = frameValues({ jobId: JOB, jobNumber: "P-1", address: null, sub: [], step: { id: "leads", label: "Leads" }, accountable: null, next: null, due: null, today: null, moreOpen: true, moreToggle: () => {}, moreItems: [], menuKey: () => {} });
+    const f = frameValues({ jobId: JOB, jobNumber: "P-1", address: null, sub: [], step: { id: "leads", label: "Leads" }, accountable: null, next: null, due: null, today: null, mayOpen: () => true, moreOpen: true, moreToggle: () => {}, moreItems: [], menuKey: () => {} });
     expect(f).toMatchObject({ kitFrTitle: "Property without an address", kitFrCanStrip: false, kitFrHasMore: false, kitFrMoreX: "true", kitOn: { FRMORE: true } });
   });
 });
@@ -365,6 +422,7 @@ describe("adding a file and retiring a job", () => {
     const h = seen!.init.headers as Record<string, string>;
     expect(seen!.url).toBe(`/api/projects/${JOB}/job-documents`);
     expect(h["x-rooftec-kind"]).toBe("insurance_paper");
+    expect(h["x-rooftec-file-name"]).toBe(encodeURIComponent(pdf.name));
     expect(h["x-rooftec-idempotency-key"]!.length).toBeGreaterThanOrEqual(8);
     expect(h["content-type"]).toBe("application/pdf");
     expect(await addJobFile({ ...pdf, type: "image/webp" }, "permit", JOB, f)).toMatchObject({ ok: false, status: 400 });

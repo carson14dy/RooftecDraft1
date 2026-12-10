@@ -179,7 +179,7 @@ describe.skipIf(!hasDatabase)("A28 S4: history, export and overview", () => {
       for (const [who, m] of [["Owner", w.ownerA], ["project manager", pm], ["Sales", sales], ["General contractor", gc]] as const) {
         const r = await get(m, `/api/projects/${job.projectId}/overview`);
         expect(r.status, `${who} ${JSON.stringify(r.body)}`).toBe(200);
-        expect(Object.keys(r.body).sort()).toEqual(["canAttach", "clocks", "docs", "file", "files", "funding", "lien", "model", "photos", "rail", "railCount", "sections", "step", "trio"]);
+        expect(Object.keys(r.body).sort()).toEqual(["canAddFile", "canAddSupplierFile", "canAttach", "canOpenPhotos", "clocks", "docs", "file", "files", "funding", "lien", "model", "photos", "rail", "railCount", "sections", "step", "trio"]);
         const trio = Object.fromEntries((r.body.trio as Array<{ k: string; v: string }>).map((t) => [t.k, t.v]));
         expect(trio["Physical work"], who).toBe("Not recorded");
         expect(BALANCE, who).toContain(trio.Balance);
@@ -211,6 +211,68 @@ describe.skipIf(!hasDatabase)("A28 S4: history, export and overview", () => {
       const sFile = (await get(sales, `/api/projects/${job.projectId}/overview`)).body.file as Array<{ k: string }>;
       expect(sFile.map((r) => r.k)).not.toContain("Collected");
       expect(((await get(w.ownerA, `/api/projects/${job.projectId}/overview`)).body.file as Array<{ k: string }>).map((r) => r.k)).toContain("Collected");
+    });
+
+    it("Sales on another seller's job get no contract amount, no quote or contract document and no amount anywhere in the answer", async () => {
+      const other = await w.addMember(w.companyA, "estimator", "sales2-a28ov@company-a.test");
+      const r = await get(other, `/api/projects/${job.projectId}/overview`);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(JSON.stringify(r.body)).not.toMatch(CONTRACT);
+      const file = Object.fromEntries((r.body.file as Array<{ k: string; v: string }>).map((x) => [x.k, x.v]));
+      expect(file.Contract).toMatch(/^executed /);
+      expect(r.body.docs).toEqual([]);
+      expect((r.body.file as Array<{ k: string }>).map((x) => x.k)).not.toContain("Collected");
+      // Their own job reads it (above); this one does not.
+      expect((await get(sales, `/api/projects/${job.projectId}/overview`)).body.file.find((x: { k: string }) => x.k === "Contract").v).toMatch(CONTRACT);
+    });
+
+    it("canOpenPhotos and canAddFile say what the routes then answer, per role (the page offers nothing the server refuses)", async () => {
+      const other = await w.addMember(w.companyA, "estimator", "sales3-a28ov@company-a.test");
+      const doc = (m: Member, kind: string) => w.send(m, "POST", `/api/projects/${job.projectId}/job-documents`, jpeg, { "x-rooftec-kind": kind, "x-rooftec-idempotency-key": `doc-${randomUUID()}`, "content-type": "image/jpeg", "x-rooftec-file-name": "flag-check.jpg" });
+      for (const [who, m] of [["Owner", w.ownerA], ["Admin", admin], ["project manager", pm], ["Sales (sold it)", sales], ["Sales (another's)", other], ["General contractor (not assigned)", gc]] as const) {
+        const body = (await get(m, `/api/projects/${job.projectId}/overview`)).body;
+        const opens = await w.fetchBytes(m, `/api/photos/${photoId}/original`);
+        expect(body.canOpenPhotos, `${who} photo ${opens.status}`).toBe(opens.status === 200);
+        const added = await doc(m, "other");
+        expect(body.canAddFile, `${who} file ${added.status}`).toBe(added.status < 300);
+        const sup = await doc(m, "supplier_file");
+        expect(body.canAddSupplierFile, `${who} supplier ${sup.status}`).toBe(sup.status < 300);
+      }
+      // The rule the page depends on: Sales and the Project manager hold no photo.read.
+      for (const m of [pm, sales]) expect((await get(m, `/api/projects/${job.projectId}/overview`)).body.canOpenPhotos).toBe(false);
+      expect((await get(w.ownerA, `/api/projects/${job.projectId}/overview`)).body).toMatchObject({ canOpenPhotos: true, canAddFile: true, canAddSupplierFile: true });
+      expect((await get(pm, `/api/projects/${job.projectId}/overview`)).body).toMatchObject({ canAddFile: true, canAddSupplierFile: false });
+      expect((await get(sales, `/api/projects/${job.projectId}/overview`)).body).toMatchObject({ canAddFile: true, canAddSupplierFile: false });
+      expect((await get(other, `/api/projects/${job.projectId}/overview`)).body).toMatchObject({ canAddFile: false });
+    });
+
+    it("a file keeps the name its uploader typed, and the overview lists it", async () => {
+      const named = (await newProject(w, w.ownerA, "8 Synthetic Named File Way")).projectId;
+      const r = await w.send(w.ownerA, "POST", `/api/projects/${named}/job-documents`, jpeg, { "x-rooftec-kind": "permit", "x-rooftec-idempotency-key": `doc-${randomUUID()}`, "content-type": "image/jpeg", "x-rooftec-file-name": encodeURIComponent("City permit 2026.jpg") });
+      expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+      const files = (await get(w.ownerA, `/api/projects/${named}/overview`)).body.files as Array<{ kind: string; fileName: string | null }>;
+      expect(files).toMatchObject([{ kind: "permit", fileName: "City permit 2026.jpg" }]);
+    });
+
+    it("after a cancelled agreement the job says so, and Collected still reads the ledger", async () => {
+      const gone = await executedAt(w, "6000.00");
+      expect((await postSchedule(w, gone.agreementId, { deposit: "2000.00", progress: "2000.00", final: "2000.00" })).status).toBe(201);
+      expect((await pay(w, gone.agreementId, settled("2000.00", "deposit", await today(w)))).status).toBe(201);
+      const c = await w.request(w.ownerA, "POST", `/api/agreements/${gone.agreementId}/cancellation`, {
+        customerSentAt: new Date(Date.now() - 3600_000).toISOString(), receivedAt: new Date(Date.now() - 1800_000).toISOString(), method: "mail", note: "Synthetic cancellation", revision: gone.revision,
+      });
+      expect(c.status, JSON.stringify(c.body)).toBe(200);
+      const r = await get(w.ownerA, `/api/projects/${gone.projectId}/overview`);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.clocks.line).toBe("Agreement cancelled, so no clock is running.");
+      expect(r.body.lien).toMatchObject({ known: false, label: expect.stringContaining("cancelled") });
+      const file = Object.fromEntries((r.body.file as Array<{ k: string; v: string }>).map((x) => [x.k, x.v]));
+      expect(file.Contract).toBe("Agreement cancelled");
+      expect(file.Collected).toMatch(/2,?000\.00/);
+      expect((r.body.trio as Array<{ k: string; v: string }>).find((t) => t.k === "Balance")!.v).toBe("Unknown");
+      const p = await get(pm, `/api/projects/${gone.projectId}/overview`);
+      expect(p.body.clocks.line).toBe("Agreement cancelled, so no clock is running.");
+      expect(JSON.stringify(p.body)).not.toMatch(/6,?000/);
     });
 
     it("a job with no data shows unknowns, never zeros", async () => {

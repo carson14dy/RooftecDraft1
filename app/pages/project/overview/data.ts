@@ -36,11 +36,13 @@ export interface OverviewData {
   history: Load<{ history: HistoryRow[]; truncated: boolean }>;
   /** Whether the role holds the Pipeline's Full cell (project.manage): the Retire item. Unknown until read: false. */
   mayManage: boolean;
+  /** The role's level on each access area (GET /api/me/access): "none", "read" or "full". null until read; a tab whose area reads "none" is not drawn. */
+  levels?: Record<string, string> | null;
   /** A General contractor only: the job's live assignment is his. null: not read yet, or not a General contractor. */
   assignedToMe: boolean | null;
 }
 
-export const LOADING: OverviewData = { head: "loading", overview: "loading", history: "loading", mayManage: false, assignedToMe: null };
+export const LOADING: OverviewData = { head: "loading", overview: "loading", history: "loading", mayManage: false, levels: null, assignedToMe: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -63,8 +65,8 @@ export function useOverviewData(jobId: string, who: { userId: string; role: Memb
     void read(api<OverviewBody>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal)).then((overview) => set({ overview }));
     void read(api<{ history: HistoryRow[]; truncated: boolean }>("GET", `/api/projects/${jobId}/history`, undefined, ctl.signal)).then((history) => set({ history }));
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
-      .then((a) => set({ mayManage: a.areas.some((x) => x.area === "pipeline" && x.level === "full") }))
-      .catch(() => set({ mayManage: false }));
+      .then((a) => set({ mayManage: a.areas.some((x) => x.area === "pipeline" && x.level === "full"), levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
+      .catch(() => set({ mayManage: false, levels: null }));
     if (role === "general_contractor") {
       void api<{ current: { generalContractor: { userId: string } } | null }>("GET", `/api/projects/${jobId}/gc-assignment`, undefined, ctl.signal)
         .then((a) => set({ assignedToMe: a.current?.generalContractor.userId === userId }))
@@ -144,13 +146,13 @@ export const FILE_KINDS = ["permit", "insurance_paper", "supplier_file", "other"
 export type FileKind = (typeof FILE_KINDS)[number];
 const DOC_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 
-/** Add a file to the job file (POST /projects/:id/job-documents; the kind rides in x-rooftec-kind). The server's own answer is shown when it refuses. */
+/** Add a file to the job file (POST /projects/:id/job-documents; the kind rides in x-rooftec-kind, the typed name in x-rooftec-file-name, URL-encoded). The server's own answer is shown when it refuses. */
 export async function addJobFile(file: { name: string; type: string; arrayBuffer(): Promise<ArrayBuffer> }, kind: FileKind, projectId: string, f: Fetch): Promise<Done> {
   if (!DOC_TYPES.includes(file.type)) return { ok: false, status: 400, code: "invalid", message: t("A PDF, JPEG or PNG.") };
   const bytes = await file.arrayBuffer();
   return send(f, "POST", `/api/projects/${projectId}/job-documents`, {
     bytes,
-    headers: { "content-type": file.type, "x-rooftec-kind": kind, "x-rooftec-sha256": await sha256Hex(bytes), "x-rooftec-idempotency-key": newKey() },
+    headers: { "content-type": file.type, "x-rooftec-kind": kind, "x-rooftec-file-name": encodeURIComponent(file.name), "x-rooftec-sha256": await sha256Hex(bytes), "x-rooftec-idempotency-key": newKey() },
   });
 }
 

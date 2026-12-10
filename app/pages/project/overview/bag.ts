@@ -184,6 +184,10 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   const jobNumber = head.jobNumber;
   const tabHref = (k: string) => projectTabHref(k, jobId);
+  // A tab is drawn, and linked to from the page, only where the person's access to its area is not "none" (GET /api/me/access). Until that
+  // answer is read only Payments (Owner/Admin alone today) is held back.
+  const levels = i.data.levels ?? null;
+  const mayOpen = (tab: string): boolean => (levels ? (levels[tab] ?? "full") !== "none" : tab !== "payments");
   const retired = head.status === "retired";
 
   // ---- the frame
@@ -196,7 +200,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     next: o.step.due?.text ?? null,
     due: o.step.due?.on ?? null,
     today: i.now ? todayIn(i.now, zone) : null,
-    moreOpen: ui.moreOpen, moreToggle: act.toggleMore, menuKey: act.menuKey,
+    mayOpen, moreOpen: ui.moreOpen, moreToggle: act.toggleMore, menuKey: act.menuKey,
     moreItems: [
       ...(owner ? [{ label: t("Export this job"), pick: act.exportJob }] : []),
       ...(i.data.mayManage && !gc && !retired ? [{ label: t("Retire job…"), pick: act.openRetire }] : []),
@@ -209,8 +213,11 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   // ---- where the job stands (words only), before the next step
   const tri = o.trio.map((r) => {
     const closeout = r.k !== "Balance";
+    const tabKey = closeout ? "closeout" : "payments";
     const where = closeout ? t("Open Closeout") : t("Open Payments");
-    return { k: r.k, v: r.v, href: tabHref(closeout ? "closeout" : "payments"), aria: `${r.k}: ${r.v}. ${where}`, go: where, cls: "pg-tri-v" + (r.v === "Unknown" ? " is-unk" : r.v === "Paid" || r.v === "Recorded" ? " is-ok" : "") };
+    // A row whose tab the person cannot open is the word alone: no address, no "Open ..." text.
+    const open = mayOpen(tabKey);
+    return { k: r.k, v: r.v, href: open ? tabHref(tabKey) : undefined, aria: open ? `${r.k}: ${r.v}. ${where}` : `${r.k}: ${r.v}`, go: open ? where : "", cls: "pg-tri-v" + (r.v === "Unknown" ? " is-unk" : r.v === "Paid" || r.v === "Recorded" ? " is-ok" : "") };
   });
   const balance = o.trio.find((r) => r.k === "Balance");
   const RAIL_TAB: Record<string, string> = { agreement: "agreement", pre_start_payment: "payments", materials: "materials", permits_holds: "production", crew: "production", crew_documents: "production", schedule: "production", site_weather_safety: "production", punch: "closeout" };
@@ -218,8 +225,8 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     const tabKey = RAIL_TAB[r.id] ?? "overview";
     return {
       id: r.id, word: r.word, block: r.block, pre: cap(r.text), post: "", chip: false, p: null, hasP: !!r.who, noP: !r.who, init: r.who ? initialsOf(r.who) : "", av: PLAIN_AVATAR, who: r.who ?? "",
-      cls: "pg-rail-r" + (r.block ? " is-block" : ""), wcls: "pg-rw" + (r.block ? " is-block" : ""), link: tabKey !== "overview", read: false, readLabel: "",
-      chipBtn: false, chipTxt: false, whoLine: r.who ? `, for ${r.who}` : ", no one needs to act", href: tabHref(tabKey), act: OPEN[tabKey] ?? "", may: true,
+      cls: "pg-rail-r" + (r.block ? " is-block" : ""), wcls: "pg-rw" + (r.block ? " is-block" : ""), link: tabKey !== "overview" && mayOpen(tabKey), read: false, readLabel: "",
+      chipBtn: false, chipTxt: false, whoLine: r.who ? `, for ${r.who}` : ", no one needs to act", href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
     };
   });
   const blocking = o.railCount;
@@ -233,6 +240,8 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   const photos = o.photos;
   const stageWord = (s: string) => STAGE_WORD[s] ?? cap(s.replaceAll("_", " "));
   const stateWord = (s: string) => (s === "uploaded" ? t("Uploaded") : t("On phone"));
+  // A photo's original opens only for a role that holds photo.read (server: canOpenPhotos); the others see each photo's stage and state, not a button.
+  const openPh = o.canOpenPhotos;
   const tile = (p: OverviewBody["photos"][number]) => ({ subject: stageWord(p.stage), state: stateWord(p.state), aria: tp("Photo: {1} ({2}). Open the photo", stageWord(p.stage), stateWord(p.state)), view: () => act.viewPhoto(p.id) });
   const secs = o.sections.map((s) => ({ t: s.name + (s.squares !== null ? `, ${s.squares} sq` : "") + (s.pitch ? ` at ${s.pitch}` : ""), href: tabHref("measure"), lock: s.measured, draft: !s.measured, note: "" }));
 
@@ -248,12 +257,12 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   // ---- the job file
   const FILE_TAB: Record<string, string> = { "Accepted version": "quote", Quote: "quote", Contract: "agreement", "Change order": "quote", Measured: "measure", Collected: "payments", Balance: "payments", Crew: "production" };
   const file = o.file.map((r) => {
-    const to = gc ? "" : FILE_TAB[r.k] ? tabHref(FILE_TAB[r.k]!) : "";
+    const to = gc || !FILE_TAB[r.k] || !mayOpen(FILE_TAB[r.k]!) ? "" : tabHref(FILE_TAB[r.k]!);
     return { k: r.k, v: r.v, href: to, plain: !to };
   });
   const files = o.files.map((f) => {
     const kindWord = KIND_WORD[f.kind] ?? cap(f.kind);
-    const name = (f as { fileName?: string | null }).fileName || kindWord;
+    const name = f.fileName || kindWord;
     return { name, line: `${kindWord} · added by ${f.by ?? t("not recorded")}, ${momentText(f.at, zone)}`, note: "" };
   });
   const docs = o.docs.map((d) => ({
@@ -268,16 +277,18 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     Supplier: t("Only the Owner and an Admin can open it."),
     Other: t("The Owner, an Admin, the Project manager and Sales on their own jobs can open it. A General contractor opens only his own."),
   };
-  const mayFile = !gc || i.data.assignedToMe === true;
+  // Add file is drawn only where the server would take it (server/project-overview.ts canAddFile); the Supplier kind only for the Owner or an Admin.
+  const mayFile = o.canAddFile;
 
   // ---- photos tab: full on a job assigned to the General contractor and for the office roles, read only on any other job for him
   const gcFull = !gc || i.data.assignedToMe === true;
-  const canAddPh = gcFull && !i.offline;
+  // Add photos is not offered: the page does not upload photos (Overview.tsx addPhotos), so it says so and draws no control.
+  const canAddPh = false;
   const stagesShown = ui.stage === "all" || STAGES.includes(ui.stage) ? ui.stage : "all";
   const mkTile = (p: OverviewBody["photos"][number]) => {
     const phone = p.state !== "synced" && p.state !== "uploaded";
     return {
-      subject: stageWord(p.stage), word: stateWord(p.state), icon: phone ? "kitg-phone" : "kitg-cloud", cls: phone ? "kit-tile is-phone" : "kit-tile is-uploaded", btn: true, flat: false,
+      subject: stageWord(p.stage), word: stateWord(p.state), icon: phone ? "kitg-phone" : "kitg-cloud", cls: phone ? "kit-tile is-phone" : "kit-tile is-uploaded", btn: openPh, flat: !openPh,
       view: () => act.viewPhoto(p.id), long: phone ? `${stateWord(p.state)}. ${t("It uploads when that phone has signal.")}` : "", aria: tp("Photo: {1} ({2}). Open the photo", stageWord(p.stage), stateWord(p.state)),
     };
   };
@@ -315,7 +326,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
       if (e?.target) e.target.value = "";
     },
     pgPhHref: tabHref("overview") + "?tab=photos", pgAllLabel: photos.length >= 200 ? t("The newest 200 photos") : photos.length === 1 ? t("All 1 photo") : `All ${photos.length} photos`,
-    pgHTiles: photos.slice(0, 5).map(tile), pgSecs: secs,
+    pgHTiles: openPh ? photos.slice(0, 5).map(tile) : [], pgSecs: secs,
     pgAsOf: i.offline, pgCanCall: false, pgChipsOn: !gc && kinds.length > 0,
     pgActChips: gc ? [] : [{ k: "all", label: t("All") }, ...kinds.map((k) => ({ k, label: k }))].map((c) => ({ label: c.label, on: actKind === c.k ? "true" : "false", pick: () => act.patch({ actKind: c.k }) })),
     pgGcScope: gc, pgReady: ready, pgFeed: feed, pgFeedNone: ready && feed.length === 0, pgFeedNoneText: actKind === "all" ? t("No activity on this job yet.") : `No ${actKind.toLowerCase()} activity on this job yet.`,
@@ -328,9 +339,10 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     pgFilePick: (e: { target?: { files?: FileList | null } }) => act.pickFile(e?.target?.files?.[0] ?? null),
     pgFF: { kind: ff.kind, note: ff.note, name: ff.name }, pgFileAskOn: false, pgFileErr: ff.err,
     pgFileKind: (e: { target?: { value?: string } }) => act.patch({ fileForm: { ...ff, kind: e?.target?.value ?? "Permit" } }),
-    pgFileKinds: ["Permit", "Insurance", "Supplier", "Other"].map((v) => ({ v })), pgFileOpens: OPENS[ff.kind] ?? "",
+    pgFileKinds: ["Permit", "Insurance", ...(o.canAddSupplierFile ? ["Supplier"] : []), "Other"].map((v) => ({ v })), pgFileOpens: OPENS[ff.kind] ?? "",
     pgFileNote: (e: { target?: { value?: string } }) => act.patch({ fileForm: { ...ff, note: e?.target?.value ?? "" } }), pgFileOff: i.offline, pgFileSave: act.saveFile,
-    pgPhCanAdd: canAddPh, pgPhOffline: gcFull && i.offline, pgPhRO: !gcFull, pgPhROText: t("Read only: this job is not assigned to you."),
+    pgPhCanAdd: canAddPh, pgPhOffline: false, pgPhRO: true,
+    pgPhROText: gcFull ? t("Photos are added from the crew phone for now. This page does not upload photos yet.") : t("Read only: this job is not assigned to you."),
     pgPhAsk: () => act.patch({ phAsk: true }), pgPhAskOn: ui.phAsk && canAddPh,
     pgPhAskText: stagesShown === "all" ? tp("Choose one or more photos. They go into {1}; pick a stage above to file them elsewhere.", stageWord(addStage)) : tp("Choose one or more photos. They go into {1}.", stageWord(addStage)),
     pgPhAdd: (e: { target?: { files?: FileList | null; value?: string } }) => {

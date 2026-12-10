@@ -68,6 +68,8 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   { route: /^GET \/pricebook\/costs$/, path: /./, only: "gc", why: "the General contractor's supplier prices and labor rates (what the company pays, never a customer rate)" },
   { route: /^(GET \/pricebook|(POST|PATCH) \/pricebook\/products(\/:id(\/(prices|flags|restore))?)?)$/, path: /^(\.lines\[\d+\]\.products\[\d+\]|\.product)?\.(unitPrice|lastGood\.|history\[\d+\]\.)/, only: "gc", why: "the General contractor's supplier prices on the Pricebook (plan 1.4c rule 3, A43 review round 2); never a customer rate, margin or overhead" },
   { route: /^GET \/projects\/:id\/materials$/, path: /^\.orders\[\d+\]\.(lines\[\d+\]\.)?(unitPrice|lineTotal|total|supplierCosts)\b/, why: "purchase prices and totals on his own Materials screen" },
+  // A35b (2026-12-10): a store receipt's totals on his own Materials screen: what the company paid the store, never a customer amount.
+  { route: /^GET \/projects\/:id\/materials$/, only: "gc", path: /^\.orders\[\d+\]\.receipts(\[\d+\]\.(subtotal|tax|total|rebate|costEntryId))?$/, why: "A35b: a receipt's subtotal, tax, total, rebate and the cost entry it wrote (purchase costs are his)" },
   // A35 (2026-12-10): the Costs tab is his. The price paid on a purchase and the job's costs by state are purchase and labor costs
   // (permissions.md dated line 2: he sees purchase costs, supplier prices and labor rates), never a customer amount; the contract,
   // profit, margin and commission stay out of his answer (tests/integration/a35-materials.test.ts, check e).

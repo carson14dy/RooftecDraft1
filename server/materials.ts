@@ -101,6 +101,13 @@ function amountIn(body: Record<string, unknown>, key: string): Cents {
   return cents;
 }
 
+/** Dollars as text for a figure that may be $0.00 (a receipt's tax or rebate). */
+function amountOrZeroIn(body: Record<string, unknown>, key: string): Cents {
+  const v = body[key];
+  if (typeof v !== "string" || !AMOUNT.test(v)) throw new HttpError(400, "invalid", `${key} is dollars as text, such as 0.00, with at most two decimals.`, { field: key });
+  return dollars(v);
+}
+
 const money = (m: Maybe<bigint>) => (m.known ? { known: true as const, cents: m.value.toString() } : { known: false as const, reason: m.reason });
 const sha = (value: unknown) => sha256Hex(canonicalJson(value));
 
@@ -302,6 +309,30 @@ interface LineRow {
   reorder_of_line_id: string | null;
   ordered_n: bigint | null;
 }
+interface ReceiptRow {
+  id: string;
+  order_id: string;
+  subtotal_cents: string;
+  tax_cents: string;
+  total_cents: string;
+  rebate_cents: string | null;
+  occurred_on: string;
+  job_document_id: string | null;
+  cost_entry_id: string;
+}
+const RECEIPT_COLS = "r.id, r.order_id, r.subtotal_cents::text, r.tax_cents::text, r.total_cents::text, r.rebate_cents::text, to_char(r.occurred_on, 'YYYY-MM-DD') as occurred_on, r.job_document_id, r.cost_entry_id";
+/** A receipt as a screen reads it: its three amounts are always known; the rebate is an expected figure (null when none), never counted. */
+const receiptView = (r: ReceiptRow) => ({
+  id: r.id,
+  orderId: r.order_id,
+  subtotal: r.subtotal_cents,
+  tax: r.tax_cents,
+  total: r.total_cents,
+  rebate: r.rebate_cents,
+  occurredOn: r.occurred_on,
+  jobDocumentId: r.job_document_id,
+  costEntryId: r.cost_entry_id,
+});
 interface EventRow {
   id: string;
   line_id: string;
@@ -367,6 +398,7 @@ interface OrdersData {
   lines: LineRow[];
   events: EventRow[];
   costs: SupplierCostRow[];
+  receipts: ReceiptRow[];
   /** The suppliers the orders have now, by id; shown only with purchase.read. */
   suppliers: Map<string, SupplierRow>;
 }
@@ -391,7 +423,11 @@ async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): P
        from supplier_cost_event s where s.order_id = any($1::uuid[]) order by (s.kind <> 'supplier_invoice'), s.created_at, s.id`,
     [ids],
   );
-  return { orders, lines, events, costs, suppliers };
+  const { rows: receipts } = await c.query<ReceiptRow>(
+    `select ${RECEIPT_COLS} from material_receipt r where r.order_id = any($1::uuid[]) order by r.created_at, r.id`,
+    [ids],
+  );
+  return { orders, lines, events, costs, receipts, suppliers };
 }
 
 /**
@@ -499,6 +535,8 @@ function ordersView(actor: Actor, data: OrdersData) {
       effectiveSupplier: o.effective_supplier_id !== null && data.suppliers.has(o.effective_supplier_id) ? supplierView(data.suppliers.get(o.effective_supplier_id)!) : null,
       total: money(total),
       supplierCosts: rows.map((s) => ({ id: s.id, kind: s.kind, amount: s.amount_cents, invoiceId: s.invoice_id, occurredOn: s.occurred_on, jobDocumentId: s.job_document_id })),
+      // A35b: the order's receipts, oldest first; the last is the one that counts. Only with purchase.read (this branch).
+      receipts: data.receipts.filter((r) => r.order_id === o.id).map(receiptView),
       supplierCost: supplier,
     };
   });
@@ -1152,6 +1190,63 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       [orderId, kind, amount.toString(), invoiceId, occurredOn, jobDocumentId, key, requestSha256],
     );
     return { status: 201, body: { supplierCost: view(rows[0]!) } };
+  }));
+
+  // A store receipt's totals on an order (A35b, migration 123). A receipt is the order's job cost: it writes the order's committed cost entry
+  // (line "materials") for its total, correcting the order's current committed entry when it has one, so the latest receipt counts and
+  // nothing counts twice. Supplier invoices, credits and payments write no cost entry. The rebate is an expected figure and never counts.
+  api.post("/material-orders/:id/receipts", route("material.manage", async (req, actor, c) => {
+    const orderId = idParam(req);
+    if (!can(actor, "cost.record")) throw new HttpError(403, "forbidden", "You cannot record costs.");
+    const b = obj(req.body);
+    const key = idempotency(b);
+    const subtotal = amountIn(b, "subtotal");
+    const tax = amountOrZeroIn(b, "tax");
+    const total = amountIn(b, "total");
+    const rebate = b.rebate === undefined || b.rebate === null ? null : amountOrZeroIn(b, "rebate");
+    if (subtotal + tax !== total) throw new HttpError(400, "invalid", "The total is the subtotal plus the tax.", { field: "total" });
+    const occurredOn = dayIn(b, "occurredOn");
+    const jobDocumentId = uuidIn(b, "jobDocumentId", true);
+    const requestSha256 = sha({ kind: "material_receipt", orderId, subtotal: subtotal.toString(), tax: tax.toString(), total: total.toString(), rebate: rebate?.toString() ?? null, occurredOn, jobDocumentId });
+    const exists = await c.query<{ project_id: string }>("select project_id from material_order where id = $1", [orderId]);
+    if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    const projectId = exists.rows[0].project_id;
+    await lockProjectAgreements(c, projectId);
+    await lockOrder(c, orderId);
+    const view = async (id: string) => {
+      const { rows } = await c.query<ReceiptRow>(`select ${RECEIPT_COLS} from material_receipt r where r.id = $1`, [id]);
+      return receiptView(rows[0]!);
+    };
+    const prior = await c.query<{ id: string; request_sha256: string }>("select id, request_sha256 from material_receipt where idempotency_key = $1", [key]);
+    if (prior.rows[0]) {
+      if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
+      return { status: 200, body: { receipt: await view(prior.rows[0].id), replayed: true } };
+    }
+    // The entry this receipt corrects: the order's committed materials entry that nothing corrects yet. Typed entries on the line add up, so
+    // two of them cannot both be superseded by one correction: that is refused rather than counted twice.
+    const { rows: heads } = await c.query<{ id: string; posts_to_project_id: string }>(
+      `select e.id, e.posts_to_project_id from cost_entry e
+        where e.project_id = $1 and e.material_order_id = $2 and e.line_key = 'materials' and e.state = 'committed' and e.kind = 'material' and e.crew_member_id is null
+          and not exists (select 1 from cost_entry n where n.corrects_id = e.id)
+        order by e.created_at, e.id`,
+      [projectId, orderId],
+    );
+    if (heads.length > 1) {
+      throw new HttpError(409, "committed_entries_many", "This order has more than one committed materials cost entered by hand, so a receipt cannot replace them. Correct them first.");
+    }
+    const target = heads[0] ?? null;
+    await refuseUnlessOpen(c, orderGate, projectId, target ? ["hold"] : ["hold", "closed"]);
+    const entry = await c.query<{ id: string }>(
+      `insert into cost_entry (company_id, project_id, posts_to_project_id, line_key, state, amount_cents, material_order_id, kind, corrects_id, note, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2, 'materials', 'committed', $3::bigint, $4, 'material', $5, 'From a receipt', $6, $7) returning id`,
+      [projectId, target?.posts_to_project_id ?? projectId, total.toString(), orderId, target?.id ?? null, "receipt:" + sha256Hex(key), sha({ kind: "receipt_cost_entry", requestSha256 })],
+    );
+    const { rows } = await c.query<{ id: string }>(
+      `insert into material_receipt (company_id, order_id, subtotal_cents, tax_cents, total_cents, rebate_cents, occurred_on, job_document_id, cost_entry_id, idempotency_key, request_sha256)
+       values (app_company_id(), $1, $2::bigint, $3::bigint, $4::bigint, $5::bigint, $6::date, $7, $8, $9, $10) returning id`,
+      [orderId, subtotal.toString(), tax.toString(), total.toString(), rebate?.toString() ?? null, occurredOn, jobDocumentId, entry.rows[0]!.id, key, requestSha256],
+    );
+    return { status: 201, body: { receipt: await view(rows[0]!.id), costEntryId: entry.rows[0]!.id, corrects: target?.id ?? null } };
   }));
 
   // ---------- suppliers ----------

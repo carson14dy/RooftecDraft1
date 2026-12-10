@@ -7,6 +7,7 @@ import {
 import { modelOf, NO_UI, type UiState } from "../../app/pages/project/materials/bag";
 import type { EventView, Figures, LineView, MaterialsBody, OrderView, ScheduleEntry } from "../../app/pages/project/materials/data";
 import { acceptSubstitution, chooseFulfilment, saveSheet, type SaveEnv } from "../../app/pages/project/materials/save";
+import { gatesOf } from "../../app/pages/project/materials/sheets";
 
 // A35a P3: what the page sends. The bodies are read against the server's own routes (server/materials.ts, server/production.ts); the writes run
 // against a fake fetch that records each request. Synthetic data only.
@@ -194,6 +195,22 @@ describe("Confirm delivery and Move delivery", () => {
     expect(calls[0]!.path).toBe(`/api/projects/${id(99)}/job-documents`);
     expect(calls[0]!.headers).toMatchObject({ "x-rooftec-kind": "delivery_photo", "content-type": "application/pdf", "x-rooftec-file-name": "slip.pdf" });
     expect(calls[1]!.body).toMatchObject({ kind: "delivery", status: "confirmed", expectedHeadEntryId: id(70), confirmationNote: "Called the yard", confirmationDocumentId: id(80), crewMemberId: id(71) });
+  });
+
+  it("A35b: for the General contractor no file is filed and none is named, even when one was chosen: the route refuses him delivery photos (403), so Confirm goes without it", async () => {
+    const file = { name: "slip.pdf", type: "application/pdf", size: 12, arrayBuffer: async () => new TextEncoder().encode("%PDF-1.4 x").buffer as ArrayBuffer };
+    const { f, calls } = fake();
+    const o = await saveSheet({ ...env({ orders: [placed()], dv: entry({ crewMemberId: id(71) }), f, files: { confirm: file }, ui: { sheet: "conf", f: { note: "Called the yard" } } }), noConfirmFile: true });
+    expect(o).toEqual({ done: true, notice: "Delivery confirmed." });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.path).toBe(`/api/projects/${id(99)}/schedule-entries`);
+    expect(calls[0]!.body).toMatchObject({ kind: "delivery", status: "confirmed", confirmationNote: "Called the yard" });
+    expect(calls[0]!.body).not.toHaveProperty("confirmationDocumentId");
+  });
+
+  it("A35b: only the Owner and an Admin have Confirm delivery's file", () => {
+    expect(gatesOf("owner_admin", null, null).confirmFile).toBe(true);
+    for (const r of ["general_contractor", "project_manager", "estimator", "crew"] as const) expect(gatesOf(r, null, true).confirmFile, r).toBe(false);
   });
 
   it("does not file the file twice when the confirm is refused and tried again", async () => {

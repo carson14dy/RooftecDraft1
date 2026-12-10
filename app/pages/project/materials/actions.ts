@@ -261,7 +261,7 @@ export function fileProblem(file: { name: string; type: string; size: number }):
 }
 export const sizeText = (n: number): string => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 
-/** File a delivery photo on the job (the General contractor files any kind but a supplier file on a job assigned to him). The key follows the file, so a retry finds the same document. */
+/** File a delivery photo on the job (the Owner and an Admin; the route refuses the General contractor, so the page sends him no file). The key follows the file, so a retry finds the same document. */
 export async function uploadDeliveryPhoto(f: Fetch, jobId: string, file: PickedFile, key: string): Promise<Done<{ document: { id: string } }>> {
   const bytes = await file.arrayBuffer();
   const type = DOC_TYPES.includes(file.type) ? file.type : /\.pdf$/i.test(file.name) ? "application/pdf" : /\.png$/i.test(file.name) ? "image/png" : "image/jpeg";

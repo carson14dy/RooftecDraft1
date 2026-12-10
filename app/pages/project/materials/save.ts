@@ -26,6 +26,8 @@ export interface SaveEnv {
   dv: ScheduleEntry | null;
   /** The delivery entry that heads its kind, a cancelled one included: every write names it as `expectedHeadEntryId` (the server answers schedule_moved otherwise). */
   head: ScheduleEntry | null;
+  /** The General contractor may not file a delivery photo (job-documents refuses him, 403): Confirm delivery files no file for him, and sends none. */
+  noConfirmFile?: boolean;
 }
 
 export type Outcome =
@@ -97,12 +99,12 @@ async function saveConfirm(env: SaveEnv): Promise<Outcome> {
   const note = (ui.f.note ?? "").trim();
   const err: Record<string, string> = {};
   if (!note) err.note = t("Say who confirmed it and how.");
-  const file = env.files.confirm;
+  const file = env.noConfirmFile ? undefined : env.files.confirm;
   if (file && fileProblem(file)) err.file = fileProblem(file);
   if (Object.keys(err).length) return fail(err);
   const head = headOf(dv);
   if (!head) return { done: false, msg: t("There is no delivery day to confirm."), stale: true };
-  const doc = await fileOf(env, "confirm");
+  const doc = env.noConfirmFile ? { id: null } : await fileOf(env, "confirm");
   if ("err" in doc) return { done: false, msg: doc.err };
   const key = keyFor(env.keys, "conf:" + head.id, { note, doc: doc.id });
   const r = await writeSchedule(env.f, env.jobId, confirmBody(key, head, note, doc.id));

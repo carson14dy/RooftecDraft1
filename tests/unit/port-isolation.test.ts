@@ -35,6 +35,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
  */
 const LET_IN_SETTINGS: Record<string, readonly string[]> = {
   "app/pages/settings/SettingsPage.tsx": ["app/ui/generated/_pages/Settings", "app/ui/generated/_shell/Sheets"],
+  "app/pages/project/materials/Materials.tsx": ["app/ui/generated/_shell/Sheets"], // A35a: the kit sheets P-73, P-75 and P-76
 };
 /** A21: the Tools page's generated page parts, by exact file and only from the one file that draws them. */
 const LET_IN_TOOLS: Record<string, readonly string[]> = {

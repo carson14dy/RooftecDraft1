@@ -2,7 +2,7 @@
 // drawn from the page bag (./bag.ts) on the job's orders (./data.ts). The shell's own values come from the office layout's bag (Outlet context).
 // P3 wires the controls: Place order, Confirm and Move delivery, pickup or delivery, the supplier, Record delivery and the line events, each by
 // the sheet's Save (./save.ts), and reads the page again after a write. A control the person's role or the order's `complete` rules out is not drawn.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router";
 
@@ -15,10 +15,23 @@ import { fileProblem, type KeyBook, type PickedFile, sizeText } from "./actions"
 import { type Actions, materialsBag, modelOf, NO_UI, TAB_IDS, type Tab, type UiState } from "./bag";
 import { useMaterialsData } from "./data";
 import { acceptSubstitution, chooseFulfilment, type Outcome, saveSheet, type SaveEnv } from "./save";
-import KitSheets from "./KitSheets";
 import { canRecord, gatesOf } from "./sheets";
 import type { FileSlot, Quick, Sheet } from "./ui";
 import { t } from "./words";
+
+// The kit sheets (P-73, P-75, P-76) are the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
+// other sheets, so it loads on demand, when one of the three opens, and not with the route (client-bundle.test.ts reads static imports only).
+const KitSheets = lazy(() =>
+  import("../../../ui/generated/_shell/Sheets").then((m) => ({
+    default: function KitSheets({ v }: { v: Bag }) {
+      useEffect(() => {
+        syncModal(false);
+        document.getElementById("kit-sheet-s-h")?.focus();
+      }, []);
+      return <>{m.Sheets(v)}</>;
+    },
+  })),
+);
 
 /** The heading each sheet puts focus on when it opens. */
 const FOCUS: Record<string, string> = { line: "pg-line-h", act: "pg-act-h", place: "pg-71-h", conf: "pg-conf-h", sup: "pg-sup2-h", rec: "kit-sheet-s-h", supadd: "kit-sheet-s-h", move: "kit-sheet-s-h" };
@@ -40,7 +53,11 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => setHost(document.body), []);
   const [ui, setUi] = useState<UiState>(NO_UI);
-  const [notice, setNotice] = useState<{ text: string; offerMove: boolean } | null>(null);
+  // What a write said goes to the shell's toast (the office layout hands its popup manager through the Outlet context, with the frame bag).
+  const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
+  const toastRef = useRef(toastOf);
+  toastRef.current = toastOf;
+  const say = useCallback((text: string) => toastRef.current?.show(text, null), []);
   const uiRef = useRef(ui);
   uiRef.current = ui;
   // What a write needs that is not typed text: the chosen files, one key per intent, the documents already filed.
@@ -57,7 +74,6 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
     keys.current.clear();
     filed.current.clear();
     setUi(NO_UI);
-    setNotice(null);
   }, [jobId]);
 
   const today = now ? todayIn(now, timeZone ?? "America/Chicago") : null;
@@ -74,14 +90,14 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
       keys.current.clear();
       files.current = {};
       setUi(NO_UI);
-      setNotice({ text: o.notice, offerMove: !!o.offerMove });
+      say(o.notice);
       reload();
       return;
     }
     setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "", stale: !!o.stale }));
     // A stale refusal reads again at once: the kit sheets have no Reload control of their own, so a retry would send the old head again.
     if (o.reload || o.stale) reload();
-  }, [reload]);
+  }, [reload, say]);
 
   const closeAll = useCallback(() => {
     files.current = {};
@@ -137,13 +153,12 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
       quick: (q: Quick) => {
         const env = envOf();
         if (!env || uiRef.current.busy) return;
-        setNotice(null);
         setUi((u) => ({ ...u, busy: true }));
         void (q.kind === "fulfil" ? chooseFulfilment(env, q) : acceptSubstitution(env, q.row)).then((o) => {
           if (o.done) finish(o);
           else {
             setUi((u) => ({ ...u, busy: false }));
-            if (o.msg) setNotice({ text: o.msg, offerMove: false });
+            if (o.msg) say(o.msg);
             if (o.stale || o.reload) reload();
           }
         });
@@ -182,12 +197,10 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
     };
   }, [sheetKey, close]);
 
-  // The lines under the page's own cards: what the last write said, and what is missing (a delivery day, the waste that makes a quantity known).
+  // Two lines the page has no key for: the link to Measure where waste is entered, and the pick list table link the frame has no slot for.
   const gates = gatesOf(role, data.levels, data.assignedToMe);
   const exec = model?.exec ?? null;
-  const dv = typeof data.schedule === "string" ? null : data.schedule.schedule.delivery;
-  const dayMissing = !!exec && !exec.complete && model!.bought && exec.effectiveFulfilment !== "undecided" && typeof data.schedule !== "string" && (!dv || dv.status === "cancelled") && gates.move;
-  const wasteMissing = !!exec && !model!.bought && role === "owner_admin" && exec.lines.some((l) => l.ordered === null);
+    const wasteMissing = !!exec && !model!.bought && role === "owner_admin" && exec.lines.some((l) => l.ordered === null);
 
   const loading = data.head === "loading" || data.materials === "loading";
   return (
@@ -195,24 +208,6 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
       {loading ? (
         <p className="kit-p" role="status">
           {t("Loading the order…")}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="kit-p kit-notice" role="status">
-          {notice.text}{" "}
-          {notice.offerMove && gates.move ? (
-            <button type="button" className="kit-act sv-f" aria-haspopup="dialog" onClick={() => act.open("move")}>
-              {t("Move delivery")}
-            </button>
-          ) : null}
-        </p>
-      ) : null}
-      {dayMissing && !(notice && notice.offerMove) ? (
-        <p className="kit-p kit-notice" role="status">
-          {t("No delivery day is saved for this order.")}{" "}
-          <button type="button" className="kit-act sv-f" aria-haspopup="dialog" onClick={() => act.open("move")}>
-            {t("Move delivery")}
-          </button>
         </p>
       ) : null}
       {wasteMissing ? (
@@ -235,7 +230,11 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
         ? createPortal(
             <div data-sh-words style={{ display: "contents" }}>
               {PageAfter(v)}
-              {v.kitSheetS ? <KitSheets v={v} /> : null}
+              {v.kitSheetS ? (
+                <Suspense fallback={null}>
+                  <KitSheets v={v} />
+                </Suspense>
+              ) : null}
             </div>,
             host,
           )

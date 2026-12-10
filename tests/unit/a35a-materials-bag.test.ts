@@ -253,8 +253,10 @@ describe("the Order card", () => {
     expect(at(entry())).toMatchObject({ pgDelOn: true, pgDelLine: "Delivery on Dec 18, 2026", pgDelTag: "tentative", pgDelCls: "pg-ent", pgDelNote: "", pgConfOn: true, pgMoveOn: true });
     expect(at(entry({ status: "confirmed", confirmationNote: "By phone with the yard" }))).toMatchObject({ pgDelTag: "confirmed", pgDelCls: "pg-ent is-confirmed", pgDelNote: "Confirmed how: By phone with the yard", pgDelTagCls: "kit-pill is-sent" });
     expect(at(entry({ rescheduleReason: "weather" }))).toMatchObject({ pgDelNote: "Moved for weather. A move clears the confirmation." });
-    expect(at(null)).toMatchObject({ pgDelOn: false });
-    expect(at(entry({ status: "cancelled" }))).toMatchObject({ pgDelOn: false });
+    // No day saved (Place order's second write failed): the delivery line says so and Move delivery sets the day; there is nothing to confirm.
+    expect(at(null)).toMatchObject({ pgDelOn: true, pgDelLine: "No delivery day is saved for this order.", pgDelTag: "not set", pgMoveOn: true, pgConfOn: false });
+    expect(at(entry({ status: "cancelled" }))).toMatchObject({ pgDelOn: true, pgDelLine: "No delivery day is saved for this order." });
+    expect(bagOf(data(body([o]), { schedule: "denied" }))).toMatchObject({ pgDelOn: false });
   });
 
   it("reads the server's effective supplier id and mode, and the full supplier record only when it came with the order", () => {
@@ -499,7 +501,7 @@ describe("no design sample reaches the bag's output", () => {
 
 describe("the page's words", () => {
   it("has every fixed sentence this page writes in both word files, with the same markers", () => {
-    const files = ["bag", "sheets", "save", "actions", "data"].map((f) => `app/pages/project/materials/${f}.ts`).concat(["Materials", "KitSheets"].map((f) => `app/pages/project/materials/${f}.tsx`));
+    const files = ["bag", "sheets", "save", "actions", "data"].map((f) => `app/pages/project/materials/${f}.ts`).concat(["Materials"].map((f) => `app/pages/project/materials/${f}.tsx`));
     const found = new Set<string>();
     for (const f of files) for (const m of read(f).matchAll(/\bt[p]?\(\s*"((?:[^"\\]|\\.)*)"/g)) found.add(JSON.parse(`"${m[1]}"`));
     expect(found.size).toBeGreaterThan(60);

@@ -384,6 +384,8 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
 
   // ---- the delivery line and the pickup line
   const delShown = m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "delivery" && !!dv;
+  // A delivery with no day saved (Place order's second write failed): the delivery line says so, and its Move delivery button sets the day.
+  const noDay = m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "delivery" && scheduleRead && !dv;
   const conf = dv?.status === "confirmed";
   const moved = dv?.rescheduleReason && !conf ? MOVED[dv.rescheduleReason] ?? "" : "";
 
@@ -541,7 +543,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     pgOrPill: pill[0], pgOrPillCls: pill[1], pgBought: m.bought, pgBoughtLine: boughtLine, pgBoughtMeta: boughtMeta,
     pgHoldOn: m.held, pgHoldReasons: holdReasons,
     pgFulOn: !!exec, pgFulRead: !!exec, pgFulWord: word,
-    pgDelOn: delShown, pgDelCls: "pg-ent" + (conf ? " is-confirmed" : ""), pgDelLine: dv ? tp("Delivery on {1}", day(dv.startsOn)) : "", pgDelTag: conf ? t("confirmed") : t("tentative"), pgDelTagCls: conf ? "kit-pill is-sent" : "kit-pill is-draft pg-pu",
+    pgDelOn: delShown || noDay, pgDelCls: "pg-ent" + (conf ? " is-confirmed" : ""), pgDelLine: dv ? tp("Delivery on {1}", day(dv.startsOn)) : noDay ? t("No delivery day is saved for this order.") : "", pgDelTag: noDay ? t("not set") : conf ? t("confirmed") : t("tentative"), pgDelTagCls: conf ? "kit-pill is-sent" : "kit-pill is-draft pg-pu",
     pgDelNote: conf && dv?.confirmationNote ? tp("Confirmed how: {1}", dv.confirmationNote) : moved,
     pgPickOn: m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "pickup", pgPickLine: tp("The pickup is at {1}", supName ?? t("the store")) + ` · ${dv ? day(dv.startsOn) : t("day not set")}`,
     pgRdWord: rd[0], pgRdCls: rd[0] === t("Ready") ? "kit-pill is-sent" : "kit-pill is-failed", pgRdWhy: rd[1], pgRdHref: tabHref("production"), pgRdLink: mayOpen("production"),
@@ -558,7 +560,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     shp: { PGLINE: !!row && ui.sheet === "", PGACT: ui.sheet === "act", PG71: ui.sheet === "place", PGCONF: ui.sheet === "conf", PGSUP: ui.sheet === "sup" }, shCloseBtn: act.closeSheet, shScrim: act.closeSheet,
     pgLnName: row?.label ?? "", pgLnFacts: facts, pgLnHist: hist, pgLnRead: !!row, pgLnReadT: "", pgLnFlag: flag, pgLnFlagOn: !!flag,
     // The Order card's buttons, the Supplier card's, the line sheet's actions and every sheet that records (./sheets.ts).
-    ...sheetKeys({ jobNumber: head.jobNumber, gates, ui, act, m, body, exec, dv, today: i.now ? todayIn(i.now, zone ?? "America/Chicago") : null, sup, usd, day, rowOf: (id) => m.rows.find((r) => r.id === id) }),
+    ...sheetKeys({ jobNumber: head.jobNumber, gates, ui, act, m, body, exec, dv, scheduleRead, today: i.now ? todayIn(i.now, zone ?? "America/Chicago") : null, sup, usd, day, rowOf: (id) => m.rows.find((r) => r.id === id) }),
   };
 }
 

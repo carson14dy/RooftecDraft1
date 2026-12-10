@@ -34,6 +34,8 @@ export interface SheetCtx {
   body: MaterialsBody;
   exec: OrderView | null;
   dv: ScheduleEntry | null;
+  /** The schedule was read (a day that is not there is then "not set", not unknown). */
+  scheduleRead: boolean;
   today: string | null;
   sup: SupplierView | null | "withheld";
   usd: (cents: string | bigint) => string;
@@ -71,12 +73,13 @@ export function sheetKeys(c: SheetCtx): Bag {
   const placeWhy = held ? t("Resolve the agreement hold first") : exec && known === 0 ? t("No line has a known quantity yet, so nothing can be ordered.") : "";
   const mayFul = gates.place && !!exec && exec.fulfilment === "undecided" && !exec.complete;
   const delShown = m.bought && !!exec && !exec.complete && exec.effectiveFulfilment === "delivery" && !!c.dv;
+  const noDay = m.bought && !!exec && !exec.complete && exec.effectiveFulfilment === "delivery" && c.scheduleRead && !c.dv;
   const out: Bag = {
     pgPlaceOn: !!exec && !m.bought && gates.place, pgPlaceRead: !!exec && !m.bought && !gates.place, pgPlaceReadText: t("Not ordered yet. The Owner or the General contractor places the order."),
     pgPlaceWhy: placeWhy, pgPlaceOff: placeWhy !== "" || ui.busy, pgPlaceGo: () => act.open("place"),
     pgFulDo: mayFul, pgFulRead: !!exec && !mayFul, pgFulOff: false,
     pgFuls: (["pickup", "delivery", "undecided"] as const).map((v) => ({ label: v === "pickup" ? t("Pickup") : v === "delivery" ? t("Delivery") : t("Undecided"), pressed: exec && exec.effectiveFulfilment === v ? "true" : "false", pick: () => act.quick({ kind: "fulfil", value: v }) })),
-    pgConfOn: delShown && c.dv!.status !== "confirmed" && gates.sched, pgMoveOn: delShown && gates.move, pgConfGo: () => act.open("conf"), pgMoveGo: () => act.open("move"),
+    pgConfOn: delShown && c.dv!.status !== "confirmed" && gates.sched, pgMoveOn: (delShown || noDay) && gates.move, pgConfGo: () => act.open("conf"), pgMoveGo: () => act.open("move"),
     pgSupChange: gates.place && !!exec && !exec.complete && !!c.sup && c.sup !== "withheld", pgSupAdd: gates.place, pgSupChangeGo: () => act.open("sup", { f: { sup: exec?.effectiveSupplierId ?? "" } }), pgSupAddGo: () => act.open("supadd", { f: { kind: "menards" } }),
   };
 

@@ -25,6 +25,10 @@ Brief: `docs/briefs/a28-project-frame.md`. Pull request 112. The re-pin has its 
 - **After a cancelled agreement** the page says "Agreement cancelled" for the clock line, the lien and the contract, and Collected reads that agreement's ledger.
 - **Retire "Other"** takes no typed words, because the route stores none.
 
+## Open items list
+
+- Removed three lines from `docs/plan/open-items.md`, as the fixing task does ("Screen done", 4.1). They were K4, the stale-edit alert names the person and the time, and K4 focus after Reload latest, both shown in the frame's Retire dialog. The third was K6, focus on the first reason when Confirm has none, fixed in the frame's own dialog; the `app/kit` hooks are unchanged.
+
 ## Open items
 
 - **Old hub features not carried:** the old page's 8-stage tracker, its stat tiles, its workspace and Planned tiles, and the "Back to Maps" panel for Sales. The 12-step track and the frame replace them.

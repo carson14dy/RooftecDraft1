@@ -115,7 +115,16 @@ Part 2 is A41b, the first live slice. What the draft's map does beyond it become
 - **The mount.** `MapHost` is portalled into `#kit-map`, opaque and covering the design's sample svg. When it fails, `kitMapShow` is false and the board shows `pgMapDown`. The spec is in `types.ts`.
 - **The step on a card** comes from `/api/pipeline`, matched by address when the property has exactly one open job. The accountable person reads "unknown", because no route gives member names to the page.
 - **A tap on a building** with a company property shows that property's card and the building sections. A building with no company property shows the building sections only, with "New lead here" offered through `lead.create`.
-- **The radar grid** stays off in A41b (A41c). The Storms tab shows days and reports.
+- **The radar grid** is live, through `MapView` (see the plan gate below).
+
+### Plan gate, part 2 (2026-12-10): the conditions settled
+- **"about 2 ft per pixel"** (Maps.tsx:379) stays a literal. NAIP is 0.6 m per pixel (`app/map/aerial.ts:10`), about 1.97 ft.
+- **`MapHost` wraps `MapView`** (`app/components/MapView.tsx`) and does not copy it. `MapView` already takes `buildings.onSelect` (the building uuid) and `storms: { reports, radar }`, so the radar grid comes along and the Storms link may move. `MapView.tsx` is kept and edited by no ticket. The radar grid is live in A41b, so the earlier "radar off" reading is withdrawn.
+- **Under the cover.** `KitMap` (`app/ui/generated/_shell/KitMap.tsx`) draws only the design's road paths, plus pins and labels from `v.kitMap`. The values builder sets `kitMapShow` true and a minimal `kitMap` object: no pins, an `aria` label "Map", the road, street, band, hail, wind and aerial style keys set to `display:none`, and no pointer or key handlers. So no sample pin, label or path shows or is focusable under `MapHost`. T5 owns those keys, and a unit test checks them.
+- **The client-bundle exemption is the first loosening of that guard.** A25a left `client-bundle.test.ts` unchanged, and A49 said not to loosen it. T8 exempts exactly the two selectors in `Maps-*.css`, with their occurrence count, so a new sample id in that file still fails. The lane approves it and names it in its report to the coordinator.
+- **The step on a card:** `/api/pipeline` is joined by job id wherever the page has one, from the drawer's jobs. Otherwise it is joined by address only when the match is one-to-one on both sides; anything else reads "unknown".
+- **The pixel cases for the re-pin**, run locally in the pinned browser image on T0's head (2026-12-10): 16 of 16 Maps pixel cases at 0 different pixels. The Maps canvas checks: 8 passed, and the 2 design-detector checks skipped because `CANVAS_DETECTOR` was not set.
+- **T8 also owns** the end-to-end specs that click the nav's Maps or storms link: `tests/e2e/design-cream-shell.spec.ts:304` and `tests/e2e/a4-office-links*.spec.ts`.
 
 ### The door to `/maps` (2026-12-10, the lane, under "recommended")
 - The nav's Maps link and its storms link (`app/shell/links.ts:73,195`) move to `/maps`, because `/maps` is the designed Maps page.
@@ -149,7 +158,7 @@ Part 2 is A41b, the first live slice. What the draft's map does beyond it become
   - Check: the unit file.
 - **T7, the map host.**
   - Owns `app/pages/maps/MapHost.tsx` and its unit test.
-  - It follows `MapView.tsx` and does not touch `MapView.tsx` itself.
+  - It wraps `MapView`, portalled into `#kit-map`, and does not edit `MapView.tsx`.
   - Check: the unit file and `tests/unit/map-layers.test.ts`.
 - **T8, the page, route, guards and holes.**
   - Owns `app/pages/maps/MapsPage.tsx`, `app/routes/maps.tsx`, `app/routes/maps-credits.tsx`, the `app/routes.ts` entries, the two link lines in `app/shell/links.ts`, the port-isolation allowlist line, the client-bundle exemption, the holes and re-pin in `design/canvas/v1/Maps.dc.html` with its `SHA256SUMS`, the `server/notifications.ts` href with its test line, the words files, and `tests/e2e/a41-maps.spec.ts`.

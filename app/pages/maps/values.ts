@@ -76,7 +76,7 @@ const failed = (l: MapsLoad<unknown>) => l.status === "unavailable" || l.status 
 const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 const keyOf = (address: string | null, unit: string | null, city: string | null) => (norm(address) === "" ? "" : `${norm(address)}|${norm(unit)}|${norm(city)}`);
 
-/** "4812 S Larkspur Ave, Unit 2", or "Address unknown". */
+/** "4812 S Example Ave, Unit 2", or "Address unknown". */
 function addressOf(p: Pick<MapsProperty, "address_line" | "unit">): string {
   const a = (p.address_line ?? "").trim();
   if (!a) return "Address unknown";
@@ -274,7 +274,8 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
   const jobs = drawer?.jobs ?? [];
   const jobRow = jobs.map((j) => joins.byJob(j.id)).find((r): r is PipelineRowLite => r !== null) ?? (row ? stepOfRow(row) : null);
   const drawerWatched = drawer?.watched ?? null;
-  const watchedId = propId ? ringed.get(propId) ?? null : null;
+  // The watch's own id comes with the drawer's watched answer (the ring knows addresses by property, not the drawer's building).
+  const watchedId = drawer?.watched?.id ?? null;
   const actionIds = new Set((drawer?.actions ?? []).map((a) => a.id));
   const canTag = actionIds.has("change_tag");
   const permits = permitRows(drawer, canTag);
@@ -286,6 +287,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
   const ageSrc = [hist?.state === "unverified" && hist.message ? `${hist.message}.` : "", prov ? `From stored City data, ${prov}. Never printed on a customer paper.` : "", ...ownerLines.map((l) => (/[.]$/.test(l) ? l : `${l}.`))].filter(Boolean).join(" ");
   const first = jobs[0] ?? null;
   const km = ok(data.watched) ? data.watched.data.km : null;
+  const dirPoint = drawer ? { lat: drawer.building.lat, lng: drawer.building.lng } : row && row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null;
   const pgDrawerFailed = state.selectedBuildingId !== null && failed(drawerLoad);
 
   const pgP: Bag = drawerOpen
@@ -393,12 +395,12 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
     pgPinTap: noop, pgPinCancel: writeOnly(actions.cancelPin),
     pgMe: state.me === "shown", pgMeOff: state.me === "refused", pgNoCol: false, pgLayers,
     pgLocYes: actions.locate, pgLocNo: () => actions.open(null),
-    pgDir: noop, // opens the maps app: a page-side link (no route, no action in the contract)
+    pgDir: dirPoint && actions.directions ? () => actions.directions!(dirPoint) : noop, // the page opens a maps link at the point; no name or address is sent
     pgIndexLine, pgCredits: () => actions.open("PG-CREDITS"), pgCredX: popup === "PG-CREDITS" ? "true" : "false", pgCreditRows: creditRows,
 
     // Property panel
     pgP, pgUnwatch: canLead && watchedId ? () => actions.unwatch(watchedId) : noop,
     pgTagOpen: state.tagOpen && canTag, pgTagX: state.tagOpen ? "true" : "false", pgTags: pgP.tags as Bag[], pgTagTog: canTag ? actions.toggleTagMenu : noop,
-    pgCitySite: noop, // opens the City's site in a new tab: page-side (no action in the contract)
+    pgCitySite: noop, // inert: the drawer answer carries no City link (only the action id), and none is built here
   };
 }

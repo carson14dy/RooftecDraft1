@@ -3,6 +3,9 @@
 // packages/domain/src/map-drawer.ts), not imported, so the browser bundle holds no server code. Contract only: A41b builds the rest.
 // The key table is docs/tasks/A41-maps-keys.md.
 //
+import type { MapPoint } from "../../components/MapView";
+import type { RadarGrid } from "../../map/layers";
+
 // ---- MapHostMount (T0, 2026-12-10): how the production map sits in the board ----
 // The board draws `{KitMap(v)}` (app/ui/generated/_pages/Maps.tsx:376) when `kitMapShow` is true: div#kit-map.kit-mbox, which holds the design's
 // hand-drawn sample SVG, its labels, dots and pins. In production the page sets kitMapShow = (the engine has not failed) and passes NO other
@@ -12,8 +15,10 @@
 // MapHost is a React component the page renders beside the board, not inside it. After mount it finds the box with
 // document.getElementById("kit-map") (a state set in useEffect, re-run when kitMapShow flips, so the server and first client render match) and
 // draws into it with createPortal(<div class="pg-maphost" style="position:absolute;inset:0;z-index:1;background:var(--well)">, box): one child
-// that holds the MapLibre canvas (the same code as app/components/MapView.tsx:139-153: setWorkerUrl, withAerial(rooftecStreetStyle()),
-// addBuildingLayers/addStormLayers on "load", a tap through nearestFeature -> onBuilding(id)), then the credit lines (a link to /maps/credits).
+// that is app/components/MapView.tsx itself (MapHost wraps it and does not copy it: MapLibre with withAerial(rooftecStreetStyle()), the building
+// and storm layers on "load", a tap through nearestFeature -> onBuilding(id), and its own Street/Aerial, Layers and Full screen buttons), then the
+// credit lines (a link to /maps/credits). The host marks the design's sample svg and its own Street/Aerial and zoom buttons `inert` (under the
+// cover they would take focus with nothing to show).
 // All inline styles: the page sheet is frozen. The portal is the draft's own pattern (draft/live-maps-view.ts withLiveMap puts its pieces into
 // #kit-map the same way); the design's rail, zoom cluster and pins are not drawn (A41c). When the engine fails the host calls onFail(reason), the
 // page sets mapFailure, kitMapShow turns false, the board's own "map could not start" panel (pgMapDown) replaces the box, and MapHost unmounts
@@ -35,8 +40,8 @@
 //     opens the building drawer only when the property has a building_id the page can read; else the property card draws alone, no building
 //     sections, no history (unknown, never "none").
 
-/** One server answer: still loading, read, refused (403), or not readable (error, offline). Never "empty": unknown is not none (invariant 6). */
-export type MapsLoad<T> = { status: "loading" } | { status: "ok"; data: T } | { status: "denied" } | { status: "unavailable" };
+/** One server answer: not asked for yet ("idle": no storm day or building chosen), still loading, read, refused (403), or not readable (error, offline). Never "empty": unknown is not none (invariant 6). */
+export type MapsLoad<T> = { status: "idle" } | { status: "loading" } | { status: "ok"; data: T } | { status: "denied" } | { status: "unavailable" };
 
 // ---- GET /api/properties (server/properties.ts PROPERTY_COLUMNS; the list is capped at 500, newest first)
 export interface MapsProperty {
@@ -162,7 +167,8 @@ export interface DrawerBody {
   building: DrawerBuilding;
   properties: DrawerProperty[];
   pinDistance: string;
-  watched: { since: string; by: string | null } | null;
+  /** `id` is the watch's id (what POST /api/maps/watched/:id/stop takes). */
+  watched: { id: string; since: string; by: string | null } | null;
   jobs: DrawerJob[];
   parcel?: { count: number; parcelId: string | null; address: string | null; [k: string]: unknown };
   /** Owner/Admin, Project manager, Sales only; the General contractor gets no key. */
@@ -194,14 +200,14 @@ export interface PipelineBody { rows: PipelineRowLite[]; today: string }
 export interface MapsData {
   properties: MapsLoad<MapsProperty[]>;
   stormDays: MapsLoad<StormDaysBody>;
-  /** Reports for the chosen storm day; "loading" until a day is chosen and read. */
+  /** Reports for the chosen storm day; "idle" until a day is chosen. */
   stormReports: MapsLoad<StormReportsBody>;
   stormSources: MapsLoad<StormSourcesBody>;
   credits: MapsLoad<CreditLine[]>;
   layers: MapsLoad<LayerListing[]>;
-  /** The watched ring for the chosen storm day; absent until a day is chosen. */
+  /** The watched ring for the chosen storm day; "idle" until a day is chosen. */
   watched: MapsLoad<WatchedRing>;
-  /** The drawer of the selected building; absent until one is selected. */
+  /** The drawer of the selected building; "idle" until one is selected. */
   drawer: MapsLoad<DrawerBody>;
   /** The open jobs' steps (see PipelineBody). "denied" or "unavailable": the step reads "unknown", and is never filled from a sample. */
   pipeline: MapsLoad<PipelineBody>;
@@ -274,6 +280,15 @@ export interface MapHostProps {
   onFail(reason: Exclude<MapFailure, null>): void;
 }
 
+/** What MapHost takes beside MapHostProps. Both are optional: a page that passes none draws no watched points and no radar grid. */
+export interface MapHostExtras {
+  /** The watched addresses (and, with layers.props, the company's property points), drawn as MapView's markers. */
+  points?: readonly MapPoint[];
+  radar?: RadarGrid | null;
+  /** A tap on one of `points`: the property's id. */
+  onPoint?(id: string): void;
+}
+
 /** The callbacks the values builder wires into the board. Each is a plain function: the page decides what it does (state, fetch, navigate). */
 export interface MapsActions {
   selectTab(tab: MapsTab): void;
@@ -304,6 +319,8 @@ export interface MapsActions {
   changeTag(tag: string): void;
   /** The shell's "retry" for any failed read, and the map's own retry after a failure. */
   retry(): void;
+  /** "Directions": open a maps link at this point (no name or address is sent). Optional: a page that does not offer it leaves the button inert. */
+  directions?(at: { lat: number; lng: number }): void;
   /** The map host's report that the engine failed. */
   mapFailed(reason: Exclude<MapFailure, null>): void;
 }

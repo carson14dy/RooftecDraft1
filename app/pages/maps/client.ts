@@ -1,7 +1,7 @@
 // Maps (A41b): the one client of the routes the Maps page reads and writes. Plain async functions over app/lib/api.ts (cookies, authorize()
 // and View as apply). Every read answers a MapsLoad: a 403 is "denied", any other failure "unavailable", never an empty list (invariant 6).
 // Nothing is stored in the browser; no call, text or mail is made from here.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, newKey } from "../../lib/api";
 import type {
@@ -128,16 +128,17 @@ const realDay = (s: string): boolean => {
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
 };
 
-/** `#storms=<YYYY-MM-DD>` and `#property=<id>`. A bad date or a value that is not a property id is ignored (null), never guessed. */
-export function parseHash(hash: string): { stormDay: string | null; propertyId: string | null } {
+/** `#storms=<YYYY-MM-DD>`, `#property=<id>` and `#building=<id>` (a building_index id: opens that building's drawer). A bad date or a value that is not an id is ignored (null), never guessed. */
+export function parseHash(hash: string): { stormDay: string | null; propertyId: string | null; buildingId: string | null } {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const day = params.get("storms");
   const id = params.get("property");
-  return { stormDay: day !== null && realDay(day) ? day : null, propertyId: id !== null && UUID.test(id) ? id : null };
+  const building = params.get("building");
+  return { stormDay: day !== null && realDay(day) ? day : null, propertyId: id !== null && UUID.test(id) ? id : null, buildingId: building !== null && UUID.test(building) ? building : null };
 }
-/** The hash read once on the client at load; null and null on the server. */
-export function readInitialHash(): { stormDay: string | null; propertyId: string | null } {
-  return typeof window === "undefined" ? { stormDay: null, propertyId: null } : parseHash(window.location.hash);
+/** The hash read once on the client at load; all null on the server. */
+export function readInitialHash(): { stormDay: string | null; propertyId: string | null; buildingId: string | null } {
+  return typeof window === "undefined" ? { stormDay: null, propertyId: null, buildingId: null } : parseHash(window.location.hash);
 }
 
 // ---- the period tile
@@ -153,14 +154,16 @@ export function periodRange(period: string, now: Date): { from: string; to: stri
 
 // ---- the hook
 const LOADING = { status: "loading" } as const;
+/** Not asked for yet: no storm day or building is chosen. */
+const IDLE = { status: "idle" } as const;
 const INITIAL: MapsData = {
-  properties: LOADING, stormDays: LOADING, stormReports: LOADING, stormSources: LOADING, credits: LOADING, layers: LOADING, watched: LOADING, drawer: LOADING, pipeline: LOADING,
+  properties: LOADING, stormDays: LOADING, stormReports: IDLE, stormSources: LOADING, credits: LOADING, layers: LOADING, watched: IDLE, drawer: IDLE, pipeline: LOADING,
 };
 
 /**
  * The page's data hook. The page holds the selection; this reads what it needs: the lists once and again on reload or a new period, the
  * day's reports, radar and ring once a day is chosen, the drawer once a building is. Before a day or a building is chosen those parts
- * read "loading" (the contract has no "none"). `reload` re-reads everything; `retry` is the same for the shell's retry button.
+ * read "idle". A reload of the same building or day keeps the last answer on screen until the new one comes; another building or day starts "loading". `reload` re-reads everything; `retry` is the same for the shell's retry button.
  * watch, unwatch and newLead write, then reload.
  */
 export function useMapsData(selection: { stormDay: string | null; buildingId: string | null; period: string }): {
@@ -177,6 +180,9 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
   const [tick, setTick] = useState(0);
   const { stormDay, buildingId, period } = selection;
   const reload = useCallback(() => setTick((n) => n + 1), []);
+  // Which building and day the held answers belong to: only a reload of the same one keeps its answer while it is read again.
+  const drawerOf = useRef<string | null>(null);
+  const dayOf = useRef<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -195,11 +201,12 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
   useEffect(() => {
     let live = true;
     if (stormDay === null) {
-      setData((d) => ({ ...d, stormReports: LOADING, watched: LOADING }));
+      dayOf.current = null;
+      setData((d) => ({ ...d, stormReports: IDLE, watched: IDLE }));
       return;
     }
-    setData((d) => ({ ...d, stormReports: LOADING, watched: LOADING }));
-    void fetchStormReports(stormDay).then((v) => { if (live) setData((d) => ({ ...d, stormReports: v })); });
+    if (dayOf.current !== stormDay) setData((d) => ({ ...d, stormReports: LOADING, watched: LOADING }));
+    void fetchStormReports(stormDay).then((v) => { if (live) { dayOf.current = stormDay; setData((d) => ({ ...d, stormReports: v })); } });
     void fetchWatched(stormDay).then((v) => { if (live) setData((d) => ({ ...d, watched: v })); });
     return () => { live = false; };
   }, [stormDay, tick]);
@@ -213,8 +220,13 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
 
   useEffect(() => {
     let live = true;
-    setData((d) => ({ ...d, drawer: LOADING }));
-    if (buildingId !== null) void fetchDrawer(buildingId).then((v) => { if (live) setData((d) => ({ ...d, drawer: v })); });
+    if (buildingId === null) {
+      drawerOf.current = null;
+      setData((d) => ({ ...d, drawer: IDLE }));
+    } else {
+      if (drawerOf.current !== buildingId) setData((d) => ({ ...d, drawer: LOADING }));
+      void fetchDrawer(buildingId).then((v) => { if (live) { drawerOf.current = buildingId; setData((d) => ({ ...d, drawer: v })); } });
+    }
     return () => { live = false; };
   }, [buildingId, tick]);
 

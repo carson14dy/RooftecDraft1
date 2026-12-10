@@ -3,19 +3,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { MapView, type MapPoint } from "../../components/MapView";
-import type { RadarGrid, ReportPoint } from "../../map/layers";
-import type { MapFailure, MapHostProps, StormReportRow } from "./types";
+import { MapView } from "../../components/MapView";
+import type { ReportPoint } from "../../map/layers";
+import type { MapFailure, MapHostExtras, MapHostProps, StormReportRow } from "./types";
 
-/**
- * What the contract lacks (reported, not edited into types.ts): the watched addresses' points, and the radar grid. Both are optional, so a
- * page that passes only MapHostProps still works: nothing is drawn for them.
- */
-export interface MapHostExtras {
-  /** The watched addresses (and, with layers.props, the company's property points), drawn as MapView's markers. */
-  points?: readonly MapPoint[];
-  radar?: RadarGrid | null;
-}
+export type { MapHostExtras };
 
 export const HOST_BOX_ID = "kit-map";
 
@@ -31,7 +23,7 @@ export function mapViewProps(props: MapHostProps & MapHostExtras): Parameters<ty
   return {
     points: props.layers.props && props.points ? [...props.points] : [],
     selectedId: null,
-    onSelect: () => {},
+    onSelect: (id) => props.onPoint?.(id),
     picking: props.picking,
     // The nearest building within a finger's width is not known to MapView's pick: null (the page treats it as none).
     onPick: (at) => props.onPick({ lat: at.lat, lng: at.lng, buildingId: null }),
@@ -78,7 +70,7 @@ export function watchForFailure(
 export function HostCredits({ credits }: { credits: MapHostProps["credits"] }): ReactNode {
   if (credits.length === 0) return null;
   return (
-    <a href="/maps/credits" className="pg-mapcredits" style={{ position: "absolute", left: 0, bottom: 0, zIndex: 2, maxWidth: "70%", fontSize: 11, lineHeight: 1.3, padding: "2px 6px", background: "var(--well)", color: "inherit", pointerEvents: "auto" }}>
+    <a href="/maps/credits" className="pg-mapcredits" style={{ position: "absolute", left: 0, bottom: 0, zIndex: 2, maxWidth: "calc(100% - 340px)", fontSize: 11, lineHeight: 1.3, padding: "2px 6px", background: "var(--well)", color: "inherit", pointerEvents: "auto" }}>
       {credits.map((c) => (
         <span key={c.id} style={{ display: "block" }}>
           {c.credit}
@@ -88,9 +80,39 @@ export function HostCredits({ credits }: { credits: MapHostProps["credits"] }): 
   );
 }
 
+/**
+ * The look of MapView's own controls in this page. MapView's sheet (app/styles/old/map.css) belongs to the old screens and is not loaded in the
+ * office layout, and the page's own sheet is frozen: the few rules the map needs are here, scoped to the host, in the kit's own colours.
+ */
+export const HOST_CSS = `
+.pg-maphost .map-wrap{position:absolute;inset:0}
+.pg-maphost .map-wrap>.map{position:absolute;inset:0}
+.pg-maphost .map-wrap.fill-window{position:fixed;inset:0;z-index:50;background:var(--white)}
+.pg-maphost .map-overlay{position:absolute;left:10px;top:10px;right:60px;z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}
+.pg-maphost .map-overlay>*{pointer-events:auto}
+.pg-maphost .map-tools{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}
+.pg-maphost .map-mode{display:inline-flex;padding:2px;gap:2px;border-radius:10px;background:rgba(255,255,255,.96)}
+.pg-maphost .map-mode button,.pg-maphost .map-tool{min-width:32px;min-height:32px;padding:0 10px;border:0;border-radius:8px;font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}
+.pg-maphost .map-mode button{background:transparent}
+.pg-maphost .map-tool{background:rgba(255,255,255,.96)}
+.pg-maphost .map-mode button[aria-pressed="true"],.pg-maphost .map-tool[aria-pressed="true"]{background:var(--ink);color:var(--white)}
+.pg-maphost .map-layers{position:relative}
+.pg-maphost .map-layers-menu{position:absolute;left:0;top:100%;margin:4px 0 0;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--white);font-size:13px;white-space:nowrap}
+.pg-maphost .map-layers-menu legend{padding:0 4px;font-size:12px;color:var(--muted)}
+.pg-maphost .map-layers-menu .check{display:flex;align-items:center;gap:6px;min-height:32px}
+.pg-maphost .map-caption,.pg-maphost .map-note{max-width:440px;margin:0;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.96);font-size:12px;line-height:1.35;color:var(--ink)}
+.pg-maphost .map-note.caution{position:absolute;left:10px;bottom:34px}
+.pg-maphost .marker{position:relative;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;background:transparent;cursor:pointer}
+.pg-maphost .marker::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--navy-2);border:3px solid var(--white);box-shadow:0 0 0 1px var(--line-2)}
+.pg-maphost .marker.draft::before{border-style:dashed}
+.pg-maphost .marker.pin::before{background:var(--alert-ink)}
+.pg-maphost .marker[aria-current="true"]::before{box-shadow:0 0 0 3px var(--selection)}
+`;
+
 export function HostBody(props: MapHostProps & MapHostExtras): ReactNode {
   return (
     <div className="pg-maphost" data-testid="maphost" style={HOST_STYLE}>
+      <style>{HOST_CSS}</style>
       <MapView {...mapViewProps(props)} />
       <HostCredits credits={props.credits} />
     </div>
@@ -117,6 +139,16 @@ export function MapHost(props: MapHostProps & MapHostExtras): ReactNode {
   useEffect(() => {
     if (!box) return;
     return watchForFailure(box, (r) => latest.current(r));
+  }, [box]);
+
+  // Under the cover the design's sample art and its Street/Aerial and zoom buttons stay in the page: the buttons sit above the host in the stacking order,
+  // so they are taken out of the layout (no sight, no focus, no reading) while the host is there, and put back when it goes.
+  useEffect(() => {
+    if (!box) return;
+    const under = [...box.children].filter((n): n is HTMLElement => n instanceof HTMLElement && !n.classList.contains("pg-maphost"));
+    const was = under.map((n) => n.style.display);
+    for (const n of under) n.style.display = "none";
+    return () => under.forEach((n, i) => { n.style.display = was[i]!; });
   }, [box]);
 
   if (!box) return null;

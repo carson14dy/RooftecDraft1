@@ -119,16 +119,18 @@ describe("joinStep", () => {
 describe("parseHash", () => {
   const id = "0b9e2f62-3d1a-4c51-9a7e-5c2f4b7d8e11";
   it("reads a storm day and a property", () => {
-    expect(parseHash("#storms=2026-07-10")).toEqual({ stormDay: "2026-07-10", propertyId: null });
-    expect(parseHash(`#property=${id}`)).toEqual({ stormDay: null, propertyId: id });
-    expect(parseHash(`#property=${id}&storms=2026-07-10`)).toEqual({ stormDay: "2026-07-10", propertyId: id });
+    expect(parseHash("#storms=2026-07-10")).toEqual({ stormDay: "2026-07-10", propertyId: null, buildingId: null });
+    expect(parseHash(`#property=${id}`)).toEqual({ stormDay: null, propertyId: id, buildingId: null });
+    expect(parseHash(`#property=${id}&storms=2026-07-10`)).toEqual({ stormDay: "2026-07-10", propertyId: id, buildingId: null });
   });
   it("ignores a bad date, a bad id and nothing", () => {
     expect(parseHash("#storms=2026-13-45").stormDay).toBeNull();
     expect(parseHash("#storms=2026-02-30").stormDay).toBeNull();
     expect(parseHash("#storms=yesterday").stormDay).toBeNull();
     expect(parseHash("#property=P-1029").propertyId).toBeNull();
-    expect(parseHash("")).toEqual({ stormDay: null, propertyId: null });
+    expect(parseHash("")).toEqual({ stormDay: null, propertyId: null, buildingId: null });
+    expect(parseHash(`#building=${id}`).buildingId).toBe(id);
+    expect(parseHash("#building=b1").buildingId).toBeNull();
   });
 });
 

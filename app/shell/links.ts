@@ -70,7 +70,7 @@ export const OLD: Readonly<Record<string, string>> = {
   "Field-Sales": "/map",
   "Survey2-Crew": "/crew",
   "Customer-Link": "/pipeline",
-  Maps: "/map",
+  Maps: "/maps",
   Canvass: "/map?tab=canvass",
   "Canvass-Phone": "/map?tab=canvass",
   Pricebook: "/pricebook",
@@ -192,7 +192,7 @@ export function shellHref(file: string, hash = "", replaced: ReadonlySet<string>
     const to = newAddress(file, hash);
     if (to) return to + (file in PROJECT_TAB || file === "Document" || file === "CustomerDrawer" ? "" : hash);
   }
-  if (file === "Maps" && hashParams(hash).has("storms")) return "/map?tab=storms";
+  if (file === "Maps" && hashParams(hash).has("storms")) return `/maps${hash}`;
   const job = file in OLD_JOB_TAB ? hashParams(hash).get("job") : undefined;
   if (job) return `/projects/${seg(job)}${OLD_JOB_TAB[file]}`;
   return OLD[file] ?? "/";
@@ -203,7 +203,7 @@ export function navFor(pathname: string): NavKey | null {
   const p = pathname.replace(/\/+$/, "") || "/";
   if (p === "/") return "dashboard";
   if (p === "/pipeline" || p.startsWith("/projects/")) return "pipeline";
-  if (p === "/maps") return "maps";
+  if (p === "/maps" || p.startsWith("/maps/")) return "maps";
   if (p === "/canvass") return "canvass";
   if (p === "/pricebook") return "pricebook";
   if (p === "/tools" || p.startsWith("/tools/")) return "tools";

@@ -51,7 +51,7 @@ const ofKind = <T,>(status: "loading" | "unavailable" | "denied"): MapsLoad<T> =
 const drawer = (over: Partial<DrawerBody> = {}): DrawerBody => ({
   building: { id: "b1", source: "s", sourceId: "1", buildId: null, occupancy: null, primaryUse: null, secondaryUse: null, residential: true, sqFeet: 1800, validation: null, imageDate: null, productionDate: null, release: "2025-05", goneAt: null, lat: 43.5, lng: -96.7, words: { use: "", classCheck: "", size: "" }, credit: "" },
   properties: [{ id: "prop-1", addressLine: "101 Example Ave", match: "linked", matchWords: "Linked to the building", openProjects: 1, pinDistanceM: null, pinDistanceWords: "unknown" }],
-  pinDistance: "unknown", watched: { since: "2026-11-01", by: null }, jobs: [{ id: "job-1", jobNumber: "J-1", status: "quote", workType: "reroof", address: "101 Example Ave" }],
+  pinDistance: "unknown", watched: { id: "w1", since: "2026-11-01", by: null }, jobs: [{ id: "job-1", jobNumber: "J-1", status: "quote", workType: "reroof", address: "101 Example Ave" }],
   parcel: { count: 1, parcelId: "pp1", address: "101 Example Ave" },
   owner: { line: "Owner on record: Example Owner", occupiedLine: "Owner occupied", mailingLine: "Mailing address: 1 Example Rd, Example, SD 57000" },
   history: {
@@ -310,10 +310,12 @@ describe("write controls are for lead.create only", () => {
       const html = renderToStaticMarkup(createElement("div", null, Page(v), PageAfter(v)));
       expect(html).toContain("New lead");
       expect(html).toContain("Stop watching this address");
-      // No ring for the day (so no watched id): the control is not offered, never a dead button.
+      // The stop uses the watch id the drawer gives, so no ring is needed (A41b); a building not watched offers no Stop.
       const noRing = build(role, data({ watched: ofKind("unavailable"), drawer: okd(drawerFor(role)) }), state({ selectedBuildingId: "b1", stormDay: "2026-12-09" }), spies());
-      expect(noRing.pgP.watched).toBe(true);
-      expect(noRing.pgP.canWatch).toBe(false);
+      expect(noRing.pgP.canWatch).toBe(true);
+      const notWatched = build(role, data({ drawer: okd({ ...drawerFor(role), watched: null }) }), state({ selectedBuildingId: "b1" }), spies());
+      expect(notWatched.pgP.watched).toBe(false);
+      expect(notWatched.pgP.canWatch).toBe(false);
     });
   }
   it("the pin overlay's tap is left to the page that owns the map", () => {
@@ -581,9 +583,49 @@ describe("the KitMap box under the production map", () => {
   });
 });
 
+// ---- idle, the watch id and directions (A41b page)
+describe("idle answers, the watch id, directions and the pin overlay", () => {
+  const idle = (over: Partial<MapsData> = {}) => data({ stormReports: { status: "idle" }, watched: { status: "idle" }, drawer: { status: "idle" }, ...over });
+  it("before a day or a building is chosen nothing is loading, failed or drawn: no day block, no ring, no drawer", () => {
+    const v = build("owner_admin", idle(), state());
+    expect(v).toMatchObject({ pgOn: null, pgWatchIds: "", pgRepV: { title: "", line: "", href: "" } });
+    expect(v.shp.PGPROP).toBe(false);
+    expect(v.pgP).toMatchObject({ jobs: [], permits: [] });
+    expect(v.pgIndexLine).toBe("The building index: release unknown");
+    // A building chosen whose drawer has not come yet: its card holds no job line, and the read has not failed.
+    const wait = build("owner_admin", idle({ drawer: { status: "loading" } }), state({ selectedBuildingId: "b1" }));
+    expect(wait.pgP.jobs).toEqual([]);
+    expect(wait.pgP.ageSrc).not.toContain("Owner on record");
+  });
+  it("Stop watching goes by the watch id in the drawer's answer, with no ring and no storm day", () => {
+    const a = spies();
+    const v = build("owner_admin", idle({ drawer: okd(drawer()) }), state({ selectedBuildingId: "b1" }), a);
+    expect(v.pgP).toMatchObject({ watched: true, canWatch: true });
+    v.pgUnwatch();
+    expect(a.unwatch).toHaveBeenCalledWith("w1");
+  });
+  it("Directions gives the page the building's point and nothing else; it is inert without a point or a page action", () => {
+    const a = { ...spies(), directions: vi.fn() } as MapsActions;
+    build("owner_admin", data(), state({ selectedBuildingId: "b1" }), a).pgDir();
+    expect(a.directions).toHaveBeenCalledWith({ lat: 43.5, lng: -96.7 });
+    expect(() => build("owner_admin", data(), state({ selectedBuildingId: "b1" }), spies()).pgDir()).not.toThrow();
+  });
+  it("the board's pin overlay shows only in pin mode, for a person who may add a lead", () => {
+    expect(build("owner_admin", data(), state()).pgPin).toBe(false);
+    expect(build("owner_admin", data(), state({ pinMode: true })).pgPin).toBe(true);
+    expect(build("general_contractor", data(), state({ pinMode: true })).pgPin).toBe(false);
+    expect(renderToStaticMarkup(createElement("div", null, Page(build("owner_admin", data(), state()))))).not.toContain("pg-pinlay");
+  });
+});
+
 // ---- the file itself
 describe("the builder's file", () => {
   const text = read("app/pages/maps/values.ts");
+  it("never sets the KitMap's pins, labels, dots, leads, marks, bubbles or tools (the live page draws no .kit-pin)", () => {
+    expect(text).not.toMatch(/\b(pins|labels|dots|leads|marks|bubbles|tools|officePos)\s*:/);
+    const v = build("owner_admin", data({ watched: okd(ring) }), state({ stormDay: "2026-12-09", aerial: true }));
+    for (const k of ["pins", "labels", "dots", "leads", "marks", "bubbles", "tools"]) expect((v.kitMap as Bag)[k], k).toBeUndefined();
+  });
   it("imports nothing from app/ui/legacy, fixtures/canvas or draft/, and no I/O", () => {
     const imports = [...text.matchAll(/^\s*import\s[^;]*?from\s+["']([^"']+)["']/gm)].map((m) => m[1]!);
     expect(imports.length).toBeGreaterThan(2);

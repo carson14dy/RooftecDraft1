@@ -1032,12 +1032,25 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     new HttpError(413, "too_large", `A returned file is at most ${PHOTO_MAX_BYTES / 1_000_000} MB (PHO-3): scan it at a lower resolution, or send its pages as separate files.`);
   // Authorized before the body is read, as the photo chunks (T8): a stranger, Crew or an Estimator cannot make the server
   // buffer up to PHO-3 bytes (review F6). A declared length over PHO-3 is refused before reading too (review F38).
+  // A33a (Files line): a Sales member attaches a signed copy for the Owner, on a job he sold, while the agreement is approved. Asked before the
+  // body is read and again with the stored rows. Reading stays with agreement.manage; the database guard of migration 110 asks the same.
+  async function assertSalesMayAttach(c: pg.PoolClient, actor: Actor, id: string, purpose: string): Promise<void> {
+    const agreement = await getAgreement(c, id);
+    const { rows: sold } = await c.query<{ sold_by: string | null }>("select sold_by from project where id = $1", [agreement.project_id]);
+    if (sold[0]?.sold_by !== actor.userId) throw new HttpError(403, "not_your_job", SALES_NOT_YOURS);
+    if (agreement.state !== "approved") throw new HttpError(403, "forbidden", `This agreement is ${agreement.state}; Sales attach a signed copy only while it is approved.`);
+    if (purpose !== "signature") throw new HttpError(403, "forbidden", "Sales attach a signed copy of the agreement only.");
+  }
   api.post("/agreements/:id/returns", async (req: Request, res: Response, next: NextFunction) => {
     try {
-      // A33a: the Owner or an Admin (agreement.manage), or a Sales member on a job he sold (checked below, with the agreement; the database
-      // guard of migration 110 asks the same). Anyone else is refused here, before the body is read.
+      // The Owner or an Admin (agreement.manage), or a Sales member who may hand an approved agreement over (his stored level, through can()) on a
+      // job he sold. Everyone else, and a Sales member on a job that is not his or an agreement that is not approved, is refused before the body is read.
       const actor = authorize(await resolveActor(auth, db, headersOf(req)), "agreement.read");
-      if (!can(actor, "agreement.manage") && actor.role !== "estimator") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+      if (!can(actor, "agreement.manage")) {
+        if (actor.role !== "estimator" || !can(actor, "delivery.handover")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
+        const purpose = oneOf(req.query, "purpose", ["signature", "acknowledgment", "cancellation"] as const);
+        await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, (c) => assertSalesMayAttach(c, actor, idParam(req), purpose));
+      }
       const declared = Number(req.headers["content-length"] ?? Number.NaN);
       if (Number.isFinite(declared) && declared > PHOTO_MAX_BYTES) throw tooLarge();
       await new Promise<void>((resolve, reject) =>
@@ -1058,14 +1071,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     if (!MAGIC[mediaType].every((byte, i) => bytes[i] === byte)) throw new HttpError(400, "invalid", `The bytes are not a ${mediaType} file.`);
     const sha256 = sha256Hex(bytes);
     if (req.headers["x-rooftec-sha256"] !== sha256) throw new HttpError(400, "hash_mismatch", "x-rooftec-sha256 must be the SHA-256 of the bytes sent; the file changed on the way.");
-    const agreement = await getAgreement(c, id);
-    if (!can(actor, "agreement.manage")) {
-      // A33a (Files line): a Sales member attaches a signed copy for the Owner, on a job he sold, while the agreement is approved. Reading stays with agreement.manage.
-      const { rows: sold } = await c.query<{ sold_by: string | null }>("select sold_by from project where id = $1", [agreement.project_id]);
-      if (sold[0]?.sold_by !== actor.userId) throw new HttpError(403, "not_your_job", SALES_NOT_YOURS);
-      if (agreement.state !== "approved") throw new HttpError(403, "forbidden", `This agreement is ${agreement.state}; Sales attach a signed copy only while it is approved.`);
-      if (purpose !== "signature") throw new HttpError(403, "forbidden", "Sales attach a signed copy of the agreement only.");
-    }
+    await getAgreement(c, id);
+    if (!can(actor, "agreement.manage")) await assertSalesMayAttach(c, actor, id, purpose);
     // One row per hash and purpose: the same bytes returned for another purpose (a notice copy first filed as a
     // signature) get their own row, so they can still be the cancellation's file (review F40).
     const cols = "id, purpose, media_type, byte_size, sha256";

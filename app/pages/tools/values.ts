@@ -277,7 +277,7 @@ export function toolsValues(input: ToolsInput): Bag {
   const sel = data.notes.find((n) => n.id === ui.noteId) ?? data.notes[0] ?? null;
   const row = (n: NoteRecord) => ({
     title: titleOf(n) || "Untitled note", meta: metaOf(n), init: viewer.initials, avs: AVATAR, on: sel && n.id === sel.id ? "true" : "false",
-    pick: () => { if (ui.noteId !== n.id) act.pickNote?.(n.id); },
+    pick: () => { if (sel?.id !== n.id) act.pickNote?.(n.id); },
   });
   const pinned = data.notes.filter((n) => n.pinned && hit(n)).map(row);
   const recent = data.notes.filter((n) => !n.pinned && hit(n)).map(row);

@@ -49,6 +49,36 @@ export const CONSTANTS = {
   },
   "IDX-1": {
     "restoreWindowDays": "90"
+  },
+  "CNV-1": {
+    "pointsPerInch": "30"
+  },
+  "CNV-2": {
+    "capPoints": "60"
+  },
+  "CNV-3": {
+    "points": "-40"
+  },
+  "CNV-4": {
+    "years": "5"
+  },
+  "CNV-5": {
+    "points": "-15"
+  },
+  "CNV-6": {
+    "years": "15"
+  },
+  "CNV-7": {
+    "points": "15"
+  },
+  "CNV-8": {
+    "points": "10"
+  },
+  "CNV-9": {
+    "floor": "55"
+  },
+  "CNV-10": {
+    "floor": "40"
   }
 } as const;
 

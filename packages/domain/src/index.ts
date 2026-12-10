@@ -66,6 +66,7 @@ export * from "./rules-pack";
 export type { ConstantsInput, EngineSettings, PaymentSettings } from "./settings";
 export * from "./slope";
 export * from "./moves";
+export * from "./opportunities";
 export * from "./steps";
 export * from "./task-groups";
 export * from "./quick-task";

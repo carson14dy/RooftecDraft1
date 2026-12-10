@@ -123,7 +123,7 @@ describe("A1a: the constants page's machine-readable block and version", () => {
 
   it("the machine-readable block is unchanged", () => {
     expect(sha256(block("## Machine-readable values"))).toBe(
-      "45b6e0e621c812f00d8a7173ec786680272065ffdbaa09c10fab58396349adb3",
+      "5f942d226239894c9afb2bbfe47fbe87201dfbe9b34b8d18dc58af0754c0ca88",
     );
     expect(JSON.parse(block("## Machine-readable values")).version).toBe("0.6");
   });

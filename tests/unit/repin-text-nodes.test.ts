@@ -86,6 +86,14 @@ const BOARDS: Board[] = [
     holes: ["pgPlaceReadText", "pgOvrNote", "pgWarnHead", "pgWarnPrcText", "pgWarnStrip", "pgAsOfText", "pgPriceMetaText", "pgStaleLine", "pgStaleOrder", "pgStaleDel", "pgStaleSup", "pgStaleCosts"],
     lone: ["Warnings from quote v2", "Starter strip rounds up to a full bundle."],
   },
+  {
+    // A42b T0 re-pin (coordinator, 2026-12-10): the date line, the list's "As of" stamp (offline only), the licence hint, the building-index line and the
+    // CSV popup's four lines that would be untrue live (door result, notes, the credit line, "Never in the file: names, phones or emails"). The popup and the
+    // disclosure are closed in the sample, so the source guard sees most of them.
+    file: "Canvass",
+    holes: ["pgDateLine", "pgAsOfText", "pgLicHint", "pgIndexLine", "pgCsvResult", "pgCsvNotes", "pgCsvCredit", "pgCsvNever"],
+    lone: ["Saturday, November 14 · 10:12 am Central"],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {
@@ -276,6 +284,38 @@ describe.each(BOARDS)("no CSS rule styles a text hole's wrapper span in $file (A
   it("the texts that are not holes stay the design's literal text", () => {
     // (includes(), not toContain(): a failure would print the whole design file.)
     for (const lit of B.literals ?? []) expect(design.includes(lit), `literal: ${lit}`).toBe(true);
+  });
+});
+
+// A42b T0s re-pin (coordinator, 2026-12-10): the shell's building drawer P-101 (KIT:SHEETS) holes. They are in the shell, so every board carries them; the
+// drawer is closed in every sample, so only the source and the CSS guards see them. The shell's three sheets are the ones every board loads.
+describe("the shell's drawer holes (A42b T0s)", () => {
+  const SHELL_HOLES = ["kitBdAddrLine", "kitBdClass", "kitBdImagery", "kitBdRadarLine", "kitBdAssignWho", "kitBdNoAddr"];
+  it("the generated sheets draw each hole alone between two tags, or after the assignee hole", () => {
+    const lines = readFileSync("app/ui/generated/_shell/Sheets.tsx", "utf8").split("\n");
+    for (const hole of SHELL_HOLES) {
+      const at = lines.flatMap((l, i) => (l.includes(`v.${hole}`) ? [i] : []));
+      expect(at.length, `${hole} is in the sheets`).toBe(1);
+      const i = at[0]!;
+      if (hole === "kitBdAssignWho") expect(lines[i]).toBe('{"Assigned to "}{I(v.kitBd?.assignName)}{I(v.kitBdAssignWho)}');
+      else {
+        expect(lines[i], `${hole}: the whole line is the one expression`).toBe(`{I(v.${hole})}`);
+        expect(lines[i - 1], `${hole}: an element boundary before`).toMatch(/^<[^!]/);
+        expect(lines[i + 1], `${hole}: an element boundary after`).toMatch(/^<[^!]/);
+      }
+    }
+  });
+  it("the design logic returns the design's own words, and no rule styles a hole's wrapper", () => {
+    const shell = readFileSync("design/canvas/v1/_Shell.dc.html", "utf8");
+    for (const [hole, text] of [["kitBdAddrLine", "Not in the index"], ["kitBdImagery", "May 3, 2025"], ["kitBdAssignWho", ". Carson assigns buildings."], ["kitBdRadarLine", "Radar history starts Oct 14, 2020; before that, reports only."]] as const) {
+      expect(shell.includes(`${hole}: '${text}'`), hole).toBe(true);
+    }
+    const sheets = ["app/styles/tokens.css", "app/styles/shell.css", "app/styles/kit.css"].map((f) => readFileSync(f, "utf8"));
+    // "Assigned to {{kitBd.assignName}}{{kitBdAssignWho}}" is three text nodes already (the assignee hole was there before); it is checked as the lone hole in its paragraph.
+    const html = shell.slice(shell.indexOf("<!-- KIT:SHEETS begin -->"), shell.indexOf("<!-- KIT:SHEETS end -->")).replace("Assigned to {{kitBd.assignName}}{{kitBdAssignWho}}", "{{kitBdAssignWho}}");
+    const wrappers = holeWrappers(html, SHELL_HOLES);
+    expect(new Set(wrappers.map((w) => w.name)), "every listed hole is found in the design file").toEqual(new Set(SHELL_HOLES));
+    for (const { name, wrapper } of wrappers) expect(offenders(wrapper, sheets, name), name).toEqual([]);
   });
 });
 

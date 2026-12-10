@@ -246,6 +246,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect(crew.status, JSON.stringify(crew.body)).toBe(201);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/crew`, { userId: w.crewA.userId })).status).toBeLessThan(300);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch before tear-off."] })).status).toBeLessThan(300);
+    // A32: the General contractor is assigned to this job, so the sweep reads his assigned-job answers (the work order among them) instead of a refusal.
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/gc-assignment`, { membershipId: jaran.membershipId })).status).toBe(201);
     // Four synced photos (one per stage, the Crew member took them), physical completion and a completion certificate.
     for (const stage of ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"]) {
       const id = randomUUID();

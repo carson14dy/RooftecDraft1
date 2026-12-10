@@ -21,6 +21,7 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
   let relC: ExecutedAt; // hold released: the General contractor's and the Owner's delivery
   let relD: ExecutedAt; // hold released: a settings change racing a delivery
   let relE: ExecutedAt; // hold released: a replayed Place order
+  let relF: ExecutedAt; // hold released: a back-dated delivery, then a complete order
   let gone: ExecutedAt; // cancelled
   let TODAY = "";
   let supA = "";
@@ -71,12 +72,14 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     relC = await executedAt(w, "10000.00");
     relD = await executedAt(w, "10000.00");
     relE = await executedAt(w, "10000.00");
+    relF = await executedAt(w, "10000.00");
     gone = await executedAt(w, "10000.00");
     await release(relA);
     await release(relB);
     await release(relC);
     await release(relD);
     await release(relE);
+    await release(relF);
     supA = await supplier("Synthetic Supply A");
     supB = await supplier("Synthetic Supply B");
   }, 300_000);
@@ -204,19 +207,14 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const second = await post(jaran, `/material-orders/${order.id}/purchase`, { idempotencyKey: key("po"), occurredOn: TODAY, supplierId: supB, fulfilment: "delivery", lines: [{ lineId: lines[1]!.id }] });
     expect(second.status, JSON.stringify(second.body)).toBe(201);
     expect((await rows(order.id)).length).toBe(2);
-    // a purchase naming another supplier on an order already bought is refused whole
-    const eventsOf = async () => (await w.pool.query("select count(*) as n from material_event where line_id = any($1)", [lines.map((l) => l.id)])).rows[0].n;
-    const eventsBefore = await eventsOf();
+    // until the order is complete the supplier may change, even after a purchase: with a purchase, and by the settings route
     const swap = await post(jaran, `/material-orders/${order.id}/purchase`, { idempotencyKey: key("po"), occurredOn: TODAY, supplierId: supA, lines: [{ lineId: lines[1]!.id, units: 1 }] });
-    expect(swap.status, JSON.stringify(swap.body)).toBe(409);
-    expect(swap.body.error).toBe("supplier_locked");
-    expect(await eventsOf()).toBe(eventsBefore);
-    // and so is the settings route, and a raw insert
+    expect(swap.status, JSON.stringify(swap.body)).toBe(201);
+    expect((await draftOrder(relA.projectId)).effectiveSupplierId).toBe(supA);
     const head = (await draftOrder(relA.projectId)).settingId;
-    const sw = await setting(jaran, order.id, { supplierId: supA, expectedSettingId: head });
-    expect(sw.status).toBe(409);
-    expect(sw.body.error).toBe("supplier_locked");
-    expect(await asMember(w, jaran, (c) => attemptWithMessage(c, settingSql, [order.id, supA, null, key("raw")]))).toMatch(/^RT409: supplier_locked/);
+    const sw = await setting(jaran, order.id, { supplierId: supB, expectedSettingId: head });
+    expect(sw.status, JSON.stringify(sw.body)).toBe(201);
+    expect((await rows(order.id)).length).toBe(4);
     const view = await draftOrder(relA.projectId);
     expect(view.effectiveSupplierId).toBe(supB);
     expect(view.effectiveFulfilment).toBe("delivery");
@@ -239,14 +237,15 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     expect(pick.status, JSON.stringify(pick.body)).toBe(201);
     expect(pick.body.event.receivedAs).toBe("picked_up");
     expect(await days(relA)).toBe(2);
+    // the choice may change after a delivery (the order is not complete); each event keeps the receipt it was recorded with
     const head = (await draftOrder(relA.projectId)).settingId;
     const r = await setting(jaran, order.id, { fulfilment: "pickup", expectedSettingId: head });
-    expect(r.status, JSON.stringify(r.body)).toBe(409);
-    expect(r.body.error).toBe("fulfilment_locked");
-    expect(await asMember(w, jaran, (c) => attemptWithMessage(c, settingSql, [order.id, null, "pickup", key("raw")]))).toMatch(/^RT409: fulfilment_locked/);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect((await w.pool.query("select received_as from material_event where line_id = $1 and kind = 'delivered' order by created_at, id limit 1", [line.id])).rows[0].received_as).toBe("delivered_to_site");
+    expect(await days(relA)).toBe(2);
   });
 
-  it("g. pick-up: a delivery event writes no lien day; a reorder copies the effective supplier and fulfilment; a supplier invoice locks the supplier", async () => {
+  it("g. pick-up: a delivery event writes no lien day; a reorder copies the effective supplier and fulfilment; a supplier invoice does not lock the supplier", async () => {
     const order = await draftOrder(relB.projectId);
     const l0 = known(order)[0]!;
     const r1 = await setting(jaran, order.id, { supplierId: supA, fulfilment: "pickup", expectedSettingId: null });
@@ -262,14 +261,13 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     expect(ro.status, JSON.stringify(ro.body)).toBe(201);
     expect(ro.body.order.supplierId).toBe(supA);
     expect(ro.body.order.fulfilment).toBe("pickup");
-    // an invoice with no purchase still locks the supplier
+    // an invoice does not lock the supplier either; only a complete order does
     const inv = await post(w.ownerA, `/material-orders/${order.id}/supplier-costs`, { idempotencyKey: key("sc"), kind: "supplier_invoice", amount: "10.00", occurredOn: TODAY });
     expect(inv.status, JSON.stringify(inv.body)).toBe(201);
     const head = (await draftOrder(relB.projectId)).settingId;
     const sw = await setting(w.ownerA, order.id, { supplierId: supB, expectedSettingId: head });
-    expect(sw.status, JSON.stringify(sw.body)).toBe(409);
-    expect(sw.body.error).toBe("supplier_locked");
-    expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [order.id, supB, null, key("raw")]))).toMatch(/^RT409: supplier_locked/);
+    expect(sw.status, JSON.stringify(sw.body)).toBe(201);
+    expect(sw.body.order.effectiveSupplierId).toBe(supB);
   });
 
   it("h. nothing is chosen on a cancelled agreement, in the route and in the database", async () => {
@@ -317,10 +315,10 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const x = await ev(jaran, line.id, "delivered", 1, { receivedAs: "delivered_to_site" });
     expect(x.status, JSON.stringify(x.body)).toBe(403);
     expect(await days(relC)).toBe(1);
-    // and the mode is locked after a delivery
+    // and the mode may still go back to undecided after a delivery (the order is not complete)
     const back = await setting(jaran, order.id, { fulfilment: "undecided", expectedSettingId: c.body.order.settingId });
-    expect(back.status).toBe(409);
-    expect(back.body.error).toBe("fulfilment_locked");
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    expect(back.body.order.effectiveFulfilment).toBe("undecided");
   });
 
   it("k. the delivered default uses the choice as it stands after the order's lock: a switch to pickup that commits first wins", async () => {
@@ -360,6 +358,32 @@ describe.skipIf(!hasDatabase)("A35: order settings (supplier, pick-up or deliver
     const view = await draftOrder(relE.projectId);
     expect(view.effectiveFulfilment).toBe("pickup");
     expect(view.settingId).toBe(b.body.order.settingId);
+  });
+
+  it("m. a back-dated delivery on an order set to delivery is 400 (the defaulted receipt is dated-checked); once the order is complete nothing is chosen", async () => {
+    const order = await draftOrder(relF.projectId);
+    expect(order.lines.every((l: { ordered: string | null }) => l.ordered !== null)).toBe(true);
+    const a = await setting(w.ownerA, order.id, { supplierId: supA, fulfilment: "delivery", expectedSettingId: null });
+    expect(a.status, JSON.stringify(a.body)).toBe(201);
+    const line = order.lines[0];
+    const old = await ev(w.ownerA, line.id, "delivered", 1, { occurredOn: "2000-01-01" });
+    expect(old.status, JSON.stringify(old.body)).toBe(400);
+    expect(old.body.error).toBe("invalid");
+    expect(await days(relF)).toBe(0);
+    for (const l of order.lines) {
+      const d = await ev(w.ownerA, l.id, "delivered", Number(l.ordered));
+      expect(d.status, JSON.stringify(d.body)).toBe(201);
+    }
+    expect(await days(relF)).toBe(order.lines.length);
+    const head = (await draftOrder(relF.projectId)).settingId;
+    for (const body of [{ supplierId: supB }, { fulfilment: "pickup" }]) {
+      const r = await setting(w.ownerA, order.id, { ...body, expectedSettingId: head });
+      expect(r.status, JSON.stringify(r.body)).toBe(409);
+      expect(r.body.error).toBe("order_complete");
+    }
+    expect(await asMember(w, w.ownerA, (c) => attemptWithMessage(c, settingSql, [order.id, supB, null, key("raw")]))).toMatch(/^RT409: order_complete/);
+    expect(await asMember(w, jaran, (c) => attemptWithMessage(c, settingSql, [order.id, null, "pickup", key("raw")]))).toMatch(/^RT409: order_complete/);
+    expect((await rows(order.id)).length).toBe(1);
   });
 
   it("i. another company's owner cannot reach the order", async () => {

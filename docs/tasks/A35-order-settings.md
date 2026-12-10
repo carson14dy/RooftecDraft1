@@ -26,6 +26,14 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 `tests/integration/a35-order-settings.test.ts` covers: Owner and General contractor write while the hold is on and a purchase is still refused; Sales, Project manager and Crew refused in the route (403) and the database; stale head, replay and key reuse; fulfilment refused on a pickup or delivery order; one setting row in the purchase's own transaction, none when the hold refuses it, none on a replay; supplier locked after a purchase and after a supplier invoice; fulfilment locked after a delivery; refused on a cancelled agreement; the delivered default (a lien day for delivery, none for pickup); a reorder copying the effective values; another company refused.
 
+## Review and gates
+
+- **Plan gate:** passed 2026-12-10. **Done gate:** in progress.
+- **Review round 1 and its fixes (`2a41150`, merged in PR 115):** the delivered default is read under the order's lock (test k); a replay of a finished Place order writes no setting row, and another body on its key is still 409 `key_reused` (tests e and l); the reorder reads the effective values under the lock.
+- **Locks follow-up (migration 122, [change note](../changes/2026-12-10-a35-order-settings-locks.md)):** supplier and fulfilment change until the order is complete (`order_complete`), as the design's controls do. Tests changed: a change after a delivery, a purchase or an invoice is allowed; refused once complete (test m). Test m also shows a back-dated Owner delivery on an order set to delivery is 400 `invalid`, not a database error. Test k went red with the effective read moved before the lock (`expected 'delivered_to_site' to be 'picked_up'`) and green again after restoring it.
+- **CI on `6982a8d`:** all green (Checks on Node 26, three integration shards on PostgreSQL 18, end-to-end, pixel gate, canvas checks). The `font-host` failure and the stale licence list seen locally were this worktree's `node_modules` only.
+- **Local run of the locks follow-up:** typecheck passed; `npm test` and the six database files are in the change note.
+
 ## Open items for Carson
 
 - May the General contractor's delivery to site write the lien delivery day? Recommendation: yes, only the day the event trigger writes for an event he recorded; a direct `material_day` insert stays Owner/Admin. Until then his delivery saves with no stated receipt and no day, as on main (A14.md:92).

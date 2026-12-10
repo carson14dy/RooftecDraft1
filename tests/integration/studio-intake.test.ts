@@ -520,7 +520,12 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
            values ($1, $2, $3, $4, 'eave', 1446, 'typed_report_total', 'entered', 'Synthetic draft 1', false, false, now(), $5) returning id`,
           [w.companyA, job.propertyId, job.structures.h, job.projectId, w.ownerA.userId],
         );
-        await c.query("insert into studio_import_confirmation (company_id, line_id, measurement_id) values ($1, $2, $3)", [w.companyA, line(set, "eave").id, rows[0]!.id]);
+        await c.query("insert into studio_import_confirmation (company_id, line_id, measurement_id, confirmed_by, confirmed_at) values ($1, $2, $3, $4, now())", [
+          w.companyA,
+          line(set, "eave").id,
+          rows[0]!.id,
+          w.ownerA.userId,
+        ]);
       } finally {
         await c.query("rollback").catch(() => undefined);
         c.release();

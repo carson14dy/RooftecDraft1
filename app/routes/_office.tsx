@@ -7,6 +7,7 @@ import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
 import { useNotices } from "../shell/notices";
+import { useNoticeChoices } from "../shell/notice-choices";
 import { useHelp, useMayAddLead } from "../shell/help";
 import { kindsOn, useSearch } from "../shell/search";
 import { useRail } from "../shell/rail";
@@ -77,6 +78,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const act = usePeopleActions(loaderData);
   // The notifications button: the person's notices, read once with the page and again after one is marked read (app/shell/notices.ts).
   const notices = useNotices(loaderData);
+  // The notices the person has chosen, for Settings' "Notifications for me" (GET /api/notifications/choices; app/shell/notice-choices.ts).
+  const choices = useNoticeChoices(loaderData, m.state.open, !online);
   // The search results (P-01) for what is typed and the places left on in the filter (P-02): read from GET /api/search (app/shell/search.ts).
   const search = useSearch(loaderData, query, kindsOn(local.searchIn), !online);
   // The rail's Notes and Tasks popups (P-11, P-12): the person's own notes and tasks, read when one opens (app/shell/rail.ts).
@@ -113,6 +116,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     onLocal,
     act,
     notices,
+    choices,
     search,
     rail,
     help,

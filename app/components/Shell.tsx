@@ -56,8 +56,8 @@ export const NAV: readonly NavEntry[] = [
     current: (p) => p === "/pipeline" || p.startsWith("/projects/") || p === "/projects" || PROJECT_PLANNED.has(p),
   },
   { key: "maps", to: "/map", label: "Maps", icon: "map", planned: false, current: (p) => p === "/map" || p.startsWith("/properties/") },
-  plannedEntry("calendar"),
-  plannedEntry("planner"),
+  // A23: Calendar and Planner are the live Tools page (Calendar, Notes, Tasks, Activity, Website).
+  { key: "tools", to: "/tools", label: "Tools", icon: "calendar", planned: false, current: (p) => p === "/tools" || p.startsWith("/tools/") },
   plannedEntry("aerial"),
   plannedEntry("documents"),
   plannedEntry("productivity"),

@@ -6,14 +6,15 @@
 //
 // A part with no server source sets its flag false and draws no sample rows: "As of" (no offline cache), the Checklist, the counsel
 // and CPA question lists, mentions, and "shared with the team" (single user, Carson 2026-12-09).
-import type { Viewer } from "../../lib/viewer";
+import { STEP_LABELS, type Step } from "@rooftec/domain";
+import { initials, type Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 
 /** The new-task box's hint (the design's hole pgTaskPh, A21 re-pin): an example with no sample name or job number. */
 export const TASK_PLACEHOLDER = "Add a task… try “Call the supplier tomorrow”";
 
 /** The tools that are live, in tab order. Drives the tab strip, the default tool (the first) and the redirects. */
-export const LIVE_TOOLS = ["cal", "notes", "tasks"] as const;
+export const LIVE_TOOLS = ["cal", "notes", "tasks", "inbox", "stats"] as const;
 export type LiveTool = (typeof LIVE_TOOLS)[number];
 
 /** The design's tab labels and icons (Tools.logic.ts pgTools). Ids are "pg-tab-<tool>". */
@@ -94,7 +95,62 @@ export interface ToolsData {
   jobs: readonly JobRef[];
   /** The Calendar tab's reads (A22). Absent: the Calendar is still loading. */
   cal?: CalendarData;
+  /** The Activity tab's read (A23). Absent: still loading. */
+  activity?: ActivityData;
+  /** The Website tab's read (A23). Absent: still loading. */
+  website?: WebsiteData;
 }
+
+// ---- Activity and Website (A23): the engines' answers, as server/tools/activity.ts and website.ts give them
+export type ActivityKind = "cust" | "team" | "appr" | "paper" | "money" | "needs";
+/** The engine's filter names. */
+export type ActivityFilter = "all" | "customers" | "team" | "approvals" | "paperwork" | "money" | "needs" | "audit";
+export interface ActivityRow {
+  id: string;
+  kind: ActivityKind | string;
+  /** A word key (app.activity-*, app.needs-*). The server's own English is never drawn. */
+  code: string;
+  /** The values after the word's markers, in order: the job first. */
+  params: Readonly<Record<string, unknown>>;
+  jobNumber: string | null;
+  projectId: string | null;
+  at: string;
+  actorName: string | null;
+  /** Present only for payment.read holders. */
+  amountCents?: number;
+}
+export interface ActivityAnswer {
+  filter: string | null;
+  rows: readonly ActivityRow[];
+  nextBefore: string | null;
+  truncated?: boolean;
+  today: string;
+  timeZone: string;
+  can: { money: boolean; audit: boolean; filters: readonly string[] };
+}
+/** `filter` is the engine filter the read asked for. The answer's own `filter` is its rows' kind ("cust", "appr", "paper") for some filters, so paging never uses it. */
+export interface ActivityData { state: LoadState; answer: ActivityAnswer | null; filter?: string }
+export interface InquiryRecord {
+  id: string;
+  source: string;
+  state: "open" | "filed" | "dismissed";
+  inquiredAt: string;
+  jobNumber: string | null;
+  addressLine: string | null;
+  city: string | null;
+  notes: string | null;
+}
+export interface WebsiteAnswer {
+  range: string;
+  today: string;
+  timeZone: string;
+  firstUse: boolean;
+  inquiries: { count: number; truncated: boolean; bySource: readonly unknown[]; list: readonly InquiryRecord[] };
+  visits?: unknown;
+  revenueTotal?: unknown;
+  can: { file: boolean };
+}
+export interface WebsiteData { state: LoadState; answer: WebsiteAnswer | null }
 
 // ---- Calendar (A22): the engine's answers, as server/tools/calendar.ts gives them
 export interface CalRights { write: boolean; office: boolean; decide: boolean; settings: boolean }
@@ -210,6 +266,9 @@ export interface ToolsUi {
   bkMsg?: string;
   /** A Calendar write and its refetch are in flight: Accept, Decline and Confirm are held (drawn disabled) until it ends. */
   calBusy?: boolean;
+  /** Activity: the filter chosen (an engine name) and the row open in the detail. */
+  actFilter?: string;
+  actSel?: string | null;
 }
 /**
  * The parts of the page left undrawn (single user; the engine stores plain text), found by their place in the pinned markup and
@@ -283,6 +342,12 @@ export interface ToolsActions {
   linkJob?(jobNumber: string): void;
   setView?(view: "list" | "board"): void;
   menuKey?(e: unknown): void;
+  /** Activity (A23): the page fetches the filter's rows, the next page (nextBefore), and keeps the pick. */
+  actFilter?(filter: ActivityFilter): void;
+  actPick?(id: string): void;
+  actMore?(): void;
+  /** Website (A23): file the inquiry as a lead, through A19's file route. */
+  fileInquiry?(inquiry: InquiryRecord, anchor?: unknown): void;
 }
 
 export interface ToolsInput {
@@ -393,7 +458,9 @@ export function toolsValues(input: ToolsInput): Bag {
   const cal = calendarValues(input, ui, act, zone);
   const rowsHere = tool === "notes" ? data.notes.length : tool === "tasks" ? visibleTasks().length : 0;
   const loaded = data.state === "ready";
-  const pn = tool === "cal" ? cal.panel : { ready: loaded && rowsHere > 0, first: loaded && rowsHere === 0, loading: data.state === "loading", unavailable: data.state === "unavailable" };
+  const ac = activityValues(input, ui, act);
+  const ws = websiteValues(input, act);
+  const pn = tool === "cal" ? cal.panel : tool === "inbox" ? ac.panel : tool === "stats" ? ws.panel : { ready: loaded && rowsHere > 0, first: loaded && rowsHere === 0, loading: data.state === "loading", unavailable: data.state === "unavailable" };
 
   // ---- the tab strip, from LIVE_TOOLS
   const pgTabs = LIVE_TOOLS.map((t, i) => ({
@@ -411,14 +478,14 @@ export function toolsValues(input: ToolsInput): Bag {
   const out: Bag = {
     ...shellKeys(input.office, ui.pop, act.menuKey ?? noop),
     pgAsOf: false, pgTabs, pgTabId: "pg-tab-" + tool,
-    pgIsCal: tool === "cal", pgIsNotes: tool === "notes", pgIsTasks: tool === "tasks", pgIsInbox: false, pgIsStats: false,
+    pgIsCal: tool === "cal", pgIsNotes: tool === "notes", pgIsTasks: tool === "tasks", pgIsInbox: tool === "inbox", pgIsStats: tool === "stats",
     pgMenuAnch: "left:16px;top:120px;max-width:320px",
     pgXLink: ui.pop === "PG-LINKJOB" ? "true" : "false", pgXMention: "false", pgXLists: ui.pop === "PG-LISTS" ? "true" : "false",
     pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry ?? noop,
     pgLeads: false, pgOwner: owner, pgNotGc: !gc, pgOff: false,
   };
 
-  Object.assign(out, cal.keys);
+  Object.assign(out, cal.keys, ac.keys, ws.keys);
 
   // ---- Notes
   const q = ui.noteQ.trim().toLowerCase();
@@ -697,6 +764,168 @@ function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneF
     pgBkAccept: () => { if (target && !busy) act.bkAccept?.(target); },
     pgBkDecline: (e?: { currentTarget?: unknown }) => { if (target && !busy) act.bkDecline?.(target, e?.currentTarget); },
     pgBkResched: noop,
+  };
+  return { keys, panel };
+}
+
+// ======================================================================================================================================
+// Activity and Website (A23). A row's words come from its code and params through the table below (the same English the word files
+// carry, so the words walk turns it into the person's language); the server's own English is never drawn. An amount is drawn only from
+// amountCents, which only payment.read holders receive. Times are the feed's own zone and today, never the browser's.
+// ======================================================================================================================================
+
+/** The English of each word key an Activity row can carry. tests/unit/tools-values.test.ts holds the entries that are in public/words/en.json to it. */
+export const ACTIVITY_WORD: Readonly<Record<string, string>> = {
+  "app.activity-payment-settled": "Payment recorded · {1}",
+  "app.activity-payment-failed": "Payment failed · {1}",
+  "app.activity-payment-reversal": "Payment reversed · {1}",
+  "app.activity-version-approved": "Version {2} approved · {1}",
+  "app.activity-agreement-executed": "Agreement executed · {1}",
+  "app.activity-agreement-voided": "Agreement voided · {1}",
+  "app.activity-agreement-cancelled": "Agreement cancelled · {1}",
+  "app.activity-delivery-sent": "Documents sent · {1}",
+  "app.activity-delivery-handed": "Documents handed over · {1}",
+  "app.activity-step-entered": "Job {1} moved to step {2}",
+  "app.activity-schedule-added": "Schedule entry added ({2}) · {1}",
+  "app.needs-photo-pending": "Photo waiting to upload · {1} · since {2}",
+  "app.needs-delivery-failed": "Hand-over failed · {1} · {2}",
+  "app.needs-backup-failed": "Backup failed · {1}",
+};
+/** Phrases for a payment row whose amount the viewer may see: {1} is the amount, {2} the job. New words (not in the word files yet). */
+export const ACTIVITY_AMOUNT_WORD: Readonly<Record<string, string>> = {
+  "app.activity-payment-settled": "Payment recorded · {1} · {2}",
+  "app.activity-payment-failed": "Payment failed · {1} · {2}",
+  "app.activity-payment-reversal": "Payment reversed · {1} · {2}",
+};
+/** The other phrases Activity and Website draw that no word file row is known to carry. */
+export const TOOLS_A23_PHRASES = [
+  "Show older activity", "Older rows are waiting.", "Nothing new.", "Nothing needs attention.", "Loading the activity…", "Owner of this: {1}",
+  "Website form", "Not filed", "Dismissed", "Filed", "Filed as {1}", "Address not shown", "Notes not shown", "No address sent", "No notes sent",
+  "Loading the requests…", "No website requests yet.",
+] as const;
+
+/** The design's filter chips (Tools.logic.ts FL) by the engine's names. Mentions and Audit are not here: no engine, and no words. */
+const FILTER_LABEL: ReadonlyArray<readonly [ActivityFilter, string]> = [
+  ["all", "All"], ["customers", "Customers"], ["team", "Team"], ["approvals", "Approvals"], ["paperwork", "Paperwork"], ["money", "Money"], ["needs", "Needs attention"],
+];
+const PERSON_AVATAR = "background:#E7EEF7;color:#1F3A5F";
+const MONEY_AVATAR = "background:#E7F6EC;color:#0B6B33";
+
+/** Cents as dollars, "$1,234.50". Only called with a number the server sent (amountCents). */
+export function usdText(cents: number): string {
+  const abs = Math.abs(Math.trunc(cents));
+  return (cents < 0 ? "-$" : "$") + Math.floor(abs / 100).toLocaleString("en-US") + "." + String(abs % 100).padStart(2, "0");
+}
+
+/** An instant as "Thu 7:05 pm" in the company's zone ("Today 9:40 am", or "Dec 3 9:40 am"). */
+export function stampOf(iso: string, today: string, zone: string): string {
+  const at = localOf(iso, zone);
+  return at ? whenText(iso, today, zone) + " " + clockText(at.time) : "";
+}
+
+/** A word's English with its values put in. A value that is missing drops its own " · " part; nothing is ever drawn as 0 or "null". */
+export function say(code: string, params: Readonly<Record<string, unknown>>, today: string, zone: string, amountCents?: number): string {
+  const amount = amountCents !== undefined && ACTIVITY_AMOUNT_WORD[code] ? usdText(amountCents) : null;
+  const phrase = amount !== null ? ACTIVITY_AMOUNT_WORD[code]! : ACTIVITY_WORD[code];
+  if (!phrase) return "Activity";
+  const entries = Object.entries(params ?? {});
+  const vals = entries.map(([k, v]) => {
+    if (v === null || v === undefined || v === "") return "";
+    if (k === "since" && typeof v === "string") return stampOf(v, today, zone);
+    if (k === "kind" && typeof v === "string") return (KIND_WORD[v] ?? v).toLowerCase();
+    if (k === "step" && typeof v === "string") return STEP_LABELS[v as Step] ?? v;
+    return String(v);
+  });
+  const list = amount !== null ? [amount, vals[0] ?? ""] : vals;
+  return phrase.split(" · ").map((part) => {
+    const marks = [...part.matchAll(/\{(\d)\}/g)].map((m) => Number(m[1]));
+    return marks.some((n) => !list[n - 1]) ? null : part.replace(/\{(\d)\}/g, (_m, n) => list[Number(n) - 1]!);
+  }).filter((x): x is string => x !== null).join(" · ");
+}
+
+function activityValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions): { keys: Bag; panel: { ready: boolean; first: boolean; loading: boolean; unavailable: boolean } } {
+  const a = input.data.activity;
+  const answer = a?.answer ?? null;
+  const state: LoadState = !a ? "loading" : a.state;
+  const loaded = state === "ready" && !!answer;
+  const needsMode = loaded && answer!.filter === "needs";
+  const zone = validZone(answer?.timeZone ?? input.timeZone ?? input.viewer.timeZone);
+  const today = answer?.today ?? "";
+  const more = loaded && answer!.nextBefore !== null && answer!.nextBefore !== undefined;
+  const rows = loaded ? answer!.rows : [];
+
+  const offered = answer ? FILTER_LABEL.filter(([f]) => answer.can.filters.includes(f)) : [];
+  const chosen = offered.some(([f]) => f === ui.actFilter) ? ui.actFilter! : offered[0]?.[0] ?? "all";
+  const pgActFilters = offered.map(([f, label]) => ({ label, on: chosen === f ? "true" : "false", pick: () => { if (chosen !== f) act.actFilter?.(f); } }));
+
+  const stamp = (r: ActivityRow) => stampOf(r.at, today, zone);
+  const title = (r: ActivityRow) => say(r.code, r.params, today, zone, r.kind === "money" ? r.amountCents : undefined);
+  const tone = (r: ActivityRow) => (r.kind === "money" && r.amountCents !== undefined ? { ini: "$", icos: MONEY_AVATAR } : { ini: r.actorName ? initials(r.actorName) : "·", icos: PERSON_AVATAR });
+  const href = (r: ActivityRow) => (r.projectId ? "/projects/" + r.projectId : "");
+
+  const feedRows = needsMode ? [] : rows;
+  const sel = feedRows.find((r) => r.id === ui.actSel) ?? null;
+  const items: Bag[] = feedRows.map((r) => {
+    const t = title(r);
+    return {
+      ...tone(r), title: t, meta: [stamp(r), r.actorName ?? ""].filter(Boolean).join(" · "), sel: sel?.id === r.id ? "true" : "false", cls: "",
+      aria: t + ", " + stamp(r), pick: () => { if (sel?.id !== r.id) act.actPick?.(r.id); },
+    };
+  });
+  if (more && !needsMode) items.push({ ini: "…", icos: PERSON_AVATAR, title: "Show older activity", meta: "Older rows are waiting.", sel: "false", cls: "", aria: "Show older activity", pick: () => act.actMore?.() });
+
+  const needRows = needsMode ? rows.map((r) => ({
+    what: title(r), job: r.jobNumber ?? "", hasJob: !!r.jobNumber, owner: r.actorName ? "Owner of this: " + r.actorName : "", step: "", href: href(r), tried: "", resolved: false, open: true, resLine: "",
+    canAssign: false, canResolve: false, retryLabel: "Retry", retryOff: true, offLine: false, assignAria: "", whoOpts: [], whoV: "", assign: noop, retry: noop, resolve: noop,
+  })) : [];
+
+  const listReady = needsMode || (loaded && (feedRows.length > 0 || more));
+  const panel = { ready: listReady, first: loaded && !listReady, loading: state === "loading", unavailable: state === "unavailable" || (state === "ready" && !answer) };
+  const detail: Bag = sel ? {
+    title: title(sel), when: stamp(sel), who: sel.actorName ?? "", ini: tone(sel).ini, icos: tone(sel).icos, job: sel.jobNumber ?? "", c: NEUTRAL, text: title(sel), href: href(sel),
+    done: false, notDone: false, inline: false, p30: false, sent: false, draft: "", noSend: true, approve: false, clock: false, replyAria: "",
+  } : {};
+  const keys: Bag = {
+    pgActFirst: { first: needsMode || chosen === "needs" ? "Nothing needs attention." : "Nothing new.", loading: "Loading the activity…", un: "The activity cannot be shown right now. That is not the same as none." },
+    pgActFilters, pgActFeed: !needsMode, pgActNeed: needsMode, pgActAudit: false, pgActRows: items, pgActNone: false,
+    pgNeedRows: needRows, pgNeedNone: needsMode && needRows.length === 0, pgAuditRows: [], pgAuditNote: "",
+    pgAd: !!sel, pgAdNone: !sel && !needsMode, pgA: detail,
+    pgAMark: noop, pgAInput: noop, pgASend: noop, pgAKey: noop, pgAP30: noop, pgAApprove: noop, pgAClock: noop,
+  };
+  return { keys, panel };
+}
+
+function websiteValues(input: ToolsInput, act: ToolsActions): { keys: Bag; panel: { ready: boolean; first: boolean; loading: boolean; unavailable: boolean } } {
+  const w = input.data.website;
+  const answer = w?.answer ?? null;
+  const state: LoadState = !w ? "loading" : w.state;
+  const loaded = state === "ready" && !!answer;
+  const zone = validZone(answer?.timeZone ?? input.timeZone ?? input.viewer.timeZone);
+  const today = answer?.today ?? "";
+  const canFile = loaded && answer!.can.file === true;
+  const canDo = canFile && !!act.fileInquiry; // no filing action is wired (the route needs a work type and a next action no one entered), so File is not drawn
+
+  const reqs = loaded ? answer!.inquiries.list.map((q) => {
+    const open = q.state === "open";
+    const where = canFile ? [q.addressLine, q.city].filter(Boolean).join(", ") || "No address sent" : "Address not shown";
+    const asked = canFile ? q.notes || "No notes sent" : "Notes not shown";
+    return {
+      when: stampOf(q.inquiredAt, today, zone), site: "Website form", where, asked, wait: "", late: false, waitCls: "pg-wait",
+      state: q.state === "filed" ? (q.jobNumber ? "Filed as " + q.jobNumber : "Filed") : q.state === "dismissed" ? "Dismissed" : "Not filed",
+      stCls: q.state === "filed" ? "pg-st is-ok" : "pg-st is-dash",
+      canFile: canDo && open, canReply: false, canHandle: false, handleLabel: "",
+      file: (e?: { currentTarget?: unknown }) => { if (canDo && open) act.fileInquiry?.(q, e?.currentTarget); }, reply: noop, handle: noop,
+    };
+  }) : [];
+  // No website is connected until a visit row is written (question 17): the first-use card shows (the answer's firstUse), and no figure, chart or revenue line is drawn.
+  const panel = { ready: loaded, first: loaded && answer!.firstUse === true, loading: state === "loading", unavailable: state === "unavailable" || (state === "ready" && !answer) };
+  const keys: Bag = {
+    pgSiteOn: false, pgSiteName: "", pgSiteLive: "", pgSiteNext: noop, pgRanges: [], pgKpis: [],
+    pgChartWeek: false, pgChartToday: false, pgChart30: false, pgBars: [], pgHourBars: [], pgChartAria: "",
+    pgReqShow: false, pgReqFile: noop, pgReqFiled: "", pgFunnel: [], pgRevShow: false, pgRevOn: false, pgRevOff: false, pgRevPill: "", pgRevLineOn: "", pgRevLineOff: "",
+    pgPages: [], pgRefs: [], pgDevices: [], pgLocs: [], pgGoals: [],
+    pgReqs: reqs, pgReqNone: loaded && reqs.length === 0,
+    pgReqFirst: { first: "No website requests yet.", loading: "Loading the requests…", un: "Requests cannot be shown right now. That is not the same as none." },
   };
   return { keys, panel };
 }

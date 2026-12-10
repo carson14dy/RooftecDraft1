@@ -350,6 +350,42 @@ describe.skipIf(!hasDatabase)("A23: the Activity feed", () => {
       await w.pool.query("delete from backup_run");
     });
   });
+  it("every answer holds today, the zone and what the viewer may use; the filters follow the role and a stored Tools level", async () => {
+    const setTools = (level: string) => w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "tools", level });
+    const frame = async (m: Member, query = "") => (await activity(m, query)).body;
+    const o = await frame(w.ownerA);
+    expect(o.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(o.timeZone).toEqual(expect.stringMatching(/\S\/\S/));
+    expect(o.can).toEqual({ money: true, audit: true, filters: ["all", "customers", "team", "approvals", "paperwork", "money", "needs"] });
+    expect((await frame(w.ownerA, "?filter=needs")).can).toEqual(o.can); // needs and audit answers hold the frame too
+    expect((await frame(w.ownerA, "?filter=audit")).timeZone).toBe(o.timeZone);
+    expect((await frame(pm)).can).toMatchObject({ money: false, audit: false }); // the Project manager holds no payment.read
+    expect((await frame(pm)).can.filters).toEqual(["all", "customers", "team", "approvals", "paperwork", "needs"]);
+    const s = await frame(w.estimatorA);
+    expect(s.can).toEqual({ money: false, audit: false, filters: ["all", "customers", "team", "approvals", "paperwork", "needs"] });
+    const g = await frame(gc);
+    expect(g.can.audit).toBe(false);
+    expect(g.can.filters).not.toContain("approvals");
+    expect(g.can.filters).not.toContain("paperwork");
+    expect(g.can.filters).toEqual(expect.arrayContaining(["all", "customers", "team", "needs"]));
+    expect(g.can.filters).not.toContain("audit");
+    // a stored Tools level of Read still reads the feed; None closes the route
+    try {
+      expect((await setTools("read")).status).toBe(201);
+      expect((await frame(w.estimatorA)).can.filters).toContain("all");
+      expect((await setTools("none")).status).toBe(201);
+      expect((await activity(w.estimatorA)).status).toBe(403);
+    } finally {
+      expect((await setTools("full")).status).toBe(201);
+    }
+    // a stored Pipeline of None removes project.read: no job filters
+    try {
+      expect((await setPipeline("none")).status).toBe(201);
+      expect((await frame(w.estimatorA)).can.filters).toEqual(["all", "team", "needs"]);
+    } finally {
+      expect((await setPipeline("full")).status).toBe(201);
+    }
+  });
 });
 
 describe.skipIf(!hasDatabase)("A23: the Activity feed over a payment the real audit trigger wrote", () => {

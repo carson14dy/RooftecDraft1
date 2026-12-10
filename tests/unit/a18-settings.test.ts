@@ -136,7 +136,7 @@ describe("A18 round 1: stored-not-read, canonical prices, LAB-4 above LAB-2", ()
     expect(READ_TYPED_IDS).not.toContain("PRM-1");
   });
   it("the typeable lines are the Owner-only unset ones", () => {
-    expect(SETTINGS_LIST.filter(isTypeable).map((e) => e.id).sort()).toEqual(["LAB-5", "MAT-4", "MAT-7", "PRC-3", "PRC-6", "PRC-7", "PRC-8", "PRM-1", "PRM-2"]);
+    expect(SETTINGS_LIST.filter(isTypeable).map((e) => e.id).sort()).toEqual(["LAB-5", "MAT-4", "MAT-7", "PRC-3", "PRC-6", "PRC-7", "PRC-8", "PRM-1", "PRM-2", "STM-6"]);
   });
   it("a custom price is positive, canonical and at most two places", () => {
     expect(customText("PRC-1", "385")).toBe("385.00");

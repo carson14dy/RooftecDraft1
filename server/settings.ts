@@ -12,6 +12,7 @@ import {
   type SettingsListEntry,
   displayWord,
   effectiveConstants,
+  hailInches,
   isTypeable,
   parseCustom,
   priceKind,
@@ -291,6 +292,8 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
     if (!isTypeable(e)) throw new HttpError(403, "not_owner_set", `${id} is set by ${e.setters.join(" and ")}, not by a typed value; it needs its recorded answer.`);
     const value = (req.body as { value?: unknown } | undefined)?.value;
     if (value !== null && (typeof value !== "string" || value.trim().length < 1 || value.length > 500)) throw new HttpError(400, "invalid", "value is text up to 500 characters, or null to clear it.");
+    // STM-6 is read as a hail size in inches (a decimal or a simple fraction): text the ring could not read would show "Set" and count nothing.
+    if (id === "STM-6" && value !== null && hailInches(value as string) === null) throw new HttpError(400, "invalid", "STM-6 is a hail size in inches, such as 1.5 or 3/4.");
     const s = await storedValues(c);
     const next = { ...s.typed };
     if (value === null) delete next[id];

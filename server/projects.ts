@@ -18,8 +18,9 @@ import {
   WORK_TYPES,
 } from "@rooftec/domain/server";
 
-import { type Action, type Actor, canSeeCommission, HttpError } from "./authorize";
+import { type Action, type Actor, can, canSeeCommission, HttpError } from "./authorize";
 import { isUuid } from "./db";
+import { assertStageWrite, jobFacts } from "./job-scope";
 import { recordStep, stepsOf } from "./steps";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { registerProductionRoutes } from "./production";
@@ -139,7 +140,38 @@ export async function getProject(c: pg.PoolClient, id: string, actor?: Actor) {
   const project = withStep(rows, await stepsOf(c, [id]))[0]!;
   if (!actor || !canSeeCommission(actor)) return project;
   const lead = await c.query<{ lead_type: "company" | "found" }>("select lead_type from project_lead_type where project_id = $1 order by seq desc limit 1", [id]);
-  return { ...project, leadFrom: lead.rows[0]?.lead_type ?? ("company" as const) };
+  // A29 G5: who sold the job, by name, beside "Lead from" (the Owner or an Admin read it already).
+  const sold = (await c.query<{ sold_by: string | null }>("select sold_by from project where id = $1", [id])).rows[0]?.sold_by ?? null;
+  return { ...project, leadFrom: lead.rows[0]?.lead_type ?? ("company" as const), soldBy: sold, soldByName: sold ? (await namesOf(c, [sold])).get(sold) ?? null : null };
+}
+
+/** Member names for who-lines (company_member_names(): this company's members only). */
+async function namesOf(c: pg.PoolClient, ids: readonly (string | null)[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((x): x is string => typeof x === "string"))];
+  if (wanted.length === 0) return new Map();
+  const { rows } = await c.query<{ user_id: string; name: string }>("select user_id, name from company_member_names() where user_id = any($1)", [wanted]);
+  return new Map(rows.map((r) => [r.user_id, r.name]));
+}
+
+/**
+ * A29 G2: what this person may do on this job, decided here so the screen never guesses. Each flag is the answer the matching write gives
+ * (project.manage routes: the General contractor is refused every one but a stage move, job-scope.ts; consent is the Owner's or an Admin's;
+ * "Lead from" is the commission lock; do-not-contact follows customers.ts: Sales only on a job they own).
+ */
+export function mayOnJob(actor: Actor, own: boolean) {
+  const manage = can(actor, "project.manage") && actor.role !== "general_contractor";
+  return {
+    manage,
+    consent: manage && actor.role === "owner_admin",
+    // Present only when true: the word stays out of every answer to a role that may not change "Lead from" (the commission tests forbid it).
+    ...(can(actor, "commission.manage") ? { leadType: true } : {}),
+    language: manage && (actor.role === "owner_admin" || actor.role === "project_manager"),
+    historyConfirm: can(actor, "history.confirm"),
+    movePin: can(actor, "property.manage"),
+    dnc: can(actor, "customer.stop") && can(actor, "customer.read") && (actor.role !== "estimator" || own),
+    logCall: manage,
+    bookVisit: manage,
+  };
 }
 
 /** The create-or-open action. */
@@ -380,19 +412,33 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
                            from project_contact pc join contact ct on ct.id = pc.contact_id
                            left join contact_point cp on cp.contact_id = ct.id
                            where pc.project_id = $1 group by ct.id, ct.name, pc.role, pc.is_primary`);
+    const f = await jobFacts(c, a, id);
+    const [history, calls, appointments, outcomes] = [
+      await q(`select h.id, h.previous_language as previous, h.new_language as language, h.note, h.changed_by as "changedBy",
+                 h.changed_at as "changedAt" from project_sales_language_change h where h.project_id = $1 order by h.seq desc`),
+      await q("select id, at, by_user_id, outcome, note from call_activity where project_id = $1 order by at desc"),
+      await q(`select id, starts_at, ends_at, state, rescheduled_from, cancel_reason, arrived_at, arrived_by, confirm_note, revision from appointment
+               where project_id = $1 order by starts_at`),
+      await q("select id, kind, appointment_id, note, at, by_user_id from encounter_outcome where project_id = $1 order by at"),
+    ];
+    // A29 G3: names beside the ids (the ids stay).
+    const names = await namesOf(c, [
+      ...history.map((h) => h.changedBy), ...calls.map((x) => x.by_user_id), ...appointments.map((x) => x.arrived_by),
+      ...contacts.flatMap((ct: { points: { consentRecordedBy: string | null }[] }) => ct.points.map((p) => p.consentRecordedBy)),
+    ]);
+    const nameOf = (id: string | null) => (id ? names.get(id) ?? null : null);
     return {
       body: {
         ...project,
+        may: mayOnJob(a, f.own),
         mayText: contacts.some((ct: { points: { mayText: boolean }[] }) => ct.points.some((p) => p.mayText)),
-        salesLanguageHistory: await q(`select h.id, h.previous_language as previous, h.new_language as language, h.note, h.changed_by as "changedBy",
-                                         h.changed_at as "changedAt" from project_sales_language_change h where h.project_id = $1 order by h.seq desc`),
+        salesLanguageHistory: history.map((h) => ({ ...h, changedByName: nameOf(h.changedBy) })),
         stages: await q(`select s.stage_key as key, d.label, d.position, s.state, s.revision from project_stage_status s
                          join stage_definition d on d.key = s.stage_key where s.project_id = $1 order by d.position`),
-        contacts,
-        calls: await q("select id, at, by_user_id, outcome, note from call_activity where project_id = $1 order by at desc"),
-        appointments: await q(`select id, starts_at, ends_at, state, rescheduled_from, cancel_reason, arrived_at, arrived_by, confirm_note, revision from appointment
-                               where project_id = $1 order by starts_at`),
-        outcomes: await q("select id, kind, appointment_id, note, at, by_user_id from encounter_outcome where project_id = $1 order by at"),
+        contacts: contacts.map((ct: { points: { consentRecordedBy: string | null }[] }) => ({ ...ct, points: ct.points.map((p) => ({ ...p, consentRecordedByName: nameOf(p.consentRecordedBy) })) })),
+        calls: calls.map((x) => ({ ...x, byName: nameOf(x.by_user_id) })),
+        appointments: appointments.map((x) => ({ ...x, arrivedByName: nameOf(x.arrived_by) })),
+        outcomes,
       },
     };
   }));
@@ -430,11 +476,15 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   }));
 
   // A stage status is a status: it never creates a Project or any evidence (CG1, invariant 10).
-  api.post("/projects/:id/stages/:key", route("project.manage", async (req, _a, c) => {
+  // A27b: the role gate asks the decoded :key here (assertStageWrite), the one gate a Pipeline move asks too; no path pattern stands in for it.
+  // The job row is locked first, as a Pipeline move locks it before its stage rows, so the two never wait on each other in a circle.
+  api.post("/projects/:id/stages/:key", route("project.manage", async (req, actor, c) => {
     const id = idParam(req);
     const state = oneOf(req.body, "state", STAGE_STATES);
     const stageKey = String(req.params.key);
+    assertStageWrite(actor, stageKey);
     const b = obj(req.body);
+    await c.query("select 1 from project where id = $1 for update", [id]);
     const { rows } = await c.query(
       "update project_stage_status set state = $1 where project_id = $2 and stage_key = $3 and revision = $4 returning stage_key as key, state, revision",
       [state, id, stageKey, revision(b)],

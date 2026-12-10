@@ -288,6 +288,7 @@ A29 (2026-12-10):
 - A language change on a retired job stays allowed, like the job's other edits.
 - Spanish paperwork for a job whose sales language is Spanish comes with A32 and A33.
 - The job's `mayText` is true when any contact on the job may be texted; sending allows only the owner, signer and payer. The screen task shows it per person. The agreement send form's `consent` field now means "may contact" (consent and no stop or opt-out); the screen task names it.
+- Question for Carson (2026-12-10): should typed text on a job (call notes, outcome notes, the visit confirm note, language-change notes, the next action, lead source and class reasons, the retirement reason) be hidden from the General contractor, and on which jobs (not assigned to him / all)? The design hides contact details and calls on a job not his (gcLock); the plan (line 271, row 282) gives him read on leads, calls and visits. If yes, it is built across GET /projects/:id, GET /projects, GET /pipeline and GET /properties/:id at once.
 
 A43 (2026-12-09):
 

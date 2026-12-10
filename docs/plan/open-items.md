@@ -321,3 +321,11 @@ A43 (2026-12-09):
 - Sales "submit for approval with a note" and "withdraw the request" (design D54) are not modelled: preparing is submitting today.
 - Compare shows a General contractor and Sales on another rep's job the section names, extras descriptions and work-not-included lines (no amounts), which the detail's customer preview hides; like A31a's free-text item, a dollar figure typed into such text would show. Hide the text too if Carson wants it.
 - CLK-10's title in `docs/spec/constants.md` reads "Price-hold days (equal to `valid_until`)"; since A31b the approver can type another date, so it is only the default. Carson may want the title reworded (not edited here).
+
+## A31a screen (2026-12-10)
+
+- E2: Sales and the Project manager cannot hand over an approved quote version from their own phone yet (plan A31a's test line): migration 059 lets only the Owner or an Admin move a version to `issued`, and `/deliveries/:id/handoff` and `/outcome` use `delivery.send`. Needs a migration number outside 050–059; the page keeps the control for the Owner and an Admin.
+- The Owner's "Adjustments" on the prepare sheet (discount lines, the excise line, overhead override, back-solve), the warranty choice and a per-version "leave a section off" have no engine behind them and are off live.
+- 13 pattern texts ("Total {1}", "{1}: {2}" and the like) stay English in Spanish: the words check bans loose pattern rows.
+- The P-31 popup only opens and closes in the end-to-end test (the seeded job has no contact); a 409 during approve is covered by a source-level test only.
+- The cost and margin warnings are hidden from every role without `cost.read`, not only the General contractor (A31a lane's reading); Carson may want Sales or the Project manager to see "margin unset".

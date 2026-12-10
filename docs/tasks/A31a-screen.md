@@ -1,0 +1,42 @@
+# Task record: A31a screen, the quote's version life on the new screen (with A31b's controls)
+
+This is the G7 record. Only measured values appear; anything not measured says so.
+
+| Field | Value |
+|---|---|
+| Task | A31a of the app plan (`docs/plan/rooftec-app-plan.md`, "A31a · Project: quote, the version life on the new screen"), the screen half, with A31b's screen controls (compare, valid-until, withdraw, signed copy). Tier L (money on screen, a role read change, a design re-pin) |
+| Approved | The coordinator's queue, 2026-12-10, under Carson DeYoung's standing approval of working through the plan's tasks in order (2026-11-06). Brief `docs/briefs/a31a-quote-screen.md` (plan gate passed 2026-12-10 after a spike) |
+| Goal | "The existing quote flow runs on the new screen": `/projects/:id/quote` in the office layout draws the generated `Survey2-Quote` page on real data; the old screen retires |
+| Branch | `claude/a31a-quote-screen` (from main `0a20b1c`, main `00df1246` merged in) |
+| Effort | Not measured |
+| Wall clock | Not measured |
+| Provider wait, user wait | Not measured |
+| Cost | $0: no paid service, purchase or package. Model usage is Carson's own |
+| Exit lines | F.8 ($0 new spend): passed. Invariant 2 (accepted versions stay): passed (engine tests unchanged; the page offers no edit of an accepted version). Invariant 3 and R8 (only measured values reach the customer): passed (the customer preview is the engine's; the bag computes no money). Invariant 6 (unknown is not zero): passed (`a31a-quote-bag` unit tests). B1.5 (unauthorized access denied server-side): passed for E1 (`a31a-screen-roles`). W11 (a new valid-until is a new version): unchanged from A31b, the page sends `validUntil` only at approval. No other rev 17 exit line is touched |
+| Golden fixtures | FX05, FX06, FX07, `25-square`, `two-mode`, `stale-price` unchanged: no file under `fixtures/` or `docs/spec/acceptance-pack.md` changed. `t12-fx06-finalized` now asserts the golden warnings in full for the Owner and without the cost codes for the Estimator (E1) |
+
+## What was built
+
+- **E1 (server):** the ten cost and margin warning codes (`COST_WARNING_CODES`, `server/draft-quote.ts`) reach only a role with `cost.read`, on `GET /quote-versions/:id`, `GET /projects/:id/draft-quote` and the inspection takeoff; every other warning reaches everyone.
+- **P1** `app/pages/project/quote/{bag,data,words,repin-keys}.ts`: a pure `quoteBag` for the 185 keys the generated page reads, from engine reads only (no money arithmetic); the client data hook and every action (prepare with an idempotency key, approve with revision, snapshot hash and `validUntil`, return, void, accept, decline, withdraw, compare, signed copy). The typed final price is prepare then approve, and a failed approve is retried on the same version.
+- **P2** `Quote.tsx`, the office route (`app/routes/project-quote.tsx` rewritten in place), `app/shell/links.ts`, 183+ words in English and Spanish; retired `app/components/quote/{PrepareForm,VersionActions,VersionDetail,VersionList}.tsx` and `tests/unit/quote-screens.test.ts` (`view.ts` kept for the agreement components); re-pointed e2e specs `t12-quote`, `t12-review`, `design-cream-4`, `design-cream-7`, `design-cream-review-R1`, `design-cream-shell`, `t13-agreement`, `t14-payments` (old to new locators in comments).
+- **P3** compare, the valid-until field on P-40 and the typed-price sheet, withdraw (the preparer's own draft, with a reason), signed copy, "sent earlier".
+- **R** re-pin of `design/canvas/v1/Survey2-Quote.dc.html`: show keys for the five drawn-sample cards, the warranty legend, the Owner's engine-less "Adjustments" fieldset and the margin-floor row (true in the design logic, false live); holes for the bundle sentinels and the sample texts the live page renders. Only Survey2-Quote's pin hash changed.
+- **Role views:** the General contractor reads versions, states and section quantities, never a price, total, preview, fold, margin warning or action; Sales on another rep's job see no amount; the hand-over control is the Owner's and an Admin's only until E2.
+
+## Checks (2026-12-10, local)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck`, `words:check`, `port:check`, `port:verify-canvas`, `secrets:check`, `licenses:check`, `constants:check` | Passed |
+| `npm test` | 227 files; 4,090 tests passed |
+| `npm run build && npm run draft:check:prod` | Passed (204 files, 11 sentinels); no "Larkspur", "Morgan Tate" or "P-1041" in `build/` |
+| Pixel gate, pinned image | `page-quote-1440x900`, `page-quote-390x844`, `quote-history`: 0 different pixels |
+| Canvas checks, Survey2-Quote, full depth | 8 passed, 2 skipped (the design detector is not installed here) |
+| Integration, full (head 638f7805) | 162 of 163 files, 2,222 of 2,224 tests; the 2 failures were `t12-fx06-finalized` (E1's per-role warnings), fixed in c830ec10: `t12-fx06-finalized`, `a31a-screen-roles`, `t12-quote-api` 37 passed |
+| End-to-end, full | PENDING |
+| Review | One review: one should-fix (the engine-less prepare adjustments and leftover design copy) and five nits, all fixed |
+
+## Ours, for Carson to overrule
+
+See the change note.

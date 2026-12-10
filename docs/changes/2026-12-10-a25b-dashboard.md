@@ -49,8 +49,8 @@
 | Database: a25b, a25a, a15-sweeps, a16a-visibility | 42 passed |
 | Pixels, same Chromium (158), before and after the re-pin, all 50 Dashboard cases | 0 different pixels. `dashboard-gc-1440x900` showed one 1,196-pixel sticky-row raster flake that also differs from itself on one tree; four re-shots on each side gave 0 |
 | `dashboard-week-1440x900` against the committed golden | 0 different pixels |
-| End-to-end: `tests/e2e/a25b-dashboard.spec.ts` | to be filled |
-| CI pixel gate in the pinned browser image | the deciding check; to be filled |
+| End-to-end: `tests/e2e/a25b-dashboard.spec.ts` | 2 tests, plus the a25a spec's text fix; full end-to-end suite on the merged tree (main `34291a2`): 162 passed, 1 skipped. The schedule-height assertion fails on the page before the fix (box 65px) and passes after |
+| CI pixel gate in the pinned browser image | the deciding check; pull request CI (filled at merge) |
 
 Verify again: `npm run typecheck && npm test && npm run port:verify-canvas && npx vitest run tests/integration/a25b-dashboard.test.ts`.
 
@@ -61,3 +61,15 @@ Verify again: `npm run typecheck && npm test && npm run port:verify-canvas && np
 No migration. The licence list is unchanged (no dependencies added).
 
 Record: [docs/tasks/A25b.md](../tasks/A25b.md).
+
+## 2026-12-10: Schedule card height (end-to-end finding)
+
+- **Problem.** On the live page at 1440 px with real, short cards, the schedule box fell to 64 px and showed only "8 am". The design's `.sv-cal` takes its height from the row, and the sample's tall cards stretch that row. The end-to-end test missed it, because `toBeVisible` ignores clipping.
+- **First try.** `.sv-cal{min-height:300px}` grew the box, but not its card, so it drew over Productivity. It was dropped.
+- **Fix** (decided 2026-12-10, coordinator).
+  - Above 1180 px, `.sv-schedc{min-height:390px!important}` overrides the card's inline `min-height:0`. The same declaration is reset to 0 inside the existing ≤1180 block, so no new breakpoint is added.
+  - The smallest wide golden Schedule card is 635 px, so the change leaves every golden picture as it was.
+- **Re-pin.** The pin moved from `ca2f3f97` to `557cc21c`, and the 50 manifest entries were updated. In the same Chromium, all 50 Dashboard cases differ by 0 pixels. `dashboard-week-1440x900` matches its golden.
+- **Tooling.** `docs/tasks/A7a-style-collisions.md` was regenerated with its tool.
+- **Test.** The end-to-end test now asserts that a timed row lies inside the box without scrolling. It fails before the fix (65 px) and passes after.
+- **Productivity.** When last month is 0, the note reads "None before", which fits. The full sentence stays in the tip.

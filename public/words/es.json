@@ -5555,5 +5555,6 @@
  "app.adding-a-photo-needs-a-connection-nothing-was-saved": "Agregar una foto necesita conexión. No se guardó nada.",
  "app.the-answer-for-x-is-now-x": "La respuesta de {1} ahora es {2}.",
  "app.nothing-was-changed-so-nothing-was-saved": "No se cambió nada, así que no se guardó nada.",
- "app.the-area-keeps-how-it-was-taken-to-change-that-correct-the-area-or-set-the-toggle-back": "El área conserva cómo se tomó. Para cambiarlo, corrija el área, o vuelva a poner el interruptor como estaba."
+ "app.the-area-keeps-how-it-was-taken-to-change-that-correct-the-area-or-set-the-toggle-back": "El área conserva cómo se tomó. Para cambiarlo, corrija el área, o vuelva a poner el interruptor como estaba.",
+ "app.total-unknown": "Total desconocido"
 }

@@ -23,6 +23,7 @@ let owner: Login;
 let crew: Login;
 let gc: Login;
 let sales: Login;
+let pm: Login;
 let salesApi: APIRequestContext;
 let ownerApi: APIRequestContext;
 let stamp = 0;
@@ -71,7 +72,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   ownerApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(2) } });
   expect((await ownerApi.post("/api/auth/sign-in/email", { data: owner })).ok()).toBe(true);
   let gcMembership = "";
-  const invite = async (role: "crew" | "general_contractor" | "estimator"): Promise<Login> => {
+  const invite = async (role: "crew" | "general_contractor" | "estimator" | "project_manager"): Promise<Login> => {
     const login = { email: `a31a-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A31a ${role}`, role } });
     expect(res.status()).toBe(201);
@@ -83,12 +84,13 @@ test.beforeAll(async ({ baseURL: base }) => {
   crew = await invite("crew");
   gc = await invite("general_contractor");
   sales = await invite("estimator");
+  pm = await invite("project_manager");
   salesApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(8) } });
   expect((await salesApi.post("/api/auth/sign-in/email", { data: sales })).ok()).toBe(true);
   await anon.dispose();
   const day = new Date(Date.now() + 30 * 86_400_000);
   validUntil = day.toISOString().slice(0, 10);
-  for (const name of ["main", "ret", "void", "decline", "gc", "tp"]) jobs[name] = await job();
+  for (const name of ["main", "ret", "void", "decline", "gc", "tp", "pm"]) jobs[name] = await job();
   jobs.sent = await job({ contact: true });
   jobs.sales = await job({ creator: salesApi });
   await ok("POST", `/api/projects/${jobs.main}/gc-assignment`, { membershipId: gcMembership });
@@ -384,6 +386,32 @@ test("Crew is sent to the crew page", async ({ browser }) => {
   try {
     await page.goto(quotePath(jobs.main!));
     await expect(page).toHaveURL(/\/crew$/);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("a Project manager approving a version on the new page reads the margin-floor warning beside Approve", async ({ browser }) => {
+  const prepared = await signedIn(browser, owner, 21);
+  try {
+    await prepared.page.goto(quotePath(jobs.pm!));
+    await prepare(prepared.page, 1);
+  } finally {
+    await prepared.ctx.close();
+  }
+  const { ctx, page } = await signedIn(browser, pm, 22);
+  try {
+    await page.goto(quotePath(jobs.pm!));
+    // PRC-7 is unset here: the page names the margin floor as not checked and nonblocking, beside the Approve button, whatever the Project manager reads of costs (c-asphalt.md:51).
+    const warn = page.locator("li.pg-warn");
+    await expect(warn).toContainText("margin floor not checked");
+    await expect(warn).toContainText("It never blocks.");
+    await page.getByRole("button", { name: "Approve version 1…" }).click();
+    const sheet = dialog(page, /Approve quote v\d+/);
+    await sheet.locator("#kit-f-until").fill(validUntil);
+    await sheet.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByText(/^Approved by A31a project_manager/).first()).toBeVisible();
   } finally {
     await ctx.close();
   }

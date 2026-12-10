@@ -17,7 +17,7 @@ import {
   settingsFromConstants,
 } from "@rooftec/domain/server";
 
-import { type Action, can } from "./authorize";
+import { type Action, type Actor, can } from "./authorize";
 import { type Handler, idParam } from "./http";
 import { type SettingsFor } from "./settings";
 import { getProjectRef, loadRoof, maybeView, roofToDraftInput, sectionResultView } from "./measurements";
@@ -116,14 +116,17 @@ export const percentSetting = (p: Percent | null, id: string) => {
 };
 
 /** The JSON view of a draft quote. Without `costs`, every internal cost key is left out. */
-/** The warning codes that speak of cost or margin (A31a E1): shown only with cost.read. */
+/** The warning codes that speak of cost or margin (A31a E1): left out only for the General contractor (c-asphalt.md:51, plan 1653). */
 export const COST_WARNING_CODES: ReadonlySet<string> = new Set([
   "overhead-unset", "margin-unset", "floor-not-checked", "cost-scope", "overhead-overridden", "labor-overridden", "steep-add-on", "excise-unset", "price-missing", "price-unavailable",
 ]);
 
-/** A warning list as a role may read it: without cost.read, the cost and margin codes are left out. */
-export function visibleWarnings<W extends { readonly code: string }>(warnings: readonly W[], costs: boolean): readonly W[] {
-  return costs ? warnings : warnings.filter((w) => !COST_WARNING_CODES.has(w.code));
+/** Whether a role reads the cost and margin warnings: every office role with estimate.read does; the General contractor never does. */
+export const mayReadCostWarnings = (actor: Actor): boolean => actor.role !== "general_contractor" && can(actor, "estimate.read");
+
+/** A warning list as a role may read it: the cost and margin codes are left out when `costWarnings` is false. */
+export function visibleWarnings<W extends { readonly code: string }>(warnings: readonly W[], costWarnings: boolean): readonly W[] {
+  return costWarnings ? warnings : warnings.filter((w) => !COST_WARNING_CODES.has(w.code));
 }
 
 export function shapeDraftQuote(q: DraftQuote, options: { costs: boolean }) {
@@ -203,7 +206,7 @@ export function shapeDraftQuote(q: DraftQuote, options: { costs: boolean }) {
     ...(costs ? { floor: { cash: q.floor.cash, insurance: q.floor.insurance, costDerived: q.floor.costDerived } } : {}),
     workNotIncluded: q.workNotIncluded,
     complete: q.complete,
-    warnings: visibleWarnings(q.warnings, costs),
+    warnings: q.warnings,
   };
 }
 
@@ -218,6 +221,7 @@ export function registerDraftQuoteRoutes(api: express.Router, route: Route, opti
       body: {
         project: { id: project.id, propertyId: project.property_id, addressLine: project.address_line, unit: project.unit, city: project.city },
         ...shapeDraftQuote(q, { costs: can(actor, "cost.read") }),
+        warnings: visibleWarnings(q.warnings, mayReadCostWarnings(actor)),
       },
     };
   }));

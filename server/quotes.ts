@@ -63,7 +63,7 @@ import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper
 import { jobScopeFor } from "./job-scope";
 import { noticeVersionEvent } from "./notifications";
 import { isUuid, withTenant } from "./db";
-import { COST_WARNING_CODES, loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
+import { COST_WARNING_CODES, loadPricingInputs, mayReadCostWarnings, money, percentSetting, shapeDraftQuote } from "./draft-quote";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
 import {
@@ -858,7 +858,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   }
 
   /**
-   * A role without cost.read loses the cost and margin warning codes from every list named "warnings" at any depth (the stored view
+   * The General contractor loses the cost and margin warning codes from every list named "warnings" at any depth (the stored view
    * carries its own copy); every other code stays. The stored rows are untouched.
    */
   function withoutCostWarnings<T>(value: T): T {
@@ -878,6 +878,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
   async function detail(c: pg.PoolClient, actor: Actor, id: string) {
     const v = await getVersion(c, id);
     const costs = can(actor, "cost.read");
+    const costWarnings = mayReadCostWarnings(actor);
     const { rows } = await c.query<{
       view: Record<string, unknown> & { approvable: { ok: boolean; reasons: string[] } };
       warnings: unknown[];
@@ -922,8 +923,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     return {
       version: versionHeader(v),
       changedPrices: costs ? changed : withoutCostAmounts(changed),
-      view: costs ? row.view : withoutCostWarnings(row.view),
-      warnings: costs ? row.warnings : withoutCostWarnings({ warnings: row.warnings }).warnings,
+      view: costWarnings ? row.view : withoutCostWarnings(row.view),
+      warnings: costWarnings ? row.warnings : withoutCostWarnings({ warnings: row.warnings }).warnings,
       approvable: {
         ok: row.view.approvable.ok && totalKnown,
         reasons: totalKnown ? row.view.approvable.reasons : row.view.approvable.reasons.length > 0 ? row.view.approvable.reasons : [v.total_unknown_reason ?? "the total is unknown"],

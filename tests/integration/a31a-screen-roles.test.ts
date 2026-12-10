@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
 import { CASH, oneSection, prepared, synthetic } from "./quote-helpers";
 
-// A31a E1: the quote version's warnings follow cost.read. A role without it keeps every non-cost warning and loses the cost and margin
-// ones; the General contractor's raw answer holds no dollar figure, total or customer preview (plan A31a, brief E1).
+// A31a E1: the quote version's warnings are the office's (c-asphalt.md:51, authorize.ts estimate.read, plan 1653): the Owner, the Project manager and
+// Sales read every warning, cost and margin ones included; only the General contractor loses them, and his raw answer holds no dollar figure, total or customer preview.
 
 const COST_CODES = [
   "overhead-unset",
@@ -31,7 +31,7 @@ const codesIn = (body: unknown): string[] => {
   return out;
 };
 
-describe.skipIf(!hasDatabase)("A31a E1: quote warnings follow cost.read", () => {
+describe.skipIf(!hasDatabase)("A31a E1: the cost and margin warnings go to every office role but the General contractor", () => {
   let w: World;
   let pm: Member;
   let gc: Member;
@@ -60,14 +60,16 @@ describe.skipIf(!hasDatabase)("A31a E1: quote warnings follow cost.read", () => 
     expect(codes).toContain("valid-until-unset");
   });
 
-  it("keeps the non-cost warnings and drops the cost ones for Sales and the Project manager", async () => {
+  it("keeps every warning, the cost and margin ones too, for Sales and the Project manager", async () => {
     for (const m of [w.estimatorA, pm]) {
       const r = await read(m);
       const codes = codesIn(r.body);
       expect(codes, m.email).toContain("valid-until-unset");
-      for (const c of COST_CODES) expect(codes, `${m.email} ${c}`).not.toContain(c);
+      for (const c of ["margin-unset", "floor-not-checked"]) expect(codes, `${m.email} ${c}`).toContain(c);
       // the top-level list and the stored view's list agree
-      expect(r.body.warnings.map((x: { code: string }) => x.code), m.email).toContain("valid-until-unset");
+      const top = r.body.warnings.map((x: { code: string }) => x.code);
+      expect(top, m.email).toContain("valid-until-unset");
+      expect(top, m.email).toContain("floor-not-checked");
     }
   });
 
@@ -84,18 +86,19 @@ describe.skipIf(!hasDatabase)("A31a E1: quote warnings follow cost.read", () => 
     expect(r.body.view.draft.sections[0].area.squares).toEqual({ known: true, value: "25.00" }); // the section's quantity stays
   });
 
-  it("leaves the cost codes out of the draft quote and the inspection takeoff for the General contractor and Sales, and keeps them for the Owner", async () => {
+  it("leaves the cost codes out of the draft quote and the inspection takeoff for the General contractor, and keeps them for the Owner, Sales and the Project manager", async () => {
     for (const path of [`/api/projects/${projectId}/draft-quote`, `/api/projects/${projectId}/inspection`]) {
       const owner = await w.request(w.ownerA, "GET", path);
       expect(owner.status, `${path} ${JSON.stringify(owner.body)}`).toBe(200);
       const ownerCodes = codesIn(owner.body);
       expect(ownerCodes, path).toContain("recipe-unvalidated");
-      for (const m of [gc, w.estimatorA]) {
+      for (const m of [gc, w.estimatorA, pm]) {
         const r = await w.request(m, "GET", path);
         expect(r.status, `${path} ${m.email} ${JSON.stringify(r.body)}`).toBe(200);
         const codes = codesIn(r.body);
         expect(codes, `${path} ${m.email}`).toContain("recipe-unvalidated");
-        for (const c of COST_CODES) expect(codes, `${path} ${m.email} ${c}`).not.toContain(c);
+        if (m === gc) for (const c of COST_CODES) expect(codes, `${path} ${m.email} ${c}`).not.toContain(c);
+        else expect([...codes].sort(), `${path} ${m.email} reads what the Owner reads`).toEqual([...ownerCodes].sort());
       }
     }
     // the draft quote's Owner answer holds at least one cost code, so the filter is proven on a real difference

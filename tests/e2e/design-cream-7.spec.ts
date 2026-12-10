@@ -170,6 +170,12 @@ const ready = async (page: Page) => {
   await expect(page.locator(".state-loading")).toHaveCount(0);
 };
 
+/** The Quote page is on the A31a frame: the office shell's "Main" nav holds Pipeline as a link, not `#sidebar [data-nav=pipeline]`. */
+const readyQuote = async (page: Page) => {
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Pipeline" })).toBeAttached();
+  await expect(page.getByRole("navigation", { name: "Job tabs" })).toBeVisible();
+};
+
 test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, current nav item (A28: the hub is the Overview now, tests/e2e/a28-project.spec.ts)", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 3);
   try {
@@ -205,7 +211,7 @@ test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, cur
     // Tabbing through main: every control shows the 2 px --focus outline.
     await page.setViewportSize(VIEWPORTS[0]!);
     await page.goto(`/projects/${projectA}/quote`);
-    await ready(page);
+    await readyQuote(page);
     await page.locator("body").focus();
     let seen = 0;
     for (let i = 0; i < 40 && seen < 12; i++) {
@@ -220,7 +226,8 @@ test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, cur
       seen += 1;
       expect(f.style, `${f.name}: outline style`).toBe("solid");
       expect(f.width, `${f.name}: outline width`).toBe("2px");
-      expect(f.color, `${f.name}: outline colour`).toBe("rgb(122, 79, 16)");
+      // The Quote page is on the A31a frame, whose focus ring is the design's `.sv-f:focus-visible` (2 px solid --ink, shell.css), not the old --focus brown.
+      expect(f.color, `${f.name}: outline colour`).toBe("rgb(15, 27, 42)");
     }
     expect(seen, "controls reached in main").toBeGreaterThanOrEqual(10);
   } finally {
@@ -228,15 +235,16 @@ test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, cur
   }
 });
 
-test("the Estimator sees the tab bar with no Overview or Payments tab (A28: the Overview's own checks are in a28-project.spec.ts)", async ({ browser }) => {
+test("the Estimator sees the same eight tabs, Quote current (A28/A31a: the design draws every tab for every role; the Overview's own checks are in a28-project.spec.ts)", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, estimator, 6);
   try {
     await page.setViewportSize(VIEWPORTS[0]!);
     await page.goto(`/projects/${projectA}/quote`);
-    await ready(page);
-    const tabs = page.getByRole("navigation", { name: "Project sections" });
+    await readyQuote(page);
+    const tabs = page.getByRole("navigation", { name: "Job tabs" });
     await expect(tabs.getByRole("link", { name: "Quote" })).toBeVisible();
-    await expect(tabs.getByRole("link", { name: "Payments" })).toHaveCount(0);
+    // The A31a frame draws all eight tabs for every role, as the pinned design does (overview/bag.ts "mayOpen": Carson's open question); the page a role cannot open shows its own refusal.
+    await expect(tabs.getByRole("link")).toHaveCount(8);
     await expect(tabs.locator('[aria-current="page"]')).toHaveText("Quote");
   } finally {
     await ctx.close();

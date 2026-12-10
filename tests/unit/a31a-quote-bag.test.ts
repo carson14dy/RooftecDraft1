@@ -336,7 +336,24 @@ describe("the re-pin's holes and gates", () => {
     expect(b).toMatchObject({ pgTpFloorShow: true, pgTpFloorText: "not checked · PRC-7" });
     const none = bag({ data: data({ detail: detailOf(v2, { warnings: [] }) }) });
     expect(none).toMatchObject({ pgTpFloorShow: false, pgTpFloorText: "" });
-    expect(bag({ role: "estimator", data: data({ quote: quote([v1, v2], { can: { ...CAN, costs: false } }) }) })).toMatchObject({ pgTpFloorShow: false, pgTpFloorText: "" });
+    // Not by cost.read: Sales and the Project manager read the margin-floor warning whether or not they read costs; the General contractor never does (c-asphalt.md:51).
+    for (const role of ["estimator", "project_manager", "owner_admin"] as const) {
+      expect(bag({ role, data: data({ quote: quote([v1, v2], { can: { ...CAN, costs: false } }) }) }), `${role} without costs`).toMatchObject({ pgTpFloorShow: true, pgTpFloorText: "not checked · PRC-7" });
+    }
+    expect(bag({ role: "general_contractor", data: data({ quote: quote([v1, v2], { can: { ...CAN, costs: true } }) }) })).toMatchObject({ pgTpFloorShow: false, pgTpFloorText: "" });
+  });
+
+  it("shows the margin-floor warning at approval to the Owner, the Project manager and Sales, with or without cost.read, and never to the General contractor", () => {
+    for (const role of ["owner_admin", "project_manager", "estimator"] as const) {
+      for (const costs of [true, false]) {
+        expect(bag({ role, data: data({ quote: quote([v1, v2], { can: { ...CAN, costs } }) }) }), `${role} costs=${costs}`).toMatchObject({ pgMargin: true });
+      }
+    }
+    // The warning's own list is drawn on an approvable draft even when nothing blocks.
+    expect(bag({ role: "project_manager", data: data({ quote: quote([v1, v2], { can: { ...CAN, costs: false } }) }) }).pgV).toMatchObject({ showBlocks: true, blocks: [] });
+    expect(bag({ role: "project_manager", data: data({ detail: detailOf(v2, { warnings: [] }) }) })).toMatchObject({ pgMargin: false });
+    expect(bag({ role: "project_manager", data: data({ detail: detailOf(v2, { warnings: [] }) }) }).pgV).toMatchObject({ showBlocks: false });
+    expect(bag({ role: "general_contractor", data: data({ quote: quote([v1, v2], { can: { ...CAN, costs: true } }) }) })).toMatchObject({ pgMargin: false });
   });
 
   it("fills the links with the job's own address, never the sample job's", () => {

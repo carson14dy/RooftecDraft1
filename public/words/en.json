@@ -5555,5 +5555,6 @@
  "app.adding-a-photo-needs-a-connection-nothing-was-saved": "Adding a photo needs a connection. Nothing was saved.",
  "app.the-answer-for-x-is-now-x": "The answer for {1} is now {2}.",
  "app.nothing-was-changed-so-nothing-was-saved": "Nothing was changed, so nothing was saved.",
- "app.the-area-keeps-how-it-was-taken-to-change-that-correct-the-area-or-set-the-toggle-back": "The area keeps how it was taken. To change that, correct the area, or set the toggle back."
+ "app.the-area-keeps-how-it-was-taken-to-change-that-correct-the-area-or-set-the-toggle-back": "The area keeps how it was taken. To change that, correct the area, or set the toggle back.",
+ "app.total-unknown": "Total unknown"
 }

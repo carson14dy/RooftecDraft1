@@ -313,7 +313,8 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     PRC3: chip("PRC-3", t("Customer pitch add-on"), owners), PRC7: chip("PRC-7", t("Margin floor"), owners), QTY3: chip("QTY-3", t("Waste"), owners),
   };
   const warnCodes = new Set((detail?.warnings ?? []).map((w) => w.code as string));
-  const marginWarn = costs && ["floor-not-checked", "margin-unset", "overhead-unset"].some((c) => warnCodes.has(c));
+  // The margin-floor warning shows at approval to every role that reads the quote but the General contractor (c-asphalt.md:51), whatever the role reads of costs.
+  const marginWarn = !gc && ["floor-not-checked", "margin-unset", "overhead-unset"].some((c) => warnCodes.has(c));
 
   // ---- the version list, newest first
   const metaOf = (v: QuoteVersionHead) =>
@@ -475,7 +476,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   const holes = {
     pgPrStLab: stSec && stSec.pitch.kind !== "unknown" ? tp("Steep add-on for the {1} section, dollars", pitchText(stSec.pitch)) : t("Steep add-on for the chosen section, dollars"),
     // The typed-price fold says only what holds on every job. The Margin floor row shows only when this version's own warnings say the floor was not checked.
-    pgFoldText: t("The typed price replaces the computed total."), pgTpFloorShow: costs && warnCodes.has("floor-not-checked"), pgTpFloorText: costs && warnCodes.has("floor-not-checked") ? t("not checked · PRC-7") : "",
+    pgFoldText: t("The typed price replaces the computed total."), pgTpFloorShow: !gc && warnCodes.has("floor-not-checked"), pgTpFloorText: !gc && warnCodes.has("floor-not-checked") ? t("not checked · PRC-7") : "",
     pgHrefTotal: "#pg-tot-h", pgHrefAgr: link("Project-Agreement", `#job=${jobId}&from=accepted`), pgHrefCo: link("Project-Production", `#job=${jobId}&s=changes`),
     pgHrefGar: link("Project-Measure", `#job=${jobId}&s=garage`), pgHrefMeas: link("Project-Measure", `#job=${jobId}`), pgHrefChk: link("Project-Measure", `#job=${jobId}&s=checklist`),
     pgReturnLabel: x?.prepared?.name ? `${t("Return to")} ${x.prepared.name}…` : `${t("Return to the estimator")}…`,
@@ -512,7 +513,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
       retLine: x!.state === "returned" ? tp("{1}: {2}", x!.withdrawn ? t("Withdrawn by the preparer") : t("Returned"), x!.stateReason ?? t("no reason recorded")) : "",
       supLine: x!.superseded && !!sup && !["accepted", "voided", "declined"].includes(x!.state) ? tp("Superseded by version {1}. It can no longer be approved or accepted.", sup.number) : "",
       endLine: x!.state === "voided" ? tp("Voided: {1}. It can no longer be sent or accepted.", x!.stateReason ?? t("no reason recorded")) : x!.state === "declined" ? tp("Declined by the customer: {1}.", x!.stateReason ?? t("no reason recorded")) : "",
-      noteLine: "", showBlocks: editable && blocks.length > 0, blocks,
+      noteLine: "", showBlocks: editable && (blocks.length > 0 || marginWarn), blocks,
       apActs: can.approve && editable, apOff: !approvable || offline || busy, apWhy,
       tpOff: offline || busy, tpWhy: offline ? t("Approving needs a connection. Nothing was saved.") : "",
       salesActs: sales && editable && mine && can.prepare, subNot: false, subYes: true, subOff: true, subWhy: "", offLine: t("Withdrawing needs a connection. Nothing was saved."),

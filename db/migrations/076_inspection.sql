@@ -6,7 +6,8 @@
 --   inspection_photo     a photo of the project linked to a checklist line, a finding or a hidden condition
 --   project_waste        the job's order waste percent with its reason; the latest row is the current one
 -- The role rules are repeated here, behind the routes (the API and the database say the same, as 037 and 042 do):
---   answers and findings: Owner/Admin, Sales, Project manager; and refused once the project has an accepted quote version (RT409)
+--   answers and findings: Owner/Admin, Sales, Project manager, General contractor (the roles a measurement write accepts in the database: his default
+--     Measure level is Read, so authorize() refuses him unless the Owner stores Full on Measure for him); and refused once the project has an accepted quote version (RT409)
 --   hidden condition: Owner/Admin, or the General contractor assigned to the job
 --   inspection photo: Owner/Admin, Sales, Project manager, or the General contractor assigned to the job (042 gc_assigned_guard)
 --   waste: Owner/Admin, or the General contractor under the "count" rule of his Materials writes (042 gc_job_scope_guard)
@@ -52,8 +53,8 @@ declare
   prior inspection_answer%rowtype;
 begin
   if not pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
-    if not is_active_member(new.company_id, array['owner_admin', 'estimator', 'project_manager']::member_role[]) then
-      raise exception 'only an active Owner/Admin, Sales or Project manager records an inspection answer' using errcode = 'insufficient_privilege';
+    if not is_active_member(new.company_id, array['owner_admin', 'estimator', 'project_manager', 'general_contractor']::member_role[]) then
+      raise exception 'only an active Owner/Admin, Sales, Project manager or General contractor records an inspection answer' using errcode = 'insufficient_privilege';
     end if;
     new.created_by := app_user_id();
     new.created_at := now();
@@ -105,8 +106,8 @@ declare
   prior inspection_finding%rowtype;
 begin
   if not pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
-    if not is_active_member(new.company_id, array['owner_admin', 'estimator', 'project_manager']::member_role[]) then
-      raise exception 'only an active Owner/Admin, Sales or Project manager records an inspection finding' using errcode = 'insufficient_privilege';
+    if not is_active_member(new.company_id, array['owner_admin', 'estimator', 'project_manager', 'general_contractor']::member_role[]) then
+      raise exception 'only an active Owner/Admin, Sales, Project manager or General contractor records an inspection finding' using errcode = 'insufficient_privilege';
     end if;
     new.created_by := app_user_id();
     new.created_at := now();

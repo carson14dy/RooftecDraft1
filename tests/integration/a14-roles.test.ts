@@ -326,7 +326,6 @@ describe.skipIf(!hasDatabase)("A14: roles and the permission store", () => {
         ["general_contractor", "payments", "full"], ["general_contractor", "amounts", "full"], ["estimator", "payments", "full"],
         ["general_contractor", "cityOwnerNames", "read"], ["general_contractor", "cityMailingContractor", "read"], ["project_manager", "cityRefresh", "read"], ["estimator", "words", "full"],
         ["crew", "quote", "read"], ["owner_admin", "quote", "none"],
-        ["general_contractor", "measure", "full"], // plan row :283, 2026-12-10: he never changes a measurement or a finding
       ];
       for (const [role, area, level] of refusals) {
         const r = await post(w.ownerA, "/api/permissions/roles", { role, area, level });

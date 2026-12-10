@@ -2515,3 +2515,18 @@ How it is read (the Maps and Canvass lane, 2026-12-10):
 - 2026-12-10. The Storm Atlas data import (its hail footprints, stores and archives) is an open item and is not built in A41 or A42. A41's layer seam is typed for it: its descriptors list the sources in part 1, and its read half comes in part 2, where the import plugs in as one more source.
 - 2026-12-10. Not ported: the keyless Google tiles in Storm Atlas's basemaps (their terms forbid it), and the two public-building addresses in `montana_points.py`.
 - 2026-12-10. A30 open items, Carson: "just do recommended". Crew record no checklist answers or hidden conditions (no change); Owner/Admin, Sales and the Project manager link existing job photos to inspection records on an open job, refused with 409 after acceptance for a role without `photo.upload` (office upload stays held, open item); Crew do not use the `inspection` photo stage; an Owner-stored Full on Measure may reach the General contractor, default Read; measurements stay accepted after acceptance and the screen shows the locked job as change-order work; the job's order waste feeds the Measure takeoff's order quantities while customer prices keep QTY-3. See docs/changes/2026-12-10-A30-engine.md.
+
+Carson's words, word for word, recorded for the Roof Layer Studio intake follow-up (2026-12-10, relayed by the coordinator). The two street addresses are redacted because this repository is public:
+
+- 2026-12-10, Carson: "I don't have any projects in final form there but the [address redacted] home is built and setup and so is the [address redacted] house."
+- 2026-12-10, Carson: "Label as Measured."
+- 2026-12-10, Carson: "Yes" (the studio and the pipeline should write null, not 0, for an unmeasured line).
+- 2026-12-10, Carson: "it's my file so you can copy code"
+- 2026-12-10, Carson: "warn it"
+
+How it is read (the studio intake follow-up lane, recommended, 2026-12-10; details in docs/changes/2026-12-10-studio-intake-followup.md):
+- 2026-12-10. A confirmed studio line is method `studio_model_total`, label `measured`. Draft-1 `entered` rows stay as they are.
+- 2026-12-10. Whole-roof totals stay the imported lines until a studio project is final.
+- 2026-12-10. A studio 0 or null is unknown in Rooftec. The studio-side change is a draft pull request on carson14dy/Blender-Suite, for Carson to merge.
+- 2026-12-10. Blender-Suite is first-party code. Pure logic may be copied with a header naming its source file and commit; nothing that imports bpy is copied.
+- 2026-12-10. The Measurements route saves and warns "may double count the roof area". The studio confirm's 409 stays (open item for Carson).

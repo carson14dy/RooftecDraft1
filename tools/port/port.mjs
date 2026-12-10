@@ -256,8 +256,8 @@ export function generate({ verify = true } = {}) {
           (parts.body
             ? fnText("Page", "<>\n{ProjectFrame(v)}\n{PageBody(v)}\n</>", "The page inside the office layout (A4): the content of <main>, the project frame first.") +
               fnText("PageBody", parts.body.jsx, "A project page under its project frame (A6): what app/shell/ProjectFrame.tsx draws the frame above.")
-            : fnText("Page", parts.page.jsx, "The page inside the office layout (A4): the content of <main>.")) +
-          fnText("PageAfter", gateHeadings(d.name, parts.after.jsx), "The page's own popups, after the shell's shared blocks (A4).") +
+            : fnText("Page", gateParts(d.name, "page", parts.page.jsx), "The page inside the office layout (A4): the content of <main>.")) +
+          fnText("PageAfter", gateParts(d.name, "after", gateHeadings(d.name, parts.after.jsx)), "The page's own popups, after the shell's shared blocks (A4).") +
           "\n",
       );
     }
@@ -344,6 +344,42 @@ function gateHeadings(name, jsx) {
     const re = new RegExp(`(<h3 className=\\{"kit-h3"\\}>\\n\\{"${heading}"\\}\\n</h3>\\n<p className=\\{"kit-p"\\}>\\n\\{I\\(${when.replace(/[.?]/g, "\\$&")}\\)\\}\\n</p>)`);
     if (!re.test(jsx)) throw new Error(`port: gated heading "${heading}" not found in ${name}`);
     jsx = jsx.replace(re, `{${when} ? <>\n$1\n</> : null}`);
+  }
+  return jsx;
+}
+
+// Fixed parts of a board that the live page draws only when it has a source for them (A50). Each part is named by its exact first
+// and last lines in the generated JSX (no pattern), found exactly once, and wrapped in its `has*` flag. The legacy sample logic sets
+// no such flag, so the gate reads `!== false`: values.ts sets the flag false on the live page, and the sample draws the part as pinned.
+// The peddler licence row and the retire reasons are rows of data (`pgLic`, `pgLists`), not fixed text, so they need no rule here:
+// values.ts leaves them out and tests/unit/port-pages.test.ts checks the board holds no fixed text for either.
+export const GATED_PARTS = {
+  Settings: [
+    { part: "role notice", in: "page", flag: "hasRoleNotices",
+      first: `<p className={"kit-p kit-muted"}>\n{"The General contractor is offered job, delivery, upload and change-order notices. A change applies to everyone with that role."}\n</p>\n`,
+      last: `{"The General contractor is offered job, delivery, upload and change-order notices. A change applies to everyone with that role."}\n</p>\n` },
+    { part: "licence expiry line", in: "page", flag: "hasLicenceExpiry",
+      first: `<p className={"kit-p kit-muted"}>\n{"A license that is not entered never reads as valid. One that expires within 30 days raises a bell item."}\n</p>\n`,
+      last: `{"A license that is not entered never reads as valid. One that expires within 30 days raises a bell item."}\n</p>\n` },
+    { part: "device alerts", in: "page", flag: "hasDeviceAlerts",
+      first: `<h3 className={"kit-h3"}>\n{"This device"}\n</h3>\n<div className={"pg-blk pg-sw"}>\n`,
+      last: `{I(v.pgAlertText)}\n</span>\n</p>\n</div>\n` },
+    { part: "storm alert", in: "page", flag: "hasAlertSettings",
+      first: `<h3 className={"kit-h3"}>\n{"Storm alert for past customers"}\n</h3>\n`,
+      last: `{"The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged."}\n</p>\n` },
+    { part: "applies-to date", in: "after", flag: "hasEffectiveFrom",
+      first: `<label className={"sv-lab"}>\n{I(v.pgS?.effLabel)}\n<input id={"pg-f-eff"}`,
+      last: `{I(v.pgErr?.eff)}\n</p>\n</> : null}\n` },
+  ],
+};
+function gateParts(name, which, jsx) {
+  for (const { part, flag, first, last } of (GATED_PARTS[name] ?? []).filter((g) => g.in === which)) {
+    const at = jsx.indexOf(first);
+    if (at < 0 || jsx.indexOf(first, at + 1) >= 0) throw new Error(`port: gated part "${part}" not found exactly once in ${name}`);
+    const end = jsx.indexOf(last, at);
+    if (end < 0) throw new Error(`port: gated part "${part}" has no end in ${name}`);
+    const stop = end + last.length;
+    jsx = `${jsx.slice(0, at)}{v.${flag} !== false ? <>\n${jsx.slice(at, stop)}</> : null}\n${jsx.slice(stop)}`;
   }
   return jsx;
 }

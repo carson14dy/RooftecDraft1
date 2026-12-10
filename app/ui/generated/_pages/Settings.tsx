@@ -899,9 +899,11 @@ export function Page(v: Bag): ReactNode {
 </li>
 </Fragment>) : null}
 </ul>
+{v.hasLicenceExpiry !== false ? <>
 <p className={"kit-p kit-muted"}>
 {"A license that is not entered never reads as valid. One that expires within 30 days raises a bell item."}
 </p>
+</> : null}
 <h3 className={"kit-h3"}>
 {"Counsel questions "}
 <span className={"sv-num"}>
@@ -1103,9 +1105,12 @@ export function Page(v: Bag): ReactNode {
 </tbody>
 </table>
 </div>
+{v.hasRoleNotices !== false ? <>
 <p className={"kit-p kit-muted"}>
 {"The General contractor is offered job, delivery, upload and change-order notices. A change applies to everyone with that role."}
 </p>
+</> : null}
+{v.hasDeviceAlerts !== false ? <>
 <h3 className={"kit-h3"}>
 {"This device"}
 </h3>
@@ -1129,7 +1134,9 @@ export function Page(v: Bag): ReactNode {
 </p>
 </div>
 </> : null}
+</> : null}
 {(v.pgIs?.storm) ? <>
+{v.hasAlertSettings !== false ? <>
 <h3 className={"kit-h3"}>
 {"Storm alert for past customers"}
 </h3>
@@ -1171,6 +1178,7 @@ export function Page(v: Bag): ReactNode {
 <p className={"kit-p kit-muted"}>
 {"The alert goes to the bell of the Owner and an Admin, and of the Project manager while he holds Maps. No homeowner is messaged."}
 </p>
+</> : null}
 </> : null}
 {(v.pgIs?.words) ? <>
 <p className={"kit-p"}>
@@ -1600,6 +1608,7 @@ export function PageAfter(v: Bag): ReactNode {
 {I(v.pgErr?.value)}
 </p>
 </> : null}
+{v.hasEffectiveFrom !== false ? <>
 <label className={"sv-lab"}>
 {I(v.pgS?.effLabel)}
 <input id={"pg-f-eff"} className={"sv-fld sv-f"} type={"text"} autoComplete={"off"} value={dv(v.pgF?.eff)} aria-invalid={v.pgBad?.eff} aria-describedby={"pg-e-eff"} onChange={v.pgIn?.eff} />
@@ -1608,6 +1617,7 @@ export function PageAfter(v: Bag): ReactNode {
 <p id={"pg-e-eff"} className={"sv-err"}>
 {I(v.pgErr?.eff)}
 </p>
+</> : null}
 </> : null}
 {(v.pgS?.isSet) ? <>
 <label className={"sv-lab"}>

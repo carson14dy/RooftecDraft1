@@ -535,7 +535,7 @@ export function settingsValues(i: SettingsInput): Bag {
   Object.assign(out, {
     pgMe: [["Name", viewer.name], ["Role", viewer.roleName]].map((r) => ({ k: r![0], v: r![1] })), pgMeName: viewer.name, pgMeRole: viewer.roleName, hasProfileContact: false,
     pgLangOpts: meL ? ([["English", "en"], ["Espa\u00f1ol", "es"]] as const).map(([label, code]) => ({ label, pressed: meL === code ? "true" : "false", dis: offline, pick: () => { if (!offline && meL !== code) actions.setLanguage?.(code); } })) : [],
-    pgAlertsHere: false, pgAcc: [], pgAdded: [], pgAddedNone: true, hasAccessRows: false, pgRevMine: "",
+    pgAlertsHere: false, hasDeviceAlerts: false, hasRoleNotices: false, hasEffectiveFrom: false, hasLicenceExpiry: false, pgAcc: [], pgAdded: [], pgAddedNone: true, hasAccessRows: false, pgRevMine: "",
     pgFld: {}, pgFerr: {}, pgFbad: {}, pgLicS: { title: "" }, pgAnsS: { title: "" },
   });
   return out;

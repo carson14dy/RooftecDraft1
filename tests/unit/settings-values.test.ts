@@ -427,6 +427,8 @@ describe("Getting ready, Lists, Notifications, Storm and map data, Words, Your p
     expect(a.setNotice).toHaveBeenCalledWith("disk_space", true);
     expect(v.pgMyNotices).toEqual([{ t: "Quote versions waiting for approval" }]);
     expect(build("notices", data()).pgNx).toEqual([]);
+    // Parts of the board with no source (A50 T3): the port gate wraps each in its flag.
+    expect(v).toMatchObject({ hasDeviceAlerts: false, hasRoleNotices: false, hasEffectiveFrom: false, hasLicenceExpiry: false });
   });
   it("Storm and map data: credits from the server's own credit and source checks; the alert settings have no source and stay off", () => {
     const v = build("storm", data({ storm: { sources: [{ source: "reports", checkedAt: "2026-12-08T01:00:00Z", ok: true }, { source: "radar", checkedAt: null, ok: false }], credit: ["Credit one"] } } as Partial<SettingsPageData>));
@@ -514,7 +516,7 @@ describe("review findings on T2", () => {
     // one of the hashed keys), so none of them shows on the A49 page. Everything else, 102 keys, must be what A49 built.
     // Recorded by running A49's builder (git show add6a80:app/pages/settings/values.ts) on this same input and hashing the
     // function-free JSON of those keys, sorted.
-    const NEW_OR_CHANGED = ["hasAccessRows", "hasAlertSettings", "hasPeddlerLicence", "hasProfileContact", "hasQuestionLists", "hasRetireReasons", "pgAlertBad", "pgAlertErr", "pgAlertIn", "pgAlertNow", "pgAlertSave", "pgAlertVal", "pgDiskLine", "pgHailLine", "pgHailOpts", "pgLeadOpts", "pgLic", "pgListSave", "pgLsS", "pgMyNoticesLine", "pgNx", "pgQaN", "pgQcN", "pgRestoreChecks", "pgRestoreLine", "pgSrcC", "pgSrcP", "pgWH", "pgWS", "pgWch", "pgWchToggle", "pgWcount", "pgWmore", "pgWmoreGo", "pgWmoreLabel", "pgWnoneLine", "pgWordSave", "pgWq", "pgWqIn"];
+    const NEW_OR_CHANGED = ["hasAccessRows", "hasAlertSettings", "hasDeviceAlerts", "hasEffectiveFrom", "hasLicenceExpiry", "hasPeddlerLicence", "hasProfileContact", "hasQuestionLists", "hasRetireReasons", "hasRoleNotices", "pgAlertBad", "pgAlertErr", "pgAlertIn", "pgAlertNow", "pgAlertSave", "pgAlertVal", "pgDiskLine", "pgHailLine", "pgHailOpts", "pgLeadOpts", "pgLic", "pgListSave", "pgLsS", "pgMyNoticesLine", "pgNx", "pgQaN", "pgQcN", "pgRestoreChecks", "pgRestoreLine", "pgSrcC", "pgSrcP", "pgWH", "pgWS", "pgWch", "pgWchToggle", "pgWcount", "pgWmore", "pgWmoreGo", "pgWmoreLabel", "pgWnoneLine", "pgWordSave", "pgWq", "pgWqIn"];
     const A49: Record<string, string> = { company: "5a5522b7682e8e3e", roles: "cf2a3345c3db79c4", rates: "ba2f6324cf1cfee5", paperwork: "5a8a630c56650fc1", documents: "2936ea49e6498b27", payments: "bf68af8365394744", "st-backup": "349331a4c6ede370" };
     for (const [pane, hash] of Object.entries(A49)) {
       const v = build(pane);

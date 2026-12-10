@@ -4,9 +4,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { expect, request as apiRequest, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import pg from "pg";
 
-// A50a (T3): the panes Data and backups, Data sources, Words and Your profile on the live Settings page. The Owner reads each, Sales and the
-// Project manager see none of Data and backups, Data sources or Words, and the design's sample backup figures never reach any pane. The
-// Notifications pane stays off until its port gate: its address opens Company and its fixed text is never drawn. Synthetic data only.
+// A50a (T3): the panes Data and backups, Data sources, Getting ready, Lists, Notifications, Storm and map data, Words and Your profile on the
+// live Settings page. The Owner reads each, in English and in Español; Sales and the Project manager see none of the Owner's panes; the design's
+// sample backup figures never reach any pane; and the board's fixed parts with no source (the port gate's, tools/port/port.mjs GATED_PARTS)
+// are absent from the DOM in both languages. Synthetic data only.
 // Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
@@ -17,15 +18,30 @@ test.setTimeout(150_000);
 
 // What the design's Data block draws as its own sample, and the lines the page never draws.
 const SAMPLE = ["3:17 am", "2.1 GB of 8 GB", "Last backup 3:17 am today", "2.1 GB of 8 GB photos"];
-// The Notifications board's fixed text, and the two lines a49 pins: not drawn while the pane is off, on any address. (Your profile's own
-// "Notices you get in the bell" list is drawn: it is the person's own choices, read only.)
+// The board's fixed parts that the port gate leaves out of the live page (English; the Español of each comes from the words file below).
 const NOTICES_OFF = [
   "Alerts on this device",
   "A change applies to everyone with that role.",
   "The General contractor is offered",
-  "Notices arrive in the bell. Which notices each role gets:",
-  "Which notices each role gets in the bell",
+  "A license that is not entered never reads as valid.",
+  "In use now:",
+  "Storm alert for past customers",
+  "The alert goes to the bell of the Owner and an Admin",
 ];
+// The word-file keys of those parts, so the Español text is checked too (a key's `{1}` ends the string checked).
+const GATED_KEYS = [
+  "popups.alerts-on-this-device",
+  "settings.the-general-contractor-is-offered-job-delivery-upload",
+  "settings.this-device",
+  "settings.alerts-say-only-that-something-is-waiting-on",
+  "settings.a-license-that-is-not-entered-never-reads",
+  "settings.storm-alert-for-past-customers",
+  "settings.alert-distance-from-a-hail-report-in-km",
+  "settings.in-use-now-x",
+  "settings.the-alert-goes-to-the-bell-of-the",
+];
+const PANE_NAV = ["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data sources", "Getting ready", "Lists", "Notifications", "Storm and map data", "Words", "Your profile", "Data and backups"];
+const PANE_ADDRESSES = ["company", "roles", "rates", "paperwork", "documents", "payments", "sources", "ready", "lists", "notices", "storm", "words", "profile", "st-backup"];
 const ADDRESSES = ["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile", "access", "nonsense"];
 
 async function signedIn(browser: Browser, baseURL: string, owner: APIRequestContext | null, role: "owner" | "estimator" | "project_manager", n: number) {
@@ -56,9 +72,9 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   const { context, page } = await signedIn(browser, base, null, "owner", 1);
   const main = page.locator("main");
 
-  // The nav: A49's six, the three panes of A50a, then the app's own Data and backups section. Getting ready, Lists, Storm and Notifications stay off.
+  // The nav: A49's six, the panes of A50a, then the app's own Data and backups section.
   await page.goto("/settings");
-  await expect(nav(page)).toHaveText(["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data sources", "Words", "Your profile", "Data and backups"]);
+  await expect(nav(page)).toHaveText(PANE_NAV);
 
   // Data and backups: the app's own section with the disk and the restore checks. No backup has run here, so each reads unknown, never a figure.
   await page.goto("/settings/st-backup");
@@ -103,11 +119,23 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   await page.reload();
   await expect(main.getByText(/last export uploaded: \d{4}-\d{2}-\d{2}/)).toBeVisible();
 
-  // Notifications is off: its address opens Company, and the board's fixed text (the device-alerts switch, the "everyone with that role" line) is not in the page.
+  // Notifications: the viewer's own choices, one column; the device-alerts switch and the role line are not drawn.
   await page.goto("/settings/notices");
-  await expect(main.getByRole("heading", { name: "Company", exact: true })).toBeVisible();
-  await expect(main.getByRole("heading", { name: "Notifications", exact: true })).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
+  await expect(main.getByRole("switch").first()).toBeVisible();
   for (const s of NOTICES_OFF) expect(await domText(page), `notices: ${s}`).not.toContain(s);
+
+  // Getting ready, Lists and Storm and map data: each draws, with no peddler row, no retire reasons and no alert settings; Lists' writes are disabled.
+  await page.goto("/settings/ready");
+  await expect(main.getByRole("heading", { name: "Getting ready", exact: true })).toBeVisible();
+  await expect(main.getByText("City contractor license", { exact: true })).toBeVisible();
+  expect(await domText(page)).not.toMatch(/peddler/i);
+  await page.goto("/settings/lists");
+  await expect(main.getByRole("heading", { name: "Lists", exact: true })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Add a value…" }).first()).toBeDisabled();
+  await page.goto("/settings/storm");
+  await expect(main.getByRole("heading", { name: "Storm and map data", exact: true })).toBeVisible();
+  await expect(main.locator("#pg-alert")).toHaveCount(0);
 
   // Words: edit with a note (a refusal first), history, restore an earlier text, and back to the built-in word.
   await page.goto("/settings/words");
@@ -208,6 +236,31 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
     for (const s of [...SAMPLE, ...NOTICES_OFF]) expect(profileText, `${role} profile: ${s}`).not.toContain(s);
     expect(asked.filter((p) => /^\/api\/(city|system\/backups|words\/history)/.test(p)), role).toEqual([]);
     await other.context.close();
+  }
+  await context.close();
+});
+
+test("every pane renders for the Owner in English and Español, and the gated parts and the design's samples are absent from the live DOM in both", async ({ browser, baseURL }) => {
+  const { context, page } = await signedIn(browser, baseURL!, null, "owner", 4);
+  const main = page.locator("main");
+  const words = {
+    en: (await (await context.request.get("/words/en.json")).json()) as Record<string, string>,
+    es: (await (await context.request.get("/words/es.json")).json()) as Record<string, string>,
+  };
+  for (const lang of ["en", "es"] as const) {
+    expect((await context.request.put("/api/me/language", { data: { language: lang } })).ok()).toBe(true);
+    const gated = [...NOTICES_OFF, ...GATED_KEYS.map((k) => words[lang][k]!.split("{1}")[0]!)];
+    for (const k of GATED_KEYS) expect(words[lang][k], `${lang} ${k}`).toBeTruthy();
+    await page.goto("/settings");
+    await expect(nav(page)).toHaveCount(PANE_NAV.length);
+    if (lang === "en") await expect(nav(page)).toHaveText(PANE_NAV);
+    for (const where of PANE_ADDRESSES) {
+      await page.goto("/settings/" + where);
+      await expect(main.getByRole("heading").first(), `${lang} ${where}`).toBeVisible();
+      await expect(page.locator("nav.pg-nav [aria-current=page]"), `${lang} ${where}`).toHaveCount(1);
+      const text = await domText(page);
+      for (const s of [...SAMPLE, ...gated, "Peddler", "peddler"]) expect(text, `${lang} ${where}: ${s}`).not.toContain(s);
+    }
   }
   await context.close();
 });

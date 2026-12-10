@@ -33,12 +33,12 @@ interface CoSheet {
 }
 
 /**
- * What this page draws: A49's six panes, then Data sources, Words and Your profile, and the app's own Data and backups section.
+ * What this page draws: A49's six panes, then Getting ready, Lists, Notifications, Storm and map data, Data sources, Words and Your profile, and the app's own Data and backups section.
  * The design's Data block is never listed (its sample figures stay off the page); a viewer who is not the Owner/Admin gets Company
- * and Your profile (values.ts drops the Owner/Admin-only panes whatever is listed here). "notices" is not listed: the board's pane draws
- * fixed text this app cannot stand behind, so the port gate wraps it first and a later ticket lists it here again.
+ * and Your profile (values.ts drops the Owner/Admin-only panes whatever is listed here). The board's fixed parts with no source (the
+ * device-alerts switch, the role notice, the storm alert settings, the Applies to date) are wrapped by the port gate and left off by values.ts.
  */
-const LAYOUT: SettingsLayout = { panes: [...PANES.map((p) => p[0]), "sources", "words", "profile"], mine: ["company", "profile"] };
+const LAYOUT: SettingsLayout = { panes: [...PANES.map((p) => p[0]), "sources", "ready", "lists", "notices", "storm", "words", "profile"], mine: ["company", "profile"] };
 
 /** The one line every write says when the connection is down (values.ts draws the same words under a sheet's Save). */
 const OFFLINE_SAVE = "Saving needs a connection. Nothing was saved.";
@@ -84,7 +84,7 @@ async function read<T>(path: string): Promise<T | null> {
 }
 
 async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
-  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs] = await Promise.all([
+  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, leadSources, toolLists, storm] = await Promise.all([
     read<Record<string, unknown>>("/api/company"),
     read<{ values: any; contacts: any }>("/api/company/legal"),
     read<{ settings: SettingsLine[] }>("/api/settings"),
@@ -98,6 +98,9 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     read<NoticeChoices>("/api/notifications/choices"),
     owner ? read<Record<string, string>>("/words/en.json") : Promise.resolve(null),
     owner ? read<Record<string, string>>("/words/es.json") : Promise.resolve(null),
+    owner ? read<NonNullable<SettingsPageData["leadSources"]>>("/api/sources") : Promise.resolve(null),
+    owner ? read<NonNullable<SettingsPageData["toolLists"]>>("/api/tools/lists") : Promise.resolve(null),
+    owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
   ]);
   const ids = new Set([...(rates?.custom ?? []), ...touched]);
   const history: Record<string, HistoryRow[]> = {};
@@ -107,8 +110,8 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
   }));
   const words = me && wordFileEn && wordFileEs ? { files: { en: wordFileEn, es: wordFileEs }, changes: me.changes } : null;
   return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, backups, laborWarranty,
-    city, notices, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
-    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words } : {}) } };
+    city, notices, leadSources, toolLists, storm, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
+    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, leadSources: !leadSources, toolLists: !toolLists, storm: !storm } : {}) } };
 }
 
 const FORMAT = (id: string) => (id === "LAB-2" ? "a rise per 12, such as 6.50" : "dollars, such as 385.00");
@@ -403,13 +406,6 @@ export function SettingsPage() {
     toast("Company identity saved. Documents made from now on use it.");
   };
 
-  // The design's "Applies to" box (PG-SET) is a date the server has no place for: it reads, and does not change.
-  useEffect(() => {
-    const el = document.getElementById("pg-f-eff");
-    el?.setAttribute("readonly", "");
-    el?.setAttribute("aria-readonly", "true");
-  });
-
   const values: Record<string, any> = (() => {
     const v: Record<string, any> = { ...settingsValues({
       viewer, pane, data, actions, bag, offline: !online, ui, onUi: (p) => setUi((u) => ({ ...u, ...p })), layout: LAYOUT,
@@ -449,9 +445,15 @@ export function SettingsPage() {
       pgSrcErr: up.err || srcErr,
       pgSrcU: { ...srcU, busy: up.busy, dis: !!srcU.dis || up.busy, ...(up.name ? { name: up.name } : {}), ...(up.res ? { res: up.res, hasRes: true } : {}) },
     } : {};
+    // Lists: no route renames, retires or adds a lead source (they change only through the source routes' own forms), and a task list is
+    // each person's own, so every write on the pane is drawn but disabled until a route stands behind it.
+    const lists = Array.isArray(v.pgLists)
+      ? { pgLists: v.pgLists.map((l: Record<string, any>) => ({ ...l, dis: true, items: (l.items ?? []).map((i: Record<string, unknown>) => ({ ...i, dis: true })) })) }
+      : {};
     return {
       ...bag,
       ...v,
+      ...lists,
       ...(v.pgIs?.words || bag.shp?.PGWORD || bag.shp?.PGWHIST ? wordBag : {}),
       ...city,
       // Notifications: the one column is the viewer's own choices, so it carries the viewer's role, not the design's Owner column.

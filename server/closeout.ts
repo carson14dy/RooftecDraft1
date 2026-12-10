@@ -80,14 +80,17 @@ export const CLOSEOUT_FOLLOW_UP_DAYS = 30;
 
 const followUpKey = (projectId: string) => `closeout-follow-up:${projectId}`;
 
-/** The follow-up's person: the seller while active, else the accountable person while active, else the company's Owner (D46's hand-over step is left out: no stored hand-over until A46). */
+/**
+ * The follow-up's person: the seller while active, else the accountable person while active, else the company's Owner (D46's hand-over step is left out: no stored hand-over until A46).
+ * A General contractor or Crew member is passed over: the task title holds the customer's name, which those roles may not see.
+ */
 async function followUpPerson(c: pg.PoolClient, projectId: string): Promise<{ membershipId: string; userId: string } | null> {
   const { rows } = await c.query<{ membership_id: string; user_id: string }>(
     `with p as (select sold_by, accountable_user_id from project where id = $1),
           cands as (
-            select 1 as rank, m.id, m.user_id from membership m, p where m.user_id = p.sold_by and m.revoked_at is null
-            union all select 2, m.id, m.user_id from membership m, p where m.user_id = p.accountable_user_id and m.revoked_at is null
-            union all select 3, m.id, m.user_id from membership m where m.is_owner and m.revoked_at is null
+            select 1 as rank, m.id, m.user_id from membership m, p where m.user_id = p.sold_by and m.revoked_at is null and m.role not in ('general_contractor', 'crew')
+            union all select 2, m.id, m.user_id from membership m, p where m.user_id = p.accountable_user_id and m.revoked_at is null and m.role not in ('general_contractor', 'crew')
+            union all select 3, m.id, m.user_id from membership m where m.is_owner and m.revoked_at is null and m.role not in ('general_contractor', 'crew')
             union all select 4, m.id, m.user_id from membership m where m.role = 'owner_admin' and m.revoked_at is null)
      select id as membership_id, user_id from cands order by rank, id limit 1`, [projectId]);
   return rows[0] ? { membershipId: rows[0].membership_id, userId: rows[0].user_id } : null;
@@ -103,7 +106,21 @@ async function followUpView(c: pg.PoolClient, projectId: string) {
   return { taskId: t.id, title: t.title, due: t.due, assignee: { userId: t.user_id, name: (await memberNames(c, [t.user_id])).get(t.user_id) ?? null } };
 }
 
-/** Writes the follow-up in the close's transaction. It never fails the close: no person means no task, and the answer says so (null). */
+/** The follow-up behind a savepoint, like the commission line: a failure never blocks the close; the answer says so (null). */
+async function writeFollowUpSafely(c: pg.PoolClient, projectId: string) {
+  await c.query("savepoint follow_up");
+  try {
+    const out = await writeFollowUp(c, projectId);
+    await c.query("release savepoint follow_up");
+    return out;
+  } catch (error) {
+    await c.query("rollback to savepoint follow_up");
+    console.error(`follow-up task failed for project ${projectId}; the close stands: ${(error as Error).message}`);
+    return null;
+  }
+}
+
+/** Writes the follow-up in the close's transaction: no person means no task, and the answer says so (null). */
 async function writeFollowUp(c: pg.PoolClient, projectId: string) {
   const person = await followUpPerson(c, projectId);
   if (!person) return null;
@@ -371,7 +388,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
       const adjusted = await closeoutCommissionSafely(c, project.id);
       return {
         status: 201,
-        body: { record, followUp: await writeFollowUp(c, project.id), commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), adjustmentLineId: adjusted.made, held: adjusted.held } : null },
+        body: { record, followUp: await writeFollowUpSafely(c, project.id), commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), adjustmentLineId: adjusted.made, held: adjusted.held } : null },
       };
     } catch (error) {
       if ((error as { code?: string }).code === "23505") throw new HttpError(409, "already_recorded", "This completion is already recorded.");

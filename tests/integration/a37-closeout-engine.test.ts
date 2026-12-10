@@ -212,6 +212,10 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ user_id: gabe.userId, due, project_id: e.projectId });
       expect(rows[0]!.title).toMatch(/^Follow Up: check in with Pat Payer \d+, 30 days after closing$/);
+      // the title holds the customer's name and the 30 days, and no amount, phone number or email address
+      const title = rows[0]!.title;
+      expect(title).not.toMatch(/\$|@|\d{3}[-.\s)]*\d{3,4}[-.\s]*\d{4}/);
+      for (const secret of [e.owner.phone, e.owner.email, "10000", "10,000"]) expect(title).not.toContain(secret);
       const again = await complete(e.projectId, "closed", w.ownerA, k);
       expect(again.status).toBe(200);
       expect(again.body.replayed).toBe(true);
@@ -242,6 +246,70 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
       expect(co.status, JSON.stringify(co.body)).toBe(201);
       expect(co.body.followUp).toMatchObject({ due: await plus30(), assignee: { userId: w.ownerA.userId } });
       expect((await taskRows(o.projectId)).rows.map((r) => r.user_id)).toEqual([w.ownerA.userId]);
+    });
+
+    it("never hands the task to a General contractor or Crew member: the next in the chain gets it", async () => {
+      const g = await paidJob();
+      await readyToClose(g);
+      await w.pool.query("update project set sold_by = $2, accountable_user_id = $3 where id = $1", [g.projectId, jaran.userId, w.crewA.userId]);
+      const cg = await complete(g.projectId, "closed");
+      expect(cg.status, JSON.stringify(cg.body)).toBe(201);
+      expect(cg.body.followUp.assignee.userId).toBe(w.ownerA.userId);
+      expect((await taskRows(g.projectId)).rows.map((r) => r.user_id)).toEqual([w.ownerA.userId]);
+    });
+
+    it("a failed follow-up write never fails the close: the close stands and the answer holds followUp null", async () => {
+      const f = await paidJob();
+      await readyToClose(f);
+      await w.pool.query("create or replace function a37_follow_up_fails() returns trigger language plpgsql as $$ begin raise exception 'synthetic follow-up failure'; end $$");
+      await w.pool.query("create trigger a37_follow_up_fails before insert on tool_task for each row execute function a37_follow_up_fails()");
+      try {
+        const r = await complete(f.projectId, "closed");
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
+        expect(r.body.followUp).toBeNull();
+      } finally {
+        await w.pool.query("drop trigger a37_follow_up_fails on tool_task");
+        await w.pool.query("drop function a37_follow_up_fails()");
+      }
+      expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'closed'", [f.projectId])).toBe(1);
+      expect(await count("select count(*) as n from tool_task where project_id = $1", [f.projectId])).toBe(0);
+    });
+
+    it("a callback's close writes its own follow-up (its own key), naming the customer by the fallback when it has no contact", async () => {
+      const o = await paidJob();
+      await readyToClose(o);
+      await soldBy(o.projectId, gabe.userId);
+      expect((await complete(o.projectId, "closed")).status).toBe(201);
+      const made = await w.request(w.ownerA, "POST", at(o.projectId, "/callbacks"), { idempotencyKey: key("cb"), nextAction: "Synthetic: look at the porch flashing" });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      const cb = made.body.callback.id as string;
+      await setYears(null);
+      await allStages(cb);
+      await noPermit(cb);
+      expect((await complete(cb, "physical")).status).toBe(201);
+      const closed = await complete(cb, "closed");
+      expect(closed.status, JSON.stringify(closed.body)).toBe(201);
+      expect(closed.body.followUp).toMatchObject({ due: await plus30(), title: "Follow Up: check in with the customer, 30 days after closing" });
+      const keys = (await w.pool.query<{ project_id: string; idempotency_key: string }>("select project_id, idempotency_key from tool_task where project_id in ($1, $2)", [o.projectId, cb])).rows;
+      expect(keys.map((r) => r.project_id).sort()).toEqual([o.projectId, cb].sort());
+      expect(new Set(keys.map((r) => r.idempotency_key)).size).toBe(2);
+      await setYears(7);
+    });
+
+    it("counts the 30 days from the close day in the company's own time zone", async () => {
+      const day = async (zone: string) => (await w.pool.query<{ d: string }>("select to_char((now() at time zone $1)::date + 30, 'YYYY-MM-DD') as d", [zone])).rows[0]!.d;
+      const z = await paidJob();
+      await readyToClose(z);
+      await w.pool.query("update company set time_zone = 'Pacific/Kiritimati' where id = $1", [w.companyA]);
+      try {
+        const r = await complete(z.projectId, "closed");
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
+        // Kiritimati (UTC+14) is always a calendar day ahead of Honolulu (UTC-10), so the zone is what decides the day
+        expect(r.body.followUp.due).toBe(await day("Pacific/Kiritimati"));
+        expect(r.body.followUp.due).not.toBe(await day("Pacific/Honolulu"));
+      } finally {
+        await w.pool.query("update company set time_zone = 'America/Chicago' where id = $1", [w.companyA]);
+      }
     });
   });
 
@@ -300,8 +368,28 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
       await refused((p) => w.pool.query("insert into encounter_outcome (company_id, project_id, kind, by_user_id) values ($1, $2, 'opt_out', $3)", [w.companyA, p, w.ownerA.userId]), "opted_out");
       await refused((_p, c) => w.pool.query("update contact set stop_text_at = now(), stop_text_by = $2 where id = $1", [c, w.ownerA.userId]), "stopped");
       await refused(async (_p, c) => {
-        await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_text) values ($1, $2, 'phone', '605-555-0142', '+16055550142', false)", [w.companyA, c]);
+        // every phone number says no (some point consenting would be consent: the same bool_or the hand-over reads)
+        await w.pool.query("update contact_point set consent_text = false where contact_id = $1 and kind = 'phone'", [c]);
       }, "no_consent");
+      // unknown is not yes: a phone number with no answer, or no phone number at all, is refused like a no
+      const freshCustomer = async (projectId: string, phoneConsent: "unanswered" | "none") => {
+        await w.pool.query("update project_contact set is_primary = false where project_id = $1", [projectId]);
+        const contact = (await w.pool.query<{ id: string }>("insert into contact (company_id, name) values ($1, 'Synthetic Fresh Customer') returning id", [w.companyA])).rows[0]!.id;
+        await w.pool.query("insert into project_contact (company_id, project_id, contact_id, role, is_primary) values ($1, $2, $3, 'owner', true)", [w.companyA, projectId, contact]);
+        await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized, consent_email) values ($1, $2, 'email', 'fresh@example.test', 'fresh@example.test', true)", [w.companyA, contact]);
+        if (phoneConsent === "unanswered") await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized) values ($1, $2, 'phone', '605-555-0177', '+16055550177')", [w.companyA, contact]);
+      };
+      await refused((p) => freshCustomer(p, "unanswered"), "no_consent");
+      await refused((p) => freshCustomer(p, "none"), "no_consent");
+    });
+
+    it("Sales hands it over on their own job", async () => {
+      const e = await paidJob();
+      await soldBy(e.projectId, gabe.userId);
+      const made = await rr(e.projectId, gabe);
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      expect(made.body.reviewRequest).toMatchObject({ projectId: e.projectId, handedTo: gabe.membershipId, handedBy: gabe.membershipId });
+      expect((await result(e.projectId, gabe, { result: "no_answer" })).status).toBe(200);
     });
   });
 });

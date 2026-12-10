@@ -1,3 +1,4 @@
+import { suppressionReason } from "@rooftec/domain";
 import type express from "express";
 
 import { obj } from "./agreements";
@@ -42,12 +43,18 @@ export function registerReviewRequestRoutes(api: express.Router, route: Route): 
       "select id, contact_id from project_contact where project_id = $1 order by is_primary desc, created_at, id limit 1", [project.id])).rows[0];
     if (!pc) throw new HttpError(409, "no_customer", "The job has no customer to ask.");
     const merged = await mergedStops(c, pc.id);
-    const own = (await c.query<{ opted_out: boolean; consent_false: boolean }>(
+    // Text consent is the hand-over's rule (suppressionReason): exactly true is consent. null (no phone number, or none with an answer) is refused.
+    const own = (await c.query<{ opted_out: boolean; consent_text: boolean | null }>(
       `select exists (select 1 from encounter_outcome e where e.project_id = $1 and e.kind = 'opt_out') as opted_out,
-              exists (select 1 from contact_point cp where cp.contact_id = $2 and cp.kind = 'phone' and cp.consent_text is false) as consent_false`, [project.id, pc.contact_id])).rows[0]!;
-    if (merged.optedOut || own.opted_out) throw new HttpError(409, "opted_out", "The customer opted out. Do not ask for a review.");
-    if (merged.stoppedText) throw new HttpError(409, "stopped", "The customer asked for no more texts. Do not send this by text.");
-    if (merged.consentFalseText || own.consent_false) throw new HttpError(409, "no_consent", "The customer's phone number has no consent to text. Do not send this by text.");
+              (select bool_or(cp.consent_text) from contact_point cp where cp.contact_id = $2 and cp.kind = 'phone') as consent_text`, [project.id, pc.contact_id])).rows[0]!;
+    const reason = suppressionReason({
+      optedOut: merged.optedOut || own.opted_out,
+      consent: { call: null, text: merged.consentFalseText ? false : own.consent_text, email: null },
+      stopped: { call: false, text: merged.stoppedText, email: false },
+    }, "text");
+    if (reason === "opted_out") throw new HttpError(409, "opted_out", "The customer opted out. Do not ask for a review.");
+    if (reason === "stopped") throw new HttpError(409, "stopped", "The customer asked for no more texts. Do not send this by text.");
+    if (reason === "no_channel_consent") throw new HttpError(409, "no_consent", "The customer has no phone number with consent to text. Do not send this by text.");
     const { rows } = await c.query<{ id: string }>(
       `insert into review_request (company_id, project_id, body, handed_to_membership_id, handed_by_membership_id)
        values (app_company_id(), $1, $2, $3, $3) on conflict (company_id, project_id) do nothing returning id`,
@@ -65,7 +72,8 @@ export function registerReviewRequestRoutes(api: express.Router, route: Route): 
     const other = result === "other" ? text(b, "other", 200) : (optionalText(b, "other", 200) ?? null);
     if (result !== "other" && other !== null) throw new HttpError(400, "invalid", "other is only for the result other.", { field: "other" });
     const select = `select ${COLS} from review_request r where r.project_id = $1`;
-    const row = (await c.query<Row>(select, [project.id])).rows[0];
+    // Locked, so two first results queue: the second reads the first and answers its replay or 409 result_set.
+    const row = (await c.query<Row>(`${select} for update of r`, [project.id])).rows[0];
     if (!row) throw new HttpError(409, "no_review_request", "No review request was handed over for this job.");
     if (row.result !== null) {
       if (row.result === result && (row.result_other ?? null) === other) return { status: 200, body: { reviewRequest: view(row), replayed: true } };

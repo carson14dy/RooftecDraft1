@@ -299,6 +299,7 @@ A43 (2026-12-09):
 - The General contractor's price writes cannot be taken away while keeping his Pricebook read: only storing None removes them, and that removes the read too.
 - `GET /pricebook/costs` (A15) checks `purchase.read` only, so a General contractor whose Pricebook is stored None still reads supplier prices there; the database (`can_read_supplier_prices`) ignores stored levels by design.
 
+- A32: `docs/spec/permissions.md` names no rule for the certificate, the warranty and the cancellation notice for Sales, the Project manager and Crew, so the document list refuses them for now (`server/document-rows.ts`, `HELD_BACK_*`); their own download routes still follow `closeout.read` and `agreement.read`, which those roles hold. Carson decides who opens them. The General contractor's direct `/job-documents/:id` route still serves a supplier receipt that the list hides from him.
 
 ## A31a (engine, 2026-12-10)
 

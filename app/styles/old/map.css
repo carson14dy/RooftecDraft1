@@ -198,7 +198,7 @@ body.map-filling-window { overflow: hidden; }
 .status-chip.s-do_not_knock { background: #302D27; color: #FFFCF6; }
 .status-chip.s-interested, .status-chip.s-inspection_booked { background: #DDEFE3; color: #1E5634; }
 .swatch.s-not_visited { background: #C38A29; } .swatch.s-no_answer { background: #8A8172; } .swatch.s-not_interested { background: #7A3E2E; }
-.swatch.s-interested { background: #2F7D4F; } .swatch.s-inspection_booked { background: #14706A; } .swatch.s-do_not_knock { background: #302D27; }
+.swatch.s-interested { background: #2F7D4F; } .swatch.s-inspection_booked { background: #14706A; } .swatch.s-do_not_knock { background: #302D27; } .swatch.s-come_back { background: #3F5E8C; }
 .tile-choice[aria-disabled="true"] { background: var(--disabled-bg); color: var(--disabled-ink); border-color: var(--disabled-bg); cursor: not-allowed; }
 .canvass-note { display: grid; gap: 8px; justify-items: start; }
 .canvass-note .field, .canvass-note textarea { width: 100%; }

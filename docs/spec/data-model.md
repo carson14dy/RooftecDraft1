@@ -240,11 +240,26 @@ This file is entity-level. Column names, types and value lists the plan does not
 ### Canvassing (MX4, migration 024)
 Company tables under row-level security. They point at the shared building index, which never changes; no owner, phone, email or occupancy column exists in any of them (plan §6; LP3).
 - **CanvassEvent** (`canvass_event`): an append-only history per building of three kinds:
-  - a status: Not visited, No answer, Not interested, Interested, Inspection booked or Do not knock;
+  - a status, one of the door results below (a foreign key to `canvass_result`), with a Do not knock reason on a Do not knock;
   - a note (1 to 1,000 characters);
   - an assignment to an active Owner/Admin or Estimator, or a cleared one.
 
   Each row has an actor, a time, an order (`seq`) and an idempotency key with the request's SHA-256. The current status and assignment are the latest row of each kind. The database guard refuses a status after Do not knock (LP3), and a door-knock outcome when the recorder has no current peddler licence (W6). Statuses on one building are taken one at a time under a lock.
+- **CanvassResult** (`canvass_result`, migration 152): the door results, a shared reference table, the same for every company, readable by requests and written only by migrations. Each row holds a key, the key of its words (`app.canvass-result-…`, English and Español in the word files) and four behaviours: counts as a knock, needs a peddler licence, locks the building, offers a lead. Rows today:
+
+  | Key | Counts as a knock | Needs a licence | Locks the building | Offers a lead |
+  |---|---|---|---|---|
+  | `not_visited` | no | no | no | no |
+  | `no_answer` | yes | yes | no | no |
+  | `not_interested` | yes | yes | no | no |
+  | `interested` | yes | yes | no | yes |
+  | `inspection_booked` | yes | yes | no | yes |
+  | `do_not_knock` | no | no | yes | no |
+  | `come_back` | yes | yes | no | no |
+
+  `packages/domain/src/canvass.ts` holds the same list, and a test parses the migration to keep the two equal. The guard reads "locks" and "needs a licence" from the table.
+- **Do not knock reason** (`canvass_event.dnk_reason`, migration 152): `sign_posted` ("Sign posted") or `asked_not_to_return` ("Asked not to return"). A new Do not knock event needs one, in the route and in the guard; no other event carries one. Rows from before migration 152 hold none and read "reason not recorded". The CSV has a `dnk_reason` column with the same words.
+- 2026-12-10 (A42a-1, rows W19 and W20): the door-result list and the reason are added; Come back is the seventh result.
 - **CanvasserLicence** (`canvasser_licence`): a member's City peddler licence number and optional end date, append-only; the latest row counts, and a row with no number withdraws it. Owner/Admin records it.
 - **Territory** (`territory`): a named polygon (today a map view's box), optionally assigned. Owner/Admin draws, renames, reassigns or retires one. The area never changes, a retired territory stays as it was, and an active name is unique per company.
 - **Selections** are queries, not rows: residential buildings in a box, a territory, or within a distance of a storm day's reports. They never create a lead.

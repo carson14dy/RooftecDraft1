@@ -126,6 +126,23 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     href: () => null,
   },
   {
+    // A35: a delivery, a short, a wrong item, a substitution decision, a return or a supplier cancellation, recorded by someone else. The
+    // payload holds the job number, the event kind, the line label and the units; never an amount.
+    key: "material_delivery",
+    label: "Deliveries and delivery check-ins",
+    receive: ["material.manage"],
+    needsYou: false,
+    text: (p, w, l) => {
+      try {
+        return w.wordFor("app.notice-material-delivery", l, [p.jobNumber]);
+      } catch (e) {
+        if (e instanceof MissingWordError) return `A materials delivery update was recorded for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`; // until the word file holds the line
+        throw e;
+      }
+    },
+    href: (p) => (p.projectId ? `/projects/${p.projectId}/materials` : null),
+  },
+  {
     // A22: a new booking request, for the people who may decide it. The payload holds the request's id and its type, never a name or contact.
     key: "booking_request",
     label: "New booking requests",

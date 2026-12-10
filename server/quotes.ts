@@ -63,7 +63,7 @@ import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper
 import { jobScopeFor } from "./job-scope";
 import { noticeVersionEvent } from "./notifications";
 import { isUuid, withTenant } from "./db";
-import { loadPricingInputs, money, percentSetting, shapeDraftQuote } from "./draft-quote";
+import { COST_WARNING_CODES, loadPricingInputs, mayReadCostWarnings, money, percentSetting, shapeDraftQuote } from "./draft-quote";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
 import {
@@ -307,6 +307,7 @@ function choicesOf(r: PrepareRequest, actor: Actor, at: string): QuoteChoices {
 }
 
 // ---------- views ----------
+
 
 /** A Percent (4 decimals, signed) as text: "20.0000", "-10.0000". */
 function percentValue(p: bigint): string {
@@ -856,10 +857,28 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     return Object.fromEntries(rows.filter((r) => r.value_after !== null && matches(r.constant_id, r.value_after)).map((r) => [r.constant_id, { by: r.name, at: r.created_at.toISOString() }]));
   }
 
+  /**
+   * The General contractor loses the cost and margin warning codes from every list named "warnings" at any depth (the stored view
+   * carries its own copy); every other code stays. The stored rows are untouched.
+   */
+  function withoutCostWarnings<T>(value: T): T {
+    if (Array.isArray(value)) return value.map((x) => withoutCostWarnings(x)) as T;
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value).map(([k, v]) => [
+          k,
+          k === "warnings" && Array.isArray(v) ? v.filter((w) => !COST_WARNING_CODES.has((w as { code?: string } | null)?.code ?? "")).map((x) => withoutCostWarnings(x)) : withoutCostWarnings(v),
+        ]),
+      ) as T;
+    }
+    return value;
+  }
+
   /** One version as GET /quote-versions/:id answers it. */
   async function detail(c: pg.PoolClient, actor: Actor, id: string) {
     const v = await getVersion(c, id);
     const costs = can(actor, "cost.read");
+    const costWarnings = mayReadCostWarnings(actor);
     const { rows } = await c.query<{
       view: Record<string, unknown> & { approvable: { ok: boolean; reasons: string[] } };
       warnings: unknown[];
@@ -904,8 +923,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     return {
       version: versionHeader(v),
       changedPrices: costs ? changed : withoutCostAmounts(changed),
-      view: row.view,
-      warnings: row.warnings,
+      view: costWarnings ? row.view : withoutCostWarnings(row.view),
+      warnings: costWarnings ? row.warnings : withoutCostWarnings({ warnings: row.warnings }).warnings,
       approvable: {
         ok: row.view.approvable.ok && totalKnown,
         reasons: totalKnown ? row.view.approvable.reasons : row.view.approvable.reasons.length > 0 ? row.view.approvable.reasons : [v.total_unknown_reason ?? "the total is unknown"],

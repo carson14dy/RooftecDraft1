@@ -2514,5 +2514,25 @@ How it is read (the Maps and Canvass lane, 2026-12-10):
 - 2026-12-10. Storm Atlas's Python data builders are reference for TypeScript server jobs (pg-boss, started by a person); a builder that must stay Python runs as a separate process after its licence is checked (W9).
 - 2026-12-10. The Storm Atlas data import (its hail footprints, stores and archives) is an open item and is not built in A41 or A42. A41's layer seam is typed for it: its descriptors list the sources in part 1, and its read half comes in part 2, where the import plugs in as one more source.
 - 2026-12-10. Not ported: the keyless Google tiles in Storm Atlas's basemaps (their terms forbid it), and the two public-building addresses in `montana_points.py`.
+- 2026-12-10. A34 split: A34a (payments rules, engine), A34b (papers from the templates), then screen parts. A34a's dated lines: payment notices carry no amount; the money-paper "Send by email" and "Send by text" wait for A38's link kind, and in-person hand-over stays Owner/Admin only; the reminder cadence, cap and hours read "not set" until Carson signs them as constants; the seller's commission answer holds only the allowed fields and the Project manager and General contractor never read it; no payment-service code in the client bundle.
 - 2026-12-10. A30 open items, Carson: "just do recommended". Crew record no checklist answers or hidden conditions (no change); Owner/Admin, Sales and the Project manager link existing job photos to inspection records on an open job, refused with 409 after acceptance for a role without `photo.upload` (office upload stays held, open item); Crew do not use the `inspection` photo stage; an Owner-stored Full on Measure may reach the General contractor, default Read; measurements stay accepted after acceptance and the screen shows the locked job as change-order work; the job's order waste feeds the Measure takeoff's order quantities while customer prices keep QTY-3. See docs/changes/2026-12-10-A30-engine.md.
+- 2026-12-10. A38a: customer links may carry a change order, the certificate and warranty, and the money papers (invoice, receipt, credit memo); a link shows the stored paper only, answers `not_current` once its paper is superseded or voided, and never lets a change order reach signing; only the Owner or an Admin creates a money-paper link; a Spanish sale's money-paper links wait for A34b; the check payee is the display-name field of draft D15. The A38 screen follows the A32 Document screen, which ports the shared PAGE:DOCS logic.
 - 2026-12-10. A41 split under the size rule: part 1, the Maps server (pull request 126); A41b, the live `/maps` page beside the old screens; A41c, the rail's drawing tools, territories, note pins, the several-day storm calendar, opportunity leads and the Dashboard's leads map card. `map.tsx` stays until A42 and `property.tsx` until its writes have a home, so A41's "done when" line is not met until then.
+- 2026-12-10. A42 split under the size rule: A42a-1 the canvass rules (W19, W20, the cap test, the roles), A42a-2 the Storm Atlas walk list, A42b the Canvass board, A42c the canvass phone; W10 waits for the first task that files a lead from a door.
+
+Carson's words, word for word, recorded for the Roof Layer Studio intake follow-up (2026-12-10, relayed by the coordinator). The two street addresses are redacted because this repository is public:
+
+- 2026-12-10, Carson: "I don't have any projects in final form there but the [address redacted] home is built and setup and so is the [address redacted] house."
+- 2026-12-10, Carson: "Label as Measured."
+- 2026-12-10, Carson: "Yes" (the studio and the pipeline should write null, not 0, for an unmeasured line).
+- 2026-12-10, Carson: "it's my file so you can copy code"
+- 2026-12-10, Carson: "warn it"
+
+How it is read (the studio intake follow-up lane, recommended, 2026-12-10; details in docs/changes/2026-12-10-studio-intake-followup.md):
+- 2026-12-10. A confirmed studio line is method `studio_model_total`, label `measured`. Draft-1 `entered` rows stay as they are.
+- 2026-12-10. Whole-roof totals stay the imported lines until a studio project is final.
+- 2026-12-10. A studio 0 or null is unknown in Rooftec. The studio-side change is a draft pull request on carson14dy/Blender-Suite, for Carson to merge.
+- 2026-12-10. Blender-Suite is first-party code. Pure logic may be copied with a header naming its source file and commit; nothing that imports bpy is copied.
+- 2026-12-10. The Measurements route saves and warns "may double count the roof area". The studio confirm's 409 stays (open item for Carson).
+
+- 2026-12-10. A42b adds `/canvass` beside the old `/map` Canvass tab. The plan row's "retires `CanvassPanel.tsx`, `CanvassSection.tsx`" is not met until the board gains controls for renaming and reassigning a territory, and `/map` loses its building panel. P-101's sample lines are fixed by a shell re-pin, which is pixel-identical (A42b T0s).

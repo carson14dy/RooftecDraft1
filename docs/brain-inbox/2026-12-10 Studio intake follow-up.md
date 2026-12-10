@@ -1,0 +1,28 @@
+# Studio intake follow-up, Carson's answers (2026-12-10)
+
+- Mission: apply Carson's five answers to studio intake draft 1's open items; tier L (measurements reach customer documents, a product rule changes, migrations 141 and 142); branch `claude/studio-intake-followup`; draft PR carson14dy/RooftecDraft1#140, which the coordinator squash-merges.
+- Agents: Explore 1, builder 2, checker 2, reviewer 2, fixer 1. Gates: advisor plan gate passed with fixes; done gate first call not passed, fixes made (see the change note).
+- What: a confirmed studio line is written as method `studio_model_total`, label `measured` (migration 141 adds the enum value, 142 the constraints and guard). The engine warning "may double count the roof area" (`whole-roof-may-double-count`) shows on the Measure screen and the draft quote; it follows the measurement chain and blocks nothing. The parser reads the studio-lab variant of the pipeline `detail.json`, with a first-party TypeScript copy of Blender-Suite `parse_pitch`. Blender-Suite#2 (draft, Carson to merge) writes null, not 0, for missing lines in the studio package.
+- When: local checks on head a6af291 per the change note; the PR is still a draft, not merged. Commit list: `git log --oneline -5` on the branch.
+- Where: repo RooftecDraft1, branch `claude/studio-intake-followup`. Files: `db/migrations/141_studio_model_method.sql`, `db/migrations/142_studio_measured.sql`, `packages/domain/src/` (measurement, warnings, draft, studio-intake, studio-pitch), `server/measurements.ts`, `server/studio-intake.ts`, `app/pages/project/measure/`, the tests named in `docs/changes/2026-12-10-studio-intake-followup.md`, `docs/spec/data-model.md`, `CURRENT_STATE.md`.
+- Why: draft 1 labelled confirmed studio values `entered` and refused nothing on the ordinary Measurements route; Carson asked for them to be measured and for double counting to be warned about.
+- How (as reported by the checker and reviewer; not re-run by the scribe):
+  - `npm run typecheck` exit 0; `npm test` 240 files passed, 1 skipped, 4367 tests passed; `npm run words:check`, build, licence, constants and secret checks ok.
+  - Database tests on PostgreSQL 16 locally (CI uses 18), 92 passed on the main-merge run.
+  - FX03 and FX04 unchanged. The end-to-end spec was not run here (needs login secrets; CI runs it).
+  - Verify again: `npx vitest run tests/unit/studio-intake.test.ts` and `npx vitest run tests/integration/studio-intake.test.ts`.
+- Lesson: the reviewer's privacy grep looked only for street names. A real numeric value from a house file in a ticket leaked into the brief, the fixture and the tests, and was fixed in the done gate. The branch's earlier commits still hold it, so squash-merge PR 140 to keep it off main. Next time, give builders made-up values only, and grep the diff for the source file's numbers, not only for addresses.
+- Decisions for Carson's yes (choices made by the agents and coordinator under the "recommended option" rule, not by Carson):
+  - Answer 1: whole-roof totals stay the imported lines; per-face areas, step flashing, headwall, drip edge and penetration counts wait for a final studio project (coordinator).
+  - Answer 5: the studio confirm's 409 `would_double_count` stays; the warning, not the refusal, is what the ordinary route shows (coordinator).
+  - Answer 3: Rooftec reads a 0 from the studio as unknown and `null` as plain unknown; Blender-Suite#2 nulls only lines the report lacks (coordinator).
+- Held: none recorded.
+- Cost: $0 (no paid service, purchase or package; model usage is Carson's own).
+- Vault: DYT Brain (`../dyt-brain`) is not reachable this session, so this note is parked here. Finish steps (links, CHANGELOG line, check-publish, brain build) were skipped. Move this note into the vault's `00 Inbox` when the vault is back.
+- Open items:
+  - Carson to merge carson14dy/Blender-Suite#2.
+  - blender-skills `layers.js` still writes 0 for the ice, nail and deck lines (open; Rooftec does not import those lines).
+  - The fit writes 0.0 for edges it does not find, so Blender-Suite#2 nulls only lines `report.json` lacks entirely (open for Carson; needs the fit to say which edges it classified).
+  - Whether the studio confirm should warn instead of refusing a whole-roof area beside another section's area (open for Carson).
+  - No export of the second house was found on any branch (unchecked).
+  - The Spanish for "Studio model total" was written in-session and is unchecked.

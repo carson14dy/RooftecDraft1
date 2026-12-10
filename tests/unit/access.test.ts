@@ -334,7 +334,7 @@ describe("the constants page after A14's dated note", () => {
   const sha = (x: string) => createHash("sha256").update(x).digest("hex");
   it("leaves the machine-readable block, the constants version and the PRC-11 row byte for byte as they were", () => {
     const block = md.split("## Machine-readable values")[1]!.match(/```json\n([\s\S]*?)\n```/)![1]!;
-    expect(sha(block)).toBe("45b6e0e621c812f00d8a7173ec786680272065ffdbaa09c10fab58396349adb3");
+    expect(sha(block)).toBe("5f942d226239894c9afb2bbfe47fbe87201dfbe9b34b8d18dc58af0754c0ca88");
     expect(JSON.parse(block).version).toBe("0.6");
     expect(sha(md.split("\n").find((l) => l.startsWith("| PRC-11 |"))!)).toBe("5ec2a0c85dd3655ab62048c04a62ce99b5e9e6afe334b83e796ccfd19bebac26");
   });

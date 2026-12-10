@@ -24,7 +24,7 @@ import { readChanges, words } from "./words";
  * never a list of roles: a kind names the actions a recipient must hold. The same check runs when a notice is written and again
  * when it is read, so a notice never outlives the right to see it.
  *
- * No notice holds money: its stored payload is a job number and a version number, and its text is built from those. No amount,
+ * No notice holds money: its stored payload is a job number, a version number (or an installment's name), and its text is built from those. No amount,
  * rate, payment or commission, for any role; no owner name or contact from a public source. A later task adds a kind by adding
  * one entry to NOTICE_KINDS and calling notify() in the transaction of its event.
  *
@@ -142,6 +142,25 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
       }
     },
     href: (p) => (p.projectId ? `/projects/${p.projectId}/materials` : null),
+  },
+  {
+    // A34a: a payment was recorded on a job, by someone else. Owner/Admin only (payment.manage). The payload holds the job number and the
+    // installment's name; never an amount, for any role: the Owner reads the amount on the Payments tab (Carson, 2026-12-10).
+    key: "payment_recorded",
+    label: "Payments recorded on a job",
+    receive: ["payment.manage"],
+    needsYou: false,
+    text: (p, w, l) => w.wordFor("app.notice-payment-recorded", l, [p.jobNumber, typeof p.installment === "string" ? w.wordFor(`app.notice-installment-${p.installment}`, l) : undefined]),
+    href: (p) => (p.projectId ? `/projects/${p.projectId}/payments` : null),
+  },
+  {
+    // A34a: an invoice was issued for an installment, by someone else. The same people and the same payload rule as payment_recorded.
+    key: "invoice_issued",
+    label: "Invoices issued on a job",
+    receive: ["payment.manage"],
+    needsYou: false,
+    text: (p, w, l) => w.wordFor("app.notice-invoice-issued", l, [p.jobNumber, typeof p.installment === "string" ? w.wordFor(`app.notice-installment-${p.installment}`, l) : undefined]),
+    href: (p) => (p.projectId ? `/projects/${p.projectId}/payments` : null),
   },
   {
     // A22: a new booking request, for the people who may decide it. The payload holds the request's id and its type, never a name or contact.
@@ -290,6 +309,27 @@ export async function noticeVersionEvent(
     recipients,
     subject: { table: "estimate_version", id: e.versionId },
     payload: { projectId: e.projectId, jobNumber: rows[0] ? formatJobNumber(rows[0].job_number) : undefined, versionNumber: e.versionNumber, ...(e.event === "prepared" ? {} : { decision: e.event }) },
+  });
+}
+
+/**
+ * A payment notice (A34a), written in the transaction of its event: to every Owner or Admin except the person who did it. The payload is the
+ * project, the job number and the installment's name; never an amount, whoever reads it.
+ */
+export async function noticePayment(
+  c: pg.PoolClient,
+  e: { kind: "payment_recorded" | "invoice_issued"; projectId: string; installment: string | null; byUserId: string; subject: { table: string; id: string } },
+): Promise<void> {
+  const companyId = (await c.query<{ id: string }>("select app_company_id() as id")).rows[0]!.id;
+  const recipients = await recipientsOf(c, companyId, e.kind, { except: e.byUserId });
+  if (recipients.length === 0) return;
+  const { rows } = await c.query<{ job_number: number }>("select job_number from project where id = $1", [e.projectId]);
+  await notify(c, {
+    companyId,
+    kind: e.kind,
+    recipients,
+    subject: e.subject,
+    payload: { projectId: e.projectId, jobNumber: rows[0] ? formatJobNumber(rows[0].job_number) : undefined, ...(e.installment ? { installment: e.installment } : {}) },
   });
 }
 

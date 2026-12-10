@@ -1163,7 +1163,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="pg-head">
 <h2 id="pg-qh" class="pg-qt">{{pgT.qh}}</h2>
 <sc-for list="{{pgV.pills}}" as="p" hint-placeholder-count="1"><span class="{{p.cls}}">{{p.text}}</span></sc-for>
-<sc-if value="{{pgV.showBlk}}" hint-placeholder-val="{{true}}"><a class="pg-blk sv-f" href="#job=P-1041&amp;s=total">{{pgV.blkText}}</a></sc-if>
+<sc-if value="{{pgV.showBlk}}" hint-placeholder-val="{{true}}"><a class="pg-blk sv-f" href="{{pgHrefTotal}}">{{pgV.blkText}}</a></sc-if>
 <sc-if value="{{pgV.ready}}" hint-placeholder-val="{{false}}"><span class="pg-rdy">Ready to approve</span></sc-if>
 <sc-if value="{{pgMoreShow}}" hint-placeholder-val="{{false}}"><button type="button" id="pg-more" class="pg-more sv-f" aria-haspopup="menu" aria-expanded="{{pgMoreX}}" aria-label="{{pgT.more}}" title="More" onClick="{{pgMoreOpen}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button></sc-if>
 </div>
@@ -1171,10 +1171,10 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}"><a class="kit-act sv-f" href="Settings.dc.html#set-PRC-1">Direct rate · PRC-1</a></sc-if><sc-if value="{{pgSales}}" hint-placeholder-val="{{false}}"><span>(Direct rate · PRC-1)</span></sc-if></sc-if>
 <span>{{pgV.lineNote}}</span></p>
 <sc-if value="{{pgV.old}}" hint-placeholder-val="{{false}}"><div class="kit-banner" role="status"><span>{{pgT.old}}</span><button type="button" class="kit-act sv-f" onClick="{{pgBackCur}}">{{pgT.back}}</button></div></sc-if>
-<sc-if value="{{pgAccLock}}" hint-placeholder-val="{{false}}"><div class="kit-banner pg-lock" role="status"><span>{{pgAccBanner}}</span><sc-if value="{{pgAgr}}" hint-placeholder-val="{{false}}"><a class="sv-btn sv-pri sv-f" href="Project-Agreement.dc.html#job=P-1041&amp;from=accepted">Prepare the agreement</a></sc-if></div></sc-if>
+<sc-if value="{{pgAccLock}}" hint-placeholder-val="{{false}}"><div class="kit-banner pg-lock" role="status"><span>{{pgAccBanner}}</span><sc-if value="{{pgAgr}}" hint-placeholder-val="{{false}}"><a class="sv-btn sv-pri sv-f" href="{{pgHrefAgr}}">Prepare the agreement</a></sc-if></div></sc-if>
 
 <section class="sv-card sv-sf" data-s="versions" aria-labelledby="pg-ver-h">
-<div class="sv-hdr"><h2 id="pg-ver-h" class="sv-h2" tabindex="-1">Versions</h2><sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><span class="kit-row"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-expanded="{{pgHistX}}" onClick="{{pgHistOpen}}">History</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgCmpOpen}}">{{pgT.cmpBtn}}</button><sc-if value="{{pgPrepShow}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" disabled="{{pgPrepOff}}" aria-describedby="pg-prep-why" onClick="{{pgPrepOpen}}">{{pgT.prepBtn}}</button></sc-if><sc-if value="{{pgCoShow}}" hint-placeholder-val="{{false}}"><a class="kit-act sv-f" href="Project-Production.dc.html#job=P-1041&amp;s=changes">Make a change order</a></sc-if></span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-ver-h" class="sv-h2" tabindex="-1">Versions</h2><sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><span class="kit-row"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-expanded="{{pgHistX}}" onClick="{{pgHistOpen}}">History</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgCmpOpen}}">{{pgT.cmpBtn}}</button><sc-if value="{{pgPrepShow}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" disabled="{{pgPrepOff}}" aria-describedby="pg-prep-why" onClick="{{pgPrepOpen}}">{{pgT.prepBtn}}</button></sc-if><sc-if value="{{pgCoShow}}" hint-placeholder-val="{{false}}"><a class="kit-act sv-f" href="{{pgHrefCo}}">Make a change order</a></sc-if></span></sc-if></div>
 <sc-if value="{{pgCoShow}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Accepted versions never change. Changes come as change orders.</p></sc-if>
 <sc-if value="{{pgPrepWhy}}" hint-placeholder-val="{{false}}"><p id="pg-prep-why" class="kit-p kit-muted">{{pgPrepWhy}}</p></sc-if>
 <ul class="pg-vers"><sc-for list="{{pgVerList}}" as="x" hint-placeholder-count="2"><li><button type="button" class="pg-vb sv-f" aria-pressed="{{x.pressed}}" aria-label="{{x.aria}}" onClick="{{x.pick}}"><b>{{x.vl}}</b><span class="{{x.cls}}">{{x.word}}</span></button><span class="pg-vm">{{x.meta}}</span></li></sc-for></ul>
@@ -1183,7 +1183,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="pg-cols">
 <div class="pg-main">
 <section class="sv-card sv-sf" data-s="sections" aria-labelledby="pg-plan-h">
-<div class="sv-hdr"><h2 id="pg-plan-h" class="sv-h2" tabindex="-1">House model, roof plan and sections</h2><p class="kit-p kit-muted">Two sections measured Nov 6 · not to scale</p></div>
+<div class="sv-hdr"><h2 id="pg-plan-h" class="sv-h2" tabindex="-1">House model, roof plan and sections</h2><sc-if value="{{pgShowPlan}}" hint-placeholder-val="{{true}}"><p class="kit-p kit-muted">Two sections measured Nov 6 · not to scale</p></sc-if></div>
 <div style="display:flex;flex-wrap:wrap;gap:9px;margin-top:9px">
 <figure class="pg-fig">
 <sc-if value="{{pgMNone}}" hint-placeholder-val="{{true}}"><div style="flex:1 1 auto;height:150px;display:flex;align-items:center;justify-content:center;padding:9px 40px;box-sizing:border-box;text-align:center"><p class="kit-p kit-muted">No model yet. A model appears here when one is attached to the job.</p></div></sc-if>
@@ -1191,9 +1191,9 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <span class="pg-m3">3D model</span>
 <button type="button" class="pg-mb sv-f" aria-haspopup="dialog" aria-label="Open the 3D model full screen" onClick="{{pgModel}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7.5 7.5M10 4H4v16h16v-6"></path></svg></button>
 </figure>
-<div class="pg-plan">
+<sc-if value="{{pgShowPlan}}" hint-placeholder-val="{{true}}"><div class="pg-plan">
 <div role="img" aria-label="{{pgPlanAria}}" style="position:relative;height:220px;border-radius:12px;background:#E9EEF2;overflow:hidden">
-<div style="position:absolute;left:0;right:0;bottom:0;height:12%;background:#CBD4DD;display:flex;align-items:center;padding-left:8px;font-size:12px;box-sizing:border-box">S Larkspur Ave</div>
+<div style="position:absolute;left:0;right:0;bottom:0;height:12%;background:#CBD4DD;display:flex;align-items:center;padding-left:8px;font-size:12px;box-sizing:border-box">{{pgPlanStreet}}</div>
 <span style="position:absolute;right:10px;top:8px;display:flex;align-items:center;gap:2px;font-size:12px;font-weight:600;color:#4B5968"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M6 10l6-6 6 6"></path></svg>N</span>
 <div class="pg-hw" style="position:absolute;left:3%;top:7%;height:22%;box-sizing:border-box;border:2px solid #1E3A5F;border-bottom:0;background:#E6EDF6 linear-gradient(to bottom,transparent 10px,rgba(30,58,95,.2) 10px) 0 0/100% 11px;display:flex;align-items:center;padding:0 9px">
 <div class="pg-plab"><b>Main house, back</b><span class="pg-ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>measured</span></div>
@@ -1207,12 +1207,12 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="pg-plab" style="background:#FFFFFF;border:1px solid #B6C1CC;border-radius:0;display:block"><b>Detached garage</b><div style="font-size:12px;font-weight:600;color:#334155">{{pgV.garageLab}}</div></div>
 </div></sc-if>
 </div>
+</div></sc-if>
 </div>
-</div>
-<ul class="pg-legend">
+<sc-if value="{{pgShowPlan}}" hint-placeholder-val="{{true}}"><ul class="pg-legend">
 <li><span aria-hidden="true" style="flex:0 0 22px;width:22px;height:12px;box-sizing:border-box;border:2px solid #1E3A5F;background:#E6EDF6"></span>Solid: measured, may be priced for the customer</li>
 <li><span aria-hidden="true" style="flex:0 0 22px;width:22px;height:12px;box-sizing:border-box;border:2px dashed #475569;background:linear-gradient(135deg,#B6C1CC 12%,#FFFFFF 12% 50%,#B6C1CC 50% 62%,#FFFFFF 62%) 0 0/8px 8px"></span>Dashed: draft from the aerial photo, internal only, never on a customer document</li>
-</ul>
+</ul></sc-if>
 <div class="pg-tw">
 <table class="sv-t">
 <thead><tr><th scope="col">Section</th><th scope="col" class="r">Area, sq</th><th scope="col">Pitch</th><sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><th scope="col" class="r">Customer price</th></sc-if><sc-if value="{{pgGc}}" hint-placeholder-val="{{false}}"><th scope="col">In this version</th></sc-if><sc-if value="{{pgCosts}}" hint-placeholder-val="{{true}}"><th scope="col" class="r">Labor, internal</th></sc-if></tr></thead>
@@ -1225,8 +1225,8 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><td class="r">
 <sc-if value="{{r.known}}" hint-placeholder-val="{{true}}"><span class="pg-num">{{r.priceT}}</span></sc-if>
 <sc-if value="{{r.addon}}" hint-placeholder-val="{{false}}"><span class="pg-num">{{r.baseT}}</span> base<div style="margin-top:3px">+ <button type="button" class="{{kitChips.PRC3.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.PRC3.aria}}" onClick="{{r.chip}}">{{kitChips.PRC3.label}}</button></div></sc-if>
-<sc-if value="{{r.nmG}}" hint-placeholder-val="{{false}}"><span class="pg-sub">{{pgNmWhat}}</span><a class="kit-chip sv-f" href="Project-Measure.dc.html#job=P-1041&amp;s=garage" style="text-decoration:none">unknown · Garage pitch · measured at the next visit</a></sc-if>
-<sc-if value="{{r.nmO}}" hint-placeholder-val="{{false}}"><span class="pg-sub">{{pgNmWhat}}</span><a class="kit-chip sv-f" href="Project-Measure.dc.html#job=P-1041" style="text-decoration:none">unknown · not measured</a></sc-if>
+<sc-if value="{{r.nmG}}" hint-placeholder-val="{{false}}"><span class="pg-sub">{{pgNmWhat}}</span><a class="kit-chip sv-f" href="{{pgHrefGar}}" style="text-decoration:none">unknown · Garage pitch · measured at the next visit</a></sc-if>
+<sc-if value="{{r.nmO}}" hint-placeholder-val="{{false}}"><span class="pg-sub">{{pgNmWhat}}</span><a class="kit-chip sv-f" href="{{pgHrefMeas}}" style="text-decoration:none">unknown · not measured</a></sc-if>
 <sc-if value="{{r.unk}}" hint-placeholder-val="{{false}}"><span>{{r.unkText}}</span></sc-if>
 <sc-if value="{{r.left}}" hint-placeholder-val="{{false}}"><span>{{r.leftText}}</span><sc-if value="{{r.canBack}}" hint-placeholder-val="{{false}}"><div style="margin-top:4px"><button type="button" class="kit-act sv-f" disabled="{{pgOffline}}" onClick="{{r.back}}">Put it back</button></div></sc-if></sc-if>
 </td></sc-if>
@@ -1234,7 +1234,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </tr></sc-for>
 <sc-for list="{{pgV.lines}}" as="l" hint-placeholder-count="0"><tr><td><b>{{l.kind}}</b><span class="pg-sub">{{l.t}}</span></td><td></td><td></td><td class="r pg-num">{{l.amt}}</td><sc-if value="{{pgCosts}}" hint-placeholder-val="{{true}}"><td></td></sc-if></tr></sc-for>
 <tr><td style="font-weight:600"><span>Total</span><span class="pg-sub">{{pgV.sqLine}}</span></td><td></td>
-<td></td><sc-if value="{{pgGc}}" hint-placeholder-val="{{false}}"><td></td></sc-if><sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><td class="r"><span class="pg-sub">Customer price</span><sc-if value="{{pgV.totalKnown}}" hint-placeholder-val="{{false}}"><span class="pg-num">{{pgV.totalText}}</span></sc-if><sc-if value="{{pgV.totalLink}}" hint-placeholder-val="{{true}}"><a class="kit-chip sv-f" href="#job=P-1041&amp;s=total" style="text-decoration:none">{{pgV.blkLink}}</a></sc-if><sc-if value="{{pgV.totalBare}}" hint-placeholder-val="{{false}}"><span>unknown</span></sc-if></td></sc-if>
+<td></td><sc-if value="{{pgGc}}" hint-placeholder-val="{{false}}"><td></td></sc-if><sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><td class="r"><span class="pg-sub">Customer price</span><sc-if value="{{pgV.totalKnown}}" hint-placeholder-val="{{false}}"><span class="pg-num">{{pgV.totalText}}</span></sc-if><sc-if value="{{pgV.totalLink}}" hint-placeholder-val="{{true}}"><a class="kit-chip sv-f" href="{{pgHrefTotal}}" style="text-decoration:none">{{pgV.blkLink}}</a></sc-if><sc-if value="{{pgV.totalBare}}" hint-placeholder-val="{{false}}"><span>unknown</span></sc-if></td></sc-if>
 <sc-if value="{{pgCosts}}" hint-placeholder-val="{{true}}"><td class="r"><span class="pg-sub">Labor, internal</span><span class="pg-num">{{pgV.laborText}}</span></td></sc-if></tr>
 </tbody>
 </table>
@@ -1242,7 +1242,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgV.hasAdj}}" hint-placeholder-val="{{false}}"><ul class="pg-adj" aria-label="Internal adjustments"><sc-for list="{{pgV.adj}}" as="a" hint-placeholder-count="1"><li><span>{{a.t}}</span><span class="pg-num">{{a.amt}}</span></li></sc-for></ul></sc-if>
 </section>
 
-<section class="sv-card sv-sf" data-s="pitch" aria-labelledby="pg-pitch-h">
+<sc-if value="{{pgShowScale}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf" data-s="pitch" aria-labelledby="pg-pitch-h">
 <div class="sv-hdr"><h2 id="pg-pitch-h" class="sv-h2" tabindex="-1">Pitch against the 7.00/12 threshold</h2><button type="button" class="{{kitChips.LAB2.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.LAB2.aria}}" onClick="{{kitChips.LAB2.open}}">{{kitChips.LAB2.label}}</button></div>
 <div style="overflow-x:auto;margin-top:9px">
 <div class="pg-scale" role="img" aria-label="{{pgScaleAria}}" style="min-width:760px">
@@ -1268,10 +1268,10 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <li><div style="display:flex;align-items:center;gap:6px;font-weight:600"><span aria-hidden="true" style="flex:0 0 8px;height:16px;border-radius:2px;background:#0F1B2A"></span>Exactly 7.00/12</div><div style="margin-top:2px;color:#4B5968">{{pgPitchAt}}</div><sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><sc-if value="{{pgV.addUnk}}" hint-placeholder-val="{{true}}"><div style="margin-top:3px"><button type="button" class="{{kitChips.PRC3.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.PRC3.aria}}" onClick="{{pgChipPrc3}}">{{kitChips.PRC3.label}}</button></div></sc-if></sc-if></li>
 <li><div style="display:flex;align-items:center;gap:6px;font-weight:600"><span aria-hidden="true" style="flex:0 0 22px;height:12px;box-sizing:border-box;border-radius:3px;border:1px solid #8A97A6;background:linear-gradient(135deg,#B6C1CC 12%,#FFFFFF 12% 50%,#B6C1CC 50% 62%,#FFFFFF 62%) 0 0/8px 8px"></span>Steeper than 7.00/12</div><div style="margin-top:2px;color:#4B5968">{{pgPitchSteep}}</div><div style="margin-top:3px"><button type="button" class="{{kitChips.LAB4.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.LAB4.aria}}" onClick="{{kitChips.LAB4.open}}">{{kitChips.LAB4.label}}</button></div></li>
 </ul>
-</section>
+</section></sc-if>
 
 <div class="pg-two">
-<section class="sv-card sv-sf" data-s="inspection" aria-labelledby="pg-ins-h">
+<sc-if value="{{pgShowInsp}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf" data-s="inspection" aria-labelledby="pg-ins-h">
 <div class="sv-hdr"><h2 id="pg-ins-h" class="sv-h2" tabindex="-1">From the inspection</h2><span class="pg-src">Mon Nov 9</span></div>
 <div class="pg-ins">
 <button type="button" class="pg-tile sv-f" aria-haspopup="dialog" aria-label="Soft decking beside the north chimney, uploaded Nov 9" onClick="{{pgPhoto}}"><svg viewBox="0 0 112 80" aria-hidden="true"><rect width="112" height="80" fill="#C5CED8"></rect><path d="M0 20h112M0 40h112M0 60h112M38 0v20M80 20v20M24 40v20M66 60v20" stroke="#8A97A6" stroke-width="2"></path><path d="M30 34c8-8 26-8 32 2s-4 22-18 20-22-14-14-22z" fill="#56626F"></path><path d="M74 0h38v38H74z" fill="#8A94A0"></path><path d="M74 13h38M74 26h38M92 0v13M84 13v13M102 13v13" stroke="#6B7785" stroke-width="1.5"></path><path d="M70 38h42v6H70z" fill="#C9D1D9"></path></svg><span>Photo, Nov 9</span></button>
@@ -1281,15 +1281,15 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <li>{{pgGarWalk}}</li>
 </ul>
 </div>
-<div style="margin-top:8px"><a class="kit-act sv-f" href="Project-Measure.dc.html#job=P-1041&amp;s=checklist">Open P-1041 inspection notes</a></div>
-</section>
-<sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf" data-s="asked" aria-labelledby="pg-ask-h">
+<div style="margin-top:8px"><a class="kit-act sv-f" href="{{pgHrefChk}}">{{pgInspLink}}</a></div>
+</section></sc-if>
+<sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><sc-if value="{{pgShowAsk}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf" data-s="asked" aria-labelledby="pg-ask-h">
 <div class="sv-hdr"><h2 id="pg-ask-h" class="sv-h2" tabindex="-1">What the customer asked</h2><span class="pg-src">Email</span></div>
 <p class="pg-ask">“What would the price be with the garage?”</p>
-<p class="kit-p kit-muted">Morgan Tate · Thu Nov 12, 7:05 pm</p>
+<p class="kit-p kit-muted">{{pgAskWho}}</p>
 <p class="kit-p kit-muted" style="margin-top:6px">{{pgAskNote}}</p>
 <div style="margin-top:8px"><a class="kit-act sv-f" href="TeamHub-Customers.dc.html#customer=morgan-tate">Review the draft</a></div>
-</section></sc-if>
+</section></sc-if></sc-if>
 </div>
 <sc-if value="{{pgCv0}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf" data-s="customer" aria-labelledby="pg-cv-h">
 <div class="sv-hdr"><h2 id="pg-cv-h" class="sv-h2" tabindex="-1">What the customer will see</h2><sc-if value="{{pgCv.link}}" hint-placeholder-val="{{true}}"><a class="kit-act sv-f" href="{{pgCv.href}}">Open the customer copy</a></sc-if></div>
@@ -1300,7 +1300,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </div>
 
 <div class="pg-side">
-<sc-if value="{{pgHoldShow}}" hint-placeholder-val="{{false}}"><div class="kit-banner" role="status"><span>{{pgHold.text}}</span><sc-if value="{{pgHold.chip}}" hint-placeholder-val="{{true}}"><button type="button" class="{{kitHold.chip.cls}}" aria-haspopup="dialog" aria-label="{{kitHold.chip.aria}}" onClick="{{kitHold.chip.open}}">{{kitHold.chip.label}}</button></sc-if><sc-if value="{{pgHold.enter}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgApOpen}}">{{kitHold.link}}</button></sc-if><sc-if value="{{pgHold.rep}}" hint-placeholder-val="{{false}}"><span class="kit-muted">Carson enters the date.</span></sc-if></div></sc-if>
+<sc-if value="{{pgHoldShow}}" hint-placeholder-val="{{false}}"><div class="kit-banner" role="status"><span>{{pgHold.text}}</span><sc-if value="{{pgHold.chip}}" hint-placeholder-val="{{true}}"><button type="button" class="{{kitHold.chip.cls}}" aria-haspopup="dialog" aria-label="{{kitHold.chip.aria}}" onClick="{{kitHold.chip.open}}">{{kitHold.chip.label}}</button></sc-if><sc-if value="{{pgHold.enter}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgApOpen}}">{{kitHold.link}}</button></sc-if><sc-if value="{{pgHold.rep}}" hint-placeholder-val="{{false}}"><span class="kit-muted">{{pgHoldRepText}}</span></sc-if></div></sc-if>
 <sc-if value="{{pgNoGc}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf" data-s="total" aria-labelledby="pg-tot-h">
 <h2 id="pg-tot-h" class="sv-h2" tabindex="-1">Customer total</h2>
 <div class="pg-big">{{pgV.bigText}}</div>
@@ -1326,10 +1326,10 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgV.apActs}}" hint-placeholder-val="{{true}}"><div class="pg-acts">
 <button type="button" class="sv-btn sv-pri sv-f" aria-haspopup="dialog" disabled="{{pgV.apOff}}" aria-describedby="pg-ap-why" onClick="{{pgApOpen}}">{{pgT.apBtn}}</button>
 <sc-if value="{{pgV.apWhy}}" hint-placeholder-val="{{true}}"><p id="pg-ap-why" class="kit-p kit-muted">{{pgV.apWhy}}</p></sc-if>
-<button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgReturn}}">Return to Gabe…</button>
+<button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgReturn}}">{{pgReturnLabel}}</button>
 <sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}"><button type="button" class="pg-tog sv-f" aria-expanded="{{pgFoldX}}" aria-controls="pg-fold" onClick="{{pgFoldToggle}}"><span>Or set a final price yourself…</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9.5 6 6 6-6"></path></svg></button>
 <sc-if value="{{pgFold}}" hint-placeholder-val="{{false}}"><div id="pg-fold" class="pg-fold">
-<p class="kit-p">A job at or above 7.00/12 can be approved only with a typed price until the pitch add-on is set. The typed price replaces the computed total.</p>
+<p class="kit-p">{{pgFoldText}}</p>
 <sc-if value="{{pgTpE.msg}}" hint-placeholder-val="{{false}}"><p class="sv-err" role="alert">{{pgTpE.msg}}</p></sc-if>
 <label class="sv-lab">Final price ($)<input id="pg-f-price" class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" placeholder="8,950.00" value="{{pgTp.price}}" aria-invalid="{{pgTpBad.price}}" onChange="{{pgTpIn.price}}"></label>
 <sc-if value="{{pgTpE.price}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgTpE.price}}</p></sc-if>
@@ -1344,9 +1344,9 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </div></sc-if>
 
 <sc-if value="{{pgV.salesActs}}" hint-placeholder-val="{{false}}"><div class="pg-acts">
-<sc-if value="{{pgV.subNot}}" hint-placeholder-val="{{true}}"><label class="sv-lab">Note to Carson (optional)<input id="pg-f-subnote" class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" placeholder="Can you set a price for the steep front?" value="{{pgSubNote}}" onChange="{{pgSubNoteIn}}"></label><button type="button" class="sv-btn sv-pri sv-f" disabled="{{pgV.subOff}}" aria-describedby="pg-sub-why" onClick="{{pgSubmit}}">{{pgSubLabel}}</button>
+<sc-if value="{{pgV.subNot}}" hint-placeholder-val="{{true}}"><label class="sv-lab">Note to Carson (optional)<input id="pg-f-subnote" class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" placeholder="{{pgSubNotePh}}" value="{{pgSubNote}}" onChange="{{pgSubNoteIn}}"></label><button type="button" class="sv-btn sv-pri sv-f" disabled="{{pgV.subOff}}" aria-describedby="pg-sub-why" onClick="{{pgSubmit}}">{{pgSubLabel}}</button>
 <p id="pg-sub-why" class="kit-p kit-muted">{{pgV.subWhy}}</p></sc-if>
-<sc-if value="{{pgV.subYes}}" hint-placeholder-val="{{false}}"><p class="kit-p"><span class="pg-pill">Sent to Carson for approval · 10:24 am</span></p><sc-if value="{{pgSubMine}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{pgSubMine}}</p></sc-if><button type="button" class="sv-btn sv-f" disabled="{{pgOffline}}" onClick="{{pgWithdraw}}">Withdraw request</button><p class="kit-p kit-muted">{{pgT.wdNote}}</p></sc-if>
+<sc-if value="{{pgV.subYes}}" hint-placeholder-val="{{false}}"><p class="kit-p"><span class="pg-pill">{{pgSubSentText}}</span></p><sc-if value="{{pgSubMine}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{pgSubMine}}</p></sc-if><button type="button" class="sv-btn sv-f" disabled="{{pgOffline}}" onClick="{{pgWithdraw}}">Withdraw request</button><p class="kit-p kit-muted">{{pgT.wdNote}}</p></sc-if>
 <sc-if value="{{pgOffline}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{pgV.offLine}}</p></sc-if>
 </div></sc-if>
 <sc-if value="{{pgSend.show}}" hint-placeholder-val="{{false}}"><div class="pg-acts pg-send"><h3 class="pg-h3">Hand it to the customer</h3>
@@ -1358,7 +1358,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgSignShow}}" hint-placeholder-val="{{false}}"><div class="pg-acts"><button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgSign}}">{{pgSignLabel}}</button></div></sc-if>
 </section></sc-if>
 
-<sc-if value="{{pgCosts}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf" data-s="materials" aria-labelledby="pg-mat-h">
+<sc-if value="{{pgCosts}}" hint-placeholder-val="{{true}}"><sc-if value="{{pgShowMat}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf" data-s="materials" aria-labelledby="pg-mat-h">
 <h2 id="pg-mat-h" class="sv-h2" tabindex="-1">Materials, internal</h2>
 <dl class="kit-dl" style="margin-top:6px">
 <div><dt>Product</dt><dd>Architectural shingle, 32.8 sq ft per bundle</dd></div>
@@ -1366,9 +1366,9 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div><dt>West store price</dt><dd><button type="button" class="{{kitChips.MAT4.cls}}" aria-haspopup="dialog" aria-label="West store price, MAT-4, unknown. Carson sets it. Open the setting" onClick="{{pgChipMat4}}">unknown · West store price · MAT-4 · Carson</button></dd></div>
 </dl>
 <div style="margin-top:8px"><a class="kit-act sv-f" href="Pricebook.dc.html#sku=shingle">Open the shingle in the pricebook</a></div>
-</section></sc-if>
+</section></sc-if></sc-if>
 <section class="sv-card sv-sf" data-s="sent" aria-labelledby="pg-sh-h">
-<div class="sv-hdr"><h2 id="pg-sh-h" class="sv-h2" tabindex="-1">Sent history</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-sh-h" class="sv-h2" tabindex="-1">Sent history</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <sc-if value="{{pgShFirst}}" hint-placeholder-val="{{false}}"><div class="kit-panel"><h3>{{pgShFirstText}}</h3><p>A version goes to the customer once it is approved. Each hand-over is listed here with its path.</p></div></sc-if>
 <sc-if value="{{pgShLoading}}" hint-placeholder-val="{{false}}"><div class="kit-panel" role="status"><p>Loading what was sent…</p><ul class="kit-skel" aria-hidden="true"><li></li><li></li></ul></div></sc-if>
 <sc-if value="{{pgShUnavail}}" hint-placeholder-val="{{false}}"><div class="kit-panel" role="alert"><p>What was sent cannot be shown right now. That is not the same as none.</p><button type="button" class="kit-act sv-f" onClick="{{pgShRetry}}">Retry</button></div></sc-if>
@@ -1435,7 +1435,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgO.locked}}" hint-placeholder-val="{{true}}"><p class="kit-p" style="margin-top:6px"><span class="pg-pill is-ok">{{pgO.accLine}}</span></p><p class="kit-p kit-muted" style="margin-top:4px">{{pgO.untilFull}}</p><p class="kit-p kit-muted" style="margin-top:4px">The stored document never changes.</p></sc-if>
 </section></sc-if>
 <section class="sv-card sv-sf" data-s="sent" aria-labelledby="pg-sh-h">
-<div class="sv-hdr"><h2 id="pg-sh-h" class="sv-h2" tabindex="-1">Sent history</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-sh-h" class="sv-h2" tabindex="-1">Sent history</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <sc-if value="{{pgShFirst}}" hint-placeholder-val="{{false}}"><div class="kit-panel"><h3>{{pgShFirstText}}</h3><p>A version goes to the customer once it is approved. Each hand-over is listed here with its path.</p></div></sc-if>
 <sc-if value="{{pgShLoading}}" hint-placeholder-val="{{false}}"><div class="kit-panel" role="status"><p>Loading what was sent…</p><ul class="kit-skel" aria-hidden="true"><li></li><li></li></ul></div></sc-if>
 <sc-if value="{{pgShUnavail}}" hint-placeholder-val="{{false}}"><div class="kit-panel" role="alert"><p>What was sent cannot be shown right now. That is not the same as none.</p><button type="button" class="kit-act sv-f" onClick="{{pgShRetry}}">Retry</button></div></sc-if>
@@ -1786,12 +1786,12 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="sh-ph"><h2 id="kit-p101-h">Building from the public index</h2><button type="button" class="sh-x sv-f" aria-label="Close the building" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
 <div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-left"></use></svg>Back to the list</button></div>
 <p class="kit-p"><b>{{kitBd.label}}</b> <span class="sv-num kit-nobr">{{kitBd.id}}</span></p>
-<dl class="kit-dl"><div><dt>Address</dt><dd>Not in the index</dd></div><div><dt>Class</dt><dd>Single family (the source’s class)</dd></div><div><dt>Footprint</dt><dd>{{kitBd.foot}} sq ft (not roof area)</dd></div><div><dt>Imagery date</dt><dd>May 3, 2025</dd></div><div><dt>Roof age</dt><dd>{{kitBd.age}}</dd></div></dl>
+<dl class="kit-dl"><div><dt>Address</dt><dd>{{kitBdAddrLine}}</dd></div><div><dt>Class</dt><dd>{{kitBdClass}}</dd></div><div><dt>Footprint</dt><dd>{{kitBd.foot}} sq ft (not roof area)</dd></div><div><dt>Imagery date</dt><dd>{{kitBdImagery}}</dd></div><div><dt>Roof age</dt><dd>{{kitBd.age}}</dd></div></dl>
 <sc-if value="{{kitBd.ownerOn}}" hint-placeholder-val="{{true}}"><p class="kit-p">Owner on record: {{kitBd.owner}} · {{kitBd.occ}}</p></sc-if>
 <p class="kit-p">{{kitBd.props}}</p>
 <div class="kit-row"><sc-if value="{{kitBd.hasProp}}" hint-placeholder-val="{{false}}"><a class="sv-btn sv-pri sv-f" href="{{kitBd.propHref}}">Open your property</a></sc-if><sc-if value="{{kitBd.canLead}}" hint-placeholder-val="{{true}}"><button type="button" class="sv-btn sv-pri sv-f" aria-haspopup="dialog" onClick="{{kitBdLead}}">Start a lead here</button></sc-if><button type="button" class="kit-act sv-f" onClick="{{kitBdDir}}">Directions</button></div>
 <section class="kit-stage" aria-labelledby="kit-bd-st"><h3 id="kit-bd-st" class="kit-h3">Storms near here</h3><ul class="kit-hist"><sc-for list="{{kitBd.storms}}" as="s" hint-placeholder-count="2"><li>{{s.t}}</li></sc-for></ul>
-<p class="kit-p kit-muted">Radar history starts Oct 14, 2020; before that, reports only.</p><p class="kit-p kit-muted">A reason to look, not proof that any roof was damaged.</p></section>
+<p class="kit-p kit-muted">{{kitBdRadarLine}}</p><p class="kit-p kit-muted">A reason to look, not proof that any roof was damaged.</p></section>
 <section class="kit-stage" aria-labelledby="kit-bd-pm"><h3 id="kit-bd-pm" class="kit-h3">City permits</h3><sc-for list="{{kitBd.permits}}" as="r" hint-placeholder-count="0"><p class="kit-p"><span class="kit-chip">{{r.tag}}</span> {{r.desc}}</p><p class="kit-p kit-muted">{{r.meta}}</p><sc-if value="{{r.contractor}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{r.contractor}}</p></sc-if><sc-if value="{{r.review}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{r.review}}</p></sc-if><sc-if value="{{r.canTag}}" hint-placeholder-val="{{false}}"><label class="sv-lab">Change tag<select class="sv-fld sv-f" value="{{r.tag}}" onChange="{{r.setTag}}"><sc-for list="{{r.tags}}" as="g" hint-placeholder-count="4"><option value="{{g.v}}">{{g.v}}</option></sc-for></select></label><div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{kitBdCity}}">Open on the City’s site</button></div></sc-if></sc-for><sc-if value="{{kitBd.noPermit}}" hint-placeholder-val="{{true}}"><p class="kit-p">No City permit at this building in the stored City data.</p></sc-if><p class="kit-p kit-muted">{{kitBd.cityLine}}</p></section>
 <section class="kit-stage" aria-labelledby="kit-bd-cv"><h3 id="kit-bd-cv" class="kit-h3">Canvassing</h3>
 <sc-if value="{{kitBd.chip}}" hint-placeholder-val="{{true}}"><p class="kit-p"><span class="kit-chip is-set">{{kitBd.chip}}</span></p></sc-if>
@@ -1806,10 +1806,10 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitErr.note}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.note}}</p></sc-if>
 <div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{kitBdNote}}">Save note</button></div></sc-if>
 <sc-if value="{{kitBd.canAssign}}" hint-placeholder-val="{{true}}"><label class="sv-lab">Assigned to<select id="kit-f-assign" class="sv-fld sv-f" value="{{kitBd.assign}}" onChange="{{kitBdAssign}}"><sc-for list="{{kitBd.assignOpts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></label></sc-if>
-<sc-if value="{{kitBd.noAssign}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Assigned to {{kitBd.assignName}}. Carson assigns buildings.</p></sc-if>
+<sc-if value="{{kitBd.noAssign}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Assigned to {{kitBd.assignName}}{{kitBdAssignWho}}</p></sc-if>
 <sc-if value="{{kitBd.histOn}}" hint-placeholder-val="{{true}}"><h3 class="kit-h3">History</h3><ul class="kit-hist"><sc-for list="{{kitBd.hist}}" as="h" hint-placeholder-count="2"><li>{{h.t}}</li></sc-for></ul></sc-if>
 </section>
-<p class="kit-fixedl">Not a lead or a damage report. No address yet. The footprint is not a roof outline. The index is incomplete.</p>
+<p class="kit-fixedl">{{kitBdNoAddr}}</p>
 </aside></sc-if>
 <sc-if value="{{kitOn.P26}}" hint-placeholder-val="{{false}}"><div id="kit-p26" class="sv-pm sh-pop sh-anch kit-pop" role="dialog" aria-labelledby="kit-p26-h" tabindex="-1" style="{{kitAnch}}" data-sh-pop="P-26">
 <div class="sh-ph"><h2 id="kit-p26-h">{{kitN.title}} · {{kitN.job}}</h2><button type="button" class="sh-x sv-f" aria-label="Close {{kitN.title}}" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
@@ -2195,7 +2195,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-off-h" data-sh-pop="PG-OFF" style="width:440px">
 <div class="sh-dlgh"><h2 id="pg-off-h" tabindex="-1">{{pgT.offH}}</h2><button type="button" class="sh-x sv-f" aria-label="Close leave a section off" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
 <p class="kit-p">It prints under “Work not included”. To quote it later, measure it and put it back.</p>
-<label class="sv-lab">Why it is left off<input id="pg-f-off" class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" placeholder="Customer wants the garage left" value="{{pgOffWhy}}" aria-invalid="{{pgOffBad}}" aria-describedby="pg-e-off" onChange="{{pgOffIn}}"></label>
+<label class="sv-lab">Why it is left off<input id="pg-f-off" class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" placeholder="{{pgOffWhyPh}}" value="{{pgOffWhy}}" aria-invalid="{{pgOffBad}}" aria-describedby="pg-e-off" onChange="{{pgOffIn}}"></label>
 <sc-if value="{{pgOffE}}" hint-placeholder-val="{{false}}"><p id="pg-e-off" class="sv-err">{{pgOffE}}</p></sc-if>
 <sc-if value="{{pgOffline}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Leaving a section off needs a connection. Nothing was saved.</p></sc-if>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Cancel</button><button type="button" class="sv-btn sv-pri sv-f" disabled="{{pgSheetOff}}" onClick="{{pgOffGo}}">{{pgOffLabel}}</button></div>
@@ -2208,7 +2208,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div><dt>Version</dt><dd>{{pgTpOk.vText}}</dd></div>
 <div><dt>Typed final price</dt><dd class="pg-num">{{pgTpOk.priceT}}</dd></div>
 <div><dt>Known cost so far</dt><dd><span class="pg-num">{{pgTpOk.costT}}</span><span class="pg-sub">{{pgTpOk.costWhat}}</span></dd></div>
-<div><dt>Margin floor</dt><dd>not checked · PRC-7</dd></div>
+<sc-if value="{{pgTpFloorShow}}" hint-placeholder-val="{{true}}"><div><dt>Margin floor</dt><dd>{{pgTpFloorText}}</dd></div></sc-if>
 <div><dt>Price valid until</dt><dd>{{pgTpOk.until}}</dd></div>
 </dl>
 <p class="kit-p">Approving stores the customer document with its fingerprint. The stored document never changes.</p>
@@ -2240,9 +2240,9 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </div>
 <sc-if value="{{pgPrTyped}}" hint-placeholder-val="{{false}}"><label class="sv-lab">Typed final price ($)<input id="pg-f-prt" class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" placeholder="8,950.00" value="{{pgPr.typed}}" onChange="{{pgPrIn.typed}}"></label><p class="kit-p kit-muted">Extras and discounts are not added to a typed price.</p></sc-if>
 </fieldset>
-<fieldset class="pg-fs"><legend>Workmanship warranty</legend><div class="kit-opts">
+<sc-if value="{{pgWarrShow}}" hint-placeholder-val="{{true}}"><fieldset class="pg-fs"><legend>Workmanship warranty</legend><div class="kit-opts">
 <sc-for list="{{pgPrWarr}}" as="w" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{w.pressed}}" onClick="{{w.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{w.label}}</button></sc-for>
-</div></fieldset>
+</div></fieldset></sc-if>
 <fieldset class="pg-fs"><legend>Extras, up to 20 lines</legend>
 <sc-for list="{{pgPrExtras}}" as="x" hint-placeholder-count="0"><div class="pg-xrow"><label class="sv-lab">{{x.lab}}<input id="{{x.idT}}" class="sv-fld sv-f" type="text" autocomplete="off" maxlength="120" value="{{x.t}}" onChange="{{x.inT}}"></label><label class="sv-lab">Dollars<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{x.a}}" onChange="{{x.inA}}"></label><button type="button" class="kit-act sv-f" aria-label="Remove extra {{x.n}}" onClick="{{x.rm}}">Remove</button></div></sc-for>
 <div class="kit-row"><button type="button" class="kit-act sv-f" disabled="{{pgPrXFull}}" onClick="{{pgPrXAdd}}">Add an extra line</button><span class="kit-p kit-muted">An upgrade is an Extras line.</span></div>
@@ -2254,16 +2254,16 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}">
 <fieldset class="pg-fs"><legend>Internal adjustments, Owner only</legend>
 <div class="pg-xrow pg-xrow3"><label class="sv-lab">Labor entered by hand, section<select class="sv-fld sv-f" value="{{pgPr.labSec}}" onChange="{{pgPrIn.labSec}}"><sc-for list="{{pgPrSecs}}" as="s" hint-placeholder-count="2"><option value="{{s.v}}">{{s.t}}</option></sc-for></select></label><label class="sv-lab">Dollars<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{pgPr.labA}}" onChange="{{pgPrIn.labA}}"></label><label class="sv-lab">Why<input class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" value="{{pgPr.labWhy}}" onChange="{{pgPrIn.labWhy}}"></label></div>
-<div class="pg-xrow"><label class="sv-lab">Steep add-on for the 7.00/12 section, dollars<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{pgPr.stA}}" onChange="{{pgPrIn.stA}}"></label><label class="sv-lab">Why<input class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" value="{{pgPr.stWhy}}" onChange="{{pgPrIn.stWhy}}"></label></div>
+<div class="pg-xrow"><label class="sv-lab">{{pgPrStLab}}<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{pgPr.stA}}" onChange="{{pgPrIn.stA}}"></label><label class="sv-lab">Why<input class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" value="{{pgPr.stWhy}}" onChange="{{pgPrIn.stWhy}}"></label></div>
 <p class="kit-p kit-muted">These change your cost view only, never the customer price.</p>
 </fieldset>
-<fieldset class="pg-fs"><legend>Adjustments, Owner only</legend>
+<sc-if value="{{pgPrAdjShow}}" hint-placeholder-val="{{true}}"><fieldset class="pg-fs"><legend>Adjustments, Owner only</legend>
 <sc-for list="{{pgPrDisc}}" as="x" hint-placeholder-count="0"><div class="pg-xrow pg-xrow3"><label class="sv-lab">{{x.lab}}<input id="{{x.idT}}" class="sv-fld sv-f" type="text" autocomplete="off" maxlength="120" value="{{x.t}}" onChange="{{x.inT}}"></label><label class="sv-lab">Dollars<input class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{x.a}}" onChange="{{x.inA}}"></label><label class="sv-lab">Why<input class="sv-fld sv-f" type="text" autocomplete="off" maxlength="200" value="{{x.why}}" onChange="{{x.inW}}"></label><button type="button" class="kit-act sv-f" aria-label="Remove discount {{x.n}}" onClick="{{x.rm}}">Remove</button></div></sc-for>
 <div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{pgPrDAdd}}">Add a discount line</button><span class="kit-p kit-muted">It prints as its own line with a minus sign.</span></div>
 <div class="kit-row"><button type="button" class="kit-act sv-f" disabled="{{pgTrue}}" aria-describedby="pg-exc-why">Add the excise line</button><span id="pg-exc-why" class="pg-chiptext">unknown · Excise factor · MNY-4 · CPA</span></div>
 <div class="kit-row"><button type="button" class="kit-act sv-f" disabled="{{pgTrue}}" aria-describedby="pg-oh-why">Override overhead for this job</button><button type="button" class="kit-act sv-f" disabled="{{pgTrue}}" aria-describedby="pg-oh-why">Back-solve from a target margin</button></div>
-<p id="pg-oh-why" class="kit-p kit-muted">Overhead and margin are unset (PRC-5, PRC-6). <span class="pg-chiptext">unknown · Per-job overhead cap · PRC-8 · Carson</span></p>
-</fieldset>
+<p id="pg-oh-why" class="kit-p kit-muted">Overhead and margin are unset (PRC-5, PRC-6). <span class="pg-chiptext">{{pgOhChip}}</span></p>
+</fieldset></sc-if>
 </sc-if>
 <p class="kit-p">{{pgT.prepNote}}</p>
 <sc-if value="{{pgOffline}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Preparing a version needs a connection. Nothing was saved.</p></sc-if>
@@ -2288,7 +2288,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-acc-h" data-sh-pop="PG-ACC" style="width:460px">
 <div class="sh-dlgh"><h2 id="pg-acc-h" tabindex="-1">{{pgT.accH}}</h2><button type="button" class="sh-x sv-f" aria-label="Close record acceptance" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
 <dl class="kit-dl">
-<div><dt>Version</dt><dd>Quote v{{pgAcc.v}} · P-1041</dd></div>
+<div><dt>Version</dt><dd>{{pgAccVer}}</dd></div>
 <div><dt>Price valid until</dt><dd>{{pgAcc.until}}</dd></div>
 <div><dt>Evidence</dt><dd>{{pgAcc.signed}}</dd></div>
 </dl>
@@ -8632,6 +8632,7 @@ canAssign: owner, noAssign: !owner, assign: bd.assigned || '', assignName: who0(
 tiles: BUILDING_STATUSES.map((s, i) => { const isDnk = s === 'Do not knock', off = s === 'Not visited' ? bd.status !== 'Not visited' : isDnk ? false : !lic; // D68: no signal saves on the phone
 return { id: isDnk ? 'kit-dnk-b' : 'kit-tile-' + i, label: s, dot: 'kit-dot kit-s' + i, pressed: bd.status === s ? 'true' : 'false', popup: isDnk ? 'dialog' : 'false', off: bd.status === s ? false : off,
 go: (e) => { if (bd.status === s || off) return; if (isDnk) { this.kitOpen('P-100', e, {}, { kitDnk: bd.id, kitDnkFrom: bd.id }); this._shFocusSel = '#kit-dnk-cancel'; return; } this.kitDoorSet(bd.id, s, me, true); } }; }) },
+kitBdAddrLine: 'Not in the index', kitBdClass: 'Single family (the source’s class)', kitBdImagery: 'May 3, 2025', kitBdRadarLine: 'Radar history starts Oct 14, 2020; before that, reports only.', kitBdAssignWho: '. Carson assigns buildings.', kitBdNoAddr: 'Not a lead or a damage report. No address yet. The footprint is not a roof outline. The index is incomplete.',
 kitBdLead: (e) => this.kitOpen('P-15', e, {}, { kitLeadPrefill: { pin: true, pinText, building: bd.id, source: mapCfg.source || '', pinFt: 0, stormDay: inHail ? 'Fri Nov 13, 2026' : '' } }),
 kitBdCity: () => this.shToast('The City’s public permit search opens in a new tab with this permit’s number. Nothing is sent from the app.'),
 kitBdBack: () => { if (!lic) return; const v = String((S().kitF || {}).back || '').trim(), d = v ? this.kitDay(v) : null;
@@ -9056,6 +9057,10 @@ pgTicks: [4, 5, 6, 7, 8, 9, 10, 11, 12].map((p) => ({ left: ((p - 4) / 8 * 100) 
 pgShReady: pn.ready, pgShFirst: pn.first, pgShLoading: pn.loading, pgShUnavail: pn.unavailable, pgShRetry: pn.retry, pgAsOf: pn.offline, pgShFirstText: (panel('Sent history (Quote)') || {}).first || 'Nothing sent yet.',
 pgPage: [], pgSigned: [],
 pgShNone: (J.versions || []).some((v) => v.state === 'accepted') && job !== 'P-1041' ? 'No hand-over is on file for this job.' : 'Nothing sent yet.' };
+Object.assign(out, { pgShowPlan: true, pgShowScale: true, pgShowInsp: true, pgShowAsk: true, pgShowMat: true, pgWarrShow: true, pgPrAdjShow: true, pgTpFloorShow: true, pgTpFloorText: 'not checked · PRC-7', pgPrStLab: 'Steep add-on for the 7.00/12 section, dollars', pgFoldText: 'A job at or above 7.00/12 can be approved only with a typed price until the pitch add-on is set. The typed price replaces the computed total.', pgPlanStreet: 'S Larkspur Ave', pgAskWho: 'Morgan Tate · Thu Nov 12, 7:05 pm', pgInspLink: 'Open P-1041 inspection notes',
+pgReturnLabel: 'Return to Gabe…', pgHoldRepText: 'Carson enters the date.', pgSubSentText: 'Sent to Carson for approval · 10:24 am', pgAsOfText: NOW.asOf, pgOhChip: 'unknown · Per-job overhead cap · PRC-8 · Carson',
+pgSubNotePh: 'Can you set a price for the steep front?', pgOffWhyPh: 'Customer wants the garage left', pgHrefTotal: '#job=P-1041&s=total', pgHrefAgr: 'Project-Agreement.dc.html#job=P-1041&from=accepted', pgHrefCo: 'Project-Production.dc.html#job=P-1041&s=changes',
+pgHrefGar: 'Project-Measure.dc.html#job=P-1041&s=garage', pgHrefMeas: 'Project-Measure.dc.html#job=P-1041', pgHrefChk: 'Project-Measure.dc.html#job=P-1041&s=checklist' });
 const ownSeen = this.pgDelSeen(job, who);
 out.pgDelNone = !ownSeen;
 
@@ -9228,6 +9233,7 @@ out.pgSign = (e) => this.kitEvOpen({ what: 'Signed copy of quote v' + x.v + ', P
 (r) => this.pgPut({ '1041.signedCopy': { v: x.v, by: me.name.split(' ')[0], came: r.came, when: r.when, file: r.file ? r.file.name : '' } }));
 const accA = st.pgAcc || {};
 out.pgAcc = { v: x.v, until: until || 'not set', signed: signed ? 'Signed copy from ' + signed.by + ' · ' + signed.came + ' · ' + signed.when : 'No signed copy is attached. One can be attached with “Attach a signed copy…” before recording.', note: accA.note || '' };
+out.pgAccVer = 'Quote v' + x.v + ' · P-1041';
 out.pgAccE = st.pgAccE || '';
 out.pgAccHow = ['Signed paper', 'Email reply', 'Text reply', 'In person'].map((h) => ({ label: h, pressed: accA.how === h ? 'true' : 'false', pick: () => this.setState({ pgAcc: Object.assign({}, S().pgAcc, { how: h }), pgAccE: '', shDirty: true }) }));
 out.pgAccNoteIn = (ev) => this.setState({ pgAcc: Object.assign({}, S().pgAcc, { note: ev.target.value }), shDirty: true });

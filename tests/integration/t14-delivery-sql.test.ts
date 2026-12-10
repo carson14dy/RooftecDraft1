@@ -126,6 +126,9 @@ describe.skipIf(!hasDatabase)("T14: money deliveries", () => {
     contact?: string;
     status?: string;
     channel?: string;
+    /** The contact point an SMS or email delivery goes to; a link delivery also names the day its link stops. */
+    point?: string | null;
+    expiresOn?: string | null;
     files?: unknown;
   }
   /** One delivery insert, files from the bound-files function unless overridden. */
@@ -133,13 +136,14 @@ describe.skipIf(!hasDatabase)("T14: money deliveries", () => {
     const idem = `t14-dlv-${randomBytes(8).toString("hex")}`;
     const r = await c.query<{ id: string }>(
       `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
-         recipient_snapshot, files, payment_document_id, status, idempotency_key, request_sha256)
-       values (app_company_id(), $1, $2, $3, $4::delivery_purpose, $5::delivery_channel, 'manual', $6, null, '-',
-               coalesce($7::jsonb, delivery_bound_files(app_company_id(), $4::delivery_purpose, $2, $3, $8::uuid)), $8::uuid, $9::delivery_status, $10, $11)
+         recipient_snapshot, files, payment_document_id, status, idempotency_key, request_sha256, link_expires_on)
+       values (app_company_id(), $1, $2, $3, $4::delivery_purpose, $5::delivery_channel, 'manual', $6, $12::uuid, '-',
+               coalesce($7::jsonb, delivery_bound_files(app_company_id(), $4::delivery_purpose, $2, $3, $8::uuid)), $8::uuid, $9::delivery_status, $10, $11, $13::date)
        returning id`,
       [
         s.e.projectId, s.e.versionId, s.e.agreementId, d.purpose, d.channel ?? "in_person", d.contact ?? s.e.ownerProjectContactId,
         d.files === undefined ? null : JSON.stringify(d.files), d.doc, d.status ?? "draft", idem, sha256(idem),
+        d.point ?? null, d.expiresOn ?? null,
       ],
     );
     return r.rows[0]!.id;
@@ -164,6 +168,7 @@ describe.skipIf(!hasDatabase)("T14: money deliveries", () => {
     const rec = await settle(s, "deposit", s.amt.deposit);
     const rcpt = await receipt(s, rec, "deposit", s.amt.deposit);
     const shaOf = async (id: string) => (await w.pool.query<{ sha256: string }>("select sha256 from payment_document where id = $1", [id])).rows[0]!.sha256;
+    const texter = await seedContact(w, w.companyA, s.e.projectId, "Synthetic Texter", "payer");
     await asOwner(async (c) => {
       const id = await insertDelivery(c, s, { purpose: "invoice", doc: inv });
       const row = (await c.query("select status, approved_by, channel, payment_document_id, files from delivery where id = $1", [id])).rows[0];
@@ -171,7 +176,10 @@ describe.skipIf(!hasDatabase)("T14: money deliveries", () => {
       expect(row.files).toEqual([{ kind: "invoice", sha256: await shaOf(inv) }]);
       const t = (d: Dlv) => attemptWithMessage(c, () => insertDelivery(c, s, d));
       expect(await t({ purpose: "invoice", doc: inv, status: "queued" })).toMatch(/^42501: /);
-      expect(await t({ purpose: "invoice", doc: inv, channel: "sms_carson_phone" })).toMatch(/^23514: /);
+      // A38a: an SMS invoice goes by link, so it is not refused for its channel; it names one of the contact's own contact points.
+      expect(await t({ purpose: "invoice", doc: inv, channel: "sms_carson_phone" })).toMatch(/^23514: an SMS or email goes to one of the contact/);
+      expect(await t({ purpose: "invoice", doc: inv, channel: "in_person", point: texter.phonePointId, contact: texter.projectContactId })).toMatch(/^23514: /);
+      expect(await t({ purpose: "invoice", doc: inv, channel: "sms_carson_phone", point: texter.phonePointId, contact: texter.projectContactId, expiresOn: "2099-01-01" })).toBe("no error");
       expect(await t({ purpose: "invoice", doc: null })).toMatch(/^23514: /);
       expect(await t({ purpose: "quote", doc: inv, status: "queued" })).toMatch(/^23514: /);
       expect(await t({ purpose: "invoice", doc: inv, files: [{ kind: "invoice", sha256: "0".repeat(64) }] })).toMatch(/^42501: /);

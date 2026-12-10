@@ -26,7 +26,7 @@ const hash = sha256("synthetic-request");
 
 type Purpose = "change_order" | "completion_certificate" | "warranty" | "quote" | "invoice" | "agreement" | "executed_copy";
 interface Dlv {
-  e: Pick<ExecutedAt, "agreementId" | "projectId" | "versionId"> & { owner: { projectContactId: string } };
+  e: Pick<ExecutedAt, "agreementId" | "projectId" | "versionId"> & { owner: { projectContactId: string; phonePointId?: string } };
   purpose: Purpose;
   version?: string;
   agreement?: string;
@@ -34,6 +34,9 @@ interface Dlv {
   closeout?: string | null;
   payment?: string | null;
   channel?: string;
+  /** The contact point an SMS or email delivery goes to, and the day its link stops. */
+  point?: string | null;
+  expiresOn?: string | null;
   status?: string;
   files?: unknown;
 }
@@ -102,13 +105,14 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
     const agreement = d.agreement ?? d.e.agreementId;
     const r = await c.query<{ id: string }>(
       `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, contact_point_id,
-         recipient_snapshot, files, closeout_document_id, payment_document_id, status, idempotency_key, request_sha256)
-       values (app_company_id(), $1, $2, $3, $4::delivery_purpose, $5::delivery_channel, 'manual', $6, null, '-',
-               coalesce($7::jsonb, delivery_bound_files(app_company_id(), $4::delivery_purpose, $2, $3, $8::uuid, $9::uuid)), $9::uuid, $8::uuid, $10::delivery_status, $11, $12)
+         recipient_snapshot, files, closeout_document_id, payment_document_id, status, idempotency_key, request_sha256, link_expires_on)
+       values (app_company_id(), $1, $2, $3, $4::delivery_purpose, $5::delivery_channel, 'manual', $6, $13::uuid, '-',
+               coalesce($7::jsonb, delivery_bound_files(app_company_id(), $4::delivery_purpose, $2, $3, $8::uuid, $9::uuid)), $9::uuid, $8::uuid, $10::delivery_status, $11, $12, $14::date)
        returning id`,
       [
         d.e.projectId, version, agreement, d.purpose, d.channel ?? "in_person", d.contact ?? d.e.owner.projectContactId,
         d.files === undefined ? null : JSON.stringify(d.files), d.payment ?? null, d.closeout ?? null, d.status ?? "draft", idem, sha256(idem),
+        d.point ?? null, d.expiresOn ?? null,
       ],
     );
     return r.rows[0]!.id;
@@ -267,13 +271,15 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
       expect((await row(id)).status).toBe("sent");
     });
 
-    it("4: refused for a draft v2, by SMS, as queued, with another agreement, with wrong files, with a closeout document, or on a version that amends nothing", async () => {
+    it("4: refused for a draft v2, an SMS with no contact point, as queued, with another agreement, with wrong files, with a closeout document, or on a version that amends nothing", async () => {
       const { e, versionId, sha } = await withChange();
       const other = await executedAt(w, "10000.00");
       const draft = await owner(async (c) => (await rawChangeVersion(c, { rootVersionId: other.versionId, totalCents: other.totalCents + CHANGE })).versionId);
       const ch = { e, purpose: "change_order" as const, version: versionId };
       expect(await tryDelivery({ e: other, purpose: "change_order", version: draft })).toMatch(/^RT409: version_closed: /);
-      expect(await tryDelivery({ ...ch, channel: "sms_carson_phone" })).toMatch(/^23514: /);
+      // A38a: a change order may go by SMS (a link), so a channel alone is no refusal; it needs a contact point (the contact point rule).
+      expect(await tryDelivery({ ...ch, channel: "sms_carson_phone" })).toMatch(/^23514: an SMS or email goes to one of the contact/);
+      expect(await tryDelivery({ ...ch, channel: "sms_carson_phone", point: e.owner.phonePointId, expiresOn: "2099-01-01" })).toBe("no error");
       expect(await tryDelivery({ ...ch, status: "queued" })).toMatch(/^42501: /);
       expect(await tryDelivery({ ...ch, agreement: other.agreementId })).toMatch(/^23514: /);
       expect(await tryDelivery({ ...ch, files: [{ kind: "change_order", sha256: "0".repeat(64) }] })).toMatch(/^42501: /);
@@ -334,7 +340,7 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
       }
     });
 
-    it("9: refused without its closeout document, with the other kind, another agreement's, by SMS or queued; a closeout document on another purpose is refused", async () => {
+    it("9: refused without its closeout document, with the other kind, another agreement's, an SMS with no contact point or queued; a closeout document on another purpose is refused", async () => {
       const e = await physicalJob();
       const cert = await closeoutDoc(e, "completion_certificate");
       const warr = await closeoutDoc(e, "warranty");
@@ -345,7 +351,9 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
       expect(await tryDelivery({ ...c, closeout: warr })).toMatch(/^23514: /);
       expect(await tryDelivery({ ...c, purpose: "warranty" })).toMatch(/^23514: /);
       expect(await tryDelivery({ ...c, closeout: otherCert })).toMatch(/^23514: /);
-      expect(await tryDelivery({ ...c, channel: "sms_carson_phone" })).toMatch(/^23514: /);
+      // A38a: a closeout paper may go by SMS (a link), so a channel alone is no refusal; it needs a contact point (the contact point rule).
+      expect(await tryDelivery({ ...c, channel: "sms_carson_phone" })).toMatch(/^23514: an SMS or email goes to one of the contact/);
+      expect(await tryDelivery({ ...c, channel: "sms_carson_phone", point: e.owner.phonePointId, expiresOn: "2099-01-01" })).toBe("no error");
       expect(await tryDelivery({ ...c, status: "queued" })).toMatch(/^42501: /);
       expect(await tryDelivery({ ...c, files: [{ kind: "completion_certificate", sha256: "0".repeat(64) }] })).toMatch(/^42501: /);
       expect(await tryDelivery({ e, purpose: "quote", closeout: cert, status: "queued" })).toMatch(/^23514: /);
@@ -392,8 +400,9 @@ describe.skipIf(!hasDatabase)("T15: deliveries of change orders, certificates an
 
   describe("the delivery table and evidence", () => {
     it("12: the new column, its constraints and its grants", async () => {
-      const cons = (await w.pool.query<{ conname: string }>("select conname from pg_constraint where conrelid = 'delivery'::regclass and conname like 'delivery_closeout%' or conname = 'delivery_t15_in_person' order by conname")).rows.map((r) => r.conname);
-      expect(cons).toEqual(["delivery_closeout_document", "delivery_closeout_document_fk", "delivery_t15_in_person"]);
+      const cons = (await w.pool.query<{ conname: string }>("select conname from pg_constraint where conrelid = 'delivery'::regclass and conname like 'delivery_closeout%' order by conname")).rows.map((r) => r.conname);
+      // A38a (migration 112) dropped delivery_t15_in_person: these papers may go by link as well as in person.
+      expect(cons).toEqual(["delivery_closeout_document", "delivery_closeout_document_fk"]);
       const col = await w.pool.query("select 1 from information_schema.columns where table_name = 'delivery' and column_name = 'closeout_document_id' and is_nullable = 'YES'");
       expect(col.rowCount).toBe(1);
       const upd = await w.pool.query("select 1 from information_schema.column_privileges where table_name = 'delivery' and column_name = 'closeout_document_id' and grantee = 'rooftec_app' and privilege_type = 'UPDATE'");

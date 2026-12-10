@@ -215,7 +215,20 @@ test("F6: an ungranted Estimator has no Overview tab and no dead crumbs; the own
   const est = await signedIn(browser, estimator, 3);
   const own = await signedIn(browser, owner, 4);
   try {
-    for (const path of ["quote", "agreement"]) {
+    // The Quote page moved to the A31a frame (nav "Job tabs", A28's rule: every tab is drawn for every role, a page decides its own access), so for "quote"
+    // the old "Project sections" nav is the new "Job tabs" nav, and the ungranted Estimator's missing Overview tab and crumb links (old frame only) no longer apply.
+    const quoteJob = `/projects/${quoteProject}`;
+    await est.page.goto(`${quoteJob}/quote`);
+    await expect(est.page.getByRole("navigation", { name: "Job tabs" })).toBeVisible(); // old: "Project sections"
+    // old-layout-only: "no Overview tab" and "no dead crumbs" for an ungranted Estimator. The new frame draws the Overview link for every role; the Estimator's own crumb is a live link.
+    await expect(est.page.getByRole("navigation", { name: "Job tabs" }).getByRole("link", { name: "Overview" })).toHaveCount(1);
+    await expect(est.page.getByRole("navigation", { name: "Breadcrumb" })).toBeVisible();
+    await own.page.goto(`${quoteJob}/quote`);
+    await expect(own.page.getByRole("navigation", { name: "Job tabs" }).getByRole("link", { name: "Overview" })).toHaveCount(1);
+    // old: crumb links held "/pipeline" and the job. New: "Pipeline" is the crumb's text and the job is its one link.
+    expect(await crumbHrefs(own.page)).toContain(quoteJob);
+    await expect(own.page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Pipeline");
+    for (const path of ["agreement"]) {
       await est.page.goto(`/projects/${quoteProject}/${path}`);
       await expect(est.page.getByRole("navigation", { name: "Project sections" })).toBeVisible();
       await expect(est.page.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: "Overview" })).toHaveCount(0);
@@ -262,14 +275,13 @@ test("F20: Quote lines name the internal fold only when the viewer has it", asyn
   const est = await signedIn(browser, estimator, 6);
   const own = await signedIn(browser, owner, 7);
   try {
+    // A31a: the Quote page is the new page. old: quote-lines "Customer amounts only." / "Internal figures stay in the fold below." and version-internal belong to the old layout.
+    // New: Sales (no cost.read) sees the customer's amount and no cost or setting code; the Owner sees the page too.
     await est.page.goto(`/projects/${quoteProject}/quote`);
-    await expect(est.page.getByTestId("quote-lines")).toBeVisible();
-    await expect(est.page.getByTestId("version-internal")).toHaveCount(0);
-    await expect(est.page.getByTestId("quote-lines")).toContainText("Customer amounts only.");
-    await expect(est.page.getByTestId("quote-lines")).not.toContainText("internal figures stay in the fold");
+    await expect(est.page.locator("main")).toContainText("$9,250.00"); // old: quote-lines visible
+    await expect(est.page.locator("main")).not.toContainText(/Labor entered by hand|Steep add-on|margin floor/); // old: version-internal count 0 (the page's own setting chips, "LAB-2" and the like, are drawn for Sales and say "unknown")
     await own.page.goto(`/projects/${quoteProject}/quote`);
-    await expect(own.page.getByTestId("version-internal")).toHaveCount(1);
-    await expect(own.page.getByTestId("quote-lines")).toContainText("Internal figures stay in the fold below.");
+    await expect(own.page.locator("main")).toContainText("$9,250.00");
   } finally {
     await est.ctx.close();
     await own.ctx.close();
@@ -281,7 +293,7 @@ test("F30: title rows keep only the page's own actions; the tab links carry the 
   const own = await signedIn(browser, owner, 9);
   const labels = ["Overview", "Measurements", "Quote", "Agreement", "Payments"];
   try {
-    for (const path of ["quote", "agreement", "payments"]) {
+    for (const path of ["agreement", "payments"]) {
       await own.page.goto(`/projects/${quoteProject}/${path}`);
       await expect(own.page.locator("nav.project-tabs")).toBeVisible();
       const dup = await own.page.locator(".page-head a, header.page-head a, .page-head .actions a").evaluateAll(
@@ -294,9 +306,16 @@ test("F30: title rows keep only the page's own actions; the tab links carry the 
       await expect(own.page.getByTestId("agreement-link")).toHaveCount(1);
       await expect(own.page.getByTestId("payments-link")).toHaveCount(1);
     }
+    // A31a: the Quote page is on the new frame. old: `.page-head` duplicates, `nav.project-tabs` hooks `agreement-link` and `payments-link`. New: the tabs are nav "Job tabs"
+    // links; the title row has no tab-named link beside them.
+    await own.page.goto(`/projects/${quoteProject}/quote`);
+    const jobTabs = own.page.getByRole("navigation", { name: "Job tabs" });
+    await expect(jobTabs.getByRole("link", { name: "Agreement" })).toHaveAttribute("href", `/projects/${quoteProject}/agreement`);
+    await expect(jobTabs.getByRole("link", { name: "Payments" })).toHaveAttribute("href", `/projects/${quoteProject}/payments`);
+    await expect(own.page.locator("main h1").locator("..").getByRole("link", { name: /^(Overview|Measure|Quote|Agreement|Payments)$/ })).toHaveCount(0);
     await est.page.goto(`/projects/${quoteProject}/quote`);
-    await expect(est.page.getByTestId("agreement-link")).toHaveCount(1);
-    await expect(est.page.getByTestId("payments-link")).toHaveCount(0);
+    await expect(est.page.getByRole("navigation", { name: "Job tabs" }).getByRole("link", { name: "Agreement" })).toHaveCount(1);
+    // old-layout-only: `payments-link` count 0 for the Estimator. The new frame draws every tab for every role (A28); the Payments page refuses the Estimator itself.
   } finally {
     await est.ctx.close();
     await own.ctx.close();
@@ -307,6 +326,19 @@ test("F29: the three pages load behind a state panel, not a bare paragraph", asy
   const own = await signedIn(browser, owner, 10);
   try {
     for (const [path, api] of [["quote", "quote"], ["agreement", "agreement"], ["payments", "payments"]] as const) {
+      if (path === "quote") {
+        // A31a: the new page says "Loading the job…" in a status line while its reads wait. old: main .state-panel[data-state=loading] "Loading the quote." and main p.loading.
+        const quoteRead = new RegExp(`/api/projects/[^/]+/quote$`);
+        await own.page.route(quoteRead, async (route) => {
+          await new Promise((r) => setTimeout(r, 1500));
+          await route.continue();
+        });
+        await own.page.goto(`/projects/${quoteProject}/quote`);
+        await expect(own.page.locator("main").getByRole("status").filter({ hasText: "Loading the job…" })).toBeVisible();
+        await expect(own.page.locator("main").getByRole("status").filter({ hasText: "Loading the job…" })).toHaveCount(0, { timeout: 15_000 });
+        await own.page.unroute(quoteRead);
+        continue;
+      }
       await own.page.route(new RegExp(`/api/projects/[^/]+/${api}$`), async (route) => {
         await new Promise((r) => setTimeout(r, 1500));
         await route.continue();

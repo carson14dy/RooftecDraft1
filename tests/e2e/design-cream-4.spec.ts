@@ -278,36 +278,55 @@ async function look(page: Page, path: string, name: string, extra?: () => Promis
   void SELECTOR;
 }
 
+// A31a: the Quote is the generated Survey2-Quote page now (/projects/:id/quote, the office layout), not a Cream draft screen. The old per-screen checks that
+// `look` makes (every control 48 x 48, the Cream contrast floor, the 2 px Cream focus outline, "Pipeline" current in the old sidebar) belong to the draft's own
+// styles and have no counterpart on the pinned design page, whose sizes and colours the pixel gate and the canvas checks hold; what stays is the sideways
+// scroll at both widths, the screenshots, and the rule checks (internal figures for the Owner only, no $0.00 where a value is unknown, "Approved by").
+async function quoteLook(page: Page, path: string, name: string, heading: string | RegExp) {
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize(viewport);
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await page.waitForTimeout(250);
+    const m = await layout(page);
+    expect(m.scrollWidth, `${name} at ${viewport.width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
+    await expect(page.locator("main")).not.toContainText("$0.00");
+    await expect(page.locator('#sidebar [data-nav="pipeline"], nav[aria-label="Main"] a[href="/pipeline"]').first()).toBeVisible();
+    await shot(page, `4-${name}-${viewport.width}`);
+  }
+  await page.setViewportSize(VIEWPORTS[0]!);
+}
+
 test("the Quote at 1440 and 390 px: no version, a draft over a superseded version, an approved version", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 3);
   try {
-    await look(page, `/projects/${noVersion}/quote`, "quote-none");
-    await expect(page.getByTestId("finding")).toContainText("No version yet");
+    await quoteLook(page, `/projects/${noVersion}/quote`, "quote-none", "Quote");
+    await expect(page.getByRole("button", { name: "Prepare version 1…" })).toBeVisible();
 
-    await look(page, `/projects/${draft}/quote`, "quote-draft");
-    const history = page.getByTestId("versions-table");
-    await expect(history.locator('tr[data-version="1"]')).toContainText("Superseded");
-    await expect(history.locator('tr[data-version="1"]')).toContainText("unknown");
-    await expect(page.getByTestId("version-detail").locator('.state-pill[data-state="draft"]')).toBeVisible();
-    // The internal-cost fold is there for the Owner.
-    await expect(page.getByTestId("version-internal")).toHaveCount(1);
+    await quoteLook(page, `/projects/${draft}/quote`, "quote-draft", "Quote, version 2");
+    await expect(page.getByRole("button", { name: /^Version 1, Superseded/ })).toBeVisible();
+    await expect(page.locator("main")).toContainText("unknown");
+    await expect(page.locator("main")).toContainText(/Waiting for approval|Sent for approval/);
+    // The internal figures are there for the Owner.
+    await expect(page.locator("main")).toContainText("Labor, internal");
 
-    await look(page, `/projects/${approved}/quote`, "quote-approved");
-    await expect(page.getByTestId("version-detail").locator('.state-pill[data-state="approved"]')).toHaveText("Approved");
-    await expect(page.locator("main").getByText("Approved by Owner/Admin").first()).toBeVisible();
-    await expect(page.getByTestId("version-internal")).toHaveCount(1);
+    await quoteLook(page, `/projects/${approved}/quote`, "quote-approved", "Quote, version 1");
+    await expect(page.getByText("Approved", { exact: true }).first()).toBeVisible();
+    await expect(page.locator("main").getByText(/^Approved by /).first()).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(/^Reviewed$/m);
+    await expect(page.locator("main")).toContainText("Labor, internal");
   } finally {
     await ctx.close();
   }
 });
 
-test("an Estimator without the cost grant sees no internal-cost fold on the Quote", async ({ browser }) => {
+test("an Estimator without the cost grant sees no internal-cost figures on the Quote", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, estimator, 4);
   try {
     await page.goto(`/projects/${draft}/quote`);
-    await expect(page.getByTestId("version-detail")).toBeVisible();
-    await expect(page.getByTestId("version-internal")).toHaveCount(0);
-    await expect(page.getByTestId("estimator-note")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quote, version 2" })).toBeVisible();
+    await expect(page.locator("main")).not.toContainText("Labor, internal");
+    await expect(page.locator("main")).not.toContainText("Materials, internal");
     await expect(page.locator("main")).not.toContainText("$0.00");
     await shot(page, "4-quote-estimator-1440");
   } finally {

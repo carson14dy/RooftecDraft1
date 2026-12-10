@@ -235,3 +235,64 @@ Branch `claude/a42-canvass-walklist`, stacked on pull request 145 until it merge
   - the limit is at most 500;
   - another company's events and jobs never count.
 - [ ] Constants check and rules-pack test unchanged.
+
+## A42b, the live Canvass board: plan (2026-12-10, the lane, under "recommended")
+Branch `claude/a42-canvass-board`. Contract: `app/pages/canvass/types.ts`. Key table: `docs/tasks/A42-canvass-keys.md`.
+
+### Recon (2026-12-10)
+- The board reads 73 keys: 60 of its 64 page keys are live, 4 are off (`pgAsOf`, and `pgDc`/`pgDcOn`/`pgDcNote`, door counts by person, which have no source), and 9 are frame keys. Kit keys come on top of those.
+- The door controls are not on the board. They are the shell's building drawer P-101 and the Do-not-knock sheet P-100 (`app/ui/generated/_shell/Sheets.tsx:123-394, :2349-2398`): result tiles, note, assign one building, directions, history and Lead.
+  - No live page mounts them.
+  - The pattern to copy is the Pipeline's sheet P-23 (`app/pages/pipeline/Pipeline.tsx:156, :228-285`, `app/pages/pipeline/sheets.ts`): a page-built bag overlay (`kitOn`, `kitBd`, …), `m.open("P-101", trigger)`, and `Sheets(v)` in a portal.
+  - Generated files are not edited.
+- `Canvass.css` holds no sample id, so the client-bundle guard needs no exemption.
+- Design literals the live page changes, which become holes before T1:
+  - `pgDateLine` (Canvass.tsx:19);
+  - `pgAsOfText` (:160);
+  - `pgIndexLine` (:339, the building-index line);
+  - `pgCsvCredit` (:577);
+  - `pgLicHint` (:321, the sample licence date).
+
+### Re-scope: nothing is lost, so nothing retires in A42b
+- `/canvass` is added in the office layout, and the nav's Canvass link moves there.
+- The old `/map` Canvass tab and `CanvassPanel.tsx` stay, because the board has no control for renaming or reassigning a territory.
+- `CanvassSection.tsx` stays, because `BuildingPanel` on `/map` uses it.
+- `map.tsx` stays, for the same reasons A41 gave: New lead, Sales' front door, and the building panel.
+- The plan row's "retires `CanvassPanel.tsx`, `CanvassSection.tsx`" is not met in A42b. It stays an open item, with a dated line.
+- The storm walk list has no board control in the design. It stays a route the Owner calls; a control for it is A42b-2 or a design question for Carson.
+
+### Tickets
+- **T0, holes and re-pin.**
+  - Holes: `pgDateLine`, `pgAsOfText`, `pgIndexLine`, `pgCsvCredit` and `pgLicHint`. Re-pin `design/canvas/v1/Canvass.dc.html` pixel-identically, as A41b T0 did.
+  - Run the hole audit (`tests/unit/repin-text-nodes.test.ts`), then the `canvass-*` pixel cases and the Canvass canvas checks locally in the pinned image.
+  - Update the key table.
+  - Goes first.
+- **T1, values.**
+  - Owns `app/pages/canvass/values.ts` with its unit and parity tests.
+  - Key coverage. Unknown is shown as unknown. No sample rows.
+  - Roles: the Owner and Admins see the manage tools; Sales and the Project manager can record; the General contractor reads only (no tiles, no note); Crew is refused at the route.
+- **T2, client and sheets.**
+  - Owns `app/pages/canvass/client.ts` and a new `app/pages/canvass/sheets.ts`, with their tests.
+  - The P-101 and P-100 bag builders come from `GET /api/canvass/buildings/:id`, plus the owner line by role from the A41 drawer.
+  - Writes go through `POST /api/canvass/buildings/:id/events`, with `dnkReason` on Do not knock.
+  - Directions open the domain's `directionsLinks` ("your maps app").
+  - Lead hands off as `/maps` does (`/map?building=`) until the A29 sheet lands.
+- **T3, the map.**
+  - Owns an optional `canvass` and `onView` pass-through in `app/pages/maps/MapHost.tsx`, so `/maps` is unchanged when they are absent; MapView already takes both.
+  - The canvass status dots, and the selection by "This map view".
+  - Test on both pages.
+- **T4, the page, the route, the link and the tests.**
+  - Owns `app/pages/canvass/CanvassPage.tsx`, `app/routes/canvass.tsx`, `app/routes.ts`, the Canvass line in `app/shell/links.ts`, the words, `tests/e2e/a42-canvass.spec.ts`, and the port-isolation entry.
+  - Depends on T0 to T3.
+- T1, T2 and T3 run in parallel after T0. Their files are disjoint.
+
+### Acceptance (A42b)
+- [ ] The Owner opens `/canvass`, selects buildings, assigns them (500 or fewer per request), saves a territory, adds a licence and downloads the export, all on real data (end-to-end).
+- [ ] From the drawer:
+  - Sales records "Come back" and Do not knock with a reason;
+  - the General contractor sees the drawer read-only;
+  - Crew cannot open `/canvass`.
+- [ ] The drawer shows the owner line only as the A41 drawer answers each role. No call, text or mail action.
+- [ ] No owner name in anything the page stores. The page stores nothing offline; that is A42c.
+- [ ] The guards pass: `port-isolation`, `client-bundle`, `design-leftovers` and `repin-text-nodes`. The `canvass-*` pixel cases and the Canvass canvas checks pass in the pinned image. `mx4-canvass` passes on the old tab.
+- [ ] Typecheck, `npm test`, the database suite and words pass.

@@ -197,6 +197,14 @@ export async function documentsOfJob(c: pg.PoolClient, actor: Actor, projectId: 
   return out;
 }
 
+/** One document of a job by its id, if the actor may open it (the same checks as documentsOfJob, looked up by id, so no list cap applies). */
+export async function documentOfJob(c: pg.PoolClient, actor: Actor, projectId: string, id: string): Promise<DocumentRow | null> {
+  const caps = await capsOf(c, actor, projectId);
+  if (!caps) return null;
+  const r = (await storedRows(c, projectId, null, 1, null, id))[0];
+  return r && (await mayOpenRow(c, actor, caps, r)) ? view(actor, r) : null;
+}
+
 /** The search group (A32): documents of the company whose kind title or job number matches, each passing the list's checks. At most `cap` rows. */
 export async function searchDocuments(
   c: pg.PoolClient,

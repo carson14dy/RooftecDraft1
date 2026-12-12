@@ -67,6 +67,7 @@ const WORDS: Record<string, readonly [string, Kind]> = {
   project_lead_type: ["Lead type", "Paperwork"],
   project_gc_assignment: ["General contractor assignment", "Paperwork"],
   export: ["Export", "Paperwork"],
+  paperwork_fix: ["Paperwork fix", "Paperwork"],
   photo: ["Photo", "Field"],
   site_review: ["Site review", "Field"],
   punch_item: ["Punch item", "Field"],

@@ -406,8 +406,8 @@ Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads
 
 ## A48a (engine, 2026-12-12)
 
-- **Part 2 waits for a migration number (coordinator):** the fix log, the baseline and the review results tables, their routes, the export and `t9-export-restore` table lists, the A47 purge classification. The lane's 050–059 block is full.
-- **Review results (Carson):** the plan names them ("small event tables", plan :731) without a definition. A reading for part 2: one row per exit-review measure the app cannot stamp (field use rating, teach-back, restore drill), typed by the Owner or an Admin.
+- **Part 2 (pilot records):** built on `claude/a48a-part2` with migration 170 (block 170–179, coordinator 2026-12-12); see "A48a part 2 (engine, 2026-12-12)".
+- **Review results (Carson):** built from the design's sheet (A48a part 2): five figures (photo durability, restore drill, export, unaided field use, teach-back), passed or not passed; Carson confirms the list.
 - **A General contractor with a stored Payments Read (Carson):** sees receivables for every job, not only assigned ones, as the payments read does.
 - **Accrual CPA export (Carson and the CPA):** invoices as receivables and the deposit liability are not built; the export is a cash ledger.
 - **Receivable per installment (Carson):** the report shows each invoiced installment's own unpaid balance. `ledgerSummary.receivable` is cumulative, so the two differ when a later installment is paid before an earlier invoiced one (final paid, deposit unpaid: the report shows the deposit owed, the ledger 0).
@@ -446,7 +446,7 @@ Open items (for Carson unless noted):
 ## A48b (screen, 2026-12-12)
 
 - **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
-- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results (routes in A48a part 2, PR 174; the board does not draw them yet), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
 - **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
 - **Records export in parts:** only part 1 downloads from this page, as from Settings.
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
@@ -462,3 +462,16 @@ Open items (for Carson unless noted):
 - **Door counts per person (A42):** the fourth W8 count stays with the maps lane.
 - **The Reports board (screen):** its quotes, retired and sources parts draw these routes since PR 171; in the sources row `leads` is every lead received (jobs among them are not drawn).
 - **Reports W8 parts (A48b follow-up, 2026-12-12):** a source link opens the Index jobs tab, which lists open jobs only, so it can show fewer rows than the source's lead count (every lead received); the per-part failure lines draw below the board, not under their part; the counts read all time until the board has a period control.
+
+## A48a part 2 (engine, 2026-12-12)
+
+- **Review figures (Carson):** confirm the five exit-review figures and "passed / not passed" (the design's sheet).
+- **Baseline needs all five numbers (Carson):** as the design's sheet does; a measure not taken would be typed as 0.
+- **Certificate and warranty (Carson):** a fix line names the job's quote, agreement, change order, cancellation notice or execution record; whether the certificate and the warranty count is open.
+- **Voided versions (Carson):** a voided quote or change-order version is not on the job's document list, so a fix against it is refused; a voided agreement's paper is listed, so a fix against it is taken. The rule follows the list.
+- **Purge (Carson):** a job with a fix line can never be deleted for good, as a job with a cost entry cannot.
+- **The Reports board (screen):** the fix log, the baseline and review-result sheets stay off until a screen change draws these routes.
+- **Both systems (Carson):** the spec keeps the fix log "in both systems" (`docs/spec/c-asphalt.md:199`); the table holds fixes to Rooftec-signed documents only, and the paper system's fixes are the baseline's count.
+- **Typed results (Carson):** the spec says the report is "never typed" (`docs/spec/c-asphalt.md:206`); the review results are typed by the Owner or an Admin, the restore drill and export among them, although the app stores those events (backup runs, exports).
+- **A withdrawn fix line still blocks the purge (Carson):** a job whose only fix line was withdrawn still cannot be deleted for good.
+- **Board parts with no route (coordinator):** coverage, draft against measured and the other W1 speed measures (sections entered, PDF approved, sent, signed, photo capture to durable) have no engine route; A48a's "every report number from a tested route" waits for them.

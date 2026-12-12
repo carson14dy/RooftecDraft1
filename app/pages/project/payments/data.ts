@@ -130,7 +130,10 @@ export function usePaymentsData(jobId: string, role: string): { data: PageData; 
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));
-    if (readsCommission(role)) void read(api<CommissionBody>("GET", `/api/projects/${jobId}/commission`, undefined, ctl.signal)).then((commission) => set({ commission }));
+    const readCommission = () => void read(api<CommissionBody>("GET", `/api/projects/${jobId}/commission`, undefined, ctl.signal)).then((commission) => set({ commission }));
+    // The Owner or an Admin, and Sales: the server answers Sales on a job they did not sell with 403 (shown as no card). The client has no own-job signal
+    // (GET /api/projects/:id names the seller to the Owner or an Admin alone), so the read is sent and the refusal is the answer.
+    if (readsCommission(role)) readCommission();
     else set({ commission: "skipped" });
     if (ledger) {
       set({ balance: "skipped" });

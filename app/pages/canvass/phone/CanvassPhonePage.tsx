@@ -23,7 +23,7 @@ import { dnkBag, directionsUrl, leadTarget, noteProblem, shortId } from "../../s
 import { refusalWords } from "../client";
 import type { DnkReason } from "../types";
 import { endSession, fetchDoor, fetchPhone, postDoorNote, sendEvent } from "./client";
-import { firstOpenDoor, nextDoorId, phoneDoors, phoneValues, type PhoneInput, type ReadState } from "./values";
+import { firstOpenDoor, nextDoorId, phoneDoors, phoneValues, syncNotice, type PhoneInput, type ReadState } from "./values";
 
 const S = (text: string, ...values: Array<string | number>): string => text.replace(/\{(\d)\}/g, (_m, i: string) => String(values[Number(i) - 1] ?? "unknown"));
 const SIGN_OUT_ITEM = '[data-sh-pop="PG-PROF"] a[role="menuitem"]';
@@ -80,6 +80,8 @@ export function CanvassPhonePage() {
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const live = useRef({ stored, online: true });
   const shellSaved = useRef(false);
+  /** The phone lost its signal (or the server) since the last send that got through: only then does a send say "Back online." */
+  const wasOffline = useRef(false);
   const online = netOn && !netFail;
   live.current = { stored, online };
 
@@ -150,7 +152,10 @@ export function CanvassPhonePage() {
       return { mid: null, again: false };
     }
     setRead("unavailable");
-    if (r.network) setNetFail(true);
+    if (r.network) {
+      wasOffline.current = true;
+      setNetFail(true);
+    }
     return { mid: null, again: true };
   }, []);
 
@@ -182,9 +187,11 @@ export function CanvassPhonePage() {
       for (const i of before) if (!left.has(i.id) && !nowHeld.has(i.id)) done[i.buildingId] = i.status;
       if (Object.keys(done).length) setSent((p) => ({ ...p, ...done }));
       setNeedsSignIn(sum.needsSignIn);
-      if (sum.sent > 0 || sum.held > 0) {
+      const notice = syncNotice(sum, wasOffline.current);
+      wasOffline.current = false;
+      if (notice) {
         const parts = [sum.sent ? (sum.sent === 1 ? S("1 door result sent") : S("{1} door results sent", sum.sent)) : "", sum.held ? (sum.held === 1 ? S("1 door result held") : S("{1} door results held", sum.held)) : ""].filter(Boolean);
-        say(`${S("Back online.")} ${parts.join(", ")}.`);
+        say(`${notice.backOnline ? `${S("Back online.")} ` : ""}${parts.join(", ")}.`);
       }
       if ((await s.getDoors()) === null && sum.held > 0) {
         setStored(null);
@@ -242,6 +249,7 @@ export function CanvassPhonePage() {
     setMounted(true);
     setNow(new Date());
     setNetOn(navigator.onLine !== false);
+    if (navigator.onLine === false) wasOffline.current = true;
     const clock = setInterval(() => setNow(new Date()), 60_000);
     void registerServiceWorker();
     let alive = true;
@@ -282,7 +290,10 @@ export function CanvassPhonePage() {
       // The signal is back: send now, not when an earlier backoff (up to an hour) runs out.
       void syncNow({ force: true });
     };
-    const off = () => setNetOn(false);
+    const off = () => {
+      wasOffline.current = true;
+      setNetOn(false);
+    };
     const visible = () => {
       if (document.visibilityState === "visible" && navigator.onLine !== false) void syncNow({ probe: true });
     };

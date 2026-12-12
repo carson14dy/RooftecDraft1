@@ -5744,7 +5744,6 @@
  "app.enter-the-credit-in-dollars-like-250-00-it-must-be-above-0-00": "Enter the credit in dollars, like 250.00. It must be above $0.00.",
  "app.the-reason-is-at-most-200-characters": "The reason is at most 200 characters.",
  "app.choose-the-invoice-to-credit": "Choose the invoice to credit.",
- "app.the-connection-dropped-nothing-was-saved-here-try-again": "The connection dropped. Nothing was saved here; try again.",
  "app.the-server-refused-it": "The server refused it.",
  "app.schedule-saved": "Schedule saved",
  "app.payment-recorded": "Payment recorded",
@@ -5894,5 +5893,8 @@
  "app.found-by-a-former-member": "Found by a former member",
  "app.this-total-includes-waste": "This total includes waste",
  "app.read-only-this-job-is-not-yours-the-owner-the-project-manager-and-the-sales-person-who-sol": "Read only. This job is not yours. The Owner, the Project manager and the Sales person who sold it work its leads, calls and visits.",
- "app.part-of-this-page-could-not-be-read-so-save-is-held-nothing-was-saved-retry-the-page": "Part of this page could not be read, so Save is held. Nothing was saved. Retry the page."
+ "app.part-of-this-page-could-not-be-read-so-save-is-held-nothing-was-saved-retry-the-page": "Part of this page could not be read, so Save is held. Nothing was saved. Retry the page.",
+ "app.the-connection-dropped-so-it-may-or-may-not-have-been-saved-try-again-it-will-not-be-recor": "The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice.",
+ "app.the-server-did-not-give-a-readable-answer-so-it-may-or-may-not-have-been-saved-try-again-i": "The server did not give a readable answer, so it may or may not have been saved. Try again: it will not be recorded twice.",
+ "app.the-connection-dropped-so-the-hand-over-may-or-may-not-have-moved-the-page-reloads-to-show": "The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands."
 }

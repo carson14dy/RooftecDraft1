@@ -183,6 +183,10 @@ describe("the Owner's page on the job's own payments", () => {
     const docs = b.pgDocRows as Array<{ title: string; href: string; send: boolean; credit: boolean; fp: string }>;
     expect(docs.map((d) => [d.title, d.send, d.credit])).toEqual([["Deposit invoice", false, true], ["Deposit receipt", false, false]]);
     expect(docs[0]!.href).toBe(`/api/payment-documents/${id(10)}/pdf`);
+    // An invoice has no amount by the table's rule (it carries paid-to-date and due-now): its line names no amount and never says "unknown".
+    const inv = bagOf(ownerData({ payments: full({ documents: [doc(10, "invoice", "deposit", null), doc(11, "receipt", "deposit")] }) })).pgDocRows as Array<{ line: string }>;
+    expect(inv[0]!.line).not.toMatch(/\$|unknown/);
+    expect(inv[1]!.line).toContain("$3,000.00");
     const h = html(b);
     for (const bad of ["Send by email", "Send by text", "Pay now", "Send a pay link", "Lindgren", "Larkspur", "Nov 14", "10:12 am", "10:09 am"]) expect(h, bad).not.toContain(bad);
     expect(h).toContain("Payments recorded");
@@ -361,6 +365,30 @@ describe("the sheets' bodies", () => {
     expect(await moveDelivery(reply(200, { delivery: {} }), id(80), "approve")).toMatchObject({ done: true });
     expect(sent.at(-1)!.url).toBe(`/api/deliveries/${id(80)}/approve`);
     expect(await moveDelivery(reply(200, { status: "suppressed" }), id(80), "handoff")).toMatchObject({ done: false, reload: true });
+  });
+
+  it("a lost reply or a proxy's error page says it may or may not have been saved, never shows the page, and the retry carries the same key", async () => {
+    const sent: string[] = [];
+    const html = "<html><body>502 Bad Gateway</body></html>";
+    const plan = planSheet(env("pay", { what: "settled", inst: "Progress", amt: "1,000.00", payer: "Homeowner", date: "Dec 9", tender: "check" })) as Extract<ReturnType<typeof planSheet>, { ok: true }>;
+    const dropped = async (_u: string, init?: RequestInit) => { sent.push(String(init?.body)); throw new TypeError("offline"); };
+    const proxy = async (_u: string, init?: RequestInit) => { sent.push(String(init?.body)); return new Response(html, { status: 502 }); };
+    const a = await runSheet(dropped, plan);
+    expect(a).toMatchObject({ done: false, msg: "The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice." });
+    const b = await runSheet(proxy, plan);
+    expect(b.done).toBe(false);
+    expect(JSON.stringify(b)).not.toContain("Bad Gateway");
+    expect(JSON.stringify(b)).toContain("may or may not have been saved");
+    // The page keeps the key until a typed value changes: planning the same sheet again sends the same key.
+    const again = planSheet(env("pay", { what: "settled", inst: "Progress", amt: "1,000.00", payer: "Homeowner", date: "Dec 9", tender: "check" })) as Extract<ReturnType<typeof planSheet>, { ok: true }>;
+    await runSheet(dropped, again);
+    expect(sent.map((s) => JSON.parse(s).idempotencyKey)).toEqual(["key-1", "key-1", "key-1"]);
+    // A hand-over move has no key, so it promises nothing and reloads.
+    for (const f of [dropped, proxy]) {
+      const m = await moveDelivery(f, id(80), "approve");
+      expect(m).toMatchObject({ done: false, reload: true, msg: expect.stringContaining("may or may not have moved") });
+      expect(JSON.stringify(m)).not.toContain("recorded twice");
+    }
   });
 });
 

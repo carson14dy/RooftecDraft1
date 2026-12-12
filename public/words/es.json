@@ -5796,5 +5796,5 @@
  "app.part-of-this-page-could-not-be-read-so-save-is-held-nothing-was-saved-retry-the-page": "Una parte de esta página no se pudo leer, así que Guardar está en pausa. No se guardó nada. Vuelva a intentar la página.",
  "app.the-connection-dropped-so-it-may-or-may-not-have-been-saved-try-again-it-will-not-be-recor": "Se perdió la conexión, así que puede que se haya guardado o no. Intente de nuevo: no se registrará dos veces.",
  "app.the-server-did-not-give-a-readable-answer-so-it-may-or-may-not-have-been-saved-try-again-i": "El servidor no dio una respuesta legible, así que puede que se haya guardado o no. Intente de nuevo: no se registrará dos veces.",
- "app.amount-unknown": "importe desconocido"
+ "app.the-connection-dropped-so-the-hand-over-may-or-may-not-have-moved-the-page-reloads-to-show": "Se perdió la conexión, así que puede que la entrega haya avanzado o no. La página se recarga para mostrar en qué estado está."
 }

@@ -345,8 +345,10 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   // ---- documents
   const docTitle = (d: PaymentDocumentView) => docName(d.kind, INST_WORD[d.installment]);
   const docs = p.documents.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // `amount` is null only on an invoice, by the table's rule (db/migrations/018_payment_documents.sql: an invoice has paid-to-date and due-now, a
+  // receipt and a credit memo always an amount), so an invoice line carries no amount rather than "unknown".
   const docRows = docs.map((d) => ({
-    title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : t("amount unknown")].filter(Boolean).join(" · "),
+    title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : ""].filter(Boolean).join(" · "),
     href: d.pdfUrl, aria: tp("Open the {1}", low(docTitle(d))), fp: tp("Fingerprint {1}…{2}", d.sha256.slice(0, 4), d.sha256.slice(-4)),
     rec: "", hasRec: false, send: false, email: noop, text: noop, sendMail: "", sendText: "",
     credit: d.kind === "invoice" && p.can.manage, creditAria: tp("Credit memo on the {1} invoice", low(INST_WORD[d.installment])), creditX: open === "cred" && ui.creditFor === d.id ? "true" : "false",

@@ -5,7 +5,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError, newKey } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { NOTICE_LABELS } from "../../shell/notice-labels";
-import { companyErrorField, companyErrorText, companySheetShown, formatHint, historyLines, lineValueText, mayReadRates, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
+import { companyErrorField, companyErrorText, companySheetShown, formatHint, historyLines, lineValueText, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
@@ -96,13 +96,13 @@ async function readBooking(): Promise<SettingsPageData["booking"]> {
   }
 }
 
-async function loadPage(owner: boolean, mayRates: boolean, touched: Set<string>): Promise<SettingsPageData> {
+async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
   const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm, booking] = await Promise.all([
     read<Record<string, unknown>>("/api/company"),
     read<{ values: any; contacts: any }>("/api/company/legal"),
     read<{ settings: SettingsLine[] }>("/api/settings"),
     // The rates route answers the Owner/Admin (and a cost grant); a role without it is not asked, so no 403 reaches the console.
-    mayRates ? read<{ custom: string[] }>("/api/company/rates") : Promise.resolve(null),
+    read<{ custom: string[] }>("/api/company/rates"),
     owner ? read<NonNullable<SettingsPageData["backups"]>>("/api/system/backups") : Promise.resolve(null),
     owner ? read<NonNullable<SettingsPageData["laborWarranty"]>>("/api/company/labor-warranty") : Promise.resolve(null),
     // GET /api/words answers for every member: their own language, and the company's changed words (the Words pane's, for the Owner/Admin).
@@ -116,7 +116,9 @@ async function loadPage(owner: boolean, mayRates: boolean, touched: Set<string>)
     owner ? readBooking() : Promise.resolve(undefined),
   ]);
   // Not asked: the lines the settings answer itself marks custom (it hides a price the role may not see).
-  const ratesRead = rates ?? (mayRates ? null : { custom: (settings?.settings ?? []).filter((l) => l.source === "custom").map((l) => l.id) });
+  // A role without rates.read gets a 403 (a Project manager or Sales member with the internal-cost grant reads it, and the page cannot tell
+  // that grant from the viewer): the custom lines then come from the settings answer itself, which hides a price the role may not see.
+  const ratesRead = rates ?? { custom: (settings?.settings ?? []).filter((l) => l.source === "custom").map((l) => l.id) };
   const ids = new Set([...(ratesRead?.custom ?? []), ...touched]);
   const history: Record<string, HistoryRow[]> = {};
   await Promise.all([...ids].map(async (id) => {
@@ -133,7 +135,6 @@ export function SettingsPage() {
   const { bag, m } = useOffice();
   const viewer = useViewer();
   const owner = viewer.seat === "owner";
-  const mayRates = mayReadRates(viewer);
   const online = useOnline();
   const params = useParams();
   const { hash } = useLocation();
@@ -170,15 +171,15 @@ export function SettingsPage() {
   });
 
   const refresh = useCallback(async () => {
-    setData(await loadPage(owner, mayRates, touched.current));
-  }, [owner, mayRates]);
+    setData(await loadPage(owner, touched.current));
+  }, [owner]);
   useEffect(() => {
     let alive = true;
-    void loadPage(owner, mayRates, touched.current).then((d) => alive && setData(d));
+    void loadPage(owner, touched.current).then((d) => alive && setData(d));
     return () => {
       alive = false;
     };
-  }, [owner, mayRates, tries]);
+  }, [owner, tries]);
 
   // A City refresh the server is still driving: read its state again until it finishes. A read only; nothing here starts a run.
   // The tick reads only /api/city/status. A failed read keeps what is drawn and tries again on the next tick; after a press whose first read

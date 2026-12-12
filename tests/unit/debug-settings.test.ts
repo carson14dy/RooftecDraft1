@@ -110,9 +110,3 @@ describe("5. a role that cannot save the company identity is not offered the she
   });
 });
 
-describe("6. the rates read is asked for only by a role that may read it", () => {
-  it("Owner/Admin reads it; the Project manager does not", () => {
-    expect(V.mayReadRates(owner)).toBe(true);
-    expect(V.mayReadRates(pm)).toBe(false);
-  });
-});

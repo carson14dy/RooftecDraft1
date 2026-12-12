@@ -340,11 +340,6 @@ export function companySheetShown(shp: Record<string, unknown> | undefined, hasD
   return !!shp?.P60 && hasDraft;
 }
 
-/** Whether the page asks for GET /api/company/rates: the Owner or an Admin reads it; every other role gets a 403, so it is not asked for. */
-export function mayReadRates(viewer: Pick<Viewer, "seat">): boolean {
-  return viewer.seat === "owner";
-}
-
 /** The history as the page lists it, from either row shape: a custom line's before and after, or a typed line's value read against the one before it. */
 export function historyLines(rows: readonly HistoryRow[]): { t: string }[] {
   let prev: string | null = null;

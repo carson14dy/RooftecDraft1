@@ -235,3 +235,70 @@ describe("A48a W8 reasonCounts and sourceCounts", () => {
     expect(r.all).toEqual({ leads: 3, jobs: 1 });
   });
 });
+
+// A48a part 2: the pilot records' pure checks.
+import { BASELINE_FIELDS, checkBaseline, checkFixText, checkReview, checkWithdrawalReason, PILOT_LIMITS, REVIEW_FIGURE_LABELS, REVIEW_FIGURES, REVIEW_RESULTS } from "../../packages/domain/src/reports";
+
+describe("pilot records: the lists", () => {
+  it("name five figures, two results and five baseline measures, each figure labelled", () => {
+    expect(REVIEW_FIGURES).toEqual(["wipe", "restore", "export", "unaided", "teachback"]);
+    expect(REVIEW_RESULTS).toEqual(["passed", "not_passed"]);
+    expect(BASELINE_FIELDS).toEqual(["fixes", "arriveMinutes", "roofMinutes", "officeMinutes", "photosDocuments"]);
+    expect(Object.keys(REVIEW_FIGURE_LABELS)).toEqual([...REVIEW_FIGURES]);
+  });
+});
+
+describe("pilot records: a fix line", () => {
+  it("trims the words and takes whole minutes 1 to 999", () => {
+    expect(checkFixText({ what: "  Wrong area  ", minutes: 20 })).toEqual({ ok: true, value: { what: "Wrong area", minutes: 20 } });
+    expect(checkFixText({ what: "x", minutes: "999" })).toEqual({ ok: true, value: { what: "x", minutes: 999 } });
+    expect(checkFixText({ what: "x".repeat(300), minutes: 1 }).ok).toBe(true);
+  });
+  it("refuses empty, long, zero, 1000, fractional and non-numeric values, naming the field", () => {
+    expect(checkFixText({ what: "   ", minutes: 5 })).toMatchObject({ ok: false, field: "what" });
+    expect(checkFixText({ what: "x".repeat(301), minutes: 5 })).toMatchObject({ ok: false, field: "what" });
+    expect(checkFixText({ minutes: 5 })).toMatchObject({ ok: false, field: "what" });
+    for (const minutes of [0, 1000, 1.5, "1.5", "abc", -3, null, undefined, true]) expect(checkFixText({ what: "x", minutes }), String(minutes)).toMatchObject({ ok: false, field: "minutes" });
+    expect(checkFixText(null)).toMatchObject({ ok: false });
+  });
+  it("takes a withdrawal reason of 1 to 300 characters", () => {
+    expect(checkWithdrawalReason({ reason: " Wrong job " })).toEqual({ ok: true, value: "Wrong job" });
+    expect(checkWithdrawalReason({ reason: "" }).ok).toBe(false);
+    expect(checkWithdrawalReason({ reason: "x".repeat(PILOT_LIMITS.text + 1) }).ok).toBe(false);
+  });
+});
+
+describe("pilot records: the baseline", () => {
+  const full = { fixes: 2, arriveMinutes: 240, roofMinutes: 300, officeMinutes: 90, photosDocuments: 40 };
+  it("needs all five, each 0 to 9999; a missing measure is refused, never 0", () => {
+    expect(checkBaseline(full)).toEqual({ ok: true, value: full });
+    expect(checkBaseline({ fixes: 0, arriveMinutes: 0, roofMinutes: 0, officeMinutes: 0, photosDocuments: 9999 }).ok).toBe(true);
+    for (const f of BASELINE_FIELDS) {
+      const { [f]: _gone, ...rest } = full;
+      expect(checkBaseline(rest), f).toMatchObject({ ok: false, field: f });
+      expect(checkBaseline({ ...full, [f]: -1 }), f).toMatchObject({ ok: false, field: f });
+      expect(checkBaseline({ ...full, [f]: 10000 }), f).toMatchObject({ ok: false, field: f });
+      expect(checkBaseline({ ...full, [f]: 1.5 }), f).toMatchObject({ ok: false, field: f });
+      expect(checkBaseline({ ...full, [f]: null }), f).toMatchObject({ ok: false, field: f });
+    }
+  });
+});
+
+describe("pilot records: a review result", () => {
+  const ok = { figure: "wipe", result: "passed", checkedOn: "2026-12-12", checkedBy: " Carson ", note: " fine " };
+  it("accepts a figure, a result, a day not after today, a name and an optional note", () => {
+    expect(checkReview(ok, "2026-12-12")).toEqual({ ok: true, value: { figure: "wipe", result: "passed", checkedOn: "2026-12-12", checkedBy: "Carson", note: "fine" } });
+    expect(checkReview({ ...ok, note: undefined }, "2026-12-12")).toMatchObject({ ok: true, value: { note: null } });
+    expect(checkReview({ ...ok, note: "   " }, "2026-12-12")).toMatchObject({ ok: true, value: { note: null } });
+    expect(checkReview({ ...ok, checkedBy: "x".repeat(120), note: "x".repeat(500) }, "2026-12-12").ok).toBe(true);
+  });
+  it("refuses an unknown figure or result, a bad or future day, a blank or long name and a long note", () => {
+    expect(checkReview({ ...ok, figure: "other" }, "2026-12-12")).toMatchObject({ ok: false, field: "figure" });
+    expect(checkReview({ ...ok, result: "maybe" }, "2026-12-12")).toMatchObject({ ok: false, field: "result" });
+    for (const checkedOn of [undefined, "2026-02-30", "12/12/2026", "2026-12-13"]) expect(checkReview({ ...ok, checkedOn }, "2026-12-12"), String(checkedOn)).toMatchObject({ ok: false, field: "checkedOn" });
+    expect(checkReview({ ...ok, checkedBy: " " }, "2026-12-12")).toMatchObject({ ok: false, field: "checkedBy" });
+    expect(checkReview({ ...ok, checkedBy: "x".repeat(121) }, "2026-12-12")).toMatchObject({ ok: false, field: "checkedBy" });
+    expect(checkReview({ ...ok, note: "x".repeat(501) }, "2026-12-12")).toMatchObject({ ok: false, field: "note" });
+    expect(checkReview({ ...ok, note: 5 }, "2026-12-12")).toMatchObject({ ok: false, field: "note" });
+  });
+});

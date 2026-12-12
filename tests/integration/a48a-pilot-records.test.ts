@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { BASELINE_FIELDS, REVIEW_FIGURES, REVIEW_RESULTS } from "../../packages/domain/src/reports";
 import { attemptWithMessage } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
 import { asMember } from "./payment-sql-helpers";
@@ -197,5 +199,260 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot records (database)", () => {
       const b = await asMember(w, w.ownerB, async (c) => (await insertFix(c, line({ project_id: projectB }))).rows[0].id as string);
       expect(await attempt(w.ownerA, (c) => insertFix(c, withdraw(b)))).toMatch(/^23503/);
     });
+  });
+});
+
+// ---------- the routes ----------
+
+const AMOUNT_KEY = new RegExp(/const AMOUNT_KEY = \/(.*)\/i;/.exec(readFileSync(new URL("../../server/job-scope.ts", import.meta.url), "utf8"))![1]!, "i");
+const COMPANY_TOTAL_KEY = new RegExp(/export const COMPANY_TOTAL_KEY = \/(.*)\/i;/.exec(readFileSync(new URL("../../server/visibility.ts", import.meta.url), "utf8"))![1]!, "i");
+const keysIn = (v: unknown, out: string[] = []): string[] => {
+  if (Array.isArray(v)) v.forEach((x) => keysIn(x, out));
+  else if (v && typeof v === "object") for (const [key, x] of Object.entries(v)) { out.push(key); keysIn(x, out); }
+  return out;
+};
+
+describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
+  let w: World;
+  let pm: Member;
+  let gc: Member;
+  let jobA = "";
+  let jobOther = "";
+  let docA = "";
+  let docOther = "";
+  const get = (m: Member | null, path: string) => w.request(m, "GET", `/api/pilot/${path}`);
+  const post = (m: Member | null, path: string, body: unknown = {}) => w.request(m, "POST", `/api/pilot/${path}`, body);
+  const fileDoc = (projectId: string) =>
+    asMember(w, w.ownerA, async (c) =>
+      (await c.query<{ id: string }>(
+        `insert into job_document (company_id, project_id, kind, blob_key, sha256, media_type, byte_size, idempotency_key, request_sha256)
+         values (app_company_id(), $1, 'other', $2, $3, 'application/pdf', 1000, $4, $3) returning id`,
+        [projectId, `blob/${k("b")}`, SHA, k("doc")],
+      )).rows[0]!.id);
+  const fixBody = (over: Record<string, unknown> = {}) => ({ idempotencyKey: k("fix"), projectId: jobA, documentId: docA, what: "Wrong roof area on the quote", minutes: 20, ...over });
+  const baselineBody = (over: Record<string, unknown> = {}) => ({ idempotencyKey: k("bl"), fixes: 3, arriveMinutes: 200, roofMinutes: 310, officeMinutes: 80, photosDocuments: 35, ...over });
+  const reviewBody = (over: Record<string, unknown> = {}) => ({ idempotencyKey: k("rv"), figure: "wipe", result: "passed", checkedOn: "2026-01-02", checkedBy: "Carson", ...over });
+  const counts = async () => (await w.pool.query(
+    "select (select count(*) from paperwork_fix)::int as f, (select count(*) from pilot_baseline)::int as b, (select count(*) from pilot_review_result)::int as r")).rows[0] as { f: number; b: number; r: number };
+
+  beforeAll(async () => {
+    w = await createWorld();
+    pm = await w.addMember(w.companyA, "project_manager", "pm-a48a2r@company-a.test");
+    gc = await w.addMember(w.companyA, "general_contractor", "gc-a48a2r@company-a.test");
+    jobA = (await newProject(w, w.ownerA, "10 Pilot Routes Rd")).projectId;
+    jobOther = (await newProject(w, w.ownerA, "11 Pilot Routes Rd")).projectId;
+    docA = await fileDoc(jobA);
+    docOther = await fileDoc(jobOther);
+  }, 120_000);
+  afterAll(async () => w?.close());
+
+  it("every role but the Owner/Admin is refused on every route before anything is read or written, a stored Reports Read too", async () => {
+    const routes: Array<[string, string, unknown]> = [
+      ["GET", "fixes", undefined], ["GET", "baseline", undefined], ["GET", "reviews", undefined],
+      ["POST", "fixes", fixBody()], ["POST", "baseline", baselineBody()], ["POST", "reviews", reviewBody()],
+      ["POST", "fixes/withdraw", { idempotencyKey: k("wd"), fixId: randomUUID(), reason: "x" }],
+      ["POST", "fixes/withdraw", {}],
+      ["POST", "fixes", {}], ["POST", "baseline", {}], ["POST", "reviews", {}],
+    ];
+    const before = await counts();
+    const hit = async (m: Member) => {
+      for (const [method, path, body] of routes) {
+        const r = await w.request(m, method, `/api/pilot/${path}`, body);
+        expect([r.status, r.body.error], `${m.email} ${method} ${path}`).toEqual([403, "forbidden"]);
+      }
+    };
+    for (const m of [pm, w.estimatorA, gc, w.crewA]) await hit(m);
+    for (const m of [pm, w.estimatorA, gc]) {
+      const set = await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: m.membershipId, area: "reports", level: "read" });
+      expect(set.status, JSON.stringify(set.body)).toBe(201);
+      await hit(m);
+    }
+    expect((await get(null, "fixes")).status).toBe(401);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("an empty-body POST is 400 and writes nothing", async () => {
+    const before = await counts();
+    for (const path of ["fixes", "baseline", "reviews", "fixes/withdraw"]) {
+      const r = await post(w.ownerA, path, {});
+      expect(r.status, path).toBe(400);
+    }
+    expect(await counts()).toEqual(before);
+  });
+
+  it("refuses a View-as POST (read only)", async () => {
+    const as = await w.request(w.ownerA, "POST", "/api/view-as", { membershipId: pm.membershipId });
+    expect(as.status, JSON.stringify(as.body)).toBeLessThan(300);
+    try {
+      const before = await counts();
+      for (const [path, body] of [["fixes", fixBody()], ["baseline", baselineBody()], ["reviews", reviewBody()]] as const) {
+        const r = await post(w.ownerA, path, body);
+        expect([r.status, r.body.message], path).toEqual([403, expect.stringMatching(/read only/)]);
+      }
+      expect(await counts()).toEqual(before);
+    } finally {
+      await w.request(w.ownerA, "DELETE", "/api/view-as");
+    }
+  });
+
+  it("logs a fix line with the document's kind, id and label as the job's list gives them, and replays by key", async () => {
+    const body = fixBody();
+    const r = await post(w.ownerA, "fixes", body);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.fix).toMatchObject({ kind: "line", jobId: jobA, withdrawsId: null, what: "Wrong roof area on the quote", minutes: 20, reason: null });
+    expect(r.body.fix.document).toEqual({ kind: "job_file", id: docA, label: "File: other" });
+    const again = await post(w.ownerA, "fixes", body);
+    expect([again.status, again.body.replayed, again.body.fix.id]).toEqual([200, true, r.body.fix.id]);
+    expect(await post(w.ownerA, "fixes", { ...body, minutes: 21 })).toMatchObject({ status: 409, body: { error: "key_reused" } });
+    expect(await post(w.ownerA, "fixes", { ...body, what: "Other words" })).toMatchObject({ status: 409, body: { error: "key_reused" } });
+    expect((await w.pool.query("select 1 from paperwork_fix where idempotency_key = $1", [body.idempotencyKey])).rowCount).toBe(1);
+  });
+
+  it("refuses a document from another job, a missing job, bad values and a short key, and writes nothing", async () => {
+    const before = await counts();
+    const other = await post(w.ownerA, "fixes", fixBody({ documentId: docOther }));
+    expect([other.status, other.body.error, other.body.field]).toEqual([400, "invalid", "documentId"]);
+    expect((await post(w.ownerA, "fixes", fixBody({ documentId: randomUUID() }))).status).toBe(400);
+    expect((await post(w.ownerA, "fixes", fixBody({ documentId: "nope" }))).status).toBe(400);
+    expect((await post(w.ownerA, "fixes", fixBody({ projectId: randomUUID() }))).status).toBe(404);
+    for (const over of [{ minutes: 0 }, { minutes: 1000 }, { minutes: 1.5 }, { what: "" }, { what: "x".repeat(301) }, { idempotencyKey: "short" }, { projectId: undefined }]) {
+      expect((await post(w.ownerA, "fixes", fixBody(over))).status, JSON.stringify(over)).toBe(400);
+    }
+    expect(await counts()).toEqual(before);
+  });
+
+  it("a withdrawal takes the line out of lines and the count, keeps it in the history, and is allowed once", async () => {
+    const mk = async (what: string, minutes: number) => (await post(w.ownerA, "fixes", fixBody({ what, minutes }))).body.fix.id as string;
+    const before = (await get(w.ownerA, "fixes")).body;
+    const id = await mk("To be withdrawn", 7);
+    const mid = (await get(w.ownerA, "fixes")).body;
+    expect([mid.count, mid.minutes]).toEqual([before.count + 1, before.minutes + 7]);
+    const wd = { idempotencyKey: k("wd"), reason: "Logged on the wrong job" };
+    const r = await post(w.ownerA, "fixes/withdraw", { ...wd, fixId: id });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.fix).toMatchObject({ kind: "withdrawal", withdrawsId: id, reason: "Logged on the wrong job", document: null, minutes: null });
+    const after = (await get(w.ownerA, "fixes")).body;
+    expect([after.count, after.minutes]).toEqual([before.count, before.minutes]);
+    expect(after.lines.some((l: { id: string }) => l.id === id)).toBe(false);
+    expect(after.lines.some((l: { kind: string }) => l.kind === "withdrawal")).toBe(false);
+    expect(after.history.some((l: { id: string }) => l.id === id)).toBe(true);
+    expect(after.history.some((l: { id: string }) => l.id === r.body.fix.id)).toBe(true);
+    // replay, reuse, a second withdrawal, a withdrawal of a withdrawal, a missing line, a thin reason
+    expect((await post(w.ownerA, "fixes/withdraw", { ...wd, fixId: id })).body.replayed).toBe(true);
+    expect((await post(w.ownerA, "fixes/withdraw", { fixId: id, ...wd, reason: "Different" })).body.error).toBe("key_reused");
+    expect(await post(w.ownerA, "fixes/withdraw", { fixId: id, idempotencyKey: k("wd"), reason: "Again" })).toMatchObject({ status: 409, body: { error: "already_withdrawn" } });
+    expect(await post(w.ownerA, "fixes/withdraw", { fixId: r.body.fix.id, idempotencyKey: k("wd"), reason: "Again" })).toMatchObject({ status: 409, body: { error: "not_a_line" } });
+    expect((await post(w.ownerA, "fixes/withdraw", { fixId: randomUUID(), idempotencyKey: k("wd"), reason: "x" })).status).toBe(404);
+    const other = await mk("Another", 3);
+    expect((await post(w.ownerA, "fixes/withdraw", { fixId: other, idempotencyKey: k("wd"), reason: " " })).status).toBe(400);
+    expect((await get(w.ownerA, "fixes")).body.lines.some((l: { id: string }) => l.id === other)).toBe(true);
+  });
+
+  it("leaves a deleted job's lines out of the read (they stay in the table)", async () => {
+    const gone = (await newProject(w, w.ownerA, "12 Pilot Routes Rd")).projectId;
+    const doc = await fileDoc(gone);
+    const fix = await post(w.ownerA, "fixes", fixBody({ projectId: gone, documentId: doc, what: "On a job to be deleted" }));
+    expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+    expect((await get(w.ownerA, "fixes")).body.lines.some((l: { id: string }) => l.id === fix.body.fix.id)).toBe(true);
+    const revision = (await w.pool.query("select revision from project where id = $1", [gone])).rows[0].revision;
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${gone}/retire`, { reason: "no_response", revision })).status).toBe(200);
+    expect((await w.request(w.ownerA, "POST", `/api/index/jobs/${gone}/delete`, { idempotencyKey: k("del") })).status).toBe(201);
+    const read = (await get(w.ownerA, "fixes")).body;
+    expect(read.lines.some((l: { id: string }) => l.id === fix.body.fix.id)).toBe(false);
+    expect(read.history.some((l: { id: string }) => l.id === fix.body.fix.id)).toBe(false);
+    expect((await w.pool.query("select 1 from paperwork_fix where id = $1", [fix.body.fix.id])).rowCount).toBe(1);
+    // and no new line goes on a deleted job, nor a withdrawal of its line
+    expect((await post(w.ownerA, "fixes", fixBody({ projectId: gone, documentId: doc }))).status).toBe(404);
+    expect((await post(w.ownerA, "fixes/withdraw", { fixId: fix.body.fix.id, idempotencyKey: k("wd"), reason: "x" })).status).toBe(404);
+    // purging that job is refused, naming the fix line
+    const purge = await w.request(w.ownerA, "POST", `/api/index/jobs/${gone}/purge`, { idempotencyKey: k("purge"), jobNumber: `P-${(await w.pool.query("select job_number from project where id = $1", [gone])).rows[0].job_number}` });
+    expect([purge.status, purge.body.error, purge.body.reasons], JSON.stringify(purge.body)).toEqual([409, "purge_refused", ["other records"]]);
+    expect((await w.pool.query("select 1 from project where id = $1", [gone])).rowCount).toBe(1);
+  });
+
+  it("the baseline: current is the latest row, earlier rows stay, replay and key_reused, all five required", async () => {
+    expect((await get(w.ownerA, "baseline")).body).toEqual({ current: null, history: [] });
+    const first = baselineBody();
+    const r1 = await post(w.ownerA, "baseline", first);
+    expect(r1.status, JSON.stringify(r1.body)).toBe(201);
+    expect(r1.body.baseline).toMatchObject({ fixes: 3, arriveMinutes: 200, roofMinutes: 310, officeMinutes: 80, photosDocuments: 35 });
+    const r2 = await post(w.ownerA, "baseline", baselineBody({ fixes: 1 }));
+    expect(r2.status).toBe(201);
+    const read = (await get(w.ownerA, "baseline")).body;
+    expect(read.current.id).toBe(r2.body.baseline.id);
+    expect(read.history.map((h: { id: string }) => h.id)).toEqual([r2.body.baseline.id, r1.body.baseline.id]);
+    expect((await post(w.ownerA, "baseline", first)).body).toMatchObject({ replayed: true, baseline: { id: r1.body.baseline.id } });
+    expect((await post(w.ownerA, "baseline", { ...first, fixes: 4 })).body.error).toBe("key_reused");
+    const n = (await counts()).b;
+    for (const f of BASELINE_FIELDS) {
+      const b = baselineBody() as Record<string, unknown>;
+      delete b[f];
+      const r = await post(w.ownerA, "baseline", b);
+      expect([r.status, r.body.field], f).toEqual([400, f]);
+    }
+    expect((await post(w.ownerA, "baseline", baselineBody({ roofMinutes: 10000 }))).status).toBe(400);
+    expect((await post(w.ownerA, "baseline", baselineBody({ fixes: -1 }))).status).toBe(400);
+    expect((await counts()).b).toBe(n);
+    expect((await post(w.ownerA, "baseline", baselineBody({ fixes: 0, arriveMinutes: 0, roofMinutes: 0, officeMinutes: 0, photosDocuments: 0 }))).status).toBe(201);
+  });
+
+  it("the reviews: current per figure is the latest row, all five figures listed, history kept", async () => {
+    const empty = (await get(w.ownerA, "reviews")).body;
+    expect(empty.figures.map((f: { figure: string }) => f.figure)).toEqual([...REVIEW_FIGURES]);
+    expect(empty.figures.every((f: { current: unknown }) => f.current === null)).toBe(true);
+    const a = await post(w.ownerA, "reviews", reviewBody({ result: "not_passed", note: "  Photos faded  " }));
+    expect(a.status, JSON.stringify(a.body)).toBe(201);
+    expect(a.body.review).toMatchObject({ figure: "wipe", result: "not_passed", checkedOn: "2026-01-02", checkedBy: "Carson", note: "Photos faded" });
+    const b = await post(w.ownerA, "reviews", reviewBody({ result: "passed", checkedOn: "2026-01-09" }));
+    await post(w.ownerA, "reviews", reviewBody({ figure: "restore" }));
+    const read = (await get(w.ownerA, "reviews")).body;
+    expect(read.figures.find((f: { figure: string }) => f.figure === "wipe").current).toMatchObject({ id: b.body.review.id, result: "passed" });
+    expect(read.figures.find((f: { figure: string }) => f.figure === "restore").current).not.toBeNull();
+    expect(read.figures.find((f: { figure: string }) => f.figure === "export").current).toBeNull();
+    expect(read.history.length).toBe(3);
+    const same = reviewBody();
+    const r1 = await post(w.ownerA, "reviews", same);
+    expect((await post(w.ownerA, "reviews", same)).body).toMatchObject({ replayed: true, review: { id: r1.body.review.id } });
+    expect((await post(w.ownerA, "reviews", { ...same, result: "not_passed" })).body.error).toBe("key_reused");
+    const n = (await counts()).r;
+    for (const over of [{ figure: "other" }, { result: "maybe" }, { checkedOn: "2999-01-01" }, { checkedOn: "2026-02-30" }, { checkedOn: undefined }, { checkedBy: "" }, { checkedBy: "x".repeat(121) }, { note: "x".repeat(501) }]) {
+      expect((await post(w.ownerA, "reviews", reviewBody(over))).status, JSON.stringify(over)).toBe(400);
+    }
+    expect((await counts()).r).toBe(n);
+  });
+
+  it("keeps each company to itself", async () => {
+    const asB = await get(w.ownerB, "fixes");
+    expect(asB.body).toMatchObject({ count: 0, lines: [], history: [] });
+    expect((await get(w.ownerB, "baseline")).body).toEqual({ current: null, history: [] });
+    expect((await get(w.ownerB, "reviews")).body.history).toEqual([]);
+    const crossJob = await post(w.ownerB, "fixes", fixBody());
+    expect(crossJob.status).toBe(404);
+  });
+
+  it("answers no key that carries an amount or a company total", async () => {
+    for (const path of ["fixes", "baseline", "reviews"]) {
+      const keys = keysIn((await get(w.ownerA, path)).body);
+      expect(keys.length, path).toBeGreaterThan(0);
+      expect(keys.filter((x) => AMOUNT_KEY.test(x) || COMPANY_TOTAL_KEY.test(x)), path).toEqual([]);
+    }
+    const written = [(await post(w.ownerA, "fixes", fixBody())).body, (await post(w.ownerA, "baseline", baselineBody())).body, (await post(w.ownerA, "reviews", reviewBody())).body];
+    expect(keysIn(written).filter((x) => AMOUNT_KEY.test(x) || COMPANY_TOTAL_KEY.test(x))).toEqual([]);
+  });
+
+  it("the figure and result lists are the database's own (schema against list)", async () => {
+    const def = async (table: string, column: string) => {
+      const { rows } = await w.pool.query<{ def: string }>(
+        "select pg_get_constraintdef(c.oid) as def from pg_constraint c where c.conrelid = $1::regclass and c.contype = 'c' and pg_get_constraintdef(c.oid) like $2",
+        [table, `%${column} = ANY%`],
+      );
+      expect(rows.length, `${table}.${column}`).toBe(1);
+      return [...rows[0]!.def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]!);
+    };
+    expect((await def("pilot_review_result", "figure")).sort()).toEqual([...REVIEW_FIGURES].sort());
+    expect((await def("pilot_review_result", "result")).sort()).toEqual([...REVIEW_RESULTS].sort());
+    const cols = (await w.pool.query<{ column_name: string }>("select column_name from information_schema.columns where table_name = 'pilot_baseline' and column_name like '%minutes' or column_name in ('fixes', 'photos_documents') and table_name = 'pilot_baseline'")).rows.map((r) => r.column_name);
+    const camel = (s: string) => s.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase());
+    expect(cols.map(camel).sort()).toEqual([...BASELINE_FIELDS].sort());
   });
 });

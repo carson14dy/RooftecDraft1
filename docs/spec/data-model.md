@@ -156,9 +156,10 @@ This file is entity-level. Column names, types and value lists the plan does not
   - rebates are tracked separately and never lower a quoted cost (Dec. 13).
 
 ### Field
-- **Crew** (A16/S18/P11), separate from login: contacts, trades, pay-to, payment terms, rate override, `paid_at` and reference, insurance-certificate expiry, a W-9 kept as a document (never TIN text) and a 1099 flag.
+- **Crew** (A16/S18/P11), separate from login (a record may link to a Crew login, or since A36a, migration 104, to a General contractor's, so he decides his own work order): contacts, trades, pay-to, payment terms, rate override, `paid_at` and reference, insurance-certificate expiry, a W-9 kept as a document (never TIN text) and a 1099 flag.
 - **WorkOrder** (C1): versioned. Each version records `accepted_by` and `accepted_at`, or a rejection reason, and a new version asks again.
 - **ScheduleEntry** (A14/P16): tentative or confirmed, with a reschedule reason: weather, crew, materials or customer.
+- **WorkDayProposal** (`work_day_proposal`, A36a, migration 105): a work day the General contractor proposes on a job he may write (the count rule), with an optional note; open, withdrawn, accepted or returned (with a reason). One open proposal per job. Accepting writes the work day (C11) through the existing work-day path, and the proposal then links that one work day. Append-only; no amount.
 - **ReadinessChecklist:** actor, time and version. A change clears only the facts it affects (CG8).
 - **Permit** (S2/P12):
   - fields: `permit_required` (yes, no or unknown; a "no" keeps its reason and who recorded it), authority, number, fee and card fee (job costs, never a quote line), applied, issued, finaled and expiry dates, an inspections list, the posted-card photo and the permit's files;

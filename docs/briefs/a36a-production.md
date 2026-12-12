@@ -47,7 +47,7 @@ Skill stack: Feature build, screen port
 1. **"Ask to move": the General contractor's work-day proposal.** Dated reading, 2026-12-12. Plan :1708 names "a small route addition for 'ask to move'". The phrase appears nowhere in the design, the logic or the board. The design's only asking flow is PG-WD (`Project-Production.logic.ts:568`, `pgWdSave`): "Jaran proposed a work day for <job>: <day>. It counts once Carson accepts it" (board :889, :2539).
    - The work day is the Payments one (C11), a payment-trigger day, not a schedule date. Its route is `server/payments.ts:458-462`, which needs `agreement.manage` and `payment.read`, and the General contractor holds neither.
    - The route addition: the General contractor proposes a work day and a note on a job he may write (the count rule below). The Owner or an Admin accepts it, through the existing work-day route, or declines it.
-   - Stored as a proposal row (migration 104 if a table is needed) with its idempotency key. The proposal shows no amount.
+   - Stored as a proposal row (migration 105, `work_day_proposal`) with its idempotency key. The proposal shows no amount.
    - The Payments screen's accept control is an open item for that screen's owner.
 2. **The General contractor's writes follow the count rule as they stand.** Production is "Full" for him (`docs/spec/permissions.md:288`). His writes use `gcMayWriteJob` (`packages/domain/src/access.ts:238-240`): allowed while the company has fewer than two General contractors, or on a job assigned to him. Readiness sign-off alone is assigned-only (`server/job-scope.ts:177`).
    - No new refusal is built.
@@ -87,7 +87,10 @@ Skill stack: Feature build, screen port
 
 ## Engine tickets after the proof
 - **E2:** the General contractor's `workorder.decide`, and the notices (item 3; the readiness recipients are listed for Carson).
-- **E3, last and on its own:** the work-day proposal (item 1), with propose and withdraw by the General contractor, and accept or decline by the Owner or an Admin. Migration 104 if a table is needed.
+- **E3, last and on its own:** the work-day proposal (item 1), with propose and withdraw by the General contractor, and accept or return by the Owner or an Admin. Migration 105.
+
+## Carried into the A36a-1 screen brief
+- **P-96 and "Record a decision for Jaran"** work only once the Owner links a crew record to the General contractor's login (`POST /crew-members`, then the link; migration 104 allows it). Until then the decision answers 404 for him, and the page says so instead of offering the control.
 
 ## Re-pin (P0, its own pull request, before A36a-1)
 - **Date and time literals** (18 lines on the generated board):

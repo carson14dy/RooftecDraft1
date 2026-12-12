@@ -42,6 +42,9 @@ Brief: [docs/briefs/a42-canvass.md](../briefs/a42-canvass.md), the A42b plan and
   - `tests/unit/words-screens.test.ts`: the two loose rows were lengthened (review round 1).
   - `tests/integration/a42-canvass.test.ts` (2026-12-12): the General contractor's selection has no `do_not_knock` count key at all (not a zero), and the earlier result is recorded by a different member from the Do not knock, so the check that the setter's name never reaches him cannot pass by accident.
 - 2026-12-12. **The server finishes D113.2.** The selection's `byStatus` drops the `do_not_knock` key for a viewer without `canvass.record`; the page's types take a partial count map.
+- 2026-12-12. **Start a lead here still hands off to `/map?building=<id>`.** A29's New lead sheet is on main now, but it opens from `/pipeline?new=lead` and takes no building; the lead from a building (mx2) lives on the old map. Wiring a building into the sheet is its own ticket.
+- 2026-12-12. **Open for Carson: an inference channel to the General contractor.** In his selection a Do-not-knock building comes back with `status: null` and blank words, where a never-visited one says "Not visited", and its history keeps the earlier result. That pair marks the building without naming the status. The test pins this shape ("answered as if no status were shown"); the alternative is to answer it exactly as "Not visited" or to leave the building out of his selection, as his map dots already do. Recommended: leave it out, in a follow-up.
+- 2026-12-12. **The building detail still sends every viewer the fixed sentence `words.doNotKnock`** ("Do not knock is permanent…"). It is page text, not building data, so it stays.
 
 ### Checks
 See the record.

@@ -31,7 +31,7 @@ import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
  *     installment's balance is above zero, or unknown.
  *   - A job whose total is unknown (an amount unset) is listed with the reason and adds nothing to the company sum, which is then unknown too.
  *
- * A48a R2: GET /api/margin/by-job (payment.read), see its route below. A48a R3, the two timers (W1), from stored events only: GET /api/timers/by-job needs project.read and lists the Pipeline's own scope: every
+ * A48a R2: GET /api/margin/by-job (payment.read and cost.read), see its route below. A48a R3, the two timers (W1), from stored events only: GET /api/timers/by-job needs project.read and lists the Pipeline's own scope: every
  * job that is not deleted (retired ones too), the same rows for every role that may read a project (Pipeline, A27a: job scope narrows writes and
  * amounts, not the list). Minutes only, no money. Also outside /reports, for the same reason as above.
  *   - firstContact: inquiry_received_at to first_contact_at in business minutes, by the Pipeline's own businessMinutesBetween with the company's

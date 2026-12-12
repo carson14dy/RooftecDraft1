@@ -20,7 +20,7 @@ describe("the phone layout (A8b, app/routes/_phone.tsx)", () => {
     // No production address changes: /crew stays the old screen (A39 retires it), and no sales or canvass phone address exists.
     expect(routes).toContain('route("crew", "routes/crew.tsx")');
     expect(routes).not.toMatch(/_phone\.tsx",\s*\[\s*[^\]\s]/);
-    expect(routes).not.toMatch(/route\("(sales|canvass)/);
+    expect(routes).not.toMatch(/route\("(sales|canvass\/phone)/); // A42b: /canvass is the office board; the canvass phone address stays unrouted until A42c
   });
 
   it("renders its page and nothing else", () => {

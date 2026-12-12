@@ -484,16 +484,16 @@ describe("the sheets' values", () => {
     expect(sheetBag(input())).not.toHaveProperty("kitAnch");
     expect(sheetBag(input({ s: { ...NO_SHEET, pop: "PG-RM", rm: "s1", anchor: "top:1px" } }))).toMatchObject({ kitAnch: "top:1px", shp: { PGRM: true } });
   });
-  it("holds a typed Note on the section sheet (it changes no section), and does not move a section to another structure", () => {
+  it("does not let a typed Note change anything, and does not move a section to another structure", () => {
     const b = sheetBag(input({ s: { ...NO_SHEET, pop: "PG-SEC", F: { ...secFields(body(), "s1", null), note: "typed" } } }));
     const f = b.pgF as Record<string, string>;
     const setField = vi.fn();
-    expect(f.note).toBe("typed");
-    expect(planSection({ ...secFields(body(), "s1", null), note: "typed" }, body())).toMatchObject({ E: {}, msg: "Nothing was changed, so nothing was saved." });
+    expect(f.note).toBe("");
+    (b.pgIn as Record<string, (e: unknown) => void>).note!({ target: { value: "more" } });
     const c = sheetBag(input({ setField, s: { ...NO_SHEET, pop: "PG-SEC", F: secFields(body(), "s1", null) } }));
     (c.pgIn as Record<string, (e: unknown) => void>).note!({ target: { value: "more" } });
     (c.pgIn as Record<string, (e: unknown) => void>).name!({ target: { value: "Front!" } });
-    expect(setField.mock.calls).toEqual([["note", "more"], ["name", "Front!"]]);
+    expect(setField.mock.calls).toEqual([["name", "Front!"]]);
   });
   it("says Save as a correction, and what will change, when a value on file is retyped", () => {
     const b = sheetBag(input({ s: { ...NO_SHEET, pop: "PG-SEC", F: { ...secFields(body(), "s1", null), sqft: "1900", rise: "7" } } }));
@@ -622,15 +622,18 @@ describe("the section sheet shows what stops Save (debug 2026-12-12)", () => {
     const html = renderToStaticMarkup(createElement(Fragment, null, PageAfter({ ...b, pgP: "P-1001", kitStale: false })));
     expect(html).toContain(WORDS.replace(/,/g, ","));
   });
-  it("lets the Source note take typed text, and does not send it (the server has no field for it)", () => {
-    const F = { ...secFields(body(), null, "st1"), note: "from the gutter walk" };
-    const seen: string[][] = [];
-    const b = sheetBag(sheetIn(F, (k, v) => seen.push([k, v])));
-    expect((b.pgF as Record<string, string>).note).toBe("from the gutter walk");
-    (b.pgIn as Record<string, (e: unknown) => void>).note!({ target: { value: "x" } });
-    expect(seen).toEqual([["note", "x"]]);
-    const plan = planSection({ ...F, name: "Rear" }, body());
-    expect("run" in plan).toBe(true);
-    expect(JSON.stringify(plan)).not.toContain("gutter");
+  it("keeps the count sentence when more than one field is bad, and the system sentence only when it is the only error", async () => {
+    const bad = { ...secFields(body(), null, "st1"), name: "", system: "asph" };
+    const many = planSection(bad, body());
+    expect(Object.keys(many.E ?? {}).length).toBeGreaterThan(1);
+    expect(many.E).toHaveProperty("system", WORDS);
+    expect(many).not.toHaveProperty("msg");
+    const one = planSection({ ...bad, name: "Rear" }, body());
+    expect(one).toMatchObject({ E: { system: WORDS }, msg: WORDS });
+    // What the page shows: the count when several fields are bad, the Roof system sentence when it is alone.
+    const f = vi.fn();
+    expect(await saveSheet({ ...NO_SHEET, pop: "PG-SEC", F: bad }, body(), f, "job1", W.newTicket())).toMatchObject({ kind: "errors", msg: expect.stringMatching(/^Fix the \d+ marked fields/) });
+    expect(await saveSheet({ ...NO_SHEET, pop: "PG-SEC", F: { ...bad, name: "Rear" } }, body(), f, "job1", W.newTicket())).toMatchObject({ kind: "errors", msg: WORDS });
+    expect(f).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@
 // meaning of each key follows app/ui/legacy/Project-Measure.logic.ts pgSheetVals, read and not imported).
 //
 // A sheet never accepts a field the server drops (decision 5, docs/briefs/a30-measure-screen.md). What the board draws and the server has no place for:
-//   * Note (a section's free note): no column. Its input is drawn and reads blank; typing in it changes nothing.
+//   * Note (a section's free note, "Source note" on the Add section sheet): no column and no server field. Its input is drawn and reads blank; typing in it changes nothing.
 //   * Hips (edges): the board's one "Ridge and hip" row writes the ridge only. Hips are held.
 //   * Correcting an edge or count on file: the sheet has no reason field, so the page asks for the one shared reason in a dialog before it sends.
 //   * Edges and counts of a second structure: the sheet has no structure choice. It writes the first structure's. Held.
@@ -198,8 +198,9 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
   // Only the toggle changed on a pitch on file: the same pitch with the other label (the server keeps it as a new reading, with its reason).
   const cL = flipped && !!want && !!pitch && samePitch(pitch, want);
   if ((cSq || cP || cL) && !trim(F.why)) E.why = t("Say why the measured value changes.");
-  // The generated sheet draws no line under Roof system, so its sentence goes to the sheet's own message line (pg-msg), which takes focus.
-  if (Object.keys(E).length) return { E, ...(E.system ? { msg: E.system } : {}) };
+  // The generated sheet draws no line under Roof system, so when that is the only error its sentence goes to the sheet's own message line (pg-msg), which takes focus.
+  // With more than one error the page's "Fix the N marked fields" sentence stays, so the count is not lost.
+  if (Object.keys(E).length) return { E, ...(E.system && Object.keys(E).length === 1 ? { msg: E.system } : {}) };
   // A correction of an area keeps how that area was taken: its method, its source and whether its total includes waste (the toggle is the pitch's).
   const headId = onFile && chain?.headId ? chain.headId : null;
   const area: AreaIn | null = sqft && (!s0 || !onFile || cSq)
@@ -493,8 +494,8 @@ export function sheetBag(i: SheetIn): Bag {
   const cf = F.field === "pitch" ? "pitch" : "sq";
   const csAr = cs ? areaChain(cs) : null;
 
-  // The section sheet's free note has no column (held, see the top): it holds what is typed and Save does not send it. The note and finding sheets' note is real.
-  const noteOn = pop === "PG-NOTE" || pop === "PG-FIND" || pop === "PG-SEC";
+  // The section sheet's free note has no column (held, see the top); the note and finding sheets' note is real.
+  const noteOn = pop === "PG-NOTE" || pop === "PG-FIND";
   const hcCur = hiddenOf(body);
   const hcWhere = hcCur ? (hcCur.sectionId ? (findSection(body, hcCur.sectionId)?.name ?? t("Whole roof")) : t("Whole roof")) : "";
   const hcN = idsOf(F).length;

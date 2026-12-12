@@ -120,6 +120,11 @@ test("the Owner finds the jobs, switches tabs, downloads a CSV, deletes and rest
   await expect(deleted).toContainText(untilText);
   await expect(main.locator("p.kit-p.kit-muted").first()).toContainText("Deleted jobs stay in this list for 90 days.");
 
+  // After a fresh page load the deleted job is still restorable: the page takes its id from the Deleted row, not from the open-job list.
+  await page.reload();
+  await tab("Deleted").click();
+  await expect(deleted).toBeVisible();
+
   // Restore it: back in the Archive.
   await deleted.getByRole("button", { name: `Restore ${gone.jobNumber}`, exact: true }).click();
   await expect(reason.getByRole("heading", { name: `Restore the job ${gone.jobNumber}` })).toBeVisible();
@@ -128,6 +133,29 @@ test("the Owner finds the jobs, switches tabs, downloads a CSV, deletes and rest
   await expect(main.locator("table tbody tr", { hasText: gone.jobNumber })).toHaveCount(0);
   await tab("Archive").click();
   await expect(main.locator("table tbody tr", { hasText: gone.jobNumber })).toBeVisible();
+
+  // The duplicates rail: Compare and merge opens the compare sheet with both records; Cancel merges nothing, and Merge merges the pair.
+  const twinA = await makeJob(context.request, `Twin Quill ${stamp}`, "49 Index Test Ave");
+  await makeJob(context.request, `Twin Quill ${stamp}`, "50 Index Test Ave");
+  await tab("Jobs").click();
+  await page.reload();
+  const rail = page.locator("aside.pg-rail");
+  const customersBefore = ((await (await page.request.get("/api/index/customers")).json()) as { rows: unknown[] }).rows.length;
+  await rail.getByRole("button", { name: "Compare and merge…" }).click();
+  const sheet = page.locator('[data-sh-pop="P-126"]');
+  await expect(sheet.getByRole("heading", { name: "Merge two records" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /Twin Quill/ })).toHaveCount(2);
+  await expect(sheet).toContainText(twinA.jobNumber);
+  await expect(sheet).toContainText("50 Index Test Ave");
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(((await (await page.request.get("/api/index/customers")).json()) as { rows: unknown[] }).rows.length).toBe(customersBefore);
+  await rail.getByRole("button", { name: "Compare and merge…" }).click();
+  await sheet.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect(page.locator(".sh-toasts")).toContainText("merged into Twin Quill");
+  await expect(sheet).toHaveCount(0);
+  await expect(rail).toContainText("Merged.");
+  expect(((await (await page.request.get("/api/index/customers")).json()) as { rows: unknown[] }).rows.length).toBe(customersBefore - 1);
 
   // A failed read is said, never drawn as none.
   await page.route("**/api/index/jobs", (r) => r.abort());

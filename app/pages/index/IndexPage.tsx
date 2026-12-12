@@ -7,13 +7,14 @@ import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Index";
 import { Kit } from "../../ui/generated/_shell/Kit";
+import { Sheets } from "../../ui/generated/_shell/Sheets";
 import { loadList as loadCustomers, mergeInto, undoMerge } from "../team/customers/client";
 import { addressLine, statusWord, type CustomerRow } from "../team/customers/panel";
 import {
   ApiError, deleteJob, loadCsv, loadJobIds, loadRevision, loadTab, loadWindowDays, newKey, NOT_LOADED, purgeJob, restoreDeleted, restoreRetired, TABS,
   type LoadState, type TabKey, type TabLoad,
 } from "./client";
-import { hashOf, indexUndrawn, indexValues, readHash, tabOf, tabsFor, type DupPair, type IndexActions, type IndexUi, type ReasonKind } from "./values";
+import { hashOf, indexUndrawn, indexValues, jobIdsOf, readHash, tabOf, tabsFor, type DupPair, type IndexActions, type IndexUi, type ReasonKind } from "./values";
 
 // The Index (A47): the generated Index board (app/ui/generated/_pages/Index.tsx) on the engine's lists (GET /api/index/:tab). It sits in the office
 // layout, reads the frame bag and the one popup manager through useOffice(), and reads and writes through the engine's routes (server/index-lists.ts,
@@ -65,7 +66,7 @@ export function IndexPage() {
   const [now, setNow] = useState<Date | null>(null);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const [tabs, setTabs] = useState<Partial<Record<TabKey, TabLoad>>>({});
-  const [jobIds, setJobIds] = useState<ReadonlyMap<string, string>>(new Map());
+  const [projectIds, setProjectIds] = useState<ReadonlyMap<string, string>>(new Map());
   const [windowDays, setWindowDays] = useState<number | null>(null);
   const [customers, setCustomers] = useState<{ state: LoadState; rows: CustomerRow[] }>({ state: "loading", rows: [] });
   const [ui, setUi] = useState<IndexUi>({});
@@ -101,7 +102,6 @@ export function IndexPage() {
 
   // ---- reads: every read takes a number and only the newest answer is drawn
   const seq = useRef(0);
-  const known = useRef(new Map<string, string>());
   const readAll = useCallback(async () => {
     const mine = ++seq.current;
     await Promise.all(
@@ -112,8 +112,7 @@ export function IndexPage() {
     );
     if (mine === seq.current) setFetchedAt(new Date());
     const ids = await loadJobIds();
-    for (const [k, v] of ids) known.current.set(k, v);
-    if (mine === seq.current) setJobIds(new Map(known.current));
+    if (mine === seq.current) setProjectIds(ids);
     if (owner) {
       const c = await loadCustomers();
       if (mine === seq.current) setCustomers({ state: c.state, rows: c.customers });
@@ -152,7 +151,13 @@ export function IndexPage() {
     return keys.current.get(k)!;
   };
   const revision = useRef<number | null>(null);
-  const idOf = (job: string) => known.current.get(job) ?? "";
+  // The ids the page acts on (open, delete, restore, purge): the rows' own `projectId` (Jobs, Archive and Deleted: a deleted job is in no other list),
+  // then the job routes' lists. The links in the other tabs use the jobs and archive rows and the job routes' lists, never a deleted job.
+  const actIds = new Map([...projectIds, ...jobIdsOf(tabs, ["jobs", "archive", "deleted"])]);
+  const jobIds = new Map([...projectIds, ...jobIdsOf(tabs)]);
+  const actIdsRef = useRef(actIds);
+  actIdsRef.current = actIds;
+  const idOf = (job: string) => actIdsRef.current.get(job) ?? "";
 
   const openReason = (kind: ReasonKind, job: string, e?: unknown) => {
     if (!online) return toast(OFFLINE);
@@ -214,7 +219,6 @@ export function IndexPage() {
     try {
       await purgeJob(id, d.id, keyFor(`purge ${id}`));
       keys.current.delete(`purge ${id}`);
-      known.current.delete(d.id);
       m.close(true);
       setUi((u) => ({ ...u, df: null }));
       toast(`${d.id} deleted for good`);
@@ -259,16 +263,25 @@ export function IndexPage() {
     }
   };
 
-  // ---- the duplicates rail: A45's merge (the second record into the first), Undo through A45's undo
+  // ---- the duplicates rail: "Compare and merge…" opens the compare sheet (P-126) with both records; Merge there calls A45's merge (the record not kept
+  // into the one kept), Cancel closes it with nothing merged. Undo goes through A45's undo.
   const pairs = duplicatePairs(customers.rows);
-  const dupCompare = async (pair: DupPair) => {
+  const dupCompare = (pair: DupPair, e?: unknown) => {
+    if (!online) return toast(OFFLINE);
+    setUi((u) => ({ ...u, cmp: { key: pair.key, keep: 0, busy: false } }));
+    m.open("P-126", triggerOf(e) ?? document.getElementById("pg-dup-cmp"));
+  };
+  const dupMerge = async (pair: DupPair, pick: 0 | 1) => {
     if (!online) return toast(OFFLINE);
     if (busy.current) return;
     busy.current = true;
-    const [keep, gone] = pair.ids;
+    setUi((u) => ({ ...u, cmp: u.cmp && { ...u.cmp, busy: true } }));
+    const keep = pair.ids[pick], gone = pair.ids[pick === 0 ? 1 : 0];
+    const names: [string, string] = [pair.names[pick], pair.names[pick === 0 ? 1 : 0]];
+    const key = `merge ${gone}>${keep}`;
     try {
-      const r = await mergeInto(gone, keep, pair.revisions[1], keyFor(`merge ${pair.key}`));
-      keys.current.delete(`merge ${pair.key}`);
+      const r = await mergeInto(gone, keep, pair.revisions[pick === 0 ? 1 : 0], keyFor(key));
+      keys.current.delete(key);
       const undo = () => {
         void (async () => {
           try {
@@ -280,10 +293,13 @@ export function IndexPage() {
           await readAll();
         })();
       };
-      setUi((u) => ({ ...u, merged: { text: `Kept the record for ${pair.names[0]}. Both records now list under one customer.`, undo } }));
-      toast(`${pair.names[1]} merged into ${pair.names[0]}.`, undo);
+      m.close(true);
+      setUi((u) => ({ ...u, cmp: null, merged: { key: pair.key, text: `Kept the record for ${names[0]}. Both records now list under one customer.`, undo } }));
+      toast(`${names[1]} merged into ${names[0]}.`, undo);
     } catch (e) {
-      // 409 open_job_conflict comes with its reason in plain words: it is shown as the server said it.
+      // 409 open_job_conflict comes with its reason in plain words: it is shown as the server said it, and nothing was merged.
+      m.close(true);
+      setUi((u) => ({ ...u, cmp: null }));
       toast(messageOf(e));
     } finally {
       busy.current = false;
@@ -314,7 +330,9 @@ export function IndexPage() {
     exGo: () => void exGo(),
     reasonType: (t) => setUi((u) => ({ ...u, reason: u.reason && { ...u.reason, text: t.slice(0, 500), err: "" } })),
     reasonGo: () => void reasonGo(),
-    dupCompare: (p) => void dupCompare(p),
+    dupCompare: (p, e) => dupCompare(p, e),
+    dupPick: (keep) => setUi((u) => ({ ...u, cmp: u.cmp && { ...u.cmp, keep } })),
+    dupMerge: (p, keep) => void dupMerge(p, keep),
     dupNot: (p) => {
       setUi((u) => ({ ...u, notDup: [...(u.notDup ?? []), p.key] }));
       toast(`Marked not a duplicate: ${p.names[0]} and ${p.names[1]}`, () => setUi((u) => ({ ...u, notDup: (u.notDup ?? []).filter((k) => k !== p.key) })));
@@ -342,6 +360,12 @@ export function IndexPage() {
   });
 
   const showKit = !!bag.shp?.K6;
+  // The compare sheet (P-126) is the shared Sheets block, drawn only while it is the open popup and the pair it shows is still there.
+  const showMerge = !!bag.shp?.P126 && !!values.kitG;
+  const mergeGone = !!bag.shp?.P126 && !values.kitG;
+  useEffect(() => {
+    if (mergeGone) m.close(true);
+  }, [mergeGone, m]);
   return (
     <>
       {/* data-sh-words: the page reads in the person's language through the word files (app/shell/words.ts). */}
@@ -349,7 +373,7 @@ export function IndexPage() {
         {Page(values)}
       </div>
       {/* The popups are drawn outside <main>, as the sample frame draws them (its `after`). The kit's block carries the reason dialog (K6). */}
-      {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}{showKit ? Kit(values) : null}</div>, document.body) : null}
+      {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}{showKit ? Kit(values) : null}{showMerge ? Sheets(values) : null}</div>, document.body) : null}
     </>
   );
 }

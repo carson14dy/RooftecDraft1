@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { makeWords } from "../../app/lib/words";
-import { archiveNote, deletedNote, oldLabel } from "../../app/pages/index/values";
+import { archiveNote, deletedNote, oldCount, oldLabel, oldNone } from "../../app/pages/index/values";
 import rules from "../../app/words/rules.json";
 
 const read = (f: string) => JSON.parse(readFileSync(`public/words/${f}.json`, "utf8")) as Record<string, string>;
@@ -27,6 +27,16 @@ describe("the Index in Español", () => {
       ["Loading retired jobs…", "Cargando trabajos retirados…"], ["Delete the job P-2030", "Eliminar el trabajo P-2030"], ["Rows in the file: 4", "Filas en el archivo: 4"],
     ];
     for (const [en, es] of pairs) expect(words.translate(en, "es"), en).toBe(es);
+  });
+  it("reads the sentences in Español when the restore window could not be read (no number to put into them)", () => {
+    for (const t of [archiveNote(null), deletedNote(null), oldLabel(null), oldCount(2, null), oldNone(null), "The file could not be made. Nothing was saved.", "Close merge two records"]) {
+      const es = words.translate(t, "es");
+      expect(es, t).not.toBe(t);
+      expect(es, t).not.toMatch(/\b(the|restore|window|ago|deleted|file)\b/i);
+    }
+    expect(words.translate(oldCount(2, null), "es")).toBe("2 eliminados hace más del período de restauración");
+    // The note quotes the chip's own label, as it does with a number.
+    expect(words.translate(deletedNote(null), "es")).toContain("“" + words.translate(oldLabel(null), "es") + "”");
   });
   it("leaves a name, an address and a P-number as they are", () => {
     for (const t of ["Robin Example", "42 Example Ave", "P-2042"]) expect(words.translate(t, "es")).toBe(t);

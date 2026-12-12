@@ -101,13 +101,20 @@ const yearOf = (iso: string | null | undefined, zone?: string): string => {
 
 // ---- the 90-day sentences, from the restore window
 
-/** The window in words: "90 days", "1 day"; unread, "the restore window". */
+/**
+ * The window in words: "90 days", "1 day". The sentences below are word-file patterns over the number ("… {1#} days …"), so a window that could not be
+ * read ("the restore window") is not put into them as a part: each sentence has a whole-sentence variant of its own in the word files
+ * (app.index-…-restore-window), and Español reads it as it reads the others.
+ */
 const spanWord = (days: number | null): string => (days === null ? "the restore window" : days === 1 ? "1 day" : days + " days");
 
 export const archiveNote = (days: number | null): string => "Retired jobs stay here for " + spanWord(days) + ". Retention after " + spanWord(days) + ": ";
 export const deletedNote = (days: number | null): string =>
   "Deleted jobs stay in this list for " + spanWord(days) + ". After that the Owner or an Admin can still restore one under “" + oldLabel(days) + "”. Delete for good asks for its P-number.";
 export const oldLabel = (days: number | null): string => "Deleted more than " + spanWord(days) + " ago";
+/** "2 deleted more than 90 days ago" and "No job was deleted more than 90 days ago." */
+export const oldCount = (n: number, days: number | null): string => `${n} deleted more than ${spanWord(days)} ago`;
+export const oldNone = (days: number | null): string => `No job was deleted more than ${spanWord(days)} ago.`;
 
 // ---- what the page keeps
 
@@ -130,7 +137,9 @@ export interface IndexUi {
   reason?: ReasonUi | null;
   /** Duplicate pairs the person called "not a duplicate" this visit, and the merge just made (for Undo). */
   notDup?: string[];
-  merged?: { text: string; undo: () => void } | null;
+  merged?: { text: string; undo: () => void; /** The pair that was merged (DupPair.key): it is not offered again while the customers read still holds it. */ key?: string } | null;
+  /** The compare sheet (P-126): the pair it shows (DupPair.key), the record picked to keep (0 or 1), and whether the merge request is out. */
+  cmp?: { key: string; keep: 0 | 1; busy: boolean } | null;
 }
 
 export type ReasonKind = "delete" | "restore-retired" | "restore-deleted";
@@ -143,6 +152,13 @@ export interface ReasonUi {
   busy: boolean;
   /** Restore of a retired job reads the job's own revision when the dialog opens; null until it arrives. */
   ready: boolean;
+}
+
+/** The ids the page acts on, from the rows' own `projectId` (server/index-lists.ts): job number to id, for the tabs named. A row without one adds nothing. */
+export function jobIdsOf(tabs: Partial<Record<TabKey, TabLoad>>, from: readonly TabKey[] = ["jobs", "archive"]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const t of from) for (const r of tabs[t]?.rows ?? []) if (typeof r.projectId === "string" && r.projectId && typeof r.jobNumber === "string") out.set(r.jobNumber, r.projectId);
+  return out;
 }
 
 /** A pair of customer records that may be the same person: the same name on two records (the Owner's rail). */
@@ -171,7 +187,9 @@ export interface IndexActions {
   exGo?(): void;
   reasonType?(t: string): void;
   reasonGo?(): void;
-  dupCompare?(pair: DupPair): void;
+  dupCompare?(pair: DupPair, e?: unknown): void;
+  dupPick?(keep: 0 | 1): void;
+  dupMerge?(pair: DupPair, keep: 0 | 1): void;
   dupNot?(pair: DupPair): void;
   dupUndo?(): void;
   settings?(): void;
@@ -182,7 +200,7 @@ export interface IndexInput {
   office?: Bag;
   tab: TabKey;
   tabs: Partial<Record<TabKey, TabLoad>>;
-  /** Job number to the job's id (the lists the job routes answer), for the open links. */
+  /** Job number to the job's id (the lists the job routes answer), for the open links of a row that carries no `projectId` of its own. */
   jobIds: ReadonlyMap<string, string>;
   ui?: IndexUi;
   actions?: IndexActions;
@@ -236,6 +254,24 @@ function reasonBag(r: ReasonUi, a: IndexActions): Bag {
   };
 }
 
+/** The compare sheet's own values (P-126, the shared Sheets block): both records, the one to keep picked, and Merge, which asks the page to merge. */
+function mergeBag(pair: DupPair, cmp: NonNullable<IndexUi["cmp"]>, owner: boolean, online: boolean, a: IndexActions): Bag {
+  return {
+    kitSheetS: true, kitSheetId: "P-126", kitSheetTitle: "Merge two records", kitSheetW: "width:600px", kitCloseAria: "Close merge two records", kitOn: { P126: true },
+    kitStale: false, kitBusy: cmp.busy || !online,
+    kitG: {
+      recs: pair.recs.map((r, i) => ({
+        id: r.id, name: r.name, job: uniq([r.id, r.where, r.step]).join(" · "), phone: r.phone, email: r.step, on: cmp.keep === i, pressed: cmp.keep === i ? "true" : "false",
+        pick: () => a.dupPick?.(i as 0 | 1),
+      })),
+      canMerge: owner, noMerge: !owner, label: cmp.busy ? "Merging…" : "Merge",
+    },
+    kitGSave: () => {
+      if (owner) a.dupMerge?.(pair, cmp.keep);
+    },
+  };
+}
+
 export function indexValues(input: IndexInput): Bag {
   const { viewer, tab } = input;
   const ui = input.ui ?? {};
@@ -248,14 +284,20 @@ export function indexValues(input: IndexInput): Bag {
   const tabs = tabsFor(viewer);
   const cur = tabs.includes(tab) ? tab : "jobs";
   const row0 = TAB_LIST.find((t) => t[0] === cur)!;
-  const load = (t: TabKey): TabLoad => input.tabs[t] ?? { state: "loading", rows: [], amountsWithheld: false, canOpenPhotos: null };
+  const oldOn = owner && !!ui.old;
+  const LOADING: TabLoad = { state: "loading", rows: [], amountsWithheld: false, canOpenPhotos: null };
+  // The Deleted tab holds one read at a time: the jobs inside the window, or with the chip on the ones past it. Rows of the other read, held while the
+  // chip's own read is under way, are not drawn under its label.
+  const load = (t: TabKey): TabLoad => {
+    const l = input.tabs[t] ?? LOADING;
+    return t === "deleted" && l.state === "ready" && !!l.older !== oldOn ? LOADING : l;
+  };
   const hit = matcher(ui.q ?? "");
   const q = (ui.q ?? "").trim();
+  // A job's id is the one on its own row; the other tabs name a job by its number, and the lists the job routes answer give that.
   const idOf = (r: IndexRow) => (typeof r.projectId === "string" && r.projectId ? r.projectId : input.jobIds.get(str(r.jobNumber)));
-  const jobHref = (jobNumber: string) => {
-    const id = input.jobIds.get(jobNumber);
-    return id ? `/projects/${encodeURIComponent(id)}` : undefined;
-  };
+  const hrefOf = (id: string | undefined) => (id ? `/projects/${encodeURIComponent(id)}` : undefined);
+  const jobHref = (jobNumber: string) => hrefOf(input.jobIds.get(jobNumber));
   const days = input.windowDays;
 
   // ---- the rows of every tab, as the board's lists read them (before the search and the filters)
@@ -265,7 +307,7 @@ export function indexValues(input: IndexInput): Bag {
     const b = balanceOf(str(r.balance));
     const hasContract = r.contract !== null && r.contract !== undefined;
     return {
-      n: jobNo(str(r.jobNumber)), id: str(r.jobNumber), href: jobHref(str(r.jobNumber)), addr: orWord(r.address, NO_ADDRESS), where: "", customer: str(r.customer),
+      n: jobNo(str(r.jobNumber)), id: str(r.jobNumber), href: hrefOf(idOf(r)), addr: orWord(r.address, NO_ADDRESS), where: "", customer: str(r.customer),
       sid, sym: !!sid, step: orWord(step, UNKNOWN), who: orWord(r.accountable), last: whenOf(str(r.lastWorked), now, tz), lastK: str(r.lastWorked),
       source: orWord(r.source), year: yearOf(str(r.lastWorked), tz), contract: hasContract ? str(r.contract) : "none yet", cCls: hasContract ? "sv-r sv-num" : "sv-r",
       bal: b.bal, balCls: b.cls, stepIx: Object.keys(STEP_LABELS).indexOf(sid),
@@ -335,7 +377,7 @@ export function indexValues(input: IndexInput): Bag {
 
   const canRestoreRetired = mayRetire(viewer.role);
   const archiveAll = load("archive").rows.map((r) => ({
-    id: str(r.jobNumber), href: jobHref(str(r.jobNumber)), addr: orWord(r.address, NO_ADDRESS), customer: str(r.customer), why: orWord(REASON_LABEL[str(r.reason)] ?? humanize(str(r.reason)), UNKNOWN),
+    id: str(r.jobNumber), href: hrefOf(idOf(r)), addr: orWord(r.address, NO_ADDRESS), customer: str(r.customer), why: orWord(REASON_LABEL[str(r.reason)] ?? humanize(str(r.reason)), UNKNOWN),
     who: NOT_ON_FILE, on: dayText(str(r.retiredAt), now, tz), until: UNKNOWN, canRestore: canRestoreRetired,
     restore: (e: unknown) => act.openReason?.("restore-retired", str(r.jobNumber), e), del: (e: unknown) => act.openReason?.("delete", str(r.jobNumber), e), purge: noop,
   }));
@@ -370,15 +412,14 @@ export function indexValues(input: IndexInput): Bag {
   const noun0 = row0[2];
   const noun = total === 1 ? noun0.replace(/ies\b/, "y").replace(/(job|customer|document|photo|record)s\b/, "$1") : noun0;
   const what = noun0;
-  const oldOn = owner && !!ui.old;
   const count = !ready
     ? ""
     : cur === "deleted" && oldOn
-      ? `${shown} deleted more than ${spanWord(days)} ago`
+      ? oldCount(shown, days)
       : narrowed
         ? `${shown} of ${total} ${noun}` + (q ? (shown === 1 ? " matches “" : " match “") + q + "”" : " shown")
         : `${total} ${noun}`;
-  const emptyText = cur === "deleted" && oldOn ? `No job was deleted more than ${spanWord(days)} ago.` : total === 0 && !narrowed ? (cur === "archive" ? "Nothing retired." : cur === "deleted" ? "Nothing deleted." : "Nothing on file yet.") : "Nothing matches. Check the spelling or try the address.";
+  const emptyText = cur === "deleted" && oldOn ? oldNone(days) : total === 0 && !narrowed ? (cur === "archive" ? "Nothing retired." : cur === "deleted" ? "Nothing deleted." : "Nothing on file yet.") : "Nothing matches. Check the spelling or try the address.";
   const tabHref = (t: TabKey) => hashOf(t, ui.q ?? "", ui.src ?? "");
 
   const sel = (k: keyof IndexUi) => (e: { target?: { value?: string } }) => act.patch?.({ [k]: e?.target?.value ?? "" } as Partial<IndexUi>);
@@ -417,11 +458,13 @@ export function indexValues(input: IndexInput): Bag {
 
   // ---- the duplicates rail (Owner): the same name on two customer records
   const dups = input.dups ?? [];
-  const dupLive = dups.find((d) => !(ui.notDup ?? []).includes(d.key));
+  // The pair just merged is still in the customers read until it is read again: it is not offered again. The rail's Undo shows when no other pair is
+  // left (the toast carries Undo otherwise).
+  const dupLive = dups.find((d) => !(ui.notDup ?? []).includes(d.key) && d.key !== ui.merged?.key);
   // A customers read that has not arrived or failed draws no rail: "no possible duplicates" is only said when the read answered.
   const dupOk = input.dupState === "ready";
   const pgDup = {
-    open: dupOk && !ui.merged && !!dupLive, merged: !!ui.merged, none: dupOk && !ui.merged && !dupLive, why: dupLive?.why ?? "",
+    open: dupOk && !!dupLive, merged: !!ui.merged && !(dupOk && dupLive), none: dupOk && !ui.merged && !dupLive, why: dupLive?.why ?? "",
     recs: (dupLive?.recs ?? []).map((d) => ({ ...d })), mergedText: ui.merged?.text ?? "",
   };
 
@@ -464,11 +507,11 @@ export function indexValues(input: IndexInput): Bag {
     pgPStateOpts: opt("All states", [["phone", "Not backed up yet"], ["uploaded", "Uploaded"]]),
     pgPFiltOn: pFiltOn, pgPFiltClear: () => act.patch?.({ pJob: "", pStage: "", pState: "" }), pgPhGroups: photoGroups,
     // Warranties, archive, deleted
-    pgWRows: warrantiesShown, pgARows: archiveShown, pgArchActs: archiveAll.some((a) => a.canRestore) || owner, pgXRows: oldOn ? [] : deletedShown,
+    pgWRows: warrantiesShown, pgARows: archiveShown, pgArchActs: archiveAll.some((a) => a.canRestore) || owner, pgXRows: deletedShown,
     kitChips: { WARRANTY: chip("Labor warranty years", "Carson", warrantySet), RETJOBS: chip("Record retention (jobs)", "counsel", false) },
     // The duplicates rail
     pgDup,
-    pgDupCompare: () => dupLive && act.dupCompare?.(dupLive),
+    pgDupCompare: (e?: unknown) => dupLive && act.dupCompare?.(dupLive, e),
     pgDupNot: () => dupLive && act.dupNot?.(dupLive),
     pgDupUndo: () => act.dupUndo?.(),
     // Delete for good
@@ -477,6 +520,8 @@ export function indexValues(input: IndexInput): Bag {
     pgExOpen: (e: unknown) => act.exOpen?.(e), pgEx, pgExGo: () => act.exGo?.(),
   };
   if (ui.reason) Object.assign(out, reasonBag(ui.reason, act));
+  const cmpPair = ui.cmp ? dups.find((d) => d.key === ui.cmp!.key) : undefined;
+  if (ui.cmp && cmpPair) Object.assign(out, mergeBag(cmpPair, ui.cmp, owner, online, act));
   return out;
 }
 

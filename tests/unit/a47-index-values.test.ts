@@ -11,8 +11,9 @@ import { describe, expect, it } from "vitest";
 import { sampleSentinels } from "../../scripts/words-check.mjs";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import type { TabKey, TabLoad } from "../../app/pages/index/client";
-import { archiveNote, deletedNote, indexUndrawn, indexValues, oldLabel, readHash, tabOf, tabsFor, type DupPair, type IndexInput } from "../../app/pages/index/values";
+import { archiveNote, deletedNote, indexUndrawn, indexValues, jobIdsOf, oldLabel, readHash, tabOf, tabsFor, type DupPair, type IndexInput } from "../../app/pages/index/values";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Index";
+import { Sheets } from "../../app/ui/generated/_shell/Sheets";
 import type { Bag } from "../../app/ui/runtime";
 import { parseHtml, selectAll } from "../support/mini-select";
 
@@ -219,5 +220,102 @@ describe("the Index values builder (A47)", () => {
       }
       expect(selectAll(parseHtml(html), sels.join(", ")).length, `${viewer.seat} ${tab}`).toBeGreaterThanOrEqual(want);
     }
+  });
+});
+
+describe("the Index reviewed (A47 P review)", () => {
+  const WITH_IDS = (): Partial<Record<TabKey, TabLoad>> => {
+    const t = TABS_DATA();
+    return {
+      ...t,
+      jobs: ready(t.jobs!.rows.map((r) => ({ ...r, projectId: "pid-" + String(r.jobNumber) }))),
+      archive: ready(t.archive!.rows.map((r) => ({ ...r, projectId: "pid-" + String(r.jobNumber) }))),
+      deleted: ready(t.deleted!.rows.map((r) => ({ ...r, projectId: "pid-" + String(r.jobNumber) }))),
+    };
+  };
+
+  it("takes a job's id from its own row: the open link, and the ids for Delete, Restore and Delete for good, with nothing from /api/projects", () => {
+    const tabs = WITH_IDS();
+    const jobs = build({ tabs, jobIds: new Map() }).pgJRows as Array<{ id: string; href?: string }>;
+    expect(jobs.find((r) => r.id === "P-2042")!.href).toBe("/projects/pid-P-2042");
+    expect((build({ tabs, jobIds: new Map(), tab: "archive" }).pgARows as Array<{ href?: string }>)[0]!.href).toBe("/projects/pid-P-2030");
+    // The ids the page acts on take in the Deleted rows (a deleted job is not in /api/projects); the ids the links use do not (a deleted job has no page to open).
+    const act = jobIdsOf(tabs, ["jobs", "archive", "deleted"]);
+    expect(act.get("P-2020")).toBe("pid-P-2020");
+    expect(act.get("P-2042")).toBe("pid-P-2042");
+    expect(jobIdsOf(tabs).has("P-2020")).toBe(false);
+    expect(jobIdsOf(tabs).get("P-2030")).toBe("pid-P-2030");
+    // A row without an id adds nothing.
+    expect(jobIdsOf(TABS_DATA(), ["jobs", "archive", "deleted"]).size).toBe(0);
+  });
+
+  it("shows the deleted jobs past the restore window when the chip is on, and nothing of the other read while it is under way", () => {
+    const older = { state: "ready" as const, older: true, rows: [{ jobNumber: "P-1990", what: "9 Old Rd · Pat Example", deletedBy: "Test Owner", deletedAt: "2026-01-02T18:00:00.000000Z", restorableUntil: "2026-04-02T18:00:00.000000Z" }], amountsWithheld: false, canOpenPhotos: null };
+    const b = build({ tab: "deleted", tabs: { ...TABS_DATA(), deleted: older }, ui: { old: true } });
+    const rows = b.pgXRows as Array<{ id: string; until: string; restore: unknown; purge: unknown }>;
+    expect(rows.map((r) => r.id)).toEqual(["P-1990"]);
+    expect(typeof rows[0]!.restore).toBe("function");
+    expect(typeof rows[0]!.purge).toBe("function");
+    expect(b.pgCount).toBe("1 deleted more than 90 days ago");
+    expect(b.pgAny).toBe(true);
+    // Chip on, but the rows held are the in-window read: not drawn as the old ones.
+    const stale = build({ tab: "deleted", ui: { old: true } });
+    expect(stale.pgXRows).toEqual([]);
+    expect([stale.pgLoading, stale.pgNone]).toEqual([true, false]);
+    // Chip off while the old read is held: the same.
+    const back = build({ tab: "deleted", tabs: { ...TABS_DATA(), deleted: older } });
+    expect(back.pgXRows).toEqual([]);
+    expect(back.pgLoading).toBe(true);
+    // Chip on and nothing past the window: said so.
+    const none = build({ tab: "deleted", tabs: { ...TABS_DATA(), deleted: { ...older, rows: [] } }, ui: { old: true } });
+    expect(none.pgNoneText).toBe("No job was deleted more than 90 days ago.");
+  });
+
+  const PAIR2: DupPair = {
+    key: "c>d", why: "The same name on two records", ids: ["c", "d"], revisions: [3, 4], names: ["Sam Sample", "Sam Sample"],
+    recs: [{ id: "P-2050", href: "/team/customers?customer=c", name: "Sam Sample", where: "50 Example Ave", phone: "2 jobs", step: "Quote" }, { id: "no job yet", href: "/team/customers?customer=d", name: "Sam Sample", where: "", phone: "1 job", step: "no job yet" }],
+  };
+
+  it("opens the compare sheet on Compare and merge, and merges only on its Merge, the record picked kept", () => {
+    const calls: string[] = [];
+    const act = { dupCompare: (p: DupPair) => calls.push("compare " + p.key), dupPick: (n: 0 | 1) => calls.push("pick " + n), dupMerge: (p: DupPair, keep: 0 | 1) => calls.push(`merge ${p.key} keep ${keep}`) };
+    // The rail's button only opens the sheet.
+    (build({ actions: act }).pgDupCompare as () => void)();
+    expect(calls).toEqual(["compare a>b"]);
+    // The sheet reads both records and merges on its own button.
+    const b = build({ actions: act, ui: { cmp: { key: "a>b", keep: 1, busy: false } } });
+    expect(b.kitSheetS).toBe(true);
+    expect(b.kitSheetId).toBe("P-126");
+    expect(b.kitOn).toEqual({ P126: true });
+    expect(b.kitG.recs.map((r: { name: string; job: string; pressed: string }) => [r.name, r.job, r.pressed])).toEqual([
+      ["Robin Example", "P-2042 · 42 Example Ave · Open", "false"], ["Robin Example", "P-2043 · 43 Example Ave · Open", "true"],
+    ]);
+    expect([b.kitG.canMerge, b.kitG.noMerge, b.kitG.label]).toEqual([true, false, "Merge"]);
+    b.kitG.recs[0].pick();
+    b.kitGSave();
+    expect(calls.slice(1)).toEqual(["pick 0", "merge a>b keep 1"]);
+    expect(build({ ui: { cmp: { key: "a>b", keep: 0, busy: true } } }).kitG.label).toBe("Merging…");
+    expect(build({ ui: { cmp: { key: "a>b", keep: 0, busy: true } } }).kitBusy).toBe(true);
+    expect(build({ online: false, ui: { cmp: { key: "a>b", keep: 0, busy: false } } }).kitBusy).toBe(true);
+    // The generated sheet draws both records from those keys; no sheet is drawn for a pair that is gone.
+    const html = renderToStaticMarkup(createElement("div", null, Sheets(b)));
+    expect(html).toContain("Keep this record");
+    expect(html).toContain("P-2043 · 43 Example Ave · Open");
+    expect(build({ ui: { cmp: { key: "zzz", keep: 0, busy: false } } }).kitG).toBeUndefined();
+    expect(build().kitG).toBeUndefined();
+  });
+
+  it("shows the next pair after a merge, and the rail's Undo only when no other pair is left", () => {
+    const merged = { text: "Kept the record for Robin Example.", undo: () => {} };
+    // The merged pair is still in the customers read until it is read again: it is not offered again.
+    const only = build({ ui: { merged: { ...merged, key: "a>b" } } }).pgDup;
+    expect(only).toMatchObject({ open: false, merged: true, none: false });
+    const next = build({ dups: [DUP, PAIR2], ui: { merged: { ...merged, key: "a>b" } } });
+    expect(next.pgDup).toMatchObject({ open: true, merged: false, none: false, why: "The same name on two records" });
+    expect(next.pgDup.recs.map((r: { id: string }) => r.id)).toEqual(["P-2050", "no job yet"]);
+    // Compare opens the next pair, not the merged one.
+    let got = "";
+    (build({ dups: [DUP, PAIR2], ui: { merged: { ...merged, key: "a>b" } }, actions: { dupCompare: (p) => (got = p.key) } }).pgDupCompare as () => void)();
+    expect(got).toBe("c>d");
   });
 });

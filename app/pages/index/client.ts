@@ -17,6 +17,8 @@ export interface TabLoad {
   amountsWithheld: boolean;
   /** Photos: whether this role may open an original at all. */
   canOpenPhotos: boolean | null;
+  /** The Deleted tab: whether this read was the one for jobs past the restore window (`?older=true`). */
+  older?: boolean;
 }
 
 export const NOT_LOADED: TabLoad = { state: "loading", rows: [], amountsWithheld: false, canOpenPhotos: null };
@@ -31,9 +33,9 @@ interface TabBody {
 export async function loadTab(tab: TabKey, older = false): Promise<TabLoad> {
   try {
     const b = await api<TabBody>("GET", `/api/index/${tab}${older ? "?older=true" : ""}`);
-    return { state: "ready", rows: b.rows, amountsWithheld: !!b.amountsWithheld, canOpenPhotos: b.canOpenPhotos ?? null };
+    return { state: "ready", rows: b.rows, amountsWithheld: !!b.amountsWithheld, canOpenPhotos: b.canOpenPhotos ?? null, older };
   } catch {
-    return { state: "unavailable", rows: [], amountsWithheld: false, canOpenPhotos: null };
+    return { state: "unavailable", rows: [], amountsWithheld: false, canOpenPhotos: null, older };
   }
 }
 
@@ -43,8 +45,9 @@ interface ProjectRow {
 }
 
 /**
- * Job number to the job's id, from the lists the job routes answer (open and retired jobs). The Index's own rows carry the job number only,
- * and the delete, restore and purge routes take the id. A list that fails gives what the other gave; a job in neither (a deleted one) is not here.
+ * Job number to the job's id, from the lists the job routes answer (open and retired jobs). The Index's own Jobs, Archive and Deleted rows carry
+ * `projectId` (the page takes the ids it acts on from them); this read adds the ids the other tabs' job links need (Properties and Warranties name a
+ * job by its number only). A list that fails gives what the other gave.
  */
 export async function loadJobIds(): Promise<Map<string, string>> {
   const out = new Map<string, string>();

@@ -60,9 +60,9 @@ const LET_IN_MAPS: Record<string, readonly string[]> = {
 const LET_IN_CUSTOMERS: Record<string, readonly string[]> = {
   "app/pages/team/customers/CustomersPage.tsx": ["app/ui/generated/_pages/TeamHub-Customers", "app/ui/generated/_pages/CustomerDrawer"],
 };
-/** A47: the Index page's generated page parts and the kit block (K6, the reason dialog), by exact file and only from the one file that draws them. */
+/** A47: the Index page's generated page parts, the kit block (K6, the reason dialog) and the shared Sheets block (P-126, the compare sheet), by exact file and only from the one file that draws them. */
 const LET_IN_INDEX: Record<string, readonly string[]> = {
-  "app/pages/index/IndexPage.tsx": ["app/ui/generated/_pages/Index", "app/ui/generated/_shell/Kit"],
+  "app/pages/index/IndexPage.tsx": ["app/ui/generated/_pages/Index", "app/ui/generated/_shell/Kit", "app/ui/generated/_shell/Sheets"],
 };
 const FORBIDDEN = [/app\/ui\/legacy\b/, /(^|\/)legacy\/[^"']*\.logic/, /fixtures\/canvas\b/, /(^|\/)ui\/dc(\.ts)?$/, /^draft(\/|$)/, /ui\/generated\b/, /^app\/sample(\/|$)/];
 

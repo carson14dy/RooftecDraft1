@@ -5825,5 +5825,12 @@
  "app.index-loading-photos": "Cargando fotos…",
  "app.index-loading-warranties": "Cargando garantías…",
  "app.index-loading-retired-jobs": "Cargando trabajos retirados…",
- "app.index-loading-deleted-records": "Cargando registros eliminados…"
+ "app.index-loading-deleted-records": "Cargando registros eliminados…",
+ "app.index-retired-jobs-stay-restore-window": "Los trabajos retirados se quedan aquí durante el período de restauración. Conservación después del período de restauración:",
+ "app.index-deleted-jobs-stay-restore-window": "Los trabajos eliminados se quedan en esta lista durante el período de restauración. Después, el Propietario o un Administrador aún puede restaurar uno en “Eliminados hace más del período de restauración”. Eliminar para siempre pide su número P.",
+ "app.index-deleted-more-than-restore-window": "Eliminados hace más del período de restauración",
+ "app.index-deleted-more-than-restore-window-count": "{1#} eliminados hace más del período de restauración",
+ "app.index-no-job-deleted-more-than-restore-window": "Ningún trabajo se eliminó hace más del período de restauración.",
+ "app.index-the-file-could-not-be-made": "No se pudo crear el archivo. No se guardó nada.",
+ "app.index-close-merge-two-records": "Cerrar unir dos registros"
 }

@@ -5825,5 +5825,12 @@
  "app.index-loading-photos": "Loading photos…",
  "app.index-loading-warranties": "Loading warranties…",
  "app.index-loading-retired-jobs": "Loading retired jobs…",
- "app.index-loading-deleted-records": "Loading deleted records…"
+ "app.index-loading-deleted-records": "Loading deleted records…",
+ "app.index-retired-jobs-stay-restore-window": "Retired jobs stay here for the restore window. Retention after the restore window:",
+ "app.index-deleted-jobs-stay-restore-window": "Deleted jobs stay in this list for the restore window. After that the Owner or an Admin can still restore one under “Deleted more than the restore window ago”. Delete for good asks for its P-number.",
+ "app.index-deleted-more-than-restore-window": "Deleted more than the restore window ago",
+ "app.index-deleted-more-than-restore-window-count": "{1#} deleted more than the restore window ago",
+ "app.index-no-job-deleted-more-than-restore-window": "No job was deleted more than the restore window ago.",
+ "app.index-the-file-could-not-be-made": "The file could not be made. Nothing was saved.",
+ "app.index-close-merge-two-records": "Close merge two records"
 }

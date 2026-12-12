@@ -26,6 +26,7 @@ Skill stack: Feature build, screen port
 - **The size rule** (plan :1177): `Project-Closeout` page logic is 36,617 bytes, under 40,960. No split.
 
 ## Pull requests (one bounded task each)
+0. **A37 engine follow-up** (this branch, `claude/a37-closeout-screen`): the brief, the proof tests and the two server fixes above.
 1. **A37 re-pin** (P0, its own pull request, from main): `design/canvas/v1/Project-Closeout.dc.html`, with PR 95's rules in full. Literals on the generated board (`app/ui/generated/_pages/Project-Closeout.tsx`):
    - "As of 10:12 am" (:193);
    - "Carson changed this at 10:09 am" (:823, :935, :1037, :1112, :1192, :1260, :1314), reusing the `pgStaleLine` / `pgAsOfText` names from the Production and Materials re-pins;
@@ -52,6 +53,26 @@ Skill stack: Feature build, screen port
 | Project summary | `readiness.read` | `GET /projects/:id/summary` (`server/project-summary.ts:27`) |
 | Storm watch toggle | A41 | `POST /maps/watched` (`server/map/watched.ts:180,187`) |
 | Follow-up task | written by the close | no route (`CLOSEOUT_FOLLOW_UP_DAYS = 30`, `closeout.ts:79`) |
+
+## Proof results (2026-12-12, `tests/integration/a37-closeout-proof.test.ts`)
+- **Every clause of plan :1726-1729 now has a named test.** Most are in `a37-closeout-engine`; the proof file adds the missing ones: follow-ups stay drafts, the Admin's certificate, the lien "unknown" for every role, and the two-General-contractor writes.
+- **Read per role:**
+  - the closeout read answers the Owner, Admins, the Project manager, Sales and the General contractor (Crew 403);
+  - each role gets the same close-blocking reasons and wording, with no figure;
+  - money goes to the Owner and Admins only;
+  - no customer name or phone appears in any closeout, summary or overview body.
+- **Lien dates** come from `GET /projects/:id/overview`, which carries them to every role but Crew. The closeout read has none; the screen reads the overview.
+- **Completion:** physical completion is `closeout.manage` plus the General contractor's job scope; paperwork is `closeout.paperwork`; close is `job.close`.
+- **Two server gaps, fixed in an engine follow-up on this branch before the screen** (decision, 2026-12-12):
+  1. with two or more General contractors, even the assigned one could not create a callback;
+  2. the closeout read gave the Owner no "job has a seller" fact for the W52 line.
+- **Not changed:**
+  - reads are not scoped per job (Sales on another seller's job and an unassigned General contractor read the page), as elsewhere in the app;
+  - the warranty record (product, color, labor years) is `closeout.manage`, so the General contractor may enter it, since Closeout is "Full" for him;
+  - the certificate and warranty documents stay `closeout.paperwork`, for the Owner and Admins.
+
+  "The Owner or an Admin makes the certificate and the warranty" in the Goal means those documents.
+- **The certificate and warranty PDFs** open for every reader of the closeout page (`closeout.read`). The page follows the Index rule above and offers no link to Sales or the Project manager. The route itself stays as it is: open item `docs/plan/open-items.md:318`.
 
 ## Rules the screen proves (plan :1726-1729)
 - **Lien dates.** The lien dates equal the domain's.

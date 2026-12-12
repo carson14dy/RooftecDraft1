@@ -36,7 +36,7 @@ interface Selection {
   buildings: Array<{ id: string; primaryUse: string | null; sqFeet: number | null; status: Status | null; statusWords: string; assignedTo: string | null; notes: number }>;
   shown: number;
   total: number;
-  byStatus: Record<Status, number>;
+  byStatus: Partial<Record<Status, number>>;
   limit: number;
   words: { selection: string; notALead: string };
   credit: string;

@@ -5901,5 +5901,9 @@
  "app.the-app-does-not-draw-this-file-download-it-to-open-it": "La aplicación no muestra este archivo. Descárguelo para abrirlo.",
  "app.this-document-could-not-be-read": "No se pudo leer este documento.",
  "app.try-again-in-a-moment-or-use-back": "Intente de nuevo en un momento, o use Atrás.",
- "app.close-left-off-this-document": "Cerrar lo que quedó fuera de este documento"
+ "app.close-left-off-this-document": "Cerrar lo que quedó fuera de este documento",
+ "app.notice-work-order-published": "Se publicó una nueva orden de trabajo para {1}.",
+ "app.notice-readiness-signed": "Se firmó que el trabajo {1} está listo para empezar.",
+ "app.settings-work-orders-published-on-your-jobs": "Órdenes de trabajo publicadas en sus trabajos",
+ "app.settings-readiness-signed-on-a-job": "Firma de que un trabajo está listo"
 }

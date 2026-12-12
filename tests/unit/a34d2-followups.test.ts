@@ -111,14 +111,33 @@ describe("hand-over follow-ups on an electronic hand-over (was DeliveriesLog's M
     ]);
     expect(sent!.line).toMatch(/^Sent to the customer, \S/);
     expect(sent!.line).not.toContain("confirmed by");
-    expect(confirmed!.line).toMatch(/^Sent to the customer, .+, confirmed by Sam Admin$/);
-    expect(handed!.line).toMatch(/^Handed over by Wren Tester, .+\. Awaiting your confirmation$/);
-    expect(failed!.line).toBe("Failed to send: mailbox full");
-    expect(failedNone!.line).toBe("Failed to send: unknown");
+    expect(confirmed!.line).toMatch(/^Sent to the customer, .+, confirmed by Sam Admin\. Link works until the end of Dec 30, 2026$/);
+    expect(handed!.line).toMatch(/^Handed over by Wren Tester, .+\. Awaiting your confirmation\. Link works until the end of Dec 30, 2026$/);
+    expect(failed!.line).toBe("Failed to send: mailbox full. Link works until the end of Dec 30, 2026");
+    expect(failedNone!.line).toBe("Failed to send: unknown. Link works until the end of Dec 30, 2026");
     expect(qMail!.acts).toEqual([]);
-    expect(qMail!.line).toMatch(/^Approved by Wren Tester, .+ Use Send by email or Send by text on the paper to hand this over\.$/);
+    expect(qMail!.line).toMatch(/^Approved by Wren Tester, .+\. Link works until the end of Dec 30, 2026\. Use Send by email or Send by text on the paper to hand this over\.$/);
     expect(qPerson!.acts.map((a) => a.label)).toEqual(["Mark handed"]);
     expect(qPerson!.line).not.toContain("Send by email");
+  });
+
+  it("round 3: a hand-over with a link says the link's state (live until the end of its day, or revoked), one with no link says nothing about one, and a missing time never leaves an empty slot", () => {
+    const [live, revoked, none, person, noTime, noTimeBy, queuedNoLink] = handRows([
+      del(1, { status: "sent", sentAt: "2026-12-06T18:00:00Z" }), del(2, { status: "sent", sentAt: "2026-12-06T18:00:00Z", link: { linkId: id(91), expiresOn: null, revoked: true } }),
+      del(3, { status: "sent", sentAt: "2026-12-06T18:00:00Z", link: null }),
+      del(4, { channel: "in_person", status: "sent", sentAt: "2026-12-05T18:00:00Z" }),
+      del(5, { status: "sent", sentAt: null, handed: null }), del(6, { status: "sent", sentAt: null, handed: null, outcome: { userId: "u2", name: "Sam Admin", at: "2026-12-06T19:00:00Z" } }),
+      del(7, { status: "queued", handed: null, link: null }),
+    ]);
+    expect(live!.line).toMatch(/\. Link works until the end of Dec 30, 2026$/);
+    expect(revoked!.line).toMatch(/\. Link revoked$/);
+    expect(revoked!.line).not.toContain("Link works");
+    expect(none!.line).not.toContain("Link");
+    expect(person!.line).toMatch(/^Handed in person by Wren Tester, .+\. Link works until the end of Dec 30, 2026$/);
+    expect(noTime!.line).toBe("Sent to the customer, time not recorded. Link works until the end of Dec 30, 2026");
+    expect(noTimeBy!.line).toBe("Sent to the customer, time not recorded, confirmed by Sam Admin. Link works until the end of Dec 30, 2026");
+    expect([noTime!.line, noTimeBy!.line].join("|")).not.toContain(", ,");
+    expect(queuedNoLink!.line).toMatch(/^Approved by Wren Tester, [^.]+ Use Send by email/);
   });
 
   it("the page draws them (page-owned) for the Owner or an Admin on a handed email hand-over, and none for a hand-over in person, a manager who cannot manage or a sent one with no live link", () => {

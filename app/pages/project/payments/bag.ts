@@ -629,13 +629,15 @@ function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: 
   const done = d.status === "sent" || d.status === "handed";
   const state = d.status === "draft" ? t("Draft") : d.status === "queued" ? t("Approved") : done ? t("Handed") : statusText(d);
   const who = (p: { name: string | null } | null) => p?.name ?? t("a former member");
+  // A time the server did not send is said so, never left as an empty slot ("Sent to the customer, , confirmed by …").
+  const sentWhen = momentText(d.sentAt ?? d.handed?.at, zone) || t("time not recorded");
   const line = d.status === "draft" ? tp("Draft saved by {1}, {2}", who(d.created), momentText(d.created?.at, zone))
     : d.status === "queued" ? tp("Approved by {1}, {2}", who(d.approved), momentText(d.approved?.at, zone))
     // An electronic hand-over (Carson's phone or mailbox) is "Sent <time>" once confirmed sent (with who confirmed), and until then "Handed" and awaiting his confirmation
     // (the old delivery log's "Sent <time>, confirmed by …"); only an in-person hand-over is "Handed in person". A failed one gives its reason.
     : d.status === "sent" && d.channel !== "in_person" ? (d.outcome
-        ? tp("Sent to the customer, {1}, confirmed by {2}", momentText(d.sentAt ?? d.handed?.at, zone), who(d.outcome))
-        : tp("Sent to the customer, {1}", momentText(d.sentAt ?? d.handed?.at, zone)))
+        ? tp("Sent to the customer, {1}, confirmed by {2}", sentWhen, who(d.outcome))
+        : tp("Sent to the customer, {1}", sentWhen))
     : d.status === "handed" && d.channel !== "in_person" ? tp("Handed over by {1}, {2}", who(d.handed ?? d.created), momentText(d.handed?.at ?? d.created?.at, zone)) + ". " + t("Awaiting your confirmation")
     : d.status === "failed" ? tp("Failed to send: {1}", d.failedReason ?? t("unknown"))
     : done ? tp("Handed in person by {1}, {2}", who(d.handed ?? d.created), momentText(d.sentAt ?? d.handed?.at ?? d.created?.at, zone))
@@ -645,8 +647,10 @@ function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: 
   const queuedElectronic = d.status === "queued" && d.channel !== "in_person";
   const acts = !manage ? [] : d.status === "draft" ? [{ label: t("Approve"), aria: t("Approve the hand-over"), popup: "false", x: "false", go: () => act.approve(d.id) }]
     : d.status === "queued" && !queuedElectronic ? [{ label: t("Mark handed"), aria: t("Mark the hand-over handed"), popup: "false", x: "false", go: () => act.handed(d.id) }] : [];
-  const pointer = queuedElectronic && manage ? " " + t("Use Send by email or Send by text on the paper to hand this over.") : "";
-  return { what, to: d.contactName, state, pill: done ? "kit-pill is-sent" : d.status === "draft" ? "kit-pill is-draft" : d.status === "queued" ? "kit-pill is-draft" : "kit-pill", line: line + pointer, acts, hasActs: acts.length > 0 };
+  // The customer link's state, on every hand-over that has a link (the old delivery log's "Link works until the end of <day>" and "Link revoked").
+  const linkLine = d.link?.revoked ? t("Link revoked") : d.link?.linkId && d.link.expiresOn ? tp("Link works until the end of {1}", dayText(d.link.expiresOn)) : "";
+  const pointer = queuedElectronic && manage ? (linkLine ? ". " : " ") + t("Use Send by email or Send by text on the paper to hand this over.") : "";
+  return { what, to: d.contactName, state, pill: done ? "kit-pill is-sent" : d.status === "draft" ? "kit-pill is-draft" : d.status === "queued" ? "kit-pill is-draft" : "kit-pill", line: line + (linkLine ? ". " + linkLine : "") + pointer, acts, hasActs: acts.length > 0 };
 }
 
 /** The schedule sheet's starting values: the current schedule's, or the design's usual "due upon" words for the first one. */

@@ -73,6 +73,9 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
 
   // Another job: nothing of the last one stays (an open sheet, typed text, the key of an unfinished write).
   const lastJob = useRef(jobId);
+  // The job on screen right now, kept in render: a result that comes back for another job is ignored (`staleJob`).
+  const jobNow = useRef(jobId);
+  jobNow.current = jobId;
   useEffect(() => {
     if (lastJob.current === jobId) return;
     lastJob.current = jobId;
@@ -204,7 +207,9 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const tryAgain = () => {
     if (resumed.busy || !canTry.length) return;
     setResumed({ busy: true, lines: [] });
+    const startedOn = jobId;
     void runResume((...x) => fetch(...x), canTry.map((w) => ({ inboundId: w.inboundId, label: waitWhat(w) }))).then((lines) => {
+      if (jobNow.current !== startedOn) return;
       setResumed({ busy: false, lines });
       reload();
     });
@@ -221,13 +226,18 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     }
     fuBusy.current = true;
     setFu({ busy: d.id, msg: {} });
+    const startedOn = jobId;
     void runFollowStep((...x) => fetch(...x), d, s)
       .then((o) => {
+        // The person moved to another job meanwhile: this answer is for the last one and shows nothing here.
+        if (jobNow.current !== startedOn) return;
         setFu({ busy: "", msg: o.done ? {} : { [d.id]: o.msg ?? "" } });
         if (o.done) say(o.notice);
         if (o.done || o.reload) reload();
       })
-      .finally(() => (fuBusy.current = false));
+      .finally(() => {
+        if (jobNow.current === startedOn) fuBusy.current = false;
+      });
   };
   const askPaper = ask ? paperOf(ask.doc, ask.channel) : null;
   const askHanded = ask && askPaper?.doc && askPaper.entry ? handedOf(askPaper.doc, ask.channel, askPaper.entry.recipients) : null;

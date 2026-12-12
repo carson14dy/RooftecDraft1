@@ -5990,5 +5990,6 @@
  "app.sent-to-the-customer-x-confirmed-by-x": "Sent to the customer, {1}, confirmed by {2}",
  "app.awaiting-your-confirmation": "Awaiting your confirmation",
  "app.failed-to-send-x": "Failed to send: {1}",
- "app.use-send-by-email-or-send-by-text-on-the-paper-to-hand-this-over": "Use Send by email or Send by text on the paper to hand this over."
+ "app.use-send-by-email-or-send-by-text-on-the-paper-to-hand-this-over": "Use Send by email or Send by text on the paper to hand this over.",
+ "app.link-works-until-the-end-of-x": "Link works until the end of {1}"
 }

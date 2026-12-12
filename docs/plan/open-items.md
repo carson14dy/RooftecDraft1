@@ -375,6 +375,8 @@ Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on 
 
 After ticket 2b: the ledger row has no link key (the receipt is named in the row's text and opened from the Documents card); "Hand over in person…" has no gate key, so on a cancelled agreement it still draws, says a hand-over cannot be made there, and opens nothing. A design key for each lets the page draw the link and hide the button.
 
+A queued electronic hand-over whose Send by email and Send by text buttons are gone (consent withdrawn, recipient gone) is stuck: its row says to use those buttons, and `server/deliveries.ts` has no cancel route for a queued delivery (approve, handoff and outcome only; the old screen offered none), so the person cannot cancel it. Needs a server route (Carson's call), then a page-owned "Cancel this hand-over" for the Owner or an Admin (A34d2 review round 3, 2026-12-12).
+
 ## A29 screen (2026-12-10)
 
 Held controls (drawn by the design, not live), each waiting on the item named:

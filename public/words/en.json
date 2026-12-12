@@ -6799,5 +6799,6 @@
  "app.back-online-1-door-result-sent-x-door-results-held": "Back online. 1 door result sent, {1#} door results held.",
  "app.back-online-x-door-results-sent": "Back online. {1#} door results sent.",
  "app.back-online-x-door-results-sent-1-door-result-held": "Back online. {1#} door results sent, 1 door result held.",
- "app.back-online-x-door-results-sent-x-door-results-held": "Back online. {1#} door results sent, {2#} door results held."
+ "app.back-online-x-door-results-sent-x-door-results-held": "Back online. {1#} door results sent, {2#} door results held.",
+ "app.sign-in-first": "Sign in first."
 }

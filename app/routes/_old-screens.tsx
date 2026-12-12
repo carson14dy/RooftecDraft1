@@ -12,6 +12,7 @@ import font700 from "@fontsource/plus-jakarta-sans/latin-700.css?url";
 import font800 from "@fontsource/plus-jakarta-sans/latin-800.css?url";
 
 import { OldScreenWords } from "../shell/old-words";
+import { StatusLine } from "../shell/route-error";
 import oldStyles from "../styles/old/app.css?url";
 
 // The typeface is bundled with the app (no font service), so screens work offline once loaded.
@@ -36,10 +37,12 @@ export function ErrorBoundary() {
   const error = useRouteError();
   console.error(error);
   if (isRouteErrorResponse(error)) {
+    // The layout's own walk is replaced by this boundary, so it is mounted here (a signed-out visitor has no language: it does nothing).
     return (
-      <h1 style={{ fontSize: "24px" }}>
-        {error.status} {error.statusText}
-      </h1>
+      <>
+        <OldScreenWords />
+        <StatusLine status={error.status} statusText={error.statusText} />
+      </>
     );
   }
   const stack = error instanceof Error ? error.stack : new Error(error == null ? "Unknown Error" : String(error)).stack;

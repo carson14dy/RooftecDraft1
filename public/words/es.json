@@ -6799,5 +6799,6 @@
  "app.back-online-1-door-result-sent-x-door-results-held": "De nuevo en línea. 1 resultado de puerta enviado, {1#} resultados de puerta retenidos.",
  "app.back-online-x-door-results-sent": "De nuevo en línea. {1#} resultados de puerta enviados.",
  "app.back-online-x-door-results-sent-1-door-result-held": "De nuevo en línea. {1#} resultados de puerta enviados, 1 resultado de puerta retenido.",
- "app.back-online-x-door-results-sent-x-door-results-held": "De nuevo en línea. {1#} resultados de puerta enviados, {2#} resultados de puerta retenidos."
+ "app.back-online-x-door-results-sent-x-door-results-held": "De nuevo en línea. {1#} resultados de puerta enviados, {2#} resultados de puerta retenidos.",
+ "app.sign-in-first": "Inicie sesión primero."
 }

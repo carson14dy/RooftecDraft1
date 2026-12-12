@@ -228,7 +228,8 @@ export function CanvassPhonePage() {
       setNetOn(true);
       setNetFail(false);
       live.current.online = true;
-      void runSync().then(() => refresh());
+      // The signal is back: send now, not when an earlier backoff (up to an hour) runs out.
+      void runSync(true).then(() => refresh());
     };
     const off = () => setNetOn(false);
     const visible = () => {

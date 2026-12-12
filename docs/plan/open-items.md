@@ -404,3 +404,13 @@ Open items (for Carson unless noted):
 5. **The paper region does not match the design's drawn blocks** (headings, tables, totals). The paper shows the stored file's own lines (coordinator decision a, 2026-12-12). "Screen done for every document kind" is not met.
 6. **The General contractor's certificate and warranty show the customer's own name and the job address,** as the old route did. This is the customer's name, not an owner of record.
 7. **Local only:** `tests/integration/a28-job-files.test.ts`, "round-trips the name…", fails in this container identically on main (an en-dash file name, 400). Not caused by A32; CI is the record.
+
+## A48b (screen, 2026-12-12)
+
+- **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
+- **Sections off:** the W8 counts and door counts (no engine route; see A48a's W8 item), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
+- **Records export in parts:** only part 1 downloads from this page, as from Settings.
+- **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
+- **Sales on Reports (Carson):** the design draws a Sales board, plan :302 says the permission panel; a stored Reports Read gives the design's Sales board, no level gives the panel.
+- **Sample header line before hydration:** the board's sample date line is in the server HTML until hydration hides it, as on Tools and Customers.

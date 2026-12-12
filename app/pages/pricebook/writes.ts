@@ -24,14 +24,14 @@ const refuse = (message: string, code = "invalid", status = 400): Done<never> =>
 const denied = (g: Gate): Done<never> =>
   g.viewing ? refuse(t("Nothing is changed while you view as someone else."), "viewing", 403) : refuse(t("Your role does not allow this."), "forbidden", 403);
 
-async function send<T>(f: Fetch, method: string, path: string, json?: unknown): Promise<Done<T>> {
+async function send<T>(f: Fetch, method: string, path: string, json?: unknown, raw?: { body: ArrayBuffer; headers: Record<string, string> }): Promise<Done<T>> {
   let res: Response;
   try {
     res = await f(path, {
       method,
       credentials: "same-origin",
-      headers: { accept: "application/json", ...(json !== undefined ? { "content-type": "application/json" } : {}) },
-      body: json === undefined ? undefined : JSON.stringify(json),
+      headers: raw ? { accept: "application/json", ...raw.headers } : { accept: "application/json", ...(json !== undefined ? { "content-type": "application/json" } : {}) },
+      body: raw ? raw.body : json === undefined ? undefined : JSON.stringify(json),
     });
   } catch {
     return refuse(t("Nothing was saved. There is no connection."), "offline", 0);
@@ -46,6 +46,9 @@ async function send<T>(f: Fetch, method: string, path: string, json?: unknown): 
   if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`) };
   return { ok: true, body: body as T };
 }
+
+/** A POST of a file's own bytes (the price import): the headers carry the file's name and fingerprint. */
+export const sendRaw = <T>(f: Fetch, path: string, body: ArrayBuffer, headers: Record<string, string>): Promise<Done<T>> => send<T>(f, "POST", path, undefined, { body, headers });
 
 /** The dollars text a route takes ("42.50"), from what was typed ("$42.5", "1,042"); null for an empty, zero, negative or over-precise entry. Never 0. */
 export function dollarsOf(raw: string): string | null {

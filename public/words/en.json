@@ -6020,5 +6020,18 @@
  "app.the-change-to-x-is-saved": "The change to {1} is saved.",
  "app.imported-from-the-file-x": "Imported from the file {1}",
  "app.the-signed-default-is-x-x": "The signed default is {1} · {2}",
- "app.change-the-rate-x-x": "Change the rate {1}, {2}"
+ "app.change-the-rate-x-x": "Change the rate {1}, {2}",
+ "app.x-prices-imported-from-x": "{1} prices imported from {2}.",
+ "app.this-file-was-already-imported-nothing-changed": "This file was already imported. Nothing changed.",
+ "app.nothing-in-this-file-changes-a-price": "Nothing in this file changes a price.",
+ "app.importing-prices": "Importing prices",
+ "app.a-cell-that-began-with-is-kept-as-text": "a cell that began with = is kept as text",
+ "app.unknown-no-price-in-the-file": "unknown: no price in the file",
+ "app.row-x": "Row {1#}",
+ "app.this-file-cannot-be-read-as-a-price-file-x": "This file cannot be read as a price file: {1}.",
+ "app.this-file-was-already-imported-on-x-confirming-saves-nothing": "This file was already imported on {1}. Confirming saves nothing.",
+ "app.x-rows": "{1#} rows",
+ "app.supplier-prices-and-labor-rates": "Supplier prices and labor rates",
+ "app.importing": "Importing…",
+ "app.import-x-prices": "Import {1} prices"
 }

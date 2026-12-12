@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { expect, request as apiRequest, test, type Browser } from "@playwright/test";
 
 // A43b: the Pricebook screen on the live app. The Owner sets a custom rate and restores the default; a supplier price restored reads "unknown" (never $0.00, with its confirmation);
-// Sales sees no cost. Synthetic data only. Needs DATABASE_URL.
+// an import preview saves nothing and Confirm saves; Sales sees no cost. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.setTimeout(120_000);
 
@@ -32,6 +32,11 @@ test.beforeAll(async ({ baseURL }) => {
   expect(made.status(), await made.text()).toBe(201);
   const id = ((await made.json()) as { id: string }).id;
   expect((await api.post(`/api/pricebook/products/${id}/prices`, { data: { key: randomUUID(), price: "43.91", source: "receipt" } })).status()).toBe(201);
+  // One product the price import changes: its price is from before the import file's day.
+  const boot = await api.post("/api/pricebook/products", { data: { key: randomUUID(), recipeLine: "pipe_boots", packageUnit: "each", name: "E2E pipe boot" } });
+  expect(boot.status(), await boot.text()).toBe(201);
+  const bootId = ((await boot.json()) as { id: string }).id;
+  expect((await api.post(`/api/pricebook/products/${bootId}/prices`, { data: { key: randomUUID(), price: "5.00", source: "receipt", observedAt: "2026-11-20T00:00:00Z" } })).status()).toBe(201);
   await api.dispose();
   await anon.dispose();
 });
@@ -147,6 +152,63 @@ test("the Owner adds a product, enters a price, flags it stale and re-enters; a 
   await edit.getByRole("button", { name: "Save", exact: true }).click();
   await expect(edit).toHaveCount(0);
   await expect(main.locator("tr").filter({ hasText: "Synthetic underlayment (edited)" })).toContainText("$99.00 per roll");
+  await ctx.close();
+});
+
+// A synthetic price file: one price that changes, a pitch step (refused: an import never moves it) and a row for a line with no product.
+const FILE = [
+  "line,supplier,product,unit,price,price_basis,coverage,observed_on,source,source_product_id",
+  "pipe_boots,West store,E2E pipe boot,each,5.75,shelf price before rebate and tax,,2026-12-01,,SYN-1",
+  "LAB-2,West store,Pitch step,each,6.00,x,,2026-12-01,,",
+  "vents,West store,E2E vent,each,,shelf price before rebate and tax,,,,SYN-3",
+].join("\n");
+
+test("the Owner previews a price file (nothing is saved), confirms it (the price is saved), and the same file is already imported", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 6);
+  const main = page.locator("main");
+  await page.goto("/pricebook");
+  const prow = main.locator("tr").filter({ hasText: "E2E pipe boot" });
+  await expect(prow).toContainText("$5.00 each");
+  const choose = async () => {
+    await main.getByRole("button", { name: "Import prices…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Import prices" });
+    await expect(dlg).toContainText("No file chosen.");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), dlg.getByRole("button", { name: "Choose a file…" }).click()]);
+    await chooser.setFiles({ name: "synthetic-prices.csv", mimeType: "text/csv", buffer: Buffer.from(FILE) });
+    await expect(dlg).toContainText("synthetic-prices.csv");
+    await dlg.getByRole("button", { name: "Read the file" }).click();
+    return dlg;
+  };
+
+  // The preview names what would change and what is refused, and saves nothing: closing the sheet leaves the price as it was.
+  let dlg = await choose();
+  await expect(dlg).toContainText("Matched and changed · 1");
+  await expect(dlg).toContainText("E2E pipe boot · West store");
+  await expect(dlg).toContainText("$5.00 → $5.75 each");
+  await expect(dlg).toContainText("Could not be read · 2");
+  await expect(dlg).toContainText("never changed by an import");
+  await expect(dlg).not.toContainText("$0.00");
+  await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(prow).toContainText("$5.00 each");
+  await page.reload();
+  await expect(main.locator("tr").filter({ hasText: "E2E pipe boot" })).toContainText("$5.00 each");
+
+  // Confirm saves it once, closes the sheet and the Products tab reads the new price.
+  dlg = await choose();
+  await dlg.getByRole("button", { name: "Import 1 prices", exact: true }).dblclick();
+  await expect(dlg).toHaveCount(0);
+  await expect(main.locator("tr").filter({ hasText: "E2E pipe boot" })).toContainText("$5.75 each");
+  await expect(main.locator("tr").filter({ hasText: "E2E pipe boot" })).not.toContainText("$5.00");
+
+  // The same file again: already imported, and there is nothing to confirm.
+  dlg = await choose();
+  await expect(dlg).toContainText("already imported");
+  await expect(dlg.getByRole("button", { name: "Nothing to import", exact: true })).toBeDisabled();
+  await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
+  const hist = await ctx.request.get("/api/pricebook");
+  const imports = JSON.stringify(await hist.json()).match(/synthetic-prices\.csv/g) ?? [];
+  expect(imports.length).toBe(1);
   await ctx.close();
 });
 

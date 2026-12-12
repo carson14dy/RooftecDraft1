@@ -13,7 +13,7 @@ import { settingChip, type SettingRow } from "../../kit/SettingChip";
 import type { MemberRole } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
 import type { BookMay, BookV, Load, PricebookData, ProductV, RateHistoryRow, RateLine } from "./data";
-import { importBag } from "./import";
+import { importBag, NO_IMPORT, type ImportState } from "./import";
 import { repinKeys } from "./repin-keys";
 import { histBag, tabsBag, type HistRow } from "./tabs";
 import { t, tp } from "./words";
@@ -75,10 +75,15 @@ export interface Actions {
   staleKeep: () => void;
   /** The "not built yet" press. */
   held: () => void;
+  /** The price import sheet (./import.ts): open it, choose the file, read it (the preview), Confirm. */
+  openImport: (e?: unknown) => void;
+  impPick: () => void;
+  impRead: () => void;
+  impGo: () => void;
 }
 export const NO_ACTIONS: Actions = {
   go: noop, retry: noop, setFilter: noop, toggleRateHist: noop, openHist: noop, openPrice: noop, openAdd: noop, openEdit: noop, openRate: noop, close: noop, setField: noop, setFields: noop,
-  save: noop, restoreRate: noop, restoreProduct: noop, flag: noop, staleReload: noop, staleKeep: noop, held: noop,
+  save: noop, restoreRate: noop, restoreProduct: noop, flag: noop, staleReload: noop, staleKeep: noop, held: noop, openImport: noop, impPick: noop, impRead: noop, impGo: noop,
 };
 
 export interface PricebookInput {
@@ -87,6 +92,8 @@ export interface PricebookInput {
   data: PricebookData;
   ui: UiState;
   sheet: SheetState;
+  /** The import sheet's state (./import.ts). */
+  imp?: ImportState;
   act: Actions;
   /** Whether the browser says it is online (false: Save is held and says why). */
   online?: boolean;
@@ -227,7 +234,7 @@ function quiet(): Bag {
     pgPriceSave: noop, pgSaveLabel: t("Save"), pgBusy: false, pgOffPrice: "", pgOffProd: "", pgOffRate: "", pgOffTarp: "", pgStale: false, pgStaleReload: noop, pgStaleKeep: noop,
     pgPr: { edit: false, add: true, title: "", fixed: false, free: true, lineOpts: [], many: false, one: false, lineT: "", active: "true", activeT: "", unitT: "", covT: "" }, pgActTog: noop, pgProdSave: noop,
     pgRates: [], pgRateNote: "", pgR: {}, pgRateSave: noop,
-    ...importBag({ may: false, held: noop }),
+    ...importBag({ may: false, held: noop, state: NO_IMPORT, open: noop, pick: noop, read: noop, go: noop, usd, day: (s) => s, off: "" }),
     ...tabsBag({ held: noop, owner: false, chips: {} }),
   };
 }
@@ -350,7 +357,10 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   });
   const chips = chipsOf(lines, () => act.go("/settings"));
   const tabsPart = tabsBag({ held: act.held, owner: may?.standing === true, chips });
-  const imp = importBag({ may: may?.import === true, held: act.held });
+  const imp = importBag({
+    may: may?.import === true, held: act.held, state: i.imp ?? NO_IMPORT, open: act.openImport, pick: act.impPick, read: act.impRead, go: act.impGo, usd, day: (s) => dayOf(s, zone),
+    off: online ? "" : tp("{1} needs a connection. Nothing was saved.", t("Importing prices")),
+  });
 
   return {
     pgOwner: owner, pgSales: sales, pgGc: gc, pgMayPrice: mayPrice, pgAsOf: false, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry,

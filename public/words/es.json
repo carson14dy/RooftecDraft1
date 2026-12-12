@@ -6020,5 +6020,18 @@
  "app.the-change-to-x-is-saved": "El cambio a {1} se guardó.",
  "app.imported-from-the-file-x": "Importado del archivo {1}",
  "app.the-signed-default-is-x-x": "El valor predeterminado firmado es {1} · {2}",
- "app.change-the-rate-x-x": "Cambiar la tarifa {1}, {2}"
+ "app.change-the-rate-x-x": "Cambiar la tarifa {1}, {2}",
+ "app.x-prices-imported-from-x": "{1} precios importados de {2}.",
+ "app.this-file-was-already-imported-nothing-changed": "Este archivo ya se importó. No cambió nada.",
+ "app.nothing-in-this-file-changes-a-price": "Nada en este archivo cambia un precio.",
+ "app.importing-prices": "Importar precios",
+ "app.a-cell-that-began-with-is-kept-as-text": "una celda que empezaba con = se guarda como texto",
+ "app.unknown-no-price-in-the-file": "desconocido: el archivo no trae precio",
+ "app.row-x": "Fila {1#}",
+ "app.this-file-cannot-be-read-as-a-price-file-x": "Este archivo no se puede leer como archivo de precios: {1}.",
+ "app.this-file-was-already-imported-on-x-confirming-saves-nothing": "Este archivo ya se importó el {1}. Confirmar no guarda nada.",
+ "app.x-rows": "{1#} filas",
+ "app.supplier-prices-and-labor-rates": "Precios de proveedores y tarifas de mano de obra",
+ "app.importing": "Importando…",
+ "app.import-x-prices": "Importar {1} precios"
 }

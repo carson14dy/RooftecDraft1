@@ -2,7 +2,7 @@
 // lines (./data.ts), as A29's Lead page is. The shell's own values come from the office layout's bag. What the person does here calls the real routes (./writes.ts); every
 // write is gated by the server's `may` for that line, and by nothing the page works out from the role. The Owner viewing as someone else changes nothing.
 // Fragments (#tab=…, #rates, #suppliers, #sku=…) are read after mount, so the server's first render and the browser's first render are the same (hydration).
-// Held (open item "A43b engine gap"): the price import (./import.ts), the Suppliers tab, the standing price and the Recipe list (./tabs.ts), Retire, adding a product for the
+// The price import sheet is ./import.ts (the file is read here and posted by its two writes). Held (open item "A43b engine gap"): the Suppliers tab, the standing price and the Recipe list (./tabs.ts), Retire, adding a product for the
 // General contractor. Their controls say "not built yet" and change nothing.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -16,10 +16,11 @@ import { Page, PageAfter } from "../../ui/generated/_pages/Pricebook";
 import type { Bag } from "../../ui/runtime";
 import { type Actions, NO_SHEET, NO_UI, pricebookBag, rowsOf, type Pop, type SheetState, TABS, type UiState } from "./bag";
 import { usePricebookData } from "./data";
+import { confirmImport, NO_IMPORT, previewImport, type ImportState } from "./import";
 import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, isStale, refusalText, restoreProduct, restoreRate, setRate, type Done, type Gate } from "./writes";
 import { t, tp } from "./words";
 
-const FOCUS: Record<string, string> = { PGHIST: "pg-hist-h", PGPRICE: "pg-f-price", PGPROD: "pg-f-name", PGRATE: "pg-f-value" };
+const FOCUS: Record<string, string> = { PGHIST: "pg-hist-h", PGPRICE: "pg-f-price", PGPROD: "pg-f-name", PGRATE: "pg-f-value", PGIMP: "pg-imp-h" };
 
 /** A modal box drawn by this page: focus on its heading, Tab kept inside, Escape closes. */
 function Box({ id, title, close, closeAria, children }: { id: string; title: string; close: () => void; closeAria: string; children: ReactNode }) {
@@ -79,6 +80,10 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
   const key = useRef(newKey());
+  // The price import's file and its state. A reply that comes back after the sheet closed is dropped (impSeq).
+  const [imp, setImp] = useState<ImportState>(NO_IMPORT);
+  const impFile = useRef<{ name: string; bytes: ArrayBuffer } | null>(null);
+  const impSeq = useRef(0);
 
   // The fragment, after mount and on every change: #tab=rates, #rates, #suppliers, #sku=<sku>.
   useEffect(() => {
@@ -103,6 +108,9 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
 
   const closeSheet = useCallback(() => {
     setSheet(NO_SHEET);
+    impSeq.current += 1;
+    impFile.current = null;
+    setImp(NO_IMPORT);
     const el = opener.current;
     opener.current = null;
     if (el && document.contains(el)) setTimeout(() => el.focus(), 0);
@@ -135,6 +143,29 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   const act: Actions = useMemo(
     () => ({
       go: (href) => navigate(href),
+      openImport: (e) => open("PGIMP", "", {}, e),
+      impPick: () => {
+        const el = document.createElement("input");
+        el.type = "file";
+        el.accept = ".csv,text/csv,text/plain";
+        el.style.display = "none";
+        document.body.appendChild(el);
+        const drop = () => el.remove();
+        el.addEventListener("cancel", drop);
+        el.addEventListener("change", () => {
+          const f = el.files?.[0];
+          drop();
+          if (!f) return;
+          void f.arrayBuffer().then((bytes) => {
+            impSeq.current += 1;
+            impFile.current = { name: f.name, bytes };
+            setImp({ ...NO_IMPORT, fileName: f.name });
+          });
+        });
+        el.click();
+      },
+      impRead: () => void previewRef.current(""),
+      impGo: () => void confirmRef.current(),
       retry: reload,
       setFilter: (f) => setUi((u) => ({ ...u, filter: f })),
       toggleRateHist: (id) => setUi((u) => ({ ...u, rateHist: { ...u.rateHist, [id]: !u.rateHist[id] } })),
@@ -194,6 +225,51 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     }),
     [navigate, reload, open, closeSheet, held, rowOf, after, fresh, seeing, timeZone],
   );
+
+  // "Read the file": the preview, which saves nothing. `message` is kept when the file is read again after a refusal.
+  const previewRef = useRef<(message: string) => Promise<void>>(async () => {});
+  previewRef.current = async (message) => {
+    const file = impFile.current;
+    if (!file || busy.current || !navigator.onLine) return;
+    const seq = ++impSeq.current;
+    busy.current = true;
+    setImp((x) => ({ ...x, busy: true, message: "" }));
+    let r: Done<import("./import").ImportPreview>;
+    try {
+      r = await previewImport(fetch, gateRef.current, { fileName: file.name, bytes: file.bytes });
+    } finally {
+      busy.current = false;
+    }
+    if (seq !== impSeq.current) return;
+    if (r.ok) setImp((x) => ({ ...x, busy: false, preview: r.body, message }));
+    else setImp((x) => ({ ...x, busy: false, preview: null, message: refusalText(r) }));
+  };
+  // Confirm: one press is one import (busy.current holds the second press; the server keeps one import per file, so a second request says "already imported").
+  const confirmRef = useRef<() => Promise<void>>(async () => {});
+  confirmRef.current = async () => {
+    const file = impFile.current;
+    const p = imp.preview;
+    if (!file || !p || busy.current || imp.busy || !navigator.onLine) return;
+    const seq = impSeq.current;
+    busy.current = true;
+    setImp((x) => ({ ...x, busy: true, message: "" }));
+    let r: Done<{ changed: boolean; import?: unknown; saved: unknown[] }>;
+    try {
+      r = await confirmImport(fetch, gateRef.current, { fileName: file.name, fingerprint: p.fingerprint, bytes: file.bytes });
+    } finally {
+      busy.current = false;
+    }
+    if (seq !== impSeq.current) return;
+    if (r.ok && r.body.changed) await after(tp("{1} prices imported from {2}.", r.body.saved.length, file.name));
+    else if (r.ok) {
+      setImp((x) => ({ ...x, busy: false, message: r.body.import ? t("This file was already imported. Nothing changed.") : t("Nothing in this file changes a price.") }));
+      await fresh();
+    } else if (r.status === 409 && r.code === "fingerprint_mismatch") {
+      // The file is not the one that was previewed: say so, and read it again so the lists and the fingerprint are the file's own.
+      setImp((x) => ({ ...x, busy: false, preview: null }));
+      await previewRef.current(refusalText(r));
+    } else setImp((x) => ({ ...x, busy: false, message: refusalText(r) }));
+  };
 
   const saveRef = useRef<() => Promise<void>>(async () => {});
   saveRef.current = async () => {
@@ -291,8 +367,8 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   }, [pop, ask, closeSheet]);
 
   const v = useMemo(
-    () => pricebookBag({ role, timeZone, data, ui, sheet, act, online, office, viewing: seeing }),
-    [role, timeZone, data, ui, sheet, act, online, office, seeing],
+    () => pricebookBag({ role, timeZone, data, ui, sheet, imp, act, online, office, viewing: seeing }),
+    [role, timeZone, data, ui, sheet, imp, act, online, office, seeing],
   );
 
   const closeAsk = () => {

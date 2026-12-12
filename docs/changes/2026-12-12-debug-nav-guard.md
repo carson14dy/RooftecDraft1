@@ -44,11 +44,17 @@ The navigation and routing debug lane, started by the coordinator at Carson's re
   - `GET /api/company/rates` returns 403 on Settings → Rates for the Project manager, Sales and General contractor.
   - `GET /api/home/leads` returns 403 on the Dashboard for the General contractor.
 - **Nav entries that are the same for every role.** All eight tabs show for the General contractor, Canvass and Pricebook among them; each page then says what the role may see. Whether a tab should be hidden by role is a product decision, not a navigation bug.
+- **`SignIn#state=invite` leads to `/sign-in`, not `/set-password`.** Only the unbuilt People page (`TeamHub-People`) draws that link today, so nobody can reach it. The fix is to add `SignIn` to `REPLACED` in `app/shell/links.ts`, a shared file this lane leaves to the feature lane that builds People (A44b).
 - **Stale entries in `links.ts`.** `Maps`, `Project-Payments` and `SignIn` are absent from `REPLACED` but already resolve to the right page, so they were left alone: `links.ts` is shared with feature lanes. The new guard will fail if one of them stops reaching its live page.
 
 ### Dated lines (the debug lane, 2026-12-12)
 - 2026-12-12. **Old screens fixed, not redesigned.** The two Cream sidebar entries keep their label and icon. Only their address changes, and the "Planned" chip goes.
-- 2026-12-12. **Tests edited:** CHECKS_EDITED
+- 2026-12-12. **Tests edited:** none; two new files, `tests/unit/nav-guard.test.ts` and `tests/unit/nav-fixes.test.ts`.
+- 2026-12-12. **The guard's allowlists.** `SAME_ADDRESS` lists `Maps`, `SignIn` and `Project-Payments`, which reach their live page without being in `REPLACED`. `KNOWN` lists `SignIn#state=invite` (see the open items). The hard-coded-link list holds only the Canvass territory link. Each entry gives its reason, and the test fails once an entry stops being needed.
 
 ### Checks (local, Node 22; CI on Node 26 is the evidence)
-CHECKS
+- `npx vitest run tests/unit/nav-fixes.test.ts`: 3 of 3 failed before the fixes, 3 passed after.
+- `npx vitest run tests/unit/nav-guard.test.ts`: 6 passed, including the cases where `Pricebook` and `Canvass` are taken out of `REPLACED` and the guard must fail.
+- `npm run typecheck`: clean. `npm run words:check`: 6332 keys, each with its twin.
+- `npm test`: 286 files passed, 1 skipped; 5371 tests passed, 5 skipped, 1 todo.
+- **Production build, after the fixes.** For the Owner/Admin, Project manager, Sales and General contractor, `/map`'s sidebar links Dashboard to `/` and Productivity to `/reports`. `/planned/dashboard` lands on `/` (Sales: `/maps`), and `/planned/productivity` lands on `/reports`.

@@ -39,13 +39,20 @@ const plannedEntry = (key: (typeof PLANNED_NAV)[number]): NavEntry => {
   return { key, to: `/planned/${key}`, label: p.label, icon: p.icon, planned: true, current: (path) => path === `/planned/${key}` || (key === "dashboard" && path === "/") };
 };
 
+/** An item that has a Planned page but whose live page is built: a live entry leading to that page. */
+const liveEntry = (key: (typeof PLANNED_NAV)[number], to: string, current: NavEntry["current"]): NavEntry => {
+  const p = plannedItem(key)!;
+  return { key, to, label: p.label, icon: p.icon, planned: false, current };
+};
+
 /**
  * The office sidebar from Carson's templates (design draft 1, Cream; template-route-map.md "The sidebar"): nine items
  * in his order. Pipeline, Maps and Settings are live; the six not built are muted with a "Planned" chip and lead to
  * one honest page naming the task behind them. Pricebook lives under Settings; the crew page is not an office item.
  */
 export const NAV: readonly NavEntry[] = [
-  plannedEntry("dashboard"),
+  // The Dashboard and Reports (Productivity) are live pages; their old Planned pages redirect to them.
+  liveEntry("dashboard", "/", (p) => p === "/" || p === "/planned/dashboard"),
   {
     key: "pipeline",
     to: "/pipeline",
@@ -60,7 +67,7 @@ export const NAV: readonly NavEntry[] = [
   { key: "tools", to: "/tools", label: "Tools", icon: "calendar", planned: false, current: (p) => p === "/tools" || p.startsWith("/tools/") },
   plannedEntry("aerial"),
   plannedEntry("documents"),
-  plannedEntry("productivity"),
+  liveEntry("productivity", "/reports", (p) => p === "/reports" || p === "/planned/productivity"),
   { key: "settings", to: "/settings", label: "Settings", icon: "gear", planned: false, current: (p) => p === "/settings" || p === "/pricebook" || p.startsWith("/pricebook/") || SETTINGS_PLANNED.has(p) },
 ];
 

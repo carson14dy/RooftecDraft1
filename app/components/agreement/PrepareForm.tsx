@@ -41,6 +41,13 @@ interface Props {
   onDone: () => void;
 }
 
+const MISSING_NAMES: Record<string, string> = { company_phone: "Company phone" };
+
+/** The preview's `missing` list as one short line: each value the notice needs and the company has not set. */
+export function previewMissingText(missing: readonly string[]): string {
+  return `Not set, so the notice cannot be prepared yet: ${missing.map((m) => MISSING_NAMES[m] ?? m).join(", ")}.`;
+}
+
 const SOURCES = [
   ["county_record", "County record"],
   ["deed", "Deed"],
@@ -58,12 +65,14 @@ export function PrepareForm({ page, onDone }: Props) {
   const [chosen, setChosen] = useState<Record<string, SignerRelationship | null>>(() =>
     Object.fromEntries(page.contacts.map((c, i) => [c.projectContactId, i === 0 ? (c.role === "owner" ? "owner" : "co_owner") : null])),
   );
-  const [preview, setPreview] = useState<{ contract: LineView[]; notice: LineView[]; warnings: string[] } | null>(null);
+  const [preview, setPreview] = useState<{ contract: LineView[]; notice: LineView[]; warnings: string[]; missing: string[] } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const missing = page.company.notSet.filter((f) => f === "legalName" || f === "legalAddress");
+  const phoneMissing = page.company.notSet.includes("companyPhone");
   const blocked = [
     ...(versions.length === 0 ? ["No approved, issued or accepted quote version: approve a version on the Quote page first."] : []),
     ...(missing.length > 0 ? ["Set the company's legal name and address first (S49): the notice of cancellation must give them."] : []),
+    ...(phoneMissing ? ["Company phone: not set. Set it in Settings, Company (S49): the notice of cancellation must give it."] : []),
     ...(page.company.timeZoneMatches ? [] : [`The company's time zone (${page.company.timeZone}) is not the rules pack's (CLK-1).`]),
     ...(page.contacts.length === 0 ? ["No owner or signer contact on this project."] : []),
   ];
@@ -84,8 +93,8 @@ export function PrepareForm({ page, onDone }: Props) {
     setPreviewError(null);
     if (!f) return;
     try {
-      const r = await api<{ contract: { lines: LineView[] }; notice: { lines: LineView[] }; warnings: string[] }>("POST", `/api/quote-versions/${versionId}/agreements/preview`, body(f));
-      setPreview({ contract: r.contract.lines, notice: r.notice.lines, warnings: r.warnings });
+      const r = await api<{ contract: { lines: LineView[] }; notice: { lines: LineView[] }; warnings: string[]; missing?: string[] }>("POST", `/api/quote-versions/${versionId}/agreements/preview`, body(f));
+      setPreview({ contract: r.contract.lines, notice: r.notice.lines, warnings: r.warnings, missing: r.missing ?? [] });
     } catch (e) {
       setPreviewError(e instanceof ApiError || e instanceof Error ? e.message : "The preview could not be made.");
     }
@@ -207,6 +216,11 @@ export function PrepareForm({ page, onDone }: Props) {
       <p className="hint">Preparing approves the agreement as Owner/Admin: the contract and the two-copy notice are stored once and never change.</p>
       {preview ? (
         <div className="stack tight" data-testid="agreement-preview">
+          {preview.missing.length > 0 ? (
+            <p className="notice warn" data-testid="preview-missing">
+              {previewMissingText(preview.missing)}
+            </p>
+          ) : null}
           <h3 className="sub-head">Contract</h3>
           <AgreementLines lines={preview.contract} label="Contract preview" testId="contract-preview" />
           <h3 className="sub-head">Notice of cancellation</h3>

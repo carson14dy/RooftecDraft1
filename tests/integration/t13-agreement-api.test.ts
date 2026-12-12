@@ -43,12 +43,13 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
       const body = { idempotencyKey: key("ag"), signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf" };
       const missing = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, body);
       expect(missing.status, JSON.stringify(missing.body)).toBe(409);
-      expect(missing.body).toMatchObject({ error: "required_fields", fields: ["legalName", "legalAddress"] });
+      expect(missing.body).toMatchObject({ error: "required_fields", fields: ["legalName", "legalAddress", "company_phone"] });
       for (const m of [w.estimatorA, w.crewA]) expect((await w.request(m, "POST", `/api/quote-versions/${p.versionId}/agreements`, body)).status).toBe(403);
       expect((await w.request(w.ownerB, "POST", `/api/quote-versions/${p.versionId}/agreements`, body)).status).toBe(404);
       // The page still reads: S49 lines "not set", the rules pack pending counsel, the order gate closed.
       const page = await agreementOf(w, p.projectId, w.estimatorA);
-      expect(page.company).toMatchObject({ legalName: "not set", cityLicenseNo: "not set", exciseLicenseNo: "not set" });
+      expect(page.company).toMatchObject({ legalName: "not set", cityLicenseNo: "not set", exciseLicenseNo: "not set", companyPhone: "not set" });
+      expect(page.company.notSet).toContain("companyPhone");
       expect(page.rulesPack).toMatchObject({ version: "0.1", counsel: "pending counsel", line: "Rules pack v0.1 - pending counsel" });
       expect(page.orderGate).toEqual({ allowed: false, releaseAt: "no executed agreement", reasons: ["no_executed_agreement"] });
       expect((await w.request(w.crewA, "GET", `/api/projects/${p.projectId}/agreement`)).status).toBe(403);

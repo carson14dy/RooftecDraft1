@@ -112,6 +112,9 @@ function fits(text: string, size: number, bold: boolean): boolean {
   return units * size <= LINE_WIDTH * 1000;
 }
 
+/** Whether a page footer (8 pt, regular) fits one line. */
+export const footerFits = (text: string): boolean => fits(text, 8, false);
+
 /** A word wider than a line, split into pieces that each fit, longest first. */
 function splitWord(word: string, size: number, bold: boolean): string[] {
   const pieces: string[] = [];

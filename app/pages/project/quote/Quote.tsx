@@ -23,6 +23,7 @@ import {
   currentOf,
 } from "./data";
 import { t, tp } from "./words";
+import { StatusLine } from "../../../ui/StatusLine";
 
 type Dlg =
   | null
@@ -739,7 +740,7 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
   return (
     <div data-sh-words style={{ display: "contents" }}>
       {loading ? <p className="kit-p" role="status">{t("Loading the job…")}</p> : null}
-      {status ? <p className="kit-p" role="status">{status}</p> : null}
+      <StatusLine text={status} />
       {Page(v)}
       {host
         ? createPortal(

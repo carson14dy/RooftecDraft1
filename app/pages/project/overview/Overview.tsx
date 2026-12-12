@@ -17,6 +17,7 @@ import type { Bag } from "../../../ui/runtime";
 import { type Actions, fileKindOf, NO_UI, overviewBag, RETIRE_REASONS, type Tab, type UiState } from "./bag";
 import { addJobFile, attachModel, exportJob, type JobHead, retireJob, useOverviewData } from "./data";
 import { t, tp } from "./words";
+import { StatusLine } from "../../../ui/StatusLine";
 
 export function Overview({ office, jobId, userId, role, timeZone, openLogCall }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string; openLogCall?: (jobId: string, after: () => void) => void }) {
   const navigate = useNavigate();
@@ -174,11 +175,7 @@ export function Overview({ office, jobId, userId, role, timeZone, openLogCall }:
           {t("Loading the job…")}
         </p>
       ) : null}
-      {ui.status ? (
-        <p className="kit-p" role="status">
-          {ui.status}
-        </p>
-      ) : null}
+      <StatusLine text={ui.status} />
       {Page(v)}
       {host
         ? createPortal(

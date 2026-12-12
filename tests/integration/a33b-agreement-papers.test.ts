@@ -98,8 +98,10 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     await expect(forge("rooftec.cancellation-notice/2", null)).rejects.toThrow(/notice_2_wording/);
     await expect(forge("rooftec.cancellation-notice/2", "[]")).rejects.toThrow(/notice_2_wording/);
     await expect(forge("rooftec.cancellation-notice/1", '[{"kind":"door_to_door_notice"}]')).rejects.toThrow(/notice_1_no_wording/);
-    // A record that is not a list: `wording_record_shape` (on a contract row, whose schema checks do not look at the record, so this one fires).
-    await expect(forge("rooftec.contract/1", '{"a":1}', "contract")).rejects.toThrow(/wording_record_shape/);
+    // A contract or execution-record row carries no record (still printed by the line renderer): `line_papers_no_wording`.
+    await expect(forge("rooftec.contract/1", '[{"kind":"agreement"}]', "contract")).rejects.toThrow(/line_papers_no_wording/);
+    // A record that is not a list is refused (a notice row's own checks or `wording_record_shape` name it; every one refuses it).
+    await expect(forge("rooftec.cancellation-notice/2", '{"a":1}')).rejects.toThrow(/notice_2_wording|wording_record_shape|non-array/);
   });
 
   it("the wording record cannot be changed or removed, and the execution record has none", async () => {

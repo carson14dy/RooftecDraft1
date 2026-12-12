@@ -234,6 +234,15 @@ describe("A33b1: the notice paper", () => {
     expect(t.join("\n")).toContain("This job also has a second notice");
   });
 
+  it("prints the pending-counsel mark whatever the manifest's approvedOn says: that date is Carson's approval, not counsel's", () => {
+    // D07 and D08 carry approvedOn (Carson, 2026-11-17); no field records counsel's approval, so the mark is unconditional.
+    const notices = DOCUMENT_WORDING_MANIFEST.filter((r) => r.language === "en" && (r.kind === "door_to_door_notice" || r.kind === "storm_notice"));
+    expect(notices.length).toBe(2);
+    expect(notices.every((r) => r.approvedOn !== null)).toBe(true);
+    const paper = noticePaper(input({ kinds: ["door_to_door_notice", "storm_notice"], signers: [PAT] }));
+    for (const page of pagesOf(paper.lines)) expect(flat(page)).toContain(PENDING_COUNSEL_MARK.en);
+  });
+
   it("puts the practice mark and its meaning on every page, and every page's number in its footer", () => {
     const paper = noticePaper(input({ kinds: ["door_to_door_notice", "storm_notice"], signers: [PAT, SAM] }));
     const pages = pagesOf(paper.lines);

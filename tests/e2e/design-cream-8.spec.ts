@@ -301,11 +301,7 @@ test("Pipeline answers the Estimator (Sales) with their own jobs first and no am
       await page.getByRole("button", { name: /^All open, / }).click();
       await expect(page.locator("ul.pg-rows > li")).toHaveCount(2);
       expect(await page.locator("ul.pg-rows").innerText()).not.toMatch(/\$|contract/);
-      await page.goto("/projects/new");
-      await ready(page);
-      await expect(page.locator('main [data-state="permission"]')).toBeVisible();
-      await expect(page.locator("main").getByRole("link", { name: "Back to Maps" })).toHaveAttribute("href", "/map");
-      await checkScreen(page, "new-estimator", "pipeline", viewport);
+      // A29: /projects/new is retired; Sales' New lead is the P-15 sheet (tests/e2e/a29-lead.spec.ts).
     } finally {
       await ctx.close();
     }
@@ -313,86 +309,4 @@ test("Pipeline answers the Estimator (Sales) with their own jobs first and no am
 });
 
 // The Settings hub test moved with the page: Settings is a live office page since A49 (tests/e2e/a49-settings.spec.ts).
-test("New project: each source, Create waits and says why, a duplicate warning, one Project from two clicks", async ({ browser }) => {
-  for (const viewport of VIEWPORTS) {
-    const { ctx, page } = await signedIn(browser, owner, 8, viewport);
-    try {
-      await page.goto("/projects/new");
-      await ready(page);
-      const main = page.locator("main");
-      await expect(main.getByRole("heading", { level: 1, name: "Create a project" })).toBeVisible(); // h1 follows Carson's template (review F14)
-      await expect(main.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Pipeline" })).toHaveAttribute("href", "/pipeline");
-      expect(await main.innerText()).not.toMatch(/Save draft|Board|Needs attention/);
-      const create = main.getByRole("button", { name: "Create project" });
-      await expect(create).toHaveAttribute("aria-disabled", "true");
-      await expect(main.locator("#np-reason")).toContainText("Choose an address or a pin first");
-      await expect(main.getByText("Project owner")).toBeVisible();
-      await checkScreen(page, "new-search-empty", "pipeline", viewport);
-
-      // Search address
-      await main.getByLabel("Address", { exact: true }).fill("123 Stub");
-      await main.getByRole("button", { name: "Search" }).click();
-      await main.getByRole("button", { name: /123 Stub Ave/ }).click();
-      await expect(create).not.toHaveAttribute("aria-disabled", "true");
-      await expect(main.locator("#np-reason")).toContainText("Ready to create");
-      await checkScreen(page, "new-search-chosen", "pipeline", viewport);
-
-      // Existing property
-      await main.getByRole("radio", { name: /Existing property/ }).check();
-      await expect(create).toHaveAttribute("aria-disabled", "true");
-      await expect(main.locator("#np-reason")).toContainText("Choose a saved property first");
-      await expect(main.getByRole("radio", { name: /Cream Ct/ })).toBeVisible();
-      await checkScreen(page, "new-existing-empty", "pipeline", viewport);
-      await main.getByRole("radio", { name: /Cream Ct/ }).check();
-      await expect(create).not.toHaveAttribute("aria-disabled", "true");
-      await expect(main.getByText(/already has an open project/)).toBeVisible();
-      await checkScreen(page, "new-existing-chosen", "pipeline", viewport);
-
-      // Add manually
-      await main.getByRole("radio", { name: /Add manually/ }).check();
-      await expect(create).toHaveAttribute("aria-disabled", "true");
-      await expect(main.locator("#np-reason")).toContainText("Enter a latitude and longitude first");
-      await checkScreen(page, "new-manual-empty", "pipeline", viewport);
-      // a pin a few metres from a saved property: the response carries a duplicate warning
-      await main.getByLabel("Latitude", { exact: true }).fill(String(pinnedLat + 0.00004));
-      await main.getByLabel("Longitude", { exact: true }).fill(String(pinnedLng));
-      await expect(create).not.toHaveAttribute("aria-disabled", "true");
-      await checkScreen(page, "new-manual-chosen", "pipeline", viewport);
-      await create.click();
-      const warning = main.getByTestId("duplicate-warning");
-      await expect(warning).toBeVisible();
-      await expect(warning).toContainText("m away");
-      await expect(warning.getByRole("link", { name: "Open project" })).toHaveAttribute("href", /\/projects\/[0-9a-f-]{36}$/);
-      await expect(create).toHaveAttribute("aria-disabled", "true");
-      await checkScreen(page, "new-duplicate-warning", "pipeline", viewport);
-
-      // Two quick clicks on Create make one Project and land on it
-      const count = async () => ((await (await page.request.get("/api/projects")).json()) as unknown[]).length;
-      await page.goto("/projects/new");
-      await ready(page);
-      await main.getByRole("radio", { name: /Add manually/ }).check();
-      const before = await count();
-      await main.getByLabel("Latitude", { exact: true }).fill(String(43.4 + Math.random() * 0.05));
-      await main.getByLabel("Longitude", { exact: true }).fill(String(-96.9 + Math.random() * 0.05));
-      await main.getByRole("button", { name: "Create project" }).dblclick();
-      await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
-      expect(await count()).toBe(before + 1);
-      // the same form submitted twice, in one tick, also makes one
-      await page.goto("/projects/new");
-      await ready(page);
-      await main.getByRole("radio", { name: /Add manually/ }).check();
-      const before2 = await count();
-      await main.getByLabel("Latitude", { exact: true }).fill(String(43.3 + Math.random() * 0.05));
-      await main.getByLabel("Longitude", { exact: true }).fill(String(-96.8 + Math.random() * 0.05));
-      await page.locator("form[aria-label='New project']").evaluate((f: HTMLFormElement) => {
-        f.requestSubmit();
-        f.requestSubmit();
-      });
-      await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
-      expect(await count()).toBe(before2 + 1);
-      await shot(page, `8-new-after-create-${viewport.width}`);
-    } finally {
-      await ctx.close();
-    }
-  }
-});
+// A29: the "New project" page test (sources, Create waits, duplicate warning, one Project from two clicks) is covered by tests/e2e/a29-lead.spec.ts (P-15).

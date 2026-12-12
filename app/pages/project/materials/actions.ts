@@ -76,8 +76,14 @@ export function parseDay(text: string, today: string): string | null {
   return day;
 }
 
-/** The price paid per unit as typed ("1,250.00", "$12.5") to the server's plain dollar text, or why not. Empty is left out (not entered), never zero. */
-export function priceText(raw: string): { ok: true; value: string | null } | { ok: false; err: string } {
+/** The price paid per unit as typed to the server's plain dollar text, or why not (above zero; empty is not entered). */
+export const priceText = (raw: string) => amountText(raw, false);
+
+/**
+ * An amount as typed ("1,250.00", "$12.5") to the server's plain dollar text, or why not. Empty is left out (not entered), never zero. Zero is
+ * refused unless `zero` allows it (a receipt's tax or rebate may be $0.00; a price, an invoice or a total may not).
+ */
+export function amountText(raw: string, zero = false): { ok: true; value: string | null } | { ok: false; err: string } {
   const s = raw.trim().replace(/^\$/, "").replace(/\s/g, "");
   if (s === "") return { ok: true, value: null };
   if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s) || /^\d+,\d{1,2}$/.test(s)) return { ok: false, err: t("Use a point for cents, like 9,400.00.") };
@@ -86,7 +92,7 @@ export function priceText(raw: string): { ok: true; value: string | null } | { o
   const whole = m[1]!.replace(/,/g, "").replace(/^0+(?=\d)/, "");
   if (whole.length > 10) return { ok: false, err: t("Enter an amount like 12.50.") };
   const value = whole + (m[2] ? "." + m[2] : "");
-  return /^0(\.0+)?$/.test(value) ? { ok: false, err: t("Enter an amount above zero.") } : { ok: true, value };
+  return !zero && /^0(\.0+)?$/.test(value) ? { ok: false, err: t("Enter an amount above zero.") } : { ok: true, value };
 }
 
 /** A line's price paid times its units, in cents (or null: either is unknown), through the domain's helper. */
@@ -209,12 +215,13 @@ export interface Refusal {
   status: number;
 }
 export function refusal(d: Extract<Done, { ok: false }>): Refusal {
-  const stale = d.code === "stale_revision" || d.code === "schedule_moved";
+  const stale = d.code === "stale_revision" || d.code === "schedule_moved" || d.code === "credit_exceeds_invoice";
   const text =
     d.code === "order_hold" ? t("Orders are still held. Nothing was recorded.")
     : d.code === "stale_revision" ? t("The supplier or pickup or delivery of this order changed since you opened it. Nothing was saved.")
     : d.code === "schedule_moved" ? t("The delivery day changed since you opened this. Nothing was saved.")
     : d.code === "order_complete" ? t("This order is complete. Its supplier and pickup or delivery no longer change.")
+    : d.code === "credit_exceeds_invoice" ? t("Credits on this invoice would pass its amount. Nothing was recorded.")
     : d.code === "key_reused" ? t("This request was already sent with other values. Close the sheet and try again.")
     : d.message;
   return { text, stale, status: d.status };
@@ -248,6 +255,19 @@ export const writeEvent = (f: Fetch, lineId: string, body: Record<string, unknow
 export const writeReorder = (f: Fetch, lineId: string, body: { idempotencyKey: string; units: string }) => send(f, "POST", `/api/material-order-lines/${lineId}/reorder`, { json: body });
 export const writeSupplier = (f: Fetch, body: Record<string, unknown>) => send(f, "POST", "/api/suppliers", { json: body });
 
+// ---------- Costs: receipt totals and supplier costs (A35b) ----------
+
+/** POST /material-orders/:id/receipts (server/materials.ts): the three amounts as plain dollars, the rebate only when typed, the day. */
+export const receiptBody = (i: { key: string; subtotal: string; tax: string; total: string; rebate: string | null; occurredOn: string }) => ({
+  idempotencyKey: i.key, subtotal: i.subtotal, tax: i.tax, total: i.total, ...(i.rebate !== null ? { rebate: i.rebate } : {}), occurredOn: i.occurredOn,
+});
+/** POST /material-orders/:id/supplier-costs: the kind, the amount, the day, and for a credit the invoice it names (no other kind names one). */
+export const supplierCostBody = (i: { key: string; kind: "supplier_invoice" | "supplier_credit" | "supplier_payment"; amount: string; occurredOn: string; invoiceId?: string | null }) => ({
+  idempotencyKey: i.key, kind: i.kind, amount: i.amount, occurredOn: i.occurredOn, ...(i.kind === "supplier_credit" && i.invoiceId ? { invoiceId: i.invoiceId } : {}),
+});
+export const writeReceipt = (f: Fetch, orderId: string, body: unknown) => send(f, "POST", `/api/material-orders/${orderId}/receipts`, { json: body });
+export const writeSupplierCost = (f: Fetch, orderId: string, body: unknown) => send(f, "POST", `/api/material-orders/${orderId}/supplier-costs`, { json: body });
+
 const DOC_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 export interface PickedFile {
   name: string;
@@ -272,12 +292,15 @@ export function fileRefusal(role: string, slot: FileSlot): string {
 }
 export const sizeText = (n: number): string => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 
-/** File a delivery photo on the job (the Owner and an Admin; the route refuses the General contractor, so the page sends him no file). The key follows the file, so a retry finds the same document. */
-export async function uploadDeliveryPhoto(f: Fetch, jobId: string, file: PickedFile, key: string): Promise<Done<{ document: { id: string } }>> {
+/** The kinds of job file this page files. All three are the Owner's and an Admin's: the route refuses the General contractor (403), so the page sends him none. */
+export type JobFileKind = "delivery_photo" | "return_photo" | "receipt";
+
+/** File a photo or file on the job by its kind (the delivery photo unless said). The key follows the file, so a retry finds the same document. */
+export async function uploadDeliveryPhoto(f: Fetch, jobId: string, file: PickedFile, key: string, kind: JobFileKind = "delivery_photo"): Promise<Done<{ document: { id: string } }>> {
   const bytes = await file.arrayBuffer();
   const type = DOC_TYPES.includes(file.type) ? file.type : /\.pdf$/i.test(file.name) ? "application/pdf" : /\.png$/i.test(file.name) ? "image/png" : "image/jpeg";
   return send(f, "POST", `/api/projects/${jobId}/job-documents`, {
     bytes,
-    headers: { "content-type": type, "x-rooftec-kind": "delivery_photo", "x-rooftec-file-name": encodeURIComponent(file.name), "x-rooftec-sha256": await sha256Hex(bytes), "x-rooftec-idempotency-key": key },
+    headers: { "content-type": type, "x-rooftec-kind": kind, "x-rooftec-file-name": encodeURIComponent(file.name), "x-rooftec-sha256": await sha256Hex(bytes), "x-rooftec-idempotency-key": key },
   });
 }

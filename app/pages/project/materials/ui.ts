@@ -5,9 +5,9 @@ export type Tab = "picklist" | "deliveries" | "returns" | "costs";
 export const TAB_IDS: readonly Tab[] = ["picklist", "deliveries", "returns", "costs"];
 
 /** The sheet drawn over the page. "line" is not here: the line's events sheet is open while `UiState.line` names a row and `sheet` is empty. */
-export type Sheet = "" | "act" | "place" | "conf" | "move" | "rec" | "sup" | "supadd";
-/** What the small line sheet records. "refuse" is a refused substitution (its units are fixed, its reason is the note). */
-export type ActMode = "wrong" | "short" | "cancel" | "reorder" | "refuse";
+export type Sheet = "" | "act" | "place" | "conf" | "move" | "rec" | "sup" | "supadd" | "rcpt" | "cost";
+/** What the small line sheet records. "refuse" is a refused substitution (its units are fixed, its reason is the note); "return" (A35b) needs its photo. */
+export type ActMode = "wrong" | "short" | "cancel" | "reorder" | "refuse" | "return";
 /** Where a chosen file goes: the delivery photo of "Delivered wrong", the Confirm delivery file, the photo of the drop in Record delivery. */
 export type FileSlot = "photo" | "confirm" | "drop";
 
@@ -53,11 +53,14 @@ export interface Actions {
   /** A file the sheet's own file input gave. */
   fileChosen: (slot: FileSlot, file: File | null | undefined) => void;
   quick: (q: Quick) => void;
+  /** The receipt photo (A35b, Order and deliveries): open the file picker, and file the chosen file at once as a job document of kind receipt. */
+  receiptPick: () => void;
+  receiptFile: (file: File | null | undefined) => void;
   /** Read the order and the schedule again; the sheet stays and the typed text is kept. */
   reload: () => void;
   keep: () => void;
 }
 const noop = () => {};
 export const NO_ACTIONS: Actions = {
-  go: noop, tab: noop, openLine: noop, closeSheet: noop, retry: noop, menuKey: noop, open: noop, field: noop, save: noop, pickFile: noop, fileChosen: noop, quick: noop, reload: noop, keep: noop,
+  go: noop, tab: noop, openLine: noop, closeSheet: noop, retry: noop, menuKey: noop, open: noop, field: noop, save: noop, pickFile: noop, fileChosen: noop, quick: noop, receiptPick: noop, receiptFile: noop, reload: noop, keep: noop,
 };

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { makeWords } from "../../app/lib/words";
 import { viewerFrom } from "../../app/lib/viewer";
-import { contactFrom, makeHelpActions, mayAddLead, NO_HELP, NOT_SET, SENT_LINE, sendOff, sentLine, SUPPORT_TOPICS, type HelpState } from "../../app/shell/help";
+import { contactFrom, makeHelpActions, mayAddLead, mayLogCall, NO_HELP, NOT_SET, SENT_LINE, sendOff, sentLine, SUPPORT_TOPICS, type HelpState } from "../../app/shell/help";
 import { helpValues, keyRows } from "../../app/shell/popups/help";
 import { LIVE_LOCAL, liveValues } from "../../app/shell/popups/live";
 import { walkWords } from "../../app/shell/words";
@@ -134,10 +134,10 @@ describe("Help: the person's language", () => {
 });
 
 describe("New menu", () => {
-  const items = (may: boolean, go = vi.fn()) => {
+  const items = (may: boolean, opens: { openNewLead?: () => void; openLogCall?: () => void } = { openNewLead: vi.fn(), openLogCall: vi.fn() }) => {
     const mgr = new PopupManager(localStore());
-    const v = liveValues(mgr, { viewer: viewerFrom(viewerRecord()), query: "", offline: false, keys: true, onKeys: () => undefined, local: LIVE_LOCAL, onLocal: () => undefined, act: NO_PEOPLE, mayAddLead: may, go });
-    return { rows: v.shNewItems as { label: string; pick: () => void }[], go };
+    const v = liveValues(mgr, { viewer: viewerFrom(viewerRecord()), query: "", offline: false, keys: true, onKeys: () => undefined, local: LIVE_LOCAL, onLocal: () => undefined, act: NO_PEOPLE, mayAddLead: may, ...opens });
+    return { rows: v.shNewItems as { label: string; key: string; pick: () => void }[], keys: (v.shKeyRows as { key: string }[]).map((r) => r.key) };
   };
   it("reads the server's answer for leads: Full, or the part that creates a lead", () => {
     expect(mayAddLead({ areas: [{ area: "leads", level: "full", partial: [] }] })).toBe(true);
@@ -146,13 +146,32 @@ describe("New menu", () => {
     expect(mayAddLead({ areas: [] })).toBe(false);
     expect(mayAddLead(null)).toBe(false);
   });
-  it("lists only items that open something: New lead when allowed, always New task and New note, never a contact or appointment item", () => {
-    expect(items(true).rows.map((r) => r.label)).toEqual(["New lead", "New task", "New note"]);
-    expect(items(false).rows.map((r) => r.label)).toEqual(["New task", "New note"]);
+  it("reads the server's own answer for Log a contact (may.logCall), never a role name", () => {
+    expect(mayLogCall({ role: "estimator", may: { logCall: true }, areas: [] })).toBe(true);
+    expect(mayLogCall({ role: "owner_admin", may: { logCall: false }, areas: [] })).toBe(false);
+    expect(mayLogCall({ role: "owner_admin", areas: [] })).toBe(false);
+    expect(mayLogCall(null)).toBe(false);
   });
-  it("New lead opens the existing form", () => {
-    const { rows, go } = items(true);
+  it("draws Log a contact from the opener alone: the layout hands one over only where the server says so (Sales with a stored Pipeline Full: yes; plain Sales and the General contractor: no)", () => {
+    expect(items(true, { openLogCall: vi.fn() }).rows.map((r) => r.label)).toEqual(["Log a contact", "New task", "New note"]);
+    expect(items(false, { openLogCall: vi.fn() }).rows.map((r) => r.label)).toEqual(["Log a contact", "New task", "New note"]);
+    expect(items(true, { openNewLead: vi.fn() }).rows.map((r) => r.label)).toEqual(["New lead", "New task", "New note"]);
+  });
+  it("lists only items that open something: New lead and Log a contact when allowed, always New task and New note, never New appointment (P-20 is held)", () => {
+    expect(items(true).rows.map((r) => r.label)).toEqual(["New lead", "Log a contact", "New task", "New note"]);
+    expect(items(true, { openNewLead: vi.fn() }).rows.map((r) => r.label)).toEqual(["New lead", "New task", "New note"]);
+    expect(items(false, {}).rows.map((r) => r.label)).toEqual(["New task", "New note"]);
+  });
+  it("New lead opens the New lead sheet and Log a contact opens Log a call, and the shortcut list names N only where it works", () => {
+    const openNewLead = vi.fn();
+    const openLogCall = vi.fn();
+    const { rows, keys } = items(true, { openNewLead, openLogCall });
+    expect(rows[0]).toMatchObject({ label: "New lead", key: "N" });
     rows[0]!.pick();
-    expect(go).toHaveBeenCalledWith("/projects/new");
+    rows[1]!.pick();
+    expect(openNewLead).toHaveBeenCalledTimes(1);
+    expect(openLogCall).toHaveBeenCalledTimes(1);
+    expect(keys).toEqual(["/", "N", "T", "?", "Esc"]);
+    expect(items(false).keys).toEqual(["/", "T", "?", "Esc"]);
   });
 });

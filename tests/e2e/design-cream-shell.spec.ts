@@ -165,7 +165,6 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     for (const [path, item] of [
       ["/map", "maps"],
       [`/properties/${propertyId}`, "maps"],
-      ["/projects/new", "pipeline"],
       // A28: /projects/:id is the Overview in the new office shell (tests/e2e/a28-project.spec.ts), not the old shell this test reads; the same holds for the Measure tab (A30, tests/e2e/a30-measure.spec.ts).
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
@@ -199,10 +198,10 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     // Eight items in Carson's order; no Pricebook or Crew view among them.
     await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Tools", "Aerial Imagery", "Documents", "Productivity", "Settings"]);
     await expect(nav.getByRole("link", { name: /Pricebook|Crew view/ })).toHaveCount(0);
-    // "+ Project" leads to the new-project page; the pricebook drops it (template 18).
+    // "+ Project" opens the New lead sheet through /pipeline?new=lead (A29); the pricebook drops it (template 18).
     await page.goto("/map");
     await ready(page);
-    await expect(page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveAttribute("href", "/projects/new");
+    await expect(page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveAttribute("href", "/pipeline?new=lead");
     await page.goto("/pricebook");
     await ready(page);
     await expect(page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveCount(0);

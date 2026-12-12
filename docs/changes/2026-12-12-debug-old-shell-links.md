@@ -1,0 +1,6 @@
+## 2026-12-12: the old shell's Dashboard and Reports links lead to the live pages
+
+- **Bug (debug lane, 2026-12-12):** the old Cream shell (`app/components/Shell.tsx`, used by the pages under `routes/_old-screens.tsx`, for example `/projects/:id/agreement`) still showed Dashboard and Productivity as muted "Planned" items leading to the placeholder pages `/planned/dashboard` and `/planned/productivity`, though the Dashboard (A25a) and Reports (A48b) are live. Same class as the Pricebook and Canvass bug of PRs 165 and 170.
+- **Fix:** Dashboard is a live entry to `/`; Productivity is replaced by a live Reports entry to `/reports` (every role may open it; the page shows its own refusal panel). Aerial Imagery and Documents stay Planned. `/planned/dashboard` and `/planned/productivity` redirect to `/` and `/reports`, so old bookmarks land on the live pages. `app/shell/links.ts` and `app/routes.ts` are unchanged.
+- **Tests:** `tests/unit/old-shell-links.test.ts` (failed before the fix, 3 of 4; passes after). The two Cream e2e specs that pinned the old behavior now use `/planned/aerial`.
+- **Checks:** typecheck passes; the two e2e specs pass (14 of 14); `npm test` passes except `font-host.test.ts`, which needs `@fontsource` files missing in this local install.

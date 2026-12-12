@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { BASELINE_FIELDS, REVIEW_FIGURES, REVIEW_RESULTS } from "../../packages/domain/src/reports";
+import { BASELINE_FIELDS, REVIEW_FIGURES, REVIEW_RESULTS, SIGNED_DOCUMENT_KINDS } from "../../packages/domain/src/reports";
 import { attemptWithMessage } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
-import { executedAt, paymentApiWorld } from "./payment-api-helpers";
+import { executedAt, invoice, pay, paymentApiWorld, postSchedule, settled, today } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
 import { key } from "./quote-helpers";
+import { approvedChange, preparedChange } from "./t15-api-helpers";
 
 // A48a part 2 (migration 170): the paperwork fix log, the baseline and the review results. Append-only, Owner/Admin only. Synthetic data only.
 
@@ -258,6 +259,16 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     fileA = await fileDoc(jobA);
     docOther = await fileDoc(jobOther);
     expect((await w.request(w.ownerA, "POST", `/api/projects/${jobA}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch."] })).status).toBe(201);
+    // a richer list: a change order, and the payment papers (a deposit's receipt, an invoice and a credit memo), as the document list test seeds them
+    const agreementId = (await w.pool.query<{ id: string }>("select id from agreement where project_id = $1", [jobA])).rows[0]!.id;
+    const change = await preparedChange(w, w.ownerA, jobA);
+    await approvedChange(w, change.version.id);
+    expect((await postSchedule(w, agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    expect((await pay(w, agreementId, settled("3000.00", "deposit", await today(w)))).status).toBe(201);
+    const inv = await invoice(w, agreementId, "progress");
+    expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+    const memo = await w.request(w.ownerA, "POST", `/api/payment-documents/${inv.body.document.id}/credit-memos`, { idempotencyKey: key("memo"), amount: "100.00", reason: "Synthetic goodwill" });
+    expect(memo.status, JSON.stringify(memo.body)).toBe(201);
     const listed = (await w.request(w.ownerA, "GET", `/api/projects/${jobA}/documents`)).body.documents as Array<{ id: string; kind: string; title: string }>;
     const agreement = listed.find((d) => d.kind === "agreement")!;
     docA = agreement.id;
@@ -302,11 +313,12 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
   });
 
   it("refuses a View-as POST (read only)", async () => {
+    const lineId = (await post(w.ownerA, "fixes", fixBody({ what: "A line to name" }))).body.fix.id as string; // written before View-as turns on
     const as = await w.request(w.ownerA, "POST", "/api/view-as", { membershipId: pm.membershipId });
     expect(as.status, JSON.stringify(as.body)).toBeLessThan(300);
     try {
       const before = await counts();
-      for (const [path, body] of [["fixes", fixBody()], ["baseline", baselineBody()], ["reviews", reviewBody()]] as const) {
+      for (const [path, body] of [["fixes", fixBody()], ["baseline", baselineBody()], ["reviews", reviewBody()], ["fixes/withdraw", { idempotencyKey: k("wd"), fixId: lineId, reason: "Logged on the wrong job" }]] as const) {
         const r = await post(w.ownerA, path, body);
         expect([r.status, r.body.message], path).toEqual([403, expect.stringMatching(/read only/)]);
       }
@@ -351,6 +363,28 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
       expect(r.body.message, name).toMatch(/signed/i);
     }
     expect(await counts()).toEqual(before);
+  });
+
+  it("takes every signed kind the job lists and refuses every other kind, by the document's kind", async () => {
+    const listed = (await w.request(w.ownerA, "GET", `/api/projects/${jobA}/documents`)).body.documents as Array<{ id: string; kind: string; title: string }>;
+    const kinds = new Set(listed.map((d) => d.kind));
+    // the list is rich enough to mean something: it holds a quote and a payment paper, and every signed kind
+    for (const kind of ["quote", "agreement", "change_order", "cancellation_notice", "execution_record", "invoice", "receipt", "credit_memo", "work_order", "job_file"]) {
+      expect(kinds.has(kind), `the job lists a ${kind}`).toBe(true);
+    }
+    expect(SIGNED_DOCUMENT_KINDS.filter((kind) => !kinds.has(kind))).toEqual([]);
+    for (const d of listed) {
+      const before = await counts();
+      const r = await post(w.ownerA, "fixes", fixBody({ documentId: d.id, what: `On the ${d.kind}` }));
+      if (SIGNED_DOCUMENT_KINDS.includes(d.kind)) {
+        expect(r.status, `${d.kind}: ${JSON.stringify(r.body)}`).toBe(201);
+        expect(r.body.fix.document, d.kind).toEqual({ kind: d.kind, id: d.id, label: d.title });
+        expect((await counts()).f, d.kind).toBe(before.f + 1);
+      } else {
+        expect([r.status, r.body.error, r.body.field], d.kind).toEqual([400, "invalid", "documentId"]);
+        expect(await counts(), d.kind).toEqual(before);
+      }
+    }
   });
 
   it("a withdrawal takes the line out of lines and the count, keeps it in the history, and is allowed once", async () => {

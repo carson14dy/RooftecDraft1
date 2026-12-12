@@ -40,8 +40,10 @@ export interface Actions {
   /** Approve a draft hand-over (a delivery id), or mark an approved one handed. */
   approve: (deliveryId: string) => void;
   handed: (deliveryId: string) => void;
+  /** "Send by email" or "Send by text" on a paper (its document id): queue, approve and hand off; the person then clicks the link. */
+  send: (documentId: string, channel: "email" | "text") => void;
   /** Say a fixed notice (a toast); it writes nothing. */
   notice: (text: string) => void;
 }
 const noop = () => {};
-export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, setFilter: noop, save: noop, approve: noop, handed: noop, notice: noop };
+export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, setFilter: noop, save: noop, approve: noop, handed: noop, send: noop, notice: noop };

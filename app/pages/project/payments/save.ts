@@ -2,7 +2,7 @@
 // engine already has (server/payments.ts, server/deliveries.ts). `planSheet` is pure (a sheet's typed values become one request, or the problems in words);
 // `runSheet` sends it with an injected `fetch`, so the tests run it without a network. A day is typed as the design draws it ("Sat Nov 14") or as an ISO day;
 // money is the dollar text the server reads, never a float. One idempotency key per intent: the page keeps it until the typed values change or the write is done.
-import { dollars } from "@rooftec/domain";
+import { dollars, handoffLabel } from "@rooftec/domain";
 
 import { INSTALLMENTS, amountText, newPaymentBody, recordOutcome, relatedPaymentBody, rowActions, scheduleRequest, scheduleSum } from "../../../components/payments/payments-view";
 import type { EventView, InstallmentKind, PayerType, PaymentsData as PaymentsBody, RowAction } from "../../../components/payments/payments-view";
@@ -314,4 +314,78 @@ export async function moveDelivery(f: Fetch, id: string, step: "approve" | "hand
   if (r.status < 200 || r.status >= 300) return { ...refusal(r), reload: true };
   if (step === "handoff" && r.body?.status === "suppressed") return { done: false, notice: "", msg: t("Not handed over: the pre-send check stopped it. Open the hand-over to see why."), reload: true };
   return { done: true, notice: step === "approve" ? t("Hand-over approved. Mark it handed once it is in the customer’s hands.") : t("Marked handed") };
+}
+
+// ---- "Send by email" and "Send by text" (A34d1 ticket 5)
+
+export type SendChannel = "email" | "text";
+/** A person and a contact point the server offers for a paper (server/paper-send.ts `SendRecipient`). */
+export interface SendRecipient {
+  projectContactId: string;
+  contactPointId: string;
+  name: string;
+}
+/** A paper's `send` entry on the payments read: a channel is present only when the server says the send may be used now. */
+export type PaperSend = { email?: { recipients: SendRecipient[] }; text?: { recipients: SendRecipient[] } };
+/** A link the person clicks to open their own mail or text app: the page never opens it, and nothing is sent by the app. */
+export interface SendLink {
+  name: string;
+  uri: string;
+  label: string;
+}
+export interface SendOutcome {
+  done: boolean;
+  msg: string;
+  links: SendLink[];
+  reload?: boolean;
+}
+const SEND_CHANNEL = { email: "email_carson_mailbox", text: "sms_carson_phone" } as const;
+
+/** The request that queues a paper's send: the purpose is the paper's kind, the day the link stops is the one the person entered (the server has no default lifetime), one recipient row per person the server offered, in the server's order. */
+export function sendBody(doc: { id: string; kind: "invoice" | "receipt" | "credit_memo" }, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string) {
+  return {
+    idempotencyKey: key,
+    mode: "manual",
+    linkExpiresOn,
+    purpose: doc.kind,
+    paymentDocumentId: doc.id,
+    recipients: recipients.map((r) => ({ projectContactId: r.projectContactId, channel: SEND_CHANNEL[channel], contactPointId: r.contactPointId })),
+  };
+}
+
+/**
+ * Queue the send, approve it and hand it off (the server records the hand-over and returns the sms: or mailto: address once); the person then clicks the
+ * link. Nothing is sent by the app. The create carries the idempotency key, so a retry after a lost reply finds the same rows; approve and handoff are steps
+ * of each row's own state and say, after a lost reply, that the page reloads to show where the send stands (A34c's sentence).
+ */
+export async function runSend(f: Fetch, doc: { id: string; kind: "invoice" | "receipt" | "credit_memo" }, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string): Promise<SendOutcome> {
+  const links: SendLink[] = [];
+  const lost = t("The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands.");
+  const made = await call(f, "POST", "/api/deliveries", sendBody(doc, channel, recipients, key, linkExpiresOn));
+  if (made.status < 200 || made.status >= 300) {
+    const r = refusal(made);
+    return { done: false, msg: r.msg ?? "", links, reload: r.reload };
+  }
+  if (made.body?.unreadable) return { done: false, msg: String(made.body.message), links };
+  const rows: Array<{ id: string; status: string; contactName: string }> = Array.isArray(made.body?.deliveries) ? made.body.deliveries : [];
+  if (!rows.length) return { done: false, msg: t("The server did not give a readable answer, so it may or may not have been saved. Try again: it will not be recorded twice."), links };
+  for (const row of rows) {
+    let status = row.status;
+    if (status === "draft") {
+      const a = await call(f, "POST", `/api/deliveries/${encodeURIComponent(row.id)}/approve`, {});
+      if (a.status === 0 || a.body?.unreadable) return { done: false, msg: lost, links, reload: true };
+      if (a.status < 200 || a.status >= 300) return { done: false, msg: refusal(a).msg ?? "", links, reload: true };
+      status = "queued";
+    }
+    if (status !== "queued") {
+      // Already handed (a retry after a lost reply): the address is shown once and is not stored, so it cannot be shown again.
+      return { done: false, msg: t("This send was already handed over, and its link is shown only once. Check the hand-overs list."), links, reload: true };
+    }
+    const h = await call(f, "POST", `/api/deliveries/${encodeURIComponent(row.id)}/handoff`, {});
+    if (h.status === 0 || h.body?.unreadable) return { done: false, msg: lost, links, reload: true };
+    if (h.status < 200 || h.status >= 300) return { done: false, msg: refusal(h).msg ?? "", links, reload: true };
+    if (h.body?.status === "suppressed" || typeof h.body?.uri !== "string" || !h.body.uri) return { done: false, msg: t("Not handed over: the pre-send check stopped it. Open the hand-over to see why."), links, reload: true };
+    links.push({ name: row.contactName, uri: h.body.uri, label: handoffLabel(h.body.uri) });
+  }
+  return { done: true, msg: t("Handed over. Open the link to send it from your own app."), links };
 }

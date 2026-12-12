@@ -20,7 +20,7 @@ import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref,
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import { opensPage, readsLedger, type BalanceBody, type CommissionBody, type CommissionLine, type DeliveryView, type PageData, type PaymentsBody } from "./data";
-import { dollarText, followAction, INST_WORD, isWorkDay, typedAmount } from "./save";
+import { dollarText, followAction, INST_WORD, isWorkDay, type PaperSend, typedAmount } from "./save";
 import { repinKeys } from "./repin-keys";
 import { type Actions, type UiState } from "./ui";
 import { t, tp } from "./words";
@@ -399,10 +399,18 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const docs = p.documents.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   // `amount` is null only on an invoice, by the table's rule (db/migrations/018_payment_documents.sql: an invoice has paid-to-date and due-now, a
   // receipt and a credit memo always an amount), so an invoice line carries no amount rather than "unknown".
+  // The server's `send` entry decides (consent, stop, opt-out, do-not-contact, the Spanish hold, a settled invoice): no entry, no controls. The generated row has one
+  // gate for both buttons, so a channel the server did not offer keeps its button while the other is offered, and its click only says so (nothing is queued).
+  const sendKeys = (d: PaymentDocumentView) => {
+    const s = (d as PaymentDocumentView & { send?: PaperSend }).send;
+    const has = { email: Boolean(s?.email?.recipients.length), text: Boolean(s?.text?.recipients.length) };
+    const go = (c: "email" | "text") => () => (has[c] ? act.send(d.id, c) : act.notice(c === "email" ? t("Send by email is not offered for this customer.") : t("Send by text is not offered for this customer.")));
+    return { send: p.can.manage && (has.email || has.text), email: go("email"), text: go("text"), sendMail: tp("Send the {1} by email", low(docTitle(d))), sendText: tp("Send the {1} by text", low(docTitle(d))) };
+  };
   const docRows = docs.map((d) => ({
     title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : ""].filter(Boolean).join(" · "),
     href: d.pdfUrl, aria: tp("Open the {1}", low(docTitle(d))), fp: tp("Fingerprint {1}…{2}", d.sha256.slice(0, 4), d.sha256.slice(-4)),
-    rec: "", hasRec: false, send: false, email: noop, text: noop, sendMail: "", sendText: "",
+    rec: "", hasRec: false, ...sendKeys(d),
     credit: d.kind === "invoice" && p.can.manage, creditAria: tp("Credit memo on the {1} invoice", low(INST_WORD[d.installment])), creditX: open === "cred" && ui.creditFor === d.id ? "true" : "false",
     creditGo: () => act.open("cred", { creditFor: d.id }), asks: "",
   }));

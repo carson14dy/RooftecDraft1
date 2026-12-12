@@ -5920,5 +5920,15 @@
  "app.next-reminder-day-for-this-job-x-handed-over-so-far-x": "Próximo día de recordatorio para este trabajo: {1}. Entregados hasta ahora: {2}.",
  "app.handed-over-so-far-x": "Entregados hasta ahora: {1}.",
  "app.draft-a-reminder": "Preparar un recordatorio…",
- "app.draft-the-x-payment-reminder": "Preparar el recordatorio de pago de {1}"
+ "app.draft-the-x-payment-reminder": "Preparar el recordatorio de pago de {1}",
+ "app.send-by-email-is-not-offered-for-this-customer": "Enviar por correo no está disponible para este cliente.",
+ "app.send-by-text-is-not-offered-for-this-customer": "Enviar por texto no está disponible para este cliente.",
+ "app.send-the-x-by-email": "Enviar {1} por correo",
+ "app.send-the-x-by-text": "Enviar {1} por texto",
+ "app.this-send-was-already-handed-over-and-its-link-is-shown-only-once-check-the-hand-overs-lis": "Este envío ya se entregó y su enlace se muestra una sola vez. Revise la lista de entregas.",
+ "app.handed-over-open-the-link-to-send-it-from-your-own-app": "Entregado. Abra el enlace para enviarlo desde su propia aplicación.",
+ "app.nothing-has-been-sent-open-each-link-to-send-it-from-your-own-app-it-is-shown-only-once": "No se ha enviado nada. Abra cada enlace para enviarlo desde su propia aplicación. Se muestra una sola vez.",
+ "app.x-x": "{1} · {2}",
+ "app.thu-nov-12": "jue 12 nov",
+ "app.make-the-link": "Crear el enlace"
 }

@@ -15,8 +15,8 @@ import { Sheets } from "../../../ui/generated/_shell/Sheets";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { moveDelivery, type Outcome, planSheet, runSheet } from "./save";
-import { t } from "./words";
+import { moveDelivery, type Outcome, parseDay, planSheet, runSend, runSheet, type PaperSend, type SendChannel, type SendLink } from "./save";
+import { t, tp } from "./words";
 
 /** The heading each sheet puts focus on when it opens. */
 const FOCUS: Record<string, string> = { sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h", fol: "pg-63-h", ref: "pg-64-h", wd: "kit-sheet-s-h" };
@@ -39,6 +39,12 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const uiRef = useRef(ui);
   uiRef.current = ui;
   const key = useRef(newKey());
+  // A send's links, shown for the person to click (the app opens nothing by itself); one idempotency key per paper and channel until it is handed over.
+  const [links, setLinks] = useState<{ doc: string; items: SendLink[] } | null>(null);
+  const sendKeys = useRef<Record<string, string>>({});
+  const sending = useRef(false);
+  // The day the link stops is entered by the person (the server has no default lifetime), so "Send by email" first asks for it, then runs the send.
+  const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string } | null>(null);
   const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
   const toastRef = useRef(toastOf);
   toastRef.current = toastOf;
@@ -50,6 +56,9 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     if (lastJob.current === jobId) return;
     lastJob.current = jobId;
     key.current = newKey();
+    sendKeys.current = {};
+    setLinks(null);
+    setAsk(null);
     setUi(NO_UI);
   }, [jobId]);
 
@@ -102,12 +111,39 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
         setUi((u) => ({ ...u, busy: true, msg: "" }));
         void runSheet((...x) => fetch(...x), plan).then(finish);
       },
+      send: (documentId, channel) => {
+        setLinks(null);
+        setAsk({ doc: documentId, channel, day: "", err: "" });
+      },
       notice: say,
       approve: (id) => void moveDelivery((...x) => fetch(...x), id, "approve").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
       handed: (id) => void moveDelivery((...x) => fetch(...x), id, "handoff").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
     }),
     [navigate, reload, data.payments, data.agreement, data.deliveries, today, finish, say],
   );
+  // The asked-for day is typed; a changed day is a different request, so it gets a new idempotency key. Nothing is sent until "Make the link".
+  const runAsk = () => {
+    if (!ask || sending.current || !today) return;
+    const doc = typeof data.payments === "string" || !("documents" in data.payments) ? undefined : data.payments.documents.find((d) => d.id === ask.doc);
+    const entry = (doc as ({ send?: PaperSend } & object) | undefined)?.send?.[ask.channel];
+    if (!doc || !entry?.recipients.length) return setAsk(null);
+    const day = parseDay(ask.day, today);
+    if (!day) return setAsk({ ...ask, err: t("Enter the day, like Thu Nov 12.") });
+    sending.current = true;
+    const k = `${ask.doc}:${ask.channel}:${day}`;
+    sendKeys.current[k] ??= newKey();
+    void runSend((...x) => fetch(...x), doc, ask.channel, entry.recipients, sendKeys.current[k]!, day)
+      .then((o) => {
+        setLinks(o.links.length ? { doc: ask.doc, items: o.links } : null);
+        if (o.done) {
+          delete sendKeys.current[k];
+          setAsk(null);
+        } else setAsk((a) => (a ? { ...a, err: o.msg } : a));
+        say(o.msg);
+        if (o.done || o.reload) reload();
+      })
+      .finally(() => (sending.current = false));
+  };
   const v = useMemo(() => paymentsBag({ jobId, role, timeZone, data, now, ui, act, online, office }), [jobId, role, timeZone, data, now, ui, act, online, office]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
@@ -150,6 +186,37 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
           <button type="button" className="kit-act sv-f" onClick={reload}>
             {t("Retry")}
           </button>
+        </div>
+      ) : null}
+      {ask ? (
+        <form className="kit-panel" data-testid="send-ask" onSubmit={(e) => (e.preventDefault(), runAsk())}>
+          <label className="kit-p" htmlFor="pg-send-day">
+            {t("The link works until the end of")}
+          </label>
+          <input id="pg-send-day" className="kit-input" type="text" value={ask.day} placeholder={t("Thu Nov 12")} onChange={(e) => setAsk({ ...ask, day: e.target.value, err: "" })} />
+          {ask.err ? (
+            <p className="kit-p" role="alert">
+              {ask.err}
+            </p>
+          ) : null}
+          <button type="submit" className="kit-act sv-f">
+            {t("Make the link")}
+          </button>
+          <button type="button" className="kit-act sv-f" onClick={() => setAsk(null)}>
+            {t("Cancel")}
+          </button>
+        </form>
+      ) : null}
+      {links ? (
+        <div className="kit-panel" role="status" data-testid="send-links">
+          <p className="kit-p">{t("Nothing has been sent. Open each link to send it from your own app. It is shown only once.")}</p>
+          {links.items.map((l) => (
+            <p key={l.uri} className="kit-p">
+              <a className="kit-act sv-f" href={l.uri} data-testid="send-link">
+                {tp("{1} · {2}", l.label, l.name)}
+              </a>
+            </p>
+          ))}
         </div>
       ) : null}
       {host ? createPortal(<div data-sh-words style={{ display: "contents" }}>{PageAfter(v)}{v.shp?.P68 ? Sheets(v) : null}</div>, host) : null}

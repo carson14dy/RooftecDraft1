@@ -90,17 +90,17 @@ describe("the Document bag follows the design's logic (A32)", () => {
       const dz = await design("owner", "picklist-1036", from);
       const file = String(dz.pgBack).replace(/\.dc\.html.*$/, "");
       const hash = String(dz.pgBack).includes("#") ? String(dz.pgBack).slice(String(dz.pgBack).indexOf("#")) : "";
-      const b = backOf(from || null, "P-1036", "P-1036");
+      const b = backOf(from ? from.replace(".dc.html", "") : null, "P-1036", "P-1036"); // the app carries the file name without the design's extension
       expect(b.aria, from).toBe(dz.pgBackAria);
       expect(b.href, from).toBe(from ? shellHref(file, hash) : "/projects/P-1036");
     }
     // The design reads the Overview as the default; with no job (a refusal carries none) it is the Pipeline, as the design's `!job` branch.
     expect(backOf(null, null, null)).toEqual({ href: "/pipeline", aria: "Back to the Pipeline" });
-    expect(backOf("Survey2-Quote.dc.html", null, null).href).toBe(shellHref("Survey2-Quote", ""));
+    expect(backOf("Survey2-Quote", null, null).href).toBe(shellHref("Survey2-Quote", ""));
   });
 
   it("never puts an unchecked `from` in an address: the design's own check, else the default", () => {
-    for (const bad of ["javascript:alert(1)", "//evil.example/x", "https://evil.example/", "../x.dc.html", "x.dc.html#a b", "Survey2-Quote.dc.html#<script>", "x.html"]) {
+    for (const bad of ["javascript:alert(1)", "//evil.example/x", "https://evil.example/", "../x.dc.html", "x.dc.html#a b", "Survey2-Quote.dc.html#<script>", "x.html", "x#a b", "Survey2-Quote#<script>", "Survey2-Quote.dc.html"]) {
       expect(backOf(bad, "p1", "P-1"), bad).toEqual({ href: "/projects/p1", aria: "Back to the Overview of P-1" });
     }
   });

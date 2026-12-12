@@ -38,7 +38,7 @@ export const NO_UI: UiState = { leftOpen: false, anchor: "" };
 
 export interface DocumentInput {
   role: MemberRole;
-  /** The `from` question as the address carries it (the design's own rule: `<File>.dc.html` with an optional `#fragment`). */
+  /** The `from` question as the address carries it (the design's file name without its extension, with an optional `#fragment`, e.g. `Survey2-Project#job=…`). */
   from: string | null;
   data: DocData;
   ui: UiState;
@@ -48,7 +48,7 @@ export interface DocumentInput {
 // ---------- Back (the design's pgHash and pageVals) ----------
 
 /** The design's own check of `from`: a design file name with an optional fragment of safe characters. */
-export const FROM_RE = /^[A-Za-z0-9-]+\.dc\.html(#[A-Za-z0-9=&._-]*)?$/;
+export const FROM_RE = /^[A-Za-z0-9-]+(#[A-Za-z0-9=&._-]*)?$/;
 
 /** The sentence Back says for each design file the design names (the design's `names`). */
 const BACK_TO: Readonly<Record<string, string>> = {
@@ -61,7 +61,7 @@ const BACK_TO: Readonly<Record<string, string>> = {
 /** Where Back goes and what it says: the page the person came from, else the job's Overview, else the Pipeline. `from` is never put in an address as it is. */
 export function backOf(from: string | null, projectId: string | null, jobNumber: string | null): { href: string; aria: string } {
   if (from && FROM_RE.test(from)) {
-    const file = from.replace(/\.dc\.html.*$/, "");
+    const file = from.split("#")[0]!;
     const hash = from.includes("#") ? from.slice(from.indexOf("#")) : projectId ? `#job=${projectId}` : "";
     return { href: shellHref(file, hash), aria: BACK_TO[file] ?? tp("Back to {1}", file.replace(/-/g, " ")) };
   }

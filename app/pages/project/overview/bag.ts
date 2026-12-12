@@ -276,7 +276,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   const docHref = (d: { id: string; kind: string; href: string }) => {
     const named = (d as { documentId?: string }).documentId;
     const id = named ?? (OWN_ID.has(d.kind) ? d.id : "");
-    return id ? `/documents/${encodeURIComponent(id)}?from=${encodeURIComponent("Survey2-Project.dc.html")}` : "";
+    return id ? `/documents/${encodeURIComponent(id)}?from=${encodeURIComponent("Survey2-Project")}` : "";
   };
   const docs = o.docs.map((d) => ({
     label: d.kind === "Quote" ? d.label : d.kind,

@@ -120,8 +120,8 @@ describe("the other states", () => {
 describe("Back", () => {
   it("is the job's Overview with the job number, then the page the person came from", () => {
     expect(bag({ doc: doc() })).toMatchObject({ pgBack: "/projects/p1", pgBackAria: "Back to the Overview of P-1" });
-    expect(bag({ doc: doc() }, { from: "Survey2-Quote.dc.html" })).toMatchObject({ pgBack: "/projects/p1/quote", pgBackAria: "Back to the Quote tab" });
-    expect(backOf("Pipeline.dc.html#stage-install", null, null)).toEqual({ href: "/pipeline#stage-install", aria: "Back to Pipeline" });
+    expect(bag({ doc: doc() }, { from: "Survey2-Quote" })).toMatchObject({ pgBack: "/projects/p1/quote", pgBackAria: "Back to the Quote tab" });
+    expect(backOf("Pipeline#stage-install", null, null)).toEqual({ href: "/pipeline#stage-install", aria: "Back to Pipeline" });
   });
 });
 

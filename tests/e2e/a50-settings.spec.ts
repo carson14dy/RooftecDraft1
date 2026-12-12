@@ -193,11 +193,14 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   await row.getByRole("button", { name: /^Back to the built-in word/ }).click();
   await expect(row.getByText("Changed", { exact: true })).toHaveCount(0);
   // Paperwork wording has no Edit here; the server refuses a change that comes anyway.
-  await main.locator("#pg-wq").fill("paper");
+  // Search by a paperwork row's own wording (the list shows the first 25 matches sorted by key, so a bare "paper" can be crowded out
+  // by app.* rows that mention paperwork, as the Reports board's pilot-record words do).
+  const files = (await (await context.request.get("/words/en.json")).json()) as Record<string, string>;
+  const paperKey = Object.keys(files).sort().find((k) => k.startsWith("paper.") && files[k]!.trim().length >= 12)!;
+  await main.locator("#pg-wq").fill(files[paperKey]!.trim().slice(0, 40));
   await expect(main.getByText("Changed in Documents and numbering, as a new version.").first()).toBeVisible();
   await expect(main.locator("li[data-w]", { hasText: "Changed in Documents and numbering" }).getByRole("button")).toHaveCount(0);
-  const files = (await (await context.request.get("/words/en.json")).json()) as Record<string, string>;
-  const refused = await context.request.post("/api/words", { data: { idempotencyKey: randomUUID(), key: Object.keys(files).find((k) => k.startsWith("paper."))!, language: "en", text: "x" } });
+  const refused = await context.request.post("/api/words", { data: { idempotencyKey: randomUUID(), key: paperKey, language: "en", text: "x" } });
   expect(refused.status()).toBe(403);
 
   // Your profile: the name, the role and the language, and nothing else (the name, phone and password have no route yet).

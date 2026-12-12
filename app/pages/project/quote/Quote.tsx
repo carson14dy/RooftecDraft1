@@ -19,7 +19,7 @@ import type { Bag } from "../../../ui/runtime";
 import { type Actions, NO_PREP, NO_UI, quoteBag, type UiState } from "./bag";
 import {
   acceptVersion, approveVersion, COPY_METHODS, type CopyMethod, type DeliveryView, declineVersion, failedDelivery, handoffDelivery, newKey, type PrepareInput, prepareVersion, type PricingChoice,
-  type QuoteData, type QuoteVersionHead, refOf, returnVersion, sentDelivery, typedDay, typedDollars, typedFinalPrice, type VersionRef, uploadSignedCopy, useQuoteData, voidVersion, withdrawVersion,
+  type QuoteData, type QuoteVersionHead, refOf, returnVersion, sentDelivery, typedDay, typedDollars, headTypedLines, typedFinalPrice, type VersionRef, uploadSignedCopy, useQuoteData, voidVersion, withdrawVersion,
   currentOf,
 } from "./data";
 import { t, tp } from "./words";
@@ -454,6 +454,12 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
       withdraw: () => setDlg({ kind: "withdraw" }),
       openPrepare: () => {
         patch({ sheet: "prep", prep: NO_PREP, prepErr: "" });
+        // A new version starts from the newest one's typed work-not-included lines (the person can edit them); the server copies nothing forward.
+        void (async () => {
+          const r = await headTypedLines(curNow()?.id ?? null, detailNow(), fetch);
+          if (!r.ok) return patch({ prepErr: r.message });
+          if (r.body.length && !uiR.current.prep.notIncl.trim()) patch({ prep: { ...uiR.current.prep, notIncl: r.body.join("\n") } });
+        })();
       },
       prepGo: () => {
         const pr = uiR.current.prep;
@@ -576,7 +582,10 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
             keys.current.tp = newKey();
             keys.current.tpSig = sig;
           }
-          const r = await typedFinalPrice({ projectId: jobId, headId: curNow()?.id ?? null, total: ok.price, validUntil: ok.until || null, key: keys.current.tp, prepared: tpPrepared.current?.ref ?? null }, fetch);
+          // The sheet stands alone, so the version it makes keeps the newest version's typed work-not-included lines, as the Prepare sheet starts with them.
+          const lines = tpPrepared.current ? ({ ok: true, body: [] as string[] } as const) : await headTypedLines(curNow()?.id ?? null, detailNow(), fetch);
+          if (!lines.ok) return patch({ tpConf: lines.message });
+          const r = await typedFinalPrice({ projectId: jobId, headId: curNow()?.id ?? null, total: ok.price, validUntil: ok.until || null, key: keys.current.tp, workNotIncluded: lines.body, prepared: tpPrepared.current?.ref ?? null }, fetch);
           if (r.prepared) tpPrepared.current = { price: ok.price, ref: r.prepared };
           if (r.done.ok) {
             tpPrepared.current = null;

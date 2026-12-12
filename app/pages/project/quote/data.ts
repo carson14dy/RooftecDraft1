@@ -324,18 +324,30 @@ export async function approveVersion(v: VersionRef, validUntil: string | null, f
 }
 
 /**
+ * The typed work-not-included lines of the newest version (the head), which a new version starts from: the server freezes exactly what a request sends and
+ * never copies the head forward, so a version prepared without them prints "None listed." The page's own read is used when it is the head; otherwise the head is read.
+ * Extras are not carried: they add to a typed total (quote.ts: base + extrasTotal), so carrying them would change the price the person typed.
+ */
+export async function headTypedLines(headId: string | null, shown: QuoteDetail | null, f: Fetch): Promise<Done<string[]>> {
+  if (!headId) return { ok: true, body: [] };
+  const d: Done<QuoteDetail> = shown?.version.id === headId && shown.view ? { ok: true, body: shown } : await send<QuoteDetail>(f, "GET", `/api/quote-versions/${headId}`);
+  if (!d.ok) return { ...d, message: t("The work-not-included lines of the current version could not be read, so nothing was prepared. Reload the page and try again.") };
+  return { ok: true, body: d.body.view?.workNotIncluded?.typed ?? [] };
+}
+
+/**
  * The typed final price: prepare a final-entered version, then approve it. When prepare succeeds and approve does not, `prepared` still comes back so
  * the page shows that draft with the approve error on it; a retry passes it as `prepared` and only approves: it never prepares a second version.
  */
 export async function typedFinalPrice(
-  a: { projectId: string; headId: string | null; total: string; validUntil: string | null; key: string; prepared?: VersionRef | null; reason?: string },
+  a: { projectId: string; headId: string | null; total: string; validUntil: string | null; key: string; workNotIncluded: string[]; prepared?: VersionRef | null; reason?: string },
   f: Fetch,
 ): Promise<{ prepared: VersionRef | null; done: Done<unknown> }> {
   let ref = a.prepared ?? null;
   if (!ref) {
     const made = await prepareVersion(
       a.projectId,
-      { idempotencyKey: a.key, expectedHeadVersionId: a.headId, pricing: { mode: "final-entered", total: a.total }, extras: [], workNotIncluded: [], laborOverrides: [], steepAddOns: [] },
+      { idempotencyKey: a.key, expectedHeadVersionId: a.headId, pricing: { mode: "final-entered", total: a.total }, extras: [], workNotIncluded: a.workNotIncluded, laborOverrides: [], steepAddOns: [] },
       f,
     );
     if (!made.ok) return { prepared: null, done: made };

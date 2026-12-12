@@ -353,6 +353,19 @@ export function sheetRefusal(field: string | undefined, message: string): { E: R
   const key = field ? FORM_KEY[field] : undefined;
   return { E: key ? { [key]: message } : {}, msg: `Nothing was saved. ${message}` };
 }
+/** The line above a sheet whose choices are missing: "Nothing was saved. <the first need>". Each of the five needs has its own row in both word files (a whole line is looked up, so Español reads it). */
+export const needsLine = (need: string) => `Nothing was saved. ${need}`;
+
+/** One save attempt of a sheet: what was sent and the idempotency key it was sent under. */
+export interface Attempt { kind: string; body: string; key: string }
+/** The attempt a Save sends: the same key while the same kind and body are sent again (a retry after a refusal or a lost answer), a new key (from `mint`) for another kind, an edited body or no attempt yet. */
+export function attemptFor(prev: Attempt | null, kind: string, body: string, mint: () => string): Attempt {
+  return prev && prev.kind === kind && prev.body === body ? prev : { kind, body, key: mint() };
+}
+/** The attempt kept after an answer: none after a success or a 409 (the key was spent or its body disagreed), the same one after anything else (a 5xx, no answer, a refusal). */
+export function attemptAfter(attempt: Attempt, r: { ok: boolean; status?: number }): Attempt | null {
+  return r.ok || r.status === 409 ? null : attempt;
+}
 export const FIX_NEEDS = { job: "Choose the job.", docFirst: "Choose the job first, then its signed document.", doc: "Choose the signed document." } as const;
 export const REV_NEEDS = { fig: "Choose the figure.", res: "Choose Passed or Did not pass." } as const;
 /** What the sheets check before they ask: only the choices (the typed words and numbers are the server's to check, and its message is shown). The first field to focus is the first key. */

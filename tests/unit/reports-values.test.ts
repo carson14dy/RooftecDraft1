@@ -11,8 +11,8 @@ import { describe, expect, it } from "vitest";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import { makeWords } from "../../app/lib/words";
 import {
-  AGES_DOWN_LINE, baselineBody, baselineLine, COUNT_PARTS, countHidden, countStatuses, DENIED_LINK, DENIED_TEXT, DENIED_TITLE, DOWN_LINE, fixBody, fixNeeds, fixRow, JOBS_DOWN, LINES, LIST_NAMES, LOADING, LOADING_LINE, medianOf, moneyText,
-  NO_JOB_DOCS, NO_SHEET, NOT_PASSED, OWNER_ONLY, PART_DOWN, PART_OWNER, PASSED, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, reportsValues, reviewBody, reviewEvent, reviewNeeds, reviewValue, SAVE_LINES,
+  AGES_DOWN_LINE, attemptAfter, attemptFor, baselineBody, baselineLine, COUNT_PARTS, countHidden, countStatuses, DENIED_LINK, DENIED_TEXT, DENIED_TITLE, DOWN_LINE, fixBody, fixNeeds, fixRow, FIX_NEEDS, JOBS_DOWN, LINES, LIST_NAMES, LOADING, LOADING_LINE, medianOf, moneyText,
+  needsLine, NO_JOB_DOCS, NO_SHEET, NOT_PASSED, OWNER_ONLY, PART_DOWN, PART_OWNER, PASSED, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, REV_NEEDS, reportsValues, reviewBody, reviewEvent, reviewNeeds, reviewValue, SAVE_LINES,
   secFromHash, sheetRefusal, sourceHref, statusOf, whenText,
   type AgesBody, type BaselineBody, type FixesBody, type ReviewsBody, type SheetState, type Level, type Load, type MarginBody, type Maybe, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type Sec, type SourcesBody, type TimersBody,
 } from "../../app/pages/reports/values";
@@ -616,6 +616,8 @@ describe("the words this page makes have a row in English and in Español", () =
     ...PILOT_PARTS.flatMap((p) => [PART_DOWN.replace("{1}", p.name), PART_OWNER.replace("{1}", p.name)]),
     ...Object.values(SAVE_LINES), JOBS_DOWN, ...Object.values(NO_JOB_DOCS), PASSED, NOT_PASSED, "Met", "Not met",
     "Paperwork fix log", "Review results", "Choose the job.", "Choose the signed document.", "Choose the job first, then its signed document.", "Choose the figure.", "Choose Passed or Did not pass.", "Nothing was saved. Try again.",
+    // the sheets' composite lines: a whole line is looked up, so each need has its own row under "Nothing was saved."
+    ...[...Object.values(FIX_NEEDS), ...Object.values(REV_NEEDS)].map(needsLine),
     "Enter baseline…", "Enter a new baseline…", baselineLine(null, "America/Chicago"), baselineLine(baselineBodyIn.current, "America/Chicago"),
     reviewValue(wipe), reviewEvent(wipe), reviewEvent({ ...wipe, note: null, result: "not_passed" }), "2 results recorded", "1 result recorded",
     ...REVIEW_FIGURES.map((f) => REVIEW_FIGURE_LABELS[f]), "every photo is still on file after a phone is cleared", "all photos", "a second person restores the backup", "passed", "an export opened on another computer",
@@ -632,5 +634,42 @@ describe("the words this page makes have a row in English and in Español", () =
     expect(missing).toEqual([]);
     const same = made.filter((t) => words.translate(t, "es") === t);
     expect(same).toEqual([]);
+  });
+  it("a sheet's missing-choice line reads whole in Español, never half in English", () => {
+    expect(words.translate(needsLine(FIX_NEEDS.job), "es")).toBe("No se guardó nada. Elija el trabajo.");
+    expect(words.translate(needsLine(FIX_NEEDS.docFirst), "es")).toBe("No se guardó nada. Elija primero el trabajo y luego su documento firmado.");
+    expect(words.translate(needsLine(FIX_NEEDS.doc), "es")).toBe("No se guardó nada. Elija el documento firmado.");
+    expect(words.translate(needsLine(REV_NEEDS.fig), "es")).toBe("No se guardó nada. Elija la cifra.");
+    expect(words.translate(needsLine(REV_NEEDS.res), "es")).toBe("No se guardó nada. Elija Aprobado o No aprobado.");
+    expect(words.translate(SAVE_LINES.failed, "es")).toBe("No se guardó nada. Inténtelo de nuevo.");
+  });
+});
+
+describe("the idempotency key of a sheet's Save", () => {
+  let n = 0;
+  const mint = () => `k${++n}`;
+  it("is new for the first Save and kept while the same kind and body are sent again", () => {
+    const first = attemptFor(null, "fix", '{"what":"a"}', mint);
+    expect(first).toEqual({ kind: "fix", body: '{"what":"a"}', key: first.key });
+    const again = attemptFor(first, "fix", '{"what":"a"}', mint);
+    expect(again.key).toBe(first.key);
+    expect(attemptFor(again, "fix", '{"what":"a"}', mint)).toBe(again);
+  });
+  it("is new when the body is edited or the kind differs", () => {
+    const first = attemptFor(null, "fix", '{"what":"a"}', mint);
+    const edited = attemptFor(first, "fix", '{"what":"ab"}', mint);
+    expect(edited.key).not.toBe(first.key);
+    expect(edited.body).toBe('{"what":"ab"}');
+    const other = attemptFor(edited, "rev", '{"what":"ab"}', mint);
+    expect(other.key).not.toBe(edited.key);
+  });
+  it("is kept after a refusal, a 5xx or no answer, and dropped after a success or a 409", () => {
+    const a = attemptFor(null, "base", "{}", mint);
+    for (const r of [{ ok: false, status: 0 }, { ok: false, status: 500 }, { ok: false, status: 503 }, { ok: false, status: 400 }, { ok: false, status: 403 }]) expect(attemptAfter(a, r)).toBe(a);
+    expect(attemptAfter(a, { ok: true })).toBeNull();
+    expect(attemptAfter(a, { ok: false, status: 409 })).toBeNull();
+    // a Save after a success or a 409 starts from none: a new key, even for the same body
+    expect(attemptFor(attemptAfter(a, { ok: true }), "base", "{}", mint).key).not.toBe(a.key);
+    expect(attemptFor(attemptAfter(a, { ok: false, status: 409 }), "base", "{}", mint).key).not.toBe(a.key);
   });
 });

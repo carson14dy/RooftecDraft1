@@ -7,7 +7,7 @@ import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Reports";
 import { cpaPath, downloadCsv, exportRecords, listPath, loadAges, loadBaseline, loadFixes, loadJobChoices, loadLevel, loadMargin, loadPaperwork, loadQuotes, loadReceivables, loadRetired, loadReviews, loadSignedDocs, loadSources, loadTimers, writePilot } from "./client";
-import { baselineBody, COUNT_PARTS, countHidden, countStatuses, fixBody, fixNeeds, LINES, LIST_TABS, LOADING, NO_SHEET, OWNER_ONLY, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, reportsValues, reviewBody, reviewNeeds, SAVE_LINES, secFromHash, sheetRefusal, statusOf, type AgesBody, type BaselineBody, type FixesBody, type Level, type Load, type MarginBody, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type ReviewsBody, type Sec, type SheetState, type SourcesBody, type TimersBody } from "./values";
+import { attemptAfter, attemptFor, baselineBody, COUNT_PARTS, countHidden, countStatuses, fixBody, fixNeeds, LINES, LIST_TABS, LOADING, needsLine, NO_SHEET, OWNER_ONLY, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, reportsValues, reviewBody, reviewNeeds, SAVE_LINES, secFromHash, sheetRefusal, statusOf, type AgesBody, type Attempt, type BaselineBody, type FixesBody, type Level, type Load, type MarginBody, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type ReviewsBody, type Sec, type SheetState, type SourcesBody, type TimersBody } from "./values";
 
 // Reports (A48b): the live office page on A21's pattern. It sits inside the office layout, reads the frame bag and the one popup manager through
 // useOffice(), reads through app/pages/reports/client.ts, and draws the generated `Reports` board from values.ts. The section on show is the hash's
@@ -145,10 +145,13 @@ export function ReportsPage() {
 
   // ---- the three sheets (PG-FIX, PG-BASE, PG-REV): each Save writes through its route with one idempotency key per attempt. The key is kept while the
   // same body is sent again (a retry after a refusal or a lost answer) and is new after a success or when the person changed what is sent.
-  const attempt = useRef<{ kind: string; body: string; key: string } | null>(null);
+  const attempt = useRef<Attempt | null>(null);
   const saving = useRef(false);
   const chosenJob = useRef("");
+  // Each opened sheet takes a number; a save that finishes after its sheet was closed (and another opened) is stale and leaves the new sheet alone.
+  const sheetEpoch = useRef(0);
   const openSheet = (id: string, F: Record<string, string>, e: unknown) => {
+    sheetEpoch.current++;
     attempt.current = null;
     chosenJob.current = "";
     setSheet({ ...NO_SHEET, F });
@@ -167,20 +170,33 @@ export function ReportsPage() {
     const needs = kind === "fix" ? fixNeeds(F) : kind === "rev" ? reviewNeeds(F) : {};
     const first = Object.keys(needs)[0];
     if (first) {
-      setSheet((s) => ({ ...s, E: needs, msg: `Nothing was saved. ${needs[first]}` }));
+      setSheet((s) => ({ ...s, E: needs, msg: needsLine(needs[first]!) }));
       window.setTimeout(() => document.getElementById(`pg-f-${first}`)?.focus(), 0);
       return;
     }
     const path = kind === "fix" ? "/api/pilot/fixes" : kind === "base" ? "/api/pilot/baseline" : "/api/pilot/reviews";
     const body = kind === "fix" ? fixBody(F) : kind === "base" ? baselineBody(F) : reviewBody(F);
     const json = JSON.stringify(body);
-    if (attempt.current?.kind !== kind || attempt.current.body !== json) attempt.current = { kind, body: json, key: newKey() };
+    const sent = attemptFor(attempt.current, kind, json, newKey);
+    attempt.current = sent;
+    const mine = sheetEpoch.current;
     saving.current = true;
     setSheet((s) => ({ ...s, busy: true, E: {}, msg: "" }));
-    const r = await writePilot(path, { idempotencyKey: attempt.current.key, ...body });
+    const r = await writePilot(path, { idempotencyKey: sent.key, ...body });
     saving.current = false;
+    const stale = mine !== sheetEpoch.current;
+    if (stale) {
+      // The sheet this save came from is gone and another may be open: the saved record is still said and drawn, but nothing of the new sheet is reset or closed.
+      if (r.ok) {
+        toast(SAVE_LINES[kind]);
+        if (kind === "fix") void loadFixes().then(setFixes);
+        else if (kind === "base") void loadBaseline().then(setBaseline);
+        else void loadReviews().then(setReviews);
+      }
+      return;
+    }
+    attempt.current = attemptAfter(sent, r);
     if (r.ok) {
-      attempt.current = null;
       setSheet(NO_SHEET);
       m.close(true);
       toast(SAVE_LINES[kind]);
@@ -191,7 +207,6 @@ export function ReportsPage() {
     }
     // A refused value is the server's own message on its field; anything else (no answer, a 5xx) is said as not saved, and the same key is tried again.
     const said = r.message && r.status >= 400 && r.status < 500 ? sheetRefusal(r.field, r.message) : { E: {}, msg: SAVE_LINES.failed };
-    if (r.status === 409) attempt.current = null;
     setSheet((s) => ({ ...s, busy: false, ...said }));
     const at = Object.keys(said.E)[0];
     if (at) window.setTimeout(() => document.getElementById(`pg-f-${at}`)?.focus(), 0);
@@ -204,6 +219,7 @@ export function ReportsPage() {
       datesSoon: () => setSoon(true),
       retry: () => setTries((n) => n + 1),
       openFig: (id, e) => {
+        sheetEpoch.current++; // the figure's popup replaces any sheet: a save still on its way no longer owns what is on show
         setFig(id);
         m.open("PG-FIG", (e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null);
       },

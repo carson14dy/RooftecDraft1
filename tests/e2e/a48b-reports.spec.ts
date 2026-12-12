@@ -445,6 +445,86 @@ test("a pilot part whose read failed says so in its own part, hides its list and
   }
 });
 
+test("a save the server fails keeps the sheet open and says so, the retry sends the same idempotency key and an edit sends a new one; nothing is stored", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 23);
+  try {
+    const keys: string[] = [];
+    const before = ((await ok("GET", "/api/pilot/reviews", undefined, 200)).history as unknown[]).length;
+    // Every write is answered 500 here (the GETs go on to the server): nothing is stored, so the other tests' counts stand.
+    await page.route("**/api/pilot/reviews", async (r) => {
+      if (r.request().method() !== "POST") return r.fallback();
+      keys.push((r.request().postDataJSON() as { idempotencyKey: string }).idempotencyKey);
+      await r.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+    });
+    await page.goto("/reports#quality");
+    const q = main(page).locator('[data-s="quality"]');
+    await q.getByRole("button", { name: "Record a review result…" }).click();
+    const rev = page.locator('[data-sh-pop="PG-REV"]');
+    await rev.locator("#pg-f-fig").selectOption("restore");
+    await rev.getByRole("button", { name: "Passed" }).click();
+    await rev.locator("#pg-f-who").fill("Pat Checker");
+    await rev.getByRole("button", { name: "Save" }).click();
+    await expect(rev.getByRole("alert")).toContainText("Nothing was saved. Try again.");
+    await expect(rev).toBeVisible();
+    await expect(rev.getByRole("button", { name: "Save" })).toBeEnabled();
+    await expect(page.locator(".sh-toast")).toHaveCount(0);
+    expect(keys).toHaveLength(1);
+    // the same body again: the same key
+    await rev.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => keys.length).toBe(2);
+    await expect(rev.getByRole("alert")).toContainText("Nothing was saved. Try again.");
+    expect(keys[1]).toBe(keys[0]);
+    // an edited field: a new key
+    await rev.locator("#pg-f-who").fill("Pat Checker Jr");
+    await rev.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => keys.length).toBe(3);
+    expect(keys[2]).not.toBe(keys[0]);
+    await expect(rev.getByRole("alert")).toContainText("Nothing was saved. Try again.");
+    await expect(rev).toBeVisible();
+    await expect(page.locator(".sh-toast")).toHaveCount(0);
+    expect(((await ok("GET", "/api/pilot/reviews", undefined, 200)).history as unknown[]).length).toBe(before);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("a save that finishes after its sheet was closed and another opened says it saved and leaves the new sheet as it is", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 24);
+  try {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    let asked = 0;
+    await page.route("**/api/pilot/reviews", async (r) => {
+      if (r.request().method() !== "POST") return r.fallback();
+      asked++;
+      await held;
+      // The write is answered as saved without being stored: the page only reads the status.
+      await r.fulfill({ status: 201, contentType: "application/json", body: "{}" });
+    });
+    await page.goto("/reports#quality");
+    const q = main(page).locator('[data-s="quality"]');
+    await q.getByRole("button", { name: "Record a review result…" }).click();
+    const rev = page.locator('[data-sh-pop="PG-REV"]');
+    await rev.locator("#pg-f-fig").selectOption("restore");
+    await rev.getByRole("button", { name: "Passed" }).click();
+    await rev.locator("#pg-f-who").fill("Pat Checker");
+    await rev.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => asked).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect(rev).toHaveCount(0);
+    await q.getByRole("button", { name: /Enter (a new )?baseline…/ }).click();
+    const base = page.locator('[data-sh-pop="PG-BASE"]');
+    await base.locator("#pg-f-fixes").fill("7");
+    release();
+    await expect(page.locator(".sh-toast")).toContainText("Review result recorded.");
+    await expect(base).toBeVisible();
+    await expect(base.locator("#pg-f-fixes")).toHaveValue("7");
+    await expect(base.getByRole("button", { name: "Save" })).toBeEnabled();
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("in Español the pilot parts read in Spanish and typed text stays as typed", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 22);
   try {
@@ -457,6 +537,12 @@ test("in Español the pilot parts read in Spanish and typed text stays as typed"
     await expect(q.locator("> .pg-sub2:nth-child(7) ul.pg-log > li > span").first()).toContainText("Agreement re-issued to correct the deposit line");
     await expect(q.locator('tr[data-fig="wipe"]')).toContainText("No aprobado, revisó Pat Checker");
     await expect(q.locator('tr[data-fig="restore"]')).toContainText("desconocido: aún no hay eventos");
+    // a sheet's missing-choice line reads whole in Español, never half in English
+    await q.getByRole("button", { name: "Registrar un resultado de revisión…" }).click();
+    const rev = page.locator('[data-sh-pop="PG-REV"]');
+    await rev.getByRole("button", { name: "Guardar" }).click();
+    await expect(rev.getByRole("alert")).toHaveText("No se guardó nada. Elija la cifra.");
+    await page.keyboard.press("Escape");
     expect((await ctx.request.put("/api/me/language", { data: { language: "en" }, headers: { origin: baseURL } })).ok()).toBe(true);
   } finally {
     await ctx.close();

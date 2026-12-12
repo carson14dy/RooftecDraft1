@@ -132,6 +132,24 @@ describe.skipIf(!hasDatabase)("A43b: the Pricebook screen's flags, by role", () 
     }
   }, 120_000);
 
+  it("the same key and body again (a retry after a lost reply) answers as the first call did, with exactly one price event; a different body under that key is key_reused", async () => {
+    const id = ids["shingles"]!;
+    const k = key("lost");
+    const body = { key: k, price: "12.34", source: "synthetic lost reply" };
+    const count = async () => Number((await w.pool.query("select count(*)::int as n from price_event where product_id = $1 and idempotency_key = $2", [id, k])).rows[0].n);
+    const first = await req(w.ownerA, "POST", `pricebook/products/${id}/prices`, body);
+    expect(first.status).toBe(201);
+    const again = await req(w.ownerA, "POST", `pricebook/products/${id}/prices`, body);
+    expect(again.status).toBe(200);
+    expect(again.body.product.id).toBe(first.body.product.id);
+    expect(again.body.status).toEqual(first.body.status);
+    expect(await count()).toBe(1);
+    const other = await req(w.ownerA, "POST", `pricebook/products/${id}/prices`, { ...body, price: "12.35" });
+    expect(other.status).toBe(409);
+    expect(other.body.error).toBe("key_reused");
+    expect(await count()).toBe(1);
+  }, 60_000);
+
   it("no cost reaches a role without it: no price, reason or history on a product, no value on a line the role does not see", async () => {
     for (const [name, m] of roles) {
       const costs = ["Owner", "Project manager, sees internal costs", "Sales, sees internal costs", "General contractor"].includes(name);

@@ -59,6 +59,15 @@ export function dollarsOf(raw: string): string | null {
   return v > 0n ? formatDollars(v) : null;
 }
 
+/** A pitch's text ("7", "7.5", "7.00"), for the two pitch lines (LAB-2, LAB-4): a plain decimal, digits with up to two decimals, no "$" and no comma. Null for anything else and for 0.
+ * The two decimals are the routes' own scale for a rate value; the returned text is the same shape dollarsOf gives ("7.00"). */
+export function pitchOf(raw: string): string | null {
+  const m = /^(\d+)(\.\d{1,2})?$/.exec(raw.trim());
+  if (!m) return null;
+  const v = dollars(`${m[1]}${m[2] ?? ""}`);
+  return v > 0n ? formatDollars(v) : null;
+}
+
 /** The refusal a 409's code names (decision 6). The caller shows it as the sheet's alert; a code not named here shows the server's own sentence. */
 export function refusalText(r: Extract<Done, { ok: false }>): string {
   if (r.status !== 409) return r.message;

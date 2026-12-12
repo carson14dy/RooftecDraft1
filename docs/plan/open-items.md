@@ -306,7 +306,7 @@ A29 (2026-12-10):
 
 A43 (2026-12-09):
 
-- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): built on `claude/a43-pricebook-screen` on 2026-12-12 (PR pending; see "A43 screen (2026-12-12)"). Its "screen done" waits for the pixel gate's result in CI and the done gate. Deferred on 2026-12-09 (coordinator) until then.
+- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): built on `claude/a43-pricebook-screen` on 2026-12-12 (PR #170; see "A43 screen (2026-12-12)"). Its "screen done" is not measured on the production page and not met (item 6 there): the row stays open. Deferred on 2026-12-09 (coordinator) until then.
 - Sales and the customer base rates PRC-1 and PRC-2: two readings. A18 refuses Sales; plan 1.4c (plan:413, :1779, :2309, W23 :1946) lets Sales propose a change that the Owner or an Admin accepts. The proposal flow is parked on branch `claude/a43-sales-proposals` (Owner first, 2026-12-09); A18's refusal stands. Carson decides.
 - "Restore the default" on a supplier price: no signed default exists (plan:399), so restore clears the price to unknown and keeps its history. Carson may name a default.
 - The emergency tarp standing price (N18-9): an Owner/Admin record only, never used in pricing.
@@ -425,7 +425,8 @@ Open items (for Carson unless noted):
 3. **The parked Sales proposal flow** for PRC-1 and PRC-2 (`claude/a43-sales-proposals`), as in the A43 list above.
 4. **LAB-5 is refused by the import** (the engine throws on a custom LAB-5; see the A43 list above).
 5. **`GET /pricebook/costs` checks `purchase.read` only** (existing item, A43 list above).
-6. **Screen done is not yet measured.** The pixel gate's Pricebook board-against-page cases in CI, plus the parity test for Owner, Gabe, Eli, Jaran and the empty company, measure it. Any case those do not cover is not measured. The pixel gate result is pending CI.
+6. **Screen done is not measured and not met.** The pixel gate renders the sample build (`tests/visual/playwright.config.ts` starts `scripts/sample.mjs`), so its Pricebook cases prove only that the re-pin kept the sample board; the production page is checked by the parity test against the legacy logic. Suppliers and hidden conditions are held, the pack words read "pieces" (the design says "10 ft pieces") and the Recipe "Ordered" column is blank on the price book. The A43 plan row stays open.
+7. **Rate set, rate restore and the standing price take no server key:** a retry after a lost reply there can append a second row (the product writes are keyed and recorded once).
 
 ## A48b (screen, 2026-12-12)
 

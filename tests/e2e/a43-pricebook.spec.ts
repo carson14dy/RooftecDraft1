@@ -285,12 +285,12 @@ test("a fragment that is not valid percent-encoding does not break the page; a p
   await expect(main.getByRole("heading", { name: "Rates", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 
-  // The first press of Save is refused by the server; the second press is its own request: another key, and it is saved.
+  // The first press of Save is refused by the server (a 4xx answer); the second press is its own request: another key, and it is saved.
   const keys: string[] = [];
   await page.route("**/api/rates/PRC-2", async (route) => {
     if (route.request().method() !== "PUT") return route.continue();
     keys.push((route.request().postDataJSON() as { key: string }).key);
-    if (keys.length === 1) return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom", message: "Synthetic refusal." }) });
+    if (keys.length === 1) return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ error: "refused", message: "Synthetic refusal." }) });
     return route.continue();
   });
   await main.getByRole("button", { name: /^Change .*, PRC-2$/ }).click();
@@ -307,13 +307,14 @@ test("a fragment that is not valid percent-encoding does not break the page; a p
   await row.getByRole("button", { name: /^Restore the default for / }).click();
   await expect(row.getByRole("button", { name: /^Restore the default for / })).toHaveCount(0);
 
-  // A lost reply: the first request never answers; pressing Save again repeats the same request with the same key, so the server records it once.
-  const again: string[] = [];
+  // A lost connection (status 0) and a gateway error (5xx, which may follow a commit) keep the key: the same press again is the same request.
+  const kept: string[] = [];
   await page.unroute("**/api/rates/PRC-2");
   await page.route("**/api/rates/PRC-2", async (route) => {
     if (route.request().method() !== "PUT") return route.continue();
-    again.push((route.request().postDataJSON() as { key: string }).key);
-    if (again.length === 1) return route.abort("failed");
+    kept.push((route.request().postDataJSON() as { key: string }).key);
+    if (kept.length === 1) return route.abort("failed");
+    if (kept.length === 2) return route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "bad_gateway", message: "Synthetic gateway error." }) });
     return route.continue();
   });
   await main.getByRole("button", { name: /^Change .*, PRC-2$/ }).click();
@@ -322,9 +323,40 @@ test("a fragment that is not valid percent-encoding does not break the page; a p
   await dlg2.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dlg2).toContainText("no connection");
   await dlg2.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dlg2).toContainText("Synthetic gateway error.");
+  await dlg2.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dlg2).toHaveCount(0);
-  expect(again).toHaveLength(2);
-  expect(again[0]).toBe(again[1]);
+  expect(kept).toHaveLength(3);
+  expect(new Set(kept).size).toBe(1);
   await expect(row).toContainText("$402.50 per square");
+
+  // A lost reply on a keyed route: the price reaches the server (it is committed), its reply is dropped; pressing Save again repeats the request with the same key,
+  // and the server answers as the first call did: one price event in the product's history and the saved message.
+  await page.goto("/pricebook");
+  const prow = main.locator("tr").filter({ hasText: "E2E pipe boot" });
+  const sent: string[] = [];
+  await page.route("**/api/pricebook/products/*/prices", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    sent.push((route.request().postDataJSON() as { key: string }).key);
+    if (sent.length === 1) {
+      await route.fetch();
+      return route.abort("failed");
+    }
+    return route.continue();
+  });
+  await prow.getByRole("button", { name: /^(Enter price|Re-enter price now)/ }).click();
+  const pdlg = page.getByRole("dialog", { name: /^(Enter price|Re-enter price now)/ });
+  await pdlg.locator("#pg-f-price").fill("77.77");
+  await pdlg.getByRole("button", { name: "Receipt", exact: true }).click();
+  await pdlg.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(pdlg).toContainText("no connection");
+  await pdlg.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(pdlg).toHaveCount(0);
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toBe(sent[1]);
+  await expect(prow).toContainText("$77.77");
+  const book = await ctx.request.get("/api/pricebook");
+  const products = ((await book.json()) as { lines: Array<{ products: Array<{ name: string; history: Array<{ price: string | null }> }> }> }).lines.flatMap((l) => l.products);
+  expect(products.find((p) => p.name === "E2E pipe boot")!.history.filter((e) => e.price === "77.77")).toHaveLength(1);
   await ctx.close();
 });

@@ -90,7 +90,7 @@ describe.each(ROLES)("A43b parity: $who", (r) => {
     const d = await design(r.who);
     const book = bookOf(d, r);
     const l = live(r, book, ratesOf(d, r));
-    expect(pick(l, ["pgOwner", "pgSales", "pgGc", "pgMayPrice", "pgReady", "pgFirst", "pgLoading", "pgUnavailable"])).toEqual(pick(d, ["pgOwner", "pgSales", "pgGc", "pgMayPrice", "pgReady", "pgFirst", "pgLoading", "pgUnavailable"]));
+    expect(pick(l, ["pgOwner", "pgSales", "pgGc", "pgMayPrice", "pgSeePrice", "pgReady", "pgFirst", "pgLoading", "pgUnavailable"])).toEqual(pick(d, ["pgOwner", "pgSales", "pgGc", "pgMayPrice", "pgSeePrice", "pgReady", "pgFirst", "pgLoading", "pgUnavailable"]));
     expect((l.pgTabs as Array<{ label: string; href: string; cur: string | null }>)).toEqual(d.pgTabs);
     expect((l.pgFilters as Array<{ label: string; pressed: string }>).map((f) => [f.label, f.pressed])).toEqual((d.pgFilters as Array<{ label: string; pressed: string }>).map((f) => [f.label, f.pressed]));
     expect(l.pgIs).toEqual(d.pgIs);

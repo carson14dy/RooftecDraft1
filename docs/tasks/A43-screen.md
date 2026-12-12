@@ -7,15 +7,15 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Task | A43 of the app plan ("A43 · Pricebook, custom prices and the price import"): the screen, split off as A43b. Tier L (prices and roles) |
 | Approved | Plan row A43 (`docs/plan/rooftec-app-plan.md:1782-1792`). Carson's standing approval to work the tasks in order (2026-11-06). Coordinator assigned the screen 2026-12-12 after Carson found Price book still opened the old Cream page. Brief `docs/briefs/a43-pricebook-screen.md` (decisions 1 to 10) |
 | Goal | The Pricebook page on `claude/a43-pricebook-screen`: per-line, per-person flags from the write routes' own checks; the import sheet; the Recipe tab read-only; the Standing price for Owner/Admin; the old page retired |
-| Branch | `claude/a43-pricebook-screen`, from main `c26640e9` (merged into the branch as `ab020ea5`). Head `b65372b3`. PR pending |
+| Branch | `claude/a43-pricebook-screen`, from main `c26640e9` (merged into the branch as `ab020ea5`). Main merged again (`a570319b`). PR #170 |
 | Files | `app/pages/pricebook/{Pricebook.tsx,bag.ts,data.ts,import.ts,repin-keys.ts,tabs.ts,words.ts,writes.ts}`; `app/routes/pricebook.tsx`; `app/routes.ts`; `app/shell/links.ts`; `server/pricebook.ts`; `server/settings.ts`; `design/canvas/v1/Pricebook.dc.html` (re-pin), `SHA256SUMS`, manifest, generated files, port report; `public/words/en.json` and `es.json`; tests listed in the change note; the brief |
 | Effort | Not measured |
 | Wall clock | Start 18:44 UTC 2026-12-12; records written 20:01 UTC |
 | Provider wait, user wait | Provider wait: not measured. User wait: 0 |
 | Cost | $0 |
 | Agents | Explore x3; builder x3 (T1 core page, T2a import sheet, T2b remaining tabs); fixer x1; checker x1; reviewer x2; scribe |
-| Gates | Advisor plan gate, held once on six points, settled. Done gate: pending |
-| Exit lines | Not run as named exit lines. The pixel gate's Pricebook cases are pending in CI. Other rev 17 exit lines: not run (the brief names none) |
+| Gates | Advisor plan gate, held once on six points, settled. Done gate: held once (lost-reply proof on a keyed route, seeing prices tied to a write flag, the screen-done claim, pitch input), then settled |
+| Exit lines | Plan "Done when: the Pricebook meets screen done": NOT MET and not measured — the pixel gate renders the sample build, not the production page; Suppliers and hidden conditions are held. The A43 row stays open. Other rev 17 exit lines: not run (the brief names none) |
 
 ## Decisions
 

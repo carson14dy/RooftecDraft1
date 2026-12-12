@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NO_ACTIONS, NO_SHEET, NO_UI, parseHash, pricebookBag, rowsOf, type Actions, type SheetState, type UiState } from "../../app/pages/pricebook/bag";
 import type { BookMay, BookV, LineV, PricebookData, ProductV, RateHistoryRow, RateLine } from "../../app/pages/pricebook/data";
 import { Pricebook } from "../../app/pages/pricebook/Pricebook";
-import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, restoreProduct, restoreRate, setRate, type Gate } from "../../app/pages/pricebook/writes";
+import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, pitchOf, restoreProduct, restoreRate, setRate, type Gate } from "../../app/pages/pricebook/writes";
 import { wordKey } from "../../app/pages/pricebook/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Pricebook";
 import type { Bag } from "../../app/ui/runtime";
@@ -140,6 +140,44 @@ describe("Products and prices, by role", () => {
       expect(html, role).not.toContain("data-pg-line");
       expect((b.pgTabs as Array<{ href: string }>).map((x) => x.href), role).toContain("#tab=hidden");
     }
+  });
+
+  it("seeing a price is split from changing one: showsCosts alone draws the prices, the book's `may` alone draws the write controls", () => {
+    // The Owner viewing as Jaran (Sales, no costs): states only, the note, no price. Viewing as a granted Sales (showsCosts true, `may` absent from the book or all off): the
+    // price column and the line-name button, no Import/Add block, no Actions, no "state, not price" note.
+    const noMay = (): BookV => {
+      const b = book({ showsCosts: true }, NONE);
+      return { ...b, may: undefined, lines: b.lines.map((l) => ({ ...l, products: l.products.map((p) => ({ ...p, may: undefined })) })) };
+    };
+    const states: Array<[string, boolean, BookV]> = [
+      ["granted Sales viewed, no may", true, noMay()],
+      ["granted Sales viewed, may all off", true, book({ showsCosts: true }, NONE)],
+    ];
+    for (const [name, viewing, bk] of states) {
+      for (const role of ["estimator", "project_manager"] as const) {
+        const b = bag({ role, viewing, data: data({ book: bk }) });
+        expect(b, `${name} ${role}`).toMatchObject({ pgSales: false, pgSeePrice: true, pgMayPrice: false });
+        expect(rowsOfBag(b)[0], `${name} ${role}`).toMatchObject({ priceT: "$38.90 per bundle", hasPrice: true, canEnter: false });
+        const html = renderToString(createElement("div", null, Page(b), PageAfter(b)));
+        expect(html, `${name} ${role}`).toContain("Last good price");
+        expect(html, `${name} ${role}`).toContain("$38.90");
+        expect(html.match(/data-pg-line="p-shingles"/g), `${name} ${role}`).toHaveLength(1);
+        expect(html, `${name} ${role}`).not.toContain("Prices are internal costs");
+        expect(html, `${name} ${role}`).not.toContain("Import prices");
+        expect(html, `${name} ${role}`).not.toContain("+ Add product");
+        expect(html, `${name} ${role}`).not.toContain("Enter price");
+      }
+    }
+    // The Owner viewing as Jaran: Jaran's book has no costs.
+    const jaran = bag({ role: "estimator", viewing: true, data: data({ book: book({ showsCosts: false }, NONE) }) });
+    expect(jaran).toMatchObject({ pgSales: true, pgSeePrice: false, pgMayPrice: false });
+    const jh = renderToString(createElement("div", null, Page(jaran)));
+    expect(jh).toContain("Prices are internal costs");
+    expect(jh).not.toContain("$38.90");
+    // The write block still follows the flag: costs and `import` draw it, the Owner viewing as him included.
+    const owner = bag({ viewing: true, data: data({ book: book({}, ALL) }) });
+    expect(owner).toMatchObject({ pgSeePrice: true, pgMayPrice: true });
+    expect(renderToString(createElement("div", null, Page(owner)))).toContain("Import prices");
   });
 
   it("the General contractor sees prices and flags, not the product's edit or add", () => {
@@ -371,8 +409,10 @@ describe("Recipe, standing price and import entry (T2b)", () => {
       expect(b.pgTarp, role).toEqual({ has: false });
       expect((b.shp as Record<string, boolean>).PGTARP, role).toBe(false);
     }
-    // Sales and the Project manager see the board's own "Owner only." (pgSales); the General contractor has no tab.
-    expect(bag({ role: "estimator", ui: { tab: "hidden" }, data: data({ book: book({}, NONE), standing: "denied" }) })).toMatchObject({ pgSales: true, pgOwner: false });
+    // Sales and the Project manager who see no costs get the board's own "Owner only." (pgSales); the General contractor has no tab. (T1 had this for any role with no rights; the
+    // split rule, A43 review: a role that sees the prices is drawn as the price role whatever it may change, so only showsCosts false is the Sales view.)
+    expect(bag({ role: "estimator", ui: { tab: "hidden" }, data: data({ book: book({ showsCosts: false }, NONE), standing: "denied" }) })).toMatchObject({ pgSales: true, pgOwner: false, pgSeePrice: false });
+    expect(bag({ role: "estimator", ui: { tab: "hidden" }, data: data({ book: book({}, NONE), standing: "denied" }) })).toMatchObject({ pgSales: false, pgOwner: false, pgSeePrice: true, pgMayPrice: false });
     expect((bag({ role: "general_contractor", data: data({ book: book({}, GCM) }) }).pgTabs as Array<{ href: string }>).map((x) => x.href)).not.toContain("#tab=hidden");
     // The sheet shows only when the flag is true.
     expect((bag({ sheet: { pop: "PGTARP" } }).shp as Record<string, boolean>).PGTARP).toBe(true);
@@ -413,6 +453,13 @@ describe("the writes", () => {
     // Only a well-formed amount: a stray comma or space never joins two digits into a bigger number.
     for (const [raw, want] of [["42", "42.00"], [" $42.50 ", "42.50"], ["$1,042.5", "1042.50"], ["12,345,678.90", "12345678.90"], ["1042.07", "1042.07"]] as const) expect(dollarsOf(raw), raw).toBe(want);
     for (const bad of ["1,5", "4 2", "1,04", "1,0422", ",100", "100,", "1,,000", "$ 42", "$$42", "42.", ".50", "4.2.1", "1 042", "42 .50", "$", " ", "1,000,00", "٤٢"]) expect(dollarsOf(bad), bad).toBeNull();
+  });
+
+  it("a pitch (LAB-2, LAB-4) is a plain decimal: no dollar sign, no comma, never zero", () => {
+    for (const [raw, want] of [["7", "7.00"], ["7.5", "7.50"], [" 7.00 ", "7.00"], ["12.25", "12.25"], ["0.5", "0.50"]] as const) expect(pitchOf(raw), raw).toBe(want);
+    for (const bad of ["", "0", "0.00", "$7", "$7.00", "1,000", "1,5", "7.001", "-7", "7.", ".5", "7 5", "abc", "1e1", "٧"]) expect(pitchOf(bad), bad).toBeNull();
+    // Dollars still take the sign and the groups; the two parsers are not the same rule.
+    expect(dollarsOf("$7.00")).toBe("7.00");
   });
 
   it("every POST carries the body key it was given, and a refused write sends nothing", async () => {

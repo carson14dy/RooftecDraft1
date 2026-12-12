@@ -18,7 +18,7 @@ import { type Actions, type HeldWhy, NO_SHEET, usd, NO_UI, parseHash, pricebookB
 import { usePricebookData } from "./data";
 import { confirmEnd, confirmImport, NO_IMPORT, previewImport, type ImportState } from "./import";
 import { TARP_LABEL, tarpOf } from "./tabs";
-import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, isStale, refusalText, restoreProduct, restoreRate, setRate, setStanding, type Done, type Gate } from "./writes";
+import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, isStale, pitchOf, refusalText, restoreProduct, restoreRate, setRate, setStanding, type Done, type Gate } from "./writes";
 import { t, tp } from "./words";
 
 const FOCUS: Record<string, string> = { PGHIST: "pg-hist-h", PGPRICE: "pg-f-price", PGPROD: "pg-f-name", PGRATE: "pg-f-value", PGIMP: "pg-imp-h", PGTARP: "pg-f-amount" };
@@ -285,7 +285,7 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     const s = sheetRef.current;
     if (!s.pop || s.busy || busy.current) return;
     // One press is one event (the busy guard holds a second press). A press that repeats the same request after a lost reply keeps its key, so the server
-    // records it once; a changed request, or one the server answered (saved or refused), gets a new key.
+    // records it once; a changed request, or one the server answered (saved or refused with a 4xx), gets a new key.
     const sig = JSON.stringify([s.pop, s.sel, s.F]);
     if (sig !== keySig.current) {
       key.current = newKey();
@@ -343,8 +343,9 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     } else if (s.pop === "PGRATE") {
       const l = typeof d.rates === "string" ? null : d.rates.lines.find((x) => x.id === s.sel);
       if (!l) return;
-      const v = dollarsOf(F.value ?? "");
-      if (v === null) return fail({ value: l.id === "LAB-2" || l.id === "LAB-4" ? t("Enter a pitch, like 7.00.") : t("Enter dollars per square, like 105.00.") });
+      const isPitch = l.id === "LAB-2" || l.id === "LAB-4"; // a pitch is a plain decimal, never dollars: no "$", no comma
+      const v = isPitch ? pitchOf(F.value ?? "") : dollarsOf(F.value ?? "");
+      if (v === null) return fail({ value: isPitch ? t("Enter a pitch, like 7.00.") : t("Enter dollars per square, like 105.00.") });
       const inclusive = typeof l.value === "object" && l.value !== null && "inclusive" in l.value ? (l.value as { inclusive: boolean }).inclusive : typeof l.signedValue === "object" && l.signedValue !== null && "inclusive" in l.signedValue ? (l.signedValue as { inclusive: boolean }).inclusive : true;
       done = tp("The change to {1} is saved.", l.name);
       call = setRate(fetch, { may: l.may, viewing: seeing }, { id: l.id, value: l.id === "LAB-4" ? { rise: v, inclusive } : v, key: key.current });
@@ -364,7 +365,9 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     } finally {
       busy.current = false;
     }
-    if (r.ok || r.status > 0) keySig.current = ""; // the server answered: the next press is a new request
+    // The server answered with a success or a refusal (4xx): the next press is a new request. A lost reply (status 0) or a gateway error (5xx, which may follow a commit)
+    // keeps the key, so the same request pressed again is one event (the server replays it).
+    if (r.ok || (r.status >= 400 && r.status < 500)) keySig.current = "";
     if (r.ok) {
       await after(done);
     } else if (isStale(r)) setSheet((x) => ({ ...x, busy: false, stale: true }));

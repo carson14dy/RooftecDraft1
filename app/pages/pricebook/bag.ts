@@ -254,7 +254,7 @@ function quiet(): Bag {
   return {
     ...repinKeys(),
     kitAnch: "", kitChips: {}, shPageOk: false, shPageDenied: false, shPermTitle: "", shPermText: "", shPermHref: "", shPermLink: "", shp: {}, shCloseBtn: noop, shScrim: noop,
-    pgOwner: false, pgSales: false, pgGc: false, pgMayPrice: false, pgAsOf: false, pgReady: false, pgFirst: false, pgLoading: false, pgUnavailable: false, pgRetry: noop,
+    pgOwner: false, pgSales: false, pgGc: false, pgMayPrice: false, pgSeePrice: false, pgAsOf: false, pgReady: false, pgFirst: false, pgLoading: false, pgUnavailable: false, pgRetry: noop,
     pgFirstT: "", pgFirstA: "", pgFirstGo: noop, pgTabs: [], pgIs: {}, pgAddOff: false, pgAdd: noop, pgFilters: [], pgRows: [], pgRowsAny: false, pgRowsNone: false, pgNoneT: "", pgShowAll: noop,
     pgEntered: "", pgH: {}, pgHEnter: noop, pgHRestore: noop, pgHStale: noop, pgHUnav: noop, pgHRetire: noop, pgHEdit: noop, pgP: {}, pgF: {}, pgIn: {}, pgErr: {}, pgBad: {}, pgSrcs: [],
     pgPriceSave: noop, pgSaveLabel: t("Save"), pgBusy: false, pgOffPrice: "", pgOffProd: "", pgOffRate: "", pgOffTarp: "", pgStale: false, pgStaleReload: noop, pgStaleKeep: noop,
@@ -287,13 +287,18 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   const B: BookV | null = typeof book === "string" ? null : book;
   const lines: RateLine[] | null = typeof data.rates === "string" ? null : data.rates.lines;
   const may: BookMay | undefined = i.viewing ? undefined : B?.may;
-  // The page draws "Import prices…" and "+ Add product" in one block, shown with the costs. The import entry is the server's own flag (`import`), so a role without it sees
-  // neither (the flag is read from the book, not the viewing gate, so the Owner viewing as someone else still sees the block; its controls are off).
-  const mayPrice = !!B?.showsCosts && B.may?.import === true;
+  // Seeing is split from changing. `seePrice` (the price column, the "Last good price" heading, the line name as a button that opens the history, and the notes above them) follows
+  // the book's `showsCosts` alone: the server sends a price to whoever may see it, and a person who sees a price sees it whatever else the book's `may` allows (the Owner viewing
+  // as another person, a role granted "Sees internal costs" with no write right). `mayPrice` is the write entry: the page draws "Import prices…" and "+ Add product" in one block,
+  // the Actions column and the Suppliers buttons with it, shown with the costs and the server's own `import` flag (read from the book, not the viewing gate, so the Owner viewing
+  // as someone else still sees the block; its controls are off).
+  const seePrice = !!B?.showsCosts;
+  const mayPrice = seePrice && B?.may?.import === true;
   // The page's `pgSales` draws "Prices are internal costs: you see each product's state, not its price.", the line's name as plain text (the price role draws it as a button) and the
-  // "Owner only." / suppliers notes. A Sales or Project manager role the Owner granted "Sees internal costs" and the price import is drawn as the price role (pgMayPrice), so it
-  // is not "sales" to the page: both would draw the line name twice and say the prices are hidden above visible prices. The rate note (`sales`) is about the rate list, so it stays.
-  const salesView = sales && !mayPrice;
+  // "Owner only." / suppliers notes. A role that sees the prices (a Sales or Project manager the Owner granted "Sees internal costs", or one viewed as) is drawn as the price role
+  // (pgSeePrice), so it is not "sales" to the page: both would draw the line name twice and say the prices are hidden above visible prices. The rate note (`sales`) is about the
+  // rate list, so it stays.
+  const salesView = sales && !seePrice;
   const rows = B ? rowsOf(B, zone) : [];
   const first = !!B && rows.every((r) => r.p === null);
   // The Hidden conditions tab is the Owner's: a role with the price view but not the Owner (the General contractor, a granted Sales or Project manager) has no tab, because the page's
@@ -404,7 +409,7 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   });
 
   return {
-    pgOwner: owner, pgSales: salesView, pgGc: gc, pgMayPrice: mayPrice, pgAsOf: false, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry,
+    pgOwner: owner, pgSales: salesView, pgGc: gc, pgMayPrice: mayPrice, pgSeePrice: seePrice, pgAsOf: false, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry,
     pgFirstT: may?.add === true ? t("No products yet. Add one for each recipe line.") : t("No products yet."), pgFirstA: t("Add product"), pgFirstGo: may?.add === true ? act.openAdd : addOff,
     pgTabs: tabs.map((x) => ({ label: x[1], href: `#tab=${x[0]}`, cur: x[0] === tab ? "page" : null })), pgIs: is,
     pgAddOff: allHave, pgAdd: may?.add === true ? act.openAdd : addOff,

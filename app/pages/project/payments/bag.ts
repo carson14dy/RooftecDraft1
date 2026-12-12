@@ -114,6 +114,9 @@ function commissionCard(read: PageData["commission"], jobId: string, who: "owner
   // No seller and no line: there is no commission to show.
   if (owner && !seller && c.lines.length === 0) return null;
   const someUnknown = c.lines.some((l) => l.amount.known === false);
+  // The profit line says the job's costs are not complete, so it keys on the profit itself being unknown (the Owner's working), not on any unknown amount:
+  // an amount is also unknown when a rate is not set (packages/domain/src/commission.ts), and then the costs may well be complete.
+  const profitUnknown = owner && c.lines.some((l) => l.working?.profit?.known === false);
   const rows = c.lines.map((l) => {
     const inst = l.installment ? INST_WORD[l.installment] : "";
     const name = l.kind === "closeout_adjustment" ? t("Closeout adjustment") : l.kind === "reversal" ? tp("Reversal of {1}", low(inst)) : inst;
@@ -130,7 +133,7 @@ function commissionCard(read: PageData["commission"], jobId: string, who: "owner
     title: !owner ? t("Your commission on this job") : seller?.name ? tp("{1}’s commission on this job", seller.name) : t("Commission on this job"),
     lead: LEAD[c.leadType], leadHref: href + "/lead", costHref: href + "/materials",
     rows, has: rows.length > 0, none: rows.length === 0, held: [], hasHeld: false,
-    profit: owner && someUnknown, why: someUnknown ? t("The amount is unknown.") : "",
+    profit: profitUnknown, why: someUnknown ? t("The amount is unknown.") : "",
   };
 }
 

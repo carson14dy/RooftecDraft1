@@ -242,7 +242,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
             {t("The link works until the end of")}
           </label>
           <input id="pg-send-day" className="kit-input" type="text" value={ask.day} placeholder={t("Thu Nov 12")} onChange={(e) => setAsk({ ...ask, day: e.target.value, err: "" })} />
-          {ask && askPaper?.entry && !askHanded ? (
+          {ask && askPaper?.entry && !askHanded && data.deliveries !== "loading" ? (
             <p className="kit-p" role="alert">
               {UNREAD_SEND}
             </p>

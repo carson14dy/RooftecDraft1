@@ -59,7 +59,7 @@ export interface CommissionLine {
   rate: string | null;
   amount: CommissionAmount;
   state: "earned" | "approved" | "paid_out";
-  working?: { payment: string | null; clearedOn: string | null } /* payment: written by the server ("3000.00") */;
+  working?: { payment: string | null; clearedOn: string | null; profit?: { known: boolean } } /* payment: written by the server ("3000.00") */;
 }
 export interface CommissionBody {
   commission: { seller?: { userId: string; name: string | null } | null; leadType: "company" | "found"; lines: CommissionLine[] };

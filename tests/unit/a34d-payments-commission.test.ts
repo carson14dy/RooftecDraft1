@@ -106,8 +106,9 @@ describe("the Commission card, the Owner or an Admin", () => {
     expect(com(b).rows[0]!.t).toContain("date not entered");
   });
 
-  it("the profit-unknown line and Approve's reason are drawn only while a line's amount is unknown", () => {
-    const known = { amount: { known: true, dollars: "360.00" } };
+  it("the costs-not-complete profit line draws only while the profit is unknown, and Approve's reason only while an amount is unknown", () => {
+    const profitKnown = { ...working, profit: { known: true, dollars: "2500.00" } };
+    const known = { amount: { known: true, dollars: "360.00" }, working: profitKnown };
     const allKnown = bag(ownerData(ownerBody([ownerLine(1, known), ownerLine(2, known)])), "owner_admin");
     expect(com(allKnown)).toMatchObject({ on: true, profit: false, why: "" });
     const h = html(allKnown);
@@ -119,6 +120,10 @@ describe("the Commission card, the Owner or an Admin", () => {
     expect(com(one)).toMatchObject({ on: true, profit: true, why: "The amount is unknown." });
     expect(html(one)).toContain("Profit on the approved estimate: unknown");
     expect(html(one)).toContain("The amount is unknown.");
+    // An amount unknown for another reason (a rate not set) while the profit is known: Approve's reason, but never "costs are not complete".
+    const rateUnset = bag(ownerData(ownerBody([ownerLine(1, { amount: { known: false, reason: "no rate is set", text: "unknown: no rate is set" }, working: profitKnown })])), "owner_admin");
+    expect(com(rateUnset)).toMatchObject({ on: true, profit: false, why: "The amount is unknown." });
+    expect(html(rateUnset)).not.toContain("Profit on the approved estimate");
     // No line yet: no amount is unknown, so nothing is claimed.
     expect(com(bag(ownerData(ownerBody([])), "owner_admin"))).toMatchObject({ on: true, profit: false, why: "" });
   });

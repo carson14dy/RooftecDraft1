@@ -484,16 +484,16 @@ describe("the sheets' values", () => {
     expect(sheetBag(input())).not.toHaveProperty("kitAnch");
     expect(sheetBag(input({ s: { ...NO_SHEET, pop: "PG-RM", rm: "s1", anchor: "top:1px" } }))).toMatchObject({ kitAnch: "top:1px", shp: { PGRM: true } });
   });
-  it("does not let a typed Note change anything, and does not move a section to another structure", () => {
+  it("holds a typed Note on the section sheet (it changes no section), and does not move a section to another structure", () => {
     const b = sheetBag(input({ s: { ...NO_SHEET, pop: "PG-SEC", F: { ...secFields(body(), "s1", null), note: "typed" } } }));
     const f = b.pgF as Record<string, string>;
     const setField = vi.fn();
-    expect(f.note).toBe("");
-    (b.pgIn as Record<string, (e: unknown) => void>).note!({ target: { value: "more" } });
+    expect(f.note).toBe("typed");
+    expect(planSection({ ...secFields(body(), "s1", null), note: "typed" }, body())).toMatchObject({ E: {}, msg: "Nothing was changed, so nothing was saved." });
     const c = sheetBag(input({ setField, s: { ...NO_SHEET, pop: "PG-SEC", F: secFields(body(), "s1", null) } }));
     (c.pgIn as Record<string, (e: unknown) => void>).note!({ target: { value: "more" } });
     (c.pgIn as Record<string, (e: unknown) => void>).name!({ target: { value: "Front!" } });
-    expect(setField.mock.calls).toEqual([["name", "Front!"]]);
+    expect(setField.mock.calls).toEqual([["note", "more"], ["name", "Front!"]]);
   });
   it("says Save as a correction, and what will change, when a value on file is retyped", () => {
     const b = sheetBag(input({ s: { ...NO_SHEET, pop: "PG-SEC", F: { ...secFields(body(), "s1", null), sqft: "1900", rise: "7" } } }));
@@ -605,5 +605,32 @@ describe("an edge typed from a report that includes waste keeps that when it is 
     expect(done.kind).toBe("ok");
     expect(calls[0]!.body.items[0]).toMatchObject({ kind: "eave", method: "typed_report_total", supersedes: "eaveHead", includesWaste: true });
     expect(calls[0]!.body.items[1]).not.toHaveProperty("includesWaste");
+  });
+});
+
+describe("the section sheet shows what stops Save (debug 2026-12-12)", () => {
+  const sheetIn = (F: Record<string, string>, setField: (k: string, v: string) => void = () => {}) => ({
+    s: { ...NO_SHEET, pop: "PG-SEC" as const, F }, body: body(), jobNumber: "P-1001", offline: false, zone: "America/Chicago", setField, close: () => {}, save: () => {}, reload: () => {}, keep: () => {},
+    menu: { edit: () => {}, correct: () => {}, retract: () => {}, out: () => {}, back: () => {}, key: () => {} },
+  });
+  const WORDS = "Write asphalt shingle, low slope, metal or other.";
+  it("sends a Roof system the list does not know to the sheet's message line, which the page draws", () => {
+    const F = { ...secFields(body(), null, "st1"), name: "Rear", system: "asph" };
+    const plan = planSection(F, body());
+    expect(plan).toMatchObject({ E: { system: WORDS }, msg: WORDS });
+    const b = sheetBag({ ...sheetIn(F), s: { ...NO_SHEET, pop: "PG-SEC", F, E: plan.E ?? {}, msg: "msg" in plan ? (plan.msg ?? "") : "" } });
+    const html = renderToStaticMarkup(createElement(Fragment, null, PageAfter({ ...b, pgP: "P-1001", kitStale: false })));
+    expect(html).toContain(WORDS.replace(/,/g, ","));
+  });
+  it("lets the Source note take typed text, and does not send it (the server has no field for it)", () => {
+    const F = { ...secFields(body(), null, "st1"), note: "from the gutter walk" };
+    const seen: string[][] = [];
+    const b = sheetBag(sheetIn(F, (k, v) => seen.push([k, v])));
+    expect((b.pgF as Record<string, string>).note).toBe("from the gutter walk");
+    (b.pgIn as Record<string, (e: unknown) => void>).note!({ target: { value: "x" } });
+    expect(seen).toEqual([["note", "x"]]);
+    const plan = planSection({ ...F, name: "Rear" }, body());
+    expect("run" in plan).toBe(true);
+    expect(JSON.stringify(plan)).not.toContain("gutter");
   });
 });

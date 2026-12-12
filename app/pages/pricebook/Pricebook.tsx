@@ -20,6 +20,7 @@ import { confirmEnd, confirmImport, NO_IMPORT, previewImport, type ImportState }
 import { TARP_LABEL, tarpOf } from "./tabs";
 import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, isStale, pitchOf, refusalText, restoreProduct, restoreRate, setRate, setStanding, type Done, type Gate } from "./writes";
 import { t, tp } from "./words";
+import { StatusLine } from "../../ui/StatusLine";
 
 const FOCUS: Record<string, string> = { PGHIST: "pg-hist-h", PGPRICE: "pg-f-price", PGPROD: "pg-f-name", PGRATE: "pg-f-value", PGIMP: "pg-imp-h", PGTARP: "pg-f-amount" };
 
@@ -423,11 +424,7 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
 
   return (
     <div data-sh-words style={{ display: "contents" }}>
-      {status ? (
-        <p className="kit-p" role="status">
-          {status}
-        </p>
-      ) : null}
+      <StatusLine text={status} />
       {Page(v)}
       {host ? createPortal(<>{PageAfter(v)}</>, host) : null}
       {host ? createPortal(<>

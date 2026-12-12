@@ -198,7 +198,8 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
   // Only the toggle changed on a pitch on file: the same pitch with the other label (the server keeps it as a new reading, with its reason).
   const cL = flipped && !!want && !!pitch && samePitch(pitch, want);
   if ((cSq || cP || cL) && !trim(F.why)) E.why = t("Say why the measured value changes.");
-  if (Object.keys(E).length) return { E };
+  // The generated sheet draws no line under Roof system, so its sentence goes to the sheet's own message line (pg-msg), which takes focus.
+  if (Object.keys(E).length) return { E, ...(E.system ? { msg: E.system } : {}) };
   // A correction of an area keeps how that area was taken: its method, its source and whether its total includes waste (the toggle is the pitch's).
   const headId = onFile && chain?.headId ? chain.headId : null;
   const area: AreaIn | null = sqft && (!s0 || !onFile || cSq)
@@ -492,8 +493,8 @@ export function sheetBag(i: SheetIn): Bag {
   const cf = F.field === "pitch" ? "pitch" : "sq";
   const csAr = cs ? areaChain(cs) : null;
 
-  // The section sheet's free note has no column (held, see the top); the note and finding sheets' note is real.
-  const noteOn = pop === "PG-NOTE" || pop === "PG-FIND";
+  // The section sheet's free note has no column (held, see the top): it holds what is typed and Save does not send it. The note and finding sheets' note is real.
+  const noteOn = pop === "PG-NOTE" || pop === "PG-FIND" || pop === "PG-SEC";
   const hcCur = hiddenOf(body);
   const hcWhere = hcCur ? (hcCur.sectionId ? (findSection(body, hcCur.sectionId)?.name ?? t("Whole roof")) : t("Whole roof")) : "";
   const hcN = idsOf(F).length;

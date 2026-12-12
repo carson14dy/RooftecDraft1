@@ -550,8 +550,9 @@ describe.skipIf(!hasDatabase)("T13 review: handoff messages carry typographic te
     expect(refused.status, JSON.stringify(refused.body)).toBe(409);
     expect(refused.body).toMatchObject({ error: "unsendable_text", field: "companyName" });
     expect((await w.pool.query("select status from delivery where id = $1", [bad.id])).rows[0].status).toBe("queued");
-    await setS49(w, w.ownerA, { legalName: `Synthetic ${"Long ".repeat(35)}Roofing LLC` });
+    // The agreement is prepared before the name grows: a legal name this long no longer fits the notice's pages (A33b1, notice_too_long).
     const long = await queuedAgreementSms();
+    await setS49(w, w.ownerA, { legalName: `Synthetic ${"Long ".repeat(35)}Roofing LLC` });
     const tooLong = await w.request(w.ownerA, "POST", `/api/deliveries/${long.id}/handoff`, {});
     expect([tooLong.status, tooLong.body.error]).toEqual([409, "message_too_long"]);
   });

@@ -8,7 +8,7 @@
 //   * A phone or an email is kept with a named person only (the server's contact needs a name): the sheet says so and keeps what was typed.
 //   * "Lead from" is not a field here: the server writes found-by-the-seller for Sales and company for every other role (G5, G6 held).
 //   * Held and undrawn (app/shell/popups/live.css): Area only, Use a pin, Use where I am, Sent by, the storm day (G10), Inquiry received (the server stamps now).
-import { LEAD_SOURCES, WORK_TYPES } from "@rooftec/domain";
+import { LEAD_SOURCES, typedDay as readTypedDay, WORK_TYPES } from "@rooftec/domain";
 
 import type { Bag } from "../../ui/runtime";
 import type { Geocode, Place } from "./place";
@@ -77,7 +77,9 @@ const iso = (y: number, m: number, d: number): string | null => {
   const x = new Date(Date.UTC(y, m - 1, d));
   return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? x.toISOString().slice(0, 10) : null;
 };
-/** "today", "tomorrow", 2026-12-11 or 12/11 (this year; 12/11/26 or 12/11/2026) as a date; null when it is none of these. `today` is the company's day, given by the caller. */
+/**
+ * "today", "tomorrow", 2026-12-11, 12/11 (this year; 12/11/26 or 12/11/2026), or the way the other sheets show a day: "Dec 18, 2026" and "Dec 18" (this year),
+ * as a date; null when it is none of these. `today` is the company's day, given by the caller. */
 export function parseDue(text: string, today: string): string | null {
   const s = text.trim().toLowerCase();
   const [y, m, d] = today.split("-").map(Number) as [number, number, number];
@@ -87,7 +89,9 @@ export function parseDue(text: string, today: string): string | null {
   if (a) return iso(Number(a[1]), Number(a[2]), Number(a[3]));
   const b = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/);
   if (b) return iso(b[3] ? (b[3].length === 2 ? 2000 + Number(b[3]) : Number(b[3])) : y, Number(b[1]), Number(b[2]));
-  return null;
+  // "Dec 18" is this year, as 12/11 is; the rest ("Dec 18, 2026", "Thu Dec 18, 2026") is the quote sheet's own reader.
+  const c = s.match(/^[a-z]{3,9}\.?\s+\d{1,2}$/);
+  return readTypedDay(c ? `${text.trim()}, ${y}` : text);
 }
 
 const trim = (s: string) => s.trim();

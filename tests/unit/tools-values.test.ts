@@ -757,3 +757,42 @@ describe("Page(v) and PageAfter(v) drawn from the Activity and Website bags", ()
     for (const [k, v] of Object.entries(ACTIVITY_AMOUNT_WORD)) expect(v.startsWith(ACTIVITY_WORD[k]!.split(" · ")[0]!), k).toBe(true);
   });
 });
+
+describe("debug-tools regressions", () => {
+  it("tab strip arrows move focus with the selection, wrapping, and Home/End", () => {
+    const go = vi.fn();
+    const focused: string[] = [];
+    const doc = { getElementById: (id: string) => ({ focus: () => focused.push(id) }) };
+    const v = build("cal", data(), { actions: { go } });
+    const press = (i: number, key: string) => v.pgTabs[i].key({ key, preventDefault: () => {}, currentTarget: { ownerDocument: doc } });
+    press(0, "ArrowRight");
+    expect(go).toHaveBeenLastCalledWith("notes");
+    expect(focused.at(-1)).toBe("pg-tab-notes");
+    press(0, "ArrowLeft");
+    expect(focused.at(-1)).toBe("pg-tab-stats");
+    press(4, "ArrowRight");
+    expect(focused.at(-1)).toBe("pg-tab-cal");
+    press(2, "End");
+    expect(focused.at(-1)).toBe("pg-tab-stats");
+    press(2, "Home");
+    expect(focused.at(-1)).toBe("pg-tab-cal");
+  });
+  it("booking-type switches say why they do nothing for a role without booking.settings", () => {
+    const rw = calBuild(calData(filledFeed({ can: { ...ALL, settings: false } })));
+    for (const t of rw.pgTypes) {
+      expect(t.meta).toMatch(/Owner or Admin sets this/);
+      expect(t.aria).toMatch(/Only the Owner or an Admin can change this/);
+    }
+    const ok = calBuild(calData(filledFeed()));
+    for (const t of ok.pgTypes) { expect(t.meta).not.toMatch(/Only the Owner/); expect(t.aria).not.toMatch(/Only the Owner/); }
+  });
+  it("a long job address is shortened in the Task Job select so the row stays on a phone", () => {
+    const long = "1234 North Westerly Boulevard Extended, Unit 12B, Sioux Falls SD 57104";
+    const v = build("tasks", data({ jobs: [{ number: "P-1042", address: long, stepName: "Quote", stepColor: "#2E7D32" }] }));
+    const label = v.pgTaskJobs[1].label as string;
+    expect(label.length).toBeLessThanOrEqual(40);
+    expect(label.startsWith("P-1042 · 1234 North")).toBe(true);
+    expect(label.endsWith("…")).toBe(true);
+    expect(build("tasks").pgTaskJobs[1].label).toBe("P-1042 · 4812 S Larkspur Ave");
+  });
+});

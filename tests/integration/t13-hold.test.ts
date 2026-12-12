@@ -18,6 +18,7 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with the real rules pack (CL
     await addPrices(w, w.ownerA, ODD_PRICES);
     const company = await w.request(w.ownerA, "GET", "/api/company");
     await w.request(w.ownerA, "PATCH", "/api/company", { name: company.body.name, revision: company.body.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" });
+    await w.request(w.ownerA, "PUT", "/api/company/legal", { companyPhone: "605-555-0100" });
   });
   afterAll(async () => w?.close());
 
@@ -129,6 +130,7 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with a synthetic 48-hour mai
     await addPrices(w, w.ownerA, ODD_PRICES);
     const company = await w.request(w.ownerA, "GET", "/api/company");
     await w.request(w.ownerA, "PATCH", "/api/company", { name: company.body.name, revision: company.body.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" });
+    await w.request(w.ownerA, "PUT", "/api/company/legal", { companyPhone: "605-555-0100" });
   });
   afterAll(async () => w?.close());
 

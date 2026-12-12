@@ -33,11 +33,11 @@ let agreementId = "";
 const TYPED_PRICE = "41.37";
 const REF = "R-A35A-1";
 
-async function call(method: "GET" | "POST" | "PATCH", path: string, data?: unknown) {
+async function call(method: "GET" | "POST" | "PATCH" | "PUT", path: string, data?: unknown) {
   const res = await ownerApi.fetch(path, { method, data });
   return { status: res.status(), body: await res.json() };
 }
-async function ok(method: "GET" | "POST" | "PATCH", path: string, data?: unknown, expected = 201) {
+async function ok(method: "GET" | "POST" | "PATCH" | "PUT", path: string, data?: unknown, expected = 201) {
   const r = await call(method, path, data);
   expect(r.status, `${method} ${path}: ${JSON.stringify(r.body)}`).toBe(expected);
   return r.body;
@@ -137,6 +137,8 @@ test.beforeAll(async ({ baseURL: base }) => {
   ownerUserId = (await ok("GET", "/api/me", undefined, 200)).userId as string;
   const company = await ok("GET", "/api/company", undefined, 200);
   await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
+  // The company phone prints on the notice of cancellation and is never unknown (A33b1): an agreement is refused without it.
+  await ok("PUT", "/api/company/legal", { companyPhone: "605-555-0100", companyEmail: "office@example.test" }, 201);
   const invite = async (role: "general_contractor" | "estimator"): Promise<{ login: Login; membershipId: string }> => {
     const login = { email: `a35a-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A35a ${role}`, role } });

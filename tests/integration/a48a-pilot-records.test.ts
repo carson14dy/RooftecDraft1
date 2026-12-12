@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BASELINE_FIELDS, REVIEW_FIGURES, REVIEW_RESULTS } from "../../packages/domain/src/reports";
 import { attemptWithMessage } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
+import { executedAt, paymentApiWorld } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
+import { key } from "./quote-helpers";
 
 // A48a part 2 (migration 170): the paperwork fix log, the baseline and the review results. Append-only, Owner/Admin only. Synthetic data only.
 
@@ -157,7 +159,14 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot records (database)", () => {
     ];
     for (const [name, fn] of bad) expect(await attempt(w.ownerA, fn), name).not.toBe("no error");
     // the edges are accepted
+    // the review day is "not after today" in the company's zone: today passes, tomorrow does not
+    const day = async (c: import("pg").PoolClient, plus: number) =>
+      (await c.query<{ d: string }>("select to_char((now() at time zone c.time_zone)::date + $1::int, 'YYYY-MM-DD') as d from company c where c.id = app_company_id()", [plus])).rows[0]!.d;
+    const todayDay = await asMember(w, w.ownerA, (c) => day(c, 0));
+    const tomorrowDay = await asMember(w, w.ownerA, (c) => day(c, 1));
+    expect(await attempt(w.ownerA, (c) => insertReview(c, { day: tomorrowDay })), "tomorrow in the company zone").toMatch(/^23514/);
     for (const fn of [
+      (c: import("pg").PoolClient) => insertReview(c, { day: todayDay }),
       (c: import("pg").PoolClient) => insertFix(c, line({ minutes: 1, what: "x" })),
       (c: import("pg").PoolClient) => insertFix(c, line({ minutes: 999, what: "x".repeat(300) })),
       (c: import("pg").PoolClient) => insertBaseline(c, { fixes: 0, arrive: 0, roof: 0, office: 0, photos: 0 }),
@@ -219,7 +228,11 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
   let jobA = "";
   let jobOther = "";
   let docA = "";
+  let docAKind = "";
+  let docALabel = "";
   let docOther = "";
+  let fileA = "";
+  let workOrderA = "";
   const get = (m: Member | null, path: string) => w.request(m, "GET", `/api/pilot/${path}`);
   const post = (m: Member | null, path: string, body: unknown = {}) => w.request(m, "POST", `/api/pilot/${path}`, body);
   const fileDoc = (projectId: string) =>
@@ -236,13 +249,21 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     "select (select count(*) from paperwork_fix)::int as f, (select count(*) from pilot_baseline)::int as b, (select count(*) from pilot_review_result)::int as r")).rows[0] as { f: number; b: number; r: number };
 
   beforeAll(async () => {
-    w = await createWorld();
+    w = await paymentApiWorld("a48a2r");
     pm = await w.addMember(w.companyA, "project_manager", "pm-a48a2r@company-a.test");
     gc = await w.addMember(w.companyA, "general_contractor", "gc-a48a2r@company-a.test");
-    jobA = (await newProject(w, w.ownerA, "10 Pilot Routes Rd")).projectId;
+    // a job with a signed agreement (its quote, agreement and execution record are on its document list), a file and a work order
+    jobA = (await executedAt(w, "10000.00")).projectId;
     jobOther = (await newProject(w, w.ownerA, "11 Pilot Routes Rd")).projectId;
-    docA = await fileDoc(jobA);
+    fileA = await fileDoc(jobA);
     docOther = await fileDoc(jobOther);
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${jobA}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch."] })).status).toBe(201);
+    const listed = (await w.request(w.ownerA, "GET", `/api/projects/${jobA}/documents`)).body.documents as Array<{ id: string; kind: string; title: string }>;
+    const agreement = listed.find((d) => d.kind === "agreement")!;
+    docA = agreement.id;
+    docAKind = agreement.kind;
+    docALabel = agreement.title;
+    workOrderA = listed.find((d) => d.kind === "work_order")!.id;
   }, 120_000);
   afterAll(async () => w?.close());
 
@@ -300,7 +321,8 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     const r = await post(w.ownerA, "fixes", body);
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     expect(r.body.fix).toMatchObject({ kind: "line", jobId: jobA, withdrawsId: null, what: "Wrong roof area on the quote", minutes: 20, reason: null });
-    expect(r.body.fix.document).toEqual({ kind: "job_file", id: docA, label: "File: other" });
+    expect(r.body.fix.document).toEqual({ kind: docAKind, id: docA, label: docALabel });
+    expect(docAKind).toBe("agreement");
     const again = await post(w.ownerA, "fixes", body);
     expect([again.status, again.body.replayed, again.body.fix.id]).toEqual([200, true, r.body.fix.id]);
     expect(await post(w.ownerA, "fixes", { ...body, minutes: 21 })).toMatchObject({ status: 409, body: { error: "key_reused" } });
@@ -317,6 +339,16 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     expect((await post(w.ownerA, "fixes", fixBody({ projectId: randomUUID() }))).status).toBe(404);
     for (const over of [{ minutes: 0 }, { minutes: 1000 }, { minutes: 1.5 }, { what: "" }, { what: "x".repeat(301) }, { idempotencyKey: "short" }, { projectId: undefined }]) {
       expect((await post(w.ownerA, "fixes", fixBody(over))).status, JSON.stringify(over)).toBe(400);
+    }
+    expect(await counts()).toEqual(before);
+  });
+
+  it("refuses a document that is not a signed paper of the job: an uploaded file, an internal print", async () => {
+    const before = await counts();
+    for (const [name, documentId] of [["job file", fileA], ["work order", workOrderA]] as const) {
+      const r = await post(w.ownerA, "fixes", fixBody({ documentId }));
+      expect([r.status, r.body.error, r.body.field], name).toEqual([400, "invalid", "documentId"]);
+      expect(r.body.message, name).toMatch(/signed/i);
     }
     expect(await counts()).toEqual(before);
   });
@@ -349,14 +381,17 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
   });
 
   it("leaves a deleted job's lines out of the read (they stay in the table)", async () => {
-    const gone = (await newProject(w, w.ownerA, "12 Pilot Routes Rd")).projectId;
-    const doc = await fileDoc(gone);
+    const gone = (await executedAt(w, "9000.00")).projectId;
+    const doc = ((await w.request(w.ownerA, "GET", `/api/projects/${gone}/documents`)).body.documents as Array<{ id: string; kind: string }>).find((d) => d.kind === "agreement")!.id;
     const fix = await post(w.ownerA, "fixes", fixBody({ projectId: gone, documentId: doc, what: "On a job to be deleted" }));
     expect(fix.status, JSON.stringify(fix.body)).toBe(201);
     expect((await get(w.ownerA, "fixes")).body.lines.some((l: { id: string }) => l.id === fix.body.fix.id)).toBe(true);
-    const revision = (await w.pool.query("select revision from project where id = $1", [gone])).rows[0].revision;
-    expect((await w.request(w.ownerA, "POST", `/api/projects/${gone}/retire`, { reason: "no_response", revision })).status).toBe(200);
-    expect((await w.request(w.ownerA, "POST", `/api/index/jobs/${gone}/delete`, { idempotencyKey: k("del") })).status).toBe(201);
+    // an executed job cannot be retired through the routes, so the job is marked retired and deleted as the database test does
+    const c0 = await w.pool.connect();
+    try {
+      await c0.query("set session_replication_role = replica");
+      await c0.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [gone, w.ownerA.userId]);
+    } finally { await c0.query("reset session_replication_role"); c0.release(); }
     const read = (await get(w.ownerA, "fixes")).body;
     expect(read.lines.some((l: { id: string }) => l.id === fix.body.fix.id)).toBe(false);
     expect(read.history.some((l: { id: string }) => l.id === fix.body.fix.id)).toBe(false);
@@ -364,10 +399,19 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     // and no new line goes on a deleted job, nor a withdrawal of its line
     expect((await post(w.ownerA, "fixes", fixBody({ projectId: gone, documentId: doc }))).status).toBe(404);
     expect((await post(w.ownerA, "fixes/withdraw", { fixId: fix.body.fix.id, idempotencyKey: k("wd"), reason: "x" })).status).toBe(404);
-    // purging that job is refused, naming the fix line
-    const purge = await w.request(w.ownerA, "POST", `/api/index/jobs/${gone}/purge`, { idempotencyKey: k("purge"), jobNumber: `P-${(await w.pool.query("select job_number from project where id = $1", [gone])).rows[0].job_number}` });
+    // purging a bare job that carries a fix line is refused, naming the fix line (the line is put in directly: a bare job lists no signed paper)
+    const bare = (await newProject(w, w.ownerA, "12 Pilot Routes Rd")).projectId;
+    await asMember(w, w.ownerA, (c) => c.query(
+      `insert into paperwork_fix (company_id, project_id, document_kind, document_id, document_label, what, minutes, idempotency_key, request_sha256)
+       values (app_company_id(), $1, 'quote', $2, 'Quote v1', 'On a job to be purged', 5, $3, $4)`, [bare, randomUUID(), k("fix"), SHA]));
+    const c1 = await w.pool.connect();
+    try {
+      await c1.query("set session_replication_role = replica");
+      await c1.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [bare, w.ownerA.userId]);
+    } finally { await c1.query("reset session_replication_role"); c1.release(); }
+    const purge = await w.request(w.ownerA, "POST", `/api/index/jobs/${bare}/purge`, { idempotencyKey: k("purge"), jobNumber: `P-${(await w.pool.query("select job_number from project where id = $1", [bare])).rows[0].job_number}` });
     expect([purge.status, purge.body.error, purge.body.reasons], JSON.stringify(purge.body)).toEqual([409, "purge_refused", ["other records"]]);
-    expect((await w.pool.query("select 1 from project where id = $1", [gone])).rowCount).toBe(1);
+    expect((await w.pool.query("select 1 from project where id = $1", [bare])).rowCount).toBe(1);
   });
 
   it("the baseline: current is the latest row, earlier rows stay, replay and key_reused, all five required", async () => {
@@ -414,6 +458,11 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     const r1 = await post(w.ownerA, "reviews", same);
     expect((await post(w.ownerA, "reviews", same)).body).toMatchObject({ replayed: true, review: { id: r1.body.review.id } });
     expect((await post(w.ownerA, "reviews", { ...same, result: "not_passed" })).body.error).toBe("key_reused");
+    const zoned = async (plus: number) => (await w.pool.query<{ d: string }>("select to_char((now() at time zone c.time_zone)::date + $1::int, 'YYYY-MM-DD') as d from company c where c.id = $2", [plus, w.companyA])).rows[0]!.d;
+    const ok = await post(w.ownerA, "reviews", reviewBody({ checkedOn: await zoned(0) }));
+    expect([ok.status, ok.body.review?.checkedOn], JSON.stringify(ok.body)).toEqual([201, await zoned(0)]);
+    const late = await post(w.ownerA, "reviews", reviewBody({ checkedOn: await zoned(1) }));
+    expect([late.status, late.body.field], JSON.stringify(late.body)).toEqual([400, "checkedOn"]);
     const n = (await counts()).r;
     for (const over of [{ figure: "other" }, { result: "maybe" }, { checkedOn: "2999-01-01" }, { checkedOn: "2026-02-30" }, { checkedOn: undefined }, { checkedBy: "" }, { checkedBy: "x".repeat(121) }, { note: "x".repeat(501) }]) {
       expect((await post(w.ownerA, "reviews", reviewBody(over))).status, JSON.stringify(over)).toBe(400);

@@ -213,6 +213,12 @@ export type ReviewResult = (typeof REVIEW_RESULTS)[number];
 export const BASELINE_FIELDS = ["fixes", "arriveMinutes", "roofMinutes", "officeMinutes", "photosDocuments"] as const;
 export type BaselineField = (typeof BASELINE_FIELDS)[number];
 
+/**
+ * The document kinds a paperwork fix line may name (A48a part 2, review round 1): the papers Rooftec signs or sends. They are the kinds the job's
+ * document list (server/document-rows.ts ListedKind) gives them. Uploaded job files, the work order, pick list and inspection report (internal
+ * prints) and the payment papers are not. Whether the certificate and the warranty count is open for Carson.
+ */
+export const SIGNED_DOCUMENT_KINDS: readonly string[] = ["quote", "agreement", "change_order", "cancellation_notice", "execution_record"];
 export const PILOT_LIMITS = { text: 300, minutesMax: 999, baselineMax: 9999, who: 120, note: 500 } as const;
 
 export type PilotCheck<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly field: string; readonly message: string };

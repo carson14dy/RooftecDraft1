@@ -1,4 +1,4 @@
-import { canonicalJson, checkBaseline, checkFixText, checkReview, checkWithdrawalReason, REVIEW_FIGURE_LABELS, REVIEW_FIGURES } from "@rooftec/domain";
+import { canonicalJson, checkBaseline, checkFixText, checkReview, checkWithdrawalReason, REVIEW_FIGURE_LABELS, REVIEW_FIGURES, SIGNED_DOCUMENT_KINDS } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
@@ -22,7 +22,7 @@ import { idempotency } from "./quotes";
  *   GET/POST /api/pilot/reviews            the latest row per figure is current; every row is history
  *
  * Readings (engine lane, 2026-12-12, for Carson to overrule):
- *   - The fix's document is found by the server in the job's document list (documentsOfJob, the A32 list): any listed kind is accepted, and its
+ *   - The fix's document is found by the server in the job's document list (documentsOfJob, the A32 list): only a signed kind is accepted (SIGNED_DOCUMENT_KINDS), and its
  *     kind, id and label (the list's title) are stored, so the line reads the same after the document changes. An id that is not in that
  *     job's list is 400 invalid, field documentId.
  *   - A deleted job's lines and withdrawals are left out of the read (A47); the rows stay in the table. A withdrawal of a line on a deleted job is refused (the job is gone).
@@ -124,6 +124,9 @@ export function registerPilotRecords(api: express.Router, route: Route): void {
     if (job.rowCount === 0) throw new HttpError(404, "not_found", "Not found.");
     const doc = (await documentsOfJob(c, actor, projectId)).find((d) => d.id.toLowerCase() === documentId);
     if (!doc) throw new HttpError(400, "invalid", "documentId is not one of this job's documents.", { field: "documentId" });
+    if (!SIGNED_DOCUMENT_KINDS.includes(doc.kind)) {
+      throw new HttpError(400, "invalid", "A fix line names a signed paper: the job's quote, agreement, change order, cancellation notice or execution record.", { field: "documentId" });
+    }
     const { rows } = await c.query<{ id: string }>(
       `insert into paperwork_fix (company_id, project_id, document_kind, document_id, document_label, what, minutes, idempotency_key, request_sha256)
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8) returning id`,

@@ -102,9 +102,11 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
       }
       const contract = (await w.fetchBytes(w.estimatorA, `/api/agreements/${a.id}/documents/contract.pdf`)).bytes;
       const text = pdfText(contract).join(" ");
-      expect(text).toContain("City license no.: not set");
+      // A33b2: the contract prints from the agreement template: "not set" for the licences and the payment schedule, the pending mark on every section.
+      expect(text).toContain("City contractor license: not set");
       expect(text).toContain("Price valid until:");
-      expect(text).toMatch(/Payment schedule: .*not set \(MNY-7\) - pending counsel/);
+      expect(text).toContain("Payment schedule: not set");
+      expect(text).toContain("(pending counsel)");
       expect(text).not.toMatch(/\$0\.00/);
       expect((await w.fetchBytes(w.crewA, `/api/agreements/${a.id}/documents/contract.pdf`)).status).toBe(403);
       const replay = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, body);

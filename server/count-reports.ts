@@ -94,7 +94,8 @@ export function registerCountReports(api: express.Router, route: Route): void {
     const people = members
       .filter((m) => sellers.has(m.user_id) || (m.role === "estimator" && !m.revoked))
       .sort((a, b) => a.joined.getTime() - b.joined.getTime() || a.name.localeCompare(b.name) || a.user_id.localeCompare(b.user_id));
-    const personGroups = people.map((m) => ({ id: m.user_id, name: m.name }));
+    // A member whose name is blank reads "Unnamed member", never an empty row label (review round 3).
+    const personGroups = people.map((m) => ({ id: m.user_id, name: m.name.trim() === "" ? "Unnamed member" : m.name }));
     const known = new Set(personGroups.map((g) => g.id));
     const noSeller = jobs.some((j) => j.sold_by === null || !known.has(j.sold_by));
     if (noSeller) personGroups.push({ id: "", name: NO_SELLER });

@@ -6,12 +6,36 @@
 // states can be reached. Every shape below is what the server sends; a field that is absent is absent, and the page never fills it in.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { AgreementPageData, DeliveryView } from "../../../components/agreement/view";
+import type { DeliveryChannel, DeliveryPurpose, DeliveryStatus, SuppressReason } from "@rooftec/domain";
+
 import type { PaymentsData as PaymentsBody } from "../../../components/payments/payments-view";
 import { api, ApiError } from "../../../lib/api";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
 
-export type { AgreementPageData, DeliveryView, JobHead, Load, OverviewBody, PaymentsBody };
+export type { JobHead, Load, OverviewBody, PaymentsBody };
+
+/** The people the agreement page lists (GET /api/projects/:id/agreement): the only part of that read this page uses. */
+export interface AgreementPageData {
+  contacts: Array<{ projectContactId: string; name: string; role: string }>;
+}
+
+/** A person and the time of a step of a hand-over, as the server writes them (GET /api/projects/:id/deliveries). */
+type Step = { userId: string; name: string | null; at: string } | null;
+/** One hand-over row as the deliveries read sends it: the fields this page reads. */
+export interface DeliveryView {
+  id: string;
+  purpose: DeliveryPurpose;
+  channel: DeliveryChannel;
+  projectContactId: string;
+  contactName: string;
+  paymentDocumentId?: string | null;
+  status: DeliveryStatus;
+  suppressedReason: SuppressReason | null;
+  created: Step;
+  approved: Step;
+  handed: Step;
+  sentAt: string | null;
+}
 
 /** GET /api/projects/:id/balance for a role that is not the Owner's office: one word, and the schedule's amounts where the role may read them. */
 export interface BalanceBody {
@@ -22,7 +46,7 @@ export interface BalanceBody {
 /** One line of GET /api/projects/:id/commission (server/commission.ts salesView and ownerView): the seller's answer holds no `working`; the Owner's or an Admin's does. */
 export interface CommissionAmount {
   known: boolean;
-  /** Written by the server ("$360.00"). */
+  /** Written by the server as plain dollar text ("360.00", "-120.00"): the page adds the sign. */
   dollars?: string;
   /** The server's own words for an unknown amount ("unknown: this job's costs are not complete"). */
   text?: string;
@@ -35,7 +59,7 @@ export interface CommissionLine {
   rate: string | null;
   amount: CommissionAmount;
   state: "earned" | "approved" | "paid_out";
-  working?: { payment: string | null; clearedOn: string | null } /* payment: written by the server ("$3,000.00") */;
+  working?: { payment: string | null; clearedOn: string | null } /* payment: written by the server ("3000.00") */;
 }
 export interface CommissionBody {
   commission: { seller?: { userId: string; name: string | null } | null; leadType: "company" | "found"; lines: CommissionLine[] };

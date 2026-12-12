@@ -12,7 +12,6 @@
 //     invoice are the frame's two buttons instead.
 import { dollars, formatDollars } from "@rooftec/domain";
 
-import { statusText } from "../../../components/agreement/view";
 import { INSTALLMENTS, payerContacts, rowActions, waitLine, type EventView, type InstallmentKind, type PaymentDocumentView, type PaymentEventKind } from "../../../components/payments/payments-view";
 import type { MemberRole } from "../../../lib/viewer";
 import { settingChip } from "../../../kit/SettingChip";
@@ -20,7 +19,7 @@ import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref,
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import { opensPage, readsLedger, type BalanceBody, type CommissionBody, type CommissionLine, type DeliveryView, type PageData, type PaymentsBody } from "./data";
-import { dollarText, followAction, INST_WORD, isWorkDay, type PaperSend, typedAmount } from "./save";
+import { dollarText, followAction, INST_WORD, isWorkDay, type PaperSend, statusText, typedAmount } from "./save";
 import { repinKeys } from "./repin-keys";
 import { type Actions, type UiState } from "./ui";
 import { t, tp } from "./words";
@@ -117,10 +116,11 @@ function commissionCard(read: PageData["commission"], jobId: string, who: "owner
   const rows = c.lines.map((l) => {
     const inst = l.installment ? INST_WORD[l.installment] : "";
     const name = l.kind === "closeout_adjustment" ? t("Closeout adjustment") : l.kind === "reversal" ? tp("Reversal of {1}", low(inst)) : inst;
-    const amount = l.amount.known && l.amount.dollars ? l.amount.dollars : l.amount.text ?? t("unknown");
+    // The server writes dollars as plain text ("144.00", "-120.00"): the page adds the dollar sign, as it does for every other amount.
+    const amount = l.amount.known && l.amount.dollars ? dollarText(l.amount.dollars) : l.amount.text ?? t("unknown");
     const rate = l.rate ? `${l.rate}%` : "";
     const w = owner ? l.working : undefined;
-    const paid = w && w.payment ? `${w.payment} ${w.clearedOn ? tp("· cleared {1}", dayText(w.clearedOn)) : t("date not entered")}` : "";
+    const paid = w && w.payment ? `${dollarText(w.payment)} ${w.clearedOn ? tp("· cleared {1}", dayText(w.clearedOn)) : t("date not entered")}` : "";
     return { t: owner ? [name, paid, rate, amount, STATE[l.state]].filter(Boolean).join(" · ") : [name, LEAD[l.leadType], rate, amount, STATE[l.state]].filter(Boolean).join(" · ") };
   });
   const href = `/projects/${encodeURIComponent(jobId)}`;

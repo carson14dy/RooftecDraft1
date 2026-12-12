@@ -30,7 +30,7 @@ const line = (n: number, o: Record<string, unknown> = {}) => ({
   id: id(n), projectId: JOB, kind: "payment", installment: "deposit", leadType: "company", rate: "12", amount: { known: false, reason: "this job's costs are not complete", text: UNKNOWN }, state: "earned", nettedAgainst: null,
   payable: { known: false, reason: "this job's costs are not complete", text: UNKNOWN }, ...o,
 });
-const working = { payment: "$3,000.00", contract: "$9,250.00", profit: { known: false, reason: "this job's costs are not complete", text: UNKNOWN }, profitSource: "estimate", ratePct: "120000", clearedOn: "2026-12-04" };
+const working = { payment: "3000.00", contract: "9250.00", profit: { known: false, reason: "this job's costs are not complete", text: UNKNOWN }, profitSource: "estimate", ratePct: "120000", clearedOn: "2026-12-04" };
 const ownerLine = (n: number, o: Record<string, unknown> = {}) => ({ ...line(n, o), person: { userId: "u-sales", name: "Rene Seller" }, reversesLineId: null, working: (o.working as object) ?? working, createdAt: "2026-12-04T16:00:00Z", approvedAt: null, approvedBy: null, paidOutAt: null, paidOutBy: null, payableCents: null });
 const sellerBody = (lines: unknown[]) => ({ commission: { leadType: "company", lines, carry: "$0.00" } });
 const ownerBody = (lines: unknown[], seller: unknown = { userId: "u-sales", name: "Rene Seller" }) => ({ commission: { seller, leadType: "found", leadTypeHistory: [], lines, carryByPerson: [] } });
@@ -44,7 +44,7 @@ type Com = { on: boolean; title: string; lead: string; rows: Array<{ t: string }
 const com = (b: Record<string, unknown>) => b.pgCom as Com;
 
 describe("the Commission card, the seller", () => {
-  const two = [line(1), line(2, { kind: "reversal", installment: "deposit", amount: { known: true, dollars: "-$120.00" } })];
+  const two = [line(1), line(2, { kind: "reversal", installment: "deposit", amount: { known: true, dollars: "-120.00" } })];
   it("draws the installment, lead type and rate, amount and state, the amount unknown in the server's words", () => {
     const b = bag(otherData(sellerBody([line(1)])), "estimator");
     expect(com(b)).toMatchObject({ on: true, title: "Your commission on this job", has: true, none: false });
@@ -58,10 +58,10 @@ describe("the Commission card, the seller", () => {
   });
 
   it("holds a known amount as dollars, a reversing line and the closeout adjustment", () => {
-    const b = bag(otherData(sellerBody([line(1, { amount: { known: true, dollars: "$360.00" }, state: "approved" }), ...two.slice(1), line(3, { kind: "closeout_adjustment", installment: null, rate: null, amount: { known: true, dollars: "$20.00" } })])), "estimator");
+    const b = bag(otherData(sellerBody([line(1, { amount: { known: true, dollars: "360.00" }, state: "approved" }), ...two.slice(1), line(3, { kind: "closeout_adjustment", installment: null, rate: null, amount: { known: true, dollars: "20.00" } })])), "estimator");
     expect(com(b).rows.map((r) => r.t)).toEqual([
       "Deposit · Company lead · 12% · $360.00 · Approved",
-      "Reversal of deposit · Company lead · 12% · -$120.00 · Earned",
+      "Reversal of deposit · Company lead · 12% · −$120.00 · Earned",
       "Closeout adjustment · Company lead · $20.00 · Earned",
     ]);
   });
@@ -107,7 +107,7 @@ describe("the Commission card, the Owner or an Admin", () => {
   });
 
   it("is drawn only while at least one line's amount is unknown: the page's fixed profit-unknown text and disabled Approve are false once every amount is known", () => {
-    const known = { amount: { known: true, dollars: "$360.00" } };
+    const known = { amount: { known: true, dollars: "360.00" } };
     const allKnown = bag(ownerData(ownerBody([ownerLine(1, known), ownerLine(2, known)])), "owner_admin");
     expect(com(allKnown).on).toBe(false);
     const h = html(allKnown);
@@ -120,7 +120,7 @@ describe("the Commission card, the Owner or an Admin", () => {
   });
 
   it("the seller's card is unaffected: drawn with known amounts, with no profit sentence", () => {
-    const b = bag(otherData(sellerBody([line(1, { amount: { known: true, dollars: "$360.00" } })])), "estimator");
+    const b = bag(otherData(sellerBody([line(1, { amount: { known: true, dollars: "360.00" } })])), "estimator");
     expect(com(b).on).toBe(true);
     expect(html(b)).not.toContain("Profit on the approved estimate");
   });
@@ -147,5 +147,56 @@ describe("the Commission card, every other role", () => {
       expect(com(b).on, role).toBe(false);
       expect(html(b), role).not.toContain("Commission");
     }
+  });
+});
+
+// The lines as server/commission.ts writes them (salesView and ownerView): dollars are plain text with no sign ("144.00", "-120.00", as tests/integration/a15b-commission.test.ts reads them),
+// a reversing line (made when a payment is refunded) carries the refunded payment and the refund day as its working, and the closeout adjustment (one per job, made when the job closes)
+// has no installment, no payment and no clearing day, but the rate in force.
+const money = (dollars: string) => ({ known: true as const, dollars });
+const realSales = (n: number, o: Record<string, unknown>) => ({ id: id(n), projectId: JOB, leadType: "company", state: "earned", nettedAgainst: null, payable: money("0.00"), ...o });
+const realOwner = (n: number, o: Record<string, unknown>, w: Record<string, unknown>) => ({
+  ...realSales(n, o), person: { userId: "u-sales", name: "Rene Seller" }, reversesLineId: null,
+  working: { payment: null, contract: "9250.00", profit: { known: true, dollars: "1500.00" }, profitSource: "estimate", ratePct: "120000", clearedOn: null, ...w },
+  createdAt: "2026-12-04T16:00:00.000Z", approvedAt: null, approvedBy: null, paidOutAt: null, paidOutBy: null, payableCents: null,
+});
+const REVERSAL = { kind: "reversal", installment: "deposit", rate: "12", amount: money("-120.00"), nettedAgainst: "120.00" };
+const CLOSEOUT = { kind: "closeout_adjustment", installment: null, rate: "12", amount: money("20.00") };
+
+describe("the Commission card on the server's real lines: a reversing line and the closeout adjustment", () => {
+  it("the seller reads the payment line, the reversing line (negative) and the closeout adjustment, each with the dollar sign added", () => {
+    const b = bag(otherData(sellerBody([
+      realSales(1, { kind: "payment", installment: "deposit", rate: "12", amount: money("360.00"), state: "approved" }),
+      realSales(2, REVERSAL),
+      realSales(3, CLOSEOUT),
+    ])), "estimator");
+    expect(com(b).rows.map((r) => r.t)).toEqual([
+      "Deposit · Company lead · 12% · $360.00 · Approved",
+      "Reversal of deposit · Company lead · 12% · −$120.00 · Earned",
+      "Closeout adjustment · Company lead · 12% · $20.00 · Earned",
+    ]);
+    // Nothing of the netting or the working is drawn for the seller.
+    expect(html(b)).not.toContain("120.00 netted");
+    expect(JSON.stringify(com(b))).not.toMatch(/9,?250|1,?500|cleared/);
+  });
+
+  it("the Owner reads the same lines with the working: the refunded payment and the refund day on the reversing line, and neither on the closeout adjustment", () => {
+    const b = bag(ownerData(ownerBody([
+      realOwner(1, { kind: "payment", installment: "deposit", rate: "12", amount: { known: false, reason: "this job's costs are not complete", text: UNKNOWN } }, { payment: "3000.00", profit: { known: false, reason: "x", text: UNKNOWN }, clearedOn: "2026-12-04" }),
+      realOwner(2, REVERSAL, { payment: "1000.00", clearedOn: "2026-12-08" }),
+      realOwner(3, CLOSEOUT, {}),
+    ])), "owner_admin");
+    expect(com(b)).toMatchObject({ on: true, owner: true, has: true });
+    expect(com(b).rows.map((r) => r.t)).toEqual([
+      `Deposit · $3,000.00 · cleared Dec 4, 2026 · 12% · ${UNKNOWN} · Earned`,
+      "Reversal of deposit · $1,000.00 · cleared Dec 8, 2026 · 12% · −$120.00 · Earned",
+      "Closeout adjustment · 12% · $20.00 · Earned",
+    ]);
+    expect(html(b)).toContain("Closeout adjustment");
+  });
+
+  it("a closeout adjustment whose amount is unknown keeps the server's own words, and a closeout with a rate not set draws no percent", () => {
+    const b = bag(otherData(sellerBody([realSales(3, { ...CLOSEOUT, rate: null, amount: { known: false, reason: "this job's costs are not complete", text: UNKNOWN } })])), "estimator");
+    expect(com(b).rows.map((r) => r.t)).toEqual([`Closeout adjustment · Company lead · ${UNKNOWN} · Earned`]);
   });
 });

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PaymentsData as Body } from "../../app/components/payments/payments-view";
 import { NO_ACTIONS, NO_UI, paymentsBag, type PaymentsInput } from "../../app/pages/project/payments/bag";
 import type { PageData } from "../../app/pages/project/payments/data";
-import { runSend, sendBody, sendKeyOf } from "../../app/pages/project/payments/save";
+import { handedTo, nothingLeft, planAsk, runSend, sendBody, sendKeyOf, sortedRecipients, splitSend, statusText, SUPPRESS_TEXT, suppressWhy } from "../../app/pages/project/payments/save";
 
 // A34d1, ticket 5: "Send by email" and "Send by text" on a paper row. The server's `send` entry decides; the app sends nothing and opens nothing by itself. Synthetic data only.
 const JOB = "11111111-1111-1111-1111-111111111111";
@@ -127,10 +127,11 @@ describe("the send request sequence", () => {
     const out = await runSend(f, { id: id(10), kind: "invoice" }, "text", [who], "k", "2026-12-20");
     expect(out.done).toBe(false);
     expect(out.links).toEqual([]);
-    // The server's reason is shown, naming the person; the code it cannot read stays as the server wrote it.
-    expect(out.msg).toBe("Not handed over to Payments Example: stopped.");
+    // The server's reason is shown, naming the person; a code the page has no words for reads as the check having stopped it, never as the raw code.
+    expect(out.msg).toBe("Not handed over to Payments Example: the pre-send check stopped it.");
+    expect(out.msg).not.toContain("stopped.");
     const known = await runSend(async (url: string) => (url === "/api/deliveries" ? res(201, { deliveries: [drow(80, "queued")] }) : res(200, { status: "suppressed", reason: "no_channel_consent", delivery: {} })), { id: id(10), kind: "invoice" }, "text", [who], "k", "2026-12-20");
-    expect(known.msg).toBe("Not handed over to Payments Example: no consent for this channel.");
+    expect(known.msg).toBe("Not handed over to Payments Example: there is no consent for this channel.");
     expect(known.lost).toBeUndefined();
   });
 
@@ -148,16 +149,16 @@ describe("the send request sequence", () => {
     expect(out.links).toEqual([{ name: "Third Example", uri: "sms:+16055550100?body=B", label: "Open in Messages" }]);
     expect(out.done).toBe(false);
     expect(out.lost).toBeUndefined();
-    expect(out.msg).toBe("Handed over. Open the link to send it from your own app. Not handed over to Second Example: the customer opted out. A link already handed over cannot be shown again. Check the hand-overs list.");
-    // The already-handed sentence is said once however many rows were handed before, and never for a row that was not.
+    // It names who was handed (now, and on an earlier try), who was not and why, and says the next send goes only to the rest.
+    expect(out.msg).toBe("Handed over to Third Example. Open the link to send it from your own app. Not handed over to Second Example: the customer opted out. Already handed to Payments Example, Fourth Example. That link cannot be shown again. Check the hand-overs list. The next send goes only to the people not yet handed this paper.");
+    // The already-handed sentence is said once however many rows were handed before.
     expect(out.msg.match(/cannot be shown again/g)).toHaveLength(1);
-    expect(out.msg).not.toContain("Fourth Example");
   });
 
   it("a replay where every row was handed says so once and shows no link", async () => {
     const f = async (url: string) => res(200, { deliveries: [drow(80, "handed"), drow(81, "sent", "Second Example")] });
     const out = await runSend(f, { id: id(10), kind: "invoice" }, "email", [who, who2], "k", "2026-12-20");
-    expect(out).toMatchObject({ done: true, links: [], msg: "A link already handed over cannot be shown again. Check the hand-overs list.", reload: true });
+    expect(out).toMatchObject({ done: true, links: [], msg: "Already handed to Payments Example, Second Example. That link cannot be shown again. Check the hand-overs list.", reload: true });
   });
 
   it("marks only a lost reply as lost, so the page keeps the key for it and for nothing else", async () => {
@@ -203,28 +204,123 @@ describe("the page opens the link only by the person's click", () => {
     expect([...src.matchAll(/setLinks\(null\)/g)]).toHaveLength(2);
   });
 
-  it("says so when the paper's send is gone between the click and the submit, and drops the key only for a definitive outcome", async () => {
+  it("says so when the paper's send is gone between the click and the submit, and drops the key unless the reply was lost", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("app/pages/project/payments/Payments.tsx", "utf8");
     expect(src).toMatch(/say\(t\("Send is no longer offered for this paper\."\)\);\s*return setAsk\(null\)/);
-    expect(src).toContain("if (!o.lost && !o.partial) delete sendKeys.current[k]");
-    expect(src).toContain("sendKeyOf(ask.doc, ask.channel, day, entry.recipients)");
+    // The key is kept only for a lost reply: who was handed is read from the deliveries, so the next send is another set with another key.
+    expect(src).toContain("if (!o.lost) delete sendKeys.current[k];");
+    expect(src).not.toContain("o.partial");
+    expect(src).toContain("planAsk({ docId: ask.doc, channel: ask.channel, offered: entry.recipients");
   });
 
-  it("a partial send (one handed, one stopped) is marked partial so the page keeps the key and a retry skips the handed row; a send that handed no one is not", async () => {
+  it("marks a send partial when some people were handed and others were not, and names both groups and what the next send does", async () => {
     const doc = { id: id(10), kind: "invoice" as const };
     const mixed = async (url: string) =>
       url === "/api/deliveries"
         ? res(201, { deliveries: [drow(80, "queued"), { ...drow(81, "suppressed", "Second Example"), suppressedReason: "opted_out" }] })
         : res(200, { status: "handed", uri: "mailto:a@example.com?subject=S", delivery: {} });
-    expect((await runSend(mixed, doc, "email", [who, who2], "k", "2026-12-20")).partial).toBe(true);
-    const replay = async (url: string) => (url === "/api/deliveries" ? res(200, { deliveries: [drow(80, "handed"), drow(81, "queued", "Second Example")] }) : res(409, { error: "unsafe_recipient", message: "x" }));
-    expect((await runSend(replay, doc, "email", [who, who2], "k", "2026-12-20")).partial).toBe(true);
+    const m = await runSend(mixed, doc, "email", [who, who2], "k", "2026-12-20");
+    expect(m.partial).toBe(true);
+    expect(m.msg).toBe("Handed over to Payments Example. Open the link to send it from your own app. Not handed over to Second Example: the customer opted out. The next send goes only to the people not yet handed this paper.");
+    // A refusal part-way names the person handed and the ones not reached.
+    const refused = async (url: string) =>
+      url === "/api/deliveries" ? res(201, { deliveries: [drow(80, "queued"), drow(81, "queued", "Second Example"), drow(82, "queued", "Third Example")] })
+        : url.includes(id(80)) ? res(200, { status: "handed", uri: "mailto:a@example.com?subject=S", delivery: {} }) : res(409, { error: "unsafe_recipient", message: "The address cannot go into a link." });
+    const r = await runSend(refused, doc, "email", [who, who2], "k", "2026-12-20");
+    expect(r).toMatchObject({ done: false, partial: true, reload: true });
+    expect(r.msg).toBe("The address cannot go into a link. Handed over to Payments Example. Open the link to send it from your own app. Not handed over to Second Example, Third Example. The next send goes only to the people not yet handed this paper.");
+    // A send that handed no one is not partial and says nothing of a next send.
     const noneHanded = async () => res(201, { deliveries: [{ ...drow(80, "suppressed"), suppressedReason: "opted_out" }] });
-    expect((await runSend(noneHanded, doc, "email", [who], "k", "2026-12-20")).partial).toBeUndefined();
+    const n = await runSend(noneHanded, doc, "email", [who], "k", "2026-12-20");
+    expect(n.partial).toBeUndefined();
+    expect(n.msg).not.toContain("next send");
     const all = async (url: string) => (url === "/api/deliveries" ? res(201, { deliveries: [drow(80, "queued")] }) : res(200, { status: "handed", uri: "mailto:a@example.com?subject=S", delivery: {} }));
     expect((await runSend(all, doc, "email", [who], "k", "2026-12-20")).partial).toBeUndefined();
+  });
+});
+
+// The deliveries read is the source of truth for who was already handed a paper (it survives a reload; the page's in-memory key does not).
+const INVOICE = { id: id(10), kind: "invoice" };
+const dv = (contact: string, status: string, over: Record<string, unknown> = {}) => ({ id: id(90), purpose: "invoice", channel: "email_carson_mailbox", projectContactId: contact, contactName: "x", paymentDocumentId: id(10), status, suppressedReason: null, created: null, approved: null, handed: null, sentAt: null, ...over }) as never;
+const offered = [who2, who];
+
+describe("who was already handed this paper", () => {
+  it("counts a handed or sent row of this paper, this purpose and this channel, and nothing else", () => {
+    const rows = [
+      dv(id(60), "handed"), dv(id(62), "sent"),
+      dv(id(64), "draft"), dv(id(65), "queued"), dv(id(66), "failed"), dv(id(67), "suppressed"),
+      dv(id(68), "handed", { channel: "sms_carson_phone" }), dv(id(69), "handed", { channel: "in_person" }),
+      dv(id(70), "handed", { paymentDocumentId: id(11) }), dv(id(71), "handed", { purpose: "payment_reminder" }),
+    ];
+    expect([...handedTo(rows, INVOICE, "email")].sort()).toEqual([id(60), id(62)]);
+    expect([...handedTo(rows, INVOICE, "text")]).toEqual([id(68)]);
+  });
+
+  it("leaves out the people already handed by default, lists them, and sends the rest in the key's sorted order", () => {
+    const handed = new Set([id(60)]);
+    const { send, held } = splitSend(offered, handed, {});
+    expect(send).toEqual([who2]);
+    expect(held).toEqual([who]);
+    expect(splitSend(offered, new Set(), {}).send.map((r) => r.contactPointId)).toEqual([id(61), id(63)]);
+  });
+
+  it("includes a person again only when Hand again is ticked for them", () => {
+    const handed = new Set([id(60)]);
+    const { send, held } = splitSend(offered, handed, { [id(60)]: true });
+    expect(send.map((r) => r.contactPointId)).toEqual([id(61), id(63)]);
+    expect(held).toEqual([]);
+    expect(splitSend(offered, handed, { [id(60)]: false }).send).toEqual([who2]);
+  });
+
+  it("with no one left and no one ticked says so and makes no request; with the day wrong or the read missing it also makes none", () => {
+    const base = { docId: id(10), channel: "email" as const, offered, again: {}, dayText: "Dec 20", today: "2026-12-10" };
+    const all = new Set([id(60), id(62)]);
+    expect(planAsk({ ...base, handed: all })).toEqual({ go: false, err: "Everyone offered was already handed this paper by email. Tick Hand again to send again." });
+    expect(planAsk({ ...base, channel: "text", handed: all })).toEqual({ go: false, err: "Everyone offered was already handed this paper by text. Tick Hand again to send again." });
+    expect(nothingLeft("email")).toContain("Tick Hand again");
+    expect(planAsk({ ...base, handed: null })).toMatchObject({ go: false, err: expect.stringContaining("Nothing was sent") });
+    expect(planAsk({ ...base, handed: new Set(), dayText: "soon" })).toMatchObject({ go: false, dayOnly: true });
+    // Ticked, the same people are sent.
+    expect(planAsk({ ...base, handed: all, again: { [id(60)]: true } })).toMatchObject({ go: true, day: "2026-12-20", send: [who] });
+  });
+
+  it("gives the sent set its own key, so a changed set never replays an old request, and the request holds the recipients in the key's order", async () => {
+    const base = { docId: id(10), channel: "email" as const, offered, again: {}, dayText: "Dec 20", today: "2026-12-10" };
+    const none = planAsk({ ...base, handed: new Set() });
+    const one = planAsk({ ...base, handed: new Set([id(60)]) });
+    if (!none.go || !one.go) throw new Error("expected both to go");
+    expect(none.key).toBe(sendKeyOf(id(10), "email", "2026-12-20", [who, who2]));
+    expect(one.key).not.toBe(none.key);
+    expect(one.send).toEqual([who2]);
+    // The body is in the sorted order whatever order the server offered them in, so the server's hash of the request is the same each time.
+    expect(sortedRecipients([who2, who])).toEqual([who, who2]);
+    expect(sendBody({ id: id(10), kind: "invoice" }, "email", [who2, who], "k", "2026-12-20").recipients.map((r) => r.contactPointId)).toEqual([id(61), id(63)]);
+    expect(sendBody({ id: id(10), kind: "invoice" }, "email", [who, who2], "k", "2026-12-20")).toEqual(sendBody({ id: id(10), kind: "invoice" }, "email", [who2, who], "k", "2026-12-20"));
+  });
+
+  it("shows the already-handed people with an unticked Hand again box in the link-day form", async () => {
     const { readFileSync } = await import("node:fs");
-    expect(readFileSync("app/pages/project/payments/Payments.tsx", "utf8")).toContain("if (!o.lost && !o.partial) delete sendKeys.current[k];");
+    const src = readFileSync("app/pages/project/payments/Payments.tsx", "utf8");
+    expect(src).toContain('tp("Already handed to {1}", r.name)');
+    expect(src).toMatch(/type="checkbox" checked=\{!!ask\.again\[r\.projectContactId\]\}/);
+    expect(src).toContain(`{ doc: documentId, channel, day: "", err: "", again: {} }`);
+  });
+});
+
+describe("the words for a hand-over's state", () => {
+  it("reads every reason code in the page's words and an unknown code as the check having stopped it, never the raw code", () => {
+    for (const code of Object.keys(SUPPRESS_TEXT)) expect(suppressWhy(code)).toBe((SUPPRESS_TEXT as Record<string, string>)[code]);
+    expect(suppressWhy("something_new")).toBe("the pre-send check stopped it");
+    expect(suppressWhy(null)).toBe("the pre-send check stopped it");
+    expect(statusText({ status: "suppressed", suppressedReason: "opted_out" })).toBe("Suppressed: the customer opted out");
+    expect(statusText({ status: "suppressed", suppressedReason: "brand_new_code" as never })).toBe("Suppressed: the pre-send check stopped it");
+    expect(statusText({ status: "suppressed", suppressedReason: null })).toBe("Suppressed: no reason recorded");
+    expect(statusText({ status: "handed", suppressedReason: null })).toBe("Handed - awaiting confirmation");
+  });
+
+  it("takes nothing from the old agreement screen", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    for (const f of readdirSync("app/pages/project/payments")) expect(readFileSync(`app/pages/project/payments/${f}`, "utf8"), f).not.toMatch(/components\/agreement/);
   });
 });

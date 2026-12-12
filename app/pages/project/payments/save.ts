@@ -3,10 +3,10 @@
 // `runSheet` sends it with an injected `fetch`, so the tests run it without a network. A day is typed as the design draws it ("Sat Nov 14") or as an ISO day;
 // money is the dollar text the server reads, never a float. One idempotency key per intent: the page keeps it until the typed values change or the write is done.
 import { dollars, handoffLabel } from "@rooftec/domain";
+import type { DeliveryStatus, SuppressReason } from "@rooftec/domain";
 
 import { INSTALLMENTS, amountText, newPaymentBody, recordOutcome, relatedPaymentBody, rowActions, scheduleRequest, scheduleSum } from "../../../components/payments/payments-view";
 import type { EventView, InstallmentKind, PayerType, PaymentsData as PaymentsBody, RowAction } from "../../../components/payments/payments-view";
-import { SUPPRESS_TEXT } from "../../../components/agreement/view";
 import { dayText } from "../../../shell/ProjectFrame";
 import type { AgreementPageData, DeliveryView } from "./data";
 import type { FollowKind, Sheet } from "./ui";
@@ -16,6 +16,43 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const INST_WORD: Record<InstallmentKind, string> = { deposit: "Deposit", progress: "Progress", final: "Final" };
 export const instOf = (name: string): InstallmentKind | null => INSTALLMENTS.find((k) => INST_WORD[k] === name) ?? null;
+
+/** Why a pre-send check stopped a hand-over, in the page's words (written with t() so each one is translated). */
+export const SUPPRESS_TEXT: Record<SuppressReason, string> = {
+  approval_revoked: t("approval revoked (the version or agreement is closed)"),
+  approver_not_active: t("the approver is no longer an active Owner/Admin"),
+  superseded: t("the version has a newer version"),
+  expired: t("the price is past its valid-until day"),
+  document_changed: t("the documents changed"),
+  agreement_voided: t("the agreement was voided"),
+  agreement_cancelled: t("the agreement was cancelled"),
+  already_executed: t("the agreement is already executed"),
+  already_paid: t("the installment is already paid"),
+  not_on_project: t("the contact is no longer on the project"),
+  recipient_changed: t("the phone number or email changed"),
+  opted_out: t("the customer opted out"),
+  no_channel_consent: t("there is no consent for this channel"),
+  no_erecords_consent: t("no e-records consent for this channel (N18-7)"),
+  link_expired: t("the link's last day passed before the handoff"),
+};
+
+/** The words for a reason code from the server: a code this page has no words for reads as the check having stopped it, never as the raw code. */
+export function suppressWhy(reason: unknown): string {
+  return typeof reason === "string" && Object.hasOwn(SUPPRESS_TEXT, reason) ? SUPPRESS_TEXT[reason as SuppressReason] : t("the pre-send check stopped it");
+}
+
+const STATUS_TEXT: Record<DeliveryStatus, string> = {
+  draft: t("Draft"),
+  queued: t("Queued"),
+  handed: t("Handed - awaiting confirmation"),
+  sent: t("Sent"),
+  failed: t("Failed"),
+  suppressed: t("Suppressed"),
+};
+
+/** A hand-over's state in words; a suppressed one names its reason. */
+export const statusText = (d: { status: DeliveryStatus; suppressedReason: string | null }): string =>
+  d.status === "suppressed" ? tp("Suppressed: {1}", d.suppressedReason ? suppressWhy(d.suppressedReason) : t("no reason recorded")) : STATUS_TEXT[d.status] ?? t("unknown");
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -341,16 +378,57 @@ export interface SendOutcome {
   reload?: boolean;
   /** The reply was lost (no answer, or one that cannot be read), so the server may have kept the request: the page keeps the idempotency key for a retry. Every other outcome is definitive and the key is dropped. */
   lost?: boolean;
-  /** Some recipients of this delivery are handed (now or on an earlier try) and others are not: the page keeps the key, so a retry replays this delivery and
-   * skips the handed rows instead of making new rows that would hand the paper to the same people again. */
+  /** Some people were handed the paper (now or on an earlier try) and others were not: the message names both groups. The next send goes only to the rest, because the page reads who was handed from the deliveries. */
   partial?: boolean;
+  /** The project contacts this send handed (or found already handed): the page counts them as handed until the deliveries are read again. */
+  handedIds?: string[];
 }
-const SEND_CHANNEL = { email: "email_carson_mailbox", text: "sms_carson_phone" } as const;
+export const SEND_CHANNEL = { email: "email_carson_mailbox", text: "sms_carson_phone" } as const;
 
-/** The page's memory key for one send intent: the paper, the channel, the link's last day and the set of contact points it goes to (sorted, so the order the server lists them in does not matter). A changed set is a different request and gets a new idempotency key. */
-export const sendKeyOf = (docId: string, channel: SendChannel, day: string, recipients: readonly SendRecipient[]): string => `${docId}:${channel}:${day}:${recipients.map((r) => r.contactPointId).sort().join(",")}`;
+/** Recipients in the one order the page keys a send and sends it (by contact point): the server hashes the order, so a reorder with the same key is refused as a reused key. */
+export const sortedRecipients = (recipients: readonly SendRecipient[]): SendRecipient[] => [...recipients].sort((a, b) => (a.contactPointId < b.contactPointId ? -1 : a.contactPointId > b.contactPointId ? 1 : 0));
 
-/** The request that queues a paper's send: the purpose is the paper's kind, the day the link stops is the one the person entered (the server has no default lifetime), one recipient row per person the server offered, in the server's order. */
+/** The page's memory key for one send intent: the paper, the channel, the link's last day and the set of contact points it goes to (sorted). A changed set is a different request and gets a new idempotency key. */
+export const sendKeyOf = (docId: string, channel: SendChannel, day: string, recipients: readonly SendRecipient[]): string => `${docId}:${channel}:${day}:${sortedRecipients(recipients).map((r) => r.contactPointId).join(",")}`;
+
+/**
+ * The people already handed this paper on this channel, from the deliveries read (the source of truth, which survives a reload): a hand-over of the same paper, for
+ * the paper's own purpose (a payment reminder carries the invoice but is another hand-over) and the channel, that is handed or sent. A draft, queued, failed or
+ * suppressed row is not a hand-over.
+ */
+export function handedTo(deliveries: readonly DeliveryView[], doc: { id: string; kind: string }, channel: SendChannel): Set<string> {
+  return new Set(
+    deliveries.filter((d) => d.paymentDocumentId === doc.id && d.purpose === doc.kind && d.channel === SEND_CHANNEL[channel] && (d.status === "handed" || d.status === "sent")).map((d) => d.projectContactId),
+  );
+}
+
+/** Who a send goes to: the offered people not yet handed, and those handed again because the person ticked them, in the sent order; the rest are held back. */
+export function splitSend(offered: readonly SendRecipient[], handed: ReadonlySet<string>, again: Readonly<Record<string, boolean>>): { send: SendRecipient[]; held: SendRecipient[] } {
+  return { send: sortedRecipients(offered.filter((r) => !handed.has(r.projectContactId) || again[r.projectContactId])), held: sortedRecipients(offered.filter((r) => handed.has(r.projectContactId) && !again[r.projectContactId])) };
+}
+
+/** What the form says when everyone offered was handed already and no one was ticked. */
+export const nothingLeft = (channel: SendChannel): string =>
+  channel === "email" ? t("Everyone offered was already handed this paper by email. Tick Hand again to send again.") : t("Everyone offered was already handed this paper by text. Tick Hand again to send again.");
+
+export const UNREAD_SEND = t("The hand-overs could not be read, so this send cannot tell who was already handed. Nothing was sent. Retry the page.");
+
+/**
+ * What "Make the link" does: the sentence that stops it (the hand-overs not read, everyone offered already handed and none ticked, a day that cannot be read), or the
+ * request to make: the people to send to in the sent order, the link's last day and the page's key for exactly that set.
+ */
+export function planAsk(i: { docId: string; channel: SendChannel; offered: readonly SendRecipient[]; handed: ReadonlySet<string> | null; again: Readonly<Record<string, boolean>>; dayText: string; today: string }):
+  | { go: false; err: string; dayOnly?: true }
+  | { go: true; send: SendRecipient[]; day: string; key: string } {
+  if (!i.handed) return { go: false, err: UNREAD_SEND };
+  const { send } = splitSend(i.offered, i.handed, i.again);
+  if (!send.length) return { go: false, err: nothingLeft(i.channel) };
+  const day = parseDay(i.dayText, i.today);
+  if (!day) return { go: false, err: t("Enter the day, like Thu Nov 12."), dayOnly: true };
+  return { go: true, send, day, key: sendKeyOf(i.docId, i.channel, day, send) };
+}
+
+/** The request that queues a paper's send: the purpose is the paper's kind, the day the link stops is the one the person entered (the server has no default lifetime), one recipient row per person, in the sorted order the page's key uses. */
 export function sendBody(doc: { id: string; kind: "invoice" | "receipt" | "credit_memo" }, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string) {
   return {
     idempotencyKey: key,
@@ -358,7 +436,7 @@ export function sendBody(doc: { id: string; kind: "invoice" | "receipt" | "credi
     linkExpiresOn,
     purpose: doc.kind,
     paymentDocumentId: doc.id,
-    recipients: recipients.map((r) => ({ projectContactId: r.projectContactId, channel: SEND_CHANNEL[channel], contactPointId: r.contactPointId })),
+    recipients: sortedRecipients(recipients).map((r) => ({ projectContactId: r.projectContactId, channel: SEND_CHANNEL[channel], contactPointId: r.contactPointId })),
   };
 }
 
@@ -367,9 +445,11 @@ export function sendBody(doc: { id: string; kind: "invoice" | "receipt" | "credi
  * link. Nothing is sent by the app. The create carries the idempotency key, so a retry after a lost reply finds the same rows, in the state each has reached:
  * a handed or sent row is skipped (its address was shown once and is not stored), a suppressed or failed row is reported with its reason, and only a draft or
  * queued row is approved and handed over. Approve and handoff are steps of each row's own state and say, after a lost reply, that the page reloads to show where the send stands (A34c's sentence).
+ * The message names who was handed and who was not, and says the next send goes only to the rest.
  */
 export async function runSend(f: Fetch, doc: { id: string; kind: "invoice" | "receipt" | "credit_memo" }, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string): Promise<SendOutcome> {
   const links: SendLink[] = [];
+  const handedIds: string[] = [];
   const lost = t("The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands.");
   const made = await call(f, "POST", "/api/deliveries", sendBody(doc, channel, recipients, key, linkExpiresOn));
   if (made.status < 200 || made.status >= 300) {
@@ -377,21 +457,37 @@ export async function runSend(f: Fetch, doc: { id: string; kind: "invoice" | "re
     return { done: false, msg: r.msg ?? "", links, reload: r.reload, ...(made.status === 0 ? { lost: true } : {}) };
   }
   if (made.body?.unreadable) return { done: false, msg: String(made.body.message), links, lost: true };
-  const rows: Array<{ id: string; status: string; contactName: string; suppressedReason?: string | null }> = Array.isArray(made.body?.deliveries) ? made.body.deliveries : [];
+  const rows: Array<{ id: string; status: string; contactName: string; projectContactId?: string; suppressedReason?: string | null }> = Array.isArray(made.body?.deliveries) ? made.body.deliveries : [];
   if (!rows.length) return { done: false, msg: t("The server did not give a readable answer, so it may or may not have been saved. Try again: it will not be recorded twice."), links, lost: true };
   const stopped: string[] = [];
-  let already = false;
-  const why = (reason: unknown): string => (typeof reason === "string" && reason ? (SUPPRESS_TEXT as Record<string, string>)[reason] ?? reason : "");
-  for (const row of rows) {
+  const earlier: string[] = [];
+  const mark = (row: { projectContactId?: string }) => row.projectContactId && handedIds.push(row.projectContactId);
+  const notHanded = (name: string, reason: unknown): string => (reason ? tp("Not handed over to {1}: {2}.", name, suppressWhy(reason)) : tp("Not handed over to {1}: the pre-send check stopped it. Open the hand-over to see why.", name));
+  // The message: who was handed (links, then those handed on an earlier try), who was not and why, and, when both groups exist, what the next send does.
+  const compose = (first: string[], notReached: string[] = []): string => {
+    const handedNow = links.map((l) => l.name);
+    const parts = [
+      ...first,
+      ...(handedNow.length ? [tp("Handed over to {1}. Open the link to send it from your own app.", handedNow.join(", "))] : []),
+      ...stopped,
+      ...(notReached.length && (handedNow.length || earlier.length) ? [tp("Not handed over to {1}.", notReached.join(", "))] : []),
+      ...(earlier.length ? [tp("Already handed to {1}. That link cannot be shown again. Check the hand-overs list.", earlier.join(", "))] : []),
+      ...((stopped.length || notReached.length) && (handedNow.length || earlier.length) ? [t("The next send goes only to the people not yet handed this paper.")] : []),
+    ];
+    return parts.join(" ");
+  };
+  const both = (more: number) => (links.length > 0 || earlier.length > 0) && (stopped.length > 0 || more > 0);
+  for (const [n, row] of rows.entries()) {
+    const rest = rows.slice(n).map((r) => r.contactName);
     let status = row.status;
     if (status === "handed" || status === "sent") {
       // Handed on an earlier try (a retry after a lost reply): its address was shown once and is not stored, so it cannot be shown again.
-      already = true;
+      earlier.push(row.contactName);
+      mark(row);
       continue;
     }
     if (status === "suppressed") {
-      const reason = why(row.suppressedReason);
-      stopped.push(reason ? tp("Not handed over to {1}: {2}.", row.contactName, reason) : tp("Not handed over to {1}: the pre-send check stopped it. Open the hand-over to see why.", row.contactName));
+      stopped.push(notHanded(row.contactName, row.suppressedReason));
       continue;
     }
     if (status !== "draft" && status !== "queued") {
@@ -400,16 +496,15 @@ export async function runSend(f: Fetch, doc: { id: string; kind: "invoice" | "re
     }
     if (status === "draft") {
       const a = await call(f, "POST", `/api/deliveries/${encodeURIComponent(row.id)}/approve`, {});
-      if (a.status === 0 || a.body?.unreadable) return { done: false, msg: lost, links, reload: true, lost: true };
-      if (a.status < 200 || a.status >= 300) return { done: false, msg: refusal(a).msg ?? "", links, reload: true, partial: links.length > 0 || already };
+      if (a.status === 0 || a.body?.unreadable) return { done: false, msg: lost, links, reload: true, lost: true, handedIds };
+      if (a.status < 200 || a.status >= 300) return { done: false, msg: compose([refusal(a).msg ?? ""], rest), links, reload: true, handedIds, ...(both(rest.length) ? { partial: true } : {}) };
       status = "queued";
     }
     const h = await call(f, "POST", `/api/deliveries/${encodeURIComponent(row.id)}/handoff`, {});
-    if (h.status === 0 || h.body?.unreadable) return { done: false, msg: lost, links, reload: true, lost: true };
-    if (h.status < 200 || h.status >= 300) return { done: false, msg: refusal(h).msg ?? "", links, reload: true, partial: links.length > 0 || already };
+    if (h.status === 0 || h.body?.unreadable) return { done: false, msg: lost, links, reload: true, lost: true, handedIds };
+    if (h.status < 200 || h.status >= 300) return { done: false, msg: compose([refusal(h).msg ?? ""], rest), links, reload: true, handedIds, ...(both(rest.length) ? { partial: true } : {}) };
     if (h.body?.status === "suppressed") {
-      const reason = why(h.body?.reason);
-      stopped.push(reason ? tp("Not handed over to {1}: {2}.", row.contactName, reason) : tp("Not handed over to {1}: the pre-send check stopped it. Open the hand-over to see why.", row.contactName));
+      stopped.push(notHanded(row.contactName, h.body?.reason));
       continue;
     }
     if (typeof h.body?.uri !== "string" || !h.body.uri) {
@@ -417,7 +512,7 @@ export async function runSend(f: Fetch, doc: { id: string; kind: "invoice" | "re
       continue;
     }
     links.push({ name: row.contactName, uri: h.body.uri, label: handoffLabel(h.body.uri) });
+    mark(row);
   }
-  const parts = [...(links.length ? [t("Handed over. Open the link to send it from your own app.")] : []), ...stopped, ...(already ? [t("A link already handed over cannot be shown again. Check the hand-overs list.")] : [])];
-  return { done: stopped.length === 0, msg: parts.join(" "), links, ...(stopped.length || already ? { reload: true } : {}), ...(stopped.length && (links.length || already) ? { partial: true } : {}) };
+  return { done: stopped.length === 0, msg: compose([]), links, handedIds, ...(stopped.length || earlier.length ? { reload: true } : {}), ...(both(0) ? { partial: true } : {}) };
 }

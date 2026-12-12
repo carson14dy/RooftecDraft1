@@ -285,6 +285,12 @@ test("the Owner adds a work day from the lien card, and the server's lien read h
     await page.goto(`/projects/${projectId}/payments-next`);
     await page.getByRole("button", { name: "Add a work day…" }).click();
     await expect(page.getByRole("dialog", { name: "Add a work day" })).toBeVisible();
+    // The sheet comes from the shell's block that also holds the design's sample text (loaded on demand): with it open, nothing of the sample is on the page or in the sheet.
+    const sample = designSample();
+    const open = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+    const sheetText = (await page.getByRole("dialog", { name: "Add a work day" }).innerText()).replace(/\s+/g, " ");
+    expect(sample.names.filter((n) => open.includes(n))).toEqual([]);
+    expect(sample.money.filter((m) => m !== "$0" && sheetText.includes(m))).toEqual([]);
     // A day the page can read is the only one sent; a future day is held on the page.
     await page.locator("#kit-f-day").fill(centralDay(2));
     await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -343,6 +349,21 @@ test("the Owner sends the progress invoice by email: a hand-over is recorded, th
     const mine = deliveries.filter((d) => d.paymentDocumentId === invoice.id && d.channel === "email_carson_mailbox");
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ purpose: "invoice", status: "handed", sentAt: null });
+    // Sending the same paper by email again: the form lists the contact as already handed, with an unticked "Hand again", and sends nothing by default.
+    await docs.getByRole("button", { name: "Send the progress invoice by email" }).click();
+    const again = page.getByTestId("send-ask");
+    await expect(again).toContainText("Already handed to Payments Example");
+    await expect(again.getByRole("checkbox", { name: "Hand again" })).not.toBeChecked();
+    await page.locator("#pg-send-day").fill(centralDay(14));
+    await page.getByRole("button", { name: "Make the link" }).click();
+    await expect(again).toContainText("Everyone offered was already handed this paper by email. Tick Hand again to send again.");
+    const afterAgain = (await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ paymentDocumentId: string | null; channel: string }>;
+    expect(afterAgain.filter((d) => d.paymentDocumentId === invoice.id && d.channel === "email_carson_mailbox")).toHaveLength(1);
+    // The page is read again (a reload): the protection is the deliveries read, not the page's memory.
+    await page.reload();
+    await docs.getByRole("button", { name: "Send the progress invoice by email" }).click();
+    await expect(page.getByTestId("send-ask")).toContainText("Already handed to Payments Example");
+    await page.getByRole("button", { name: "Cancel" }).click();
     // Consent withdrawn (test database only: the contact's two consents): the server offers no send, and the page draws no control.
     await inTestDb("update contact_point set consent_text = false, consent_email = false where contact_id = $1", [contact.contactId]);
     expect(((await call("GET", `/api/projects/${projectId}/payments`)).body.documents as Array<{ send?: unknown }>).some((d) => d.send)).toBe(false);

@@ -9,6 +9,8 @@ import { dataOf, type DocData, type DocumentBody } from "../../app/pages/documen
 import { DocumentPage } from "../../app/pages/document/Document";
 import { wordKey } from "../../app/pages/document/words";
 import Board from "../../app/ui/generated/Document";
+import { makeWords } from "../../app/lib/words";
+import rules from "../../app/words/rules.json";
 import en from "../../public/words/en.json";
 import es from "../../public/words/es.json";
 
@@ -221,6 +223,9 @@ describe("the page's words", () => {
     expect((es as Record<string, string>)["paper.page-x-of-x"]).toBe("Página {1} de {2}");
     expect(read("app/pages/document/bag.ts")).toContain('tp("Page {1#} of {2#}"');
     expect(read("app/pages/document/bag.ts")).not.toMatch(/`Page \$\{/);
+    // What a Spanish reader sees: the filled line goes through the word files' own lookup.
+    const W = makeWords({ en, es }, rules);
+    expect(W.translate("Page 1 of 2", "es")).toBe("Página 1 de 2");
   });
   const src = ["bag.ts", "Document.tsx"].map((f) => read(`app/pages/document/${f}`)).join("\n");
   it("has every fixed sentence this page writes in both word files, with the same markers, and writes each as a literal", () => {

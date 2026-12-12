@@ -100,7 +100,7 @@ describe("the Document bag follows the design's logic (A32)", () => {
   });
 
   it("never puts an unchecked `from` in an address: the design's own check, else the default", () => {
-    for (const bad of ["javascript:alert(1)", "//evil.example/x", "https://evil.example/", "../x.dc.html", "x.dc.html#a b", "Survey2-Quote.dc.html#<script>", "x.html", "x#a b", "Survey2-Quote#<script>", "Survey2-Quote.dc.html"]) {
+    for (const bad of ["javascript:alert(1)", "//evil.example/x", "https://evil.example/", "../x.dc.html", "x.dc.html#a b", "Survey2-Quote.dc.html#<script>", "x.html", "x#a b", "Survey2-Quote#<script>", "Survey2-Quote.dc.html", "constructor", "toString#job=P-1", "__proto__"]) {
       expect(backOf(bad, "p1", "P-1"), bad).toEqual({ href: "/projects/p1", aria: "Back to the Overview of P-1" });
     }
   });

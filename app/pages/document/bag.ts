@@ -60,10 +60,12 @@ const BACK_TO: Readonly<Record<string, string>> = {
 
 /** Where Back goes and what it says: the page the person came from, else the job's Overview, else the Pipeline. `from` is never put in an address as it is. */
 export function backOf(from: string | null, projectId: string | null, jobNumber: string | null): { href: string; aria: string } {
-  if (from && FROM_RE.test(from)) {
-    const file = from.split("#")[0]!;
+  const name = from && FROM_RE.test(from) ? from.split("#")[0]! : "";
+  // A name an object already answers to (constructor, toString …) is no screen: never looked up in a table.
+  if (from && name && !(name in Object.prototype)) {
+    const file = name;
     const hash = from.includes("#") ? from.slice(from.indexOf("#")) : projectId ? `#job=${projectId}` : "";
-    return { href: shellHref(file, hash), aria: BACK_TO[file] ?? tp("Back to {1}", file.replace(/-/g, " ")) };
+    return { href: shellHref(file, hash), aria: (Object.hasOwn(BACK_TO, file) ? BACK_TO[file] : undefined) ?? tp("Back to {1}", file.replace(/-/g, " ")) };
   }
   if (projectId) return { href: `/projects/${encodeURIComponent(projectId)}`, aria: jobNumber ? tp("Back to the Overview of {1}", jobNumber) : t("Back to the Overview") };
   return { href: "/pipeline", aria: t("Back to the Pipeline") };

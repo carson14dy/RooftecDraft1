@@ -1,0 +1,10 @@
+/* Hand-written (not ported): fixes on top of the ported Customers sheets. Loaded last by app/routes/team-customers.tsx. */
+
+/* A customer the viewer sees no job for: the panel draws the design's job chip with no address and no text; draw nothing. */
+.th-job:not([href]){display:none}
+
+/* A long name with no spaces (40 characters at 390px) wraps inside the panel heading and the merge picker rows instead of running past the edges. */
+.th-tti,.th-tsub{min-width:0;max-width:100%}
+.th-tth{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.th-pk>span{min-width:0;overflow-wrap:anywhere}
+.th-pk b{overflow-wrap:anywhere}

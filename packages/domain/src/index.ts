@@ -72,6 +72,7 @@ export * from "./opportunities";
 export * from "./steps";
 export * from "./task-groups";
 export * from "./quick-task";
+export * from "./typed-day";
 export * from "./storm";
 export * from "./studio-intake";
 export * from "./units";

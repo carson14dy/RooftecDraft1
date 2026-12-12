@@ -202,6 +202,12 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
   }
 }
 
+/** Whether the role's readiness read is answered (server/authorize.ts): `grant` is Sales's readiness grant, null while not known (Sales then wait for it). */
+export function readsReadiness(role: string, grant: boolean | null): boolean {
+  if (role === "estimator") return grant === true;
+  return role === "owner_admin" || role === "project_manager" || role === "general_contractor";
+}
+
 export function useMaterialsData(jobId: string, role: string = ""): { data: MaterialsData; reload: () => void } {
   const [data, setData] = useState<MaterialsData>(LOADING);
   const [n, setN] = useState(0);
@@ -217,7 +223,15 @@ export function useMaterialsData(jobId: string, role: string = ""): { data: Mate
     void read(api<JobHead>("GET", `/api/projects/${jobId}`, undefined, ctl.signal)).then((head) => set({ head }));
     void read(api<OverviewBody>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal)).then((overview) => set({ overview }));
     void read(api<MaterialsBody>("GET", `/api/projects/${jobId}/materials`, undefined, ctl.signal)).then((materials) => set({ materials }));
-    void read(api<ScheduleBody>("GET", `/api/projects/${jobId}/readiness`, undefined, ctl.signal)).then((schedule) => set({ schedule }));
+    // readiness.read: the Owner or an Admin, the Project manager, the General contractor; Sales only with the readiness grant (GET /api/me). A read the
+    // role cannot open is not sent (it would log a 403): the delivery day then shows as unread, as a refused read always did.
+    const readSchedule = () => void read(api<ScheduleBody>("GET", `/api/projects/${jobId}/readiness`, undefined, ctl.signal)).then((schedule) => set({ schedule }));
+    if (readsReadiness(role, null)) readSchedule();
+    else if (role === "estimator") {
+      void api<{ readinessGrant?: boolean }>("GET", "/api/me", undefined, ctl.signal)
+        .then((me) => (readsReadiness(role, me.readinessGrant === true) ? readSchedule() : set({ schedule: "denied" })))
+        .catch(() => set({ schedule: "denied" }));
+    } else set({ schedule: "denied" });
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));

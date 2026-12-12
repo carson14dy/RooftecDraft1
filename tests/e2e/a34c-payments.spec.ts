@@ -28,6 +28,7 @@ let owner: Login;
 let gc: Login;
 let sales: Login;
 let pm: Login;
+let crew: Login;
 let ownerApi: APIRequestContext;
 let ownerUserId = "";
 let db: pg.Pool;
@@ -61,8 +62,8 @@ function designSample(): { names: string[]; money: string[] } {
 }
 
 /** A Project with one synthetic owner contact, a measured roof and an approved typed price. */
-async function approvedProject() {
-  const n = (stamp % 1000) * 10 + 300;
+async function approvedProject(offset = 0) {
+  const n = (stamp % 1000) * 10 + 300 + offset;
   const created = await ok("POST", "/api/projects", {
     idempotencyKey: randomUUID(), workType: "replacement", leadSource: "referral", nextAction: "Agreement", nextActionDue: "2026-12-20",
     contact: { name: "Payments Example", phone: "605-555-0372", consentText: true, email: `materials.${n}@example.test`, consentEmail: true },
@@ -140,7 +141,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   ownerUserId = (await ok("GET", "/api/me", undefined, 200)).userId as string;
   const company = await ok("GET", "/api/company", undefined, 200);
   await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
-  const invite = async (role: "general_contractor" | "estimator" | "project_manager"): Promise<{ login: Login; membershipId: string }> => {
+  const invite = async (role: "general_contractor" | "estimator" | "project_manager" | "crew"): Promise<{ login: Login; membershipId: string }> => {
     const login = { email: `a34c-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A34c ${role}`, role } });
     expect(res.status()).toBe(201);
@@ -151,6 +152,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   gc = (await invite("general_contractor")).login;
   sales = (await invite("estimator")).login;
   pm = (await invite("project_manager")).login;
+  crew = (await invite("crew")).login;
   await anon.dispose();
   ({ projectId, agreementId } = await executedAgreement());
 });
@@ -489,5 +491,60 @@ test("the Project manager reads the schedule's amounts on any job, and no ledger
     await noLedger(m.page);
   } finally {
     await m.ctx.close();
+  }
+});
+
+// A34d2 ticket 2: re-pointed from t14-payments.spec.ts (the Estimator and Crew test) and t14-review-f31.spec.ts (the project with no agreement).
+test("Sales send no ledger request and the server refuses them; Crew are sent to /crew and refused by every money route", async ({ browser }) => {
+  const est = await signedIn(browser, sales, 13);
+  try {
+    const requests: string[] = [];
+    est.page.on("request", (r) => {
+      if (r.url().includes("/api/") && r.url().includes("/payments")) requests.push(`${r.method()} ${r.url()}`);
+    });
+    await est.page.goto(`/projects/${projectId}/payments-next`);
+    await expect(est.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
+    await est.page.waitForTimeout(500);
+    expect(requests).toEqual([]);
+    expect((await est.ctx.request.get(`/api/projects/${projectId}/payments`)).status()).toBe(403);
+    const post = await est.ctx.request.post(`/api/agreements/${agreementId}/payments`, {
+      data: { idempotencyKey: randomUUID(), kind: "settled", amount: "1.00", installment: "final", payerType: "homeowner", occurredOn: centralDay() },
+      headers: { origin: baseURL },
+    });
+    expect(post.status()).toBe(403);
+    const agreementBody = await (await est.ctx.request.get(`/api/projects/${projectId}/agreement`)).json();
+    expect(agreementBody.can.payment).toBe(false);
+    expect(agreementBody.payments).toBeNull();
+  } finally {
+    await est.ctx.close();
+  }
+  const c = await signedIn(browser, crew, 14);
+  try {
+    await c.page.goto(`/projects/${projectId}/payments-next`);
+    await expect(c.page).toHaveURL(/\/crew$/);
+    const docs = (await ok("GET", `/api/projects/${projectId}/payments`, undefined, 200)).documents as { id: string }[];
+    expect(docs.length).toBeGreaterThan(0);
+    for (const path of [`/api/projects/${projectId}/payments`, `/api/payment-documents/${docs[0]!.id}/pdf`]) expect((await c.ctx.request.get(path)).status(), path).toBe(403);
+    for (const path of [`/api/agreements/${agreementId}/payments`, `/api/agreements/${agreementId}/invoices`, `/api/agreements/${agreementId}/payment-schedules`]) {
+      expect((await c.ctx.request.post(path, { data: { idempotencyKey: randomUUID() }, headers: { origin: baseURL } })).status(), path).toBe(403);
+    }
+  } finally {
+    await c.ctx.close();
+  }
+});
+
+test("a project with no executed agreement draws the line and no money form or figure", async ({ browser }) => {
+  const bare = await approvedProject(5);
+  const o = await signedIn(browser, owner, 15);
+  try {
+    await o.page.goto(`/projects/${bare}/payments-next`);
+    const main = o.page.locator("#sv-main");
+    await expect(main).toContainText("Nothing is owed and nothing can be recorded on");
+    await expect(main).not.toContainText("Payments recorded");
+    await expect(main).not.toContainText("Collected");
+    expect(await main.innerText()).not.toMatch(/\$\d/);
+    await expect(o.page.getByRole("button", { name: /Record payment|Create invoice/ })).toHaveCount(0);
+  } finally {
+    await o.ctx.close();
   }
 });

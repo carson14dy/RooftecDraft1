@@ -32,6 +32,8 @@ create table work_day_proposal (
   check ((status in ('accepted', 'returned')) = (decision_key is not null))
 );
 create unique index work_day_proposal_one_open on work_day_proposal (company_id, project_id) where status = 'open';
+-- One work day is written by one accepted proposal at most.
+create unique index work_day_proposal_one_work_day on work_day_proposal (company_id, work_day_id) where work_day_id is not null;
 create index work_day_proposal_project_idx on work_day_proposal (company_id, project_id, created_at);
 
 create function work_day_proposal_guard() returns trigger
@@ -61,8 +63,9 @@ begin
   elsif not is_active_member(new.company_id, array['owner_admin']::member_role[]) then
     raise exception 'only an active Owner/Admin accepts or returns a proposed work day' using errcode = 'insufficient_privilege';
   elsif new.status = 'accepted' and not exists (select 1 from work_day d join agreement a on a.company_id = d.company_id and a.id = d.agreement_id
-                                                where d.company_id = new.company_id and d.id = new.work_day_id and a.project_id = new.project_id) then
-    raise exception 'an accepted proposal names a work day of its own job' using errcode = 'foreign_key_violation';
+                                                where d.company_id = new.company_id and d.id = new.work_day_id and a.project_id = new.project_id
+                                                  and d.work_day = new.proposed_day and d.kind = 'work') then
+    raise exception 'an accepted proposal names a work day of its own job, its proposed day and the work kind' using errcode = 'foreign_key_violation';
   end if;
   new.decided_by := app_user_id();
   new.decided_at := now();

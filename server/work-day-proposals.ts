@@ -89,7 +89,8 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
     await c.query("select pg_advisory_xact_lock(hashtextextended('wdp:' || $1::text, 0))", [projectId]);
     const prior = (await c.query<Row & { request_sha256: string }>(`select ${COLS}, request_sha256 from work_day_proposal where idempotency_key = $1`, [key])).rows[0];
     if (prior) {
-      if (prior.request_sha256 !== requestSha256 || prior.project_id !== projectId) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      // A key is its proposer's own: another General contractor reusing it is refused, and is never handed the first one's proposal.
+      if (prior.request_sha256 !== requestSha256 || prior.project_id !== projectId || prior.proposed_by !== actor.userId) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return { status: 200, body: { proposal: view(prior) } };
     }
     const agreementId = await executedAgreement(c, projectId);
@@ -167,7 +168,10 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
     const p = await lockedProposal(c, idParam(req));
     if (p.status !== "open") {
       // The same decision with the same key is a replay; any other attempt on a decided or withdrawn proposal is refused.
-      if (p.status === decision && p.decision_key === key) return { status: 200, body: { proposal: view(p), replayed: true } };
+      if (p.status === decision && p.decision_key === key) {
+        if (decision === "returned" && p.decision_reason !== reason) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+        return { status: 200, body: { proposal: view(p), replayed: true } };
+      }
       throw new HttpError(409, "already_decided", `This proposal is ${p.status}.`);
     }
     let workDayId: string | null = null;
@@ -176,6 +180,8 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
       if (!agreementId) throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
       const requestSha256 = sha256Hex(canonicalJson({ agreementId, day: p.day, correctsId: null, note: p.note }));
       const out = await recordWorkDay(c, agreementId, { day: p.day as IsoDay, kind: "work", correctsId: null, note: p.note, key, requestSha256 }, deps.lienInput);
+      // The key already wrote a work day (an earlier proposal's, or the work-day route's): this proposal must not point at it.
+      if (out.replayed) throw new HttpError(409, "key_reused", "This key was already used for another work day.");
       workDayId = out.workDay.id;
     }
     await c.query("update work_day_proposal set status = $2, decision_reason = $3, decision_key = $4, work_day_id = $5 where id = $1", [p.id, decision, reason, key, workDayId]);

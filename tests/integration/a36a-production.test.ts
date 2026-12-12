@@ -693,6 +693,109 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       noMoney(list.body);
     });
 
+    it("one work day per accepted proposal: a key already used for another work day, by an accepted proposal or by the work-day route, is refused 409 and the proposal stays open", async () => {
+      const e = jobA;
+      const day = await today(w);
+      const note = "Synthetic: ridge cap set.";
+      // the key of an accepted proposal A, used to accept proposal B (same day and note, so the work-day code answers "replayed")
+      const a = await propose(gcA, e.projectId, { day, note });
+      expect(a.status, JSON.stringify(a.body)).toBe(201);
+      const k = key("wdd");
+      const accA = await decide(w.ownerA, a.body.proposal.id, { idempotencyKey: k });
+      expect(accA.status, JSON.stringify(accA.body)).toBe(200);
+      const b = await propose(gcA, e.projectId, { day, note });
+      expect(b.status, JSON.stringify(b.body)).toBe(201);
+      const days = await workDays(e.agreementId);
+      const reused = await decide(w.ownerA, b.body.proposal.id, { idempotencyKey: k });
+      expect([reused.status, reused.body.error, reused.body.message]).toEqual([409, "key_reused", "This key was already used for another work day."]);
+      expect(await workDays(e.agreementId)).toBe(days);
+      expect((await w.pool.query("select status, work_day_id from work_day_proposal where id = $1", [b.body.proposal.id])).rows[0]).toEqual({ status: "open", work_day_id: null });
+      expect((await w.pool.query("select count(*) as n from work_day_proposal where work_day_id = $1", [accA.body.proposal.workDayId])).rows[0].n).toBe("1");
+      // a key already used on POST /agreements/:id/work-days
+      const kd = key("wd");
+      const direct = await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/work-days`, { idempotencyKey: kd, day, note });
+      expect(direct.status, JSON.stringify(direct.body)).toBe(201);
+      const viaRoute = await decide(w.ownerA, b.body.proposal.id, { idempotencyKey: kd });
+      expect([viaRoute.status, viaRoute.body.error]).toEqual([409, "key_reused"]);
+      expect((await w.pool.query("select status, work_day_id from work_day_proposal where id = $1", [b.body.proposal.id])).rows[0]).toEqual({ status: "open", work_day_id: null });
+      expect(await workDays(e.agreementId)).toBe(days + 1); // only the direct route's day
+      // a fresh key accepts it, and the work day is a new one
+      const ok = await decide(w.ownerA, b.body.proposal.id);
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      expect(ok.body.proposal.workDayId).not.toBe(accA.body.proposal.workDayId);
+      expect(ok.body.proposal.workDayId).not.toBe(direct.body.workDay.id);
+    });
+
+    it("the database: a work day is linked to one accepted proposal only, and it is a work day of the proposed day and the work kind", async () => {
+      const e = jobA;
+      const day = await today(w);
+      const inA = <T>(fn: (c: import("pg").PoolClient) => Promise<T>) => withTenant(w.requests, { companyId: w.companyA, userId: admin.userId }, fn);
+      const link = (id: string, workDayId: string) => inA((c) => attemptWithMessage(c, "update work_day_proposal set status = 'accepted', work_day_id = $2, decision_key = $3 where id = $1", [id, workDayId, key("wdd")]));
+      // a work day on another day and one of another kind, written with the triggers set aside (test-only, as backdateExecution does)
+      const seed = async (workDay: string, kind: string) => {
+        const c = await w.pool.connect();
+        try {
+          await c.query("begin");
+          await c.query("set local session_replication_role = replica");
+          const r = await c.query<{ id: string }>(
+            `insert into work_day (company_id, agreement_id, party, work_day, kind, idempotency_key, request_sha256, entered_by, entered_xact)
+             values ($1, $2, 'contractor', $3::date, $4, $5, $6, $7, 0) returning id`,
+            [w.companyA, e.agreementId, workDay, kind, key("syn-wd"), "b".repeat(64), w.ownerA.userId],
+          );
+          await c.query("commit");
+          return r.rows[0]!.id;
+        } catch (error) {
+          await c.query("rollback").catch(() => undefined);
+          throw error;
+        } finally {
+          c.release();
+        }
+      };
+      const otherDay = await seed((await w.pool.query<{ d: string }>("select to_char($1::date - 1, 'YYYY-MM-DD') as d", [day])).rows[0]!.d, "work");
+      const otherKind = await seed(day, "callback");
+      const p = await propose(gcA, e.projectId, { day, note: "Synthetic: a day to link." });
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      const id = p.body.proposal.id as string;
+      expect(await link(id, otherDay)).toMatch(/^23503: an accepted proposal names a work day of its own job, its proposed day and the work kind/);
+      expect(await link(id, otherKind)).toMatch(/^23503: an accepted proposal names a work day of its own job, its proposed day and the work kind/);
+      // a work day another proposal already holds is refused by the unique index, not by the guard
+      const held = (await w.pool.query<{ work_day_id: string }>("select work_day_id from work_day_proposal where project_id = $1 and status = 'accepted' limit 1", [e.projectId])).rows[0]!.work_day_id;
+      expect((await w.pool.query("select to_char(work_day, 'YYYY-MM-DD') as d, kind from work_day where id = $1", [held])).rows[0]).toEqual({ d: day, kind: "work" });
+      expect(await link(id, held)).toMatch(/^23505: duplicate key value violates unique constraint "work_day_proposal_one_work_day"/);
+      expect((await w.pool.query("select status, work_day_id from work_day_proposal where id = $1", [id])).rows[0]).toEqual({ status: "open", work_day_id: null });
+      expect((await withdraw(gcA, id)).status).toBe(200);
+    });
+
+    it("a returned proposal replays only with the same key and the same reason; another reason is 409", async () => {
+      const e = jobB;
+      const p = await propose(gcB, e.projectId, { day: await today(w) });
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      const k = key("wdd");
+      expect((await decide(w.ownerA, p.body.proposal.id, { idempotencyKey: k, decision: "returned", reason: "Not that day." })).status).toBe(200);
+      const same = await decide(w.ownerA, p.body.proposal.id, { idempotencyKey: k, decision: "returned", reason: "Not that day." });
+      expect([same.status, same.body.replayed]).toEqual([200, true]);
+      const other = await decide(w.ownerA, p.body.proposal.id, { idempotencyKey: k, decision: "returned", reason: "A different reason." });
+      expect([other.status, other.body.error]).toEqual([409, "key_reused"]);
+      expect((await w.pool.query("select decision_reason from work_day_proposal where id = $1", [p.body.proposal.id])).rows[0].decision_reason).toBe("Not that day.");
+    });
+
+    it("a propose key is the proposer's own: a second General contractor reusing the first one's key gets 409, not the first one's proposal", async () => {
+      const e = jobA;
+      const k = key("wdp");
+      const first = await propose(gcA, e.projectId, { idempotencyKey: k });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      try {
+        expect((await assign(e.projectId, gcB)).status).toBe(201);
+        const second = await propose(gcB, e.projectId, { idempotencyKey: k });
+        expect([second.status, second.body.error, second.body.proposal]).toEqual([409, "key_reused", undefined]);
+      } finally {
+        expect((await assign(e.projectId, gcA)).status).toBe(201);
+      }
+      const again = await propose(gcA, e.projectId, { idempotencyKey: k });
+      expect([again.status, again.body.proposal.id]).toEqual([200, first.body.proposal.id]);
+      expect((await withdraw(gcA, first.body.proposal.id)).status).toBe(200);
+    });
+
     it("the day window: a future day and a day before the agreement was executed are refused at proposal time (400, plain reason), a day in the window is accepted (201)", async () => {
       const e = jobA;
       const day = (sql: string) => w.pool.query<{ d: string }>(sql, [e.agreementId]).then((r) => r.rows[0]!.d);

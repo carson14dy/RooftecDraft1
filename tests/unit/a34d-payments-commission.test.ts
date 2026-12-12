@@ -101,12 +101,28 @@ describe("the Commission card, the Owner or an Admin", () => {
     expect(renderToStaticMarkup(PageAfter(b as never)) + renderToStaticMarkup(Page(b as never))).toMatch(/<button[^>]*disabled[^>]*>Approve/);
   });
 
-  it("an entered payment with no clearing day says so; an empty read says none", () => {
+  it("an entered payment with no clearing day says so", () => {
     const b = bag(ownerData(ownerBody([ownerLine(1, { working: { ...working, clearedOn: null } })])), "owner_admin");
     expect(com(b).rows[0]!.t).toContain("date not entered");
-    const e = bag(ownerData(ownerBody([])), "owner_admin");
-    expect(com(e)).toMatchObject({ on: true, none: true, has: false });
-    expect(html(e)).toContain("No payment has cleared yet.");
+  });
+
+  it("is drawn only while at least one line's amount is unknown: the page's fixed profit-unknown text and disabled Approve are false once every amount is known", () => {
+    const known = { amount: { known: true, dollars: "$360.00" } };
+    const allKnown = bag(ownerData(ownerBody([ownerLine(1, known), ownerLine(2, known)])), "owner_admin");
+    expect(com(allKnown).on).toBe(false);
+    const h = html(allKnown);
+    for (const text of ["Profit on the approved estimate", "The amount is unknown", "Rene Seller", "Commission"]) expect(h, text).not.toContain(text);
+    const one = bag(ownerData(ownerBody([ownerLine(1, known), ownerLine(2)])), "owner_admin");
+    expect(com(one).on).toBe(true);
+    expect(html(one)).toContain("Profit on the approved estimate: unknown");
+    // No line yet: no amount is unknown, so nothing is claimed and the card stays hidden.
+    expect(com(bag(ownerData(ownerBody([])), "owner_admin")).on).toBe(false);
+  });
+
+  it("the seller's card is unaffected: drawn with known amounts, with no profit sentence", () => {
+    const b = bag(otherData(sellerBody([line(1, { amount: { known: true, dollars: "$360.00" } })])), "estimator");
+    expect(com(b).on).toBe(true);
+    expect(html(b)).not.toContain("Profit on the approved estimate");
   });
 
   it("a failed or denied read hides the card and never says none; no seller and no line draws no card", () => {

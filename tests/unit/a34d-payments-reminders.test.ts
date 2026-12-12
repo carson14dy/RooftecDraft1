@@ -39,9 +39,11 @@ describe("payment reminders on the Payments page", () => {
     const rows = remRows(b);
     expect(rows.map((r) => r.what)).toEqual(["Payment reminder · Progress", "Payment reminder · Final"]);
     for (const r of rows) {
-      expect(r.line).toBe("Next reminder day: not set. Handed over so far: 0.");
       expect(r.line).not.toMatch(/\b(7|21|45)\b/);
     }
+    // The next day is the job's, so it is said once, on the first row, and says so.
+    expect(rows[0]!.line).toBe("Next reminder day for this job: not set. Handed over so far: 0.");
+    expect(rows[1]!.line).toBe("Handed over so far: 0.");
     expect(b.pgHandNone).toBe(false);
     expect(JSON.stringify(remRows(b))).not.toMatch(/three|skip/i);
   });
@@ -49,8 +51,20 @@ describe("payment reminders on the Payments page", () => {
   it("show a day the server has set, and count the reminders already handed", () => {
     const b = paymentsBag(input(data(full({ reminder: { nextDay: maybe("2026-12-17") } }), [delivery(70, "handed", id(11)), delivery(71, "draft", id(11)), delivery(72, "sent", id(12))])));
     const [progress, final] = remRows(b);
-    expect(progress!.line).toBe("Next reminder day: Dec 17, 2026. Handed over so far: 1.");
-    expect(final!.line).toContain("Handed over so far: 1.");
+    expect(progress!.line).toBe("Next reminder day for this job: Dec 17, 2026. Handed over so far: 1.");
+    expect(final!.line).toBe("Handed over so far: 1.");
+  });
+
+  it("count one reminder once, however many people it was handed to", () => {
+    const by = (n: number, status: string, docId: string, at: string, contactName: string) => ({ ...delivery(n, status, docId), contactName, created: { userId: "u1", name: "Wren Tester", at } });
+    const b = paymentsBag(input(data(full(), [
+      by(70, "handed", id(11), "2026-12-05T15:00:00.123456Z", "Payments Example"), by(71, "handed", id(11), "2026-12-05T15:00:00.123456Z", "Second Owner"),
+      by(72, "sent", id(11), "2026-12-09T15:00:00.000000Z", "Payments Example"), by(73, "draft", id(11), "2026-12-10T15:00:00.000000Z", "Payments Example"),
+      by(74, "handed", id(12), "2026-12-05T15:00:00.123456Z", "Payments Example"), by(75, "handed", id(12), "2026-12-05T15:00:00.123456Z", "Second Owner"),
+    ])));
+    const [progress, final] = remRows(b);
+    expect(progress!.line).toContain("Handed over so far: 2.");
+    expect(final!.line).toBe("Handed over so far: 1.");
   });
 
   it("draw no skip control: the sheet PG-69 never opens and its keys do nothing", () => {

@@ -199,7 +199,8 @@ export function planSheet(e: Env): Plan {
     case "wd": {
       // A work day (P-68): the contractor's own day, added or corrected. The server decides the rest (between the executed day and today; one correction per row).
       const fixId = e.ui.workFor ?? "";
-      const days = e.p.lien.workDays;
+      // Only work days are corrected or compared here: a callback or a warranty visit never moves the lien deadline, so it is neither corrected from this sheet nor a duplicate of a work day.
+      const days = e.p.lien.workDays.filter(isWorkDay);
       if (fixId && !days.some((w) => w.id === fixId && !w.superseded)) return bad({}, t("This work day has changed since the page was read, so nothing was recorded. Close this and look at the list again."));
       const typed = (f.day ?? "").trim();
       const day = parseDay(typed, e.today);
@@ -215,6 +216,9 @@ export function planSheet(e: Env): Plan {
       return bad({}, "");
   }
 }
+
+/** A row of the lien read that is a work day (the default kind); a callback and a warranty visit are kept for the record only. */
+export const isWorkDay = (w: { kind?: string }): boolean => (w.kind ?? "work") === "work";
 
 /** "3000.00" as "$3,000.00" (the server's dollar text, never a float). */
 export function dollarText(serverText: string): string {

@@ -95,6 +95,34 @@ describe("the lien card's work-day controls", () => {
   });
 });
 
+describe("callbacks and warranty visits among the work days", () => {
+  const mixed = full({ lien: lienOf([wd(1, "2026-12-03"), wd(4, "2026-12-06", { kind: "callback" }), wd(5, "2026-12-07", { kind: "warranty_visit" }), wd(6, "2026-12-08", { kind: "work" })], maybe("2027-01-20")) });
+  const env = (f: Record<string, string>, workFor = "") => ({ ui: { sheet: "wd" as const, f, creditFor: "", workFor } as never, p: mixed as never, a: {} as never, deliveries: [], today, key: "key-1" });
+
+  it("offer Correct on work days only, never on a callback or a warranty visit", () => {
+    const w = pgWd(paymentsBag(input(data(mixed))));
+    expect(w.rows.map((r) => [r.day, r.fix])).toEqual([["Dec 3, 2026", true], ["Dec 6, 2026", false], ["Dec 7, 2026", false], ["Dec 8, 2026", true]]);
+    expect(w.rows[1]!.fixAria).toBe("");
+    // A row the page cannot correct is not opened as a correction either.
+    const fix = paymentsBag(input(data(mixed), { ui: { ...NO_UI, sheet: "wd", workFor: id(4) } as UiState }));
+    expect(fix.kitWd).toMatchObject({ old: "" });
+  });
+
+  it("the already-on-the-list check ignores callback and warranty days, and still holds a work day", () => {
+    const added = planSheet(env({ day: "2026-12-06" }));
+    expect(added).toMatchObject({ ok: true, body: { idempotencyKey: "key-1", day: "2026-12-06" } });
+    expect(planSheet(env({ day: "2026-12-07" }))).toMatchObject({ ok: true });
+    expect(planSheet(env({ day: "2026-12-08" }))).toMatchObject({ ok: false, err: { day: "That day is already on the list." } });
+  });
+
+  it("a correction of a work day sends correctsId and no kind (the server's default, and its kind rule, is a work day); a callback row cannot be corrected", () => {
+    const plan = planSheet(env({ day: "2026-12-09" }, id(6)));
+    expect(plan).toMatchObject({ ok: true, body: { idempotencyKey: "key-1", day: "2026-12-09", correctsId: id(6) } });
+    expect(plan.ok && "kind" in (plan.body as object)).toBe(false);
+    expect(planSheet(env({ day: "2026-12-09" }, id(4)))).toMatchObject({ ok: false });
+  });
+});
+
 describe("the work-day bodies", () => {
   const env = (f: Record<string, string>, workFor = "", p: Body = two) => ({
     ui: { sheet: "wd" as const, f, creditFor: "", workFor } as never, p: p as never, a: {} as never, deliveries: [], today, key: "key-1",

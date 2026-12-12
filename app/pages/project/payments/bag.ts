@@ -20,7 +20,7 @@ import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref,
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import { opensPage, readsLedger, type BalanceBody, type CommissionBody, type CommissionLine, type DeliveryView, type PageData, type PaymentsBody } from "./data";
-import { dollarText, followAction, INST_WORD, typedAmount } from "./save";
+import { dollarText, followAction, INST_WORD, isWorkDay, typedAmount } from "./save";
 import { repinKeys } from "./repin-keys";
 import { type Actions, type UiState } from "./ui";
 import { t, tp } from "./words";
@@ -110,8 +110,10 @@ function commissionCard(read: PageData["commission"], jobId: string, who: "owner
   if (!c || !Array.isArray(c.lines)) return null;
   const owner = who === "owner";
   const seller = owner ? c.seller ?? null : null;
-  // The Owner's card is for a job that has a seller or a line; a job with neither has no commission to show.
-  if (owner && !seller && c.lines.length === 0) return null;
+  // The generated page draws the Owner's card with fixed text: "Profit on the approved estimate: unknown. This job's costs are not complete." and a disabled
+  // Approve "The amount is unknown." (Project-Payments.tsx, pgCom). That is true only while a line's amount is unknown, so the Owner's card is drawn only then; with every
+  // amount known it stays hidden (the People page keeps the commission). The seller's card has no such text and is drawn from any read.
+  if (owner && !c.lines.some((l) => l.amount.known === false)) return null;
   const rows = c.lines.map((l) => {
     const inst = l.installment ? INST_WORD[l.installment] : "";
     const name = l.kind === "closeout_adjustment" ? t("Closeout adjustment") : l.kind === "reversal" ? tp("Reversal of {1}", low(inst)) : inst;
@@ -426,12 +428,16 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   // ("not set" while Carson has signed no cadence): no 7, 21 or 45 days, no cap and no skip are drawn or worked out here.
   const next = (p as Executed & { reminder?: { nextDay?: { known: boolean; value?: string } } }).reminder?.nextDay;
   const nextText = !next ? t("unknown") : next.known && next.value ? dayText(next.value) : t("not set");
-  const remRows = !manage || !readsOk ? [] : p.documents.filter((d) => d.kind === "invoice" && !paid(d.installment)).map((d) => {
-    const handed = (deliveries ?? []).filter((x) => x.purpose === "payment_reminder" && x.paymentDocumentId === d.id && (x.status === "sent" || x.status === "handed")).length;
+  // One reminder is one row per recipient (server/deliveries.ts, moneyDelivery), all inserted in one transaction: they share the invoice, the maker and the creation
+  // moment. "Handed over so far" counts those batches, not the rows, so a reminder handed to two people counts once.
+  const handedOf = (docId: string): number => new Set((deliveries ?? []).filter((x) => x.purpose === "payment_reminder" && x.paymentDocumentId === docId && (x.status === "sent" || x.status === "handed")).map((x) => (x.created ? `${x.created.userId}|${x.created.at}` : x.id))).size;
+  // The next reminder day is the job's, not the invoice's: it is said once, on the first outstanding row, and says so.
+  const remRows = !manage || !readsOk ? [] : p.documents.filter((d) => d.kind === "invoice" && !paid(d.installment)).map((d, n) => {
+    const handed = handedOf(d.id);
     const inst = INST_WORD[d.installment];
     return {
       what: tp("Payment reminder · {1}", inst), to: "", state: t("Outstanding"), pill: "kit-pill", hasActs: true,
-      line: tp("Next reminder day: {1}. Handed over so far: {2}.", nextText, handed),
+      line: n === 0 ? tp("Next reminder day for this job: {1}. Handed over so far: {2}.", nextText, handed) : tp("Handed over so far: {1}.", handed),
       acts: [{ label: t("Draft a reminder…"), aria: tp("Draft the {1} payment reminder", low(inst)), popup: "dialog", x: open === "hand" && F.what === `rem:${d.id}` ? "true" : "false", go: () => act.open("hand", { f: { what: `rem:${d.id}` } }) }],
     };
   });
@@ -509,7 +515,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     pgWd: {
       rows: L.workDays.map((w) => {
         const day = dayText(w.day);
-        const fix = manage && !w.superseded;
+        const fix = manage && !w.superseded && isWorkDay(w);
         return { day, note: w.note ?? "", hasNote: !!w.note, struck: w.superseded, live: !w.superseded, fix, fixAria: fix ? tp("Correct the work day {1}", day) : "", fixGo: fix ? () => act.open("wd", { f: { day }, workFix: w.id }) : noop };
       }), none: !L.workDays.length, add: manage, addGo: () => act.open("wd", { f: {} }),
       unknown: lienUnknown, line: L.lienDeadline.known ? tp("Last day of work {1} · Lien deadline {2}", L.lastWorkDay.known ? dayText(L.lastWorkDay.value) : t("not recorded"), dayText(L.lienDeadline.value)) : "", used: L.lienDeadline.known ? L.lienDeadlineLabel : "",
@@ -524,7 +530,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
 function workSheet(i: PaymentsInput, L: Executed["lien"], ui: UiState, pgIn: Record<string, (e: { target?: { value?: string } } | string) => void>, pgErr: Record<string, string>, pgBad: Record<string, string>, F: Record<string, string>, busy: boolean, online: boolean, readsOk: boolean, actName: string): Bag {
   const on = ui.sheet === "wd";
   if (!on) return { kitOn: { P68: false } };
-  const row = ui.workFor ? L.workDays.find((w) => w.id === ui.workFor && !w.superseded) : undefined;
+  const row = ui.workFor ? L.workDays.find((w) => w.id === ui.workFor && !w.superseded && isWorkDay(w)) : undefined;
   const fix = !!ui.workFor;
   return {
     kitOn: { P68: true }, kitSheetS: true, kitSheetId: "P-68", kitSheetTitle: fix ? t("Correct a work day") : t("Add a work day"), kitSheetW: "width:420px", kitCloseAria: t("Close the work day"),

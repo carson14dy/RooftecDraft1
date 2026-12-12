@@ -133,8 +133,9 @@ export function walkWords(doc: Document, words: Words, language: Language): stri
       const el = n as Element;
       // A line built from fixed text and values ({{x}} renders as span.sc-interp) is looked up whole when a row covers the whole line.
       // The same for a line React splits around a value ("Quote " and "3" and " of " and "5"): the text pieces side by side are looked up as one line.
+      // A value marked data-sh-nw (typed text: a name, an address, a next action) is never part of such a line, or a row like "{1} · Quote" would turn it.
       const ks = [...el.childNodes];
-      if (ks.length > 1 && (ks.some((k) => k.nodeType === 1) || ks.filter((k) => k.nodeType === 3).length > 1) && ks.every((k) => k.nodeType === 3 || k.nodeType === 8 || (k.nodeType === 1 && (k as Element).classList.contains("sc-interp") && [...k.childNodes].every((c) => c.nodeType === 3)))) {
+      if (ks.length > 1 && (ks.some((k) => k.nodeType === 1) || ks.filter((k) => k.nodeType === 3).length > 1) && ks.every((k) => k.nodeType === 3 || k.nodeType === 8 || (k.nodeType === 1 && !(k as Element).hasAttribute("data-sh-nw") && (k as Element).classList.contains("sc-interp") && [...k.childNodes].every((c) => c.nodeType === 3)))) {
         const ts: Text[] = [];
         for (const k of ks) {
           if (k.nodeType === 3) ts.push(k as Text);

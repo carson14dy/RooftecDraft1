@@ -11,7 +11,9 @@
 // only while the client is offline, as the design does (pgAsOf: pn.offline).
 import { STEP_GROUPS, STEP_LABELS, STEPS, type Step } from "@rooftec/domain";
 
-import type { Bag } from "../../ui/runtime";
+import { Fragment, type ReactNode, createElement } from "react";
+
+import { type Bag, typedText } from "../../ui/runtime";
 import type { GroupCount } from "../../../server/dashboard-cards";
 import type { PipelineListBody, PipelineRow } from "../../../server/pipeline";
 import { dateLine, whenText } from "../dashboard/bag";
@@ -102,6 +104,9 @@ export interface PipelineInput {
 }
 
 const noop = () => {};
+/** An address and a customer as typed, joined by " · ". With no address, `fixed` (an app word, still translated) stands in for it. */
+const typedPlace = (addr: string, cust: string, fixed: string): ReactNode =>
+  createElement(Fragment, null, addr ? typedText(addr) : fixed ? createElement("span", { className: "sc-interp" }, fixed) : null, cust ? " · " : null, cust ? typedText(cust) : null);
 /** An unknown or not-yet-known count: a dash, never a zero (invariant 6). */
 const NONE = "–";
 export const CHIPS: ReadonlyArray<{ key: Chip; label: string; empty: string }> = [
@@ -222,6 +227,8 @@ function rowOf(r: PipelineRow, i: PipelineInput, today: string, origin: Origin =
   const hasMoney = !r.amountsWithheld && !retired;
   const money = hasMoney ? r.contractWord ?? "unknown" : "";
   const next = retired ? "Retired" : r.nextAction || "No next action set";
+  // The next action as typed stays as typed in Español; "Retired" and "No next action set" are the app's words (and `next` stays text for the aria line below).
+  const nextShown = !retired && r.nextAction ? typedText(r.nextAction) : next;
   const date = dayText(r.nextActionDue, today);
   const due = date ? (r.flags.overdue ? `Overdue ${date}` : date) : "unknown";
   const dueCls = "pg-due" + (!date ? " is-none" : r.flags.overdue ? " is-ov" : "");
@@ -239,8 +246,8 @@ function rowOf(r: PipelineRow, i: PipelineInput, today: string, origin: Origin =
   const menu = !retired && (canMove || mayRetire(i.role));
   const open = i.rowMenu?.id === r.id;
   return {
-    id: r.jobNumber, addr, addrT: addr + (cust ? ` · ${cust}` : ""), cust, act: false, noAddr: !addr, where: "no address yet",
-    place: (addr || "No address yet") + (cust ? ` · ${cust}` : ""), when, go, sid: r.step, stage, money, hasMoney, next,
+    id: r.jobNumber, addr, addrT: typedPlace(addr, cust, ""), cust, act: false, noAddr: !addr, where: "no address yet",
+    place: typedPlace(addr, cust, "No address yet"), when, go, sid: r.step, stage, money, hasMoney, next: nextShown,
     model: false, noModel: true, mid: r.jobNumber.replace(/^P-/, ""), alt: "",
     ini, avs: NEUTRAL_AVATAR, accWho: who,
     due, dueCls, canNext: false, noNext: !retired, live: !retired, nextAria: `Next action for ${r.jobNumber}: ${next}, due ${due}.`, nextGo: noop,
@@ -308,7 +315,7 @@ export function pipelineBag(i: PipelineInput): Bag {
         const addr = r.address ? (r.unit ? `${r.address}, ${r.unit}` : r.address) : "No address yet";
         const cust = r.customerWithheld ? "" : r.customer ?? "";
         const w = whoOf(r, i);
-        return jobLeadRow(r, { now: i.now, zone: i.timeZone, go: `/projects/${r.id}`, lead: addr + (cust ? ` · ${cust}` : ""), acc: w.who, ini: w.ini, avs: NEUTRAL_AVATAR });
+        return jobLeadRow(r, { now: i.now, zone: i.timeZone, go: `/projects/${r.id}`, lead: typedPlace(r.address ? addr : "", cust, "No address yet"), acc: w.who, ini: w.ini, avs: NEUTRAL_AVATAR });
       })
     : [];
   const leadRows: Bag[] = oppOn ? (inquiries as InquiryIn[]).map((q) => oppRow(q, fileOf(q))) : leadJobs;

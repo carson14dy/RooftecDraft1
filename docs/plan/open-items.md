@@ -401,7 +401,7 @@ Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads
 - **Overhead in margin (Carson):** the report takes overhead (PRC-5 % of direct cost) off the margin as the brief reads it; `realizedMargin` (`packages/domain/src/costs.ts:151`) and the plan's test name only the excise. With MNY-4 set and PRC-5 unset the report stays unknown where `realizedMargin` would give a figure.
 - **Excise base (CPA):** the margin's excise is the MNY-4 rate times the contract; the setting's `includeInBase` is not read yet.
 - **A16a whole-route sweep time (coordinator):** `tests/integration/a15-sweeps.test.ts:681` ran 13.1 s in CI on this branch (integration shard, head `ec3c9577`), well under its 30 s limit; in this sandbox it timed out at 30 s on this branch and ran 30,009 ms on main. It grows with every route; a slow runner would trip it first.
-- **W8 count reports are not built (coordinator):** the plan register maps W8 (quotes accepted of quotes approved per person and per source, retired jobs by reason, unpaid invoices by age, door counts per person; counts only, no dollars by a name, no ranking, no location) to A48a, A48b and A42. A48a part 1 built only unpaid invoices by age. The other count routes need no migration and could be a separate engine PR; until then the Reports board keeps their sections off.
+- **W8 count reports (coordinator):** built on `claude/a48a-w8-counts` (2026-12-12), except door counts (A42); the text below is the state before it. the plan register maps W8 (quotes accepted of quotes approved per person and per source, retired jobs by reason, unpaid invoices by age, door counts per person; counts only, no dollars by a name, no ranking, no location) to A48a, A48b and A42. A48a part 1 built only unpaid invoices by age. The other count routes need no migration and could be a separate engine PR; until then the Reports board keeps their sections off.
 - **Bad-ledger catch is wide (engine lane):** `receivableOf` (`server/reports.ts`) turns a RangeError or TypeError from one agreement's ledger into "ledger cannot be read" for that row; a code bug that throws a TypeError would read the same way rather than failing loudly.
 
 ## A32 screen (2026-12-12)
@@ -426,3 +426,11 @@ Open items (for Carson unless noted):
 - **Sales on Reports (Carson):** the design draws a Sales board, plan :302 says the permission panel; a stored Reports Read gives the design's Sales board, no level gives the panel.
 - **Sample header line before hydration:** the board's sample date line is in the server HTML until hydration hides it, as on Tools and Customers.
 - **Reports Read and the timers:** the design's Sales board draws the person's own first replies; there is no per-person timer answer, so the section reads "Owner only" on a Reports Read.
+
+## A48a W8 (engine, 2026-12-12)
+
+- **An approved but unsigned quote (Carson):** in the sources report it is a lead; a job needs an executed agreement.
+- **Ended members' names (Carson):** a member who has left but sold a counted job is listed by name to the Owner and an Admin; no rule settles it.
+- **Seller at approval (Carson):** the by-person row is the job's seller now; no history of `sold_by` is kept.
+- **Door counts per person (A42):** the fourth W8 count stays with the maps lane.
+- **The Reports board (screen):** its quotes, retired and sources sections stay off until a screen change draws these routes.

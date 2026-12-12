@@ -100,6 +100,7 @@ const NON_JSON: Array<{ route: RegExp; why: string }> = [
   { route: /^GET \/closeout-documents\/:id\/document\.pdf$/, why: "the certificate and warranty print no customer amount" },
   { route: /^GET \/projects\/:id\/inspection-report\.pdf$/, why: "entered inspection entries under fixed labels; no amount (A32)" },
   { route: /^GET \/job-documents\/:id$/, why: "a stored field file" },
+  { route: /^GET \/documents\/:id\/file$/, why: "A32: a stored or printed paper's bytes, each behind the row's own check" },
   { route: /^GET \/projects\/:id\/model-file\/content$/, why: "A28: a job's model file, a picture the Owner or an Admin attached; no amount is read from it" },
   { route: /^GET \/photos\/:id\/original$/, why: "a stored photo" },
   { route: /^GET \/(quote-versions\/:id\/document\.pdf|agreements\/:id\/documents\/:file|agreements\/:id\/returns\/:fileId|payment-documents\/:id\/pdf|quote-versions\/:id\/change-return-files\/:fileId)$/, why: "customer papers: only the roles that may open amounts reach them (the sweeps check the status)" },
@@ -137,6 +138,12 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
   const hasProject = new Set<string>();
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 3), Buffer.from([0xff, 0xd9])]);
 
+  /** A32: every document the Owner's list holds for the job, so the viewer's answer is read for EVERY kind of paper, as a role's own list may hold fewer. */
+  async function documentIdsOf(projectId: string): Promise<string[]> {
+    const list = await w.request(w.ownerA, "GET", `/api/projects/${projectId}/documents`);
+    return ((list.body?.documents ?? []) as Array<{ id: string }>).map((d) => d.id);
+  }
+
   /** The id of a record for one path parameter: the table the previous path segment names, preferring a row of the job. */
   async function resolve(path: string, param: string, projectId: string): Promise<string | null> {
     const parts = path.split("/").filter(Boolean);
@@ -153,6 +160,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     if (param === "number") return (await w.pool.query<{ k: string }>("select permit_number as k from city_permit limit 1")).rows[0]?.k ?? null;
     if (param === "parcelId") return (await w.pool.query<{ k: string }>("select parcel_id as k from city_parcel limit 1")).rows[0]?.k ?? null;
     if (param === "key") return (await w.pool.query<{ key: string }>("select key from stage_definition order by position limit 1")).rows[0]?.key ?? null;
+    // A32: a document's id is a row of the document list (the quote, agreement, payment, closeout, work-order, file ... it names), not one table's row.
+    if (before === "documents") return (await documentIdsOf(projectId))[0] ?? null;
     const table = TABLE[before];
     if (!table) return null;
     if (table === "company") return w.companyA;
@@ -209,6 +218,14 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
         const all = await w.pool.query<{ id: string }>("select id from estimate_version where project_id = $1 and id <> $2", [projectId, first]);
         for (const v of all.rows) {
           const more = await w.request(m, "GET", u.url.replace(first, v.id));
+          answers.push({ route: `GET ${r.path}`, status: more.status, body: more.body });
+        }
+      }
+      // A32: the same for a document: the viewer and its file are asked for every kind of paper of the job, whether the role may open it or not.
+      if (r.method === "GET" && /^\/documents\/:id(\/file)?$/.test(r.path)) {
+        const first = /\/documents\/([0-9a-f-]{36})/.exec(u.url)![1]!;
+        for (const id of (await documentIdsOf(projectId)).filter((d) => d !== first)) {
+          const more = await w.request(m, "GET", u.url.replace(first, id));
           answers.push({ route: `GET ${r.path}`, status: more.status, body: more.body });
         }
       }
@@ -445,8 +462,8 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
       expect(agr.status).toBe(200);
       expect(entries(agr.body).some((e) => /total|contract|amount|price/i.test(e.key))).toBe(true); // the same route returns the amounts now
       const { answers } = await sweep(jaran, gabes.projectId, ["GET"]);
-      // Only his customer papers (the quote and agreement PDFs) print dollars once he has the permission; every other text answer is checked.
-      const papers = /^GET \/(quote-versions\/:id\/document\.pdf|agreements\/:id\/documents\/:file|agreements\/:id\/returns\/:fileId|quote-versions\/:id\/change-return-files\/:fileId)$/;
+      // Only his customer papers (the quote and agreement PDFs, and the Document screen's file route, which serves those same bytes) print dollars once he has the permission; every other text answer is checked.
+      const papers = /^GET \/(documents\/:id\/file|quote-versions\/:id\/document\.pdf|agreements\/:id\/documents\/:file|agreements\/:id\/returns\/:fileId|quote-versions\/:id\/change-return-files\/:fileId)$/;
       const rest = leaks(answers, [PAY_RATE, COMMISSION, OWNER_NAME, MAILING, CONTRACTOR_NAME, COMPANY_TOTAL, LEDGER, /^(margin\w*|overhead\w*)$/i], () => false, (route) => !papers.test(route), "gc");
       writeFileSync(process.env.A15_SWEEP_LOG ?? "/dev/null", `GC+amounts:\n${rest.join("\n")}\n`, { flag: "a" });
       expect(rest).toEqual([]);

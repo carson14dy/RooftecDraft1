@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
-// A34c: /projects/:id/payments-next on a seeded executed job. As the Owner the page draws the first-use schedule, then the schedule saved, a payment
+// A34c: /projects/:id/payments on a seeded executed job. As the Owner the page draws the first-use schedule, then the schedule saved, a payment
 // recorded (read back from the server as a settled ledger event with its receipt), a progress invoice, a credit memo and an approved hand-over, with
 // nothing of the design's sample data and no send control, pay link or card field. The General contractor reads the line and no amount; Sales, not the
 // seller on this job, read the word and no amount; once the job is theirs they read the schedule's amounts and the contract and no ledger, as the Project manager
@@ -28,6 +28,7 @@ let owner: Login;
 let gc: Login;
 let sales: Login;
 let pm: Login;
+let crew: Login;
 let ownerApi: APIRequestContext;
 let ownerUserId = "";
 let db: pg.Pool;
@@ -61,8 +62,8 @@ function designSample(): { names: string[]; money: string[] } {
 }
 
 /** A Project with one synthetic owner contact, a measured roof and an approved typed price. */
-async function approvedProject() {
-  const n = (stamp % 1000) * 10 + 300;
+async function approvedProject(offset = 0) {
+  const n = (stamp % 1000) * 10 + 300 + offset;
   const created = await ok("POST", "/api/projects", {
     idempotencyKey: randomUUID(), workType: "replacement", leadSource: "referral", nextAction: "Agreement", nextActionDue: "2026-12-20",
     contact: { name: "Payments Example", phone: "605-555-0372", consentText: true, email: `materials.${n}@example.test`, consentEmail: true },
@@ -140,7 +141,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   ownerUserId = (await ok("GET", "/api/me", undefined, 200)).userId as string;
   const company = await ok("GET", "/api/company", undefined, 200);
   await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
-  const invite = async (role: "general_contractor" | "estimator" | "project_manager"): Promise<{ login: Login; membershipId: string }> => {
+  const invite = async (role: "general_contractor" | "estimator" | "project_manager" | "crew"): Promise<{ login: Login; membershipId: string }> => {
     const login = { email: `a34c-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A34c ${role}`, role } });
     expect(res.status()).toBe(201);
@@ -151,6 +152,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   gc = (await invite("general_contractor")).login;
   sales = (await invite("estimator")).login;
   pm = (await invite("project_manager")).login;
+  crew = (await invite("crew")).login;
   await anon.dispose();
   ({ projectId, agreementId } = await executedAgreement());
 });
@@ -175,7 +177,7 @@ test("the Owner enters the schedule, records a payment, makes an invoice and a c
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    await page.goto(`/projects/${projectId}/payments-next`);
+    await page.goto(`/projects/${projectId}/payments`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Pallet Ave");
     await expect(page.getByRole("heading", { name: "Installment schedule" })).toBeVisible();
     await expect(page.getByText("No schedule entered yet, so every installment amount is unknown.")).toBeVisible();
@@ -251,7 +253,7 @@ test("the Owner refunds part of the settled deposit from its ledger row, and the
   try {
     const before = (await call("GET", `/api/projects/${projectId}/payments`)).body;
     const first = before.events.find((e: { kind: string; installment: string }) => e.kind === "settled" && e.installment === "deposit") as { id: string; amount: string };
-    await page.goto(`/projects/${projectId}/payments-next`);
+    await page.goto(`/projects/${projectId}/payments`);
     const row = page.getByRole("list", { name: "Ledger rows" }).locator("li", { hasText: "Settled" }).first();
     await row.getByRole("button", { name: /^Refund part or all of the deposit payment/ }).click();
     await expect(page.locator("#pg-64")).toBeVisible();
@@ -282,7 +284,7 @@ test("the Owner adds a work day from the lien card, and the server's lien read h
   try {
     const before = (await call("GET", `/api/projects/${projectId}/payments`)).body;
     const day = centralDay(0);
-    await page.goto(`/projects/${projectId}/payments-next`);
+    await page.goto(`/projects/${projectId}/payments`);
     await page.getByRole("button", { name: "Add a work day…" }).click();
     await expect(page.getByRole("dialog", { name: "Add a work day" })).toBeVisible();
     // The sheet comes from the shell's block that also holds the design's sample text (loaded on demand): with it open, nothing of the sample is on the page or in the sheet.
@@ -313,6 +315,56 @@ test("the Owner adds a work day from the lien card, and the server's lien read h
   }
 });
 
+test("at 390 px the Owner reads the schedule, ledger, documents and hand-overs, and the page does not scroll sideways", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 16, { width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.goto(`/projects/${projectId}/payments`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Pallet Ave");
+    await expect(page.getByRole("heading", { name: "Installment schedule" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Ledger rows" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Documents" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Hand-overs" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Record payment…" }).first()).toBeVisible();
+    const w = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      inner: window.innerWidth,
+      // The elements that reach past the window (named in the failure message).
+      past: [...document.querySelectorAll("#sv-main *")].filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5 && el.getBoundingClientRect().width > 0).slice(0, 6).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} right=${Math.round(el.getBoundingClientRect().right)} "${(el.textContent ?? "").trim().slice(0, 30)}"`),
+    }));
+    expect(w.scroll, `scrollWidth ${w.scroll} is wider than the ${w.inner} px window: ${w.past.join(" | ")}`).toBeLessThanOrEqual(w.inner);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the Owner drafts a payment reminder for the progress invoice: the server holds a draft hand-over and nothing is sent", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 17);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const reminders = async () => ((await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ purpose: string; status: string; channel: string; sentAt: string | null; paymentDocumentId: string | null }>).filter((d) => d.purpose === "payment_reminder");
+    const before = (await reminders()).length;
+    await page.goto(`/projects/${projectId}/payments`);
+    const list = page.getByRole("list", { name: "Hand-overs" });
+    await list.getByRole("button", { name: "Draft the progress payment reminder" }).click();
+    const sheet = page.locator("#pg-67");
+    await expect(sheet).toBeVisible();
+    await sheet.locator("button.kit-opt, [role=checkbox]").last().click();
+    await sheet.getByRole("button", { name: "Save draft" }).click();
+    await expect(sheet).toHaveCount(0);
+    const after = await reminders();
+    expect(after).toHaveLength(before + 1);
+    expect(after.at(-1)).toMatchObject({ purpose: "payment_reminder", status: "draft", channel: "in_person", sentAt: null });
+    await expect(list.locator("li").filter({ hasText: "Draft saved by" }).filter({ hasText: "Payment reminder" })).toHaveCount(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("the Owner sends the progress invoice by email: a hand-over is recorded, the page shows the mailto: link to click, nothing is sent; with consent withdrawn the controls are gone", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 10);
   const errors: string[] = [];
@@ -325,7 +377,7 @@ test("the Owner sends the progress invoice by email: a hand-over is recorded, th
     const read = (await call("GET", `/api/projects/${projectId}/payments`)).body;
     const invoice = read.documents.find((d: { kind: string; installment: string }) => d.kind === "invoice" && d.installment === "progress");
     expect(invoice.send.email.recipients.length).toBeGreaterThan(0);
-    await page.goto(`/projects/${projectId}/payments-next`);
+    await page.goto(`/projects/${projectId}/payments`);
     const docs = page.getByRole("list", { name: "Documents" });
     await expect(docs.getByRole("button", { name: "Send the progress invoice by email" })).toBeVisible();
     await docs.getByRole("button", { name: "Send the progress invoice by email" }).click();
@@ -339,7 +391,7 @@ test("the Owner sends the progress invoice by email: a hand-over is recorded, th
     // The page shows a link for the person to click; it opens nothing by itself.
     const link = page.getByTestId("send-link");
     await expect(link).toBeVisible();
-    expect(page.url()).toContain("/payments-next");
+    expect(page.url()).toContain("/payments");
     const href = (await link.getAttribute("href")) ?? "";
     expect(href).toMatch(/^mailto:[^?]+\?subject=/);
     expect(decodeURIComponent(href)).toContain("http");
@@ -364,10 +416,21 @@ test("the Owner sends the progress invoice by email: a hand-over is recorded, th
     await docs.getByRole("button", { name: "Send the progress invoice by email" }).click();
     await expect(page.getByTestId("send-ask")).toContainText("Already handed to Payments Example");
     await page.getByRole("button", { name: "Cancel" }).click();
+    // The handed email hand-over has its follow-ups on the page (they were on the old page): the row says Handed, and "Mark sent now" records it sent by the server's clock.
+    await expect(page.getByRole("list", { name: "Hand-overs" })).toContainText(/Handed over by .+, /);
+    const follow = page.getByRole("group", { name: /^Progress invoice · Payments Example$/ });
+    for (const name of ["Mark sent now", "Mark failed", "Revoke the link"]) await expect(follow.getByText(name, { exact: true }).first()).toBeVisible();
+    await follow.getByRole("button", { name: "Mark sent now" }).click();
+    // Sent: the outcome controls are gone (the link is still live, so only "Revoke the link" stays).
+    await expect(follow.getByRole("button", { name: "Mark sent now" })).toHaveCount(0);
+    const sentRows = ((await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ paymentDocumentId: string | null; channel: string; status: string; sentAt: string | null }>).filter((d) => d.paymentDocumentId === invoice.id && d.channel === "email_carson_mailbox");
+    expect(sentRows).toHaveLength(1);
+    expect(sentRows[0]!.status).toBe("sent");
+    expect(sentRows[0]!.sentAt).not.toBeNull();
     // Consent withdrawn (test database only: the contact's two consents): the server offers no send, and the page draws no control.
     await inTestDb("update contact_point set consent_text = false, consent_email = false where contact_id = $1", [contact.contactId]);
     expect(((await call("GET", `/api/projects/${projectId}/payments`)).body.documents as Array<{ send?: unknown }>).some((d) => d.send)).toBe(false);
-    await page.goto(`/projects/${projectId}/payments-next`);
+    await page.goto(`/projects/${projectId}/payments`);
     await expect(page.getByRole("list", { name: "Documents" })).toContainText("Progress invoice");
     await expect(page.getByRole("button", { name: /^Send the .* by (email|text)$/ })).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -379,7 +442,7 @@ test("the Owner sends the progress invoice by email: a hand-over is recorded, th
 test("the General contractor reads the line and no amount; Sales read the word", async ({ browser }) => {
   const g = await signedIn(browser, gc, 4);
   try {
-    await g.page.goto(`/projects/${projectId}/payments-next`);
+    await g.page.goto(`/projects/${projectId}/payments`);
     await expect(g.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
     const text = await g.page.locator("#sv-main").innerText();
     expect(text).not.toMatch(/\$\d/);
@@ -389,7 +452,7 @@ test("the General contractor reads the line and no amount; Sales read the word",
   }
   const s = await signedIn(browser, sales, 5);
   try {
-    await s.page.goto(`/projects/${projectId}/payments-next`);
+    await s.page.goto(`/projects/${projectId}/payments`);
     await expect(s.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
     await expect(s.page.locator("#sv-main")).not.toContainText("Payments recorded");
     // Not the seller on this job: the word and no amount.
@@ -416,7 +479,7 @@ test("Sales on their own job read the schedule's amounts and the contract, and n
     // The job becomes theirs: they are its seller (test database only).
     const me = (await (await s.ctx.request.get("/api/me")).json()).userId as string;
     await inTestDb("update project set sold_by = $2 where id = $1", [projectId, me]);
-    await s.page.goto(`/projects/${projectId}/payments-next`);
+    await s.page.goto(`/projects/${projectId}/payments`);
     await expect(s.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
     const main = s.page.locator("#sv-main");
     await expect(main).toContainText("Payment schedule");
@@ -440,7 +503,7 @@ test("the Commission card: the seller and the Owner read the job's commission, e
   const s = await signedIn(browser, sales, 9);
   try {
     expect((await s.ctx.request.get(`/api/projects/${projectId}/commission`)).status()).toBe(200);
-    await s.page.goto(`/projects/${projectId}/payments-next`);
+    await s.page.goto(`/projects/${projectId}/payments`);
     const card = s.page.locator('section[data-s="commission"]');
     await expect(card).toContainText("Your commission on this job");
     await expect(card).toContainText("No payment has cleared yet.");
@@ -453,7 +516,7 @@ test("the Commission card: the seller and the Owner read the job's commission, e
   try {
     const read = (await call("GET", `/api/projects/${projectId}/commission`)).body.commission;
     expect(read.lines).toEqual([]);
-    await o.page.goto(`/projects/${projectId}/payments-next`);
+    await o.page.goto(`/projects/${projectId}/payments`);
     // No line, so no amount is unknown: the Owner's card is drawn with no "profit unknown" text and no Approve reason.
     await expect(o.page.locator("#sv-main")).toBeVisible();
     await expect(o.page.locator('section[data-s="commission"]')).toContainText("No payment has cleared yet.");
@@ -465,7 +528,7 @@ test("the Commission card: the seller and the Owner read the job's commission, e
   for (const [who, n] of [[pm, 11], [gc, 12]] as const) {
     const m = await signedIn(browser, who, n);
     try {
-      await m.page.goto(`/projects/${projectId}/payments-next`);
+      await m.page.goto(`/projects/${projectId}/payments`);
       await expect(m.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
       await expect(m.page.locator('section[data-s="commission"]')).toHaveCount(0);
     } finally {
@@ -477,7 +540,7 @@ test("the Commission card: the seller and the Owner read the job's commission, e
 test("the Project manager reads the schedule's amounts on any job, and no ledger", async ({ browser }) => {
   const m = await signedIn(browser, pm, 7);
   try {
-    await m.page.goto(`/projects/${projectId}/payments-next`);
+    await m.page.goto(`/projects/${projectId}/payments`);
     await expect(m.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
     const main = m.page.locator("#sv-main");
     await expect(main).toContainText("Payment schedule");
@@ -489,5 +552,87 @@ test("the Project manager reads the schedule's amounts on any job, and no ledger
     await noLedger(m.page);
   } finally {
     await m.ctx.close();
+  }
+});
+
+// A34d2 ticket 2: re-pointed from t14-payments.spec.ts (the Estimator and Crew test) and t14-review-f31.spec.ts (the project with no agreement).
+test("Sales send no ledger request and the server refuses them; Crew are sent to /crew and refused by every money route", async ({ browser }) => {
+  const est = await signedIn(browser, sales, 13);
+  try {
+    const requests: string[] = [];
+    est.page.on("request", (r) => {
+      if (r.url().includes("/api/") && r.url().includes("/payments")) requests.push(`${r.method()} ${r.url()}`);
+    });
+    await est.page.goto(`/projects/${projectId}/payments`);
+    await expect(est.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
+    await est.page.waitForTimeout(500);
+    expect(requests).toEqual([]);
+    expect((await est.ctx.request.get(`/api/projects/${projectId}/payments`)).status()).toBe(403);
+    const post = await est.ctx.request.post(`/api/agreements/${agreementId}/payments`, {
+      data: { idempotencyKey: randomUUID(), kind: "settled", amount: "1.00", installment: "final", payerType: "homeowner", occurredOn: centralDay() },
+      headers: { origin: baseURL },
+    });
+    expect(post.status()).toBe(403);
+    const agreementBody = await (await est.ctx.request.get(`/api/projects/${projectId}/agreement`)).json();
+    expect(agreementBody.can.payment).toBe(false);
+    expect(agreementBody.payments).toBeNull();
+  } finally {
+    await est.ctx.close();
+  }
+  const c = await signedIn(browser, crew, 14);
+  try {
+    await c.page.goto(`/projects/${projectId}/payments`);
+    await expect(c.page).toHaveURL(/\/crew$/);
+    const docs = (await ok("GET", `/api/projects/${projectId}/payments`, undefined, 200)).documents as { id: string }[];
+    expect(docs.length).toBeGreaterThan(0);
+    for (const path of [`/api/projects/${projectId}/payments`, `/api/payment-documents/${docs[0]!.id}/pdf`]) expect((await c.ctx.request.get(path)).status(), path).toBe(403);
+    for (const path of [`/api/agreements/${agreementId}/payments`, `/api/agreements/${agreementId}/invoices`, `/api/agreements/${agreementId}/payment-schedules`]) {
+      expect((await c.ctx.request.post(path, { data: { idempotencyKey: randomUUID() }, headers: { origin: baseURL } })).status(), path).toBe(403);
+    }
+  } finally {
+    await c.ctx.close();
+  }
+});
+
+test("a project with no executed agreement draws the line and no money form or figure", async ({ browser }) => {
+  const bare = await approvedProject(5);
+  const o = await signedIn(browser, owner, 15);
+  try {
+    await o.page.goto(`/projects/${bare}/payments`);
+    const main = o.page.locator("#sv-main");
+    await expect(main).toContainText("Nothing is owed and nothing can be recorded on");
+    await expect(main).not.toContainText("Payments recorded");
+    await expect(main).not.toContainText("Collected");
+    expect(await main.innerText()).not.toMatch(/\$\d/);
+    await expect(o.page.getByRole("button", { name: /Record payment|Create invoice/ })).toHaveCount(0);
+  } finally {
+    await o.ctx.close();
+  }
+});
+
+test("the Owner reverses the settled deposit from its ledger row, and the server holds a reversal of what was still settled", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 18);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const before = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    const first = before.events.find((e: { kind: string; installment: string }) => e.kind === "settled" && e.installment === "deposit") as { id: string; amount: string };
+    const refunded = (before.events as Array<{ kind: string; relatesTo: string | null; amount: string }>).filter((e) => e.kind === "refund" && e.relatesTo === first.id).reduce((n, e) => n + BigInt(e.amount.replace(".", "")), 0n);
+    const left = BigInt(first.amount.replace(".", "")) - refunded;
+    await page.goto(`/projects/${projectId}/payments`);
+    const row = page.getByRole("list", { name: "Ledger rows" }).locator("li", { hasText: "Settled" }).first();
+    await row.getByRole("button", { name: /^Reverse the deposit payment/ }).click();
+    await expect(page.locator("#pg-64")).toBeVisible();
+    await page.getByRole("button", { name: "Record reversal" }).click();
+    await expect(page.locator("#pg-64")).toHaveCount(0);
+    const after = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    expect(after.events).toHaveLength(before.events.length + 1);
+    expect(after.events.at(-1)).toMatchObject({ kind: "reversal", relatesTo: first.id, amount: `${left / 100n}.${String(left % 100n).padStart(2, "0")}` });
+    await expect(page.getByRole("list", { name: "Ledger rows" })).toContainText("Reversal");
+    // A reversed entry offers no second follow-up.
+    await expect(page.getByRole("list", { name: "Ledger rows" }).locator("li", { hasText: "Settled" }).first().getByRole("button", { name: /^Reverse the deposit payment/ })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
   }
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { EXCISE_UNSET_MARGIN, type InstallmentAmounts, type LedgerEvent, ledgerSummary, known, unknown } from "../../packages/domain/src";
-import { actualDirectCost, AGE_BUCKETS, countByAge, ESTIMATED_COST_MARGIN, jobMargin, jobReceivable, OVERHEAD_UNSET_MARGIN } from "../../packages/domain/src/reports";
+import { acceptShare, actualDirectCost, AGE_BUCKETS, countByAge, ESTIMATED_COST_MARGIN, jobMargin, jobReceivable, NO_APPROVED_QUOTE, OVERHEAD_UNSET_MARGIN, quoteCounts, reasonCounts, sourceCounts } from "../../packages/domain/src/reports";
 import fx09 from "../../fixtures/golden/fx09-installments.json";
 
 // A48a R1: receivables by job and the unpaid-invoices-by-age counts. Synthetic. FX09 holds no figure for an invoiced receivable (its
@@ -186,5 +186,52 @@ describe("A48a actualDirectCost", () => {
   });
   it("an already unknown direct cost keeps its own reason", () => {
     expect(actualDirectCost(unknown("material cost not entered"), ["estimated"])).toEqual(unknown("material cost not entered"));
+  });
+});
+
+// A48a W8: the count reports' pure maths. Synthetic.
+describe("A48a W8 acceptShare", () => {
+  it("is a whole percent, half up", () => {
+    expect(acceptShare(3, 2)).toBe("67%");
+    expect(acceptShare(3, 1)).toBe("33%");
+    expect(acceptShare(8, 1)).toBe("13%"); // 12.5 rounds up
+    expect(acceptShare(8, 3)).toBe("38%"); // 37.5 rounds up
+    expect(acceptShare(4, 0)).toBe("0%");
+    expect(acceptShare(5, 5)).toBe("100%");
+  });
+  it("is unknown, never 0%, when nothing was approved", () => {
+    expect(acceptShare(0, 0)).toBe(NO_APPROVED_QUOTE);
+    expect(NO_APPROVED_QUOTE).toBe("unknown: no approved quote");
+  });
+  it("refuses an impossible pair", () => {
+    expect(() => acceptShare(1, 2)).toThrow(RangeError);
+    expect(() => acceptShare(1.5, 1)).toThrow(RangeError);
+  });
+});
+
+describe("A48a W8 quoteCounts", () => {
+  const groups = [{ id: "z", name: "Zed" }, { id: "a", name: "Ann" }, { id: "n", name: "Nobody" }];
+  const jobs = [{ group: "a", accepted: true }, { group: "a", accepted: false }, { group: "a", accepted: true }, { group: "z", accepted: false }];
+  it("keeps the order given (not a count order) and the rows sum to the All row", () => {
+    const r = quoteCounts(groups, jobs);
+    expect(r.rows.map((x) => x.name)).toEqual(["Zed", "Ann", "Nobody"]);
+    expect(r.rows.map((x) => [x.approved, x.accepted, x.share])).toEqual([[1, 0, "0%"], [3, 2, "67%"], [0, 0, NO_APPROVED_QUOTE]]);
+    expect(r.all).toEqual({ approved: 4, accepted: 2, share: "50%" });
+    expect(r.rows.reduce((n, x) => n + x.approved, 0)).toBe(r.all.approved);
+  });
+  it("reads an empty list as unknown, and refuses a job with no row", () => {
+    expect(quoteCounts(groups, []).all.share).toBe(NO_APPROVED_QUOTE);
+    expect(() => quoteCounts(groups, [{ group: "q", accepted: false }])).toThrow(RangeError);
+  });
+});
+
+describe("A48a W8 reasonCounts and sourceCounts", () => {
+  it("lists every reason in order with 0, and counts only listed reasons", () => {
+    expect(reasonCounts(["a", "b", "c"], ["c", "c", "a", "x" as never])).toEqual({ rows: [{ reason: "a", count: 1 }, { reason: "b", count: 0 }, { reason: "c", count: 2 }], all: { count: 3 } });
+  });
+  it("counts every received project as a lead and the sold ones among them as jobs, per source", () => {
+    const r = sourceCounts(["p", "q"], [{ source: "q", isJob: true }, { source: "q", isJob: false }, { source: "q", isJob: false }]);
+    expect(r.rows).toEqual([{ source: "p", leads: 0, jobs: 0 }, { source: "q", leads: 3, jobs: 1 }]);
+    expect(r.all).toEqual({ leads: 3, jobs: 1 });
   });
 });

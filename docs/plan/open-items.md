@@ -365,8 +365,23 @@ For Carson, from the Payments page (`app/pages/project/payments/`):
 - The reminder cadence (7, 21 and 45 days, three at most) is unsigned, so the next reminder day reads "not set". The reminder sheet (PG-69) stays closed until the cadence is signed and there is a route for the reminder text and for skipping a reminder.
 - The refund sheet sends `reference: null`: the design has no field for the server's refund reference. Add the field to the design if Carson wants it kept.
 - The Commission card's "Open Costs" link goes to the Materials tab (`/projects/:id/materials`) because no Costs address exists yet; give it one and re-point the link.
-- The Waiting card has no Resume: the generated page's Waiting rows have no action key. A design re-pin with one lets the Owner or an Admin resume a waiting entry (`POST /api/inbound-events/:id/apply`, as the old screen did).
+- The Waiting card's Resume is built (A34d2) as a page-owned button, "Try the waiting entries again" (`POST /api/inbound-events/:id/apply`, as the old screen did). The open item is only the design key: a Resume control on the generated Waiting row, which would replace the page-owned one.
+- The hand-over rows' follow-ups (Mark sent now, It was sent earlier, Mark failed, Revoke the link) are page-owned (A34d2 review round 1), in a panel under the list, because the generated hand-over row has only Approve and Mark handed. A design key for them would move them into the row.
 - Approve on the Owner's Commission card is never enabled on this page; where the Owner approves commission (People page, `server/commission.ts`, `commission.manage`) was not checked by this task.
+
+## A34d2 Payments switch (2026-12-12)
+
+Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null; receipt drafts go to the signers), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The ledger row has no link key (the receipt is named in the row's text and opened from the Documents card); a design key for it lets the page draw the link.
+
+Page-owned controls the design does not draw (each needs a design key or region to move into the generated page; Fixed by A34d2's follow-up design task):
+- The send link-day form ("Send by email" and "Send by text" first ask the day the link stops): needs a design key/region; Fixed by a design task for the Payments send form.
+- The links panel (the sms: and mailto: links, shown once): needs a design key/region; Fixed by the same task.
+- The "Hand again" boxes on the send form: needs a design key/region; Fixed by the same task.
+- Resume ("Try the waiting entries again") on the Waiting card: needs a design key/region; Fixed by a design task for the Waiting row.
+- The delivery follow-ups panel (Mark sent now, It was sent earlier, Mark failed, Revoke the link): needs a design key/region; Fixed by a design task for the hand-over row.
+- "Hand off" on a queued electronic hand-over: needs a design key/region on the hand-over row; Fixed by the same task as the follow-ups.
+
+For Carson, or a later server task: a queued hand-over that the server refuses at hand-off (409: `version_accepted`, the Spanish papers, `unsafe_recipient`; `server/deliveries.ts`) stays queued and has no way to be closed. It needs a server cancel route (and a button for it).
 
 ## A29 screen (2026-12-10)
 
@@ -401,7 +416,7 @@ Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads
 - **Overhead in margin (Carson):** the report takes overhead (PRC-5 % of direct cost) off the margin as the brief reads it; `realizedMargin` (`packages/domain/src/costs.ts:151`) and the plan's test name only the excise. With MNY-4 set and PRC-5 unset the report stays unknown where `realizedMargin` would give a figure.
 - **Excise base (CPA):** the margin's excise is the MNY-4 rate times the contract; the setting's `includeInBase` is not read yet.
 - **A16a whole-route sweep time (coordinator):** `tests/integration/a15-sweeps.test.ts:681` ran 13.1 s in CI on this branch (integration shard, head `ec3c9577`), well under its 30 s limit; in this sandbox it timed out at 30 s on this branch and ran 30,009 ms on main. It grows with every route; a slow runner would trip it first.
-- **W8 count reports are not built (coordinator):** the plan register maps W8 (quotes accepted of quotes approved per person and per source, retired jobs by reason, unpaid invoices by age, door counts per person; counts only, no dollars by a name, no ranking, no location) to A48a, A48b and A42. A48a part 1 built only unpaid invoices by age. The other count routes need no migration and could be a separate engine PR; until then the Reports board keeps their sections off.
+- **W8 count reports (coordinator):** built on `claude/a48a-w8-counts` (2026-12-12), except door counts (A42); the text below is the state before it. the plan register maps W8 (quotes accepted of quotes approved per person and per source, retired jobs by reason, unpaid invoices by age, door counts per person; counts only, no dollars by a name, no ranking, no location) to A48a, A48b and A42. A48a part 1 built only unpaid invoices by age. The other count routes need no migration and could be a separate engine PR; until then the Reports board keeps their sections off.
 - **Bad-ledger catch is wide (engine lane):** `receivableOf` (`server/reports.ts`) turns a RangeError or TypeError from one agreement's ledger into "ledger cannot be read" for that row; a code bug that throws a TypeError would read the same way rather than failing loudly.
 
 ## A32 screen (2026-12-12)
@@ -419,10 +434,18 @@ Open items (for Carson unless noted):
 ## A48b (screen, 2026-12-12)
 
 - **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
-- **Sections off:** the W8 counts and door counts (no engine route; see A48a's W8 item), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Sections off:** the W8 counts (engine routes on `claude/a48a-w8-counts`, PR 167; the board does not draw them yet) and door counts (A42), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
 - **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
 - **Records export in parts:** only part 1 downloads from this page, as from Settings.
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
 - **Sales on Reports (Carson):** the design draws a Sales board, plan :302 says the permission panel; a stored Reports Read gives the design's Sales board, no level gives the panel.
 - **Sample header line before hydration:** the board's sample date line is in the server HTML until hydration hides it, as on Tools and Customers.
 - **Reports Read and the timers:** the design's Sales board draws the person's own first replies; there is no per-person timer answer, so the section reads "Owner only" on a Reports Read.
+
+## A48a W8 (engine, 2026-12-12)
+
+- **An approved but unsigned quote (Carson):** in the sources report it is a lead; a job needs an executed agreement.
+- **Ended members' names (Carson):** a member who has left but sold a counted job is listed by name to the Owner and an Admin; no rule settles it.
+- **Seller at approval (Carson):** the by-person row is the job's seller now; no history of `sold_by` is kept.
+- **Door counts per person (A42):** the fourth W8 count stays with the maps lane.
+- **The Reports board (screen):** its quotes, retired and sources sections stay off until a screen change draws these routes; in the sources row `leads` is every lead received and `jobs` the sold ones among them.

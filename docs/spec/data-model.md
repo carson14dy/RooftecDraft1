@@ -279,6 +279,13 @@ Four company tables under row-level security, each append-only (no update or del
 - **StudioImportConfirmation** (`studio_import_confirmation`): who confirmed a line and when, and the `measurement` row it wrote. Draft 1 wrote method `typed_report_total`, label `entered`; from 2026-12-10 (migrations 141 and 142; Carson: "Label as Measured.") a confirm writes method `studio_model_total`, label `measured`. The ordinary measurement route does not accept `studio_model_total`: a person corrects or retracts such a row with the kind's ordinary method (sloped on the roof, tape or count). A line is confirmed at most once; `as_zero` marks a deliberate zero. The database checks that the measurement carries the line's kind and value on the same Project.
 - **StudioImportEstimate** (`studio_import_estimate`): the studio's retail price total per store (opaque store id, amount in cents or null, status, saved date): an internal reference only. The app role may insert but not select the table; the view `studio_import_estimate_visible` returns rows only to a member who holds `cost.read` (the Owner or an Admin; Sales or the Project manager with the internal-cost grant). The General contractor and Crew get no rows.
 
+### Pilot records (A48a part 2, migration 170, 2026-12-12)
+
+Three append-only tables, Owner/Admin only, company RLS, audit, no update or delete:
+- `paperwork_fix`: one line per manual fix to a Rooftec-signed document of a job (quote, agreement, change order, cancellation notice, execution record): `project_id`, the document's `document_kind`, `document_id` and `document_label` at the time, `what`, `minutes` (1 to 999). A withdrawal is a row with `withdraws_id` and a `reason`; a line is withdrawn at most once and a withdrawn line leaves the log's count. A fix line keeps its job from being deleted for good.
+- `pilot_baseline`: one row per entry of the five baseline measures (paperwork fixes per job, minutes from arrival to approved quote, minutes on the roof, office minutes per job, photos and documents per job), each 0 to 9,999; the latest row is current.
+- `pilot_review_result`: one row per recorded exit-review result: the figure (`wipe`, `restore`, `export`, `unaided`, `teachback`), passed or not, the day checked (not after today in the company's zone), who checked it, an optional note; the latest per figure is current.
+
 ## Open items
 
 | # | Item | Settled in | Owner |

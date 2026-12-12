@@ -223,10 +223,10 @@ const balanceOf = (word: string): { bal: string; cls: string } => ({ bal: orWord
 function reasonBag(r: ReasonUi, a: IndexActions): Bag {
   const del = r.kind === "delete";
   const ask = del
-    ? { title: `Delete ${r.job}`, label: "Why is it deleted", confirm: "Delete", list: null, hint: "The job leaves the Archive and goes to Deleted. The Owner or an Admin can restore it." }
+    ? { title: `Delete the job ${r.job}`, label: "Why is it deleted", confirm: "Delete", list: null, hint: "The job leaves the Archive and goes to Deleted. The Owner or an Admin can restore it." }
     : r.kind === "restore-retired"
-      ? { title: `Restore ${r.job}`, label: "Why is it coming back", confirm: "Restore", list: null, hint: "The job goes back to the open list at the step its records show." }
-      : { title: `Restore ${r.job}`, label: "Note (optional)", confirm: "Restore", list: null, hint: "The job goes back to the Archive, still retired. Words typed here are not kept yet." };
+      ? { title: `Restore the job ${r.job}`, label: "Why is it coming back", confirm: "Restore", list: null, hint: "The job goes back to the open list at the step its records show." }
+      : { title: `Restore the job ${r.job}`, label: "Note (optional)", confirm: "Restore", list: null, hint: "The job goes back to the Archive, still retired. Words typed here are not kept yet." };
   const view = reasonView(ask, { list: "", text: r.text }, () => noop);
   return {
     kitSheetK: true, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: del ? "Close delete" : "Close restore",

@@ -7,6 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+// @ts-expect-error: plain JavaScript module without type declarations
 import { sampleSentinels } from "../../scripts/words-check.mjs";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import type { TabKey, TabLoad } from "../../app/pages/index/client";
@@ -200,7 +201,7 @@ describe("the Index values builder (A47)", () => {
   it("draws the reason dialog's keys when one is open", () => {
     const b = build({ tab: "archive", ui: { reason: { kind: "delete", job: "P-2030", text: "", err: "Enter a reason.", msg: "", busy: false, ready: true } } });
     expect(b.kitSheetK).toBe(true);
-    expect(b.kitSheetTitle).toBe("Delete P-2030");
+    expect(b.kitSheetTitle).toBe("Delete the job P-2030");
     expect(b.kitErr.text).toBe("Enter a reason.");
     expect(b.kitOffHold).toBe(false);
     // A retired job's restore waits for the job's own revision.

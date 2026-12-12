@@ -250,7 +250,7 @@ export function IndexPage() {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       const n = tabs[t]?.rows.length ?? 0;
-      setUi((u) => ({ ...u, ex: u.ex && { ...u.ex, busy: false, file, out: [`${t.replace(/^./, (c) => c.toUpperCase())}: ${n} ${n === 1 ? "row" : "rows"}`, "The whole list is in the file; the search and filters on the screen are not applied", t === "photos" || t === "documents" ? "Left out: the files themselves; Everything on file holds them" : "Left out: nothing"] } }));
+      setUi((u) => ({ ...u, ex: u.ex && { ...u.ex, busy: false, file, out: [`Rows in the file: ${n}`, "The whole list is in the file; the search and filters on the screen are not applied", t === "photos" || t === "documents" ? "Left out: the files themselves; Everything on file holds them" : "Left out: nothing"] } }));
     } catch (e) {
       setUi((u) => ({ ...u, ex: u.ex && { ...u.ex, busy: false, err: messageOf(e) } }));
       toast(messageOf(e));

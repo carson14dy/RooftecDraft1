@@ -40,6 +40,8 @@ Brief: [docs/briefs/a42-canvass.md](../briefs/a42-canvass.md), the A42b plan and
 - 2026-12-10. **Tests edited outside their tickets:**
   - `tests/unit/phone-layout.test.ts` now forbids only `canvass/phone`, because `/canvass` is now an office route.
   - `tests/unit/words-screens.test.ts`: the two loose rows were lengthened (review round 1).
+  - `tests/integration/a42-canvass.test.ts` (2026-12-12): the General contractor's selection has no `do_not_knock` count key at all (not a zero), and the earlier result is recorded by a different member from the Do not knock, so the check that the setter's name never reaches him cannot pass by accident.
+- 2026-12-12. **The server finishes D113.2.** The selection's `byStatus` drops the `do_not_knock` key for a viewer without `canvass.record`; the page's types take a partial count map.
 
 ### Checks
 See the record.

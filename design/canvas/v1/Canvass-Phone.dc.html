@@ -998,7 +998,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <!-- PAGE:CONTENT begin -->
 <div class="pg-phone">
 <header class="pg-top">
-<div class="pg-tt"><h1 id="pg-h1" class="pg-h1" tabindex="-1">East side</h1><p class="{{pgLicCls}}">{{pgLic}}</p></div>
+<div class="pg-tt"><h1 id="pg-h1" class="pg-h1" tabindex="-1">{{pgHeading}}</h1><p class="{{pgLicCls}}">{{pgLic}}</p></div>
 <sc-if value="{{pgOn}}" hint-placeholder-val="{{true}}"><span class="pg-pill" role="status"><i aria-hidden="true"></i>Up to date</span></sc-if>
 <sc-if value="{{pgOff}}" hint-placeholder-val="{{false}}"><button type="button" class="pg-pill is-off sv-f" aria-expanded="{{pgSyncX}}" aria-controls="pg-ban" onClick="{{pgSyncTog}}"><i aria-hidden="true"></i>Offline</button></sc-if>
 <div class="pg-mew"><button type="button" id="pg-me-b" class="pg-me sv-f" aria-label="{{pgMeAria}}" aria-haspopup="menu" aria-expanded="{{shx.PGPROF}}" aria-controls="pg-prof" onClick="{{pgProf}}"><span class="pg-av" aria-hidden="true" style="{{pgAvStyle}}">{{pgInit}}</span></button>
@@ -1010,7 +1010,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-for list="{{pgMapSt}}" as="s" hint-placeholder-count="5"><div class="{{s.cls}}" style="{{s.pos}}"></div></sc-for>
 <sc-for list="{{pgMapAv}}" as="a" hint-placeholder-count="7"><div class="pg-av-l" style="{{a.pos}}"></div></sc-for>
 <sc-for list="{{pgMapStL}}" as="s" hint-placeholder-count="3"><span class="{{s.cls}}" style="{{s.pos}}" aria-hidden="true">{{s.t}}</span></sc-for>
-<span class="pg-ml" style="left:3%;top:9%" aria-hidden="true">S Sycamore Ave</span>
+<span class="pg-ml" style="left:3%;top:9%" aria-hidden="true">{{pgMapStreetLabel}}</span>
 <sc-for list="{{pgMapFp}}" as="d" hint-placeholder-count="26"><span class="{{d.cls}}" style="{{d.pos}}"></span></sc-for>
 <span class="pg-ring" style="{{pgRingPos}}"></span>
 <p class="pg-mcap" aria-hidden="true"><span>{{pgMapCap}}</span></p>
@@ -1020,7 +1020,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <p class="pg-count" role="status">Today: <b>{{pgCnt.doors}}</b> doors · <b>{{pgCnt.int}}</b> interested · <b>{{pgCnt.insp}}</b> inspection booked</p>
 <section class="pg-list" aria-labelledby="pg-list-h" data-s="doors" style="display:flex;flex-direction:column;gap:6px">
 <h2 id="pg-list-h" class="pg-h2">{{pgStreet}}</h2>
-<p class="pg-hint">12 doors in street order. A struck door is Do not knock.</p>
+<p class="pg-hint">{{pgOrderHint}}</p>
 <ul class="pg-doors"><sc-for list="{{pgRows}}" as="r" hint-placeholder-count="12"><li><button type="button" class="{{r.cls}}" aria-current="{{r.cur}}" aria-controls="pg-sheet" onClick="{{r.pick}}"><span class="{{r.dot}}" aria-hidden="true"></span><span class="pg-rx"><b>{{r.label}}</b><span>{{r.sub}}</span></span><sc-if value="{{r.next}}" hint-placeholder-val="{{false}}"><span class="pg-tag">Next door</span></sc-if><sc-if value="{{r.lead}}" hint-placeholder-val="{{false}}"><span class="pg-tag is-lead">{{r.lead}}</span></sc-if></button></li></sc-for></ul>
 </section>
 </div>
@@ -1053,7 +1053,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <h3 class="pg-h3">History</h3>
 <ul class="pg-hist"><sc-for list="{{pgD.hist}}" as="h" hint-placeholder-count="2"><li>{{h.t}}</li></sc-for></ul>
 <sc-if value="{{pgD.histNone}}" hint-placeholder-val="{{false}}"><p class="pg-hint">No canvassing recorded here yet.</p></sc-if>
-<p class="pg-hint">Times are Central.</p>
+<p class="pg-hint">{{pgTimesHint}}</p>
 </div>
 </section>
 </div>
@@ -8475,6 +8475,7 @@ const doers = Object.keys(VIEWERS).filter((k) => may(k, 'canvass') === 'do' && !
 const roLine = doers.length ? 'Read only. ' + (doers.length > 1 ? doers.slice(0, -1).join(', ') + ' and ' : '') + doers[doers.length - 1] + (doers.length > 1 ? ' record' : ' records') + ' door results and notes.' : 'Nobody records door results right now.';
 const k = L.indexOf(sel), dev = (me.devices || []).map((d) => /^Phone · (.+)$/.exec(d)).filter(Boolean)[0];
 return {
+pgHeading: 'East side', pgMapStreetLabel: 'S Sycamore Ave', pgOrderHint: '12 doors in street order. A struck door is Do not knock.', pgTimesHint: 'Times are Central.',
 pgWho: me.name + ' · ' + me.roleName, pgMeAria: me.name + ', profile menu', pgInit: me.init, pgAvStyle: me.avatar,
 pgLic: licLine, pgLicCls: lic ? 'pg-lic' : 'pg-lic is-none', pgOn: !off, pgOff: off, pgBan: off && !!st.pgSyncX, pgSyncX: st.pgSyncX ? 'true' : 'false',
 pgDnkAge: dev ? 'Do-not-knock list last updated ' + dev[1] + '.' : 'Do-not-knock list last updated: unknown.',

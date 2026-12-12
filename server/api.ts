@@ -23,6 +23,7 @@ import { resolvePaymentSettings } from "./payment-ledger";
 import { resolvePaymentSeams, type PaymentSeams } from "./payment-inbound";
 import { registerCommissionRoutes } from "./commission";
 import { registerPaymentRoutes } from "./payments";
+import { registerReportRoutes } from "./reports";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPermissionRoutes } from "./permissions";
 import { registerReviewRequestRoutes } from "./review-request";
@@ -400,6 +401,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerSearchRoutes(api, route); // A20b: the shell's search box
   registerReviewRequestRoutes(api, route); // A37: the review request draft and its result
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
+  registerReportRoutes(api, route, binaryRoute, { settingsFor }); // A48a: /receivables/* (payment.read; company sum needs the revenue switch), /margin/by-job and the CPA export (Owner/Admin only)
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 
   // ---------- properties, the map and address search (T6) ----------

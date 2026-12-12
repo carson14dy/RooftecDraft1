@@ -15,6 +15,8 @@ import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from
 // (2) the sample board rendered by the design's own logic, where each text hole is a lone span.sc-interp between two tags, holding the old run.
 interface Board {
   file: string;
+  /** Where the generated source lives, when it is not app/ui/generated/_pages/<file>.tsx (a board with no shell column, "bare"). */
+  source?: string;
   holes: string[];
   /** Runs the sample board renders as a lone span.sc-interp between two tags. */
   lone: string[];
@@ -111,11 +113,19 @@ const BOARDS: Board[] = [
     holes: ["pgDateLine", "pgAsOfText", "pgArchiveNote", "pgDeletedNote", "pgOldLabel"],
     lone: ["Saturday, November 14 · 10:12 am Central · Everything on file"],
   },
+  {
+    // A42c T0 re-pin (coordinator, 2026-12-12): the heading "East side", the map's street label, the order hint and "Times are Central." as holes.
+    // The street label is aria-hidden and the board's other texts are bound already; no rule of the sample's sheets reaches a wrapper there.
+    file: "Canvass-Phone",
+    source: "app/ui/generated/Canvass-Phone.tsx",
+    holes: ["pgHeading", "pgMapStreetLabel", "pgOrderHint", "pgTimesHint"],
+    lone: ["East side", "S Sycamore Ave", "12 doors in street order. A struck door is Do not knock."],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {
   it("the generated source puts each text hole alone between two tags", () => {
-    const lines = readFileSync(`app/ui/generated/_pages/${B.file}.tsx`, "utf8").split("\n");
+    const lines = readFileSync(B.source ?? `app/ui/generated/_pages/${B.file}.tsx`, "utf8").split("\n");
     for (const hole of B.holes) {
       const at = lines.flatMap((l, i) => (l.includes(`v.${hole}`) ? [i] : []));
       expect(at.length, `${hole} is in the page`).toBeGreaterThan(0);

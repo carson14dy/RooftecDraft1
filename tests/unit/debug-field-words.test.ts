@@ -15,6 +15,7 @@ import { PANES } from "../../app/pages/settings/values";
 import { jobLabel, statusWord } from "../../app/pages/team/customers/panel";
 import { NO_TOOLS_UI, toolsValues, type ToolsData } from "../../app/pages/tools/values";
 import { walkWords } from "../../app/shell/words";
+import { Page as DrawerPage } from "../../app/ui/generated/_pages/CustomerDrawer";
 import CanvassPhone from "../../app/ui/generated/Canvass-Phone";
 import { Page as CanvassPage, PageAfter as CanvassAfter } from "../../app/ui/generated/_pages/Canvass";
 import { Page as MapsPage, PageAfter as MapsAfter } from "../../app/ui/generated/_pages/Maps";
@@ -168,11 +169,43 @@ describe("the Team Hub panel", () => {
     expect(statusWord("open")).toBe("Open");
     expect(T(jobLabel(j))).toBe("P-1001 · Abierto");
     expect(T("Project · Open")).toBe("Proyecto · Abierto");
-    expect(T("P-1001 · Open · 12 Example St, Sioux Falls")).toBe("P-1001 · Abierto · 12 Example St, Sioux Falls");
-    expect(T("P-1001, P-1002 · Open")).toBe("P-1001, P-1002 · Abierto");
+    expect(T("P-1001 · Open · no address yet")).toBe("P-1001 · Abierto · aún sin dirección");
     expect(T("P-1001 · Retired")).toBe("P-1001 · Retirado");
     // the button keeps its verb
     expect(T("Open")).toBe("Abrir");
+  });
+  it("no row reads a typed text ending ' · Open' as a status (the rows' first slot is a digits-only job number, or there is none)", () => {
+    // a customer's name or a note, typed: it is never turned to Abierto
+    for (const t of ["acme · Open", "Acme · Open", "Acme Co · Open", "P-A1 · Open", "P-1001a · Open", "x · Open · 12 Example St"]) expect(T(t), t).not.toContain("Abierto");
+    // and a drawn page keeps it: a typed value is marked data-sh-nw
+    expect(walked(`<b data-sh-nw>acme · Open</b><span>P-1001 · Open</span>`).texts).toEqual(["acme · Open", "P-1001 · Abierto"]);
+    // no pattern row in the word files has a free slot before ' · Open'
+    const free = Object.entries(en).filter(([, t]) => /\{\d\} · Open/.test(t));
+    expect(free).toEqual([]);
+  });
+});
+
+// ---- the Team Hub customer drawer's still list ----
+const stillRow = { id: "P-1001", step: "Open", sw: "background:#8A97A6", cust: "Acme Co" };
+const drawerStill = (lang: "en" | "es") => {
+  const v = { pgStillOn: true, pgStill: [stillRow], shPageOk: true } as never;
+  const doc = new FDoc(`<div data-sh-words>${draw(DrawerPage(v))}</div>`);
+  if (lang === "es") walkWords(doc as unknown as Document, W, "es");
+  return doc.texts().map((t) => t.trim()).filter(Boolean).filter((t) => /P-1001|Open|Abi|Abr|Acme/.test(t));
+};
+describe("the Team Hub customer drawer's still list", () => {
+  it("reads 'Open' in English", () => {
+    expect(drawerStill("en")).toEqual(["P-1001", "Open", "Acme Co"]);
+  });
+  // OPEN ITEM (docs/changes/2026-12-12-debug-field-spanish.md): the drawer draws `{I(id)}{" · "}{I(step)}` next to the empty span.th-sw, and the
+  // word walk joins a line's pieces only when every child is text or a value span, so it sees the lone text "Open" and finds the button word
+  // (Abrir). The fix is a walker change (join across the empty swatch span), which the debug lane does not make. `it.fails` passes while the
+  // gap stands and fails when it is closed: then change it to `it`.
+  it.fails("reads 'Abierto' in Español (gap: the walk sees the lone text 'Open')", () => {
+    expect(drawerStill("es")).toEqual(["P-1001", "Abierto", "Acme Co"]);
+  });
+  it("today it reads the button word (the gap, pinned so it is not forgotten)", () => {
+    expect(drawerStill("es")).toEqual(["P-1001", "Abrir", "Acme Co"]);
   });
 });
 

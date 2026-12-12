@@ -17,6 +17,8 @@ import type { Maybe } from "./unknown";
 // wording is ASCII; typed text is composed (NFC) and prints in WinAnsi Helvetica.
 
 export const CONTRACT_SCHEMA = "rooftec.contract/1";
+/** A33b2: the contract once it prints from the agreement template (migration 114). Its JSON is the typed contract's (so readers still read `.contractor`) plus the printed paper. */
+export const CONTRACT_PAPER_SCHEMA = "rooftec.contract/2";
 export const NOTICE_SCHEMA = "rooftec.cancellation-notice/1";
 export const EXECUTION_SCHEMA = "rooftec.execution-record/1";
 
@@ -174,7 +176,7 @@ const RELATIONSHIP_TEXT: Readonly<Record<SignerRelationship, string>> = {
   other_non_owner: "other signer (not an owner)",
 };
 
-const OWNER_CHECK_TEXT: Readonly<Record<OwnerCheckSource, string>> = {
+export const OWNER_CHECK_TEXT: Readonly<Record<OwnerCheckSource, string>> = {
   county_record: "county record",
   deed: "deed",
   owner_statement: "owner's statement",
@@ -227,11 +229,17 @@ function refundTerm(pack: RulesPack): string {
 
 // ---------- the contract
 
+/** A quote section's printed pieces: the contract's scope line is "<name>: <system>, <squares>, <pitch>"; the template prints the same pieces. */
+export function sectionParts(s: DocumentSection): { readonly name: string; readonly system: string; readonly squares: string; readonly pitch: string } {
+  const squares = s.squares !== null ? `${s.squares.value} squares` : s.areaRecorded ? "net area not known" : "area not measured";
+  const pitch = s.pitch === null ? "pitch not measured" : `pitch ${s.pitch.value}`;
+  return { name: s.name, system: s.system, squares, pitch };
+}
+
 /** A quote section as the contract's scope prints it: the same text as the quote document's section line. */
 function sectionText(s: DocumentSection): string {
-  const area = s.squares !== null ? `${s.squares.value} squares` : s.areaRecorded ? "net area not known" : "area not measured";
-  const pitch = s.pitch === null ? "pitch not measured" : `pitch ${s.pitch.value}`;
-  return `${s.name}: ${s.system}, ${area}, ${pitch}`;
+  const p = sectionParts(s);
+  return `${p.name}: ${p.system}, ${p.squares}, ${p.pitch}`;
 }
 
 export interface ContractInput {

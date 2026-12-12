@@ -306,7 +306,7 @@ A29 (2026-12-10):
 
 A43 (2026-12-09):
 
-- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): deferred. "Screen done" needs a pixel gate on a database seed that no task has built, `app/ui` and `tests/visual` files outside this lane, and new words in the pinned design (Carson's line). Waits for A49's office pattern and the seed harness (coordinator, 2026-12-09).
+- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): built on `claude/a43-pricebook-screen` on 2026-12-12 (PR pending; see "A43 screen (2026-12-12)"). Its "screen done" waits for the pixel gate's result in CI and the done gate. Deferred on 2026-12-09 (coordinator) until then.
 - Sales and the customer base rates PRC-1 and PRC-2: two readings. A18 refuses Sales; plan 1.4c (plan:413, :1779, :2309, W23 :1946) lets Sales propose a change that the Owner or an Admin accepts. The proposal flow is parked on branch `claude/a43-sales-proposals` (Owner first, 2026-12-09); A18's refusal stands. Carson decides.
 - "Restore the default" on a supplier price: no signed default exists (plan:399), so restore clears the price to unknown and keeps its history. Carson may name a default.
 - The emergency tarp standing price (N18-9): an Owner/Admin record only, never used in pricing.
@@ -415,6 +415,17 @@ Open items (for Carson unless noted):
 5. **The paper region does not match the design's drawn blocks** (headings, tables, totals). The paper shows the stored file's own lines (coordinator decision a, 2026-12-12). "Screen done for every document kind" is not met.
 6. **The General contractor's certificate and warranty show the customer's own name and the job address,** as the old route did. This is the customer's name, not an owner of record.
 7. **Local only:** `tests/integration/a28-job-files.test.ts`, "round-trips the name…", fails in this container identically on main (an en-dash file name, 400). Not caused by A32; CI is the record.
+
+## A43 screen (2026-12-12)
+
+Open items (for Carson unless noted):
+
+1. **A43b engine gap:** there is no suppliers read or write route, so the Suppliers tab is held; there is no hidden-conditions read; the General contractor's add-product and full Suppliers rights are withheld (`server/authorize.ts:201`), though plan 1.4c gives him suppliers. Engine work is needed.
+2. **A restored supplier price reads "unknown"** until Carson names defaults (plan:399).
+3. **The parked Sales proposal flow** for PRC-1 and PRC-2 (`claude/a43-sales-proposals`), as in the A43 list above.
+4. **LAB-5 is refused by the import** (the engine throws on a custom LAB-5; see the A43 list above).
+5. **`GET /pricebook/costs` checks `purchase.read` only** (existing item, A43 list above).
+6. **Screen done is not yet measured.** The pixel gate's Pricebook board-against-page cases in CI, plus the parity test for Owner, Gabe, Eli, Jaran and the empty company, measure it. Any case those do not cover is not measured. The pixel gate result is pending CI.
 
 ## A48b (screen, 2026-12-12)
 

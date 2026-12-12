@@ -1,0 +1,60 @@
+# Task record: A43 screen, the Pricebook page
+
+This is the G7 record. Only measured values appear; anything not measured says so.
+
+| Field | Value |
+|---|---|
+| Task | A43 of the app plan ("A43 · Pricebook, custom prices and the price import"): the screen, split off as A43b. Tier L (prices and roles) |
+| Approved | Plan row A43 (`docs/plan/rooftec-app-plan.md:1782-1792`). Carson's standing approval to work the tasks in order (2026-11-06). Coordinator assigned the screen 2026-12-12 after Carson found Price book still opened the old Cream page. Brief `docs/briefs/a43-pricebook-screen.md` (decisions 1 to 10) |
+| Goal | The Pricebook page on `claude/a43-pricebook-screen`: per-line, per-person flags from the write routes' own checks; the import sheet; the Recipe tab read-only; the Standing price for Owner/Admin; the old page retired |
+| Branch | `claude/a43-pricebook-screen`, from main `c26640e9` (merged into the branch as `ab020ea5`). Head `b65372b3`. PR pending |
+| Files | `app/pages/pricebook/{Pricebook.tsx,bag.ts,data.ts,import.ts,repin-keys.ts,tabs.ts,words.ts,writes.ts}`; `app/routes/pricebook.tsx`; `app/routes.ts`; `app/shell/links.ts`; `server/pricebook.ts`; `server/settings.ts`; `design/canvas/v1/Pricebook.dc.html` (re-pin), `SHA256SUMS`, manifest, generated files, port report; `public/words/en.json` and `es.json`; tests listed in the change note; the brief |
+| Effort | Not measured |
+| Wall clock | Start 18:44 UTC 2026-12-12; records written 20:01 UTC |
+| Provider wait, user wait | Provider wait: not measured. User wait: 0 |
+| Cost | $0 |
+| Agents | Explore x3; builder x3 (T1 core page, T2a import sheet, T2b remaining tabs); fixer x1; checker x1; reviewer x2; scribe |
+| Gates | Advisor plan gate, held once on six points, settled. Done gate: pending |
+| Exit lines | Not run as named exit lines. The pixel gate's Pricebook cases are pending in CI. Other rev 17 exit lines: not run (the brief names none) |
+
+## Decisions
+
+The dated decision lines are in `docs/changes/2026-12-12-A43-screen.md` (a to l) and in `docs/decisions/decision-register.md`.
+
+## Checks and defects
+
+Checks were run locally after merging main `c26640e9`.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | PASS |
+| `npm test` (unit) | 230 files; 4,217 passed, 5 skipped |
+| `npm run port:check` | 131 match |
+| `npm run words:check` | 6,303 keys in each language |
+| `npm run secrets:check`, `npm run licenses:check`, `npm run constants:check` | PASS |
+| `npm run build`, `npm run draft:check` (241 files), then `client-bundle.test.ts` | 52 passed |
+| Integration: a43-*, t11-pricebook, a15-sweeps, a49-settings, a50-settings, a16b-view-as | 9 files; 95 passed. Then a43-* and a15-sweeps after the fixes: 51 passed |
+| Playwright: a43-pricebook, a49, a50, design-cream-3, t11 | 15 passed. a43-pricebook alone after the fixes: 6 passed |
+| Whole integration suite | Not run locally (out of memory). Runs in CI |
+| Pixel gate and canvas checks | Pending in CI |
+
+Defects found in review, all fixed and re-checked:
+
+1. SHOULD-FIX: the state note showed above visible prices for granted Sales and Project manager.
+2. SHOULD-FIX: the money parser stripped commas and spaces.
+3. SHOULD-FIX: the hash decode was unguarded.
+4. SHOULD-FIX: the import refreshed after a closed sheet.
+5. NIT: held toast wording.
+6. NIT: a key per press.
+7. NIT: an unavailable product's price.
+8. NIT: a thin rate leak test.
+
+No BLOCKER.
+
+## Exit lines
+
+| Line | Result |
+|---|---|
+| Pixel gate, Pricebook board against page (both sizes, role cases) | Pending in CI |
+| Parity test for Owner, Gabe, Eli, Jaran and the empty company | Passed locally (`a43-pricebook-parity`) |
+| Other rev 17 exit lines | Not run |

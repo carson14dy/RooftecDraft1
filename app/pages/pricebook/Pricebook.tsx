@@ -81,6 +81,8 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
   const key = useRef(newKey());
+  // The request the key belongs to: a retry of the same request after a lost reply keeps its key, so the server records it once.
+  const keySig = useRef("");
   // The price import's file and its state. A reply that comes back after the sheet closed is dropped (impSeq).
   const [imp, setImp] = useState<ImportState>(NO_IMPORT);
   const impFile = useRef<{ name: string; bytes: ArrayBuffer } | null>(null);
@@ -115,6 +117,7 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   const open = useCallback((pop: Pop, sel: string, F: Record<string, string>, e?: unknown) => {
     if (!opener.current) opener.current = e && typeof e === "object" && "currentTarget" in e && (e as { currentTarget: unknown }).currentTarget instanceof HTMLElement ? (e as { currentTarget: HTMLElement }).currentTarget : document.activeElement instanceof HTMLElement ? document.activeElement : null;
     key.current = newKey();
+    keySig.current = "";
     setSheet({ ...NO_SHEET, pop, sel, F });
   }, []);
   // No reason: the engine has no route for it. A reason: the control is off for this person (viewing as someone else, or the server's `may`).
@@ -281,8 +284,13 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   saveRef.current = async () => {
     const s = sheetRef.current;
     if (!s.pop || s.busy || busy.current) return;
-    // One press is one event (the busy guard holds a second press); the next press, after a refusal or a lost connection, is a new one with its own key.
-    key.current = newKey();
+    // One press is one event (the busy guard holds a second press). A press that repeats the same request after a lost reply keeps its key, so the server
+    // records it once; a changed request, or one the server answered (saved or refused), gets a new key.
+    const sig = JSON.stringify([s.pop, s.sel, s.F]);
+    if (sig !== keySig.current) {
+      key.current = newKey();
+      keySig.current = sig;
+    }
     const d = dataRef.current;
     const b = typeof d.book === "string" ? null : d.book;
     const F = s.F;
@@ -356,6 +364,7 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     } finally {
       busy.current = false;
     }
+    if (r.ok || r.status > 0) keySig.current = ""; // the server answered: the next press is a new request
     if (r.ok) {
       await after(done);
     } else if (isStale(r)) setSheet((x) => ({ ...x, busy: false, stale: true }));

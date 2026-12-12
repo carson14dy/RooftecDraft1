@@ -306,5 +306,25 @@ test("a fragment that is not valid percent-encoding does not break the page; a p
   await expect(row).toContainText("$401.25 per square");
   await row.getByRole("button", { name: /^Restore the default for / }).click();
   await expect(row.getByRole("button", { name: /^Restore the default for / })).toHaveCount(0);
+
+  // A lost reply: the first request never answers; pressing Save again repeats the same request with the same key, so the server records it once.
+  const again: string[] = [];
+  await page.unroute("**/api/rates/PRC-2");
+  await page.route("**/api/rates/PRC-2", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    again.push((route.request().postDataJSON() as { key: string }).key);
+    if (again.length === 1) return route.abort("failed");
+    return route.continue();
+  });
+  await main.getByRole("button", { name: /^Change .*, PRC-2$/ }).click();
+  const dlg2 = page.getByRole("dialog", { name: /^Change a rate/ });
+  await dlg2.locator("#pg-f-value").fill("402.50");
+  await dlg2.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dlg2).toContainText("no connection");
+  await dlg2.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dlg2).toHaveCount(0);
+  expect(again).toHaveLength(2);
+  expect(again[0]).toBe(again[1]);
+  await expect(row).toContainText("$402.50 per square");
   await ctx.close();
 });

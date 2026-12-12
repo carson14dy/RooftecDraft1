@@ -1,8 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { agreementOf, backdateExecution, setS49 } from "./agreement-helpers";
+import { withTenant } from "../../server/db";
+import { agreementOf, attemptWithMessage, backdateExecution, setS49 } from "./agreement-helpers";
 import { settleCityRuns } from "../../server/city-data";
 import { parcelFeature, permitFeature, type RecordedLayers, recordedLayers } from "./city-synthetic";
 import { createWorld, hasDatabase, newProject, type Member, type World } from "./helpers";
@@ -535,7 +536,8 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
 
   describe("E3: the work-day proposal (propose, withdraw, accept or return)", () => {
     const wdp = (pid: string) => `/api/projects/${pid}/work-day-proposals`;
-    const propose = (m: Member | null, pid: string, over: Record<string, unknown> = {}) => w.request(m, "POST", wdp(pid), { idempotencyKey: key("wdp"), day: "2027-01-05", note: "Weather pushed the tear-off.", ...over });
+    // The day defaults to today: the jobs here were executed today, so it is the one day the proposal's window (executed day to today) holds.
+    const propose = async (m: Member | null, pid: string, over: Record<string, unknown> = {}) => w.request(m, "POST", wdp(pid), { idempotencyKey: key("wdp"), day: await today(w), note: "Weather pushed the tear-off.", ...over });
     const withdraw = (m: Member, id: string) => w.request(m, "POST", `/api/work-day-proposals/${id}/withdraw`, {});
     const decide = (m: Member, id: string, over: Record<string, unknown> = {}) => w.request(m, "POST", `/api/work-day-proposals/${id}/decision`, { idempotencyKey: key("wdd"), decision: "accepted", ...over });
     const workDays = (agreementId: string) => count("select count(*) as n from work_day where agreement_id = $1", [agreementId]);
@@ -593,13 +595,13 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       const k = key("wdp");
       const first = await propose(gcA, pid, { idempotencyKey: k });
       expect(first.status, JSON.stringify(first.body)).toBe(201);
-      expect(first.body.proposal).toMatchObject({ projectId: pid, day: "2027-01-05", note: "Weather pushed the tear-off.", status: "open", proposedBy: gcA.userId, workDayId: null, reason: null });
+      expect(first.body.proposal).toMatchObject({ projectId: pid, day: await today(w), note: "Weather pushed the tear-off.", status: "open", proposedBy: gcA.userId, workDayId: null, reason: null });
       noMoney(first.body);
-      const second = await propose(gcA, pid, { day: "2027-01-06" });
+      const second = await propose(gcA, pid);
       expect([second.status, second.body.error]).toEqual([409, "open_proposal"]);
       const again = await propose(gcA, pid, { idempotencyKey: k });
       expect([again.status, again.body.proposal.id]).toEqual([200, first.body.proposal.id]);
-      const reused = await propose(gcA, pid, { idempotencyKey: k, day: "2027-01-07" });
+      const reused = await propose(gcA, pid, { idempotencyKey: k, note: "A different note." });
       expect([reused.status, reused.body.error]).toEqual([409, "key_reused"]);
       expect(await proposals(pid)).toBe(1);
       // the other job is not held by this one's open proposal
@@ -627,7 +629,7 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       const ret = await decide(w.ownerA, id, { decision: "returned", reason: "Too late." });
       expect(ret.status).toBe(409);
       // the job is free for a new proposal
-      const next = await propose(gcA, pid, { day: "2027-01-08" });
+      const next = await propose(gcA, pid);
       expect(next.status).toBe(201);
       expect((await withdraw(gcA, next.body.proposal.id)).status).toBe(200);
     });
@@ -691,19 +693,29 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       noMoney(list.body);
     });
 
-    it("accept refuses a day the work-day rules refuse (a future day), writes nothing, and leaves the proposal open to return", async () => {
+    it("the day window: a future day and a day before the agreement was executed are refused at proposal time (400, plain reason), a day in the window is accepted (201)", async () => {
       const e = jobA;
-      const future = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date + 5, 'YYYY-MM-DD') as d")).rows[0]!.d;
-      const p = await propose(gcA, e.projectId, { day: future, note: undefined });
-      expect(p.status, JSON.stringify(p.body)).toBe(201);
-      expect(p.body.proposal.note).toBeNull();
-      const before = await workDays(e.agreementId);
-      const acc = await decide(w.ownerA, p.body.proposal.id);
-      expect([acc.status, acc.body.error]).toEqual([400, "invalid"]);
-      expect(await workDays(e.agreementId)).toBe(before);
-      expect((await w.pool.query("select status from work_day_proposal where id = $1", [p.body.proposal.id])).rows[0].status).toBe("open");
-      const ret = await decide(w.ownerA, p.body.proposal.id, { decision: "returned", reason: "Not on a future day." });
-      expect(ret.status).toBe(200);
+      const day = (sql: string) => w.pool.query<{ d: string }>(sql, [e.agreementId]).then((r) => r.rows[0]!.d);
+      const future = await day("select to_char((now() at time zone time_zone)::date + 5, 'YYYY-MM-DD') as d from agreement where id = $1");
+      const beforeExecution = await day("select to_char((executed_at at time zone time_zone)::date - 1, 'YYYY-MM-DD') as d from agreement where id = $1");
+      const executedDay = await day("select to_char((executed_at at time zone time_zone)::date, 'YYYY-MM-DD') as d from agreement where id = $1");
+      const before = await proposals(e.projectId);
+      const todayIs = await today(w);
+      for (const [name, bad] of [["future day", future], ["day before execution", beforeExecution]] as const) {
+        const r = await propose(gcA, e.projectId, { day: bad });
+        expect([name, r.status, r.body.error], name).toEqual([name, 400, "invalid"]);
+        expect(r.body.message, name).toBe(`day is between the executed day (${executedDay}) and today (${todayIs}).`);
+      }
+      expect(await proposals(e.projectId)).toBe(before);
+      // the same days are refused by the work-day route itself: one rule, one function
+      for (const bad of [future, beforeExecution]) {
+        const direct = await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/work-days`, { idempotencyKey: key("wd"), day: bad });
+        expect([direct.status, direct.body.error, direct.body.message]).toEqual([400, "invalid", `day is between the executed day (${executedDay}) and today (${todayIs}).`]);
+      }
+      const ok = await propose(gcA, e.projectId, { day: todayIs });
+      expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+      expect(ok.body.proposal.day).toBe(todayIs);
+      expect((await withdraw(gcA, ok.body.proposal.id)).status).toBe(200);
     });
 
     it("return: it needs a reason of 1 to 500 characters, records no work day, and frees the job", async () => {
@@ -751,12 +763,12 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
         "select m.user_id, n.payload from notification n join membership m on m.id = n.membership_id where n.kind = 'workday_proposed' and n.subject_id = $1 order by m.user_id", [p.body.proposal.id])).rows;
       expect(rows.map((r) => r.user_id).sort()).toEqual([w.ownerA.userId, admin.userId].sort());
       for (const r of rows) {
-        expect(r.payload).toMatchObject({ projectId: jobA.projectId, day: "2027-01-05" });
+        expect(r.payload).toMatchObject({ projectId: jobA.projectId, day: await today(w) });
         noMoney(r.payload);
       }
       expect(await kindCount()).toBe(before + 2);
       expect((await propose(gcA, jobA.projectId, { idempotencyKey: k })).status).toBe(200);
-      expect((await propose(gcA, jobA.projectId, { day: "2027-01-09" })).status).toBe(409);
+      expect((await propose(gcA, jobA.projectId)).status).toBe(409);
       expect(await kindCount()).toBe(before + 2);
       const bell = await w.request(w.ownerA, "GET", "/api/notifications");
       const item = bell.body.items.find((i: { kind: string }) => i.kind === "workday_proposed");
@@ -786,6 +798,164 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       expect(await proposals(jobA.projectId)).toBe(before);
       expect((await w.pool.query("select status from work_day_proposal where id = $1", [id])).rows[0].status).toBe("open");
       expect((await withdraw(gcA, id)).status).toBe(200);
+    });
+  });
+
+  // ---------- migration 104: the database guards, and the one-General-contractor count, in a company of its own ----------
+
+  // Company C holds one General contractor first, then two, so the count rule is proved at both counts without touching company A or B. Its job
+  // has an executed agreement and a first work order written straight into the tables (the owner's pool, triggers set aside for the seed only:
+  // the same test-only tool backdateExecution uses); every guard under test then runs as rooftec_app, through the signed tenant context.
+  describe("migration 104: crew_member_guard and work_order_acceptance_guard, and the sole General contractor's proposal", () => {
+    let C: string;
+    let ownerC: Member;
+    let gc1: Member;
+    let gc2: Member;
+    let pmC: Member;
+    let salesC: Member;
+    let crewC: Member;
+    let pid: string;
+    let versionId: string;
+    let gc1Record: string;
+    let crewRecord: string;
+    let strangerRecord: string; // a record linked to nobody
+    const sha = "a".repeat(64);
+    const inC = <T>(m: Member, fn: (c: import("pg").PoolClient) => Promise<T>) => withTenant(w.requests, { companyId: C, userId: m.userId }, fn);
+    const tryIn = (m: Member, sql: string, params: unknown[]) => inC(m, (c) => attemptWithMessage(c, sql, params));
+    const crewSql = "insert into crew_member (company_id, display_name, user_id, idempotency_key, request_sha256) values ($1, $2, $3, $4, $5) returning id";
+    const crewParams = (name: string, userId: string | null) => [C, name, userId, `crew-${randomUUID()}`, sha];
+    const addRecord = (name: string, userId: string | null) => inC(ownerC, async (c) => (await c.query<{ id: string }>(crewSql, crewParams(name, userId))).rows[0]!.id);
+    const relink = (m: Member, recordId: string, userId: string | null) => tryIn(m, "update crew_member set user_id = $2 where id = $1", [recordId, userId]);
+    const decisionSql = `insert into work_order_acceptance (company_id, work_order_version_id, crew_member_id, decision, typed_name, on_behalf, idempotency_key, request_sha256)
+                         values ($1, $2, $3, 'accepted', 'Synthetic Decider', $4, $5, $6)`;
+    const decide = (m: Member, recordId: string, onBehalf = false) => tryIn(m, decisionSql, [C, versionId, recordId, onBehalf, `dec-${randomUUID()}`, sha]);
+    const OWN_ONLY = /^42501: a crew member decides only for themselves, on a job they are assigned to$/;
+    const ROSTER_ONLY = /^42501: only an active Owner\/Admin keeps the crew roster(; a General contractor changes a rate override only)?$/;
+    const LINK_REFUSED = /^23514: a crew member links only to an active Crew/; // 104 widens the end of this sentence, not the refusal
+    const gcCount = async () => count("select count(*) as n from membership where company_id = $1 and role = 'general_contractor' and revoked_at is null", [C]);
+    const wdp = (id: string) => `/api/projects/${id}/work-day-proposals`;
+
+    beforeAll(async () => {
+      C = (await w.pool.query<{ id: string }>("insert into company (name) values ('Company C Roofing') returning id")).rows[0]!.id;
+      ownerC = await w.addMember(C, "owner_admin", "owner-c@company-c.test");
+      gc1 = await w.addMember(C, "general_contractor", "gc-1@company-c.test");
+      pmC = await w.addMember(C, "project_manager", "pm@company-c.test");
+      salesC = await w.addMember(C, "estimator", "sales@company-c.test");
+      crewC = await w.addMember(C, "crew", "crew@company-c.test");
+      pid = (await newProject(w, ownerC, "3 Synthetic Company C Way")).projectId;
+      const c = await w.pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("set local session_replication_role = replica");
+        const a = await c.query<{ id: string }>(
+          `insert into agreement (company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version, rules_pack_sha256, rules_pack_counsel,
+                                  time_zone, paper_of_record, contract_sha256, notice_sha256, idempotency_key, request_sha256, state, approved_by, created_xact,
+                                  executed_at, executed_by, executed_xact, execution_key, acceptance_evidence_id)
+           values ($1, $2, gen_random_uuid(), gen_random_uuid(), 1, $3, 'synthetic', $3, 'signed', 'America/Chicago', 'rooftec_pdf', $3, $3, 'syn-agreement-key', $3,
+                   'executed', $4, 0, now(), $4, 0, 'syn-execution-key', gen_random_uuid())
+           returning id`,
+          [C, pid, sha, ownerC.userId],
+        );
+        const v = await c.query<{ id: string }>(
+          `insert into work_order_version (company_id, project_id, agreement_id, number, contract_version_id, schema, content_json, content_sha256, idempotency_key, request_sha256, created_by, created_xact)
+           values ($1, $2, $3, 1, gen_random_uuid(), 'rooftec.work-order/1', '{}', encode(sha256(convert_to('{}', 'UTF8')), 'hex'), 'syn-work-order-key', $4, $5, 0)
+           returning id`,
+          [C, pid, a.rows[0]!.id, sha, ownerC.userId],
+        );
+        versionId = v.rows[0]!.id;
+        await c.query("commit");
+      } catch (error) {
+        await c.query("rollback");
+        throw error;
+      } finally {
+        c.release();
+      }
+      strangerRecord = await addRecord("Synthetic Stranger", null);
+      crewRecord = await addRecord("Synthetic Crew C", crewC.userId); // a Crew link was always allowed
+    }, 120_000);
+
+    it("(a) the Owner links a crew record to a General contractor's login (104) and to a Crew login; a Project manager, Sales or another company's login is still refused, on insert and on relink", async () => {
+      gc1Record = await addRecord("Synthetic GC One", gc1.userId);
+      expect(await count("select count(*) as n from crew_member where company_id = $1 and user_id = $2", [C, gc1.userId])).toBe(1);
+      for (const [name, userId] of [["Project manager", pmC.userId], ["Sales", salesC.userId], ["another company's Owner", w.ownerB.userId], ["a user with no login here", randomUUID()]] as const) {
+        expect(await tryIn(ownerC, crewSql, crewParams(`Synthetic ${name}`, userId)), `insert: ${name}`).toMatch(userId.length === 36 && name === "a user with no login here" ? /^23503|^23514/ : LINK_REFUSED);
+        expect(await relink(ownerC, strangerRecord, userId), `relink: ${name}`).toMatch(name === "a user with no login here" ? /^23503|^23514/ : LINK_REFUSED);
+      }
+      // a General contractor whose membership is revoked is no longer a login to link to
+      const gone = await w.addMember(C, "general_contractor", "gc-gone@company-c.test");
+      await w.pool.query("update membership set revoked_at = now() where id = $1", [gone.membershipId]);
+      expect(await tryIn(ownerC, crewSql, crewParams("Synthetic Revoked", gone.userId))).toMatch(LINK_REFUSED);
+      expect(await gcCount()).toBe(1);
+    });
+
+    it("(b) a General contractor may not keep the roster: he is refused when he links a crew record (to anyone, himself included) and when he relinks one", async () => {
+      expect(await tryIn(gc1, crewSql, crewParams("Synthetic GC Made", gc1.userId))).toMatch(ROSTER_ONLY);
+      expect(await tryIn(gc1, crewSql, crewParams("Synthetic GC Made Other", crewC.userId))).toMatch(ROSTER_ONLY);
+      expect(await tryIn(gc1, crewSql, crewParams("Synthetic GC Unlinked", null))).toMatch(ROSTER_ONLY);
+      expect(await relink(gc1, strangerRecord, gc1.userId)).toMatch(ROSTER_ONLY);
+      expect(await relink(gc1, crewRecord, gc1.userId)).toMatch(ROSTER_ONLY);
+      expect(await relink(gc1, crewRecord, null)).toMatch(ROSTER_ONLY);
+      expect(await tryIn(gc1, "update crew_member set display_name = 'Renamed' where id = $1", [crewRecord])).toMatch(ROSTER_ONLY);
+      // 037 (not 104): a General contractor may change a record's rate override and nothing else, so the link above stays out of his reach
+      expect(await tryIn(gc1, "update crew_member set rate_override_cents = 4500 where id = $1", [crewRecord])).toBe("no error");
+      for (const [name, m] of [["Project manager", pmC], ["Sales", salesC], ["Crew", crewC]] as const) expect(await relink(m, strangerRecord, m.userId), name).toMatch(ROSTER_ONLY);
+      expect((await w.pool.query("select user_id from crew_member where id = $1", [strangerRecord])).rows[0].user_id).toBeNull();
+      expect((await w.pool.query("select user_id from crew_member where id = $1", [crewRecord])).rows[0].user_id).toBe(crewC.userId);
+    });
+
+    it("(e) one General contractor in the company: he decides his own work order on a job not assigned to him; he still decides for no one else, and never on behalf", async () => {
+      expect(await gcCount()).toBe(1);
+      expect(await count("select count(*) as n from project_gc_assignment where company_id = $1", [C])).toBe(0);
+      expect(await decide(gc1, gc1Record)).toBe("no error");
+      // for another member's record, a record of nobody, or on behalf: refused, and each by its own guard
+      for (const [name, record] of [["Crew's record", crewRecord], ["a record linked to nobody", strangerRecord]] as const) expect(await decide(gc1, record), name).toMatch(OWN_ONLY);
+      expect(await decide(gc1, gc1Record, true)).toMatch(/^42501: only an active Owner\/Admin records a decision on behalf/);
+      expect(await decide(gc1, crewRecord, true)).toMatch(/^42501: only an active Owner\/Admin records a decision on behalf/);
+      // the Project manager and Sales are not asked about the job: the role comes first
+      for (const m of [pmC, salesC]) expect(await decide(m, gc1Record)).toMatch(/^42501: only an active Crew or General contractor login decides for itself|^42501: only an active Crew login decides for itself/);
+      // the Owner on behalf, and Crew without an assignment, are as before 104
+      expect(await decide(ownerC, crewRecord, true)).toBe("no error");
+      expect(await decide(crewC, crewRecord)).toMatch(OWN_ONLY);
+      expect(await count("select count(*) as n from work_order_acceptance where company_id = $1", [C])).toBe(0); // every attempt was rolled back
+    });
+
+    it("the one-General-contractor count for a proposal: the sole General contractor proposes a work day on a job not assigned to him (201), and the Owner is told", async () => {
+      expect(await gcCount()).toBe(1);
+      const day = await today(w);
+      const r = await w.request(gc1, "POST", wdp(pid), { idempotencyKey: key("wdp"), day, note: "Synthetic: tear-off finished." });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      expect(r.body.proposal).toMatchObject({ projectId: pid, day, status: "open", proposedBy: gc1.userId });
+      expect(await count("select count(*) as n from notification n join membership m on m.id = n.membership_id where n.kind = 'workday_proposed' and n.subject_id = $1 and m.user_id = $2", [r.body.proposal.id, ownerC.userId])).toBe(1);
+      expect((await w.request(gc1, "POST", `/api/work-day-proposals/${r.body.proposal.id}/withdraw`, {})).status).toBe(200);
+    });
+
+    it("(d) two General contractors: the one not assigned to the job is refused by the database, the assigned one decides, and ending the assignment ends the right", async () => {
+      gc2 = await w.addMember(C, "general_contractor", "gc-2@company-c.test");
+      const gc2Record = await addRecord("Synthetic GC Two", gc2.userId);
+      expect(await gcCount()).toBe(2);
+      // nobody is assigned: both are refused, though each decides for his own record
+      expect(await decide(gc1, gc1Record)).toMatch(OWN_ONLY);
+      expect(await decide(gc2, gc2Record)).toMatch(OWN_ONLY);
+      // gc1 is assigned: he decides; gc2, assigned to nothing, is still refused
+      const assign1 = await w.request(ownerC, "POST", `/api/projects/${pid}/gc-assignment`, { membershipId: gc1.membershipId });
+      expect(assign1.status, JSON.stringify(assign1.body)).toBe(201);
+      expect(await decide(gc1, gc1Record)).toBe("no error");
+      expect(await decide(gc2, gc2Record)).toMatch(OWN_ONLY);
+      // (c) with the job assigned to him, only the record's own login test is left to refuse another member's record
+      for (const [name, record] of [["gc2's record", gc2Record], ["Crew's record", crewRecord], ["a record linked to nobody", strangerRecord]] as const) expect(await decide(gc1, record), name).toMatch(OWN_ONLY);
+      expect(await decide(gc1, gc1Record, true)).toMatch(/^42501: only an active Owner\/Admin records a decision on behalf/);
+      // the assignment moves to gc2
+      expect((await w.request(ownerC, "POST", `/api/projects/${pid}/gc-assignment`, { membershipId: gc2.membershipId })).status).toBe(201);
+      expect(await decide(gc2, gc2Record)).toBe("no error");
+      expect(await decide(gc1, gc1Record)).toMatch(OWN_ONLY);
+      // and ends
+      expect((await w.request(ownerC, "POST", `/api/projects/${pid}/gc-assignment`, { membershipId: null })).status).toBe(200);
+      expect(await decide(gc2, gc2Record)).toMatch(OWN_ONLY);
+      // Crew is unchanged: with an open assignment on the job, it decides for its own record
+      await w.pool.query("insert into crew_assignment (company_id, project_id, user_id, assigned_by) values ($1, $2, $3, $4)", [C, pid, crewC.userId, ownerC.userId]);
+      expect(await decide(crewC, crewRecord)).toBe("no error");
+      expect(await decide(crewC, gc1Record)).toMatch(OWN_ONLY);
+      expect(await count("select count(*) as n from work_order_acceptance where company_id = $1", [C])).toBe(0);
     });
   });
 

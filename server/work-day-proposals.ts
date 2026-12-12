@@ -6,7 +6,7 @@ import { dayField, obj } from "./agreements";
 import { type Action, type Actor, HttpError } from "./authorize";
 import { type Handler, idParam } from "./http";
 import { assertGcScope } from "./job-scope";
-import { recordWorkDay } from "./lien";
+import { assertWorkDayInWindow, recordWorkDay } from "./lien";
 import { notify, recipientsOf } from "./notifications";
 import { idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
@@ -92,7 +92,10 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
       if (prior.request_sha256 !== requestSha256 || prior.project_id !== projectId) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return { status: 200, body: { proposal: view(prior) } };
     }
-    if (!(await executedAgreement(c, projectId))) throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
+    const agreementId = await executedAgreement(c, projectId);
+    if (!agreementId) throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
+    // The day the work-day route would refuse at accept time is refused now, by the same function (the window from execution to today).
+    await assertWorkDayInWindow(c, agreementId, day as IsoDay);
     if ((await c.query("select 1 from work_day_proposal where project_id = $1 and status = 'open'", [projectId])).rows[0]) {
       throw new HttpError(409, "open_proposal", "A work day is already proposed for this job. Withdraw it, or wait for the answer.");
     }

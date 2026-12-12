@@ -6,17 +6,63 @@
 // states can be reached. Every shape below is what the server sends; a field that is absent is absent, and the page never fills it in.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { AgreementPageData, DeliveryView } from "../../../components/agreement/view";
+import type { DeliveryChannel, DeliveryPurpose, DeliveryStatus, SuppressReason } from "@rooftec/domain";
+
 import type { PaymentsData as PaymentsBody } from "../../../components/payments/payments-view";
 import { api, ApiError } from "../../../lib/api";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
 
-export type { AgreementPageData, DeliveryView, JobHead, Load, OverviewBody, PaymentsBody };
+export type { JobHead, Load, OverviewBody, PaymentsBody };
+
+/** The people the agreement page lists (GET /api/projects/:id/agreement): the only part of that read this page uses. */
+export interface AgreementPageData {
+  contacts: Array<{ projectContactId: string; name: string; role: string }>;
+}
+
+/** A person and the time of a step of a hand-over, as the server writes them (GET /api/projects/:id/deliveries). */
+type Step = { userId: string; name: string | null; at: string } | null;
+/** One hand-over row as the deliveries read sends it: the fields this page reads. */
+export interface DeliveryView {
+  id: string;
+  purpose: DeliveryPurpose;
+  channel: DeliveryChannel;
+  projectContactId: string;
+  contactName: string;
+  paymentDocumentId?: string | null;
+  status: DeliveryStatus;
+  suppressedReason: SuppressReason | null;
+  created: Step;
+  approved: Step;
+  handed: Step;
+  sentAt: string | null;
+}
 
 /** GET /api/projects/:id/balance for a role that is not the Owner's office: one word, and the schedule's amounts where the role may read them. */
 export interface BalanceBody {
   balance: { word: "Paid" | "Outstanding" | "Not paid" | "Unknown" };
   schedule?: { known: true; installments: Array<{ kind: "deposit" | "progress" | "final"; amount: string; dueUpon: string; dueOn: string | null }> } | { known: false };
+}
+
+/** One line of GET /api/projects/:id/commission (server/commission.ts salesView and ownerView): the seller's answer holds no `working`; the Owner's or an Admin's does. */
+export interface CommissionAmount {
+  known: boolean;
+  /** Written by the server as plain dollar text ("360.00", "-120.00"): the page adds the sign. */
+  dollars?: string;
+  /** The server's own words for an unknown amount ("unknown: this job's costs are not complete"). */
+  text?: string;
+}
+export interface CommissionLine {
+  id: string;
+  kind: "payment" | "reversal" | "closeout_adjustment";
+  installment: "deposit" | "progress" | "final" | null;
+  leadType: "company" | "found";
+  rate: string | null;
+  amount: CommissionAmount;
+  state: "earned" | "approved" | "paid_out";
+  working?: { payment: string | null; clearedOn: string | null; profit?: { known: boolean } } /* payment: written by the server ("3000.00") */;
+}
+export interface CommissionBody {
+  commission: { seller?: { userId: string; name: string | null } | null; leadType: "company" | "found"; lines: CommissionLine[] };
 }
 
 export interface PageData {
@@ -28,11 +74,13 @@ export interface PageData {
   deliveries: Load<{ deliveries: DeliveryView[] }> | "skipped";
   /** Any other office role's read; "skipped" for the Owner or an Admin. */
   balance: Load<BalanceBody> | "skipped";
+  /** The commission read (GET /api/projects/:id/commission): the Owner or an Admin, and Sales (the server refuses a job that is not theirs); "skipped" for every other role. */
+  commission?: Load<CommissionBody> | "skipped";
   /** The role's level on each access area (GET /api/me/access); null until read. */
   levels: Record<string, string> | null;
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", payments: "loading", agreement: "loading", deliveries: "loading", balance: "loading", levels: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", payments: "loading", agreement: "loading", deliveries: "loading", balance: "loading", commission: "loading", levels: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -45,6 +93,8 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
 
 /** Who reads the ledger: payment.read is the Owner's or an Admin's alone (server/authorize.ts), the one stored role `owner_admin`. */
 export const readsLedger = (role: string): boolean => role === "owner_admin";
+/** Who reads the commission: the Owner or an Admin, and Sales (commission.read; the Project manager and the General contractor never). */
+export const readsCommission = (role: string): boolean => role === "owner_admin" || role === "estimator";
 /** The roles that open a Payments page at all: every office role. The Crew role has none. */
 export const opensPage = (role: string): boolean => role === "owner_admin" || role === "project_manager" || role === "estimator" || role === "general_contractor";
 
@@ -62,7 +112,7 @@ export function usePaymentsData(jobId: string, role: string): { data: PageData; 
       setData(LOADING);
     }
     if (!opensPage(role)) {
-      set({ head: "denied", overview: "denied", payments: "skipped", agreement: "skipped", deliveries: "skipped", balance: "skipped" });
+      set({ head: "denied", overview: "denied", payments: "skipped", agreement: "skipped", deliveries: "skipped", balance: "skipped", commission: "skipped" });
       return () => ctl.abort();
     }
     const ledger = readsLedger(role);
@@ -71,6 +121,8 @@ export function usePaymentsData(jobId: string, role: string): { data: PageData; 
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));
+    if (readsCommission(role)) void read(api<CommissionBody>("GET", `/api/projects/${jobId}/commission`, undefined, ctl.signal)).then((commission) => set({ commission }));
+    else set({ commission: "skipped" });
     if (ledger) {
       set({ balance: "skipped" });
       void read(api<PaymentsBody>("GET", `/api/projects/${jobId}/payments`, undefined, ctl.signal)).then((payments) => set({ payments }));

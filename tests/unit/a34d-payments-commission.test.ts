@@ -94,7 +94,7 @@ describe("the Commission card, the Owner or an Admin", () => {
   it("names the seller and the lead type, with the payment, its clearing day, the rate and the state, the amount unknown in the server's words", () => {
     const b = bag(ownerData(ownerBody([ownerLine(1)])), "owner_admin");
     expect(com(b)).toMatchObject({ on: true, title: "Rene Seller’s commission on this job", lead: "Found by the rep", has: true });
-    expect(com(b).rows.map((r) => r.t)).toEqual([`Deposit · $3,000.00 cleared Dec 4, 2026 · 12% · ${UNKNOWN} · Earned`]);
+    expect(com(b).rows.map((r) => r.t)).toEqual([`Deposit · $3,000.00 · cleared Dec 4, 2026 · 12% · ${UNKNOWN} · Earned`]);
     const h = html(b);
     expect(h).toContain("Rene Seller’s commission on this job");
     expect(h).toContain("The amount is unknown.");

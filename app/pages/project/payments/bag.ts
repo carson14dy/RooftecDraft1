@@ -120,7 +120,7 @@ function commissionCard(read: PageData["commission"], jobId: string, who: "owner
     const amount = l.amount.known && l.amount.dollars ? l.amount.dollars : l.amount.text ?? t("unknown");
     const rate = l.rate ? `${l.rate}%` : "";
     const w = owner ? l.working : undefined;
-    const paid = w && w.payment ? `${w.payment} ${w.clearedOn ? tp("cleared {1}", dayText(w.clearedOn)) : t("date not entered")}` : "";
+    const paid = w && w.payment ? `${w.payment} ${w.clearedOn ? tp("· cleared {1}", dayText(w.clearedOn)) : t("date not entered")}` : "";
     return { t: owner ? [name, paid, rate, amount, STATE[l.state]].filter(Boolean).join(" · ") : [name, LEAD[l.leadType], rate, amount, STATE[l.state]].filter(Boolean).join(" · ") };
   });
   const href = `/projects/${encodeURIComponent(jobId)}`;

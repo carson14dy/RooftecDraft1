@@ -15,7 +15,7 @@ import { Sheets } from "../../../ui/generated/_shell/Sheets";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { moveDelivery, type Outcome, parseDay, planSheet, runSend, runSheet, type PaperSend, type SendChannel, type SendLink } from "./save";
+import { moveDelivery, type Outcome, parseDay, planSheet, runSend, runSheet, sendKeyOf, type PaperSend, type SendChannel, type SendLink } from "./save";
 import { t, tp } from "./words";
 
 /** The heading each sheet puts focus on when it opens. */
@@ -112,7 +112,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
         void runSheet((...x) => fetch(...x), plan).then(finish);
       },
       send: (documentId, channel) => {
-        setLinks(null);
+        // The links of an earlier send stay until the person dismisses them (or the job changes): asking for another does not take them away.
         setAsk({ doc: documentId, channel, day: "", err: "" });
       },
       notice: say,
@@ -126,19 +126,24 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     if (!ask || sending.current || !today) return;
     const doc = typeof data.payments === "string" || !("documents" in data.payments) ? undefined : data.payments.documents.find((d) => d.id === ask.doc);
     const entry = (doc as ({ send?: PaperSend } & object) | undefined)?.send?.[ask.channel];
-    if (!doc || !entry?.recipients.length) return setAsk(null);
+    if (!doc || !entry?.recipients.length) {
+      say(t("Send is no longer offered for this paper."));
+      return setAsk(null);
+    }
     const day = parseDay(ask.day, today);
     if (!day) return setAsk({ ...ask, err: t("Enter the day, like Thu Nov 12.") });
     sending.current = true;
-    const k = `${ask.doc}:${ask.channel}:${day}`;
+    const k = sendKeyOf(ask.doc, ask.channel, day, entry.recipients);
     sendKeys.current[k] ??= newKey();
     void runSend((...x) => fetch(...x), doc, ask.channel, entry.recipients, sendKeys.current[k]!, day)
       .then((o) => {
-        setLinks(o.links.length ? { doc: ask.doc, items: o.links } : null);
-        if (o.done) {
-          delete sendKeys.current[k];
-          setAsk(null);
-        } else setAsk((a) => (a ? { ...a, err: o.msg } : a));
+        // New links join the ones still shown for the same paper (a retry hands over only the rows not yet handed); a send with none leaves them alone.
+        if (o.links.length) setLinks((cur) => ({ doc: ask.doc, items: [...(cur && cur.doc === ask.doc ? cur.items.filter((x) => !o.links.some((n) => n.uri === x.uri)) : []), ...o.links] }));
+        // The key is kept for a lost reply (the server may have kept the request, and a retry must find it) and for a partial send (some recipients handed,
+        // others not: a retry replays the same delivery and skips the handed rows, so no one is handed the paper twice); any other answer ends the intent.
+        if (!o.lost && !o.partial) delete sendKeys.current[k];
+        if (o.done) setAsk(null);
+        else setAsk((a) => (a ? { ...a, err: o.msg } : a));
         say(o.msg);
         if (o.done || o.reload) reload();
       })
@@ -213,10 +218,13 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
           {links.items.map((l) => (
             <p key={l.uri} className="kit-p">
               <a className="kit-act sv-f" href={l.uri} data-testid="send-link">
-                {tp("{1} · {2}", l.label, l.name)}
+                {`${l.label} · ${l.name}`}
               </a>
             </p>
           ))}
+          <button type="button" className="kit-act sv-f" onClick={() => setLinks(null)}>
+            {t("Dismiss")}
+          </button>
         </div>
       ) : null}
       {host ? createPortal(<div data-sh-words style={{ display: "contents" }}>{PageAfter(v)}{v.shp?.P68 ? Sheets(v) : null}</div>, host) : null}

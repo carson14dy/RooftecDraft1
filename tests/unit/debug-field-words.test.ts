@@ -249,3 +249,60 @@ describe("the crew phone", () => {
     expect(T("Last upload check 9:39 PM.")).toBe("Última revisión de subidas 9:39 PM.");
   });
 });
+
+// ---- the strings the Tools, Settings and canvass phone debug pull requests add (#182, #184, #181) ----
+// Those pages draw these texts whole, in a word root, so a row is all they need. Strings built around server or typed text (the server's
+// company refusals other than the email rule, a truncated job option's "…", a joined list of unit values) are not rows and stay English.
+const SIBLING_ROWS: ReadonlyArray<readonly [string, string]> = [
+  ["Owner or Admin sets this", "Lo define el Propietario o un Administrador"],
+  ["Only the Owner or an Admin can change this", "Solo el Propietario o un Administrador puede cambiarlo"],
+  ["Roof inspection bookable, Only the Owner or an Admin can change this", "Inspección de techo reservable, Solo el Propietario o un Administrador puede cambiarlo"],
+  ["Estimate review bookable, Only the Owner or an Admin can change this", "Revisión de estimado reservable, Solo el Propietario o un Administrador puede cambiarlo"],
+  ["Only the Owner or an Admin changes the company identity.", "Solo el Propietario o un Administrador cambia la identidad de la empresa."],
+  ["The company email must be an email address, such as office@example.com.", "El correo de la empresa debe ser una dirección de correo, como office@example.com."],
+  ["Nothing was saved. Enter the display name.", "No se guardó nada. Escriba el nombre para mostrar."],
+  ["Nothing was saved. The company email must be an email address, such as office@example.com.", "No se guardó nada. El correo de la empresa debe ser una dirección de correo, como office@example.com."],
+  ["Part was saved; the phone and email were not. The company email must be an email address, such as office@example.com.", "Se guardó una parte; el teléfono y el correo no. El correo de la empresa debe ser una dirección de correo, como office@example.com."],
+  ["a percent, such as 25", "un porcentaje, como 25"],
+  ["a whole number of days, such as 30", "un número entero de días, como 30"],
+  ["a hail size in inches, such as 1.5 or 3/4", "un tamaño de granizo en pulgadas, como 1.5 o 3/4"],
+  ["dollars, such as 385.00", "dólares, como 385.00"],
+  ["a rise per 12, such as 6.50", "una elevación por 12, como 6.50"],
+  ["a number or text, as the line states it", "un número o texto, como lo indica la línea"],
+  ["1 hour", "1 hora"],
+  ["{1#} hours", "{1#} horas"],
+  ["1 second", "1 segundo"],
+  ["{1#} seconds", "{1#} segundos"],
+  ["{1#} days", "{1#} días"],
+  ["1 point", "1 punto"],
+  ["{1#} points", "{1#} puntos"],
+  ["{1#} points per inch", "{1#} puntos por pulgada"],
+  ["{1#} at most", "{1#} como máximo"],
+  ["{1#} points at most", "{1#} puntos como máximo"],
+  ["{1#} at least", "{1#} como mínimo"],
+  ["1 door result held.", "1 resultado de puerta retenido."],
+  ["{1#} door results held.", "{1#} resultados de puerta retenidos."],
+  ["1 door result sent, 1 door result held.", "1 resultado de puerta enviado, 1 resultado de puerta retenido."],
+  ["1 door result sent, {1#} door results held.", "1 resultado de puerta enviado, {1#} resultados de puerta retenidos."],
+  ["{1#} door results sent, 1 door result held.", "{1#} resultados de puerta enviados, 1 resultado de puerta retenido."],
+  ["{1#} door results sent, {2#} door results held.", "{1#} resultados de puerta enviados, {2#} resultados de puerta retenidos."],
+  ["Back online. 1 door result held.", "De nuevo en línea. 1 resultado de puerta retenido."],
+  ["Back online. {1#} door results held.", "De nuevo en línea. {1#} resultados de puerta retenidos."],
+  ["Back online. 1 door result sent.", "De nuevo en línea. 1 resultado de puerta enviado."],
+  ["Back online. 1 door result sent, 1 door result held.", "De nuevo en línea. 1 resultado de puerta enviado, 1 resultado de puerta retenido."],
+  ["Back online. 1 door result sent, {1#} door results held.", "De nuevo en línea. 1 resultado de puerta enviado, {1#} resultados de puerta retenidos."],
+  ["Back online. {1#} door results sent.", "De nuevo en línea. {1#} resultados de puerta enviados."],
+  ["Back online. {1#} door results sent, 1 door result held.", "De nuevo en línea. {1#} resultados de puerta enviados, 1 resultado de puerta retenido."],
+  ["Back online. {1#} door results sent, {2#} door results held.", "De nuevo en línea. {1#} resultados de puerta enviados, {2#} resultados de puerta retenidos."],
+];
+
+describe("the sibling debug pull requests' new texts read in Español", () => {
+  it("has a Spanish twin for each fixed text and digit-slot shape", () => {
+    const fill = (s: string) => s.replace(/\{(\d)#\}/g, (_m, i: string) => String(Number(i) * 7 + 3));
+    for (const [english, spanish] of SIBLING_ROWS) expect(T(fill(english)), english).toBe(fill(spanish));
+  });
+  it("reads a typed text of the same shape as typed (a digits-only slot, never a free one)", () => {
+    expect(T("Acme at most")).toBe("Acme at most");
+    expect(T("Back online. Acme door results sent.")).toBe("Back online. Acme door results sent.");
+  });
+});

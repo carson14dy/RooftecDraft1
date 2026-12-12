@@ -116,7 +116,7 @@ test("the Owner finds the jobs, switches tabs, downloads a CSV, deletes and rest
   const until = list.rows.find((r) => r.jobNumber === gone.jobNumber)?.restorableUntil;
   expect(until).toBeTruthy();
   // "Restorable until" is the server's date (the delete time plus the window), drawn in the company's zone.
-  const untilText = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }).format(new Date(until));
+  const untilText = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }).format(new Date(until!));
   await expect(deleted).toContainText(untilText);
   await expect(main.locator("p.kit-p.kit-muted").first()).toContainText("Deleted jobs stay in this list for 90 days.");
 

@@ -1,26 +1,26 @@
-# Brief: A33b, the agreement papers printed from the templates
+# Brief: A33b1, the cancellation notices printed from the templates, with the wording record
 
-Project: Rooftec. Tier: L (legal papers, cancellation notices, the FTC and South Dakota clocks, a migration).
+Project: Rooftec. Tier: L (cancellation notices, the FTC and South Dakota clocks, a migration).
+
+A33b is split in three (see docs/changes/2026-12-12-A33b.md): **A33b1** (this brief), the notices and the wording record; **A33b2**, the contract from the template; **A33b3**, the Spanish papers. Spanish sales stay refused until A33b3.
 
 ## Goal
-The agreement's stored papers (contract, notice, execution record) print from the drafted wording templates (A32b English, A32c Spanish) through the template renderer. Each stored paper records which wording version it was printed with. The cancellation notice prints both notice forms the job needs as a copy pair per signer. The pinned notice strings in `tests/unit/agreement-pdf.test.ts` move to the template wording, with a dated line. No screen.
+The stored cancellation notice prints from the drafted notice templates (A32b, English) through `renderTemplate`: both forms the job needs (`noticesRequired`, A33a), the door-to-door/home-solicitation notice and the storm notice, each as a copy pair ("copy 1 of 2 (keep)", "copy 2 of 2 (to cancel, sign and send)") per signer. Every stored agreement paper records the wording versions it was printed with (migration 113). The contract and execution record keep today's line renderer, with a null wording record.
 
 ## Why
-- Plan A33 (grep "**A33 · " in docs/plan/rooftec-app-plan.md, ~1677-1690): clock notices; a sale presented in Spanish prints its agreement, both copies of its cancellation notice and its receipt in Spanish; a paper with no approved Spanish version cannot be prepared; the LLC is the contracting party and the signature block reads from A18b.
-- Binding dated lines: docs/changes/2026-12-10-A33a.md (the four-way split; A33b's scope at line 7; the Spanish hold at line 12), docs/changes/2026-12-10-A32b.md and docs/changes/2026-12-10-A32c.md (the templates, wording versions, "pending counsel" and practice mode), and the A33b lines in docs/changes/2026-12-12-A33b.md.
+Plan A33 (grep "**A33 · " in docs/plan/rooftec-app-plan.md, ~1677-1690: clock notices). Binding dated lines: docs/changes/2026-12-10-A33a.md line 7 (A33b's scope: the wording version recorded on the stored agreement, both notice forms, a copy pair per signer, the pinned notice strings moved with a dated line) and line 12 (Spanish); docs/changes/2026-12-10-A32b.md (templates, grammar, "pending counsel"); docs/changes/2026-12-12-A33b.md.
 
 ## Scope
 - In:
-  1. `packages/domain/src/agreement-document.ts` and `server/agreement-pdf.ts`: the contract, notice and execution record take their wording from `DOCUMENT_TEMPLATES` / `DOCUMENT_TEMPLATES_ES` via `renderTemplate` (`packages/domain/src/document-template.ts`), with the agreement's data. The pure part stays in `packages/domain`. Every value the papers print that reads "not set" keeps the practice gate's reasons (A33a `practiceCopy`); unknown never prints as a value.
-  2. Notice: `noticesRequired` (A33a) decides which forms print, the door-to-door/home-solicitation notice and the storm notice. Each prints as a copy pair, "copy 1 of 2 (keep)" and "copy 2 of 2 (to cancel, sign and send)", once per signer, in the sale's language.
-  3. Wording record: migration `113` adds, per stored `agreement_document`, the wording versions it was printed with: kind, docId, language, version, fingerprint, one entry per template used. It is written at insert and immutable after (the existing version-immutability rules). Fingerprints match `DOCUMENT_WORDING_MANIFEST`.
-  4. Spanish: a sale presented in Spanish prints its papers from the Spanish versions as practice copies. A33a's reason `spanish_wording_not_lawyer_approved` keeps it in practice. The refusal `spanish_papers_not_built` becomes "a paper with no approved Spanish version cannot be prepared", naming the paper. Execution of a Spanish agreement stays held until a lawyer approves the wording.
-  5. The LLC as contracting party and the signature block from A18b, if A18b's values exist in the company settings. Otherwise "Company legal name: not set" in the practice reasons (plan, 1.4j).
-  6. Tests: `tests/unit/agreement-pdf.test.ts` pinned strings moved to the template wording (dated line); domain tests for the copy pairs per signer, both forms, Spanish, the wording record and fingerprint match; an integration test that a stored agreement's documents carry their wording record and that it cannot change; existing FX15, `s31-holiday-clocks` and `t13*` stay green.
-- Out: the agreement screen (A33c, A33d); the receipt and the money papers (A34b); counsel's statutory wording (stays "pending counsel"); constants.
+  1. A mapping script: `templateReferences` over `door_to_door_notice` and `storm_notice` (and, for A33b2/A33b3's later use, `agreement` and `execution_record`), in English and Spanish. The table goes in docs/tasks/A33b.md. Each reference is classed (a) in the typed agreement document under another shape, (b) in the database but not carried (e.g. the company signer fields in `server/settings.ts`), or (c) no source anywhere. This ticket wires (a) and (b) for the two notices. A required value that is missing prints "not set". A block that does not apply follows A32b's grammar (read the A32b note for how).
+  2. The notice's dates: the notice is stored at build, but the clocks are written at execution (`deadline_clock`). Print the cancel-by and storm-window dates the way today's notice and the template already handle that (blank to be filled, or "set at signing"). Never compute a date in the paper.
+  3. Migration `113`: the wording record per stored `agreement_document`: a list of {kind, docId, language, version, fingerprint}, written at insert, append-only like the row, with RLS and audit as the table already has. Old rows: null, never backfilled. A new `schema` value for the template-printed notice; `textPdf` still writes the bytes, so the `renderer` check stays.
+  4. Every page keeps its practice mark while the notice wording's `approvedOn` is empty ("pending counsel").
+  5. Tests: the copy pairs per signer (one signer, two signers), both forms vs one form (`noticesRequired`), the wording record written and immutable, the fingerprint matching `DOCUMENT_WORDING_MANIFEST`, old rows null; `tests/unit/agreement-pdf.test.ts`'s pinned notice strings moved (dated line); no value the old notice printed is lost (a parity check on one fixture); FX15, `s31-holiday-clocks`, `t13*`, `a33a*`, `a38a*` stay green; export and restore include the new column (`server/export.ts`).
+- Out: the contract and execution record from templates (A33b2); Spanish papers (A33b3, refusals unchanged); the receipt (A34b); counsel's statutory wording; constants; any screen.
 
 ## Constraints
-No new dependencies. Synthetic data only. Migration block 110-119 (113 next). Local database: PostgreSQL 16 + PostGIS 3.4 at `postgres://rooftec:rooftec-dev@127.0.0.1:5432/rooftec`. Run heavy checks one at a time. Report cap 15 lines.
+No new dependencies. Synthetic data only. Migration 113 (free on main and on every open branch, 2026-12-12). Local database: PostgreSQL 16 + PostGIS 3.4 at `postgres://rooftec:rooftec-dev@127.0.0.1:5432/rooftec`. Run heavy checks one at a time. Report cap 15 lines.
 
 ## Acceptance checks
-`npm run typecheck`; `npm test`; `npm run templates:check` (if present); `npm run words:check`; `npm run secrets:check`; integration: `t13*`, `a33a*`, `a32*`, `s31*`, FX15 files, the new A33b test; `npm run build`.
+`npm run typecheck`; `npm test`; `npm run templates:check` (if present); `npm run secrets:check`; integration (`TEST_DATABASE_URL=postgres://rooftec:rooftec-dev@127.0.0.1:5432/rooftec npx vitest run --config vitest.integration.config.ts …`): the new A33b test, `t13*`, `a33a*`, `a38a*`, `t9-export-restore`, `s31*`; `npm run build`.

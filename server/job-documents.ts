@@ -30,6 +30,8 @@ export const PROJECT_DOCUMENT_KINDS = ["receipt", "return_photo", "delivery_phot
 export const CREW_DOCUMENT_KINDS: readonly string[] = ["delivery_photo", "return_photo", "shift_code_photo", "field_form"];
 
 const EXT: Record<MediaType, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+/** The extension a stored file's download name carries (the per-kind route and the Document screen's file route share it). */
+export const fileExtensionOf = (mediaType: string): string => EXT[mediaType as MediaType] ?? "bin";
 
 export interface StoredDocument {
   readonly id: string;
@@ -133,7 +135,7 @@ export function fileNameOf(header: string | string[] | undefined): string | null
 
 /** The four kinds a job file may have since A28 (W34, permissions.md "Job files"); every other kind is an older operational kind. */
 const W34_KINDS: readonly string[] = ["permit", "insurance_paper", "other", "supplier_file"];
-const isW34Kind = (kind: string): boolean => W34_KINDS.includes(kind);
+export const isW34Kind = (kind: string): boolean => W34_KINDS.includes(kind);
 
 /**
  * Who opens a project file. The four W34 kinds follow permissions.md "Job files" (A28; the design's pgFileMay): a permit, everyone who
@@ -233,7 +235,7 @@ export function registerJobDocumentRoutes(api: express.Router, route: Route, dep
       res.status(200);
       res.setHeader("content-type", row.media_type);
       res.setHeader("content-length", String(size));
-      res.setHeader("content-disposition", `attachment; filename="${row.id}.${EXT[row.media_type as MediaType] ?? "bin"}"`);
+      res.setHeader("content-disposition", `attachment; filename="${row.id}.${fileExtensionOf(row.media_type)}"`);
       res.setHeader("content-security-policy", "sandbox; default-src 'none'; frame-ancestors 'none'");
       res.setHeader("cache-control", "private, no-store");
       res.setHeader("x-content-type-options", "nosniff");

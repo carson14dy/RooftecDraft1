@@ -6,7 +6,7 @@ import { executedAt } from "./payment-api-helpers";
 import { addPrices, key, ODD_PRICES, oneSection, syntheticFull } from "./quote-helpers";
 import { setS49 } from "./agreement-helpers";
 
-// A48a R2: margin by job over HTTP (payment.read, Owner/Admin only). Synthetic. Every expectation is worked by hand below.
+// A48a R2: margin by job over HTTP (payment.read and cost.read; Owner/Admin by default). Synthetic. Every expectation is worked by hand below.
 // Contract 10,000.00; excise 2.5%; overhead 10% of the direct costs.
 
 const cost = (w: World, projectId: string, over: Record<string, unknown>) => w.request(w.ownerA, "POST", `/api/projects/${projectId}/cost-entries`, { idempotencyKey: key("cost"), ...over });
@@ -59,6 +59,10 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
   let deleted: string;
   let noAgreement: string;
   let estimated: string;
+  let otherEst: string;
+  let mixed: string;
+  let cbOrig: string;
+  let cbJob: string;
   beforeAll(async () => {
     w = await world("a48am-set", { excise: { rate: percent("2.5"), includeInBase: false } });
     pm = await w.addMember(w.companyA, "project_manager", "pm@company-a.test");
@@ -73,6 +77,33 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
     estimated = (await executedAt(w, "10000.00")).projectId;
     expect((await cost(w, estimated, { lineKey: "labor", state: "estimated", amount: "4000.00" })).status).toBe(201);
     expect((await permit(w, estimated, { permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+
+    // Review round 2: another job's estimated entry must not touch this job's margin (`known` above stays known).
+    otherEst = (await executedAt(w, "10000.00")).projectId;
+    expect((await cost(w, otherEst, { lineKey: "labor", state: "estimated", amount: "2000.00" })).status).toBe(201);
+    expect((await permit(w, otherEst, { permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+
+    // Review round 2: one line key with an estimated entry (4,000.00) and then a committed entry (3,500.00): the line counts at committed.
+    mixed = (await executedAt(w, "10000.00")).projectId;
+    expect((await cost(w, mixed, { lineKey: "labor", state: "estimated", amount: "4000.00" })).status).toBe(201);
+    expect((await cost(w, mixed, { lineKey: "labor", state: "committed", amount: "3500.00" })).status).toBe(201);
+    expect((await permit(w, mixed, { permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+
+    // Review round 2: a callback. The original job is fully known; the callback job posts an estimated cost to it in the test.
+    // The callback link is set with triggers off (as the deleted job below): the closeout path that makes a real callback is not this test's subject.
+    const orig = await executedAt(w, "10000.00");
+    cbOrig = orig.projectId;
+    expect((await cost(w, cbOrig, { lineKey: "labor", state: "paid", amount: "3000.00" })).status).toBe(201);
+    expect((await permit(w, cbOrig, { permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
+    cbJob = (await buildRoof(w, w.ownerA, "98 Synthetic Callback Way", oneSection("2200", "6.00"), w.ownerA)).projectId;
+    const link = await w.pool.connect();
+    try {
+      await link.query("set session_replication_role = replica");
+      await link.query("update project set callback_of_project_id = $2, callback_of_version_id = $3 where id = $1", [cbJob, cbOrig, orig.versionId]);
+    } finally {
+      await link.query("reset session_replication_role");
+      link.release();
+    }
 
     // No cost recorded at all: the direct cost is unknown.
     costUnknown = (await executedAt(w, "10000.00")).projectId;
@@ -151,12 +182,79 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
     const body = (await byJob(w)).body;
     expect(rowOf(body, deleted)).toBeUndefined();
     expect(rowOf(body, noAgreement)).toBeUndefined();
-    expect(body.jobs.map((j: Row) => j.jobId).sort()).toEqual([known, estimated, costUnknown, negative].sort());
+    expect(body.jobs.map((j: Row) => j.jobId).sort()).toEqual([known, estimated, costUnknown, negative, otherEst, mixed, cbOrig].sort());
     expect(Object.keys(body)).toEqual(["jobs"]);
   });
 
-  it("refuses every role but Owner/Admin (403)", async () => {
-    // The internal-cost grant is not tried: payment.read is by role alone, and no grant helper is used by the other A48a tests.
+  it("another job's estimated entry does not make this job's margin unknown", async () => {
+    const body = (await byJob(w)).body;
+    expect(rowOf(body, otherEst)!.margin).toEqual({ known: false, cents: null, reason: "margin unknown: a cost is still estimated" });
+    expect(rowOf(body, known)!.margin).toEqual({ known: true, cents: "301250" });
+    expect(rowOf(body, negative)!.margin.known).toBe(true);
+  });
+
+  it("a line with an estimated entry and a committed entry for the same line key counts at committed: 10,000.00 - 250.00 - 3,500.00 - 350.00 = 5,900.00", async () => {
+    const row = rowOf((await byJob(w)).body, mixed)!;
+    expect(row.directCostCents).toBe("350000");
+    expect(row.margin).toEqual({ known: true, cents: "590000" });
+  });
+
+  it("a callback's estimated cost posted to the original job leaves the original's margin unknown", async () => {
+    expect(rowOf((await byJob(w)).body, cbOrig)!.margin).toEqual({ known: true, cents: "645000" }); // 10,000 - 250 - 3,000 - 300
+    const posted = await cost(w, cbJob, { lineKey: "callback-labor", state: "estimated", amount: "75.00", postsToProjectId: cbOrig });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(201);
+    const row = rowOf((await byJob(w)).body, cbOrig)!;
+    expect(row.directCostCents).toBeNull();
+    expect(row.margin).toEqual({ known: false, cents: null, reason: "margin unknown: a cost is still estimated" });
+    expect(rowOf((await byJob(w)).body, cbJob)).toBeUndefined();
+  });
+
+  it("refuses every role but Owner/Admin (403) while nothing is stored for them", async () => {
     for (const m of [pm, w.estimatorA, gc, w.crewA]) expect((await byJob(w, m)).status, m.email).toBe(403);
+  });
+
+  // Review round 2: a stored Payments Read opens payment.read for Sales (the Estimator role), the Project manager and the General contractor,
+  // so receivables open for them; margin also needs cost.read (the internal-cost grant, Estimator and Project manager only).
+  it("a stored Payments Read opens receivables but not margin; margin needs the internal-cost grant as well", async () => {
+    const store = (m: Member) => w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: m.membershipId, area: "payments", level: "read" });
+    const grant = async (m: Member, on: boolean) => {
+      const row = (await w.request(w.ownerA, "GET", "/api/members")).body.find((x: { user_id: string }) => x.user_id === m.userId);
+      const patched = await w.request(w.ownerA, "PATCH", `/api/members/${row.id}`, { role: row.role, internalCostGrant: on, readinessGrant: false, historyConfirmGrant: false, revision: row.revision });
+      expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+    };
+    const recv = (m: Member) => w.request(m, "GET", "/api/receivables/by-job");
+
+    // The internal-cost grant alone does not open margin (payment.read still refuses).
+    await grant(w.estimatorA, true);
+    expect((await byJob(w, w.estimatorA)).status).toBe(403);
+    expect((await recv(w.estimatorA)).status).toBe(403);
+
+    for (const m of [gc, pm, w.estimatorA]) expect((await store(m)).status, m.email).toBe(201);
+
+    // General contractor: Payments Read only. Receivables open, with no company sum (the switch is off); margin is refused.
+    const gcRec = await recv(gc);
+    expect(gcRec.status, JSON.stringify(gcRec.body)).toBe(200);
+    expect(gcRec.body).not.toHaveProperty("outstandingTotal");
+    expect((await w.request(gc, "GET", "/api/receivables/unpaid-by-age")).status).toBe(200);
+    const gcMargin = await byJob(w, gc);
+    expect(gcMargin.status).toBe(403);
+    expect(gcMargin.body.error).toBe("forbidden");
+
+    // Project manager: Payments Read without the grant reads receivables, not margin; with the grant, both.
+    expect((await recv(pm)).status).toBe(200);
+    expect((await byJob(w, pm)).status).toBe(403);
+    await grant(pm, true);
+    const pmMargin = await byJob(w, pm);
+    expect(pmMargin.status, JSON.stringify(pmMargin.body)).toBe(200);
+    expect(Object.keys(pmMargin.body)).toEqual(["jobs"]);
+
+    // Sales (Estimator role): Payments Read and the grant read margin too; with the grant switched off again, margin is refused.
+    expect((await recv(w.estimatorA)).status).toBe(200);
+    expect((await byJob(w, w.estimatorA)).status).toBe(200);
+    await grant(w.estimatorA, false);
+    expect((await byJob(w, w.estimatorA)).status).toBe(403);
+
+    // Crew has no stored change at all: still refused.
+    expect((await byJob(w, w.crewA)).status).toBe(403);
   });
 });

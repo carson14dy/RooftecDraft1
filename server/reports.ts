@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type express from "express";
 import type pg from "pg";
 
-import { type Action, type Actor, HttpError } from "./authorize";
+import { type Action, type Actor, can, HttpError } from "./authorize";
 import type { BinaryHandler } from "./buildings/routes";
 import { type Handler } from "./http";
 import { hoursOf } from "./inquiries";
@@ -180,8 +180,10 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     return { body: { buckets: countByAge(ages) } };
   }));
 
-  // A48a R2: margin by job (payment.read, Owner/Admin). No company sum. A job is listed when it is not deleted and has an executed agreement.
-  api.get("/margin/by-job", route("payment.read", async (_req, _actor, c) => {
+  // A48a R2: margin by job (payment.read and cost.read; review round 2). No company sum. A job is listed when it is not deleted and has an executed agreement.
+  api.get("/margin/by-job", route("payment.read", async (_req, actor, c) => {
+    // A stored Payments Read opens payment.read for Sales, the Project manager and the General contractor, but a margin row is the contract less the costs.
+    if (!can(actor, "cost.read")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
     const settings = await deps.settingsFor(c);
     const { rows } = await c.query<{ id: string; job_number: number }>(
       `select p.id, p.job_number from project p

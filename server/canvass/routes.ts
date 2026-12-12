@@ -30,6 +30,7 @@ import { isUuid } from "../db";
 import { type Handler, idParam } from "../http";
 import { sha256Hex } from "../quote-pdf";
 import { idempotency, printable } from "../quotes";
+import { registerPhoneRoutes } from "./phone";
 import { isCalendarDay, registerWalkListRoutes } from "./walk-list";
 
 /**
@@ -115,8 +116,8 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string, hideDnk = f
     [buildingId],
   );
   if (!b.rows[0]) throw new HttpError(404, "not_found", "Not found.");
-  const events = await c.query<{ id: string; kind: string; status: CanvassStatus | null; dnk_reason: DnkReason | null; note: string | null; assigned_to: string | null; assigned_name: string | null; actor_name: string | null; at: string }>(
-    `select e.id, e.kind, e.status, e.dnk_reason, e.note, e.assigned_to, an.name as assigned_name, n.name as actor_name, e.at
+  const events = await c.query<{ id: string; kind: string; status: CanvassStatus | null; dnk_reason: DnkReason | null; note: string | null; assigned_to: string | null; assigned_name: string | null; actor_name: string | null; at: string; observed_at: string | null }>(
+    `select e.id, e.kind, e.status, e.dnk_reason, e.note, e.assigned_to, an.name as assigned_name, n.name as actor_name, e.at, e.observed_at
        from canvass_event e
        left join company_member_names() n on n.user_id = e.actor
        left join membership am on am.id = e.assigned_to
@@ -152,6 +153,7 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string, hideDnk = f
       assignedName: e.assigned_to ? e.assigned_name : null,
       by: e.actor_name ?? "A member",
       at: e.at,
+      observedAt: e.observed_at ? new Date(e.observed_at).toISOString() : null,
     })),
     directions: directionsLinks(b.rows[0].lat, b.rows[0].lng),
   };
@@ -227,6 +229,16 @@ async function selection(c: pg.PoolClient, q: Record<string, unknown>, hideDnk: 
     words: { selection: CANVASS_WORDS.selection, notALead: BUILDING_INDEX_WORDS.notALead },
     credit: USA_STRUCTURES_CREDIT,
   };
+}
+
+/** The phone's own time of a queued result (A42c, migration 154): kept only from 7 days ago to 5 minutes ahead, else stored null; never refused for its range. */
+const OBSERVED_PAST_MS = 7 * 24 * 60 * 60 * 1000;
+const OBSERVED_AHEAD_MS = 5 * 60 * 1000;
+function observedAtOf(v: unknown, now = Date.now()): { sent: string | null; kept: string | null } {
+  if (v === undefined || v === null) return { sent: null, kept: null };
+  const ms = typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) ? Date.parse(v) : NaN;
+  if (Number.isNaN(ms)) throw new HttpError(400, "invalid", "observedAt is an ISO date and time.");
+  return { sent: v as string, kept: ms >= now - OBSERVED_PAST_MS && ms <= now + OBSERVED_AHEAD_MS ? new Date(ms).toISOString() : null };
 }
 
 /** Replays a request whose key was used before, or refuses a key reused for a different request. */
@@ -320,8 +332,10 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     } else {
       throw new HttpError(400, "invalid", "kind must be status, note or assign.");
     }
+    // A42c: the phone's time joins the fingerprint as sent, and only when given, so a byte-identical resend replays whatever the clock says now.
+    const observed = observedAtOf(b.observedAt);
     // A42a-1: the reason joins the fingerprint only when given, so a retry of an event sent before migration 152 (no reason) still replays.
-    const requestSha256 = sha256Hex(canonicalJson(dnkReason === null ? { buildingId, kind, status, note, assignedTo } : { buildingId, kind, status, dnkReason, note, assignedTo }));
+    const requestSha256 = sha256Hex(canonicalJson({ buildingId, kind, status, ...(dnkReason === null ? {} : { dnkReason }), note, assignedTo, ...(observed.sent === null ? {} : { observedAt: observed.sent }) }));
     if (await priorEvent(c, key, requestSha256)) return { status: 200, body: { replayed: true, canvass: await buildingCanvass(c, buildingId) } };
     if (dnkReasonMissing) {
       throw new HttpError(400, "dnk_reason_required", `dnkReason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`);
@@ -338,9 +352,9 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
       if (!check.ok) throw new HttpError(409, check.code, check.message);
     }
     await c.query(
-      `insert into canvass_event (company_id, building_id, kind, status, dnk_reason, note, assigned_to, idempotency_key, request_sha256, actor)
-       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, app_user_id())`,
-      [buildingId, kind, status, dnkReason, note, assignedTo, key, requestSha256],
+      `insert into canvass_event (company_id, building_id, kind, status, dnk_reason, note, assigned_to, idempotency_key, request_sha256, actor, observed_at)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, app_user_id(), $9)`,
+      [buildingId, kind, status, dnkReason, note, assignedTo, key, requestSha256, observed.kept],
     );
     return { status: 201, body: { replayed: false, canvass: await buildingCanvass(c, buildingId) } };
   }));
@@ -370,6 +384,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
   }));
 
   registerWalkListRoutes(api, route);
+  registerPhoneRoutes(api, route, myLicence);
 
   api.get("/canvass/selection", route("canvass.read", async (req, a, c) => ({ body: await selection(c, req.query, !seesDnk(a)) })));
 

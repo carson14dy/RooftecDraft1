@@ -124,7 +124,7 @@ export function generate({ verify = true } = {}) {
     out.set(rel, text);
   };
 
-  // A25a: the page parts' design links go through hr(v, file, hash), as the shell blocks' do (the office layout's $link gives the app address).
+  // A25a: the page parts' design links go through hr(v, file, hash), as the shell blocks' do (the office layout's $link gives the app address). A42c: and the bare boards'.
   const PAGE_LINKS = { linkHelper: true };
 
   /** Convert the template text [from, to) of a file; `calls` are in template offsets and must lie inside the range. */
@@ -235,7 +235,8 @@ export function generate({ verify = true } = {}) {
     const calls = callsFor(d);
     const layout = layoutOf(d);
     const parts = layout === "bare" ? null : pageParts(d, calls);
-    const r = parts ? parts.whole : convertFragment(d.template, { file: d.file, src: d.src, offset: d.templateAt, calls });
+    // A42c: a bare board's design links go through hr() too (the live canvass phone is bare), so no built file names a design file.
+    const r = parts ? parts.whole : convertFragment(d.template, { file: d.file, src: d.src, offset: d.templateAt, calls, ...PAGE_LINKS });
     const meta = {
       file: d.name,
       title: d.title,

@@ -42,6 +42,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
 const LET_IN_SETTINGS: Record<string, readonly string[]> = {
   "app/pages/settings/SettingsPage.tsx": ["app/ui/generated/_pages/Settings", "app/ui/generated/_shell/Sheets"],
   "app/pages/project/materials/Materials.tsx": ["app/ui/generated/_shell/Sheets"], // A35a: the kit sheets P-73, P-75 and P-76
+  "app/pages/project/payments/Payments.tsx": ["app/ui/generated/_shell/Sheets"], // A34d1: the kit work-day sheet P-68
 };
 /**
  * A27b: the Pipeline's sheets, by exact file: the shell's sheet block (P-23 Move to a step) and the kit block (K6, the reason dialog for Retire and Restore),
@@ -53,6 +54,8 @@ const LET_IN_PIPELINE: Record<string, readonly string[]> = {
 /** A42b: the Canvass page's generated page parts and the shell's sheets (the building drawer P-101 and Do not knock P-100), by exact file and only from the one file that draws them. */
 const LET_IN_CANVASS: Record<string, readonly string[]> = {
   "app/pages/canvass/CanvassPage.tsx": ["app/ui/generated/_pages/Canvass", "app/ui/generated/_shell/Sheets", "app/ui/generated/_shell/Kit"],
+  // A42c: the canvass phone draws the whole generated Canvass-Phone board (a bare board has no page/after split), from the one file that draws it.
+  "app/pages/canvass/phone/CanvassPhonePage.tsx": ["app/ui/generated/Canvass-Phone"],
 };
 /** A21: the Tools page's generated page parts, by exact file and only from the one file that draws them. A22: and the kit block that draws the reason dialog (K6). */
 const LET_IN_TOOLS: Record<string, readonly string[]> = {
@@ -65,6 +68,14 @@ const LET_IN_MAPS: Record<string, readonly string[]> = {
 /** A45: the Customers page's generated page parts (both boards), by exact file and only from the one file that draws them. */
 const LET_IN_CUSTOMERS: Record<string, readonly string[]> = {
   "app/pages/team/customers/CustomersPage.tsx": ["app/ui/generated/_pages/TeamHub-Customers", "app/ui/generated/_pages/CustomerDrawer"],
+};
+/** A47: the Index page's generated page parts, the kit block (K6, the reason dialog) and the shared Sheets block (P-126, the compare sheet), by exact file and only from the one file that draws them. */
+const LET_IN_INDEX: Record<string, readonly string[]> = {
+  "app/pages/index/IndexPage.tsx": ["app/ui/generated/_pages/Index", "app/ui/generated/_shell/Kit", "app/ui/generated/_shell/Sheets"],
+};
+/** A48b: the Reports page draws the generated Reports board's page and popups, by exact file and only from the one file that draws them. */
+const LET_IN_REPORTS: Record<string, readonly string[]> = {
+  "app/pages/reports/ReportsPage.tsx": ["app/ui/generated/_pages/Reports"],
 };
 /** A32: the Document page draws the whole generated Document board (a bare board has no page/after split), by exact file and only from the one file that draws it. */
 const LET_IN_DOCUMENT: Record<string, readonly string[]> = {
@@ -129,6 +140,8 @@ describe("production code does not import the ported design", () => {
         if (LET_IN_CANVASS[f]?.includes(r)) continue;
         if (LET_IN_CUSTOMERS[f]?.includes(r)) continue;
         if (LET_IN_DOCUMENT[f]?.includes(r)) continue;
+        if (LET_IN_REPORTS[f]?.includes(r)) continue;
+        if (LET_IN_INDEX[f]?.includes(r)) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }
     }

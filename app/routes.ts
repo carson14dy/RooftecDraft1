@@ -23,9 +23,9 @@ export default [
     route("pricebook", "routes/pricebook.tsx"),
   ]),
   // 2. Phones: no office shell. The phone layout (A8b, routes/_phone.tsx) draws no shell, loads no shell or kit sheet and
-  // reads no viewer. No phone page is replaced yet (A8b: no production address changes), so it holds none: the crew phone
-  // stays the old screen until A39, the sales phone is built by A40 and the canvass phone by A42.
-  layout("routes/_phone.tsx", []),
+  // reads no viewer. No phone page is replaced yet (A8b: no production address changes), so it holds only the canvass phone (A42c): the crew phone
+  // stays the old screen until A39 and the sales phone is built by A40.
+  layout("routes/_phone.tsx", [route("canvass/phone", "routes/canvass-phone.tsx")]),
   layout("routes/_old-screens.tsx", { id: "old-screens-phone" }, [route("crew", "routes/crew.tsx")]),
   // 3. Public and paper: no shell. The paper layout (A8a, routes/_paper.tsx) draws no shell, loads no shell or kit sheet
   // and reads no viewer. The front door, sign in and set password (A24) are its first pages; each loads its own sheets. The customer's

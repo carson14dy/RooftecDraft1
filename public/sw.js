@@ -9,9 +9,13 @@
 //   the phone. The page keeps them per company in its own storage and clears them at sign-out (app/shell/words.ts).
 // * The two word files (/words/en.json and /words/es.json, A39a) are saved when this worker installs and kept fresh after:
 //   the network first, the saved copy when there is no answer, so both languages open offline.
+// * The canvass phone (/canvass/phone, A42c) is saved the same way in a cache of its own (CANVASS_SHELL), so the crew's cache and its behaviour stay as they
+//   were. Its name does not start with "rooftec-", so the clean-up below never takes it. Only that one address is handled, not /canvass.
 // v2 (T11 review): activating it deletes v1, whose saved build files carried the constants page (FX02).
 // v3 (A39a): activating it deletes v2 and saves the word files.
 const SHELL = "rooftec-shell-v3";
+const CANVASS_SHELL = "canvass-phone-shell-v1";
+const CANVASS_PHONE = "/canvass/phone";
 const NAV_TIMEOUT_MS = 4000;
 const WORD_FILES = ["/words/en.json", "/words/es.json"];
 
@@ -46,6 +50,28 @@ const offlinePage = () =>
     { status: 503, headers: { "content-type": "text/html; charset=utf-8" } },
   );
 
+const canvassOfflinePage = () =>
+  new Response(
+    "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Rooftec offline</title>" +
+      "<p style='font:16px system-ui;padding:24px'>Rooftec is offline, and the canvass page is not saved on this phone yet. " +
+      "Open it once with a connection; after that it opens offline.</p>",
+    { status: 503, headers: { "content-type": "text/html; charset=utf-8" } },
+  );
+
+async function canvassNetworkFirst(request, timeoutMs) {
+  const cache = await caches.open(CANVASS_SHELL);
+  try {
+    const response = await Promise.race([
+      fetch(request),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), timeoutMs)),
+    ]);
+    if (response.ok) await cache.put(CANVASS_PHONE, response.clone());
+    return response;
+  } catch {
+    return (await cache.match(CANVASS_PHONE)) ?? null;
+  }
+}
+
 async function networkFirst(request, cacheKey, timeoutMs) {
   const cache = await caches.open(SHELL);
   try {
@@ -74,6 +100,8 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     if (url.pathname === "/crew" || url.pathname.startsWith("/crew/")) {
       event.respondWith(networkFirst(request, "/crew", NAV_TIMEOUT_MS).then((r) => r ?? offlinePage()));
+    } else if (url.pathname === CANVASS_PHONE) {
+      event.respondWith(canvassNetworkFirst(request, NAV_TIMEOUT_MS).then((r) => r ?? canvassOfflinePage()));
     }
     return;
   }

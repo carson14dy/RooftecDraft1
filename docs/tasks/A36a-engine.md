@@ -9,7 +9,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Goal | The rules Production stands on are proved by tests. The General contractor decides his own work order and proposes a work day. Work-order, readiness and work-day notices reach the right people. |
 | Branch | `claude/a36a-production`, from main `b6d2290`, with main merged in |
 | Files | `server/authorize.ts`, `server/work-orders.ts`, `server/readiness.ts`, `server/notifications.ts`, `server/work-day-proposals.ts` (new), `server/payments.ts` (wiring), `server/lien.ts` (`assertWorkDayInWindow` exported), `server/export.ts`, `server/index-delete.ts`, `app/shell/notice-labels.ts`, `public/words/*.json`, `tests/integration/a36a-production.test.ts`, `tests/unit/city-no-real-rows.test.ts` (allow-list line). |
-| Migrations | **104** (`104_a36a_notices.sql`: the crew-record and work-order-acceptance guards for the General contractor) and **105** (`105_work_day_proposal.sql`). This lane's block is 100 to 109. |
+| Migrations | **104** (`104_gc_work_order_guards.sql`: the crew-record and work-order-acceptance guards for the General contractor) and **105** (`105_work_day_proposal.sql`). This lane's block is 100 to 109. |
 | Effort, wall clock, provider wait, user wait | Not measured |
 | Cost | $0: no paid service, purchase or paid tier, no package added. |
 | Legal audit | None needed: no customer document, rule pack, clock value or paperwork wording changes. |

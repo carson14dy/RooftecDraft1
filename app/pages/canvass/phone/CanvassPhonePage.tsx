@@ -29,7 +29,12 @@ const SIGN_OUT_ITEM = '[data-sh-pop="PG-PROF"] a[role="menuitem"]';
 const SIGN_IN = "/sign-in?next=%2Fcanvass%2Fphone";
 const TOAST_MS = 5000;
 const RETRY_CAP_MS = 5 * 60_000;
+const READ_RETRY_MS = 30_000;
 
+/** What a read of the doors answer settled: who is signed in (only when the server just said so) and whether a later try could still work. */
+type Read = { mid: string | null; again: boolean };
+
+type SyncOpts = { force?: boolean; probe?: boolean };
 type Popup = "PGPROF" | "PGHELP" | "PGASK" | "P100" | null;
 
 function Walk({ who }: { who: Who }) {
@@ -66,6 +71,8 @@ export function CanvassPhonePage() {
 
   const store = useRef<CanvassStore | null>(null);
   const flight = useRef(false);
+  const rerun = useRef<{ force: boolean } | null>(null);
+  const syncRef = useRef<(o?: SyncOpts) => Promise<void>>(async () => undefined);
   const noteBusy = useRef(false);
   const trigger = useRef<Element | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -93,8 +100,11 @@ export function CanvassPhonePage() {
     }
   }, []);
 
-  /** Reads the doors answer, stores it and draws it. 403 is "not offered" and clears the stored doors; 401 asks for a sign-in. */
-  const refresh = useCallback(async (): Promise<void> => {
+  /**
+   * Reads the doors answer, stores it and draws it. 403 is "not offered" and clears the stored doors; 401 asks for a sign-in.
+   * Returns who the server says is signed in: only a fresh "ok" answer names anyone, and only that name may start a send.
+   */
+  const refresh = useCallback(async (): Promise<Read> => {
     const r = await fetchPhone();
     if (r.status === "ok") {
       let doors: StoredDoors;
@@ -105,7 +115,7 @@ export function CanvassPhonePage() {
           doors = pickDoors(r.data); // the phone's storage failed: the walk still draws from this answer
         } catch {
           setRead("unavailable");
-          return;
+          return { mid: null, again: true };
         }
         setStoreOpen(false);
       }
@@ -123,6 +133,7 @@ export function CanvassPhonePage() {
         shellSaved.current = true;
         void saveCanvassShell();
       }
+      return { mid: doors.me.membershipId, again: false };
     } else if (r.status === "denied") {
       try {
         await store.current?.clearDoors();
@@ -131,20 +142,28 @@ export function CanvassPhonePage() {
       }
       setStored(null);
       setRead("denied");
+      return { mid: null, again: false };
     } else if (r.status === "signin") {
       setRead("signin");
       setNeedsSignIn(true);
-    } else {
-      setRead("unavailable");
-      if (r.network) setNetFail(true);
+      return { mid: null, again: false };
     }
+    setRead("unavailable");
+    if (r.network) setNetFail(true);
+    return { mid: null, again: true };
   }, []);
 
-  /** Sends the signed-in member's queue. One run at a time: the four triggers must never post an item twice. */
-  const runSync = useCallback(async (force = false): Promise<void> => {
+  /**
+   * Sends one member's queue, and only the member the server's own fresh answer just named (`mid`; never the cached doors' member). One run at a time:
+   * the triggers must never post an item twice. A trigger that arrives during a run is not lost: the run goes again when it ends.
+   */
+  const runSync = useCallback(async (mid: string, force = false): Promise<void> => {
     const s = store.current;
-    const mid = live.current.stored?.me.membershipId;
-    if (!s || !mid || flight.current || !live.current.online) return;
+    if (!s) return;
+    if (flight.current) {
+      rerun.current = { force: force || (rerun.current?.force ?? false) };
+      return;
+    }
     flight.current = true;
     setSending(true);
     try {
@@ -174,14 +193,48 @@ export function CanvassPhonePage() {
       }
       clearTimeout(retryTimer.current);
       const waits = afterOut.filter((i) => i.membershipId === mid && i.nextTryAt).map((i) => Date.parse(i.nextTryAt!) - Date.now());
-      if (sum.kept > 0 && !sum.needsSignIn && waits.length) retryTimer.current = setTimeout(() => void runSync(), Math.min(Math.max(...[Math.min(...waits)], 1000), RETRY_CAP_MS));
+      if (sum.kept > 0 && !sum.needsSignIn && waits.length) retryTimer.current = setTimeout(() => void syncRef.current({ probe: true }), Math.min(Math.max(...[Math.min(...waits)], 1000), RETRY_CAP_MS));
     } catch {
       // the store failed mid-run: the queue is read again at the next trigger
     } finally {
       flight.current = false;
       setSending(false);
+      if (rerun.current) {
+        const again = rerun.current;
+        rerun.current = null;
+        void syncRef.current({ force: again.force, probe: true });
+      }
     }
   }, [refresh, say]);
+
+  /**
+   * The one way every trigger (start, signal back, page in front, Try again, a saved door result, a waiting retry) sends the queue: read who is signed
+   * in from the server first, then send that member's items. With no fresh answer (no signal) nothing is sent and a later read tries again, so a queue
+   * is never sent under a session it was not saved for, and never left waiting with no retry.
+   */
+  const syncNow = useCallback(async ({ force = false, probe = false }: SyncOpts = {}): Promise<void> => {
+    if (!store.current || (!probe && !live.current.online) || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+    if (flight.current) {
+      rerun.current = { force: force || (rerun.current?.force ?? false) };
+      return;
+    }
+    const r = await refresh();
+    if (r.mid) {
+      await runSync(r.mid, force);
+      return;
+    }
+    clearTimeout(retryTimer.current);
+    if (r.again) {
+      let waiting = false;
+      try {
+        waiting = ((await store.current.listOutbox()).length > 0);
+      } catch {
+        // the store failed: the queue is read again at the next trigger
+      }
+      if (waiting) retryTimer.current = setTimeout(() => void syncRef.current({ probe: true }), READ_RETRY_MS);
+    }
+  }, [refresh, runSync]);
+  syncRef.current = syncNow;
 
   // ---- start: the stored doors draw first, then the signal is read
   useEffect(() => {
@@ -206,10 +259,7 @@ export function CanvassPhonePage() {
       } catch {
         setStoreOpen(false);
       }
-      if (navigator.onLine !== false) {
-        await refresh();
-        await runSync();
-      }
+      if (navigator.onLine !== false) await syncNow({ probe: true });
     })();
     void readWho().then((w) => {
       if (alive) setWho(w);
@@ -220,7 +270,7 @@ export function CanvassPhonePage() {
       clearTimeout(toastTimer.current);
       clearTimeout(retryTimer.current);
     };
-  }, [refresh, runSync]);
+  }, [syncNow]);
 
   // ---- sync triggers: the signal returns, the page comes back to the front
   useEffect(() => {
@@ -229,11 +279,11 @@ export function CanvassPhonePage() {
       setNetFail(false);
       live.current.online = true;
       // The signal is back: send now, not when an earlier backoff (up to an hour) runs out.
-      void runSync(true).then(() => refresh());
+      void syncNow({ force: true });
     };
     const off = () => setNetOn(false);
     const visible = () => {
-      if (document.visibilityState === "visible" && navigator.onLine !== false) void runSync();
+      if (document.visibilityState === "visible" && navigator.onLine !== false) void syncNow({ probe: true });
     };
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
@@ -243,7 +293,7 @@ export function CanvassPhonePage() {
       window.removeEventListener("offline", off);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [refresh, runSync]);
+  }, [syncNow]);
 
   // ---- the door on screen
   const mine = stored?.me.membershipId ?? "";
@@ -342,9 +392,9 @@ export function CanvassPhonePage() {
     if (status === "inspection_booked") setLeadOffer((p) => new Set(p).add(id));
     else if (nextId) pick(nextId);
     say(status === "do_not_knock" ? S("Do not knock saved on {1}, on this phone.", shortId(id)) : S("Saved on {1}, on this phone.", shortId(id)));
-    void runSync();
+    void syncNow();
     return null;
-  }, [mineOut, mineHeld, sent, sending, liveAt, reload, pick, say, runSync]);
+  }, [mineOut, mineHeld, sent, sending, liveAt, reload, pick, say, syncNow]);
 
   const saveNote = useCallback(async (id: string) => {
     if (noteBusy.current || !live.current.online) return;
@@ -380,7 +430,7 @@ export function CanvassPhonePage() {
         setNetFail(false);
         setNetOn(navigator.onLine !== false);
         live.current.online = navigator.onLine !== false;
-        void runSync(true).then(() => refresh());
+        void syncNow({ force: true, probe: true });
         requestAnimationFrame(() => document.getElementById("pg-h1")?.focus());
       },
       openProfile: (e) => (popup === "PGPROF" ? closePopup() : openPopup("PGPROF", e)),

@@ -22,12 +22,12 @@ const PHONE = { width: 390, height: 800 };
 const AT = { lng: -96.8 + (RUN % 50) / 1000, lat: 43.72 };
 const NO_CONTACT_ACTIONS = /(?:tel|sms|mailto):/i;
 
-type Who = "owner" | "sales" | "nolic" | "gc" | "crew";
-const emails: Record<Who, string> = Object.fromEntries((["owner", "sales", "nolic", "gc", "crew"] as const).map((k) => [k, `a42c-${k}-${stamp}@rooftec.test`])) as Record<Who, string>;
+type Who = "owner" | "sales" | "sales2" | "nolic" | "gc" | "crew";
+const emails: Record<Who, string> = Object.fromEntries((["owner", "sales", "sales2", "nolic", "gc", "crew"] as const).map((k) => [k, `a42c-${k}-${stamp}@rooftec.test`])) as Record<Who, string>;
 const memberIds: Partial<Record<Who, string>> = {};
 let db: pg.Pool;
 let ownerApi: APIRequestContext;
-const ids = { d1: "", d2: "", dnk: "", d4: "", n1: "", n2: "" };
+const ids = { d1: "", d2: "", dnk: "", d4: "", n1: "", n2: "", s1: "", s2: "", s3: "" };
 const short = (id: string) => id.slice(0, 8);
 
 async function building(lat: number, lng: number): Promise<string> {
@@ -51,7 +51,7 @@ test.beforeAll(async ({ baseURL }) => {
   expect((await anon.post("/api/auth/reset-password", { data: { token: out.trim().split("\n").at(-1)!, newPassword: password } })).ok()).toBe(true);
   ownerApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, ...client(2) } });
   expect((await ownerApi.post("/api/auth/sign-in/email", { data: { email: emails.owner, password } })).ok()).toBe(true);
-  for (const [key, role] of [["sales", "estimator"], ["nolic", "estimator"], ["gc", "general_contractor"], ["crew", "crew"]] as const) {
+  for (const [key, role] of [["sales", "estimator"], ["sales2", "estimator"], ["nolic", "estimator"], ["gc", "general_contractor"], ["crew", "crew"]] as const) {
     const invite = await ownerApi.post("/api/members", { data: { email: emails[key], name: `A42c ${key}`, role } });
     expect(invite.status(), await invite.text()).toBe(201);
     const body = (await invite.json()) as { setPasswordToken: string; member: { id: string } };
@@ -67,12 +67,19 @@ test.beforeAll(async ({ baseURL }) => {
   ids.d4 = await building(AT.lat, AT.lng + 0.0009);
   ids.n1 = await building(AT.lat + 0.001, AT.lng);
   ids.n2 = await building(AT.lat + 0.001, AT.lng + 0.0003);
+  // Three doors for a second licensed Sales member (a phone shared by two people, or one person signing in again).
+  ids.s1 = await building(AT.lat + 0.002, AT.lng);
+  ids.s2 = await building(AT.lat + 0.002, AT.lng + 0.0003);
+  ids.s3 = await building(AT.lat + 0.002, AT.lng + 0.0006);
   const assign = async (b: string, who: Who) =>
     expect((await ownerApi.post(`/api/canvass/buildings/${b}/events`, { data: { idempotencyKey: randomUUID(), kind: "assign", assignedTo: memberIds[who] } })).status()).toBe(201);
   for (const b of [ids.d1, ids.d2, ids.dnk, ids.d4]) await assign(b, "sales");
   for (const b of [ids.n1, ids.n2]) await assign(b, "nolic");
-  const lic = await ownerApi.post("/api/canvass/licences", { data: { membershipId: memberIds.sales, licenceNumber: `PL-A42C-${RUN}`, expiresOn: null } });
-  expect(lic.status()).toBe(201);
+  for (const b of [ids.s1, ids.s2, ids.s3]) await assign(b, "sales2");
+  for (const [who, tag] of [["sales", "A42C"], ["sales2", "A42D"]] as const) {
+    const lic = await ownerApi.post("/api/canvass/licences", { data: { membershipId: memberIds[who], licenceNumber: `PL-${tag}-${RUN}`, expiresOn: null } });
+    expect(lic.status()).toBe(201);
+  }
   // Sales marks the third door Do not knock through the API with their own session.
   const sales = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, ...client(3) } });
   expect((await sales.post("/api/auth/sign-in/email", { data: { email: emails.sales, password } })).ok()).toBe(true);
@@ -99,6 +106,18 @@ async function open(browser: Browser, baseURL: string | undefined, who: Who, n: 
   await page.waitForURL((u) => !u.pathname.startsWith("/sign-in"));
   return { ctx, page, errors };
 }
+
+/** Signs a member in on a page of the context (the form, as a person would). */
+async function signInOn(page: Page, who: Who) {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(emails[who]);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith("/sign-in"));
+}
+
+/** The phone's calls to the server fail while the browser still says it is online (a weak signal): doors are read from the phone's own store. */
+const noSignal = (page: Page) => page.route(/\/api\/canvass\/(phone|buildings)/, (route) => route.abort("connectionfailed"));
 
 /** Everything in one store of the phone's own database, or null when the database or the store does not exist (it is never created here). */
 async function readStore(page: Page, store: "doors" | "outbox" | "held"): Promise<unknown[] | null> {
@@ -134,6 +153,7 @@ async function ready(page: Page, firstDoor: string) {
   await expect.poll(() => page.evaluate(async () => (await caches.has("canvass-phone-shell-v1")) && (await (await caches.open("canvass-phone-shell-v1")).keys()).length > 0), { timeout: 20_000 }).toBe(true);
 }
 
+const actorOf = async (email: string) => (await db.query<{ id: string }>("select id from auth_user where email = $1", [email])).rows[0]!.id;
 const eventsOf = async (building: string) =>
   (await db.query<{ status: string; idempotency_key: string }>("select status, idempotency_key from canvass_event where building_id = $1 and kind = 'status' order by seq", [building])).rows;
 
@@ -318,3 +338,110 @@ for (const [who, n] of [["gc", 15], ["crew", 16]] as const) {
     }
   });
 }
+
+test("a queue saved for one member is never sent under another member's session, and the next member's own results are sent", async ({ browser, baseURL }) => {
+  // The phone is shared: A's session ends with no sign-out, B signs in, and the page asks the server who is signed in before it sends anything.
+  const { ctx, page, errors } = await open(browser, baseURL, "sales", 17);
+  try {
+    await page.goto("/canvass/phone");
+    await ready(page, ids.d4);
+    await noSignal(page);
+    await row(page, ids.d4).click();
+    await expect(doorSheet(page)).toContainText(short(ids.d4));
+    await tile(page, "Not interested").click();
+    await expect(row(page, ids.d4)).toContainText("On this phone");
+    const queued = (await readStore(page, "outbox")) as Array<{ id: string; membershipId: string; buildingId: string }>;
+    expect(queued.map((q) => q.buildingId)).toEqual([ids.d4]);
+    expect(queued[0]!.membershipId).toBe(memberIds.sales);
+    const key = queued[0]!.id;
+
+    // A's session ends (cookies gone, no sign-out: A's doors stay in the phone's store), and B signs in on another tab.
+    await ctx.clearCookies();
+    const tab = await ctx.newPage();
+    await signInOn(tab, "sales2");
+    await tab.close();
+
+    // The signal is back for A's page: the server answers B's doors, and A's queue is not sent.
+    await page.unroute(/\/api\/canvass\/(phone|buildings)/);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(row(page, ids.s1)).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(2500);
+    expect((await db.query("select 1 from canvass_event where idempotency_key = $1", [key])).rowCount).toBe(0);
+    expect((await readStore(page, "outbox") as Array<{ id: string }>).map((q) => q.id)).toEqual([key]);
+    expect(await readStore(page, "held")).toEqual([]);
+    await expect(row(page, ids.d4)).toHaveCount(0);
+
+    // B's own result is sent, recorded as B, and A's item still waits for A.
+    await row(page, ids.s1).click();
+    await expect(doorSheet(page)).toContainText(short(ids.s1));
+    await tile(page, "No answer").click();
+    await expect.poll(async () => (await eventsOf(ids.s1)).map((e) => e.status), { timeout: 30_000 }).toEqual(["no_answer"]);
+    const b = await db.query<{ actor: string }>("select actor from canvass_event where building_id = $1 and kind = 'status'", [ids.s1]);
+    expect(b.rows[0]!.actor).toBe(await actorOf(emails.sales2));
+    expect((await readStore(page, "outbox") as Array<{ id: string }>).map((q) => q.id)).toEqual([key]);
+    expect((await db.query("select 1 from canvass_event where idempotency_key = $1", [key])).rowCount).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("after a sign-out and a new sign-in the member's queue is sent at the page's start", async ({ browser, baseURL }) => {
+  // The doors store is empty after a sign-out, so the start must learn who is signed in from the server before it sends.
+  const { ctx, page, errors } = await open(browser, baseURL, "sales2", 18);
+  try {
+    await page.goto("/canvass/phone");
+    await ready(page, ids.s2);
+    await noSignal(page);
+    await row(page, ids.s2).click();
+    await expect(doorSheet(page)).toContainText(short(ids.s2));
+    await tile(page, "No answer").click();
+    await expect(row(page, ids.s2)).toContainText("On this phone");
+    const key = ((await readStore(page, "outbox")) as Array<{ id: string }>)[0]!.id;
+    await page.unroute(/\/api\/canvass\/(phone|buildings)/);
+    expect(await eventsOf(ids.s2)).toEqual([]);
+    // Sign out (the doors go, the queue stays), then sign in again: the page starts with no stored doors and sends.
+    await page.locator("#pg-me-b").click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.waitForURL(/\/sign-in/);
+    expect(await readStore(page, "doors")).toEqual([]);
+    expect(((await readStore(page, "outbox")) as Array<{ id: string }>).map((q) => q.id)).toEqual([key]);
+    await page.getByLabel("Email").fill(emails.sales2);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.waitForURL(/\/canvass\/phone/);
+    await expect.poll(async () => (await eventsOf(ids.s2)).map((e) => e.idempotency_key), { timeout: 30_000 }).toEqual([key]);
+    await expect.poll(async () => ((await readStore(page, "outbox")) ?? []).length, { timeout: 30_000 }).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("a request that never answers does not block the next send", async ({ browser, baseURL }) => {
+  const { ctx, page, errors } = await open(browser, baseURL, "sales2", 19);
+  try {
+    await page.goto("/canvass/phone");
+    await ready(page, ids.s3);
+    let posts = 0;
+    await page.route(new RegExp(`/api/canvass/buildings/${ids.s3}/events`), (route) => {
+      posts++;
+      if (posts === 1) return; // the first send is never answered
+      void route.continue();
+    });
+    await row(page, ids.s3).click();
+    await expect(doorSheet(page)).toContainText(short(ids.s3));
+    await tile(page, "No answer").click();
+    await expect.poll(() => posts, { timeout: 10_000 }).toBe(1);
+    expect(await eventsOf(ids.s3)).toEqual([]);
+    // The limit (30 s) ends the wait as a network error: the item is kept with a backoff and the page is free to send again.
+    await expect.poll(async () => ((await readStore(page, "outbox")) as Array<{ attempts: number }>)[0]?.attempts, { timeout: 60_000 }).toBe(1);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(async () => (await eventsOf(ids.s3)).length, { timeout: 30_000 }).toBe(1);
+    await expect.poll(async () => ((await readStore(page, "outbox")) ?? []).length, { timeout: 30_000 }).toBe(0);
+    expect(posts).toBeGreaterThanOrEqual(2);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});

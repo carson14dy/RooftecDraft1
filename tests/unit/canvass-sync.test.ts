@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createMemoryCanvassStore } from "../../app/lib/canvass-store";
-import { decide, enqueue, type FetchFn, sync } from "../../app/lib/canvass-sync";
+import { decide, enqueue, type FetchFn, sync, withTimeout } from "../../app/lib/canvass-sync";
 
 const reply = (status: number, body: unknown = {}) => ({ status, json: async () => body });
 const scripted = (...answers: Array<ReturnType<typeof reply> | Error>) => {
@@ -162,5 +162,47 @@ describe("sync", () => {
     expect(calls.map((c) => c.url)).toEqual(["/api/canvass/buildings/b1/events"]);
     expect(r).toMatchObject({ sent: 1, othersWaiting: 1 });
     expect((await s.listOutbox()).map((i) => i.membershipId)).toEqual(["m2"]);
+  });
+});
+
+describe("withTimeout", () => {
+  afterEach(() => vi.useRealTimers());
+  /** A sender that never answers, and rejects only when its request is aborted (as fetch does). */
+  const stalled: FetchFn = (_url, init) => new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+
+  it("a request that never answers is aborted at the limit and sync keeps the item with a backoff", async () => {
+    vi.useFakeTimers();
+    const s = createMemoryCanvassStore();
+    await enqueue(s, { membershipId: "m1", buildingId: "b1", status: "interested" });
+    let done = false;
+    const run = sync(s, withTimeout(stalled, 30_000), "m1", () => Date.now()).then((r) => ((done = true), r));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    const r = await run;
+    expect(r).toMatchObject({ sent: 0, held: 0, kept: 1, needsSignIn: false });
+    const [item] = await s.listOutbox();
+    expect(item!.attempts).toBe(1);
+    expect(item!.nextTryAt).not.toBeNull();
+  });
+
+  it("passes an answer through, and the abort does not touch a finished request", async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const fn = withTimeout(async (_url, init) => ((signal = init.signal), reply(201)), 30_000);
+    const res = await fn("/x", { method: "POST", headers: {}, body: "{}" });
+    expect(res.status).toBe(201);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(signal?.aborted).toBe(false);
+  });
+
+  it("an error answer whose body never arrives is aborted too", async () => {
+    vi.useFakeTimers();
+    const fn = withTimeout(async (_url, init) => ({ status: 500, json: () => new Promise((_r, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted")))) }), 30_000);
+    const res = await fn("/x", { method: "POST", headers: {}, body: "{}" });
+    const body = res.json();
+    const caught = body.then(() => "answered", () => "rejected");
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(await caught).toBe("rejected");
   });
 });

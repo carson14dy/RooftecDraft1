@@ -5,10 +5,41 @@
 import type { CanvassStore, OutboxItem } from "./canvass-store";
 import { linkBackoffMs } from "./uploader";
 
-export type FetchFn = (url: string, init: { method: "POST"; headers: Record<string, string>; body: string; credentials?: "same-origin" }) => Promise<{
+export type FetchFn = (url: string, init: { method: "POST"; headers: Record<string, string>; body: string; credentials?: "same-origin"; signal?: AbortSignal }) => Promise<{
   status: number;
   json(): Promise<unknown>;
 }>;
+
+/** How long one send may take before it is given up as a network error (kept, and tried again after a backoff). */
+export const SEND_TIMEOUT_MS = 30_000;
+
+/**
+ * Wraps a sender so that no request can stall for ever: after `ms` the request is aborted and the call rejects, which sync() treats as a network error
+ * (decide(null): keep, back off). The timer also covers reading the error body, and is cleared as soon as a successful answer has arrived.
+ */
+export function withTimeout(fetchFn: FetchFn, ms: number = SEND_TIMEOUT_MS): FetchFn {
+  return async (url, init) => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      const res = await fetchFn(url, { ...init, signal: ctl.signal });
+      if (res.status < 400) clearTimeout(timer);
+      return {
+        status: res.status,
+        json: async () => {
+          try {
+            return await res.json();
+          } finally {
+            clearTimeout(timer);
+          }
+        },
+      };
+    } catch (e) {
+      clearTimeout(timer);
+      throw e;
+    }
+  };
+}
 
 export type Decision =
   | { action: "remove" }

@@ -134,6 +134,9 @@ describe("where the job stands, by role", () => {
     expect(roleWord("general_contractor")).toBe("General contractor");
     expect(roleWord("Sam Sample")).toBe("Sam Sample");
     expect(daysInText("No clock")).toBe("No clock");
+    // The server writes the accepted day as an ISO date ("Quote v1, accepted 2026-12-12"); the job file writes it as the page writes days.
+    const acc = bag({ data: data({}, { file: [{ k: "Accepted version", v: "Quote v1, accepted 2026-12-12" }] }) });
+    expect((acc.pgFile as Array<{ v: string }>).map((r) => r.v)).toEqual(["Quote v1, accepted Dec 12, 2026"]);
   });
 
   it("says the balance is unknown only when the word is Unknown, and says there is no schedule only where the Owner's file says it", () => {

@@ -270,7 +270,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   const FILE_TAB: Record<string, string> = { "Accepted version": "quote", Quote: "quote", Contract: "agreement", "Change order": "quote", Measured: "measure", Collected: "payments", Balance: "payments", Crew: "production" };
   const file = o.file.map((r) => {
     const to = gc || !FILE_TAB[r.k] || !mayOpen(FILE_TAB[r.k]!) ? "" : tabHref(FILE_TAB[r.k]!);
-    return { k: r.k, v: fileValueText(r.v), href: to, plain: !to };
+    return { k: r.k, v: daysInText(fileValueText(r.v)), href: to, plain: !to };
   });
   const files = o.files.map((f) => {
     const kindWord = KIND_WORD[f.kind] ?? cap(f.kind);

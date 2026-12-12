@@ -79,16 +79,16 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
     // The paper is rendered once, in the transaction that prepares it (a trigger refuses a second one), so the forged rows go in with
     // triggers off (session_replication_role = replica) inside a transaction that is rolled back; check constraints still run.
-    const forge = async (schema: string, record: string | null, kind = "notice") => {
+    const forge = async (schema: string, record: string | null, kind = "notice", asKind = kind) => {
       const c = await w.pool.connect();
       try {
         await c.query("begin");
         await c.query("set local session_replication_role = replica");
         await c.query(
           `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256, wording_record, created_by, created_xact)
-           select company_id, agreement_id, kind, $2, document_json, document_json_sha256, pdf, byte_size, sha256, $3::jsonb, created_by, created_xact
+           select company_id, agreement_id, $5, $2, document_json, document_json_sha256, pdf, byte_size, sha256, $3::jsonb, created_by, created_xact
              from agreement_document where agreement_id = $1 and kind = $4`,
-          [ag.id, schema, record, kind],
+          [ag.id, schema, record, kind, asKind],
         );
       } finally {
         await c.query("rollback");
@@ -103,6 +103,8 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     await expect(forge("rooftec.contract/2", null, "contract")).rejects.toThrow(/contract_2_wording/);
     await expect(forge("rooftec.contract/2", "[]", "contract")).rejects.toThrow(/contract_2_wording/);
     await expect(forge("rooftec.contract/2", '[{"kind":"agreement"}]', "notice")).rejects.toThrow(/kind_schema/);
+    // An execution record still printed by the line renderer carries no record: `line_papers_no_wording` (copied from the contract row as an execution record).
+    await expect(forge("rooftec.execution-record/1", '[{"kind":"execution_record"}]', "contract", "execution_record")).rejects.toThrow(/line_papers_no_wording/);
     // A record that is not a list is refused (a notice row's own checks or `wording_record_shape` name it; every one refuses it).
     await expect(forge("rooftec.cancellation-notice/2", '{"a":1}')).rejects.toThrow(/notice_2_wording/);
   });

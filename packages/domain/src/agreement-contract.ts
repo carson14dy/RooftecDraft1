@@ -123,7 +123,8 @@ function adjustPrinted(text: string, c: ContractDocument, data: TemplateData): s
   const terms = c.terms.filter((t) => TERMS_LINES.some((re) => re.test(t)));
   if (terms.length !== TERMS_LINES.length) throw new Error("The contract is missing its refund or restocking term");
   if (!out.includes(`\n${SIGNATURES_HEADING}`)) throw new Error("The agreement template's signatures heading is missing");
-  return out.replace(`${SIGNATURES_HEADING}`, `## Terms\n\n${terms.join("\n\n")}\n\n${SIGNATURES_HEADING}`);
+  // Anchored at the start of a line, with a replacer function so no `$` in a term is read as a pattern.
+  return out.replace(`\n${SIGNATURES_HEADING}`, () => `\n## Terms\n\n${terms.join("\n\n")}\n\n${SIGNATURES_HEADING}`);
 }
 
 /** The template data of the contract, before the fingerprint. */

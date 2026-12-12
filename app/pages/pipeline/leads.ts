@@ -1,6 +1,9 @@
 // The Pipeline's lead work list and the board's opportunity cards (A27b), as pure functions. Opportunity leads are the open inquiries of
 // GET /api/inquiries (A19); a lead job is a job in a Leads step of GET /api/pipeline. No sample text: a missing fact reads "unknown" or
 // "not recorded", never a made-up value and never zero (invariant 6).
+import type { ReactNode } from "react";
+
+import { typedText } from "../../ui/runtime";
 import type { PipelineRow } from "../../../server/pipeline";
 import { whenText } from "../dashboard/bag";
 
@@ -35,10 +38,11 @@ export const NO_PERSON_AVATAR = "background:#F1F4F7;color:#3B4A5A";
 export function oppRow(q: InquiryIn, file: ((e: unknown) => void) | null): Record<string, unknown> {
   const lead = q.addressLine ? q.addressLine : "No address yet";
   const where = q.city ?? "";
+  // The address and the city were typed: they stay as typed in Español. "No address yet" is the app's word.
   const red = waitRed(q.waitBusinessMinutes);
   const timer = q.waitBusinessMinutes !== null && Number.isFinite(q.waitBusinessMinutes) && q.waitBusinessMinutes >= 0;
   return {
-    isOpp: true, isJob: false, id: "", lead, where, source: sourceLabel(q.sourceKind),
+    isOpp: true, isJob: false, id: "", lead: q.addressLine ? typedText(q.addressLine) : lead, where: where ? typedText(where) : "", source: sourceLabel(q.sourceKind),
     wait: waitText(q.waitBusinessMinutes), timer, noTimer: !timer, red, waitCls: "pg-wt" + (red ? " is-red" : ""),
     last: "Not recorded", visit: "Not recorded", acc: "Needs a person", ini: "?", avs: NO_PERSON_AVATAR,
     act: false, canText: false, canFile: !!file, fileAria: `File as a lead: ${lead}${where ? `, ${where}` : ""}`, file: file ?? (() => {}),
@@ -58,7 +62,7 @@ export function visitText(iso: string | null | undefined, zone?: string): string
 }
 
 /** One job in a Leads step (legacy jobLead): its last contact and next visit come from the call log and the appointments; its source and first-reply wait have no source on the row, so they read unknown. */
-export function jobLeadRow(r: PipelineRow, p: { now: Date | null; zone?: string; go: string; lead: string; acc: string; ini: string; avs: string }): Record<string, unknown> {
+export function jobLeadRow(r: PipelineRow, p: { now: Date | null; zone?: string; go: string; lead: ReactNode; acc: string; ini: string; avs: string }): Record<string, unknown> {
   const last = r.lastContactAt && p.now ? whenText(r.lastContactAt, p.now, p.zone) : "";
   return {
     isOpp: false, isJob: true, id: r.jobNumber, lead: p.lead, go: p.go, source: "unknown", wait: "unknown", timer: false, noTimer: true, red: false, waitCls: "pg-wt",

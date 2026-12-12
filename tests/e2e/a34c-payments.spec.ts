@@ -385,9 +385,10 @@ test("the Commission card: the seller and the Owner read the job's commission, e
     const read = (await call("GET", `/api/projects/${projectId}/commission`)).body.commission;
     expect(read.lines).toEqual([]);
     await o.page.goto(`/projects/${projectId}/payments-next`);
-    const card = o.page.locator('section[data-s="commission"]');
-    await expect(card).toContainText("commission on this job");
-    await expect(card).toContainText("No payment has cleared yet.");
+    // No line, so no amount is unknown: the Owner's card (with its fixed "profit unknown" text) stays hidden; the People page keeps the commission.
+    await expect(o.page.locator("#sv-main")).toBeVisible();
+    await expect(o.page.locator('section[data-s="commission"]')).toHaveCount(0);
+    await expect(o.page.locator("#sv-main")).not.toContainText("Profit on the approved estimate");
   } finally {
     await o.ctx.close();
   }

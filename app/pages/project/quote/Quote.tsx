@@ -278,7 +278,7 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
           <ul className="kit-hist" aria-label={t("Hand-overs on record")}>
             {sent.map((s, i) => (
               <li key={i}>
-                <b>{s.name}</b> · {s.channel} · {s.status}
+                <b data-sh-nw>{s.name}</b> · {s.channel} · {s.status}
                 {s.note ? ` · ${s.note}` : ""}
                 {s.message ? <div className="kit-msgbox">{s.message}</div> : null}
                 {s.uri ? <a className="kit-act sv-f" href={s.uri}>{t("Open it")}</a> : null}
@@ -298,7 +298,7 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
             return (
               <div className="kit-fixed" key={c.projectContactId}>
                 <label className="sv-lab">
-                  {c.name}
+                  <span data-sh-nw>{c.name}</span>
                   <select className="sv-fld sv-f" value={ch} onChange={(e) => setChannels({ ...channels, [c.projectContactId]: e.target.value as Channel })}>
                     <option value="none">{t("Not this contact")}</option>
                     <option value="sms_carson_phone">{t("Text from my phone")}</option>

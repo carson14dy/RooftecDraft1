@@ -81,6 +81,18 @@ async function approvedProject() {
   return id;
 }
 
+/** A plain lead (no quote) with a source, optionally retired with a reason: the W8 counts' seeds. */
+async function plainLead(n: number, leadSource: string, retire?: string) {
+  const created = await ok("POST", "/api/projects", {
+    idempotencyKey: randomUUID(), workType: "replacement", leadSource, nextAction: "Call", nextActionDue: "2026-12-20",
+    contact: { name: "Counts Example", phone: "605-555-0482", consentText: true, email: `counts.${n}@example.test`, consentEmail: true },
+    property: { addressLine: `${n} Counts Ave`, city: "Sioux Falls", lat: 43.56, lng: -96.75, locationSource: "manual_pin" },
+  });
+  const id = created.project.id as string;
+  if (retire) await ok("POST", `/api/projects/${id}/retire`, { reason: retire, revision: created.project.revision }, 200);
+  return id;
+}
+
 /** An executed agreement (signed paper, oral notice): its signing windows are running. */
 async function executedAgreement(): Promise<{ projectId: string; agreementId: string }> {
   const id = await approvedProject();
@@ -138,6 +150,11 @@ test.beforeAll(async ({ baseURL: base }) => {
   await anon.dispose();
 
   ({ projectId, agreementId } = await executedAgreement());
+  // The W8 counts' seeds: a lead from a canvass, a yard sign lead retired as "No response" (the executed job above came from a referral; it has an
+  // approved and accepted quote).
+  const seedN = (stamp % 1000) * 10 + 7;
+  await plainLead(seedN, "canvass");
+  await plainLead(seedN + 1, "yard_sign", "no_response");
   jobNumber = `P-${(await db.query<{ job_number: number }>("select job_number from project where id = $1", [projectId])).rows[0]!.job_number}`;
   // A payment schedule of three, and the deposit invoiced: 3,000.00 is unpaid.
   await ok("POST", `/api/agreements/${agreementId}/payment-schedules`, { idempotencyKey: randomUUID(), deposit: DEPOSIT, progress: "3000.00", final: "3250.00", dueUpon: { deposit: "At signing", progress: "At material delivery", final: "At completion" } });
@@ -222,7 +239,34 @@ test("the Owner opens Reports and reads the seeded job's dates, receivables, age
     const q = main(page).locator('[data-s="quality"]');
     await expect(q.locator("tr", { hasText: "Median inquiry to first contact" })).toContainText(/\d+(\.\d)? min \(1 lead\)/);
     await expect(q.locator("tr", { hasText: "Arrival on site to approved document" })).toContainText("unknown: no events yet");
-    await expect(q.locator(".pg-sub2:visible")).toHaveCount(0);
+    // The three W8 count parts draw (the fix log, coverage and draft-against-measured stay off, by place).
+    await expect(q.locator(".pg-sub2:visible")).toHaveCount(3);
+    const srcPart = q.locator('[data-s="sources"]');
+    await expect(srcPart.locator("tbody tr", { hasText: "Referral" })).toContainText("1");
+    await expect(srcPart.locator("tbody tr", { hasText: "Canvass" }).locator("td")).toHaveText("1");
+    await expect(srcPart.locator("tbody tr", { hasText: "Yard sign" }).locator("td")).toHaveText("1");
+    await expect(srcPart.locator("tbody tr", { hasText: "Phone call" }).locator("td")).toHaveText("0");
+    await expect(srcPart.locator("tfoot td")).toHaveText("3");
+    await expect(srcPart.getByRole("link", { name: "Referral, 1 lead. Open the jobs from this source" })).toHaveAttribute("href", "/index#tab=jobs&source=referral");
+    await expect(srcPart.getByRole("link", { name: "Other" })).toHaveCount(0);
+    await expect(srcPart.locator("p:visible")).toHaveCount(0);
+    expect(await q.innerText()).not.toContain("12 Opportunity Leads");
+    // Quotes accepted of approved: the seeded job's quote, the server's own share words.
+    const quotes = (await ok("GET", "/api/counts/quotes", undefined, 200)) as { all: { name: string; approved: number; accepted: number; share: string }; byPerson: { name: string }[] };
+    expect(quotes.all).toMatchObject({ name: "All approved quotes", approved: 1, accepted: 1, share: "100%" });
+    const accPart = q.locator('[data-s="accepted"]');
+    await expect(accPart.locator("tfoot")).toContainText("All approved quotes");
+    await expect(accPart.locator("tfoot td")).toHaveText(["1", "1", "100%"]);
+    await expect(accPart.locator("tbody .pg-ghl")).toHaveText(["By person", "By lead source"]);
+    await expect(accPart.locator("tbody").nth(1).locator("tr:not(.pg-gh)")).toHaveCount(1);
+    await expect(accPart.locator("tbody").nth(1)).toContainText("Referral");
+    for (const p of quotes.byPerson) await expect(accPart.locator("tbody").first(), p.name).toContainText(p.name);
+    // Retired by reason: one "No response", the reasons in the server's order (never "Completed").
+    const retPart = q.locator('[data-s="retired"]');
+    await expect(retPart.locator("tbody tr", { hasText: "No response" }).locator("td")).toHaveText("1");
+    await expect(retPart.locator("tbody tr", { hasText: "Duplicate" }).locator("td")).toHaveText("0");
+    await expect(retPart.locator("tbody tr", { hasText: "Completed" })).toHaveCount(0);
+    await expect(retPart.locator("tfoot td")).toHaveText("1");
     await q.locator("tr", { hasText: "Median inquiry to first contact" }).getByRole("button", { name: /Open how it is counted/ }).click();
     await expect(page.locator('[data-sh-pop="PG-FIG"]')).toContainText("Median inquiry to first contact");
     await page.keyboard.press("Escape");
@@ -253,6 +297,12 @@ test("with the revenue switch on, the receivables total row draws and the CPA CS
     // The total is the server's company sum (this company's one receivable); unknown stays unknown, never $0.
     await expect(rec.locator("> .pg-tw tfoot")).toContainText(/\$[\d,]+\.\d\d|unknown/);
     await expect(rec).not.toContainText("Company totals are off for your role.");
+    // The W8 counts are counts, not company money: the same with the switch on.
+    await tab(page, "Speed and quality").click();
+    await expect(main(page).locator('[data-s="sources"] tfoot td')).toHaveText("3");
+    await expect(main(page).locator('[data-s="accepted"] tfoot td')).toHaveText(["1", "1", "100%"]);
+    await expect(main(page).locator('[data-s="retired"] tfoot td')).toHaveText("1");
+    await tab(page, "Receivables by job").click();
     await expect(rec.locator("> .pg-tw tfoot td:visible")).toHaveCount(1);
     await noSample(page);
 
@@ -293,6 +343,7 @@ async function withSwitch(role: string | null, body: (on: boolean) => Promise<vo
     }
   }
 }
+const COUNTS = ["/api/counts/sources", "/api/counts/quotes", "/api/counts/retired"];
 const CPA = "/api/reports/cpa-export.csv?from=2026-01-01&to=2026-12-31";
 
 test("Sales, the Project manager and the General contractor with no Reports level see the permission panel, with the revenue switch off and on; Crew are sent to their phone", async ({ browser }) => {
@@ -310,6 +361,7 @@ test("Sales, the Project manager and the General contractor with no Reports leve
         expect((await page.request.get("/api/receivables/unpaid-by-age")).status(), label).toBe(403);
         expect((await page.request.get("/api/margin/by-job")).status(), label).toBe(403);
         expect((await page.request.get(CPA)).status(), label).toBe(403);
+        for (const r of COUNTS) expect((await page.request.get(r)).status(), `${label} ${r}`).toBe(403);
       } finally {
         await ctx.close();
       }
@@ -338,6 +390,8 @@ test("a member with a stored Reports Read sees the Sales board, with the revenue
         const { ctx, page } = await signedIn(browser, who[key], n);
         const label = `${key}, switch ${on ? "on" : "off"}`;
         try {
+          const asked: string[] = [];
+          page.on("request", (r) => { if (r.url().includes("/api/counts/")) asked.push(r.url()); });
           await page.goto("/reports");
           const dates = main(page).locator('[data-s="dates"]');
           await expect(dates.locator("tbody tr", { hasText: "SD signing window ends" }), label).toContainText(jobNumber);
@@ -350,6 +404,10 @@ test("a member with a stored Reports Read sees the Sales board, with the revenue
             await expect(main(page).locator("table"), `${label}, ${name}`).toHaveCount(0);
           }
           await expect(main(page)).not.toContainText("Median inquiry to first contact");
+          // The three W8 count parts: "Owner only." with no request made for them, and the routes refuse this person.
+          await expect(main(page).locator('[data-s="sources"], [data-s="accepted"], [data-s="retired"]'), label).toHaveCount(0);
+          expect(asked, label).toEqual([]);
+          for (const r of COUNTS) expect((await page.request.get(r)).status(), `${label} ${r}`).toBe(403);
           await noSample(page);
           // The reads behind the Owner's sections refuse this person, the CPA export too.
           expect((await page.request.get("/api/receivables/by-job")).status(), label).toBe(403);
@@ -367,6 +425,25 @@ test("a member with a stored Reports Read sees the Sales board, with the revenue
   }
 });
 
+test("a count part whose read failed or was refused says so in its own part and draws no table; the others still draw", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 19);
+  try {
+    await page.route("**/api/counts/quotes", (r) => r.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    await page.route("**/api/counts/retired", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden", message: "no" }) }));
+    await page.goto("/reports#quality");
+    const q = main(page).locator('[data-s="quality"]');
+    await expect(q.locator('[data-s="sources"] tfoot td')).toHaveText("3");
+    await expect(main(page).getByRole("alert").filter({ hasText: "Quotes accepted of quotes approved cannot be shown right now. That is not the same as none." })).toBeVisible();
+    await expect(main(page).getByRole("alert").filter({ hasText: "Only the Owner or an Admin reads Retired jobs by reason." })).toBeVisible();
+    await expect(q.locator('[data-s="accepted"] table')).toBeHidden();
+    await expect(q.locator('[data-s="retired"] table')).toBeHidden();
+    await expect(main(page).getByRole("alert").filter({ hasText: "Leads by source" })).toHaveCount(0);
+    await noSample(page);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("in Español the labels read in Spanish, the undrawn parts stay undrawn and a job number is left as it is", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 16);
   try {
@@ -379,6 +456,14 @@ test("in Español the labels read in Spanish, the undrawn parts stay undrawn and
     await expect(rec.locator('[data-s="aging"] tfoot')).toContainText("1 factura");
     await expect(main(page).locator(".pg-hd .pg-hdt > p")).toBeHidden();
     await expect(tab(page, "Cuentas por cobrar por trabajo")).toBeVisible();
+    // The W8 count parts: the words read in Spanish, a person's name stays as typed.
+    await tab(page, "Rapidez y calidad").click();
+    const q = main(page).locator('[data-s="quality"]');
+    await expect(q.locator('[data-s="sources"] tbody tr', { hasText: "Recomendación" }).locator("td")).toHaveText("1");
+    await expect(q.locator('[data-s="retired"] tbody tr', { hasText: "Sin respuesta" }).locator("td")).toHaveText("1");
+    await expect(q.locator('[data-s="accepted"] tbody .pg-ghl')).toHaveText(["Por persona", "Por fuente de prospectos"]);
+    await expect(q.locator('[data-s="accepted"] tfoot th')).toHaveText("Todas las cotizaciones aprobadas");
+    await expect(q.locator('[data-s="accepted"] tbody').first()).toContainText("A48b sales");
     expect((await ctx.request.put("/api/me/language", { data: { language: "en" }, headers: { origin: baseURL } })).ok()).toBe(true);
   } finally {
     await ctx.close();

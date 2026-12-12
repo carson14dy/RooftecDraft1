@@ -2,7 +2,7 @@
 // server/index-lists.ts). Plain async functions over app/lib/api.ts (cookies, authorize() and View as apply); nothing is cached. A read answers
 // ready, denied (403: "Owner only."), or unavailable (anything else): a failed read is never "none" (invariant 6).
 import { api, ApiError } from "../../lib/api";
-import type { AgesBody, Level, Load, MarginBody, PaperworkBody, ReceivablesBody, TimersBody } from "./values";
+import type { AgesBody, Level, Load, MarginBody, PaperworkBody, QuotesBody, ReceivablesBody, RetiredBody, SourcesBody, TimersBody } from "./values";
 
 export async function load<T>(path: string): Promise<Load<T>> {
   try {
@@ -28,6 +28,10 @@ export const loadReceivables = () => load<ReceivablesBody>("/api/receivables/by-
 export const loadAges = () => load<AgesBody>("/api/receivables/unpaid-by-age");
 export const loadMargin = () => load<MarginBody>("/api/margin/by-job");
 export const loadTimers = () => load<TimersBody>("/api/timers/by-job");
+// The W8 counts (server/count-reports.ts): Owner and Admin only, read for all time (the board has no period control yet).
+export const loadSources = () => load<SourcesBody>("/api/counts/sources");
+export const loadQuotes = () => load<QuotesBody>("/api/counts/quotes");
+export const loadRetired = () => load<RetiredBody>("/api/counts/retired");
 
 /** A CSV the server answers with: fetched (not a plain link), so a refusal is said and not shown as a page of JSON. Saves it as the server names it. */
 export async function downloadCsv(path: string, fallbackName: string): Promise<void> {

@@ -105,6 +105,9 @@ const PINNED_SHELL_WORDS: Record<string, string[]> = {
   // (tests/e2e/a49-settings.spec.ts proves it).
   "app/ui/generated/_pages/Settings.tsx": ["bell", "DeYoung"],
   "app/pages/settings/values.ts": ["bell"],
+  // A48b: the Reports page parts (_pages/Reports.tsx) hold the sample conflict line three times, in the fix, baseline and review sheets. The page
+  // gives those sheets no flag and never sets kitStale, so the line never reaches the DOM (tests/unit/reports-values.test.ts renders every state with all sheets open).
+  "app/ui/generated/_pages/Reports.tsx": ["DeYoung"],
 };
 /**
  * For a file listed here the word is allowed only on a line that holds one of these exact texts (A24 review), so a new
@@ -116,6 +119,7 @@ const PINNED_SHELL_TEXTS: Record<string, string[]> = {
   "app/ui/generated/SignIn.tsx": ['{"DeYoung Contracting · Sioux Falls"}', '{"Carson DeYoung · Owner · "}'],
   "app/ui/generated/_shell/Kit.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
   "app/ui/generated/_shell/Sheets.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
+  "app/ui/generated/_pages/Reports.tsx": ['{"This changed since you opened it. Carson DeYoung edited it at 10:09 am."}'],
   // The Settings lines the live page never draws (A49): the row warning (gated on a licence row that has a warning; none is built), the
   // popup's licence line, the conflict banner (drawn only on a conflict, which the page does not raise) and the A50 panes' lines.
   // A line now drawn live says "drawn live; true: <the source>"; a line the port gate wraps (tools/port/port.mjs GATED_PARTS) says it is gated;

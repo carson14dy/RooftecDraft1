@@ -1,0 +1,359 @@
+// A48b T1: the Reports values builder (app/pages/reports/values.ts) from fixture data: the sections by level, money and "unknown", the totals rows,
+// the unpaid-by-age counts, the margin rows, the two timers, per-section failure, and Page(v) and PageAfter(v) drawn from the bags with none of the
+// design's sample rows. Synthetic data only.
+import { readFileSync } from "node:fs";
+
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
+import { makeWords } from "../../app/lib/words";
+import {
+  AGES_DOWN_LINE, DENIED_LINK, DENIED_TEXT, DENIED_TITLE, DOWN_LINE, LINES, LIST_NAMES, LOADING, LOADING_LINE, medianOf, moneyText, OWNER_ONLY, REPORTS_UNDRAWN, reportsValues,
+  secFromHash, statusOf, whenText,
+  type AgesBody, type Level, type Load, type MarginBody, type Maybe, type PaperworkBody, type ReceivablesBody, type ReportsInput, type Sec, type TimersBody,
+} from "../../app/pages/reports/values";
+import { Page, PageAfter } from "../../app/ui/generated/_pages/Reports";
+import type { Bag } from "../../app/ui/runtime";
+import { parseHtml, selectAll, type MEl } from "../support/mini-select";
+
+const record: ViewerRecord = {
+  userId: "u1", id: "m1", name: "Test Owner", role: "owner_admin", isOwner: true, language: "en", companyId: "c1", companyName: "Example Roofing", companyRevision: 1,
+  teamId: "t1", teamName: "Team 1", companies: [], teams: [], revenueTotals: true,
+};
+const owner = viewerFrom(record);
+const sales = viewerFrom({ ...record, role: "estimator", isOwner: undefined });
+
+const known = (cents: string): Maybe => ({ known: true, cents });
+const unknown = (reason: string): Maybe => ({ known: false, cents: null, reason });
+const ready = <T,>(data: T): Load<T> => ({ state: "ready", data });
+
+const paperwork: PaperworkBody = {
+  rows: [
+    { kind: "sd_signing", jobId: "j1", jobNumber: "P-1061", label: "SD signing window ends", dueAt: "2026-12-14T20:47:00.000Z", dueDay: "2026-12-14", href: "/projects/j1/agreement" },
+    { kind: "ftc", jobId: "j1", jobNumber: "P-1061", label: "FTC cancellation window ends", dueAt: null, dueDay: "2026-12-16", href: "/projects/j1/agreement" },
+    { kind: "lien", jobId: "j2", jobNumber: "P-1062", label: "Lien deadline (provisional)", dueAt: null, dueDay: "2027-04-10", href: "/projects/j2/payments" },
+    { kind: "valid_until", jobId: "j3", jobNumber: "P-1063", label: "Quote valid until", dueAt: null, dueDay: null, unknownReason: "unset (CLK-10)", href: "/projects/j3/quote" },
+  ],
+};
+const receivables: ReceivablesBody = {
+  jobs: [
+    { jobId: "j1", jobNumber: "P-1061", receivable: known("300000") },
+    { jobId: "j2", jobNumber: "P-1062", receivable: unknown("ledger cannot be read") },
+  ],
+};
+const withTotal: ReceivablesBody = { ...receivables, outstandingTotal: unknown("a job's total is unknown") };
+const ages: AgesBody = { buckets: [{ key: "0-30", label: "0 to 30 days", count: 2 }, { key: "31-60", label: "31 to 60 days", count: 0 }, { key: "61-90", label: "61 to 90 days", count: 1 }, { key: "91+", label: "91 days or more", count: 0 }] };
+const margin: MarginBody = {
+  jobs: [
+    { jobId: "j1", jobNumber: "P-1061", contract: known("1000000"), direct: known("380000"), excise: unknown("excise factor not set"), overhead: unknown("overhead percent not set"), margin: unknown("excise factor not set") },
+    { jobId: "j2", jobNumber: "P-1062", contract: unknown("no price"), direct: unknown("a cost is unknown"), excise: unknown("x"), overhead: unknown("y"), margin: unknown("a cost is unknown") },
+  ],
+};
+const timers: TimersBody = {
+  rows: [
+    { jobId: "j1", jobNumber: "P-1061", firstContact: { recorded: true, minutes: 12 }, arrivalToApproval: { recorded: true, minutes: 90 } },
+    { jobId: "j2", jobNumber: "P-1062", firstContact: { recorded: true, minutes: 20 }, arrivalToApproval: { recorded: false, label: "not recorded" } },
+    { jobId: "j3", jobNumber: "P-1063", firstContact: { recorded: false, label: "not recorded" }, arrivalToApproval: { recorded: false, label: "not recorded" } },
+  ],
+};
+
+const input = (over: Partial<ReportsInput> = {}): ReportsInput => ({
+  viewer: owner, level: "full", sec: "dates", today: "2026-12-12",
+  paperwork: ready(paperwork), receivables: ready(receivables), ages: ready(ages), margin: ready(margin), timers: ready(timers), ...over,
+});
+const build = (over: Partial<ReportsInput> = {}) => reportsValues(input(over));
+const html = (over: Partial<ReportsInput> = {}, popups = false) => {
+  const v = build(over);
+  const after = popups ? { ...v, shp: { PGFIG: true, PGFIX: true, PGBASE: true, PGREV: true, P121: true, PGPERIOD: true } } : v;
+  return renderToStaticMarkup(createElement("div", null, Page(v), PageAfter(after)));
+};
+const tableText = (e: MEl): string => (e.nodeName === "#text" ? (e as unknown as { value: string }).value : (e.childNodes ?? []).map(tableText).join(" "));
+
+describe("money, hashes and medians", () => {
+  it("moneyText draws cents as dollars and an unknown as unknown with its reason, never $0", () => {
+    expect(moneyText(known("300000"))).toBe("$3,000.00");
+    expect(moneyText(known("123456789"))).toBe("$1,234,567.89");
+    expect(moneyText(known("5"))).toBe("$0.05");
+    expect(moneyText(known("-2500"))).toBe("-$25.00");
+    expect(moneyText(known("0"))).toBe("$0.00");
+    expect(moneyText(unknown("ledger cannot be read"))).toBe("unknown: ledger cannot be read");
+    expect(moneyText({ known: false, cents: null })).toBe("unknown");
+    expect(moneyText(null)).toBe("unknown");
+    expect(moneyText(undefined)).toBe("unknown");
+  });
+  it("secFromHash reads the section, and Canvass (no source) and anything else read as the first", () => {
+    expect(secFromHash("#receivables")).toBe("receivables");
+    expect(secFromHash("#quality&fig=first-contact")).toBe("quality");
+    expect(secFromHash("#exports")).toBe("exports");
+    for (const h of ["", "#", "#canvass", "#nope"]) expect(secFromHash(h), h).toBe("dates");
+  });
+  it("medianOf is null for none and never 0", () => {
+    expect(medianOf([])).toBeNull();
+    expect(medianOf([5])).toBe(5);
+    expect(medianOf([12, 20])).toBe(16);
+    expect(medianOf([1, 2])).toBe(1.5);
+  });
+  it("whenText words an instant with its time, a day alone, the FTC end at 11:59 pm and an unknown with its reason", () => {
+    const [sd, ftc, lien, valid] = [0, 1, 2, 3].map((n) => paperwork.rows[n]!) as [PaperworkBody["rows"][number], PaperworkBody["rows"][number], PaperworkBody["rows"][number], PaperworkBody["rows"][number]];
+    expect(whenText(sd, "America/Chicago")).toBe("Mon Dec 14, 2:47 pm");
+    expect(whenText(ftc, "America/Chicago")).toBe("Wed Dec 16, 11:59 pm");
+    expect(whenText(lien, "America/Chicago")).toBe("Sat Apr 10");
+    expect(whenText(valid, "America/Chicago")).toBe("unknown: unset (CLK-10)");
+  });
+});
+
+describe("the section by level", () => {
+  it("the Owner's board: Full draws the owner flags for the section on show", () => {
+    const v = build({ sec: "receivables" });
+    expect(v).toMatchObject({ pgOwner: true, pgDeny: false, pgSales: false, shPageOk: true, shPageDenied: false, pgIs: { receivables: true, dates: false } });
+    expect(v.pgTabs.map((t: Bag) => t.label)).toEqual(["Paperwork dates", "Receivables by job", "Margin by job", "Speed and quality", "Exports"]);
+    expect(v.pgTabs.filter((t: Bag) => t.cur === "page").map((t: Bag) => t.href)).toEqual(["#receivables"]);
+  });
+  it("Read (a stored Reports Read) is the Sales board: the dates draw, every other section says Owner only", () => {
+    expect(build({ level: "read", viewer: sales, sec: "dates" })).toMatchObject({ pgOwner: false, pgDeny: false, pgDatesAny: true });
+    for (const sec of ["receivables", "margin", "exports"] as Sec[]) expect(build({ level: "read", viewer: sales, sec }), sec).toMatchObject({ pgOwner: false, pgDeny: true, pgRec: [], pgMar: [], pgAgeTot: [], pgRecTot: [] });
+    const q = build({ level: "read", viewer: sales, sec: "quality" });
+    expect(q).toMatchObject({ pgOwner: false, pgSales: true, pgDeny: false, pgQReady: false, pgMine: { title: OWNER_ONLY, rows: [] } });
+  });
+  it("None is the permission panel and draws no section", () => {
+    const v = build({ level: "none", viewer: sales });
+    expect(v).toMatchObject({ shPageOk: false, shPageDenied: true, shPermTitle: DENIED_TITLE, shPermText: DENIED_TEXT, shPermLink: DENIED_LINK, shPermHref: "/", pgDates: [] });
+    expect(statusOf(input({ level: "none" }))).toBeNull();
+  });
+  it("while the level is out or could not be read, nothing of the board is drawn and the status says so (never none)", () => {
+    expect(build({ level: "loading" })).toMatchObject({ shPageOk: false, shPageDenied: false });
+    expect(build({ level: "unavailable" })).toMatchObject({ shPageOk: false, shPageDenied: false });
+    expect(statusOf(input({ level: "loading" }))).toEqual({ kind: "loading", text: LOADING_LINE, retry: false });
+    expect(statusOf(input({ level: "unavailable" }))).toEqual({ kind: "unavailable", text: DOWN_LINE, retry: true });
+  });
+  it("a section whose own route answered 403 says Owner only, whatever the level", () => {
+    for (const sec of ["receivables", "margin"] as const) {
+      const v = build({ sec, [sec]: { state: "denied" } });
+      expect(v, sec).toMatchObject({ pgOwner: false, pgDeny: true });
+    }
+    expect(build({ sec: "quality", timers: { state: "denied" } })).toMatchObject({ pgOwner: false, pgSales: true, pgDeny: false });
+  });
+  it("a read that failed or is out draws no rows and says so in the status line, per section", () => {
+    for (const [sec, key] of [["dates", "paperwork"], ["receivables", "receivables"], ["margin", "margin"], ["quality", "timers"]] as const) {
+      const failed = build({ sec, [key]: { state: "unavailable" } });
+      expect(failed, sec).toMatchObject({ pgOwner: false, pgDatesAny: false, pgDatesNone: false, pgRec: [], pgMar: [], pgAgeAny: false, pgAgeNone: false, pgQReady: false });
+      expect(statusOf(input({ sec, [key]: { state: "unavailable" } })), sec).toEqual({ kind: "unavailable", text: DOWN_LINE, retry: true });
+      expect(statusOf(input({ sec, [key]: LOADING })), sec).toEqual({ kind: "loading", text: LOADING_LINE, retry: false });
+    }
+    expect(statusOf(input({ sec: "dates", paperwork: { state: "denied" } }))).toEqual({ kind: "denied", text: OWNER_ONLY, retry: false });
+    expect(statusOf(input({ sec: "exports" }))).toBeNull();
+    expect(statusOf(input({ sec: "receivables", ages: { state: "unavailable" } }))).toEqual({ kind: "unavailable", text: AGES_DOWN_LINE, retry: true });
+    expect(statusOf(input({ sec: "dates" }))).toBeNull();
+    // A Sales board on a non-dates section has no status: the section says Owner only in its own place.
+    expect(statusOf(input({ level: "read", sec: "margin" }))).toBeNull();
+  });
+});
+
+describe("Paperwork dates", () => {
+  it("lists the server's rows in its order with the date, the source and no button or chip", () => {
+    const v = build();
+    expect(v.pgDates.map((r: Bag) => [r.job, r.what, r.when, r.srcLabel, r.src])).toEqual([
+      ["P-1061", "SD signing window ends", "Mon Dec 14, 2:47 pm", "Agreement", "/projects/j1/agreement"],
+      ["P-1061", "FTC cancellation window ends", "Wed Dec 16, 11:59 pm", "Agreement", "/projects/j1/agreement"],
+      ["P-1062", "Lien deadline (provisional)", "Sat Apr 10", "Payments", "/projects/j2/payments"],
+      ["P-1063", "Quote valid until", "unknown: unset (CLK-10)", "Quote", "/projects/j3/quote"],
+    ]);
+    expect(v.pgDates.every((r: Bag) => r.isBtn === false && r.hasChip === false && r.isText === true)).toBe(true);
+    expect(v).toMatchObject({ pgDatesAny: true, pgDatesNone: false, pgDAll: "true", pgDSoon: "false", pgAsOf: false });
+  });
+  it("Next 7 days keeps the dated rows from today to the seventh day, and an unknown date is not soon", () => {
+    const v = build({ ui: { soon: true } });
+    expect(v.pgDates.map((r: Bag) => r.job + " " + r.what)).toEqual(["P-1061 SD signing window ends", "P-1061 FTC cancellation window ends"]);
+    expect(v).toMatchObject({ pgDAll: "false", pgDSoon: "true", pgDatesAny: true });
+    const none = build({ ui: { soon: true }, today: "2026-12-01" });
+    expect(none).toMatchObject({ pgDatesAny: false, pgDatesNone: true });
+    expect(build({ paperwork: ready({ rows: [] }) })).toMatchObject({ pgDatesAny: false, pgDatesNone: true });
+  });
+});
+
+describe("Receivables, unpaid invoices by age and Margin", () => {
+  it("draws a job's receivable only: dollars, or unknown with its reason, never $0; no company total without outstandingTotal", () => {
+    const v = build({ sec: "receivables" });
+    expect(v.pgRec.map((r: Bag) => [r.id, r.outstanding, r.href])).toEqual([["P-1061", "$3,000.00", "/projects/j1/payments"], ["P-1062", "unknown: ledger cannot be read", "/projects/j2/payments"]]);
+    expect(v.pgRecTot).toEqual([]);
+    expect(v.pgRecOff).toBe(true);
+    // Nothing else is computed: the other money keys carry no figure.
+    for (const r of v.pgRec) for (const k of ["contract", "invoiced", "collected", "pending", "held", "left"]) expect(r[k], k).toBe("");
+  });
+  it("the total row draws only from outstandingTotal in the answer, and an unknown total is unknown, not a sum", () => {
+    const v = build({ sec: "receivables", receivables: ready(withTotal) });
+    expect(v.pgRecTot).toHaveLength(1);
+    expect(v.pgRecTot[0]).toMatchObject({ label: "All jobs", outstanding: "unknown: a job's total is unknown" });
+    expect(v.pgRecOff).toBe(false);
+    const on = build({ sec: "receivables", receivables: ready({ ...receivables, outstandingTotal: known("300000") }) });
+    expect(on.pgRecTot[0].outstanding).toBe("$3,000.00");
+    // The client never adds the rows up: the same rows with the total left out have no total row.
+    expect(build({ sec: "receivables", receivables: ready({ jobs: [{ jobId: "j1", jobNumber: "P-1061", receivable: known("300000") }] }) }).pgRecTot).toEqual([]);
+  });
+  it("unpaid invoices by age: counts only, one total row that is the buckets' counts", () => {
+    const v = build({ sec: "receivables" });
+    expect(v).toMatchObject({ pgAge: [], pgAgeAny: true, pgAgeNone: false });
+    expect(v.pgAgeTot).toEqual([{ label: "All jobs", b1: "2 invoices", b2: "none", b3: "1 invoice", b4: "none" }]);
+    expect(JSON.stringify(v.pgAgeTot)).not.toMatch(/\$/);
+    const zero = build({ sec: "receivables", ages: ready({ buckets: ages.buckets.map((b) => ({ ...b, count: 0 })) }) });
+    expect(zero).toMatchObject({ pgAgeAny: false, pgAgeNone: true, pgAgeTot: [] });
+    expect(build({ sec: "receivables", ages: { state: "unavailable" } })).toMatchObject({ pgAgeAny: false, pgAgeNone: false, pgAgeTot: [] });
+  });
+  it("margin: the contract, the direct cost and the realized margin as the server answered, unknown with its reason, and no total", () => {
+    const v = build({ sec: "margin" });
+    expect(v.pgMar.map((r: Bag) => [r.id, r.contract, r.addr, r.href])).toEqual([
+      ["P-1061", "$10,000.00", "Direct cost $3,800.00 · Margin unknown: excise factor not set", "/projects/j1"],
+      ["P-1062", "unknown: no price", "Direct cost unknown: a cost is unknown · Margin unknown: a cost is unknown", "/projects/j2"],
+    ]);
+    expect(v.pgMar.every((r: Bag) => r.matKnown === false && r.matChip === false)).toBe(true);
+    expect("pgMarTot" in v).toBe(false);
+    expect(JSON.stringify(v.pgMar)).not.toContain("$0");
+  });
+});
+
+describe("Speed and quality: the two timers", () => {
+  it("draws the median of the recorded times and never 0 for one not recorded", () => {
+    const v = build({ sec: "quality" });
+    expect(v.pgQReady).toBe(true);
+    expect(v.pgFigGroups.map((g: Bag) => [g.name, g.rows.map((r: Bag) => [r.id, r.value])])).toEqual([
+      ["Speed to lead", [["first-contact", "16 min (2 leads)"]]],
+      ["Quote", [["arrival-pdf", "90 min (1 quote)"]]],
+    ]);
+    const none = build({ sec: "quality", timers: ready({ rows: [timers.rows[2]!] }) });
+    expect(none.pgFigGroups.flatMap((g: Bag) => g.rows.map((r: Bag) => r.value))).toEqual(["unknown: no events yet", "unknown: no events yet"]);
+    expect(build({ sec: "quality", timers: ready({ rows: [] }) }).pgFigGroups.flatMap((g: Bag) => g.rows.map((r: Bag) => r.value))).toEqual(["unknown: no events yet", "unknown: no events yet"]);
+  });
+  it("the first contact is shown, not graded; the arrival is unknown against a baseline that is not entered", () => {
+    const rows = build({ sec: "quality" }).pgFigGroups.flatMap((g: Bag) => g.rows);
+    expect(rows.map((r: Bag) => [r.id, r.grade, r.isFree, r.isUnk])).toEqual([["first-contact", "shown, not graded", true, false], ["arrival-pdf", "unknown", false, true]]);
+  });
+  it("a figure opens its own how-it-is-counted and nothing from the sample", () => {
+    const v = build({ sec: "quality", ui: { fig: "arrival-pdf" } });
+    expect(v.pgFd).toMatchObject({ figure: "Arrival on site to approved document", hasEv: false, noEv: true });
+    expect(build({ sec: "quality" }).pgFd).toMatchObject({ figure: "", noEv: true });
+  });
+});
+
+describe("Page(v) and PageAfter(v) drawn from the bags", () => {
+  // The design's sample strings, as the pinned board holds them (its logic and its registry): none may reach the live page.
+  const SAMPLE = [
+    "Carson DeYoung edited it at 10:09 am.", "Carson DeYoung", "Carson edited", "As of 10:12 am", "Saturday, November 14", "P-1039", "P-1036", "P-1032", "P-1041", "P-1043",
+    "Lindgren", "Larkspur", "Jaran", "Gabe", "Eli", "Since Oct 20", "Nov 14", "Oct 27", "skylight flashing kits", "Mon Nov 16", "Tue Nov 17", "$23,400",
+    "incomplete: a cost is unknown", "Nightly count", "the eleven rows", "Owner override", "Nov 14, 2026",
+  ];
+  const registry = readFileSync("fixtures/canvas/registry.ts", "utf8");
+  /** The visible text of the markup once the parts left undrawn are taken out (by place). */
+  function visibleText(markup: string): string {
+    const root = parseHtml(markup);
+    for (const sel of REPORTS_UNDRAWN) for (const e of selectAll(root, sel)) e.parentNode!.childNodes = e.parentNode!.childNodes.filter((k) => k !== e);
+    const out: string[] = [];
+    const walk = (n: MEl) => { for (const k of n.childNodes ?? []) { if (k.nodeName === "#text") out.push((k as unknown as { value: string }).value); else walk(k); } };
+    walk(root);
+    return out.join(" ");
+  }
+  it("the sample strings are the board's (read from the registry or the generated markup, not typed alone)", () => {
+    expect(registry).toContain("Carson DeYoung");
+    expect(readFileSync("app/ui/generated/_pages/Reports.tsx", "utf8")).toContain("Carson DeYoung edited it at 10:09 am.");
+  });
+  const states: Array<[string, Partial<ReportsInput>]> = [];
+  for (const sec of ["dates", "receivables", "margin", "quality", "exports"] as Sec[]) {
+    states.push([`Owner ${sec}`, { sec }], [`Owner ${sec}, totals on`, { sec, receivables: ready(withTotal) }], [`Owner ${sec}, failed`, { sec, paperwork: { state: "unavailable" }, receivables: { state: "unavailable" }, margin: { state: "unavailable" }, timers: { state: "unavailable" } }],
+      [`Owner ${sec}, loading`, { sec, paperwork: LOADING, receivables: LOADING, margin: LOADING, timers: LOADING }], [`Sales Read ${sec}`, { sec, level: "read", viewer: sales }], [`None ${sec}`, { sec, level: "none", viewer: sales }]);
+  }
+  for (const [name, over] of states) {
+    it(`${name}: renders without throwing and without a design sample string`, () => {
+      const out = html(over, true);
+      expect(out.length).toBeGreaterThan(100);
+      const seen = visibleText(out);
+      for (const s of SAMPLE) expect(seen, s).not.toContain(s);
+    });
+  }
+  it("the stale-edit alert (the 'Carson DeYoung edited it' sentence) is behind kitStale, which this page never sets", () => {
+    const v = build({ sec: "quality" });
+    expect(v.kitStale).toBeUndefined();
+    expect(html({ sec: "quality" }, true)).not.toContain("edited it at");
+    // And the sheets that hold it (fix, baseline, review) are not given their flags by the page's own values.
+    expect(v.shp).not.toMatchObject({ PGFIX: true });
+    expect(v.shp).not.toMatchObject({ PGBASE: true });
+    expect(v.shp).not.toMatchObject({ PGREV: true });
+  });
+  it("a receivables row draws its job and its receivable; the total row only with outstandingTotal; no margin total", () => {
+    const rec = parseHtml(html({ sec: "receivables" }));
+    expect(selectAll(rec, "tfoot").length).toBe(1); // the unpaid-by-age count row; the receivables table has none
+    const withRow = parseHtml(html({ sec: "receivables", receivables: ready(withTotal) }));
+    expect(selectAll(withRow, "tfoot").length).toBe(2);
+    expect(selectAll(parseHtml(html({ sec: "margin" })), "tfoot").length).toBe(0);
+    expect(selectAll(parseHtml(html({ sec: "receivables" })), "tbody th a.pg-lk").map(tableText)).toEqual(expect.arrayContaining(["P-1061"]));
+  });
+});
+
+describe("REPORTS_UNDRAWN against the pinned markup", () => {
+  const count = (sec: Sec, sel: string, over: Partial<ReportsInput> = {}) => selectAll(parseHtml(html({ sec, ...over })), sel).length;
+  it("no selector reads a label, text or attribute but the board's own section name (data-s)", () => {
+    const joined = REPORTS_UNDRAWN.join(" ").replace(/\[data-s="[a-z]+"\]/g, "");
+    expect(joined).not.toMatch(/aria-label|\[|:contains|:is\(|:not\(/);
+  });
+  it("each selector finds elements where the pinned markup draws them", () => {
+    const where: Record<string, { sec: Sec; over?: Partial<ReportsInput> }> = {
+      ".pg-hd > .pg-hdt > p": { sec: "dates" },
+      ".pg-hd > .pg-hda": { sec: "receivables" },
+      '[data-s="dates"] > p.kit-p': { sec: "dates" },
+      '[data-s="margin"] > p.kit-p': { sec: "margin" },
+      '[data-s="quality"] .pg-qbar': { sec: "quality" },
+      '[data-s="quality"] .pg-sub2': { sec: "quality" },
+      ".pg-mine > p.kit-p": { sec: "quality", over: { level: "read", viewer: sales } },
+      ".pg-mine > ul.pg-log": { sec: "quality", over: { level: "read", viewer: sales } },
+      '[data-s="exports"] .pg-exl > li:nth-child(1) .pg-tag': { sec: "exports" },
+      '[data-s="exports"] .pg-exl > li:nth-child(3)': { sec: "exports" },
+      '[data-s="exports"] > h3.kit-h3': { sec: "exports" },
+    };
+    for (const [sel, w] of Object.entries(where)) {
+      expect(REPORTS_UNDRAWN as readonly string[], sel).toContain(sel);
+      expect(count(w.sec, sel, w.over), sel).toBeGreaterThan(0);
+    }
+    // The column rules: every column of the section's own table is found, and the unpaid-by-age table (under it) is not.
+    const cols = REPORTS_UNDRAWN.filter((s) => s.includes(":nth-child(") && s.includes(".sv-t"));
+    expect(cols).toHaveLength((6 + 4) * 2);
+    for (const sel of cols) expect(count(sel.includes('"receivables"') ? "receivables" : "margin", sel, { receivables: ready(withTotal) }), sel).toBeGreaterThan(0);
+    const sectionTable = (sec: Sec, over: Partial<ReportsInput> = {}) => selectAll(parseHtml(html({ sec, ...over })), `[data-s="${sec}"] > .pg-tw .sv-t`);
+    expect(sectionTable("receivables")).toHaveLength(1);
+    expect(sectionTable("margin")).toHaveLength(1);
+  });
+  it("what they hide leaves the job and the Outstanding column, and the job, the contract in the margin table", () => {
+    const rec = parseHtml(html({ sec: "receivables", receivables: ready(withTotal) }));
+    const [table] = selectAll(rec, '[data-s="receivables"] > .pg-tw .sv-t');
+    const hidden = new Set(cols("receivables"));
+    const head = selectAll(table!, "thead th").map(tableText).map((t) => t.trim());
+    expect(head).toEqual(["Job", "Contract", "Invoiced", "Collected", "Pending", "Held by a mortgage company", "Outstanding", "Remaining not invoiced"]);
+    expect([...hidden].sort()).toEqual([2, 3, 4, 5, 6, 8]);
+    const mar = parseHtml(html({ sec: "margin" }));
+    const [mt] = selectAll(mar, '[data-s="margin"] > .pg-tw .sv-t');
+    expect(selectAll(mt!, "thead th").map(tableText).map((t) => t.trim())).toEqual(["Job", "Contract", "Materials", "Labor", "Approved margin", "Realized margin"]);
+  });
+  function cols(sec: string): number[] {
+    return [...new Set(REPORTS_UNDRAWN.filter((s) => s.startsWith(`[data-s="${sec}"] > .pg-tw .sv-t td`)).map((s) => Number(/nth-child\((\d+)\)/.exec(s)![1])))];
+  }
+});
+
+describe("the words this page makes have a row in English and in Español", () => {
+  const en = JSON.parse(readFileSync("public/words/en.json", "utf8")) as Record<string, string>;
+  const es = JSON.parse(readFileSync("public/words/es.json", "utf8")) as Record<string, string>;
+  const rules = JSON.parse(readFileSync("app/words/rules.json", "utf8"));
+  const words = makeWords({ en, es }, rules);
+  const made: string[] = [
+    ...Object.values(LINES), ...LIST_NAMES.map((n) => LINES.listAria.replace("{1}", n)),
+    OWNER_ONLY, LOADING_LINE, DOWN_LINE, AGES_DOWN_LINE, DENIED_TITLE, DENIED_TEXT, DENIED_LINK,
+    "unknown", "unknown: no events yet", "none", "1 invoice", "2 invoices", "All jobs", "Direct cost $3,800.00 · Margin unknown: excise factor not set",
+    "Agreement", "Payments", "Quote", "Speed to lead", "Median inquiry to first contact", "median of the jobs with both times stored", "red over 30", "shown, not graded",
+    "Arrival on site to approved document", "“Mark arrived” to approval", "at or below the baseline", "16 min (2 leads)", "12 min (1 lead)", "90 min (1 quote)", "90 min (3 quotes)", "2 of 3 jobs",
+    ...["Paperwork dates", "Receivables by job", "Margin by job", "Speed and quality", "Exports"],
+  ];
+  it("every line is a row (exact or a pattern) and reads differently in Español", () => {
+    const missing = made.filter((t) => !words.has(t));
+    expect(missing).toEqual([]);
+    const same = made.filter((t) => words.translate(t, "es") === t);
+    expect(same).toEqual([]);
+  });
+});

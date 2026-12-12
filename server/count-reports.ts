@@ -1,11 +1,10 @@
-import { LEAD_SOURCES, type LeadSource, quoteCounts, reasonCounts, RETIREMENT_REASONS, type RetirementReason, sourceCounts, STEP_GROUPS, type Step } from "@rooftec/domain";
+import { LEAD_SOURCES, type LeadSource, quoteCounts, reasonCounts, RETIREMENT_REASONS, type RetirementReason, sourceCounts } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
 import { type Action, type Actor, canSeeCommission, HttpError } from "./authorize";
 import { type Handler } from "./http";
 import { hoursOf } from "./inquiries";
-import { stepsOf } from "./steps";
 
 /**
  * A48a W8, the count reports: GET /api/counts/quotes, /api/counts/retired and /api/counts/sources. Counts only: no money, no location, no
@@ -22,8 +21,10 @@ import { stepsOf } from "./steps";
  *   - By person: the job's sold_by. Rows are every member (active or ended) who sold a counted job, every active Sales (estimator) member, and one
  *     "No seller recorded" row when a counted job has no seller; ordered by the membership's join time, then name.
  *   - Retired: status 'retired' dated by retired_at; 'completed' (a closed-out job, not a lost one) is left out.
- *   - Sources: "received" is created_at in the period. A project is a job when the Pipeline's own step (stepsOf, as GET /api/pipeline reads it)
- *     is outside its Leads group (STEP_GROUPS[0]); otherwise a lead. The two do not overlap. "other" is one row; its typed text is never read.
+ *   - Sources: "received" is created_at in the period. A project is a job once it has an executed agreement (agreement.executed_at set, whatever
+ *     happened after: a later cancellation still counted a sale), whatever its step now; everything else received is a lead (so a lead retired
+ *     before any quote, or with only a draft, approved or accepted quote, stays a lead). The two do not overlap. "other" is one row; its typed
+ *     text is never read. Every query also names the company (p.company_id = app_company_id()) behind row-level security.
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -66,7 +67,7 @@ async function approvedJobs(c: pg.PoolClient, zone: string, p: { from: string | 
     `select p.sold_by, p.lead_source::text as lead_source,
             exists (select 1 from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.state = 'accepted') as accepted
        from project p
-      where p.deleted_at is null
+      where p.company_id = app_company_id() and p.deleted_at is null
         and exists (select 1 from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.approved_at is not null)
         and ${inPeriod("(select min(v.approved_at) from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.approved_at is not null)")}`,
     [zone, p.from, p.to],
@@ -117,7 +118,7 @@ export function registerCountReports(api: express.Router, route: Route): void {
     const { timeZone } = await hoursOf(c);
     const { rows } = await c.query<{ reason: RetirementReason }>(
       `select p.retirement_reason::text as reason from project p
-        where p.status = 'retired' and p.deleted_at is null and p.retirement_reason <> 'completed' and ${inPeriod("p.retired_at")}`,
+        where p.company_id = app_company_id() and p.status = 'retired' and p.deleted_at is null and p.retirement_reason <> 'completed' and ${inPeriod("p.retired_at")}`,
       [timeZone, p.from, p.to],
     );
     const order = (Object.keys(RETIREMENT_REASONS) as RetirementReason[]).filter((r) => r !== "completed");
@@ -129,13 +130,14 @@ export function registerCountReports(api: express.Router, route: Route): void {
     lock(actor);
     const p = periodOf(req.query);
     const { timeZone } = await hoursOf(c);
-    const { rows } = await c.query<{ id: string; lead_source: LeadSource }>(
-      `select p.id, p.lead_source::text as lead_source from project p where p.deleted_at is null and ${inPeriod("p.created_at")}`,
+    const { rows } = await c.query<{ lead_source: LeadSource; is_job: boolean }>(
+      `select p.lead_source::text as lead_source,
+              exists (select 1 from agreement a where a.company_id = p.company_id and a.project_id = p.id and a.executed_at is not null) as is_job
+         from project p
+        where p.company_id = app_company_id() and p.deleted_at is null and ${inPeriod("p.created_at")}`,
       [timeZone, p.from, p.to],
     );
-    const steps = await stepsOf(c, rows.map((r) => r.id));
-    const leadSteps: ReadonlySet<Step> = new Set(STEP_GROUPS[0].steps);
-    const counted = sourceCounts(Object.keys(LEAD_SOURCES) as LeadSource[], rows.map((r) => ({ source: r.lead_source, isJob: !leadSteps.has(steps.get(r.id)!) })));
+    const counted = sourceCounts(Object.keys(LEAD_SOURCES) as LeadSource[], rows.map((r) => ({ source: r.lead_source, isJob: r.is_job })));
     return { body: { period: p, date: "received", all: counted.all, rows: counted.rows.map((r) => ({ ...r, name: LEAD_SOURCES[r.source] })) } };
   }));
 }

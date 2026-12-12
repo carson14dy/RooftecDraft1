@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildRoof, hasDatabase, type Member, newProject, type World } from "./helpers";
-import { paymentApiWorld } from "./payment-api-helpers";
+import { executedAt, paymentApiWorld } from "./payment-api-helpers";
 import { accept, approved, oneSection, prepared } from "./quote-helpers";
 
 // A48a W8: the three count reports over HTTP: GET /api/counts/quotes, /retired and /sources. Owner/Admin only (project.read and the
@@ -37,12 +37,18 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     try { await c.query("set session_replication_role = replica"); await c.query(sql, p); } finally { await c.query("reset session_replication_role"); c.release(); }
   };
 
-  interface QuoteJob { seller: Member | null; source: string; approvedAt: string; accepted?: boolean; voided?: boolean; deleted?: boolean; other?: string }
+  // `executed` takes the job through a real signed and executed agreement (the accepted version comes with it); otherwise the quote is only
+  // approved (and accepted when `accepted`), which makes no job: a project is a job once it has an executed agreement.
+  interface QuoteJob { seller: Member | null; source: string; approvedAt: string; accepted?: boolean; executed?: boolean; voided?: boolean; deleted?: boolean; other?: string }
   const quoteJob = async (key: string, j: QuoteJob) => {
-    const built = await buildRoof(w, w.ownerA, `${key} Counts Rd`, oneSection("2200", "6.00"), w.ownerA);
-    const v = await prepared(w, w.ownerA, built.projectId, { pricing: { mode: "final-entered", total: "9000.00" } });
-    await approved(w, w.ownerA, v.version.id);
-    if (j.accepted) expect((await accept(w, w.ownerA, v.version.id)).status).toBe(200);
+    const built = j.executed
+      ? await executedAt(w, "9000.00")
+      : await buildRoof(w, w.ownerA, `${key} Counts Rd`, oneSection("2200", "6.00"), w.ownerA);
+    const v = j.executed
+      ? { version: { id: (built as Awaited<ReturnType<typeof executedAt>>).versionId } }
+      : await prepared(w, w.ownerA, built.projectId, { pricing: { mode: "final-entered", total: "9000.00" } });
+    if (!j.executed) await approved(w, w.ownerA, v.version.id);
+    if (j.accepted && !j.executed) expect((await accept(w, w.ownerA, v.version.id)).status).toBe(200);
     if (j.voided) {
       const cur = await w.request(w.ownerA, "GET", `/api/quote-versions/${v.version.id}`);
       const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${v.version.id}/void`, { revision: cur.body.version.revision, reason: "Synthetic: the customer changed their mind." });
@@ -82,7 +88,7 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     await joined(w.ownerA, "2026-01-05T12:00:00Z");
 
     // Quote jobs. Approved edges in the company zone: 05:00Z is the first moment of a day.
-    await quoteJob("a1", { seller: w.estimatorA, source: "phone_call", approvedAt: "2026-03-10T05:00:00Z", accepted: true }); // first moment of from
+    await quoteJob("a1", { seller: w.estimatorA, source: "phone_call", approvedAt: "2026-03-10T05:00:00Z", accepted: true, executed: true }); // first moment of from
     await quoteJob("a2", { seller: w.estimatorA, source: "website_form", approvedAt: "2026-03-11T15:00:00Z" });
     await quoteJob("b1", { seller: bravo, source: "phone_call", approvedAt: "2026-03-12T15:00:00Z", accepted: true });
     await quoteJob("b2", { seller: bravo, source: "referral", approvedAt: "2026-03-12T16:00:00Z", accepted: true });
@@ -98,6 +104,10 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     const draft = await buildRoof(w, w.ownerA, "draft Counts Rd", oneSection("2200", "6.00"), w.ownerA);
     await prepared(w, w.ownerA, draft.projectId, { pricing: { mode: "final-entered", total: "9000.00" } });
     ids.draft = draft.projectId;
+    // A job with an executed agreement that was then cancelled and retired: still a job (the sale happened).
+    await quoteJob("cancelled", { seller: w.estimatorA, source: "ad", approvedAt: "2026-02-20T16:00:00Z", accepted: true, executed: true });
+    await forced("update agreement set state = 'cancelled', cancelled_by = $2, cancelled_at = now(), cancelled_xact = txid_current(), cancellation_sent_at = now(), cancellation_received_at = now(), cancellation_method = 'email' where id = $1", [(await w.pool.query("select id from agreement where project_id = $1", [ids.cancelled!])).rows[0].id, w.ownerA.userId]);
+    await forced("update project set status = 'retired', retirement_reason = 'other', retired_at = '2026-04-21T12:00:00Z' where id = $1", [ids.cancelled!]);
 
     // Everything built so far was received on 2026-03-01 (outside the source period), then the source cases are set.
     await forced("update project set created_at = '2026-03-01T12:00:00Z' where company_id = $1", [w.companyA]);
@@ -105,13 +115,16 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     await forced("update project set created_at = '2026-04-10T12:00:00Z' where id = $1", [ids.b3!]); // job (voided quote), referral
     await forced("update project set created_at = '2026-05-01T04:59:59Z' where id = $1", [ids.e1!]); // job, "other", last second of to
     await forced("update project set created_at = '2026-04-05T12:00:00Z' where id = $1", [ids.deleted!]); // deleted: left out
+    await forced("update project set created_at = '2026-04-18T12:00:00Z' where id = $1", [ids.cancelled!]); // job (executed, then cancelled and retired), ad
+    await w.pool.query("update project set lead_source = 'yard_sign' where id = $1", [ids.draft!]);
+    await forced("update project set created_at = '2026-04-19T12:00:00Z' where id = $1", [ids.draft!]); // lead (a draft quote only), yard sign
     await plain("s1", { source: "website_form", created: "2026-04-15T12:00:00Z" });
     await plain("s2", { source: "website_form", created: "2026-04-16T12:00:00Z" });
     await plain("s3", { source: "other", other: "Another typed name", created: "2026-04-20T12:00:00Z" });
     await plain("sBefore", { source: "website_form", created: "2026-04-01T04:59:59Z" });
     await plain("sAfter", { source: "website_form", created: "2026-05-01T05:00:00Z" });
     await plain("sDeleted", { source: "website_form", created: "2026-04-12T12:00:00Z", deleted: true });
-    await plain("sLost", { source: "canvass", created: "2026-04-14T12:00:00Z", retired: { reason: "no_response", at: "2026-04-14T13:00:00Z" } }); // retired: Lost & Dead, a job by the Pipeline's grouping
+    await plain("sLost", { source: "canvass", created: "2026-04-14T12:00:00Z", retired: { reason: "no_response", at: "2026-04-14T13:00:00Z" } }); // retired before any quote or agreement: a lead
 
     // Retired jobs (period 2026-03-10 to 2026-03-16 as well, by retired_at).
     await plain("r1", { source: "phone_call", created: "2026-03-01T12:00:00Z", retired: { reason: "lost_to_competitor", at: "2026-03-10T05:00:00Z" } });
@@ -165,7 +178,7 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
   it("quotes: period edges are days in the company zone; a draft, a deleted job and jobs just outside are left out; no period is all time", async () => {
     const all = (await get(w.ownerA, "quotes")).body;
     expect(all.period).toEqual({ from: null, to: null });
-    expect(all.all).toMatchObject({ approved: 10, accepted: 6 }); // plus before and after; the deleted job and the draft never count
+    expect(all.all).toMatchObject({ approved: 11, accepted: 7 }); // plus before, after and the cancelled job; the deleted job and the draft never count
     const one = (await get(w.ownerA, "quotes?from=2026-03-10&to=2026-03-10")).body;
     expect(one.all).toMatchObject({ approved: 1, accepted: 1 }); // a1 alone: 05:00Z is the first moment of 03-10 in Chicago
     const last = (await get(w.ownerA, "quotes?from=2026-03-16&to=2026-03-16")).body;
@@ -193,10 +206,10 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     expect(r.body.all).toEqual({ count: 3 });
     const wide = (await get(w.ownerA, "retired")).body;
     expect(wide.rows.find((x: { reason: string }) => x.reason === "completed")).toBeUndefined();
-    expect(wide.all.count).toBe(1 + 2 + 1 + 2 + 0 + 0); // + sLost (no_response); completed and deleted excluded
+    expect(wide.all.count).toBe(1 + 2 + 1 + 2 + 0 + 0 + 1); // + sLost (no_response) and the cancelled job (other); completed and deleted excluded
   });
 
-  it("sources: leads and jobs by the Pipeline's own step grouping, in the list order, 'other' one row, deleted left out", async () => {
+  it("sources: a job is a project with an executed agreement, all else received is a lead; list order, 'other' one row, deleted left out", async () => {
     const r = await get(w.ownerA, `sources${SOURCE_PERIOD}`);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.date).toBe("received");
@@ -204,14 +217,16 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     expect(rows.map((x) => x.source)).toEqual(["phone_call", "website_form", "ad", "referral", "word_of_mouth", "yard_sign", "repeat_customer", "neighbor_of_rooftec_job", "city_permit_record", "canvass", "booking", "storm_opportunity", "other"]);
     const by = Object.fromEntries(rows.map((x) => [x.source, [x.leads, x.jobs]]));
     expect(by).toMatchObject({
-      phone_call: [0, 1], // a1: an accepted quote is the Agreement step, a job
+      phone_call: [0, 1], // a1: an executed agreement is a job
       website_form: [2, 0], // s1 and s2: still Leads; before, after and the deleted one are out
-      referral: [0, 1], // b3: a voided quote is the Quote step, a job
-      canvass: [0, 1], // a retired job is Lost & Dead, outside the Leads group
-      other: [1, 1], // e1 (a job) and s3 (a lead) in one row
+      referral: [1, 0], // b3: an approved, then voided quote and no agreement is a lead
+      canvass: [1, 0], // sLost: retired before any quote, a lead
+      yard_sign: [1, 0], // a project with only a draft quote is a lead
+      ad: [0, 1], // an executed agreement later cancelled, the project retired: still a job
+      other: [2, 0], // e1 (an accepted quote, no agreement) and s3 in one row, both leads
     });
     expect(rows.find((x) => x.source === "other")!.name).toBe("Other");
-    expect(r.body.all).toEqual({ leads: 3, jobs: 4 });
+    expect(r.body.all).toEqual({ leads: 7, jobs: 2 });
     expect(JSON.stringify(r.body)).not.toMatch(/Typed secret source|Another typed name/);
   });
 

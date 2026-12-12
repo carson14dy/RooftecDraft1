@@ -182,7 +182,7 @@ export function reasonCounts<R extends string>(order: readonly R[], reasons: rea
   return { rows, all: { count: rows.reduce((n, r) => n + r.count, 0) } };
 }
 
-/** Projects received per source, in the order given: still a lead (leads) or a job (jobs), as the Pipeline groups the step. The two never overlap. */
+/** Projects received per source, in the order given: a job (jobs) once the project has an executed agreement, otherwise a lead (leads). The two never overlap. */
 export function sourceCounts<S extends string>(order: readonly S[], projects: readonly { source: S; isJob: boolean }[]): { rows: { source: S; leads: number; jobs: number }[]; all: { leads: number; jobs: number } } {
   const rows = order.map((source) => {
     const mine = projects.filter((p) => p.source === source);

@@ -18,6 +18,7 @@ import { useLeadData } from "./data";
 import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, type Pop, refillFields, type Sheet, saveSheet, sheetBag } from "./sheets";
 import { t } from "./words";
 import { type Channel, markArrived } from "./writes";
+import { StatusLine } from "../../../ui/StatusLine";
 
 const DIALOG_FOCUS: Record<string, string> = { "PG-CONF": "pg-conf-h", "PG-LF": "pg-lf-h", "PG-LANG": "pg-lang-h", "PG-CONS": "pg-cons-p" };
 
@@ -175,11 +176,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
 
   return (
     <div data-sh-words style={{ display: "contents" }}>
-      {status ? (
-        <p className="kit-p" role="status">
-          {status}
-        </p>
-      ) : null}
+      <StatusLine text={status} />
       {Page(v)}
       {host ? createPortal(<>{PageAfter(v)}</>, host) : null}
     </div>

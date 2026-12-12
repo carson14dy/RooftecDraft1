@@ -8,6 +8,7 @@ import type { BinaryHandler } from "./buildings/routes";
 import { type Handler } from "./http";
 import { hoursOf } from "./inquiries";
 import { registerCountReports } from "./count-reports";
+import { registerPilotRecords } from "./pilot-records";
 import { loadJobProfit } from "./materials";
 import { loadLedger } from "./payment-ledger";
 import type { SettingsFor } from "./settings";
@@ -159,6 +160,7 @@ async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<{ 
 
 export function registerReportRoutes(api: express.Router, route: Route, binaryRoute: (action: "payment.read", handler: BinaryHandler) => express.RequestHandler, deps: { settingsFor: SettingsFor }): void {
   registerCountReports(api, route);
+  registerPilotRecords(api, route);
   // binaryRoute is not route(): the role is checked first, then the switch, before anything is read. A stored Payments Read opens payment.read for
   // other roles, but the export is Owner/Admin's alone (review round 3).
   api.get("/reports/cpa-export.csv", binaryRoute("payment.read", async (req, a, c) => {

@@ -21,6 +21,7 @@ import {
   initialDeliveryStatus,
   isElectronic,
   isMoneyPurpose,
+  isSafeHandoffRecipient,
   isT15Purpose,
   linkExpiryDay,
   redactLink,
@@ -715,6 +716,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const project = await getProjectRef(c, d.project_id);
     const propertyLine = [project.address_line, project.unit, project.city].filter((x): x is string => typeof x === "string" && x.trim() !== "").join(", ");
     if (d.capability_mode === "manual" && isElectronic(d.channel)) {
+      // A34 review: an address with a character that could add a recipient or header in the sender's app is refused before any link
+      // exists; the row stays queued and no broken or widened link is ever shown.
+      if (!isSafeHandoffRecipient(d.channel, d.recipient_snapshot)) throw new HttpError(409, "unsafe_recipient", "This address or number has a character that cannot go safely into a link. Correct the contact, then queue the send again.");
       if (d.link_expires_on === null) throw new HttpError(409, "no_link_expiry", "This delivery has no link expiry day.");
       const token = randomBytes(32).toString("base64url");
       const purpose = d.purpose === "agreement" || d.purpose === "reminder" ? "review_and_sign" : "documents";

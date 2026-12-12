@@ -1,4 +1,4 @@
-import { type ContactChannel, suppressionReason } from "@rooftec/domain";
+import { type ContactChannel, isSafeHandoffRecipient, suppressionReason } from "@rooftec/domain";
 import type pg from "pg";
 
 import { HttpError } from "./authorize";
@@ -28,6 +28,7 @@ interface PointRow {
   name: string;
   contact_point_id: string;
   kind: "phone" | "email";
+  normalized: string;
   consent: boolean | null;
   opted_out: boolean;
   erecords: boolean;
@@ -45,7 +46,7 @@ export async function paperSendControls(c: pg.PoolClient, a: AgreementRow, docs:
   }
   const projectOptedOut = (await c.query("select 1 from encounter_outcome where project_id = $1 and kind = 'opt_out' limit 1", [a.project_id])).rowCount! > 0;
   const { rows } = await c.query<PointRow>(
-    `select pc.id as project_contact_id, ct.name, cp.id as contact_point_id, cp.kind::text as kind,
+    `select pc.id as project_contact_id, ct.name, cp.id as contact_point_id, cp.kind::text as kind, cp.normalized,
             case when cp.kind = 'phone' then cp.consent_text else cp.consent_email end as consent,
             contact_point_opted_out(cp.id) as opted_out,
             exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.capability_mode in ('manual', 'live') and e.subject_table = 'project_contact'
@@ -61,6 +62,8 @@ export async function paperSendControls(c: pg.PoolClient, a: AgreementRow, docs:
   const usable: { text: SendRecipient[]; email: SendRecipient[] } = { text: [], email: [] };
   for (const r of rows) {
     const as: ContactChannel = r.kind === "phone" ? "text" : "email";
+    // A number or address that cannot go safely into a link gets no control (the hand-over itself refuses it).
+    if (!isSafeHandoffRecipient(as === "text" ? "sms_carson_phone" : "email_carson_mailbox", r.normalized)) continue;
     const merged = await mergedStops(c, r.project_contact_id);
     const consent = r.consent === true && !(as === "text" ? merged.consentFalseText : merged.consentFalseEmail);
     const why = suppressionReason(

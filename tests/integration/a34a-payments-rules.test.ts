@@ -168,30 +168,87 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
       for (const m of [sales, pm, gc, w.crewA]) expect((await ledger(w, j.projectId, m)).status, m.email).toBe(403);
     }, 120_000);
 
-    it("a send records the hand-over with the paper's link and the number, and sends nothing: the sender's own app opens", async () => {
-      const j = await job();
+    /** Queue a send of the job's unsettled progress invoice by `channel` to the owner's point, approved if it needs it. */
+    async function queued(j: Awaited<ReturnType<typeof job>>, channel: "sms_carson_phone" | "email_carson_mailbox") {
       const progress = (await docs(j)).find((d) => d.kind === "invoice" && d.installment === "progress")!;
-      const to = progress.send!.text!.recipients[0]!;
+      const to = (channel === "sms_carson_phone" ? progress.send!.text! : progress.send!.email!).recipients[0]!;
       const made = await w.request(w.ownerA, "POST", "/api/deliveries", {
         idempotencyKey: key("dlv"), mode: "manual", purpose: "invoice", paymentDocumentId: progress.id, linkExpiresOn: await localDay(w, 7),
-        recipients: [{ projectContactId: to.projectContactId, channel: "sms_carson_phone", contactPointId: to.contactPointId }],
+        recipients: [{ projectContactId: to.projectContactId, channel, contactPointId: to.contactPointId }],
       });
       expect(made.status, JSON.stringify(made.body)).toBe(201);
       const d = made.body.deliveries[0];
       if (d.status === "draft") expect((await w.request(w.ownerA, "POST", `/api/deliveries/${d.id}/approve`, {})).status).toBe(200);
-      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d.id}/handoff`, {});
+      return d.id as string;
+    }
+
+    it("a send records the hand-over with the paper's link and the number, and sends nothing: the sender's own app opens", async () => {
+      const j = await job();
+      const id = await queued(j, "sms_carson_phone");
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
       expect(h.status, JSON.stringify(h.body)).toBe(200);
       expect(h.body.status).toBe("handed");
       expect(h.body.uri).toMatch(new RegExp(`^sms:${j.owner.phone}\\?body=`));
       expect(tokenOf(h.body)).toMatch(/\S+/);
-      const row = (await w.pool.query("select status, link_id, sent_at, recipient_snapshot from delivery where id = $1", [d.id])).rows[0];
+      const row = (await w.pool.query("select status, link_id, sent_at, recipient_snapshot from delivery where id = $1", [id])).rows[0];
       expect(row).toMatchObject({ status: "handed", sent_at: null, recipient_snapshot: j.owner.phone });
       expect(row.link_id).toMatch(/\S+/);
       const link = (await w.pool.query("select purpose, files from signed_link where id = $1", [row.link_id])).rows[0];
       expect(link.purpose).toBe("documents");
       expect(link.files).toEqual([{ kind: "invoice", sha256: expect.any(String) }]);
-      // Nothing went out by itself: no outbound message row of any kind exists for this job's delivery.
-      expect((await w.pool.query("select count(*)::int as n from delivery where id = $1 and status = 'sent'", [d.id])).rows[0].n).toBe(0);
+      // The limit of this check: the app has no mailer or SMS client, so there is nothing to stub; a hand-over only opens the sender's
+      // own app. "Nothing went out" is therefore the delivery staying handed and never reaching 'sent' by itself.
+      expect((await w.pool.query("select count(*)::int as n from delivery where id = $1 and status = 'sent'", [id])).rows[0].n).toBe(0);
+    }, 120_000);
+
+    it("an email send builds a mailto: link with the address, the encoded subject and the message with the paper's link, records the hand-over, and sends nothing", async () => {
+      const j = await job();
+      await erecordsConsent(w, j.owner, j.projectId, "email");
+      const id = await queued(j, "email_carson_mailbox");
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+      expect(h.status, JSON.stringify(h.body)).toBe(200);
+      expect(h.body.status).toBe("handed");
+      const uri = new URL(h.body.uri as string);
+      expect(uri.protocol).toBe("mailto:");
+      expect(h.body.uri).toMatch(new RegExp(`^mailto:${j.owner.email.replace(/\./g, "\\.")}\\?subject=[^&]+&body=`));
+      const subject = uri.searchParams.get("subject")!;
+      const body = uri.searchParams.get("body")!;
+      expect(subject).toMatch(/\S/);
+      expect(body).toBe(h.body.message);
+      const token = tokenOf(h.body);
+      expect(body).toContain(`#t=${token}`);
+      expect(uri.searchParams.get("bcc")).toBeNull();
+      const row = (await w.pool.query("select status, link_id, sent_at, recipient_snapshot, message_text from delivery where id = $1", [id])).rows[0];
+      expect(row).toMatchObject({ status: "handed", sent_at: null, recipient_snapshot: j.owner.email });
+      expect(row.message_text).not.toContain(token);
+      const link = (await w.pool.query("select purpose, files from signed_link where id = $1", [row.link_id])).rows[0];
+      expect(link.purpose).toBe("documents");
+      expect(link.files).toEqual([{ kind: "invoice", sha256: expect.any(String) }]);
+      // The app has no mailer or SMS client to stub; a hand-over only opens the sender's own app. "Nothing went out" is the delivery
+      // staying handed, never 'sent' by itself.
+      expect((await w.pool.query("select count(*)::int as n from delivery where id = $1 and status = 'sent'", [id])).rows[0].n).toBe(0);
+    }, 120_000);
+
+    it("an address that could add a recipient or header offers no email control, and a hand-over to one is refused before any link exists", async () => {
+      const j = await job();
+      await erecordsConsent(w, j.owner, j.projectId, "email");
+      const hostile = "a@b.com?bcc=x@y.example";
+      // The address is changed on the contact point before the send is queued (a queued delivery's recipient never changes).
+      await w.pool.query("update contact_point set normalized = $2 where id = $1", [j.owner.emailPointId, hostile]);
+      expect(Object.keys((await docs(j)).find((d) => d.kind === "invoice" && d.installment === "progress")!.send ?? {})).toEqual(["text"]);
+      const progress = (await docs(j)).find((d) => d.kind === "invoice" && d.installment === "progress")!;
+      const made = await w.request(w.ownerA, "POST", "/api/deliveries", {
+        idempotencyKey: key("dlv"), mode: "manual", purpose: "invoice", paymentDocumentId: progress.id, linkExpiresOn: await localDay(w, 7),
+        recipients: [{ projectContactId: j.owner.projectContactId, channel: "email_carson_mailbox", contactPointId: j.owner.emailPointId }],
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      const id = made.body.deliveries[0].id as string;
+      if (made.body.deliveries[0].status === "draft") expect((await w.request(w.ownerA, "POST", `/api/deliveries/${id}/approve`, {})).status).toBe(200);
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+      expect(h.status, JSON.stringify(h.body)).toBe(409);
+      expect(JSON.stringify(h.body)).toContain("unsafe_recipient");
+      const row = (await w.pool.query("select status, link_id from delivery where id = $1", [id])).rows[0];
+      expect(row).toMatchObject({ status: "queued", link_id: null });
     }, 120_000);
   });
 

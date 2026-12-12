@@ -5911,5 +5911,9 @@
  "app.released-by-the-mortgage-company-x-x": "Liberado por la compañía hipotecaria · {1} · {2}",
  "app.refund-recorded-x-x": "Reembolso registrado · {1} · {2}",
  "app.reversal-recorded-x-x": "Reversión registrada · {1} · {2}",
- "app.payment-settled-x-x": "Pago liquidado · {1} · {2}"
+ "app.payment-settled-x-x": "Pago liquidado · {1} · {2}",
+ "app.found-by-the-rep": "Lo encontró el vendedor",
+ "app.paid-out": "Pagada",
+ "app.cleared-x": "cobrado el {1}",
+ "app.commission-on-this-job": "Comisión en este trabajo"
 }

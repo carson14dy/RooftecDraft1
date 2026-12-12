@@ -6,7 +6,7 @@
 // job and the Project manager read the schedule's amounts and the balance word; the General contractor reads the word and no amount; the Crew role has no page.
 //   * Unknown is not zero: a figure the server sent as unknown reads "unknown", and a figure a role was not sent is not drawn.
 //   * No money arithmetic but the schedule's own: the contract shown to Sales is the sum of the installments the server sent (they add up to it by the server's rule).
-//   * The cards of A34d (refund and follow-up, commission, the pay link, the lien card's controls, the send controls) show the design's first-use or hidden
+//   * The cards of A34d (refund and follow-up, the pay link, the lien card's controls, the send controls) show the design's first-use or hidden
 //     state: `pgCom.on`, `pgRf.on` and the pay link are off, a ledger row has no follow-up control, and a document row has no send control (key `send`).
 //   * `pgCanPay` stays false: in the generated page it gates the in-card "Record payment…" buttons, and the payment service is off. Record payment and Create
 //     invoice are the frame's two buttons instead.
@@ -19,7 +19,7 @@ import { settingChip } from "../../../kit/SettingChip";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
-import { opensPage, readsLedger, type BalanceBody, type DeliveryView, type PageData, type PaymentsBody } from "./data";
+import { opensPage, readsLedger, type BalanceBody, type CommissionBody, type CommissionLine, type DeliveryView, type PageData, type PaymentsBody } from "./data";
 import { dollarText, followAction, INST_WORD, typedAmount } from "./save";
 import { repinKeys } from "./repin-keys";
 import { type Actions, type UiState } from "./ui";
@@ -93,6 +93,42 @@ export function chainsOf(events: readonly EventView[]): Map<string, Chain> {
   return out;
 }
 const chainOf = (chains: Map<string, Chain>, e: EventView): Chain | undefined => chains.get(e.relatesTo ?? e.id);
+
+// ---------- the Commission card (A34d1): read-only ----------
+
+const LEAD: Record<CommissionLine["leadType"], string> = { company: t("Company lead"), found: t("Found by the rep") };
+const STATE: Record<CommissionLine["state"], string> = { earned: t("Earned"), approved: t("Approved"), paid_out: t("Paid out") };
+
+/**
+ * The card's keys from the commission read (GET /api/projects/:id/commission), or null while it is not drawn: a read that is loading, failed, denied or missing hides the
+ * card and never says "none". Nothing is worked out here: an amount is the server's dollars, or its own words when unknown. The seller's answer holds no working, so
+ * the seller's rows hold the installment, lead type and rate, amount and state, and nothing else (no profit, cost, received amount or clearing day is read).
+ */
+function commissionCard(read: PageData["commission"], jobId: string, who: "owner" | "seller"): Bag | null {
+  if (!read || typeof read === "string") return null;
+  const c = (read as CommissionBody).commission;
+  if (!c || !Array.isArray(c.lines)) return null;
+  const owner = who === "owner";
+  const seller = owner ? c.seller ?? null : null;
+  // The Owner's card is for a job that has a seller or a line; a job with neither has no commission to show.
+  if (owner && !seller && c.lines.length === 0) return null;
+  const rows = c.lines.map((l) => {
+    const inst = l.installment ? INST_WORD[l.installment] : "";
+    const name = l.kind === "closeout_adjustment" ? t("Closeout adjustment") : l.kind === "reversal" ? tp("Reversal of {1}", low(inst)) : inst;
+    const amount = l.amount.known && l.amount.dollars ? l.amount.dollars : l.amount.text ?? t("unknown");
+    const rate = l.rate ? `${l.rate}%` : "";
+    const w = owner ? l.working : undefined;
+    const paid = w && w.payment ? `${w.payment} ${w.clearedOn ? tp("cleared {1}", dayText(w.clearedOn)) : t("date not entered")}` : "";
+    return { t: owner ? [name, paid, rate, amount, STATE[l.state]].filter(Boolean).join(" · ") : [name, LEAD[l.leadType], rate, amount, STATE[l.state]].filter(Boolean).join(" · ") };
+  });
+  const href = `/projects/${encodeURIComponent(jobId)}`;
+  return {
+    on: true, owner, seller: !owner,
+    title: !owner ? t("Your commission on this job") : seller?.name ? tp("{1}’s commission on this job", seller.name) : t("Commission on this job"),
+    lead: LEAD[c.leadType], leadHref: href + "/lead", costHref: href + "/materials",
+    rows, has: rows.length > 0, none: rows.length === 0, held: [], hasHeld: false,
+  };
+}
 
 // ---------- the bag ----------
 
@@ -199,7 +235,9 @@ function otherRole(i: PaymentsInput, overview: { funding: string } | null, jobNu
   const sent = !!b.schedule;
   const sch = b.schedule && b.schedule.known ? b.schedule.installments : null;
   const rows = sch ? sch.map((x) => ({ name: INST_WORD[x.kind], amount: dollarText(x.amount), upon: x.dueUpon + (x.dueOn ? " · " + tp("due {1}", dayText(x.dueOn)) : "") })) : [];
+  const pgCom = i.role === "estimator" ? commissionCard(i.data.commission, i.jobId, "seller") : null;
   return {
+    ...(pgCom ? { pgCom } : {}),
     pgSales: true, pgWord: word,
     pgSalesFund: !!sch && !!overview,
     // The design's "Contract {amount} · your job" line (pgSalesAmt) draws only for Sales on their own job when the schedule card does not (the design's
@@ -429,7 +467,9 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     restock: () => act.notice(t("Restocking and emergency-repair amounts kept from a refund have no approved rule yet. Counsel sets it.")),
   };
 
+  const pgCom = commissionCard(data.commission, jobId, "owner");
   return {
+    ...(pgCom ? { pgCom } : {}),
     pgOwnerOn: true, pgFull: true, pgPre: false,
     kitFrActs: frameBtns, kitFrHasActs: frameBtns.length > 0,
     kitChips: { MNY7: chip("MNY-7", t("Deposit cap"), owners), NUM1: chip("NUM-1", t("Document numbers"), owners), CLK9: chip("CLK-9", t("Lien deadline"), t("counsel"), "Provisional") },

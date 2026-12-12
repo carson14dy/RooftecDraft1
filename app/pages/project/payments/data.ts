@@ -19,6 +19,28 @@ export interface BalanceBody {
   schedule?: { known: true; installments: Array<{ kind: "deposit" | "progress" | "final"; amount: string; dueUpon: string; dueOn: string | null }> } | { known: false };
 }
 
+/** One line of GET /api/projects/:id/commission (server/commission.ts salesView and ownerView): the seller's answer holds no `working`; the Owner's or an Admin's does. */
+export interface CommissionAmount {
+  known: boolean;
+  /** Written by the server ("$360.00"). */
+  dollars?: string;
+  /** The server's own words for an unknown amount ("unknown: this job's costs are not complete"). */
+  text?: string;
+}
+export interface CommissionLine {
+  id: string;
+  kind: "payment" | "reversal" | "closeout_adjustment";
+  installment: "deposit" | "progress" | "final" | null;
+  leadType: "company" | "found";
+  rate: string | null;
+  amount: CommissionAmount;
+  state: "earned" | "approved" | "paid_out";
+  working?: { payment: string | null; clearedOn: string | null } /* payment: written by the server ("$3,000.00") */;
+}
+export interface CommissionBody {
+  commission: { seller?: { userId: string; name: string | null } | null; leadType: "company" | "found"; lines: CommissionLine[] };
+}
+
 export interface PageData {
   head: Load<JobHead>;
   overview: Load<OverviewBody>;
@@ -28,11 +50,13 @@ export interface PageData {
   deliveries: Load<{ deliveries: DeliveryView[] }> | "skipped";
   /** Any other office role's read; "skipped" for the Owner or an Admin. */
   balance: Load<BalanceBody> | "skipped";
+  /** The commission read (GET /api/projects/:id/commission): the Owner or an Admin, and Sales (the server refuses a job that is not theirs); "skipped" for every other role. */
+  commission?: Load<CommissionBody> | "skipped";
   /** The role's level on each access area (GET /api/me/access); null until read. */
   levels: Record<string, string> | null;
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", payments: "loading", agreement: "loading", deliveries: "loading", balance: "loading", levels: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", payments: "loading", agreement: "loading", deliveries: "loading", balance: "loading", commission: "loading", levels: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -45,6 +69,8 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
 
 /** Who reads the ledger: payment.read is the Owner's or an Admin's alone (server/authorize.ts), the one stored role `owner_admin`. */
 export const readsLedger = (role: string): boolean => role === "owner_admin";
+/** Who reads the commission: the Owner or an Admin, and Sales (commission.read; the Project manager and the General contractor never). */
+export const readsCommission = (role: string): boolean => role === "owner_admin" || role === "estimator";
 /** The roles that open a Payments page at all: every office role. The Crew role has none. */
 export const opensPage = (role: string): boolean => role === "owner_admin" || role === "project_manager" || role === "estimator" || role === "general_contractor";
 
@@ -62,7 +88,7 @@ export function usePaymentsData(jobId: string, role: string): { data: PageData; 
       setData(LOADING);
     }
     if (!opensPage(role)) {
-      set({ head: "denied", overview: "denied", payments: "skipped", agreement: "skipped", deliveries: "skipped", balance: "skipped" });
+      set({ head: "denied", overview: "denied", payments: "skipped", agreement: "skipped", deliveries: "skipped", balance: "skipped", commission: "skipped" });
       return () => ctl.abort();
     }
     const ledger = readsLedger(role);
@@ -71,6 +97,8 @@ export function usePaymentsData(jobId: string, role: string): { data: PageData; 
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));
+    if (readsCommission(role)) void read(api<CommissionBody>("GET", `/api/projects/${jobId}/commission`, undefined, ctl.signal)).then((commission) => set({ commission }));
+    else set({ commission: "skipped" });
     if (ledger) {
       set({ balance: "skipped" });
       void read(api<PaymentsBody>("GET", `/api/projects/${jobId}/payments`, undefined, ctl.signal)).then((payments) => set({ payments }));

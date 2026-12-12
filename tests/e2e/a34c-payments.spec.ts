@@ -365,6 +365,44 @@ test("Sales on their own job read the schedule's amounts and the contract, and n
   }
 });
 
+// The seeded job has no cleared payment under a seller (the job became Sales' only just now), so the server's own read is empty: the card shows its first-use state
+// from that real read, not a sample. A line with an amount needs the commission rates (not set in this database), which the unit tests cover.
+test("the Commission card: the seller and the Owner read the job's commission, empty, and the Project manager and the General contractor never see it", async ({ browser }) => {
+  const s = await signedIn(browser, sales, 9);
+  try {
+    expect((await s.ctx.request.get(`/api/projects/${projectId}/commission`)).status()).toBe(200);
+    await s.page.goto(`/projects/${projectId}/payments-next`);
+    const card = s.page.locator('section[data-s="commission"]');
+    await expect(card).toContainText("Your commission on this job");
+    await expect(card).toContainText("No payment has cleared yet.");
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await expect(s.page.locator("#sv-main")).not.toContainText("Profit on the approved estimate");
+  } finally {
+    await s.ctx.close();
+  }
+  const o = await signedIn(browser, owner, 10);
+  try {
+    const read = (await call("GET", `/api/projects/${projectId}/commission`)).body.commission;
+    expect(read.lines).toEqual([]);
+    await o.page.goto(`/projects/${projectId}/payments-next`);
+    const card = o.page.locator('section[data-s="commission"]');
+    await expect(card).toContainText("commission on this job");
+    await expect(card).toContainText("No payment has cleared yet.");
+  } finally {
+    await o.ctx.close();
+  }
+  for (const [who, n] of [[pm, 11], [gc, 12]] as const) {
+    const m = await signedIn(browser, who, n);
+    try {
+      await m.page.goto(`/projects/${projectId}/payments-next`);
+      await expect(m.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
+      await expect(m.page.locator('section[data-s="commission"]')).toHaveCount(0);
+    } finally {
+      await m.ctx.close();
+    }
+  }
+});
+
 test("the Project manager reads the schedule's amounts on any job, and no ledger", async ({ browser }) => {
   const m = await signedIn(browser, pm, 7);
   try {

@@ -14,6 +14,7 @@ import { useNavigate } from "react-router";
 import { createIndexedDbCanvassStore, type CanvassStore, type HeldItem, type OutboxItem, pickDoors, type StoredDoors } from "../../../lib/canvass-store";
 import { enqueue, sync } from "../../../lib/canvass-sync";
 import { registerServiceWorker, saveCanvassShell } from "../../../lib/offline";
+import { shellHref } from "../../../shell/links";
 import { forgetChangedWords, useShellWords } from "../../../shell/words";
 import { forgetWho, readWho, type Who } from "../../../shell/old-words";
 import CanvassPhone from "../../../ui/generated/Canvass-Phone";
@@ -482,6 +483,7 @@ export function CanvassPhonePage() {
   const shp: Record<string, boolean> = popup ? { [popup]: true } : {};
   const shx = new Proxy({} as Record<string, string | undefined>, { get: (_o, k) => (typeof k === "string" ? (popup === k ? "true" : "false") : undefined) });
   const frame: Bag = {
+    $link: shellHref, // the board's design links (Sign out) as app addresses; the press is caught above
     shp, shx, shCloseBtn: closePopup, shScrim: closePopup,
     shMenuKey: (e: { key: string; preventDefault(): void }) => { if (e.key === "Escape") { e.preventDefault(); closePopup(); } },
     shToastOn: toast !== "", shToastText: toast, shToastLink: false, shToastUndo: false, shToastHold: () => undefined, shToastGo: () => undefined,

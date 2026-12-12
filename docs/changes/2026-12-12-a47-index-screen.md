@@ -42,4 +42,9 @@ Measured 2026-12-12 on `ab483e3` (main `aced8bf` merged in), local PostgreSQL 16
 - Canvas checks: 248 pass, 58 skipped.
 - Hole audit: no CSS and nothing under `app/styles/`, `design/` or `app/ui/generated/` changed after the re-pin; no page-CSS rule reaches the five hole wrappers; the page imports nothing from `app/ui/legacy`, `fixtures/canvas` or `app/sample`.
 
+Re-measured after the done gate (two more merges of main, through `b6d2290`, the review fixes and the overview test):
+- **On `cd7f682`:** typecheck; unit 5,051; the document checks; `port:verify-canvas`; build plus `client-bundle`; `npm run test:integration` 177 files, 2,435 tests; `npm run test:e2e` 214 passed, 1 skipped. All pass.
+- **On the merge `edbdad7`:** typecheck; unit 5,083; words, port, `port:verify-canvas`, secrets, constants and licences; build plus `client-bundle`; the A47 and A45 database files, 105 tests. All pass.
+- Only `Index.dc.html`'s pin differs from main.
+
 Verify again: `npm run typecheck && npm test`, then `npm run test:integration` and `npm run test:e2e` with `TEST_DATABASE_URL`, `DATABASE_URL` and `BETTER_AUTH_SECRET` set; `npm run sample:build && npm run visual`.

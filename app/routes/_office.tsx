@@ -47,7 +47,7 @@ export async function loader({ url, context }: LoaderFunctionArgs): Promise<View
   if (!record) throw redirect(url.pathname === "/" && !url.search ? "/sign-in" : `/sign-in?next=${encodeURIComponent(url.pathname + url.search)}`);
   if (record.role === "crew") throw redirect("/crew");
   // Sales (stored as estimator) open Maps from the front door, as A24 sent them (the Dashboard is the Owner's view, A25a).
-  if (record.role === "estimator" && url.pathname === "/") throw redirect("/map");
+  if (record.role === "estimator" && url.pathname === "/") throw redirect("/maps");
   return viewerFrom(record);
 }
 

@@ -265,7 +265,14 @@ test("Sales: no licence means no tile; with one, Come back is recorded and Do no
     const again = await page.request.post(`/api/canvass/buildings/${ids.dnk}/events`, { data: { idempotencyKey: randomUUID(), kind: "status", status: "interested" }, headers: { origin: baseURL!, ...client(5) } });
     expect(again.status()).toBe(409);
     expect((await again.json()).error).toBe("do_not_knock_permanent");
-    // Start a lead hands off to the old map page on this building; Directions opens the maps app (a link, never a call or a text).
+    // Start a lead opens New lead (P-15) on /canvass itself, with this building's point placed and the page's #building hash kept.
+    // Directions opens the maps app (a link, never a call or a text).
+    await drawer.getByRole("button", { name: "Start a lead here" }).click();
+    const leadSheet = page.getByRole("dialog", { name: "New lead" });
+    await expect(leadSheet).toBeVisible();
+    await expect(leadSheet).not.toContainText("Choose an address or a pin first"); // the building's point is placed
+    await page.waitForURL((u) => u.pathname === "/canvass" && !u.searchParams.has("new") && !u.searchParams.has("building"));
+    expect(new URL(page.url()).hash).toContain(ids.dnk);
     expect(await page.content()).not.toMatch(NO_CONTACT_ACTIONS);
     expect(errors).toEqual([]);
   } finally {

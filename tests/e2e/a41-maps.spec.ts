@@ -146,18 +146,23 @@ test("the Owner: the board, the map area with the credit lines word for word, an
     // The drawer carries no City link, so the board's "Open on the City's site" is hidden, not a dead button.
     await expect(drawer.getByRole("button", { name: "Open on the City’s site" })).toBeHidden();
     expect(await page.content()).not.toMatch(NO_CONTACT_ACTIONS);
-    // With the building's drawer open, New lead hands off to the old map page on that building (its own "New lead at this building" is one press away).
+    // With the building's drawer open, New lead opens the New lead sheet (P-15) on /maps itself, with this building's point placed, and the page keeps its hash.
     // (The open drawer covers the header button on screen, so this press is by keyboard: focus and Enter.)
     const newLead = page.getByRole("button", { name: "New lead", exact: true });
     await newLead.focus();
     await newLead.press("Enter");
-    await page.waitForURL((u) => u.pathname === "/map" && u.searchParams.get("building") === buildingId);
-    // The old panel opens on that building (this one already has a property, so it offers "Open your property"; an empty building offers "New lead at this building").
-    await expect(page.getByTestId("building-panel")).toBeVisible();
-    // With no drawer open it goes to /map.
+    const sheet = page.getByRole("dialog", { name: "New lead" });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).not.toContainText("Choose an address or a pin first"); // the building's point is placed
+    // The sheet drops its own question; the person stays on /maps with the page's hash.
+    await page.waitForURL((u) => u.pathname === "/maps" && !u.searchParams.has("new") && !u.searchParams.has("building"));
+    expect(new URL(page.url()).hash).toContain(buildingId);
+    // With no drawer open, New lead opens the same sheet with no point placed.
     await page.goto("/maps");
     await page.getByRole("button", { name: "New lead", exact: true }).click();
-    await page.waitForURL((u) => u.pathname === "/map" && !u.searchParams.has("building"));
+    await expect(page.getByRole("dialog", { name: "New lead" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "New lead" })).toContainText("Choose an address or a pin first"); // no point placed
+    expect(new URL(page.url()).pathname).toBe("/maps");
     expect(errors).toEqual([]);
   } finally {
     await ctx.close();

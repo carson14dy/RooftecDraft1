@@ -22,7 +22,7 @@ import type { Bag } from "../../ui/runtime";
 import { fetchCredits } from "../maps/client";
 import { MapHost } from "../maps/MapHost";
 import type { CreditLine } from "../maps/types";
-import { dnkBag, directionsUrl, drawerBag, leadTarget } from "../shared/building-drawer";
+import { dnkBag, directionsUrl, drawerBag, leadTarget, parcelSite } from "../shared/building-drawer";
 import { canvassHash, parseCanvassHash, refusalWords, useCanvassData } from "./client";
 import {
   CANVASS_ORDER, type CanvassActions, type CanvassMapFailure, type CanvassMode, type CanvassPopup, type CanvassState, type CanvassStatus, type DnkReason, type SelectionSource,
@@ -240,7 +240,12 @@ export function CanvassPage() {
       saveNote: (t) => { void actions.addNote(buildingId, t); },
       noteError: setNoteErr,
       assign: (to) => { void actions.assignOne(buildingId, to); },
-      lead: () => { void navigate(leadTarget(buildingId)); },
+      lead: () => {
+        const r = rowOf(buildingId);
+        const dr = drawer.status === "ok" && drawer.data.building.id === buildingId ? drawer.data : null;
+        const point = dr ? { lat: dr.building.lat, lng: dr.building.lng } : r ? { lat: r.lat, lng: r.lng } : null;
+        void navigate(leadTarget({ pathname: location.pathname, hash: window.location.hash }, buildingId, point, parcelSite(dr)));
+      },
       directions: (links) => { window.open(directionsUrl(links, navigator.userAgent), "_blank", "noopener,noreferrer"); },
     },
   });

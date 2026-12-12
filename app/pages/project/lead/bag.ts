@@ -450,11 +450,11 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   // response, so none of them is claimed (not even "none"); the storm card points to the map.
   Object.assign(out, {
     pgPr: {
-      addr: address || t("No address yet"), noAddr: !address, loc: address ? t("Location: open the map for the point") : t("No address yet. Open the map for the point."), mapHref: "/map", area: false, noArea: !!address,
+      addr: address || t("No address yet"), noAddr: !address, loc: address ? t("Location: open the map for the point") : t("No address yet. Open the map for the point."), mapHref: "/maps", area: false, noArea: !!address,
       pinStyle: "transform:translate(0px,0px)", geoDown: false, canAddAddr: false, canMove: false, moving: false,
       mapAria: tp("Map of {1}: pin at the property. Open on the map for the full view", address || t("this lead")),
     },
-    pgSt: { hit: false, none: false, area: false, mapped: true, map: "/map", unav: false, loading: false, day: "", canvass: "" },
+    pgSt: { hit: false, none: false, area: false, mapped: true, map: "/maps", unav: false, loading: false, day: "", canvass: "" },
   });
   return out;
 }

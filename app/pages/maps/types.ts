@@ -22,8 +22,8 @@ import type { RadarGrid } from "../../map/layers";
 // All inline styles: the page sheet is frozen. The portal is the draft's own pattern (draft/live-maps-view.ts withLiveMap puts its pieces into
 // #kit-map the same way); the design's rail, zoom cluster and pins are not drawn (A41c). When the engine fails the host calls onFail(reason), the
 // page sets mapFailure, kitMapShow turns false, the board's own "map could not start" panel (pgMapDown) replaces the box, and MapHost unmounts
-// (its effect cleanup calls map.remove()). New lead (2026-12-10) hands off to the old /map page
-// (or /map?building=<id>) for lead.create until the A29 New lead sheet is on main; pin placement is not on /maps and the host never picks a point.
+// (its effect cleanup calls map.remove()). New lead (2026-12-12) opens the A29 New lead sheet on this page
+// (?new=lead, with the building, its point and its City site address when a drawer is open) for lead.create; pin placement is not on /maps and the host never picks a point.
 //
 // ---- Building and property (drawer keying, T0) ----
 // The board's drawer (pgP) is keyed by property; the server's (GET /api/maps/buildings/:id/drawer) by building (building_index uuid).
@@ -295,7 +295,7 @@ export interface MapsActions {
   /** A card in the Properties list: select it, fly to it, open its panel. */
   openProperty(propertyId: string): void;
   closeDrawer(): void;
-  /** New lead: hands off to the old map page (/map, or /map?building=<id> when a building's drawer is open) until the A29 New lead sheet lands. */
+  /** New lead: opens the A29 New lead sheet on /maps (?new=lead; with the building, its point and its City site address when a drawer is open). */
   newLead(): void;
   watch(propertyId: string): Promise<void>;
   unwatch(watchedId: string): Promise<void>;

@@ -306,12 +306,23 @@ test("on a phone the menu opens the sheet; Escape and a link close it", async ({
     await expect(sidebar).toBeHidden();
     await expect(menu).toBeFocused();
     await menu.click();
-    await sidebar.getByRole("link", { name: "Maps", exact: true }).click();
-    await expect(page).toHaveURL(/\/map$/);
-    await expect(sidebar).toBeHidden();
-    await menu.click();
     await page.getByRole("button", { name: "Close menu" }).click();
     await expect(sidebar).toBeHidden();
+    // A link closes the sheet. The Maps entry now leaves the old shell (maps-retire step 1), so the link under test is the
+    // Dashboard entry on its own planned page: the same old-shell page and the same path, so only the link's click can close the sheet.
+    await page.goto("/planned/dashboard");
+    await ready(page);
+    await expect(sidebar).toBeHidden();
+    await menu.click();
+    await expect(sidebar).toBeVisible();
+    await sidebar.locator('[data-nav="dashboard"]').click();
+    await expect(page).toHaveURL(/\/planned\/dashboard$/);
+    await expect(sidebar).toBeHidden();
+    // And the Maps entry goes to the new Maps page.
+    await menu.click();
+    await expect(sidebar).toBeVisible();
+    await sidebar.getByRole("link", { name: "Maps", exact: true }).click();
+    await expect(page).toHaveURL(/\/maps$/);
   } finally {
     await ctx.close();
   }

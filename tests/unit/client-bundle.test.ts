@@ -89,7 +89,7 @@ function literals(text: string): string[] {
 
 /** The money modules and screens no crew or /l chunk may carry, each by text only that module prints. */
 const MONEY_MARKERS: [string, RegExp][] = [
-  ["the Payments screens (components/payments)", /Record a payment|Installment schedule|Lien deadline/],
+  ["the Payments screens (components/payments)", /Record a payment|Record payment…|Installment schedule|Lien deadline/],
   ["the Quote page (pages/project/quote)", /An Owner, an Admin or a Project manager approves a quote version\./],
   ["the Measure page (pages/project/measure)", /Measured values behind version/],
   ["the office shell, which links every money page", /Export records and photos/],
@@ -211,11 +211,11 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
       expect(text, url).toBeDefined();
       return [url, text!] as const;
     });
-    const screen = /Record a payment|Money states|payment-schedules|\/api\/agreements\/[^"'`]*\/payments|Installment schedule|Lien deadline/;
+    const screen = /Record a payment|Record payment…|Money states|payment-schedules|\/api\/agreements\/[^"'`]*\/payments|Installment schedule|Lien deadline/;
     expect(crewText.filter(([, t]) => screen.test(t)).map(([u]) => u)).toEqual([]);
     expect(crewText.filter(([, t]) => /["'`]MNY-\d+["'`]\s*:/.test(t)).map(([u]) => u)).toEqual([]);
     // The Payments screens do exist in the bundle, so the check above is looking at real text.
-    expect([...sources].some(([, t]) => t.includes("Record a payment"))).toBe(true);
+    expect([...sources].some(([, t]) => t.includes("Record payment…"))).toBe(true);
   });
 
   // A34a (plan A34 test line): the payment service is off by default, so no card field, pay button or call to a payment service is built

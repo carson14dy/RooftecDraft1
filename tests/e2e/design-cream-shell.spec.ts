@@ -175,7 +175,7 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     ] as const) {
       await page.goto(path);
       const current = nav.locator('[aria-current="page"]');
-      if (path.endsWith("/quote")) {
+      if (path.endsWith("/quote") || path.endsWith("/payments")) {
         // A31a: the Quote page is in the new office shell. Old: `#sidebar [data-nav=pipeline]` attached and `data-nav` on the current item; new: the "Main" nav's Pipeline link is the one current item.
         await expect(nav.getByRole("link", { name: "Pipeline" })).toBeAttached();
         await expect(current, `${path}: one current item`).toHaveCount(1);

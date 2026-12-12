@@ -1,22 +1,13 @@
-import { readFileSync } from "node:fs";
-
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { canResume, type InboundView, recordOutcome, resumeOutcome, scheduleRequest, waitLine, waitText } from "../../app/components/payments/payments-view";
-import { WaitingCard } from "../../app/components/payments/WaitingCard";
-import { waiting } from "./t14-payments-fixtures";
+import { canResume, recordOutcome, resumeOutcome, scheduleRequest, waitLine, waitText } from "../../app/components/payments/payments-view";
 
+// A34d2 ticket 2: the pure-function tests stay; the card and source-reading tests moved to a34d2-repointed.test.ts.
 // T14 review F4 (client part) and F17 (client part). F4: every reason the server now reports for a waiting row has
 // words, the server's one-sentence detail prints under it, Resume appears only on rows it can move, and a 2xx answer
 // that did not apply the entry ("waiting") is said in words by the Record and Resume forms instead of passing as
 // success. F17: the schedule form sends the schedule it saw (expectedCurrentScheduleId), so two Owners entering
 // schedules at once get 409 schedule_moved instead of a silent supersede.
-
-const noop = () => {};
-const render = (w: InboundView[]) => renderToStaticMarkup(createElement(WaitingCard, { waiting: w, conflicts: [], canManage: true, onDone: noop, onConflict: noop }));
-const row = (over: Partial<InboundView>): InboundView => ({ ...waiting()[0]!, ...over });
 
 describe("F4: waiting reasons have words", () => {
   it("the reasons the server computes for the waiting list and the apply answer all have text, not a code", () => {
@@ -44,23 +35,6 @@ describe("F4: Resume only where it can move the row", () => {
     }
     for (const r of ["related_event", "recorder_not_active", "not_yet_applied", "no_schedule", "required_fields", "internal_figure", "something_new"]) expect(canResume(r), r).toBe(true);
   });
-  it("the card hides Resume on a refused row and prints the detail sentence on a waiting one", () => {
-    const refused = render([row({ reason: "exceeds_settled", detail: null })]);
-    expect(refused).toContain("Refused: more than the settled amount");
-    expect(refused).toContain('data-reason="exceeds_settled"');
-    expect(refused).not.toContain(">Resume<");
-
-    const needs = render([row({ reason: "required_fields", detail: "A settled payment's receipt needs the property's address on the Project." })]);
-    expect(needs).toContain(waitText("required_fields"));
-    expect(needs).toContain('data-testid="waiting-detail"');
-    expect(needs).toContain("needs the property&#x27;s address on the Project.");
-    expect(needs).toContain(">Resume<");
-
-    const noSchedule = render([row({ reason: "no_schedule", detail: "Enter the installment schedule first." })]);
-    expect(noSchedule).toContain("Enter the installment schedule first.");
-    expect(noSchedule).toContain(">Resume<");
-    expect(render([row({ reason: "related_event", detail: null })])).not.toContain("waiting-detail");
-  });
 });
 
 describe("F4: a 2xx answer that did not apply is said in words", () => {
@@ -78,17 +52,6 @@ describe("F4: a 2xx answer that did not apply is said in words", () => {
     expect(resumeOutcome({ status: "waiting", reason: "not_executed" })).toContain("executed");
     expect(resumeOutcome({ status: "conflict", conflictsWith: "c" })).toBe("Not applied: it conflicts with an earlier entry and needs reconciliation.");
   });
-  it("the forms pass the server's answer through those words (the hook shows a Notice after the reload)", () => {
-    const events = readFileSync("app/components/payments/EventsCard.tsx", "utf8");
-    const waitingCard = readFileSync("app/components/payments/WaitingCard.tsx", "utf8");
-    const bits = readFileSync("app/components/measurements/bits.tsx", "utf8");
-    expect(events).toContain("recordOutcome(");
-    expect(events.match(/return recorded\(answer\);/g)?.length, "RecordForm and the row actions").toBe(2);
-    expect(events).toContain("<FormNotice notice={notice} />");
-    expect(waitingCard).toContain("resumeOutcome(");
-    expect(waitingCard).toContain("<FormNotice notice={notice} />");
-    expect(bits).toContain("outcome instanceof Notice");
-  });
 });
 
 describe("F17: the schedule form sends the schedule it saw", () => {
@@ -99,8 +62,5 @@ describe("F17: the schedule form sends the schedule it saw", () => {
     expect(known).toEqual({ idempotencyKey: "k1", ...amounts, dueUpon, dueOn: { final: "2026-12-01" }, expectedCurrentScheduleId: "s1" });
     expect(scheduleRequest("k2", amounts, dueUpon, {}, { known: false }).expectedCurrentScheduleId).toBeNull();
     expect(Object.keys(scheduleRequest("k2", amounts, dueUpon, {}, { known: false })).sort()).toEqual(["deposit", "dueOn", "dueUpon", "expectedCurrentScheduleId", "final", "idempotencyKey", "progress"]);
-  });
-  it("ScheduleCard builds its body with scheduleRequest", () => {
-    expect(readFileSync("app/components/payments/ScheduleCard.tsx", "utf8")).toContain("scheduleRequest(");
   });
 });

@@ -60,7 +60,7 @@ const PAYER: Record<string, string> = { homeowner: t("homeowner"), insurer: t("i
 /** A document's name with its installment: "Deposit invoice", "Deposit receipt", "Credit memo, deposit invoice". */
 const docName = (kind: PaymentDocumentView["kind"], inst: string): string => (kind === "invoice" ? tp("{1} invoice", inst) : kind === "receipt" ? tp("{1} receipt", inst) : tp("Credit memo, {1} invoice", low(inst)));
 const DOC_KIND: Record<PaymentDocumentView["kind"], string> = { invoice: t("Invoice"), receipt: t("Receipt"), credit_memo: t("Credit memo") };
-const MONEY_PURPOSE = new Set(["invoice", "receipt", "credit_memo", "payment_reminder"]);
+export const MONEY_PURPOSE = new Set(["invoice", "receipt", "credit_memo", "payment_reminder"]);
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const low = (s: string) => s.toLowerCase();
 
@@ -602,15 +602,37 @@ function followSheet(p: Executed, ui: UiState, busy: boolean, _today: string | n
   };
 }
 
+/** What a hand-over row is about, in the row's own words ("Progress invoice"): the follow-up controls name it. */
+export const handWhat = (d: DeliveryView, doc: PaymentDocumentView | undefined): string => {
+  const inst = doc ? INST_WORD[doc.installment] : "";
+  return d.purpose === "payment_reminder" ? tp("Payment reminder · {1}", inst) : doc ? docName(doc.kind, inst) : cap(d.purpose.replace(/_/g, " "));
+};
+
+/** An electronic hand-over (Carson's phone or mailbox) whose link the customer can still open. */
+const liveLink = (d: DeliveryView): boolean => !!d.link?.linkId && !d.link.revoked;
+
+/**
+ * The hand-overs of a money paper that still have follow-ups the old Payments page offered (DeliveriesLog): an electronic one still handed ("Mark sent now", "It was sent
+ * earlier", "Mark failed") and one whose link is still live ("Revoke the link"). Owner/Admin only (`delivery.send`); an in-person hand-over has none.
+ */
+export function followUps(deliveries: readonly DeliveryView[], canManage: boolean): Array<{ d: DeliveryView; outcome: boolean; revoke: boolean }> {
+  if (!canManage) return [];
+  return deliveries
+    .filter((d) => MONEY_PURPOSE.has(d.purpose) && d.channel !== "in_person")
+    .map((d) => ({ d, outcome: d.status === "handed", revoke: liveLink(d) }))
+    .filter((x) => x.outcome || x.revoke);
+}
+
 /** A hand-over row from one delivery of a money paper: its state is the delivery's own status. */
 function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: boolean, act: Actions, zone: string | undefined) {
-  const inst = doc ? INST_WORD[doc.installment] : "";
-  const what = d.purpose === "payment_reminder" ? tp("Payment reminder · {1}", inst) : doc ? docName(doc.kind, inst) : cap(d.purpose.replace(/_/g, " "));
+  const what = handWhat(d, doc);
   const done = d.status === "sent" || d.status === "handed";
   const state = d.status === "draft" ? t("Draft") : d.status === "queued" ? t("Approved") : done ? t("Handed") : statusText(d);
   const who = (p: { name: string | null } | null) => p?.name ?? t("a former member");
   const line = d.status === "draft" ? tp("Draft saved by {1}, {2}", who(d.created), momentText(d.created?.at, zone))
     : d.status === "queued" ? tp("Approved by {1}, {2}", who(d.approved), momentText(d.approved?.at, zone))
+    // Carson's phone or mailbox (an electronic channel) is "Handed", at the hand-off time; only an in-person hand-over is "Handed in person".
+    : done && d.channel !== "in_person" ? tp("Handed over by {1}, {2}", who(d.handed ?? d.created), momentText(d.handed?.at ?? d.created?.at, zone))
     : done ? tp("Handed in person by {1}, {2}", who(d.handed ?? d.created), momentText(d.sentAt ?? d.handed?.at ?? d.created?.at, zone))
     : statusText(d);
   const acts = !manage ? [] : d.status === "draft" ? [{ label: t("Approve"), aria: t("Approve the hand-over"), popup: "false", x: "false", go: () => act.approve(d.id) }]

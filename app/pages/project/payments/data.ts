@@ -26,6 +26,7 @@ export interface DeliveryView {
   id: string;
   purpose: DeliveryPurpose;
   channel: DeliveryChannel;
+  channelText: string;
   projectContactId: string;
   contactName: string;
   paymentDocumentId?: string | null;
@@ -35,6 +36,10 @@ export interface DeliveryView {
   approved: Step;
   handed: Step;
   sentAt: string | null;
+  /** The row's version, which a follow-up (Mark sent, Mark failed) sends back so the server refuses a row that changed since it was read. */
+  revision: number;
+  /** The customer's link: revoked or live, until the end of `expiresOn`; null for a hand-over with no link. */
+  link: { linkId: string | null; expiresOn: string | null; revoked: boolean } | null;
 }
 
 /** GET /api/projects/:id/balance for a role that is not the Owner's office: one word, and the schedule's amounts where the role may read them. */

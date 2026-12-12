@@ -365,12 +365,13 @@ For Carson, from the Payments page (`app/pages/project/payments/`):
 - The reminder cadence (7, 21 and 45 days, three at most) is unsigned, so the next reminder day reads "not set". The reminder sheet (PG-69) stays closed until the cadence is signed and there is a route for the reminder text and for skipping a reminder.
 - The refund sheet sends `reference: null`: the design has no field for the server's refund reference. Add the field to the design if Carson wants it kept.
 - The Commission card's "Open Costs" link goes to the Materials tab (`/projects/:id/materials`) because no Costs address exists yet; give it one and re-point the link.
-- The Waiting card has no Resume: the generated page's Waiting rows have no action key. A design re-pin with one lets the Owner or an Admin resume a waiting entry (`POST /api/inbound-events/:id/apply`, as the old screen did).
+- The Waiting card's Resume is built (A34d2) as a page-owned button, "Try the waiting entries again" (`POST /api/inbound-events/:id/apply`, as the old screen did). The open item is only the design key: a Resume control on the generated Waiting row, which would replace the page-owned one.
+- The hand-over rows' follow-ups (Mark sent now, It was sent earlier, Mark failed, Revoke the link) are page-owned (A34d2 review round 1), in a panel under the list, because the generated hand-over row has only Approve and Mark handed. A design key for them would move them into the row.
 - Approve on the Owner's Commission card is never enabled on this page; where the Owner approves commission (People page, `server/commission.ts`, `commission.manage`) was not checked by this task.
 
 ## A34d2 Payments switch (2026-12-12)
 
-Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The Waiting card's Resume above is built as a page-owned control.
+Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The Waiting card's Resume and the hand-over follow-ups above are built as page-owned controls.
 
 After ticket 2b: the ledger row has no link key (the receipt is named in the row's text and opened from the Documents card); "Hand over in person…" has no gate key, so on a cancelled agreement it still draws, says a hand-over cannot be made there, and opens nothing. A design key for each lets the page draw the link and hide the button.
 

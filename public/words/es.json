@@ -5975,5 +5975,15 @@
  "app.due-now-on-this-invoice-x": "A pagar ahora en esta factura {1}",
  "app.credited-to-date-x": "Acreditado hasta la fecha {1}",
  "app.number-not-yet-assigned-x": "Número aún no asignado: {1}",
- "app.a-hand-over-cannot-be-made-on-a-cancelled-agreement": "No se puede hacer una entrega en un acuerdo cancelado."
+ "app.a-hand-over-cannot-be-made-on-a-cancelled-agreement": "No se puede hacer una entrega en un acuerdo cancelado.",
+ "app.hand-overs-to-confirm": "Entregas por confirmar",
+ "app.once-you-have-sent-it-from-your-own-app-record-what-happened-here": "Cuando lo haya enviado desde su propia aplicación, anote aquí lo que pasó.",
+ "app.mark-sent-now": "Marcar como enviada ahora",
+ "app.it-was-sent-earlier": "Se envió antes",
+ "app.why": "Por qué",
+ "app.the-customer-s-link-stops-working-at-once-and-shows-that-it-was-withdrawn": "El enlace del cliente deja de funcionar de inmediato y muestra que fue retirado.",
+ "app.this-hand-over-has-no-link-to-revoke": "Esta entrega no tiene un enlace que revocar.",
+ "app.handed-over-by-x-x": "Entregada por {1}, {2}",
+ "app.that-time-does-not-exist-on-this-day-clocks-spring-forward-enter-the-actual-time": "Esa hora no existe en este día (los relojes se adelantan); escriba la hora real.",
+ "app.that-time-happens-twice-on-this-day-clocks-fall-back-and-the-record-cannot-tell-which-ente": "Esa hora ocurre dos veces en este día (los relojes se atrasan) y el registro no puede saber cuál; escriba una hora fuera de la hora repetida."
 }

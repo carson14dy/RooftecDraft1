@@ -12,9 +12,9 @@ import { useOnline } from "../../../shell/hooks";
 import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
-import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState, waitWhat } from "./bag";
+import { type Actions, followUps, handWhat, NO_UI, paymentsBag, UNREAD_LINE, type UiState, waitWhat } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { handedTo, moveDelivery, type Outcome, planAsk, planSheet, resumable, runResume, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND } from "./save";
+import { handedTo, type FollowStep, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
 import { t, tp } from "./words";
 
 // The kit sheet of the work day (P-68) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
@@ -58,6 +58,9 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const sending = useRef(false);
   // The waiting entries' Resume (page-owned: the generated Waiting card has no control): what the server said per entry, shown until dismissed.
   const [resumed, setResumed] = useState<{ busy: boolean; lines: string[] }>({ busy: false, lines: [] });
+  // The follow-ups of a handed electronic hand-over (page-owned: the generated hand-over row has no such control): which row is working, and the server's words per row.
+  const [fu, setFu] = useState<{ busy: string; msg: Record<string, string> }>({ busy: "", msg: {} });
+  const fuBusy = useRef(false);
   // The day the link stops is entered by the person (the server has no default lifetime), so "Send by email" first asks for it, then runs the send.
   // `again` holds the people the person ticked "Hand again" for (by project contact): who was already handed comes from the deliveries read, not from this page's memory.
   const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean> } | null>(null);
@@ -79,6 +82,8 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     setLinks(null);
     setAsk(null);
     setResumed({ busy: false, lines: [] });
+    setFu({ busy: "", msg: {} });
+    fuBusy.current = false;
     setUi(NO_UI);
   }, [jobId]);
 
@@ -204,6 +209,26 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
       reload();
     });
   };
+  const deliveriesRead = typeof data.deliveries === "string" ? null : data.deliveries.deliveries;
+  const follow = pay && "documents" in pay && deliveriesRead ? followUps(deliveriesRead, pay.can.manage) : [];
+  const followUp = (d: (typeof follow)[number]["d"], step: () => FollowStep) => {
+    if (fuBusy.current) return;
+    let s: FollowStep;
+    try {
+      s = step();
+    } catch (e) {
+      return setFu((x) => ({ ...x, msg: { ...x.msg, [d.id]: e instanceof Error ? e.message : t("Enter the day and time.") } }));
+    }
+    fuBusy.current = true;
+    setFu({ busy: d.id, msg: {} });
+    void runFollowStep((...x) => fetch(...x), d, s)
+      .then((o) => {
+        setFu({ busy: "", msg: o.done ? {} : { [d.id]: o.msg ?? "" } });
+        if (o.done) say(o.notice);
+        if (o.done || o.reload) reload();
+      })
+      .finally(() => (fuBusy.current = false));
+  };
   const askPaper = ask ? paperOf(ask.doc, ask.channel) : null;
   const askHanded = ask && askPaper?.doc && askPaper.entry ? handedOf(askPaper.doc, ask.channel, askPaper.entry.recipients) : null;
   const v = useMemo(() => paymentsBag({ jobId, role, timeZone, data, now, ui, act, online, office }), [jobId, role, timeZone, data, now, ui, act, online, office]);
@@ -269,6 +294,73 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
               </button>
             </div>
           ) : null}
+        </div>
+      ) : null}
+      {follow.length && pay && "documents" in pay ? (
+        <div className="kit-panel" data-testid="delivery-followups" role="group" aria-label={t("Hand-overs to confirm")}>
+          <p className="kit-p">{t("Once you have sent it from your own app, record what happened here.")}</p>
+          {follow.map(({ d, outcome, revoke }) => {
+            const hold = fu.busy !== "" || !online;
+            const text = (f: HTMLFormElement, name: string) => (f.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement).value.trim();
+            return (
+              <div key={d.id} role="group" aria-label={`${handWhat(d, pay.documents.find((x) => x.id === d.paymentDocumentId))} · ${d.contactName}`} data-testid="delivery-followup">
+                <p className="kit-p">{`${handWhat(d, pay.documents.find((x) => x.id === d.paymentDocumentId))} · ${d.contactName} · ${d.channelText}`}</p>
+                {outcome ? (
+                  <>
+                    <button type="button" className="kit-act sv-f" disabled={hold} onClick={() => followUp(d, () => ({ step: "sent" }))}>
+                      {t("Mark sent now")}
+                    </button>
+                    <details>
+                      <summary>{t("It was sent earlier")}</summary>
+                      <form onSubmit={(e) => (e.preventDefault(), followUp(d, () => ({ step: "sent", sentAt: zonedToIso(text(e.currentTarget, "sent-at") || "-", timeZone ?? "America/Chicago") })))}>
+                        <label className="kit-p" htmlFor={`pg-sent-${d.id}`}>
+                          {t("Sent at (Central time)")}
+                        </label>
+                        <input id={`pg-sent-${d.id}`} name="sent-at" className="kit-input" type="datetime-local" step="1" required />
+                        <p className="kit-p">{t("Between the handoff and now.")}</p>
+                        <button type="submit" className="kit-act sv-f" disabled={hold}>
+                          {t("Mark sent")}
+                        </button>
+                      </form>
+                    </details>
+                    <details>
+                      <summary>{t("Mark failed")}</summary>
+                      <form onSubmit={(e) => (e.preventDefault(), followUp(d, () => ({ step: "failed", reason: text(e.currentTarget, "fail-reason") })))}>
+                        <label className="kit-p" htmlFor={`pg-fail-${d.id}`}>
+                          {t("What happened")}
+                        </label>
+                        <textarea id={`pg-fail-${d.id}`} name="fail-reason" className="kit-input" required maxLength={500} rows={2} />
+                        <button type="submit" className="kit-act sv-f" disabled={hold}>
+                          {t("Mark failed")}
+                        </button>
+                      </form>
+                    </details>
+                  </>
+                ) : null}
+                {revoke ? (
+                  <details>
+                    <summary>{t("Revoke the link")}</summary>
+                    <form onSubmit={(e) => (e.preventDefault(), followUp(d, () => ({ step: "revoke", reason: text(e.currentTarget, "revoke-reason") })))}>
+                      <label className="kit-p" htmlFor={`pg-revoke-${d.id}`}>
+                        {t("Why")}
+                      </label>
+                      <textarea id={`pg-revoke-${d.id}`} name="revoke-reason" className="kit-input" required maxLength={500} rows={2} />
+                      <p className="kit-p">{t("The customer's link stops working at once and shows that it was withdrawn.")}</p>
+                      <button type="submit" className="kit-act sv-f" disabled={hold}>
+                        {t("Revoke the link")}
+                      </button>
+                    </form>
+                  </details>
+                ) : null}
+                {fu.busy === d.id ? <p className="kit-p" role="status">{t("Saving…")}</p> : null}
+                {fu.msg[d.id] ? (
+                  <p className="kit-p" role="alert">
+                    {fu.msg[d.id]}
+                  </p>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {ask ? (

@@ -47,7 +47,7 @@ const read = (rel: string) => readFileSync(new URL(`../../${rel}`, import.meta.u
 
 describe("documents (was t14-payments-documents, DocumentsCard)", () => {
   const docs = [doc(10, "invoice"), doc(11, "receipt", { amount: "925.00", dueNow: null, paidToDate: null }), doc(12, "credit_memo", { amount: "100.00", dueNow: null, paidToDate: null, correctsDocumentId: id(10) })];
-  it("a credit memo names its invoice, a figure the server did not send is skipped, an invoice names no amount, and the Credited figure shows the server's amount (the new page always draws it; the old card drew it only when not zero)", () => {
+  it("a credit memo names its invoice and its amount, an invoice names no amount, each row links its PDF, and the Credited figure shows the server's amount (the new page always draws it; the old card drew it only when not zero)", () => {
     const b = bagOf(full({ documents: docs }));
     const rows = b.pgDocRows as Array<{ title: string; line: string; href: string; credit: boolean }>;
     expect(rows.map((r) => r.title)).toEqual(["Progress invoice", "Progress receipt", "Credit memo, progress invoice"]);
@@ -115,13 +115,19 @@ describe("the schedule (was t14-payments-schedule, ScheduleCard)", () => {
     expect(text(sch.rows)).not.toContain("$0.00");
     expect(b.kitChips).toHaveProperty("MNY7");
   });
-  it("known: the amounts, the paid words, and a lien-waiver mark on the progress and final rows only", () => {
+  it("known: the amounts, the paid words (Not invoiced, Paid), the MNY-7 cap chip, and a lien-waiver mark on the progress and final rows only", () => {
     const sch = bagOf(full()).pgSch as Sch;
+    expect(sch.rows.map((r) => r.status)).toEqual(["Not invoiced", "Not invoiced", "Not invoiced"]);
+    expect(bagOf(full()).kitChips).toHaveProperty("MNY7");
+    const paidRows = (bagOf(full({ events: [ev(1, "settled", "deposit", "3000.00")], summary: { ...summary, perInstallment: { ...summary.perInstallment, deposit: { ...per, paid: "3000.00", isPaid: maybe(true) } } } })).pgSch as Sch).rows;
+    expect(paidRows[0]!.status).toBe("Paid");
     expect(sch.rows.map((r) => [r.amount, r.waiver])).toEqual([["$3,000.00", false], ["$3,000.00", true], ["$3,250.00", true]]);
     expect(sch.btn).toBe("Replace the schedule…");
     expect(sch.canEdit).toBe(true);
   });
   it("is locked after the first entry or invoice, and has no form without manage or on a cancelled agreement", () => {
+    expect((bagOf(full({ documents: [doc(10, "invoice", { installment: "deposit" })] })).pgSch as Sch).lock).toBe(true);
+    expect((bagOf(full()).pgSch as Sch).lock).toBe(false);
     expect((bagOf(full({ events: [ev(1, "settled", "deposit", "3000.00")] })).pgSch as Sch).lock).toBe(true);
     expect((bagOf(full({ can: { manage: false } })).pgSch as Sch).canEdit).toBe(false);
     expect((bagOf(full({ agreement: cancelled })).pgSch as Sch).canEdit).toBe(false);
@@ -170,14 +176,14 @@ describe("waiting entries and the lien card (was t14-payments-waiting-lien and F
     expect((b.pgWait as Array<{ why: string }>)[0]!.why).toMatch(/\. Enter the installment schedule first\.$/);
     expect(text(b.pgWait)).not.toMatch(/T04:58|\d{2}:\d{2}:\d{2}\.\d+Z/);
   });
-  it("Resume (the page's own control) is offered only to the person who can manage", () => {
-    expect(read("app/pages/project/payments/Payments.tsx")).toContain('resumable(pay && "waiting" in pay && pay.can.manage ? pay.waiting : [])');
-  });
-  it("an unset CLK-9 deadline is unknown with no date; a known one is the server's day, labelled provisional", () => {
+  // Resume (the page's own control) is rendered and tested in tests/unit/a34d2-followups.test.ts ("the Resume panel").
+  it("an unset CLK-9 deadline is unknown with no date and keeps its CLK-9 chip; a known one is the server's day, labelled provisional, and a work day keeps its note", () => {
     expect(bagOf(full()).pgWd).toMatchObject({ unknown: true, line: "", used: "" });
+    expect(bagOf(full()).kitChips).toHaveProperty("CLK9");
     const known = { workDays: [{ id: id(7), day: "2026-11-04", note: "tear-off", superseded: false, kind: "work" }], lastWorkDay: maybe("2026-11-04"), lienDeadline: maybe("2027-03-02"), lienDeadlineLabel: "provisional - counsel" };
     const b = bagOf(full({ lien: known }));
     expect(b.pgWd).toMatchObject({ unknown: false, line: "Last day of work Nov 4, 2026 · Lien deadline Mar 2, 2027", used: "provisional - counsel" });
+    expect((b.pgWd as { rows: Array<{ note: string; hasNote: boolean }> }).rows[0]).toMatchObject({ note: "tear-off", hasNote: true });
   });
   it("a superseded work day is struck and has no Correct control; the live one has", () => {
     const k = { workDays: [{ id: id(7), day: "2026-11-03", note: null, superseded: true, kind: "work" }, { id: id(8), day: "2026-11-04", note: "date corrected", superseded: false, kind: "work" }], lastWorkDay: maybe("2026-11-04"), lienDeadline: maybe("2027-03-02"), lienDeadlineLabel: "provisional - counsel" };
@@ -221,14 +227,14 @@ describe("ticket 2b: the gaps closed", () => {
     expect((bagOf(full({ events: [dep], documents: [receipt] })).pgDocRows as Array<{ href: string }>)[0]!.href).toBe(receipt.pdfUrl);
   });
 
-  it("GAP-3: a refund needs no tender (it is sent when typed, left out when not); a payment still needs one", () => {
+  it("GAP-3: a refund needs no tender (it is sent when typed, left out when not); nor does a payment (2026-12-12: the old form and the server take it as optional)", () => {
     const p = full({ events: [ev(1, "settled", "deposit", "3000.00")] });
     const ui = (f: Record<string, string>) => ({ sheet: "ref", f: { amt: "100.00", date: "2026-12-09", ...f }, creditFor: "", followFor: id(1), followKind: "refund" });
     const none = planSheet(env(ui({}), p));
     expect(none).toMatchObject({ ok: true, path: `/api/agreements/${AG}/payments`, body: { kind: "refund", amount: "100.00", relatesTo: id(1) } });
     expect(none.ok && "tender" in none.body).toBe(false);
     expect(planSheet(env(ui({ tender: " check " }), p))).toMatchObject({ ok: true, body: { tender: "check" } });
-    expect(planSheet(env({ sheet: "pay", f: { what: "settled", inst: "Deposit", amt: "100.00", payer: "Homeowner", date: "2026-12-09" }, creditFor: "" }, p))).toMatchObject({ ok: false, err: { tender: expect.any(String) } });
+    expect(planSheet(env({ sheet: "pay", f: { what: "settled", inst: "Deposit", amt: "100.00", payer: "Homeowner", date: "2026-12-09" }, creditFor: "" }, p))).toMatchObject({ ok: true });
   });
 
   it("GAP-5: the Simulated figure is a tile that reads 'not money', and no ledger row stands behind it", () => {

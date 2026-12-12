@@ -164,15 +164,15 @@ export function planSheet(e: Env): Plan {
       if (!(f.date ?? "").trim()) err.date = t("Enter the date, like Sat Nov 14.");
       else if (!day) err.date = t("Enter a date like Sat Nov 14.");
       else if (day > e.today) err.date = t("The date is in the future.");
+      // The tender is optional, as the server and the old form have it (the design draws the field; it is not required).
       const tender = (f.tender ?? "").trim();
-      if (!tender) err.tender = t("Enter how it was paid, like check or cash.");
       const refRaw = (f.ref ?? "").replace(/[\s-]/g, "");
       if (/\d{12,}/.test(refRaw)) err.ref = t("Enter only the last four digits of a reference.");
       if (Object.values(err).some(Boolean)) return bad(err);
       const reference = refRaw.replace(/\D/g, "").slice(-4);
       const body = {
         idempotencyKey: e.key,
-        ...newPaymentBody({ kind: what!, amount: amount!, installment: inst!, payerType: payer!, payerContactId: null, occurredOn: day!, tender, reference: reference || null }),
+        ...newPaymentBody({ kind: what!, amount: amount!, installment: inst!, payerType: payer!, payerContactId: null, occurredOn: day!, tender: tender || null, reference: reference || null }),
       };
       return { ok: true, method: "POST", path: `/api/agreements/${agreementId}/payments`, body, kind: "pay", inst: INST_WORD[inst!], amount: amount! };
     }
@@ -359,10 +359,50 @@ export async function runResume(f: Fetch, rows: ReadonlyArray<{ inboundId: strin
     let text: string;
     if (r.status === 0) text = t("The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice.");
     else if (r.status < 200 || r.status >= 300 || r.body?.unreadable) text = String(r.body?.message ?? t("The server refused it."));
+    // A 2xx with no body to read says nothing about what was applied: unknown, never "Applied".
+    else if (r.body === null || typeof r.body !== "object") text = t("The server did not give a readable answer, so it may or may not have been saved. Try again: it will not be recorded twice.");
     else text = resumeOutcome(r.body) ?? t("Applied");
     lines.push(`${row.label} · ${text}`);
   }
   return lines;
+}
+
+/**
+ * A time typed into a datetime-local field, read in the company's zone (CLK-1) and sent as an instant; the browser's own zone is never used. A wall time that does not
+ * exist (the spring-forward gap) or happens twice (the fall-back hour) throws in words: the record cannot tell which instant was meant.
+ */
+export function zonedToIso(local: string, timeZone: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(local.trim());
+  if (!m) throw new Error(t("Enter the day and time."));
+  const fmt = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const wall = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +(m[6] ?? 0));
+  const offset = (ms: number) => {
+    const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!) - ms;
+  };
+  const half = 12 * 3_600_000;
+  const hits = [...new Set([wall - offset(wall - half), wall - offset(wall + half)])].filter((x) => x + offset(x) === wall);
+  if (hits.length === 0) throw new Error(t("That time does not exist on this day (clocks spring forward); enter the actual time."));
+  if (hits.length > 1) throw new Error(t("That time happens twice on this day (clocks fall back), and the record cannot tell which; enter a time outside the repeated hour."));
+  return new Date(hits[0]!).toISOString();
+}
+
+/** What the person asked of an electronic hand-over: the old Payments page's follow-ups (DeliveriesLog), the same routes with the same bodies. */
+export type FollowStep = { step: "sent"; sentAt?: string } | { step: "failed"; reason: string } | { step: "revoke"; reason: string };
+
+/**
+ * Mark a handed electronic delivery sent (now: the server's clock, never this device's; or at a typed time), mark it failed with why, or revoke its link with why.
+ * The server's own sentence is shown for a refusal. A lost or unreadable reply does not know what happened, says so in A34c's sentence, and the page reads again.
+ */
+export async function runFollowStep(f: Fetch, d: { id: string; revision: number; link: { linkId: string | null } | null }, s: FollowStep): Promise<Outcome> {
+  if (s.step === "revoke" && !d.link?.linkId) return { done: false, notice: "", msg: t("This hand-over has no link to revoke."), reload: true };
+  const r =
+    s.step === "revoke"
+      ? await call(f, "POST", `/api/links/${encodeURIComponent(d.link!.linkId!)}/revoke`, { reason: s.reason })
+      : await call(f, "POST", `/api/deliveries/${encodeURIComponent(d.id)}/outcome`, s.step === "failed" ? { outcome: "failed", reason: s.reason, revision: d.revision } : { outcome: "sent", ...(s.sentAt ? { sentAt: s.sentAt } : {}), revision: d.revision });
+  if (r.status < 200 || r.status >= 300) return { ...refusal(r), reload: true };
+  if (r.body?.unreadable) return { done: false, notice: "", msg: String(r.body.message), reload: true };
+  return { done: true, notice: s.step === "revoke" ? t("Link revoked") : s.step === "failed" ? t("Marked failed.") : t("Marked sent.") };
 }
 
 /** Approve a draft hand-over, or mark an approved one handed (in person: the server records it sent, with no link). */

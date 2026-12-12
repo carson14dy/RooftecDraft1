@@ -416,6 +416,17 @@ test("the Owner sends the progress invoice by email: a hand-over is recorded, th
     await docs.getByRole("button", { name: "Send the progress invoice by email" }).click();
     await expect(page.getByTestId("send-ask")).toContainText("Already handed to Payments Example");
     await page.getByRole("button", { name: "Cancel" }).click();
+    // The handed email hand-over has its follow-ups on the page (they were on the old page): the row says Handed, and "Mark sent now" records it sent by the server's clock.
+    await expect(page.getByRole("list", { name: "Hand-overs" })).toContainText(/Handed over by .+, /);
+    const follow = page.getByRole("group", { name: /^Progress invoice · Payments Example$/ });
+    for (const name of ["Mark sent now", "Mark failed", "Revoke the link"]) await expect(follow.getByText(name, { exact: true }).first()).toBeVisible();
+    await follow.getByRole("button", { name: "Mark sent now" }).click();
+    // Sent: the outcome controls are gone (the link is still live, so only "Revoke the link" stays).
+    await expect(follow.getByRole("button", { name: "Mark sent now" })).toHaveCount(0);
+    const sentRows = ((await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ paymentDocumentId: string | null; channel: string; status: string; sentAt: string | null }>).filter((d) => d.paymentDocumentId === invoice.id && d.channel === "email_carson_mailbox");
+    expect(sentRows).toHaveLength(1);
+    expect(sentRows[0]!.status).toBe("sent");
+    expect(sentRows[0]!.sentAt).not.toBeNull();
     // Consent withdrawn (test database only: the contact's two consents): the server offers no send, and the page draws no control.
     await inTestDb("update contact_point set consent_text = false, consent_email = false where contact_id = $1", [contact.contactId]);
     expect(((await call("GET", `/api/projects/${projectId}/payments`)).body.documents as Array<{ send?: unknown }>).some((d) => d.send)).toBe(false);

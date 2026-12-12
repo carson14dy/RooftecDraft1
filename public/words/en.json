@@ -5975,5 +5975,15 @@
  "app.due-now-on-this-invoice-x": "Due now on this invoice {1}",
  "app.credited-to-date-x": "Credited to date {1}",
  "app.number-not-yet-assigned-x": "Number not yet assigned: {1}",
- "app.a-hand-over-cannot-be-made-on-a-cancelled-agreement": "A hand-over cannot be made on a cancelled agreement."
+ "app.a-hand-over-cannot-be-made-on-a-cancelled-agreement": "A hand-over cannot be made on a cancelled agreement.",
+ "app.hand-overs-to-confirm": "Hand-overs to confirm",
+ "app.once-you-have-sent-it-from-your-own-app-record-what-happened-here": "Once you have sent it from your own app, record what happened here.",
+ "app.mark-sent-now": "Mark sent now",
+ "app.it-was-sent-earlier": "It was sent earlier",
+ "app.why": "Why",
+ "app.the-customer-s-link-stops-working-at-once-and-shows-that-it-was-withdrawn": "The customer's link stops working at once and shows that it was withdrawn.",
+ "app.this-hand-over-has-no-link-to-revoke": "This hand-over has no link to revoke.",
+ "app.handed-over-by-x-x": "Handed over by {1}, {2}",
+ "app.that-time-does-not-exist-on-this-day-clocks-spring-forward-enter-the-actual-time": "That time does not exist on this day (clocks spring forward); enter the actual time.",
+ "app.that-time-happens-twice-on-this-day-clocks-fall-back-and-the-record-cannot-tell-which-ente": "That time happens twice on this day (clocks fall back), and the record cannot tell which; enter a time outside the repeated hour."
 }

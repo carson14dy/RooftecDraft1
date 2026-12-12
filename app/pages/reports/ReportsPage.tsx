@@ -6,8 +6,8 @@ import { useViewer } from "../../lib/viewer";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Reports";
-import { cpaPath, downloadCsv, exportRecords, listPath, loadAges, loadLevel, loadMargin, loadPaperwork, loadReceivables, loadTimers } from "./client";
-import { LINES, LIST_TABS, LOADING, OWNER_ONLY, REPORTS_UNDRAWN, reportsValues, secFromHash, statusOf, type AgesBody, type Level, type Load, type MarginBody, type PaperworkBody, type ReceivablesBody, type ReportsInput, type Sec, type TimersBody } from "./values";
+import { cpaPath, downloadCsv, exportRecords, listPath, loadAges, loadLevel, loadMargin, loadPaperwork, loadQuotes, loadReceivables, loadRetired, loadSources, loadTimers } from "./client";
+import { COUNT_PARTS, countHidden, countStatuses, LINES, LIST_TABS, LOADING, OWNER_ONLY, personRows, REPORTS_UNDRAWN, reportsValues, secFromHash, statusOf, type AgesBody, type Level, type Load, type MarginBody, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type Sec, type SourcesBody, type TimersBody } from "./values";
 
 // Reports (A48b): the live office page on A21's pattern. It sits inside the office layout, reads the frame bag and the one popup manager through
 // useOffice(), reads through app/pages/reports/client.ts, and draws the generated `Reports` board from values.ts. The section on show is the hash's
@@ -40,6 +40,9 @@ export function ReportsPage() {
   const [ages, setAges] = useState<Load<AgesBody>>(LOADING);
   const [margin, setMargin] = useState<Load<MarginBody>>(LOADING);
   const [timers, setTimers] = useState<Load<TimersBody>>(LOADING);
+  const [sources, setSources] = useState<Load<SourcesBody>>(LOADING);
+  const [quotes, setQuotes] = useState<Load<QuotesBody>>(LOADING);
+  const [retired, setRetired] = useState<Load<RetiredBody>>(LOADING);
   const [soon, setSoon] = useState(false);
   const [fig, setFig] = useState<string | undefined>();
   const [mounted, setMounted] = useState(false);
@@ -63,7 +66,7 @@ export function ReportsPage() {
     const live = <T,>(set: (l: Load<T>) => void) => (l: Load<T>) => {
       if (mine === epoch.current) set(l);
     };
-    setPaperwork(LOADING); setReceivables(LOADING); setAges(LOADING); setMargin(LOADING); setTimers(LOADING);
+    setPaperwork(LOADING); setReceivables(LOADING); setAges(LOADING); setMargin(LOADING); setTimers(LOADING); setSources(LOADING); setQuotes(LOADING); setRetired(LOADING);
     const got = await loadLevel();
     if (mine !== epoch.current) return;
     setLevel(got);
@@ -74,6 +77,10 @@ export function ReportsPage() {
       void loadAges().then(live(setAges));
       void loadMargin().then(live(setMargin));
       void loadTimers().then(live(setTimers));
+      // The three W8 counts are the full level's alone (the Owner and an Admin): a Reports Read keeps "Owner only." with no request.
+      void loadSources().then(live(setSources));
+      void loadQuotes().then(live(setQuotes));
+      void loadRetired().then(live(setRetired));
     }
   }, []);
   useEffect(() => {
@@ -127,7 +134,7 @@ export function ReportsPage() {
   };
 
   const input: ReportsInput = {
-    viewer, level, sec, today, paperwork, receivables, ages, margin, timers, ui: { soon, fig }, office: bag,
+    viewer, level, sec, today, paperwork, receivables, ages, margin, timers, sources, quotes, retired, ui: { soon, fig }, office: bag,
     actions: {
       datesAll: () => setSoon(false),
       datesSoon: () => setSoon(true),
@@ -146,6 +153,9 @@ export function ReportsPage() {
   };
   const values: Record<string, any> = { ...bag, ...reportsValues(input), kitAnch: String(bag.shAnchStyle ?? "") };
   const status = statusOf(input);
+  const partLines = countStatuses(input);
+  const hideNow = new Set(countHidden(input));
+  const people = personRows(quotes);
   const ownBlock = level === "full" && sec === "exports";
 
   // ---- by DOM, after each draw (a layout effect: the marks are on before the words walk that follows the draw)
@@ -154,6 +164,10 @@ export function ReportsPage() {
     if (!r) return;
     // Parts with no live meaning are found by place (REPORTS_UNDRAWN), never by label: in Español the words walk rewrites the labels.
     for (const sel of REPORTS_UNDRAWN) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
+    // The W8 parts draw once their own read answered; until then, or after a failure or a 403, the table stays off and the line below says why (never 0).
+    for (const p of COUNT_PARTS) for (const sel of p.hide) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = hideNow.has(sel) ? "none" : ""));
+    // A person's name in the By person rows is the records' own text: the words walk leaves it as it is (the server's "No seller recorded" is a word).
+    r.querySelectorAll<HTMLElement>('[data-s="accepted"] tbody:nth-of-type(1) tr:not(.pg-gh) > th').forEach((b, n) => (people[n] ? b.setAttribute("data-sh-nw", "") : b.removeAttribute("data-sh-nw")));
     // A job number is the records' own text: the words walk leaves it as it is.
     r.querySelectorAll<HTMLElement>(".pg-jt tbody th.sv-num, .pg-jt a.pg-lk.sv-num").forEach((b) => b.setAttribute("data-sh-nw", ""));
   });
@@ -199,6 +213,12 @@ export function ReportsPage() {
             {status.retry ? <button type="button" className="kit-act sv-f" onClick={() => setTries((n) => n + 1)}>{LINES.retry}</button> : null}
           </div>
         ) : null}
+        {partLines.map((l) => (
+          <div key={l.part} className="kit-panel" role={l.kind === "loading" ? "status" : "alert"}>
+            <p>{l.text}</p>
+            {l.retry ? <button type="button" className="kit-act sv-f" onClick={() => setTries((n) => n + 1)}>{LINES.retry}</button> : null}
+          </div>
+        ))}
         {Own}
       </div>
       {/* The popups are drawn outside <main>, as the sample frame draws them (its `after`). */}

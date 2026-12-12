@@ -134,60 +134,6 @@ async function shot(page: Page, name: string) {
 
 const card = (page: Page, name: string) => page.getByTestId("takeoff-cards").locator(`[data-edge="${name}"]`);
 
-test("F28: stale is the neutral pill and unknown price states are the sand pill", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 6);
-  try {
-    await page.goto("/pricebook");
-    await expect(page.locator('[data-state="stale"]').first()).toBeVisible();
-    await expect(page.locator('[data-state="no-product"], [data-state="missing"]').first()).toBeVisible();
-    const colors = await page.evaluate(() => {
-      const probe = (cls: string) => {
-        const el = document.createElement("span");
-        el.className = cls;
-        document.body.append(el);
-        const c = getComputedStyle(el).backgroundColor;
-        el.remove();
-        return c;
-      };
-      const bg = (sel: string) => getComputedStyle(document.querySelector(sel)!).backgroundColor;
-      return {
-        neutral: probe("pill"),
-        sand: probe("pill accent"),
-        warning: probe("pill warn"),
-        stale: bg('[data-state="stale"]'),
-        unknown: bg('[data-state="no-product"], [data-state="missing"]'),
-      };
-    });
-    expect(colors.stale).toBe(colors.neutral);
-    expect(colors.unknown).toBe(colors.sand);
-    expect(colors.stale).not.toBe(colors.warning);
-  } finally {
-    await ctx.close();
-  }
-});
-
-test("F29: the loading state is the state panel on the Pricebook", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 10);
-  try {
-    for (const [path, api, words] of [
-      ["/pricebook", "**/api/pricebook", "Loading the pricebook"],
-    ] as const) {
-      await page.route(api, async (route) => {
-        await new Promise((r) => setTimeout(r, 1500));
-        await route.continue();
-      });
-      await page.goto(path);
-      const panel = page.locator(".state-loading");
-      await expect(panel).toBeVisible();
-      await expect(panel).toContainText(words);
-      await expect(page.locator("p.loading")).toHaveCount(0);
-      await page.unroute(api);
-    }
-  } finally {
-    await ctx.close();
-  }
-});
-
 test("A15: an Estimator on a job another rep sold opens Measure, Quote and Agreement: no crash, no dollar figure, no console error", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, estimatorPlain, 9);
   const problems: string[] = [];

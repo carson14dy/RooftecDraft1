@@ -306,7 +306,7 @@ A29 (2026-12-10):
 
 A43 (2026-12-09):
 
-- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): deferred. "Screen done" needs a pixel gate on a database seed that no task has built, `app/ui` and `tests/visual` files outside this lane, and new words in the pinned design (Carson's line). Waits for A49's office pattern and the seed harness (coordinator, 2026-12-09).
+- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): built on `claude/a43-pricebook-screen` on 2026-12-12 (PR #170; see "A43 screen (2026-12-12)"). Its "screen done" is not measured on the production page and not met (item 6 there): the row stays open. Deferred on 2026-12-09 (coordinator) until then.
 - Sales and the customer base rates PRC-1 and PRC-2: two readings. A18 refuses Sales; plan 1.4c (plan:413, :1779, :2309, W23 :1946) lets Sales propose a change that the Owner or an Admin accepts. The proposal flow is parked on branch `claude/a43-sales-proposals` (Owner first, 2026-12-09); A18's refusal stands. Carson decides.
 - "Restore the default" on a supplier price: no signed default exists (plan:399), so restore clears the price to unknown and keeps its history. Carson may name a default.
 - The emergency tarp standing price (N18-9): an Owner/Admin record only, never used in pricing.
@@ -365,8 +365,23 @@ For Carson, from the Payments page (`app/pages/project/payments/`):
 - The reminder cadence (7, 21 and 45 days, three at most) is unsigned, so the next reminder day reads "not set". The reminder sheet (PG-69) stays closed until the cadence is signed and there is a route for the reminder text and for skipping a reminder.
 - The refund sheet sends `reference: null`: the design has no field for the server's refund reference. Add the field to the design if Carson wants it kept.
 - The Commission card's "Open Costs" link goes to the Materials tab (`/projects/:id/materials`) because no Costs address exists yet; give it one and re-point the link.
-- The Waiting card has no Resume: the generated page's Waiting rows have no action key. A design re-pin with one lets the Owner or an Admin resume a waiting entry (`POST /api/inbound-events/:id/apply`, as the old screen did).
+- The Waiting card's Resume is built (A34d2) as a page-owned button, "Try the waiting entries again" (`POST /api/inbound-events/:id/apply`, as the old screen did). The open item is only the design key: a Resume control on the generated Waiting row, which would replace the page-owned one.
+- The hand-over rows' follow-ups (Mark sent now, It was sent earlier, Mark failed, Revoke the link) are page-owned (A34d2 review round 1), in a panel under the list, because the generated hand-over row has only Approve and Mark handed. A design key for them would move them into the row.
 - Approve on the Owner's Commission card is never enabled on this page; where the Owner approves commission (People page, `server/commission.ts`, `commission.manage`) was not checked by this task.
+
+## A34d2 Payments switch (2026-12-12)
+
+Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null; receipt drafts go to the signers), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The ledger row has no link key (the receipt is named in the row's text and opened from the Documents card); a design key for it lets the page draw the link.
+
+Page-owned controls the design does not draw (each needs a design key or region to move into the generated page; Fixed by A34d2's follow-up design task):
+- The send link-day form ("Send by email" and "Send by text" first ask the day the link stops): needs a design key/region; Fixed by a design task for the Payments send form.
+- The links panel (the sms: and mailto: links, shown once): needs a design key/region; Fixed by the same task.
+- The "Hand again" boxes on the send form: needs a design key/region; Fixed by the same task.
+- Resume ("Try the waiting entries again") on the Waiting card: needs a design key/region; Fixed by a design task for the Waiting row.
+- The delivery follow-ups panel (Mark sent now, It was sent earlier, Mark failed, Revoke the link): needs a design key/region; Fixed by a design task for the hand-over row.
+- "Hand off" on a queued electronic hand-over: needs a design key/region on the hand-over row; Fixed by the same task as the follow-ups.
+
+For Carson, or a later server task: a queued hand-over that the server refuses at hand-off (409: `version_accepted`, the Spanish papers, `unsafe_recipient`; `server/deliveries.ts`) stays queued and has no way to be closed. It needs a server cancel route (and a button for it).
 
 ## A29 screen (2026-12-10)
 
@@ -401,7 +416,7 @@ Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads
 - **Overhead in margin (Carson):** the report takes overhead (PRC-5 % of direct cost) off the margin as the brief reads it; `realizedMargin` (`packages/domain/src/costs.ts:151`) and the plan's test name only the excise. With MNY-4 set and PRC-5 unset the report stays unknown where `realizedMargin` would give a figure.
 - **Excise base (CPA):** the margin's excise is the MNY-4 rate times the contract; the setting's `includeInBase` is not read yet.
 - **A16a whole-route sweep time (coordinator):** `tests/integration/a15-sweeps.test.ts:681` ran 13.1 s in CI on this branch (integration shard, head `ec3c9577`), well under its 30 s limit; in this sandbox it timed out at 30 s on this branch and ran 30,009 ms on main. It grows with every route; a slow runner would trip it first.
-- **W8 count reports are not built (coordinator):** the plan register maps W8 (quotes accepted of quotes approved per person and per source, retired jobs by reason, unpaid invoices by age, door counts per person; counts only, no dollars by a name, no ranking, no location) to A48a, A48b and A42. A48a part 1 built only unpaid invoices by age. The other count routes need no migration and could be a separate engine PR; until then the Reports board keeps their sections off.
+- **W8 count reports (coordinator):** built on `claude/a48a-w8-counts` (2026-12-12), except door counts (A42); the text below is the state before it. the plan register maps W8 (quotes accepted of quotes approved per person and per source, retired jobs by reason, unpaid invoices by age, door counts per person; counts only, no dollars by a name, no ranking, no location) to A48a, A48b and A42. A48a part 1 built only unpaid invoices by age. The other count routes need no migration and could be a separate engine PR; until then the Reports board keeps their sections off.
 - **Bad-ledger catch is wide (engine lane):** `receivableOf` (`server/reports.ts`) turns a RangeError or TypeError from one agreement's ledger into "ledger cannot be read" for that row; a code bug that throws a TypeError would read the same way rather than failing loudly.
 
 ## A32 screen (2026-12-12)
@@ -416,13 +431,34 @@ Open items (for Carson unless noted):
 6. **The General contractor's certificate and warranty show the customer's own name and the job address,** as the old route did. This is the customer's name, not an owner of record.
 7. **Local only:** `tests/integration/a28-job-files.test.ts`, "round-trips the name…", fails in this container identically on main (an en-dash file name, 400). Not caused by A32; CI is the record.
 
+## A43 screen (2026-12-12)
+
+Open items (for Carson unless noted):
+
+1. **A43b engine gap:** there is no suppliers read or write route, so the Suppliers tab is held; there is no hidden-conditions read; the General contractor's add-product and full Suppliers rights are withheld (`server/authorize.ts:201`), though plan 1.4c gives him suppliers. Engine work is needed.
+2. **A restored supplier price reads "unknown"** until Carson names defaults (plan:399).
+3. **The parked Sales proposal flow** for PRC-1 and PRC-2 (`claude/a43-sales-proposals`), as in the A43 list above.
+4. **LAB-5 is refused by the import** (the engine throws on a custom LAB-5; see the A43 list above).
+5. **`GET /pricebook/costs` checks `purchase.read` only** (existing item, A43 list above).
+6. **Screen done is not measured and not met.** The pixel gate renders the sample build (`tests/visual/playwright.config.ts` starts `scripts/sample.mjs`), so its Pricebook cases prove only that the re-pin kept the sample board; the production page is checked by the parity test against the legacy logic. Suppliers and hidden conditions are held, the pack words read "pieces" (the design says "10 ft pieces") and the Recipe "Ordered" column is blank on the price book. The A43 plan row stays open.
+7. **Rate set, rate restore and the standing price take no server key:** a retry after a lost reply there can append a second row (the product writes are keyed and recorded once).
+
 ## A48b (screen, 2026-12-12)
 
 - **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
-- **Sections off:** the W8 counts and door counts (no engine route; see A48a's W8 item), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
 - **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
 - **Records export in parts:** only part 1 downloads from this page, as from Settings.
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
 - **Sales on Reports (Carson):** the design draws a Sales board, plan :302 says the permission panel; a stored Reports Read gives the design's Sales board, no level gives the panel.
 - **Sample header line before hydration:** the board's sample date line is in the server HTML until hydration hides it, as on Tools and Customers.
 - **Reports Read and the timers:** the design's Sales board draws the person's own first replies; there is no per-person timer answer, so the section reads "Owner only" on a Reports Read.
+
+## A48a W8 (engine, 2026-12-12)
+
+- **An approved but unsigned quote (Carson):** in the sources report it is a lead; a job needs an executed agreement.
+- **Ended members' names (Carson):** a member who has left but sold a counted job is listed by name to the Owner and an Admin; no rule settles it.
+- **Seller at approval (Carson):** the by-person row is the job's seller now; no history of `sold_by` is kept.
+- **Door counts per person (A42):** the fourth W8 count stays with the maps lane.
+- **The Reports board (screen):** its quotes, retired and sources parts draw these routes since PR 171; in the sources row `leads` is every lead received (jobs among them are not drawn).
+- **Reports W8 parts (A48b follow-up, 2026-12-12):** a source link opens the Index jobs tab, which lists open jobs only, so it can show fewer rows than the source's lead count (every lead received); the per-part failure lines draw below the board, not under their part; the counts read all time until the board has a period control.

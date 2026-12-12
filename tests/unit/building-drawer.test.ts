@@ -223,8 +223,14 @@ describe("P-101: the door record and who may change it", () => {
 });
 
 describe("P-101: Lead, directions and no contact action", () => {
-  it("Start a lead goes to /map?building=<id> for the roles that create leads, and only with no property here", () => {
-    expect(leadTarget(ID)).toBe(`/map?building=${ID}`);
+  it("Start a lead opens New lead on the same page, with the building, its point and the City site address, keeping the page's hash; only for the roles that create leads and with no property here", () => {
+    const at = { lat: 43.5, lng: -96.7 };
+    expect(leadTarget({ pathname: "/canvass", hash: `#building=${ID}` }, ID, at, "4812 S Example Ave")).toBe(
+      `/canvass?new=lead&building=${ID}&lat=43.5&lng=-96.7&address=4812+S+Example+Ave#building=${ID}`,
+    );
+    expect(leadTarget({ pathname: "/maps", hash: "" }, ID, at, null)).toBe(`/maps?new=lead&building=${ID}&lat=43.5&lng=-96.7`);
+    expect(leadTarget({ pathname: "/maps", hash: "" }, ID, null, "  ")).toBe(`/maps?new=lead&building=${ID}`);
+    expect(leadTarget({ pathname: "/maps", hash: "" }, ID, at, null)).not.toMatch(/\/map\?|owner/i);
     expect(bd(input({ role: "estimator" })).canLead).toBe(true);
     expect(bd(input({ role: "general_contractor" })).canLead).toBe(false);
     const has = drawer({ properties: [{ id: "p1", addressLine: "9 Elm St", match: "linked", matchWords: "", openProjects: 0, pinDistanceM: null, pinDistanceWords: "" }] });

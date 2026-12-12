@@ -105,7 +105,7 @@ export function MapsPage() {
       if (p && p.lat !== null && p.lng !== null) setFocus({ lat: p.lat, lng: p.lng });
     },
     closeDrawer: () => patch({ selectedBuildingId: null, selectedPropertyId: null, tagOpen: false }),
-    newLead: () => navigate(newLeadTarget(st.selectedBuildingId)),
+    newLead: () => navigate(newLeadTarget({ pathname: location.pathname, hash: window.location.hash }, st.selectedBuildingId, st.selectedBuildingId !== null && data.drawer.status === "ok" && data.drawer.data.building.id === st.selectedBuildingId ? data.drawer.data : null)),
     watch: async (id) => { try { await watch(id); } catch (e) { say(e); } },
     unwatch: async (id) => { try { await unwatch(id); patch({ message: "" }); } catch (e) { say(e); } },
     chooseDay: (stormDay) => patch({ stormDay, reportId: null, message: "" }),

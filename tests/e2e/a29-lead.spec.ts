@@ -216,6 +216,20 @@ test("the old shell's + Project opens the New lead sheet through the Pipeline", 
   }
 });
 
+test("New lead opens on the page the person is on (/maps?new=lead) with the building's point placed, and drops the question but keeps the hash", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 9);
+  try {
+    const building = randomUUID();
+    await page.goto(`/maps?new=lead&building=${building}&lat=43.57&lng=-96.72#building=${building}`);
+    const dialog = page.getByRole("dialog", { name: "New lead" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Pin set on the map");
+    await page.waitForURL((u) => u.pathname === "/maps" && u.search === "" && u.hash === `#building=${building}`);
+  } finally {
+    await ctx.close();
+  }
+});
+
 /** The New menu's items for one person, read after the layout has the server's access answer. */
 async function newMenuItems(page: Page) {
   const access = page.waitForResponse((r) => r.url().includes("/api/me/access"));

@@ -224,6 +224,8 @@ test("Sales: no licence means no tile; with one, Come back is recorded and Do no
     const drawer = page.locator("#kit-p101");
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("group", { name: "Door result" })).toBeVisible();
+    // The way into the canvass phone (A42c follow-up): a link in the Door results header for every role that records.
+    await expect(page.getByRole("link", { name: "Open the canvass phone" })).toHaveAttribute("href", "/canvass/phone");
     // The licence refusal is shown: the tiles are off and the drawer says why.
     await expect(drawer).toContainText("A door result needs your peddler license on file.");
     await expect(drawer.getByRole("button", { name: "Come back", exact: true })).toBeDisabled();
@@ -263,7 +265,14 @@ test("Sales: no licence means no tile; with one, Come back is recorded and Do no
     const again = await page.request.post(`/api/canvass/buildings/${ids.dnk}/events`, { data: { idempotencyKey: randomUUID(), kind: "status", status: "interested" }, headers: { origin: baseURL!, ...client(5) } });
     expect(again.status()).toBe(409);
     expect((await again.json()).error).toBe("do_not_knock_permanent");
-    // Start a lead hands off to the old map page on this building; Directions opens the maps app (a link, never a call or a text).
+    // Start a lead opens New lead (P-15) on /canvass itself, with this building's point placed and the page's #building hash kept.
+    // Directions opens the maps app (a link, never a call or a text).
+    await drawer.getByRole("button", { name: "Start a lead here" }).click();
+    const leadSheet = page.getByRole("dialog", { name: "New lead" });
+    await expect(leadSheet).toBeVisible();
+    await expect(leadSheet).not.toContainText("Choose an address or a pin first"); // the building's point is placed
+    await page.waitForURL((u) => u.pathname === "/canvass" && !u.searchParams.has("new") && !u.searchParams.has("building"));
+    expect(new URL(page.url()).hash).toContain(ids.dnk);
     expect(await page.content()).not.toMatch(NO_CONTACT_ACTIONS);
     expect(errors).toEqual([]);
   } finally {
@@ -287,6 +296,7 @@ test("the General contractor reads the drawer: no tile, no note box, no assign, 
     await expect(drawer).not.toContainText("Do not knock");
     await expect(page.locator("#pg-own-h")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Download the canvass CSV" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Open the canvass phone" })).toHaveCount(0); // the phone is not offered to him
     const html = await page.content();
     expect(html).not.toMatch(NO_CONTACT_ACTIONS);
     expect(errors).toEqual([]);

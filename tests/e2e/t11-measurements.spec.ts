@@ -5,8 +5,7 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 
 // T11 (§10, FX05, FX06 on screen; A30 re-pointed it from /measurements to the generated /measure page): the Owner measures sections and every unknown says why (LAB-4, PRC-3, QTY-3,
 // QTY-6) with no $0.00; 25.00 sq at 6.00/12 shows $9,250.00; warnings persist across a reload with no dismiss
-// control; the pricebook keeps hand-entered prices with their times, a stale flag shows its age and a re-entry
-// clears it; at 390 px neither screen scrolls sideways (the pricebook's controls are 48 × 48 or larger); the Estimator
+// control; at 390 px the screen does not scroll sideways (the pricebook's flows are tests/e2e/a43-pricebook.spec.ts since A43b); the Estimator
 // measures and sees customer prices but no supplier prices; Crew is sent to the crew page. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial" });
@@ -180,83 +179,18 @@ test("the Owner measures sections, and every unknown says why, never $0.00", asy
   }
 });
 
-test("the pricebook keeps hand-entered prices: a stale flag shows its age, a re-entry clears it", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 4);
-  try {
-    await page.goto("/pricebook");
-    const banner = page.getByTestId("store-banner");
-    await expect(banner).toContainText("Menards Sioux Falls West, 3001 S Shirley Ave (MAT-3)");
-    await expect(banner).toContainText("(MAT-4)");
-    await expect(banner).toContainText("(MAT-6)");
-    await expect(banner).toContainText("(MAT-7)");
-
-    // A mis-mapped product fails to save, with the reason inline.
-    const drip = page.locator('article[data-line="drip_edge"]');
-    await drip.getByRole("button", { name: "Add product" }).click();
-    const dripForm = drip.getByRole("form", { name: "Add a product to Drip edge" });
-    await dripForm.getByLabel("Product name").fill("Synthetic drip edge (test)");
-    await dripForm.getByLabel("Sold by the").selectOption("bundle");
-    await dripForm.getByRole("button", { name: "Add product" }).click();
-    await expect(dripForm.getByRole("alert")).toContainText("mis-mapped");
-    await dripForm.getByRole("button", { name: "Cancel" }).click();
-
-    const line = page.locator('article[data-line="underlayment"]');
-    await line.getByRole("button", { name: "Add product" }).click();
-    const form = line.getByRole("form", { name: "Add a product to Underlayment" });
-    await form.getByLabel("Product name").fill("Synthetic underlayment (test)");
-    await form.getByLabel(/^Coverage/).fill("1000");
-    await form.getByLabel("Where the coverage comes from").fill("synthetic test label");
-    await form.getByRole("button", { name: "Add product" }).click();
-    await expect(line).toContainText("SKU unset · Synthetic underlayment (test)");
-    await expect(line.locator('[data-state="missing"]')).toHaveText("No price: unknown");
-
-    const reEnter = async () => {
-      await line.getByRole("button", { name: "Re-enter price now" }).click();
-      const priceForm = line.getByRole("form", { name: "Re-enter the Underlayment price" });
-      await priceForm.getByLabel(/^Price per roll/).fill("99.00");
-      await priceForm.getByLabel("Source").fill("synthetic test entry");
-      await priceForm.getByRole("button", { name: "Save price" }).click();
-      await expect(priceForm).toHaveCount(0);
-    };
-    await reEnter();
-    // MAT-7 is unset, so a fresh price is never called current.
-    await expect(line.locator('[data-state="freshness-unknown"]')).toHaveText("? Freshness unknown (MAT-7)");
-    await expect(line).toContainText("$99.00");
-
-    await line.getByRole("button", { name: "Mark stale" }).click();
-    const flag = line.getByRole("form", { name: "Mark Underlayment stale" });
-    await flag.getByLabel("Why").fill("synthetic check of the stale flag");
-    await flag.getByRole("button", { name: "Mark stale" }).click();
-    await expect(line.locator('[data-state="stale"]')).toHaveText(/^! Stale · \d+ h$/);
-
-    await reEnter();
-    await expect(line.locator('[data-state="freshness-unknown"]')).toBeVisible();
-    await line.getByText("Price history (3)").click();
-    const history = line.locator("details.history li");
-    await expect(history).toHaveCount(3);
-    await expect(history.nth(1)).toContainText("Marked stale: synthetic check of the stale flag");
-    await expect(history.nth(2)).toContainText("$99.00 · synthetic test entry · observed");
-    await expect(page.locator("main")).not.toContainText("$0.00");
-  } finally {
-    await ctx.close();
-  }
-});
-
 test("at 390 px neither screen scrolls sideways, and the pricebook's controls are 48 × 48 or larger", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 5, { width: 390, height: 844 });
   try {
     for (const [path, heading] of [
       [measurementsPath(), /^Sections · P-/],
-      ["/pricebook", "Recipe lines"],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { name: heading })).toBeVisible();
-      if (path === "/pricebook") await page.locator("details").evaluateAll((all) => all.forEach((d) => ((d as HTMLDetailsElement).open = true)));
       const m = await layout(page);
       expect(m.scrollWidth, `${path} scrolls sideways`).toBeLessThanOrEqual(m.clientWidth);
       expect(m.controls).toBeGreaterThan(5);
-      // The Measure page is the generated design: its own control sizes are held by the pixel gate and the canvas checks, not here.
-      if (path === "/pricebook") expect(m.small, `${path} controls under 48 px`).toEqual([]);
+      // The Measure page is the generated design: its own control sizes are held by the pixel gate and the canvas checks, not here (the Pricebook's too, A43b).
     }
     await page.goto(measurementsPath());
     await expect(page.locator("tr", { hasText: "A · Main house" }).first()).toContainText("9250.00");
@@ -286,12 +220,11 @@ test("the Estimator measures and sees customer prices, but no supplier prices", 
     await expect(edgeCard).toContainText("Measure estimator");
 
     await page.goto("/pricebook");
-    const line = page.locator('article[data-line="underlayment"]');
-    await expect(line.locator('[data-state="freshness-unknown"]')).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Products and prices" })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("$99.00");
-    await expect(page.getByRole("button", { name: "Re-enter price now" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Add product" })).toHaveCount(0);
-    await expect(page.getByText("you see each product's state here, not its price")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Re-enter price now|Enter price)/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Add product/ })).toHaveCount(0);
+    await expect(page.getByText("Prices are internal costs: you see each product’s state, not its price.")).toBeVisible();
   } finally {
     await ctx.close();
   }

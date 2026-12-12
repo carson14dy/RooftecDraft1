@@ -22,7 +22,7 @@ import type { Bag } from "../../ui/runtime";
 import { fetchCredits } from "../maps/client";
 import { MapHost } from "../maps/MapHost";
 import type { CreditLine } from "../maps/types";
-import { dnkBag, directionsUrl, drawerBag, leadTarget } from "../shared/building-drawer";
+import { dnkBag, directionsUrl, drawerBag, leadTarget, parcelSite } from "../shared/building-drawer";
 import { canvassHash, parseCanvassHash, refusalWords, useCanvassData } from "./client";
 import {
   CANVASS_ORDER, type CanvassActions, type CanvassMapFailure, type CanvassMode, type CanvassPopup, type CanvassState, type CanvassStatus, type DnkReason, type SelectionSource,
@@ -240,7 +240,12 @@ export function CanvassPage() {
       saveNote: (t) => { void actions.addNote(buildingId, t); },
       noteError: setNoteErr,
       assign: (to) => { void actions.assignOne(buildingId, to); },
-      lead: () => { void navigate(leadTarget(buildingId)); },
+      lead: () => {
+        const r = rowOf(buildingId);
+        const dr = drawer.status === "ok" && drawer.data.building.id === buildingId ? drawer.data : null;
+        const point = dr ? { lat: dr.building.lat, lng: dr.building.lng } : r ? { lat: r.lat, lng: r.lng } : null;
+        void navigate(leadTarget({ pathname: location.pathname, hash: window.location.hash }, buildingId, point, parcelSite(dr)));
+      },
       directions: (links) => { window.open(directionsUrl(links, navigator.userAgent), "_blank", "noopener,noreferrer"); },
     },
   });
@@ -275,6 +280,8 @@ export function CanvassPage() {
   const onBuilding = useCallback((b: { id: string; lat: number; lng: number }) => { openRef.current(b.id, null); }, []);
   const linkSpot = useSpot('[aria-labelledby="pg-own-h"] .pg-asgr+.kit-row', rights.manage);
   const downSpot = useSpot(".pg-cv", st.mapFailure !== null);
+  // A42c follow-up: the way into the canvass phone, for every role that records a door result (the board has no link to it).
+  const phoneSpot = useSpot('[aria-labelledby="pg-st-h"] > .sv-hdr', rights.record);
 
   return (
     <>
@@ -299,6 +306,7 @@ export function CanvassPage() {
         />
       ) : null}
       {linkSpot ? createPortal(<a className="kit-act sv-f" href="/map?tab=canvass" data-sh-words="">{S("Rename or reassign a territory")}</a>, linkSpot) : null}
+      {phoneSpot ? createPortal(<a className="kit-act sv-f" href="/canvass/phone" data-sh-words="">{S("Open the canvass phone")}</a>, phoneSpot) : null}
       {downSpot ? createPortal(<p className="kit-p" role="status" data-sh-words="">{S("The map could not start on this device. The building list holds the same buildings.")}</p>, downSpot) : null}
       {/* The board's popups and the sheets are drawn outside the page frame (.sv-app), as the sample frame draws them: the frame goes inert while a modal is open, and a
           dialog inside it would go inert with it. Kit carries the shared icon symbols. */}

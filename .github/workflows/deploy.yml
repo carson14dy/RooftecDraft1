@@ -84,8 +84,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          concl=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=completed" \
-            --jq '[.workflow_runs[] | select(.head_sha == "'"$GITHUB_SHA"'")] | sort_by(.created_at) | last | .conclusion // "none"')
+          # GitHub's query-string status filter can leave out a run that has completed (seen 2026-12-10 and 12-12 on
+          # d74152c: the run concluded success, the filtered query returned none), so the jq filter checks status instead.
+          concl=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push" \
+            --jq '[.workflow_runs[] | select(.head_sha == "'"$GITHUB_SHA"'" and .status == "completed")] | sort_by(.created_at) | last | .conclusion // "none"')
           if [ "$concl" != "success" ]; then
             echo "::error::CI on main has not passed for $GITHUB_SHA (latest completed run: $concl). Merge on green, wait for CI, then deploy."
             exit 1

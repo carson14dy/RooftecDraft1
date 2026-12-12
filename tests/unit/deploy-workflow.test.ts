@@ -84,7 +84,12 @@ describe("deploy.yml: workflow lint", () => {
       writeFileSync(join(dir, "s.sh"), step.run!);
       return spawnSync("bash", [join(dir, "s.sh")], { encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: "abc123", GITHUB_REPOSITORY: "o/r" } }).status;
     };
-    const run = (sha: string, c: string, at = "2026-11-29T10:00:00Z") => ({ head_sha: sha, conclusion: c, created_at: at });
+    const run = (sha: string, c: string, at = "2026-11-29T10:00:00Z", status = "completed") => ({ head_sha: sha, status, conclusion: c, created_at: at });
+    // The query has no status=completed filter (GitHub's filter dropped a completed run on 2026-12-10); the jq filter checks status.
+    expect(step.run).not.toContain("status=completed");
+    // A run still in progress is not a result: the latest completed run decides.
+    expect(out(JSON.stringify({ workflow_runs: [run("abc123", "success", "2026-11-29T09:00:00Z"), run("abc123", null as unknown as string, "2026-11-29T10:00:00Z", "in_progress")] }))).toBe(0);
+    expect(out(JSON.stringify({ workflow_runs: [run("abc123", null as unknown as string, "2026-11-29T10:00:00Z", "in_progress")] }))).toBe(1);
     expect(out(JSON.stringify({ workflow_runs: [run("abc123", "success")] }))).toBe(0);
     expect(out(JSON.stringify({ workflow_runs: [run("abc123", "failure")] }))).toBe(1);
     expect(out(JSON.stringify({ workflow_runs: [] }))).toBe(1);

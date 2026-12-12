@@ -288,12 +288,13 @@ test("Sales on their own job read the schedule's amounts and the contract, and n
     await expect(s.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
     const main = s.page.locator("#sv-main");
     await expect(main).toContainText("Payment schedule");
-    await expect(main).toContainText("your job");
+    // The schedule card carries the contract, so the design's "· your job" line (drawn only without a schedule) is absent: the contract draws once.
+    await expect(main).not.toContainText("your job");
     const contract = (await call("GET", `/api/projects/${projectId}/payments`)).body.summary.contract as string;
     const sched = (await call("GET", `/api/projects/${projectId}/payments`)).body.schedule.installments as Array<{ amount: string }>;
     const usd = (v: string) => "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2 });
     const text = (await main.innerText()).replace(/\s+/g, " ");
-    expect(text).toContain(`Contract ${usd(contract)}`);
+    expect(text.split(`Contract ${usd(contract)}`).length - 1, "the contract draws once").toBe(1);
     for (const x of sched) expect(text, x.amount).toContain(usd(x.amount));
     await noLedger(s.page);
   } finally {

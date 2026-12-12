@@ -126,10 +126,11 @@ describe("the role states (A34 tests: a non-owner gets the word and no ledger)",
     expect((b.pgSalesSch as { rows: unknown[] }).rows).toEqual([
       { name: "Deposit", amount: "$3,000.00", upon: "Signed agreement" }, { name: "Progress", amount: "$3,000.00", upon: expect.stringContaining("Material delivery · due ") }, { name: "Final", amount: "$3,250.00", upon: "Completion" },
     ]);
-    expect(b.pgSalesAmt).toBe("$9,250.00");
+    // The schedule card carries the contract; the design's "· your job" line draws only when the schedule card does not, so the contract draws once.
+    expect(b.pgSalesAmt).toBe("");
     const h = html(b);
-    expect(h).toContain("$9,250.00");
-    expect(h).toContain(" · your job");
+    expect(h.split("$9,250.00").length - 1).toBe(1);
+    expect(h).not.toContain(" · your job");
     expect(h).not.toContain("Payments recorded");
     expect(h).not.toContain("Record payment");
   });

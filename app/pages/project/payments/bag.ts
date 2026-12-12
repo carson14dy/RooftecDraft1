@@ -201,8 +201,9 @@ function otherRole(i: PaymentsInput, overview: { funding: string } | null, jobNu
   return {
     pgSales: true, pgWord: word,
     pgSalesFund: !!sch && !!overview,
-    // The design's "Contract {amount} · your job" line (pgSalesAmt) sits in the card below the schedule: Sales on their own job; no schedule entered reads "unknown".
-    pgSalesAmt: i.role === "estimator" && sent ? (sch ? dollarText(sumText(sch.map((x) => x.amount))) : t("unknown")) : "",
+    // The design's "Contract {amount} · your job" line (pgSalesAmt) draws only for Sales on their own job when the schedule card does not (the design's
+    // `mine && !seeSch`), so the contract never draws twice. With no schedule entered, Sales' read holds no contract, so it reads "unknown".
+    pgSalesAmt: i.role === "estimator" && sent && !sch ? t("unknown") : "",
     pgSalesYours: i.role === "estimator" && sent,
     pgSalesSch: { show: !!sch, rows, contract: sch ? tp("Contract {1}", dollarText(sumText(sch.map((x) => x.amount)))) : "", head: tp("Payment schedule, {1}", jobNumber) },
   };

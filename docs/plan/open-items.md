@@ -386,3 +386,5 @@ Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads
 - **Receivable per installment (Carson):** the report shows each invoiced installment's own unpaid balance. `ledgerSummary.receivable` is cumulative, so the two differ when a later installment is paid before an earlier invoiced one (final paid, deposit unpaid: the report shows the deposit owed, the ledger 0).
 - **A34b:** if A34b changes what marks an installment invoiced (a `payment_document` of kind `invoice` today), R1 is revisited.
 - **Margin's excise line (CPA):** MNY-4 says profit is reported net of the excise; COM-6 says the excise does not come off before the commission's profit. The margin report follows MNY-4.
+- **Overhead in margin (Carson):** the report takes overhead (PRC-5 % of direct cost) off the margin as the brief reads it; `realizedMargin` (`packages/domain/src/costs.ts:151`) and the plan's test name only the excise. With MNY-4 set and PRC-5 unset the report stays unknown where `realizedMargin` would give a figure.
+- **Excise base (CPA):** the margin's excise is the MNY-4 rate times the contract; the setting's `includeInBase` is not read yet.

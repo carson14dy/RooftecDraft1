@@ -8,7 +8,8 @@ import pg from "pg";
 // A34c: /projects/:id/payments-next on a seeded executed job. As the Owner the page draws the first-use schedule, then the schedule saved, a payment
 // recorded (read back from the server as a settled ledger event with its receipt), a progress invoice, a credit memo and an approved hand-over, with
 // nothing of the design's sample data and no send control, pay link or card field. The General contractor reads the line and no amount; Sales, not the
-// seller on this job, read the word and no ledger. Synthetic data only.
+// seller on this job, read the word and no amount; once the job is theirs they read the schedule's amounts and the contract and no ledger, as the Project manager
+// does on any job. Synthetic data only.
 // Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 240_000 });
@@ -26,6 +27,7 @@ let baseURL = "";
 let owner: Login;
 let gc: Login;
 let sales: Login;
+let pm: Login;
 let ownerApi: APIRequestContext;
 let ownerUserId = "";
 let db: pg.Pool;
@@ -138,7 +140,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   ownerUserId = (await ok("GET", "/api/me", undefined, 200)).userId as string;
   const company = await ok("GET", "/api/company", undefined, 200);
   await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
-  const invite = async (role: "general_contractor" | "estimator"): Promise<{ login: Login; membershipId: string }> => {
+  const invite = async (role: "general_contractor" | "estimator" | "project_manager"): Promise<{ login: Login; membershipId: string }> => {
     const login = { email: `a34c-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A34c ${role}`, role } });
     expect(res.status()).toBe(201);
@@ -148,6 +150,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   };
   gc = (await invite("general_contractor")).login;
   sales = (await invite("estimator")).login;
+  pm = (await invite("project_manager")).login;
   await anon.dispose();
   ({ projectId, agreementId } = await executedAgreement());
 });
@@ -257,7 +260,61 @@ test("the General contractor reads the line and no amount; Sales read the word",
     await s.page.goto(`/projects/${projectId}/payments-next`);
     await expect(s.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
     await expect(s.page.locator("#sv-main")).not.toContainText("Payments recorded");
+    // Not the seller on this job: the word and no amount.
+    const text = await s.page.locator("#sv-main").innerText();
+    expect(text).not.toMatch(/\$\d/);
+    expect(text).not.toContain("your job");
   } finally {
     await s.ctx.close();
+  }
+});
+
+/** No ledger and no way to record a payment on the page. */
+async function noLedger(page: Awaited<ReturnType<typeof signedIn>>["page"]) {
+  const main = page.locator("#sv-main");
+  await expect(main).not.toContainText("Payments recorded");
+  await expect(main).not.toContainText("Collected");
+  await expect(page.getByRole("button", { name: /Record payment/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Create invoice/ })).toHaveCount(0);
+}
+
+test("Sales on their own job read the schedule's amounts and the contract, and no ledger", async ({ browser }) => {
+  const s = await signedIn(browser, sales, 6);
+  try {
+    // The job becomes theirs: they are its seller (test database only).
+    const me = (await (await s.ctx.request.get("/api/me")).json()).userId as string;
+    await inTestDb("update project set sold_by = $2 where id = $1", [projectId, me]);
+    await s.page.goto(`/projects/${projectId}/payments-next`);
+    await expect(s.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
+    const main = s.page.locator("#sv-main");
+    await expect(main).toContainText("Payment schedule");
+    await expect(main).toContainText("your job");
+    const contract = (await call("GET", `/api/projects/${projectId}/payments`)).body.summary.contract as string;
+    const sched = (await call("GET", `/api/projects/${projectId}/payments`)).body.schedule.installments as Array<{ amount: string }>;
+    const usd = (v: string) => "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2 });
+    const text = (await main.innerText()).replace(/\s+/g, " ");
+    expect(text).toContain(`Contract ${usd(contract)}`);
+    for (const x of sched) expect(text, x.amount).toContain(usd(x.amount));
+    await noLedger(s.page);
+  } finally {
+    await s.ctx.close();
+  }
+});
+
+test("the Project manager reads the schedule's amounts on any job, and no ledger", async ({ browser }) => {
+  const m = await signedIn(browser, pm, 7);
+  try {
+    await m.page.goto(`/projects/${projectId}/payments-next`);
+    await expect(m.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
+    const main = m.page.locator("#sv-main");
+    await expect(main).toContainText("Payment schedule");
+    const sched = (await call("GET", `/api/projects/${projectId}/payments`)).body.schedule.installments as Array<{ amount: string }>;
+    const usd = (v: string) => "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2 });
+    const text = (await main.innerText()).replace(/\s+/g, " ");
+    for (const x of sched) expect(text, x.amount).toContain(usd(x.amount));
+    expect(text).not.toContain("your job");
+    await noLedger(m.page);
+  } finally {
+    await m.ctx.close();
   }
 });

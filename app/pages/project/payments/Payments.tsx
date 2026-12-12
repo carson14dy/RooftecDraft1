@@ -12,7 +12,7 @@ import { useOnline } from "../../../shell/hooks";
 import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
-import { type Actions, NO_UI, paymentsBag, type UiState } from "./bag";
+import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
 import { moveDelivery, type Outcome, planSheet, runSheet } from "./save";
 import { t } from "./words";
@@ -89,7 +89,9 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
         const p = typeof data.payments === "string" ? null : data.payments;
         const a = typeof data.agreement === "string" ? null : data.agreement;
         if (!p || !a || !p.agreement) return;
-        const plan = planSheet({ ui: cur, p, a, deliveries: typeof data.deliveries === "string" ? [] : data.deliveries.deliveries, today, key: key.current });
+        // A read the sheets need is not here (the bag holds Save with the same words): nothing is sent, and the sheet says so.
+        if (typeof data.deliveries === "string") return setUi((u) => ({ ...u, msg: UNREAD_LINE }));
+        const plan = planSheet({ ui: cur, p, a, deliveries: data.deliveries.deliveries, today, key: key.current });
         if (!plan.ok) {
           setUi((u) => ({ ...u, err: plan.err, msg: plan.msg }));
           const first = Object.keys(plan.err).find((k) => plan.err[k]);

@@ -5793,5 +5793,6 @@
  "app.set-on-the-map": "set on the map",
  "app.found-by-a-former-member": "Found by a former member",
  "app.this-total-includes-waste": "This total includes waste",
- "app.read-only-this-job-is-not-yours-the-owner-the-project-manager-and-the-sales-person-who-sol": "Read only. This job is not yours. The Owner, the Project manager and the Sales person who sold it work its leads, calls and visits."
+ "app.read-only-this-job-is-not-yours-the-owner-the-project-manager-and-the-sales-person-who-sol": "Read only. This job is not yours. The Owner, the Project manager and the Sales person who sold it work its leads, calls and visits.",
+ "app.part-of-this-page-could-not-be-read-so-save-is-held-nothing-was-saved-retry-the-page": "Part of this page could not be read, so Save is held. Nothing was saved. Retry the page."
 }

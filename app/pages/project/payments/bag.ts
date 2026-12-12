@@ -28,6 +28,8 @@ import { t, tp } from "./words";
 export { NO_ACTIONS, NO_UI } from "./ui";
 export type { Actions, UiState } from "./ui";
 const noop = () => {};
+/** What a sheet says while a read the page needs (the agreement page or the deliveries) is not here: Save is held, nothing is saved. */
+export const UNREAD_LINE = t("Part of this page could not be read, so Save is held. Nothing was saved. Retry the page.");
 
 export interface PaymentsInput {
   jobId: string;
@@ -170,17 +172,18 @@ function loaded(i: PaymentsInput, head: Exclude<PageData["head"], string>): Bag 
     kitFrTabsList: JOB_TABS.filter(([k]) => mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, jobId) }, "payments", [])),
     ...(o ? {} : { kitFrTrack: [], kitFrStepName: "" }),
   };
-  const funding = o?.funding ? `Funding: ${o.funding}` : t("Funding: not chosen");
+  // Unknown is not a fact: while the Overview is not read (loading, failed or denied) the funding line stays empty; "not chosen" is said only when the Overview was read and holds none.
+  const funding = !o ? "" : o.funding ? `Funding: ${o.funding}` : t("Funding: not chosen");
   const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, pgOverHref: `/projects/${encodeURIComponent(jobId)}`, pgAgrHref: `/projects/${encodeURIComponent(jobId)}/agreement`, pgFunding: funding };
 
-  if (!readsLedger(role)) return { ...common, ...otherRole(i, o?.funding ?? "", head.jobNumber) };
+  if (!readsLedger(role)) return { ...common, ...otherRole(i, o ? { funding: o.funding ?? "" } : null, head.jobNumber) };
   return { ...common, ...owner(i, head.jobNumber, today, zone) };
 }
 
 // ---------- every role but the Owner and an Admin ----------
 
 /** The word and, where the role may read them, the schedule's amounts. The ledger is not here: no role but the Owner's office reads it. */
-function otherRole(i: PaymentsInput, funding: string, jobNumber: string): Bag {
+function otherRole(i: PaymentsInput, overview: { funding: string } | null, jobNumber: string): Bag {
   const b = i.data.balance;
   if (b === "loading" || b === "skipped") return {};
   if (b === "denied") return denied(t("Permission needed"), t("Your role does not open this page."), t("Back to Pipeline"));
@@ -188,13 +191,19 @@ function otherRole(i: PaymentsInput, funding: string, jobNumber: string): Bag {
   if (b === "unavailable") return denied(t("Could not load the job"), t("Try again in a moment, or go back to the Pipeline."), t("Back to Pipeline"));
   const word = b.balance.word;
   if (i.role === "general_contractor") {
-    return { pgGc: true, pgGcWord: word, pgGcIns: low(funding) === "insurance", pgGcFund: t("Funding: insurance") };
+    // The insurance line is drawn only when the Overview was read and says insurance; with no Overview read the line stays hidden (it is not claimed false).
+    return { pgGc: true, pgGcWord: word, pgGcIns: !!overview && low(overview.funding) === "insurance", pgGcFund: t("Funding: insurance") };
   }
+  // The server sends a `schedule` to Sales only on their own job (and to the Project manager on every job): `known: false` is a schedule not entered yet.
+  const sent = !!b.schedule;
   const sch = b.schedule && b.schedule.known ? b.schedule.installments : null;
   const rows = sch ? sch.map((x) => ({ name: INST_WORD[x.kind], amount: dollarText(x.amount), upon: x.dueUpon + (x.dueOn ? " · " + tp("due {1}", dayText(x.dueOn)) : "") })) : [];
   return {
     pgSales: true, pgWord: word,
-    pgSalesFund: !!sch, pgSalesYours: i.role === "estimator" && !!sch,
+    pgSalesFund: !!sch && !!overview,
+    // The design's "Contract {amount} · your job" line (pgSalesAmt) sits in the card below the schedule: Sales on their own job; no schedule entered reads "unknown".
+    pgSalesAmt: i.role === "estimator" && sent ? (sch ? dollarText(sumText(sch.map((x) => x.amount))) : t("unknown")) : "",
+    pgSalesYours: i.role === "estimator" && sent,
     pgSalesSch: { show: !!sch, rows, contract: sch ? tp("Contract {1}", dollarText(sumText(sch.map((x) => x.amount)))) : "", head: tp("Payment schedule, {1}", jobNumber) },
   };
 }
@@ -356,6 +365,8 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   // ---- hand-overs (from the delivery rows alone)
   const contacts = agreementRead ? payerContacts(agreementRead.contacts) : [];
   const docOf = (id: string | null | undefined) => (id ? p.documents.find((d) => d.id === id) : undefined);
+  // When the deliveries or the agreement page could not be read, the list is not drawn as "none" and Save is held with the reason (unknown is not none).
+  const readsOk = !!agreementRead && !!deliveries;
   const handRows = (deliveries ?? []).filter((d) => MONEY_PURPOSE.has(d.purpose)).map((d) => handRow(d, docOf(d.paymentDocumentId), manage, act, zone));
   const hOpts: Array<[string, string]> = [
     ...p.documents.map((d): [string, string] => [`doc:${d.id}`, docTitle(d)]),
@@ -405,12 +416,12 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     pgOptWhat: opts("what", [["settled", t("Settled, money received")], ["pending", t("Pending, not yet cleared")], ["held", t("Held by mortgage company")]]),
     pgOptInst: opts("inst", sched ? names.map((n): [string, string] => [n, n]) : []), pgInstHint: instHint,
     pgOptPayer: opts("payer", [["Homeowner", t("Homeowner")], ["Insurance company", t("Insurance company")], ["Mortgage company", t("Mortgage company")]]),
-    pgHold: busy || !online, pgOffLine: !online && actName ? tp("{1} needs a connection. Nothing was saved.", actName) : "", pgSaveLabel: busy ? t("Saving…") : t("Save schedule"),
+    pgHold: busy || !online || !readsOk, pgOffLine: !online && actName ? tp("{1} needs a connection. Nothing was saved.", actName) : !readsOk && actName ? UNREAD_LINE : "", pgSaveLabel: busy ? t("Saving…") : t("Save schedule"),
     pgIv, pgIvTitle: tp("Create invoice · {1}", jobNumber), pgInvOpen: () => act.open("inv", { f: { inst: INST_WORD[(INSTALLMENTS.find((k) => !hasInvoice(k)) ?? "deposit") as InstallmentKind] } }), pgInvSave: act.save,
     pgDocRows: docRows, pgDocNone: !docRows.length, pgCr, pgCredSave: act.save,
     // The payment service is off: no sentence offers a pay link or a card (A34a, A38b).
     pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
-    pgHandRows: handRows, pgHandNone: !handRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: () => act.open("hand", { f: {} }), pgHandSave: act.save,
+    pgHandRows: handRows, pgHandNone: readsOk && !handRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: () => act.open("hand", { f: {} }), pgHandSave: act.save,
     pgWait: waits, pgWaitNone: !waits.length, pgWaitSome: waits.length > 0,
     pgWd: {
       rows: L.workDays.map((w) => ({ day: dayText(w.day), note: w.note ?? "", hasNote: !!w.note, struck: w.superseded, live: !w.superseded, fix: false, fixAria: "", fixGo: noop })), none: !L.workDays.length, add: false,

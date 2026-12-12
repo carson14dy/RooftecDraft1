@@ -105,6 +105,20 @@ describe("the role states (A34 tests: a non-owner gets the word and no ledger)",
     expect(bagOf(otherData({ balance: { word: "Not paid" } }), { role: "general_contractor", data: otherData({ balance: { word: "Not paid" } }, { overview: { ...(overview as object), funding: "insurance" } as never }) }).pgGcIns).toBe(true);
   });
 
+  it("an Overview that is not read draws no funding line and no insurance claim (unknown is not a fact)", () => {
+    for (const o of ["loading", "unavailable", "denied"] as const) {
+      const gc = bagOf(otherData({ balance: { word: "Not paid" } }, { overview: o }), { role: "general_contractor" });
+      expect(gc).toMatchObject({ pgFunding: "", pgGcIns: false });
+      expect(html(gc)).not.toContain("Funding");
+      const own = bagOf(otherData(sched3, { overview: o }), { role: "estimator" });
+      expect(own).toMatchObject({ pgFunding: "", pgSalesFund: false });
+      expect(html(own)).not.toContain("Funding");
+      expect(bagOf(ownerData({ overview: o })).pgFunding).toBe("");
+    }
+    // Read, and none chosen: that is a fact the page may say.
+    expect(bagOf(otherData(sched3, { overview: { ...(overview as object), funding: null } as never }), { role: "estimator" })).toMatchObject({ pgFunding: "Funding: not chosen", pgSalesFund: true });
+  });
+
   it("Sales on an own job read the word, the schedule and the contract amount, and no ledger", () => {
     const b = bagOf(otherData(sched3), { role: "estimator" });
     expect(b).toMatchObject({ pgSales: true, pgWord: "Outstanding", pgSalesYours: true, pgSalesFund: true, pgFull: false, pgGc: false });
@@ -112,23 +126,34 @@ describe("the role states (A34 tests: a non-owner gets the word and no ledger)",
     expect((b.pgSalesSch as { rows: unknown[] }).rows).toEqual([
       { name: "Deposit", amount: "$3,000.00", upon: "Signed agreement" }, { name: "Progress", amount: "$3,000.00", upon: expect.stringContaining("Material delivery · due ") }, { name: "Final", amount: "$3,250.00", upon: "Completion" },
     ]);
+    expect(b.pgSalesAmt).toBe("$9,250.00");
     const h = html(b);
     expect(h).toContain("$9,250.00");
+    expect(h).toContain(" · your job");
     expect(h).not.toContain("Payments recorded");
     expect(h).not.toContain("Record payment");
   });
 
+  it("Sales on their own job with no schedule entered read the contract as unknown, never $0", () => {
+    const b = bagOf(otherData({ balance: { word: "Unknown" }, schedule: { known: false } }), { role: "estimator" });
+    expect(b).toMatchObject({ pgSalesAmt: "unknown", pgSalesYours: true, pgSalesSch: { show: false } });
+    expect(text(b)).not.toMatch(/\$\d/);
+    expect(html(b)).toContain("your job");
+  });
+
   it("Sales on a job that is not theirs read the word and no amount", () => {
     const b = bagOf(otherData({ balance: { word: "Outstanding" } }), { role: "estimator" });
-    expect(b).toMatchObject({ pgSales: true, pgWord: "Outstanding", pgSalesYours: false, pgSalesFund: false });
+    expect(b).toMatchObject({ pgSales: true, pgWord: "Outstanding", pgSalesYours: false, pgSalesFund: false, pgSalesAmt: "" });
     expect(b.pgSalesSch).toMatchObject({ show: false, contract: "" });
     expect(text(b)).not.toMatch(/\$\d/);
   });
 
   it("the Project manager reads the schedule's amounts on a job, and is not 'your job'", () => {
     const b = bagOf(otherData(sched3), { role: "project_manager" });
-    expect(b).toMatchObject({ pgSales: true, pgSalesYours: false });
+    expect(b).toMatchObject({ pgSales: true, pgSalesYours: false, pgSalesAmt: "" });
     expect(b.pgSalesSch).toMatchObject({ show: true });
+    // The marker sits inside the contract block: draw that block, and "your job" still does not appear.
+    expect(html({ ...b, pgSalesAmt: "$9,250.00" })).not.toContain("your job");
     expect(html(b)).not.toContain("your job");
   });
 
@@ -229,6 +254,18 @@ describe("the Owner's page on the job's own payments", () => {
     hnd!.acts[0]!.go();
     expect(calls).toEqual(["a" + id(80), "h" + id(81)]);
     expect(bagOf(ownerData({ payments: full({ can: { manage: false } }), deliveries: { deliveries: [delivery(80, "draft")] } })).pgHandRows).toMatchObject([{ hasActs: false }]);
+  });
+
+  it("a hand-over list is never 'none' while the deliveries or the agreement page are not read, and Save is held with the reason", () => {
+    const open = { ...NO_UI, sheet: "pay" as const };
+    for (const over of [{ deliveries: "unavailable" }, { deliveries: "loading" }, { agreement: "unavailable" }, { agreement: "denied" }] as Array<Partial<PageData>>) {
+      const b = bagOf(ownerData(over), { ui: open });
+      expect(b).toMatchObject({ pgHandNone: false, pgHandRows: [], pgHold: true, pgOffLine: "Part of this page could not be read, so Save is held. Nothing was saved. Retry the page." });
+      expect(html(b)).not.toContain("Nothing to hand over yet.");
+    }
+    const ok = bagOf(ownerData(), { ui: open });
+    expect(ok).toMatchObject({ pgHandNone: true, pgHold: false, pgOffLine: "" });
+    expect(html(ok)).toContain("Nothing to hand over yet.");
   });
 
   it("the sheets open on the bag's own state, with the field errors the page keeps", () => {

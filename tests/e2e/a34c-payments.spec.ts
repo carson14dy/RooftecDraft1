@@ -235,9 +235,141 @@ test("the Owner enters the schedule, records a payment, makes an invoice and a c
     await hand.getByRole("button", { name: "Approve the hand-over" }).click();
     await hand.getByRole("button", { name: "Mark the hand-over handed" }).click();
     await expect(hand).toContainText("Handed");
-    // No send control, no pay link, no card field.
+    // No pay link, no card field (the send controls follow the server's `send` entry: the next step reads them).
     const after = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
-    for (const s of ["Send by email", "Send by text", "Pay now", "pay link", "Card number"]) expect(after, s).not.toContain(s);
+    for (const s of ["Pay now", "pay link", "Card number"]) expect(after, s).not.toContain(s);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the Owner refunds part of the settled deposit from its ledger row, and the server holds a refund that follows it", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 8);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const before = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    const first = before.events.find((e: { kind: string; installment: string }) => e.kind === "settled" && e.installment === "deposit") as { id: string; amount: string };
+    await page.goto(`/projects/${projectId}/payments-next`);
+    const row = page.getByRole("list", { name: "Ledger rows" }).locator("li", { hasText: "Settled" }).first();
+    await row.getByRole("button", { name: /^Refund part or all of the deposit payment/ }).click();
+    await expect(page.locator("#pg-64")).toBeVisible();
+    // Typed above what is settled: held on the page, nothing sent.
+    await page.locator("#pg-f-amt").fill("999999.00");
+    await page.locator("#pg-f-tender").fill("check");
+    await page.getByRole("button", { name: "Record refund" }).click();
+    await expect(page.locator("#pg-64")).toContainText("A refund cannot be more than");
+    expect(((await call("GET", `/api/projects/${projectId}/payments`)).body.events as unknown[]).length).toBe(before.events.length);
+    await page.locator("#pg-f-amt").fill("1.00");
+    await page.getByRole("button", { name: "Record refund" }).click();
+    await expect(page.locator("#pg-64")).toHaveCount(0);
+    const after = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    expect(after.events).toHaveLength(before.events.length + 1);
+    expect(after.events.at(-1)).toMatchObject({ kind: "refund", relatesTo: first.id, amount: "1.00", tender: "check" });
+    expect(after.summary.refunded).toBe("1.00");
+    await expect(page.getByRole("list", { name: "Ledger rows" })).toContainText("Refund");
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the Owner adds a work day from the lien card, and the server's lien read has it", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 9);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const before = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    const day = centralDay(0);
+    await page.goto(`/projects/${projectId}/payments-next`);
+    await page.getByRole("button", { name: "Add a work day…" }).click();
+    await expect(page.getByRole("dialog", { name: "Add a work day" })).toBeVisible();
+    // The sheet comes from the shell's block that also holds the design's sample text (loaded on demand): with it open, nothing of the sample is on the page or in the sheet.
+    const sample = designSample();
+    const open = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+    const sheetText = (await page.getByRole("dialog", { name: "Add a work day" }).innerText()).replace(/\s+/g, " ");
+    expect(sample.names.filter((n) => open.includes(n))).toEqual([]);
+    expect(sample.money.filter((m) => m !== "$0" && sheetText.includes(m))).toEqual([]);
+    // A day the page can read is the only one sent; a future day is held on the page.
+    await page.locator("#kit-f-day").fill(centralDay(2));
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText("A work day cannot be in the future.");
+    expect(((await call("GET", `/api/projects/${projectId}/payments`)).body.lien.workDays as unknown[]).length).toBe(before.lien.workDays.length);
+    await page.locator("#kit-f-day").fill(day);
+    await page.locator("#kit-f-note").fill("Tear-off, synthetic");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const after = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    expect(after.lien.workDays).toHaveLength(before.lien.workDays.length + 1);
+    expect(after.lien.workDays.at(-1)).toMatchObject({ day, note: "Tear-off, synthetic", correctsId: null, superseded: false });
+    expect(after.lien.lastWorkDay).toEqual({ known: true, value: day });
+    await expect(page.getByRole("list", { name: "Work days" })).toContainText("Tear-off, synthetic");
+    // Nothing of the proposed day is drawn.
+    for (const s of ["Accept", "Return…", "A proposed day does not move"]) await expect(page.getByText(s, { exact: true })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the Owner sends the progress invoice by email: a hand-over is recorded, the page shows the mailto: link to click, nothing is sent; with consent withdrawn the controls are gone", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 10);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const agreementPage = await ok("GET", `/api/projects/${projectId}/agreement`, undefined, 200);
+    const contact = agreementPage.contacts[0] as { contactId: string };
+    // The contact's email consent is on the contact (the seed); the e-records consent for email is recorded here, through the API, like the text one.
+    await ok("POST", `/api/contacts/${contact.contactId}/erecords-consent`, { idempotencyKey: randomUUID(), projectId, channel: "email", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" });
+    const read = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    const invoice = read.documents.find((d: { kind: string; installment: string }) => d.kind === "invoice" && d.installment === "progress");
+    expect(invoice.send.email.recipients.length).toBeGreaterThan(0);
+    await page.goto(`/projects/${projectId}/payments-next`);
+    const docs = page.getByRole("list", { name: "Documents" });
+    await expect(docs.getByRole("button", { name: "Send the progress invoice by email" })).toBeVisible();
+    await docs.getByRole("button", { name: "Send the progress invoice by email" }).click();
+    // The day the link stops is the person's to enter (the server has no default): a day before today is refused in the server's words, and nothing is queued.
+    await page.locator("#pg-send-day").fill(centralDay(-1));
+    await page.getByRole("button", { name: "Make the link" }).click();
+    await expect(page.getByTestId("send-ask")).toContainText("the link expiry day is before today");
+    expect(((await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ paymentDocumentId: string | null; channel: string }>).filter((d) => d.paymentDocumentId === invoice.id && d.channel === "email_carson_mailbox")).toHaveLength(0);
+    await page.locator("#pg-send-day").fill(centralDay(14));
+    await page.getByRole("button", { name: "Make the link" }).click();
+    // The page shows a link for the person to click; it opens nothing by itself.
+    const link = page.getByTestId("send-link");
+    await expect(link).toBeVisible();
+    expect(page.url()).toContain("/payments-next");
+    const href = (await link.getAttribute("href")) ?? "";
+    expect(href).toMatch(/^mailto:[^?]+\?subject=/);
+    expect(decodeURIComponent(href)).toContain("http");
+    await expect(link).toContainText("Open in Mail");
+    // The server recorded a hand-over: handed, never sent.
+    const deliveries = (await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ purpose: string; channel: string; paymentDocumentId: string | null; status: string; sentAt: string | null }>;
+    const mine = deliveries.filter((d) => d.paymentDocumentId === invoice.id && d.channel === "email_carson_mailbox");
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ purpose: "invoice", status: "handed", sentAt: null });
+    // Sending the same paper by email again: the form lists the contact as already handed, with an unticked "Hand again", and sends nothing by default.
+    await docs.getByRole("button", { name: "Send the progress invoice by email" }).click();
+    const again = page.getByTestId("send-ask");
+    await expect(again).toContainText("Already handed to Payments Example");
+    await expect(again.getByRole("checkbox", { name: "Hand again" })).not.toBeChecked();
+    await page.locator("#pg-send-day").fill(centralDay(14));
+    await page.getByRole("button", { name: "Make the link" }).click();
+    await expect(again).toContainText("Everyone offered was already handed this paper by email. Tick Hand again to send again.");
+    const afterAgain = (await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ paymentDocumentId: string | null; channel: string }>;
+    expect(afterAgain.filter((d) => d.paymentDocumentId === invoice.id && d.channel === "email_carson_mailbox")).toHaveLength(1);
+    // The page is read again (a reload): the protection is the deliveries read, not the page's memory.
+    await page.reload();
+    await docs.getByRole("button", { name: "Send the progress invoice by email" }).click();
+    await expect(page.getByTestId("send-ask")).toContainText("Already handed to Payments Example");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    // Consent withdrawn (test database only: the contact's two consents): the server offers no send, and the page draws no control.
+    await inTestDb("update contact_point set consent_text = false, consent_email = false where contact_id = $1", [contact.contactId]);
+    expect(((await call("GET", `/api/projects/${projectId}/payments`)).body.documents as Array<{ send?: unknown }>).some((d) => d.send)).toBe(false);
+    await page.goto(`/projects/${projectId}/payments-next`);
+    await expect(page.getByRole("list", { name: "Documents" })).toContainText("Progress invoice");
+    await expect(page.getByRole("button", { name: /^Send the .* by (email|text)$/ })).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await ctx.close();
@@ -299,6 +431,46 @@ test("Sales on their own job read the schedule's amounts and the contract, and n
     await noLedger(s.page);
   } finally {
     await s.ctx.close();
+  }
+});
+
+// The seeded job has no cleared payment under a seller (the job became Sales' only just now), so the server's own read is empty: the card shows its first-use state
+// from that real read, not a sample. A line with an amount needs the commission rates (not set in this database), which the unit tests cover.
+test("the Commission card: the seller and the Owner read the job's commission, empty, and the Project manager and the General contractor never see it", async ({ browser }) => {
+  const s = await signedIn(browser, sales, 9);
+  try {
+    expect((await s.ctx.request.get(`/api/projects/${projectId}/commission`)).status()).toBe(200);
+    await s.page.goto(`/projects/${projectId}/payments-next`);
+    const card = s.page.locator('section[data-s="commission"]');
+    await expect(card).toContainText("Your commission on this job");
+    await expect(card).toContainText("No payment has cleared yet.");
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await expect(s.page.locator("#sv-main")).not.toContainText("Profit on the approved estimate");
+  } finally {
+    await s.ctx.close();
+  }
+  const o = await signedIn(browser, owner, 10);
+  try {
+    const read = (await call("GET", `/api/projects/${projectId}/commission`)).body.commission;
+    expect(read.lines).toEqual([]);
+    await o.page.goto(`/projects/${projectId}/payments-next`);
+    // No line, so no amount is unknown: the Owner's card is drawn with no "profit unknown" text and no Approve reason.
+    await expect(o.page.locator("#sv-main")).toBeVisible();
+    await expect(o.page.locator('section[data-s="commission"]')).toContainText("No payment has cleared yet.");
+    await expect(o.page.locator("#sv-main")).not.toContainText("The amount is unknown.");
+    await expect(o.page.locator("#sv-main")).not.toContainText("Profit on the approved estimate");
+  } finally {
+    await o.ctx.close();
+  }
+  for (const [who, n] of [[pm, 11], [gc, 12]] as const) {
+    const m = await signedIn(browser, who, n);
+    try {
+      await m.page.goto(`/projects/${projectId}/payments-next`);
+      await expect(m.page.getByRole("heading", { name: "Payments are Owner only." })).toBeVisible();
+      await expect(m.page.locator('section[data-s="commission"]')).toHaveCount(0);
+    } finally {
+      await m.ctx.close();
+    }
   }
 });
 

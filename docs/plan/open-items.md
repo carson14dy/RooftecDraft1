@@ -357,6 +357,17 @@ A43 (2026-12-09):
 - (A31a screen) On A28's frame the Estimator now sees all eight job tabs, Payments included, because the design draws every tab for every role (A28's open question on hiding tabs a role cannot open); `design-cream-7` records it.
 - (A31a screen) `t12-quote-api`'s 8-way concurrent approval and 20-way prepare tests failed once each under local load (500s), on main's code as well as this branch; they passed on rerun. Not isolated.
 
+## A34d1 Payments tab (2026-12-12)
+
+For Carson, from the Payments page (`app/pages/project/payments/`):
+
+- Claim details (insurer, claim number, deductible, payer, date of loss, adjuster) need a table and Carson's yes on the fields; the card is held hidden until then.
+- The reminder cadence (7, 21 and 45 days, three at most) is unsigned, so the next reminder day reads "not set". The reminder sheet (PG-69) stays closed until the cadence is signed and there is a route for the reminder text and for skipping a reminder.
+- The refund sheet sends `reference: null`: the design has no field for the server's refund reference. Add the field to the design if Carson wants it kept.
+- The Commission card's "Open Costs" link goes to the Materials tab (`/projects/:id/materials`) because no Costs address exists yet; give it one and re-point the link.
+- The Waiting card has no Resume: the generated page's Waiting rows have no action key. A design re-pin with one lets the Owner or an Admin resume a waiting entry (`POST /api/inbound-events/:id/apply`, as the old screen did).
+- Approve on the Owner's Commission card is never enabled on this page; where the Owner approves commission (People page, `server/commission.ts`, `commission.manage`) was not checked by this task.
+
 ## A29 screen (2026-12-10)
 
 Held controls (drawn by the design, not live), each waiting on the item named:

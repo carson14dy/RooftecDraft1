@@ -5959,5 +5959,11 @@
  "app.the-hand-overs-could-not-be-read-so-this-send-cannot-tell-who-was-already-handed-nothing-w": "The hand-overs could not be read, so this send cannot tell who was already handed. Nothing was sent. Retry the page.",
  "app.already-handed-to-x": "Already handed to {1}",
  "app.hand-again": "Hand again",
- "app.there-is-no-consent-for-this-channel": "there is no consent for this channel"
+ "app.there-is-no-consent-for-this-channel": "there is no consent for this channel",
+ "app.the-connection-dropped-nothing-was-saved-here-try-again": "The connection dropped. Nothing was saved here; try again.",
+ "app.this-file-opens-as-a-download": "This file opens as a download.",
+ "app.the-app-does-not-draw-this-file-download-it-to-open-it": "The app does not draw this file. Download it to open it.",
+ "app.this-document-could-not-be-read": "This document could not be read.",
+ "app.try-again-in-a-moment-or-use-back": "Try again in a moment, or use Back.",
+ "app.close-left-off-this-document": "Close left off this document"
 }

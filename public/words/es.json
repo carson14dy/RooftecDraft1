@@ -5959,5 +5959,11 @@
  "app.the-hand-overs-could-not-be-read-so-this-send-cannot-tell-who-was-already-handed-nothing-w": "No se pudieron leer las entregas, así que este envío no puede saber a quién ya se entregó. No se envió nada. Vuelva a cargar la página.",
  "app.already-handed-to-x": "Ya se entregó a {1}",
  "app.hand-again": "Entregar de nuevo",
- "app.there-is-no-consent-for-this-channel": "no hay consentimiento para este canal"
+ "app.there-is-no-consent-for-this-channel": "no hay consentimiento para este canal",
+ "app.the-connection-dropped-nothing-was-saved-here-try-again": "Se perdió la conexión. No se guardó nada aquí; intente de nuevo.",
+ "app.this-file-opens-as-a-download": "Este archivo se abre como descarga.",
+ "app.the-app-does-not-draw-this-file-download-it-to-open-it": "La aplicación no muestra este archivo. Descárguelo para abrirlo.",
+ "app.this-document-could-not-be-read": "No se pudo leer este documento.",
+ "app.try-again-in-a-moment-or-use-back": "Intente de nuevo en un momento, o use Atrás.",
+ "app.close-left-off-this-document": "Cerrar lo que quedó fuera de este documento"
 }

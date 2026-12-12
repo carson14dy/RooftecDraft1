@@ -386,3 +386,29 @@ Questions for Carson:
    **Answered by Carson, 2026-12-10: "2.no, he can read it if he wants but cant change some stuff".** So the General contractor keeps reading call notes and typed text; his lead writes stay refused. No code change. Closed.
 
 Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads the office outlet context as a `Bag` (`useOutletContext<Bag>()`), while `app/routes/_office.tsx` passes `{ bag, m, ...openers }`. The Pipeline therefore reads the context object, not the frame bag, for its shell values.
+
+## A48a (engine, 2026-12-12)
+
+- **Part 2 waits for a migration number (coordinator):** the fix log, the baseline and the review results tables, their routes, the export and `t9-export-restore` table lists, the A47 purge classification. The lane's 050–059 block is full.
+- **Review results (Carson):** the plan names them ("small event tables", plan :731) without a definition. A reading for part 2: one row per exit-review measure the app cannot stamp (field use rating, teach-back, restore drill), typed by the Owner or an Admin.
+- **A General contractor with a stored Payments Read (Carson):** sees receivables for every job, not only assigned ones, as the payments read does.
+- **Accrual CPA export (Carson and the CPA):** invoices as receivables and the deposit liability are not built; the export is a cash ledger.
+- **Receivable per installment (Carson):** the report shows each invoiced installment's own unpaid balance. `ledgerSummary.receivable` is cumulative, so the two differ when a later installment is paid before an earlier invoiced one (final paid, deposit unpaid: the report shows the deposit owed, the ledger 0).
+- **A34b:** PR 153 (A34c, 2026-12-12) changed no ledger, payment server or migration file, so the invoice marker R1 reads (a `payment_document` of kind `invoice`) is unchanged. If the payment papers later change it, R1 is revisited.
+- **Margin's excise line (CPA):** MNY-4 says profit is reported net of the excise; COM-6 says the excise does not come off before the commission's profit. The margin report follows MNY-4.
+- **Overhead in margin (Carson):** the report takes overhead (PRC-5 % of direct cost) off the margin as the brief reads it; `realizedMargin` (`packages/domain/src/costs.ts:151`) and the plan's test name only the excise. With MNY-4 set and PRC-5 unset the report stays unknown where `realizedMargin` would give a figure.
+- **Excise base (CPA):** the margin's excise is the MNY-4 rate times the contract; the setting's `includeInBase` is not read yet.
+- **A16a whole-route sweep time (coordinator):** `tests/integration/a15-sweeps.test.ts:681` ran 13.1 s in CI on this branch (integration shard, head `ec3c9577`), well under its 30 s limit; in this sandbox it timed out at 30 s on this branch and ran 30,009 ms on main. It grows with every route; a slow runner would trip it first.
+- **Bad-ledger catch is wide (engine lane):** `receivableOf` (`server/reports.ts`) turns a RangeError or TypeError from one agreement's ledger into "ledger cannot be read" for that row; a code bug that throws a TypeError would read the same way rather than failing loudly.
+
+## A32 screen (2026-12-12)
+
+Open items (for Carson unless noted):
+
+1. **Constant IDs on stored agreements and execution records:** their terms lines print constant IDs, e.g. "(CLK-11)", against the "no constant ID on a customer document" rule. Fixing it needs a template change that moves stored fingerprints, and golden values need Carson's sign-off. The A32 test names those two kinds and fails if another kind gains an ID.
+2. **Certificates and warranties for Sales, the Project manager and Crew:** the engine holds them back (`heldBack`), while the design lets Sales and the Project manager open them. The screen followed the engine.
+3. **The viewer is narrower than the old per-kind routes for the Project manager and Sales** on permit, insurance-paper and "other" job files (the W34 rule, asked on top of the photo right). The cells are named in `OLD_ROUTE_DIFFERS`.
+4. **Send by email and Send by text:** drawn, held until the send sheet (P-31) exists.
+5. **The paper region does not match the design's drawn blocks** (headings, tables, totals). The paper shows the stored file's own lines (coordinator decision a, 2026-12-12). "Screen done for every document kind" is not met.
+6. **The General contractor's certificate and warranty show the customer's own name and the job address,** as the old route did. This is the customer's name, not an owner of record.
+7. **Local only:** `tests/integration/a28-job-files.test.ts`, "round-trips the name…", fails in this container identically on main (an en-dash file name, 400). Not caused by A32; CI is the record.

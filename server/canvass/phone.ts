@@ -142,7 +142,8 @@ export function registerPhoneRoutes(api: express.Router, route: Route, licenceOf
         asOf: new Date(mine.asof).toISOString(),
         me: { membershipId: mine.id, name: mine.name ?? "", role: mine.role, timeZone: mine.time_zone, licence: { onFile: licence.onFile, expiresOn: licence.expiresOn } },
         doors,
-        total,
+        // How many doors are assigned before the 500 cap. Not named "total": that word is a money key to the role sweeps (A15).
+        assigned: total,
         dnk: { ids: dnkAll.rows.map((p) => p.id), points },
       },
     };

@@ -30,7 +30,7 @@ const status = (s: string, extra: Record<string, unknown> = {}) => ({ idempotenc
 const events = (b: string) => `/api/canvass/buildings/${b}/events`;
 
 const DOOR_KEYS = ["address", "dnk", "id", "lat", "lng", "primaryUse", "status", "statusAt"];
-const ANSWER_KEYS = ["asOf", "dnk", "doors", "me", "total"];
+const ANSWER_KEYS = ["asOf", "assigned", "dnk", "doors", "me"];
 
 describe.skipIf(!hasDatabase)("the canvass phone's server answer and the phone's time (A42c T1)", () => {
   let w: World;
@@ -71,7 +71,7 @@ describe.skipIf(!hasDatabase)("the canvass phone's server answer and the phone's
     const sales = await w.request(w.estimatorA, "GET", "/api/canvass/phone");
     expect(sales.status).toBe(200);
     expect(Object.keys(sales.body).sort()).toEqual(ANSWER_KEYS);
-    expect(sales.body.total).toBe(4);
+    expect(sales.body.assigned).toBe(4);
     expect(sales.body.doors.map((d: { id: string }) => d.id).sort()).toEqual([ids.a, ids.b, ids.c, ids.two].sort());
     for (const d of sales.body.doors) expect(Object.keys(d).sort()).toEqual(DOOR_KEYS);
     expect(Object.keys(sales.body.me).sort()).toEqual(["licence", "membershipId", "name", "role", "timeZone"]);
@@ -87,7 +87,7 @@ describe.skipIf(!hasDatabase)("the canvass phone's server answer and the phone's
     const owner = await w.request(w.ownerA, "GET", "/api/canvass/phone");
     expect(owner.status).toBe(200);
     expect(owner.body.doors).toEqual([]);
-    expect(owner.body.total).toBe(0);
+    expect(owner.body.assigned).toBe(0);
     expect(owner.body.dnk).toEqual({ ids: [], points: [] });
   });
 

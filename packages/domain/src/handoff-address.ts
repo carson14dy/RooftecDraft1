@@ -4,14 +4,16 @@ import type { DeliveryChannel } from "./delivery";
 // words on the button that opens one. Pure: the server builds the link at the handoff; a screen only names the app.
 
 /**
- * Whether a recipient is safe to put into a hand-over link as it stands. An email address is a local part and a domain of letters,
- * digits and . _ + - (and one @) only; a phone number is digits with an optional leading +. Anything else (a ? & , ; # % space or a
- * line break) could add a recipient, a header or a body to the sender's mail or text app, so it is refused, never encoded.
+ * Whether a recipient is safe to put into a hand-over link as it stands. An email address is a local part of letters, digits and
+ * . _ + - ' (an apostrophe, as in o'brien@example.com, is safe in a mailto recipient), then one @, then an ASCII domain of letters,
+ * digits, hyphens and dots (an internationalised, non-ASCII domain is refused). A phone number is digits with an optional leading +.
+ * Anything else (a ? & , ; # % space, a control character or a line break) could add a recipient, a header or a body to the sender's
+ * mail or text app, so it is refused, never encoded.
  */
 export function isSafeHandoffRecipient(channel: DeliveryChannel, recipient: string): boolean {
   const r = recipient.trim();
   if (channel === "sms_carson_phone") return /^\+?[0-9]{7,15}$/.test(r);
-  if (channel === "email_carson_mailbox") return /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(r);
+  if (channel === "email_carson_mailbox") return /^[A-Za-z0-9._+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(r);
   return false;
 }
 

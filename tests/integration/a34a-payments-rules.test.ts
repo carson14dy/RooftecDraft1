@@ -244,11 +244,14 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
       expect(made.status, JSON.stringify(made.body)).toBe(201);
       const id = made.body.deliveries[0].id as string;
       if (made.body.deliveries[0].status === "draft") expect((await w.request(w.ownerA, "POST", `/api/deliveries/${id}/approve`, {})).status).toBe(200);
+      const linkCount = async () => (await w.pool.query("select count(*)::int as n from signed_link where project_id = $1", [j.projectId])).rows[0].n as number;
+      const linksBefore = await linkCount();
       const h = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
       expect(h.status, JSON.stringify(h.body)).toBe(409);
       expect(JSON.stringify(h.body)).toContain("unsafe_recipient");
       const row = (await w.pool.query("select status, link_id from delivery where id = $1", [id])).rows[0];
       expect(row).toMatchObject({ status: "queued", link_id: null });
+      expect(await linkCount()).toBe(linksBefore);
     }, 120_000);
   });
 

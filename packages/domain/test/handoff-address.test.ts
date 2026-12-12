@@ -19,6 +19,11 @@ describe("handoffUri", () => {
     expect(handoffUri({ channel: "email_carson_mailbox", recipient: " pat+job@example.test ", subject: "s", message: "m" })).toBe("mailto:pat+job@example.test?subject=s&body=m");
   });
 
+  it.each(["o'brien@example.com", "first.last+tag@sub.example.co"])("accepts the legitimate address %j and builds a mailto: link", (recipient) => {
+    expect(isSafeHandoffRecipient("email_carson_mailbox", recipient)).toBe(true);
+    expect(handoffUri({ channel: "email_carson_mailbox", recipient, subject: "s", message: "m" })).toBe(`mailto:${recipient}?subject=s&body=m`);
+  });
+
   // A34 review: a recipient that could add a recipient, a header or a body in the sender's app builds no link at all.
   const HOSTILE_EMAILS = [
     "a@b.com?bcc=x@y.z",
@@ -34,6 +39,9 @@ describe("handoffUri", () => {
     "<a@b.com>",
     "a@@b.com",
     "a@b",
+    "a@b.com\u0000",
+    "a@bücher.example",
+    "o'brien@exämple.com",
     "",
   ];
   it.each(HOSTILE_EMAILS)("builds no mailto: link for the address %j", (recipient) => {

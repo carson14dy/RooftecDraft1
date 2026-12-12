@@ -1,6 +1,6 @@
 ## 2026-12-12: Debug: navigation guard and the Cream sidebar's stale links
 
-The navigation and routing debug lane, started by the coordinator at Carson's request ("I need you to send debugging lanes" / "And find fixes", 2026-12-12). Carson had clicked Price book and Canvass on the live site and landed on old Cream screens: those nav entries were missing from `REPLACED` in `app/shell/links.ts` (fixed in PRs 165 and 170). This change adds a test that catches that class of bug, and fixes the two stale links the lane's walk found. Brief: [debug-nav-guard](../briefs/debug-nav-guard.md).
+The navigation and routing debug lane, started by the coordinator at Carson's request ("I need you to send debugging lanes" / "And find fixes", 2026-12-12). Carson had clicked Price book and Canvass on the live site and landed on old Cream screens: those nav entries were missing from `REPLACED` in `app/shell/links.ts` (fixed in PRs 165 and 170). This change adds a test that catches that class of bug, and records what the lane's walk of every route found. The walk found two stale Cream links; the same fix reached main first through the parallel [old shell links](2026-12-12-debug-old-shell-links.md) lane, so this branch takes main's version and adds only the guard. Brief: [debug-nav-guard](../briefs/debug-nav-guard.md).
 
 ### How the walk was done
 - **Build and data.** The production build (`npm run build`, then `node server/index.js`) ran against a local PostgreSQL 16 with PostGIS 3.4, with synthetic data only: one company from `server/cli.js bootstrap`, one user per role (Owner/Admin, Project manager, Sales, General contractor, Crew) and two invented jobs.
@@ -10,9 +10,9 @@ The navigation and routing debug lane, started by the coordinator at Carson's re
 ### Bugs found
 1. **The old Cream sidebar sent Dashboard and Productivity to "Planned" pages.** Every remaining old screen draws this sidebar: `/map`, `/properties/:id`, `/projects/:id/agreement`, `/projects/:id/studio-import` and `/planned/*`. Its "Dashboard · Planned" led to `/planned/dashboard` and its "Productivity · Planned" to `/planned/productivity`, though the Dashboard (`/`, A25a) and Reports (`/reports`, A48b) are live.
    - Repro: sign in as the Owner, open `/map`, and click Dashboard in the left sidebar. A Cream "not built yet" page opens.
-   - **Fixed:** both entries are live links to `/` and `/reports` (`app/components/Shell.tsx`).
+   - **Fixed on main** by the [old shell links](2026-12-12-debug-old-shell-links.md) lane: Dashboard leads to `/`, and a live Reports entry replaces Productivity.
 2. **`/planned/dashboard` and `/planned/productivity` still answered with the "not built yet" page**, for a bookmark or any old link.
-   - **Fixed:** they redirect to `/` and `/reports` (`app/routes/planned.tsx`), as `/planned/calendar` and `/planned/planner` already redirect to Tools.
+   - **Fixed on main** by the same lane: they redirect to `/` and `/reports` (`app/routes/planned.tsx`), as `/planned/calendar` and `/planned/planner` already redirect to Tools.
 3. **The guard was too weak to catch the Pricebook and Canvass bug.** The A4 check (`tests/unit/shell-links.test.ts`) only asked whether a link's first path segment appears somewhere in `app/routes.ts`, so the old `/pricebook` and the new `/pricebook` looked the same.
    - **Fixed:** the new `tests/unit/nav-guard.test.ts` matches real route patterns from `app/routes.ts`. Where a design link's new page is live, the link must reach that page and not an old-screens route.
    - It also checks that no link 404s and that every replaced page resolves.
@@ -48,15 +48,14 @@ The navigation and routing debug lane, started by the coordinator at Carson's re
 - **Stale entries in `links.ts`.** `Maps`, `Project-Payments` and `SignIn` are absent from `REPLACED` but already resolve to the right page, so they were left alone: `links.ts` is shared with feature lanes. The new guard will fail if one of them stops reaching its live page.
 
 ### Dated lines (the debug lane, 2026-12-12)
-- 2026-12-12. **Old screens fixed, not redesigned.** The two Cream sidebar entries keep their label and icon. Only their address changes, and the "Planned" chip goes.
-- 2026-12-12. **Tests edited:** `tests/e2e/design-cream-shell.spec.ts` and `tests/e2e/design-cream-review-R3.spec.ts` pinned Dashboard and Productivity as Planned entries. Their still-planned cases now use Aerial Imagery and Documents, and they assert that Dashboard and Productivity lead to `/` and `/reports` with no chip. New: `tests/unit/nav-guard.test.ts`, which also checks the Cream sidebar's `NAV` against the routes and `MOVED` (now exported from `app/routes/planned.tsx`), and `tests/unit/nav-fixes.test.ts`.
+- 2026-12-12. **Merged with the parallel fix.** Main's `Shell.tsx`, `planned.tsx` and e2e specs were taken whole. The only change kept here outside the tests is `export` on `MOVED` in `app/routes/planned.tsx`, so the guard can read it. This branch's own regression test was dropped in favour of main's `tests/unit/old-shell-links.test.ts`.
+- 2026-12-12. **Tests:** new `tests/unit/nav-guard.test.ts`, which also checks the Cream sidebar's `NAV` against the routes and against `MOVED`. No existing test edited.
 - 2026-12-12. **The guard's allowlists.** `SAME_ADDRESS` lists `Maps`, `SignIn` and `Project-Payments`, which reach their live page without being in `REPLACED`. `KNOWN` lists `SignIn#state=invite` (see the open items). The hard-coded-link list holds only the Canvass territory link. Each entry gives its reason, and the test fails once an entry stops being needed.
 
 ### Checks (local, Node 22; CI on Node 26 is the evidence)
-- `npx vitest run tests/unit/nav-fixes.test.ts`: 3 of 3 failed before the fixes, 3 passed after.
 - `npx vitest run tests/unit/nav-guard.test.ts`: 6 passed, including the cases where `Pricebook` and `Canvass` are taken out of `REPLACED` and the guard must fail.
 - `npm run typecheck`: clean. `npm run words:check`: 6332 keys, each with its twin.
-- `npx vitest run tests/unit/nav-guard.test.ts tests/unit/nav-fixes.test.ts`: 12 passed (after review).
+- After merging main: `npx vitest run tests/unit/nav-guard.test.ts tests/unit/old-shell-links.test.ts tests/unit/shell-links.test.ts`: 29 passed. `npm run typecheck`: clean. `npm test`: 286 files passed, 1 skipped; 5382 tests passed, 5 skipped, 1 todo..
 - `npm test`: 286 files passed, 1 skipped; 5374 tests passed, 5 skipped, 1 todo.
-- e2e against the production build: `design-cream-shell`, `design-cream-review-R3`: 14 passed; `a4-office-links`, `mx2-map`: 6 passed.
+- e2e against the production build: `a4-office-links` and `mx2-map`: 6 passed.
 - **Production build, after the fixes.** For the Owner/Admin, Project manager, Sales and General contractor, `/map`'s sidebar links Dashboard to `/` and Productivity to `/reports`. `/planned/dashboard` lands on `/` (Sales: `/maps`), and `/planned/productivity` lands on `/reports`.

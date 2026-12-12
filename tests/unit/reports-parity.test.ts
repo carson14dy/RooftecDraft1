@@ -98,6 +98,30 @@ describe("the Reports values builder matches the design logic's keys (A48b)", ()
     expect(Object.keys(d.pgFd).filter((k) => !(k in q.pgFd))).toEqual([]);
   }, 30_000);
 
+  it("the W8 count parts: the item fields the markup reads are the design's own, and every key it reads is given", async () => {
+    const d = await design("owner");
+    const v = reportsValues({
+      ...base, sec: "quality",
+      sources: ready({ all: { leads: 3, jobs: 1 }, rows: [{ source: "phone_call", name: "Phone call", leads: 3, jobs: 1 }, { source: "other", name: "Other", leads: 0, jobs: 0 }] }),
+      quotes: ready({ all: { name: "All approved quotes", approved: 1, accepted: 1, share: "100%" }, byPerson: [{ name: "Ann", approved: 1, accepted: 1, share: "100%" }], bySource: [{ source: "phone_call", name: "Phone call", approved: 1, accepted: 1, share: "100%" }] }),
+      retired: ready({ all: { count: 1 }, rows: [{ reason: "other", name: "Other", count: 1 }] }),
+    });
+    expect(fields(v.pgSources)).toEqual(fields(d.pgSources));
+    expect(fields(v.pgAcc)).toEqual(fields(d.pgAcc));
+    expect(fields(v.pgAcc[0].rows)).toEqual(fields(d.pgAcc[0].rows));
+    expect(Object.keys(v.pgAccAll).sort()).toEqual(Object.keys(d.pgAccAll).sort());
+    expect(fields(v.pgRet)).toEqual(fields(d.pgRet));
+    // The markup reads every one of them.
+    for (const k of fields(v.pgSources)) expect(src, k).toContain(`$s?.${k}`);
+    for (const k of fields(v.pgAcc[0].rows)) expect(src, k).toContain(`$a?.${k}`);
+    for (const k of fields(v.pgRet)) expect(src, k).toContain(`$x?.${k}`);
+    // The design's own types: numbers there are drawn as text here (I() writes either); the share is the server's words.
+    expect(typeof d.pgSourcesN).toBe("number");
+    expect(typeof d.pgRetN).toBe("string");
+    expect(v.pgSourcesN).toBe("3");
+    expect(v.pgRetN).toBe("1");
+  }, 30_000);
+
   it("the design's words kept: the section names, the figure names and the permission line", async () => {
     const d = await design("owner");
     const m = mine("dates");

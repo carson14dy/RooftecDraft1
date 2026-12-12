@@ -168,9 +168,7 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
       [`/projects/${projectId}/payments`, "pipeline"],
-      // The Dashboard and Productivity are live pages now: their Planned pages redirect (debug-nav-guard), so the still-planned items carry this check.
       ["/planned/aerial", "aerial"],
-      ["/planned/documents", "documents"],
     ] as const) {
       await page.goto(path);
       const current = nav.locator('[aria-current="page"]');
@@ -195,7 +193,7 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     await page.goto("/map");
     await ready(page);
     // Eight items in Carson's order; no Pricebook or Crew view among them.
-    await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Tools", "Aerial Imagery", "Documents", "Productivity", "Settings"]);
+    await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Tools", "Aerial Imagery", "Documents", "Reports", "Settings"]);
     await expect(nav.getByRole("link", { name: /Pricebook|Crew view/ })).toHaveCount(0);
     // "+ Project" opens the New lead sheet through /pipeline?new=lead (A29); the pricebook drops it (template 18).
     await page.goto("/map");
@@ -213,7 +211,6 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
   const { ctx, page } = await signedIn(browser, owner, 5);
   try {
     const nav = page.getByRole("navigation", { name: "Main" });
-    // Dashboard and Productivity are live pages (debug-nav-guard): only the two items not built stay Planned.
     const expected: Record<string, [string, string]> = {
       aerial: ["Aerial Imagery", "Backed by T16"],
       documents: ["Documents", "Not in the plan: Carson decides"],
@@ -234,18 +231,7 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
       await expect(page.locator("main")).not.toContainText("$");
     }
     // The live items are not marked Planned.
-    for (const key of ["dashboard", "pipeline", "maps", "tools", "productivity", "settings"]) await expect(nav.locator(`[data-nav=${key}] .planned-chip`)).toHaveCount(0);
-    // The Dashboard and Productivity entries lead to the live pages, "/" and "/reports", and are not Planned links.
-    for (const [key, to] of [["dashboard", "/"], ["productivity", "/reports"]] as const) {
-      const live = nav.locator(`[data-nav=${key}]`);
-      await expect(live).toHaveAttribute("href", to);
-      await expect(live).not.toHaveClass(/planned/);
-    }
-    // Their old Planned addresses redirect to the live pages.
-    await page.goto("/planned/dashboard");
-    await expect(page).toHaveURL(/:\d+\/$/);
-    await page.goto("/planned/productivity");
-    await expect(page).toHaveURL(/\/reports$/);
+    for (const key of ["pipeline", "maps", "tools", "settings"]) await expect(nav.locator(`[data-nav=${key}] .planned-chip`)).toHaveCount(0);
     await page.goto("/planned/nothing-here");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not found");
     for (const width of [1440, 390]) {

@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api";
 import { ExportRecords } from "./ExportRecords";
 import { Icon, type IconName } from "./Icon";
-import { PLANNED_NAV, plannedItem } from "./Planned";
+import { plannedItem } from "./Planned";
 import { StatePanel } from "./StatePanel";
 import type { RoleKey } from "../lib/people";
 import { forgetWho } from "../shell/old-words";
@@ -34,15 +34,9 @@ interface NavEntry {
 const SETTINGS_PLANNED = new Set(["/planned/team"]);
 const PROJECT_PLANNED = new Set(["/planned/inspection", "/planned/materials", "/planned/production", "/planned/closeout"]);
 
-const plannedEntry = (key: (typeof PLANNED_NAV)[number]): NavEntry => {
+const plannedEntry = (key: "aerial" | "documents"): NavEntry => {
   const p = plannedItem(key)!;
-  return { key, to: `/planned/${key}`, label: p.label, icon: p.icon, planned: true, current: (path) => path === `/planned/${key}` || (key === "dashboard" && path === "/") };
-};
-
-/** An item that has a Planned page but whose live page is built: a live entry leading to that page. */
-const liveEntry = (key: (typeof PLANNED_NAV)[number], to: string, current: NavEntry["current"]): NavEntry => {
-  const p = plannedItem(key)!;
-  return { key, to, label: p.label, icon: p.icon, planned: false, current };
+  return { key, to: `/planned/${key}`, label: p.label, icon: p.icon, planned: true, current: (path) => path === `/planned/${key}` };
 };
 
 /**
@@ -51,8 +45,8 @@ const liveEntry = (key: (typeof PLANNED_NAV)[number], to: string, current: NavEn
  * one honest page naming the task behind them. Pricebook lives under Settings; the crew page is not an office item.
  */
 export const NAV: readonly NavEntry[] = [
-  // The Dashboard and Reports (Productivity) are live pages; their old Planned pages redirect to them.
-  liveEntry("dashboard", "/", (p) => p === "/" || p === "/planned/dashboard"),
+  // A25a: the Dashboard is the live front page at /.
+  { key: "dashboard", to: "/", label: "Dashboard", icon: "house", planned: false, current: (p) => p === "/" },
   {
     key: "pipeline",
     to: "/pipeline",
@@ -67,7 +61,8 @@ export const NAV: readonly NavEntry[] = [
   { key: "tools", to: "/tools", label: "Tools", icon: "calendar", planned: false, current: (p) => p === "/tools" || p.startsWith("/tools/") },
   plannedEntry("aerial"),
   plannedEntry("documents"),
-  liveEntry("productivity", "/reports", (p) => p === "/reports" || p === "/planned/productivity"),
+  // A48b: Reports is the live page; Productivity was its Planned predecessor.
+  { key: "reports", to: "/reports", label: "Reports", icon: "bars", planned: false, current: (p) => p === "/reports" },
   { key: "settings", to: "/settings", label: "Settings", icon: "gear", planned: false, current: (p) => p === "/settings" || p === "/pricebook" || p.startsWith("/pricebook/") || SETTINGS_PLANNED.has(p) },
 ];
 

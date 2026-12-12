@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { sampleSentinels } from "../../scripts/words-check.mjs";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import type { TabKey, TabLoad } from "../../app/pages/index/client";
-import { archiveNote, deletedNote, indexUndrawn, indexValues, jobIdsOf, oldLabel, readHash, tabOf, tabsFor, type DupPair, type IndexInput } from "../../app/pages/index/values";
+import { archiveNote, deletedNote, indexUndrawn, indexValues, jobIdsOf, mergeArgs, oldLabel, readHash, tabOf, tabsFor, type DupPair, type IndexInput } from "../../app/pages/index/values";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Index";
 import { Sheets } from "../../app/ui/generated/_shell/Sheets";
 import type { Bag } from "../../app/ui/runtime";
@@ -275,6 +275,12 @@ describe("the Index reviewed (A47 P review)", () => {
     key: "c>d", why: "The same name on two records", ids: ["c", "d"], revisions: [3, 4], names: ["Sam Sample", "Sam Sample"],
     recs: [{ id: "P-2050", href: "/team/customers?customer=c", name: "Sam Sample", where: "50 Example Ave", phone: "2 jobs", step: "Quote" }, { id: "no job yet", href: "/team/customers?customer=d", name: "Sam Sample", where: "", phone: "1 job", step: "no job yet" }],
   };
+
+  it("a pick keeps the picked record: the other is merged away into it, sent with its own revision", () => {
+    const pair = { key: "a>b", why: "", ids: ["a", "b"] as [string, string], revisions: [7, 9] as [number, number], names: ["First", "Second"] as [string, string], recs: [] } as unknown as DupPair;
+    expect(mergeArgs(pair, 0)).toEqual({ gone: "b", keep: "a", revision: 9, names: ["First", "Second"] });
+    expect(mergeArgs(pair, 1)).toEqual({ gone: "a", keep: "b", revision: 7, names: ["Second", "First"] });
+  });
 
   it("opens the compare sheet on Compare and merge, and merges only on its Merge, the record picked kept", () => {
     const calls: string[] = [];

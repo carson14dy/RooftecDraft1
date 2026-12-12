@@ -172,6 +172,12 @@ export interface DupPair {
   recs: Array<{ id: string; href: string; name: string; where: string; phone: string; step: string }>;
 }
 
+/** The A45 merge a compare-sheet pick asks for: the picked record is kept (`into`), the other is merged away, sent with its own revision. */
+export function mergeArgs(pair: DupPair, pick: 0 | 1): { gone: string; keep: string; revision: number; names: [string, string] } {
+  const other = pick === 0 ? 1 : 0;
+  return { gone: pair.ids[other], keep: pair.ids[pick], revision: pair.revisions[other], names: [pair.names[pick], pair.names[other]] };
+}
+
 export interface IndexActions {
   retry?(): void;
   pickTab?(t: TabKey): void;

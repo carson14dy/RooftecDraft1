@@ -14,7 +14,7 @@ import {
   ApiError, deleteJob, loadCsv, loadJobIds, loadRevision, loadTab, loadWindowDays, newKey, NOT_LOADED, purgeJob, restoreDeleted, restoreRetired, TABS,
   type LoadState, type TabKey, type TabLoad,
 } from "./client";
-import { hashOf, indexUndrawn, indexValues, jobIdsOf, readHash, tabOf, tabsFor, type DupPair, type IndexActions, type IndexUi, type ReasonKind } from "./values";
+import { hashOf, indexUndrawn, indexValues, jobIdsOf, mergeArgs, readHash, tabOf, tabsFor, type DupPair, type IndexActions, type IndexUi, type ReasonKind } from "./values";
 
 // The Index (A47): the generated Index board (app/ui/generated/_pages/Index.tsx) on the engine's lists (GET /api/index/:tab). It sits in the office
 // layout, reads the frame bag and the one popup manager through useOffice(), and reads and writes through the engine's routes (server/index-lists.ts,
@@ -276,11 +276,10 @@ export function IndexPage() {
     if (busy.current) return;
     busy.current = true;
     setUi((u) => ({ ...u, cmp: u.cmp && { ...u.cmp, busy: true } }));
-    const keep = pair.ids[pick], gone = pair.ids[pick === 0 ? 1 : 0];
-    const names: [string, string] = [pair.names[pick], pair.names[pick === 0 ? 1 : 0]];
+    const { keep, gone, revision, names } = mergeArgs(pair, pick);
     const key = `merge ${gone}>${keep}`;
     try {
-      const r = await mergeInto(gone, keep, pair.revisions[pick === 0 ? 1 : 0], keyFor(key));
+      const r = await mergeInto(gone, keep, revision, keyFor(key));
       keys.current.delete(key);
       const undo = () => {
         void (async () => {

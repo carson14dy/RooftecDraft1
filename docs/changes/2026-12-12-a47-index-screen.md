@@ -27,6 +27,8 @@ Brief: [docs/briefs/a47-index-screen.md](../briefs/a47-index-screen.md). Re-pin:
 - A central refusal of every write to a deleted job (brief, "Deleted jobs").
 - The notice of cancellation is now held back from Sales and the Project manager on the Index as on A32's lists; whether those roles should read it at all is A32's open item (permissions.md names no rule).
 - The customer panel change applies to A45's Team Hub panel too, not only to rows opened from the Index: outside the brief's "Out" line, made so a listed row never opens an unassigned job. Recorded for Carson with the A45 item above.
+- Español: the page's own sentences, counts and messages have word rows, but the board's fixed text (for example "Reports and exports", the tab and filter names, the column headers, "Possible duplicates") has none, so it stays English on the Español page. Team Hub and the other live boards have the same gap: the board-text rows belong with A50's move of each board. A45's job status reads "Abrir" (the verb) where "Abierto" is meant, and the shell's date pattern reads "sábado, diciembre 12". Seen on screenshots of the real page on seeded data, 2026-12-12.
+- The General contractor's Customer cells are blank on jobs not assigned to him (D112.2): no dash or note, as the design has none.
 - The duplicates rail pairs customers whose names match exactly, and "Not a duplicate" lasts only the visit (nothing stored).
 - Not built for lack of a source: leads not filed, the clock and unpaid chips, a customer's phone and consent on the Customers tab, warranty callbacks, Repeat job, delete for good on the Archive; the Archive's "Retired by" reads "not on file" and "Kept here until" "unknown".
 

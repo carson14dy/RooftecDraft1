@@ -1,0 +1,30 @@
+# Task record: Debug: a tab keeps showing the person who signed in before
+
+This is the G7 record. Only measured values appear; anything not measured says so.
+
+| Field | Value |
+|---|---|
+| Task | A tab left open as one person reloads when another tab of the same browser signs in as someone else. |
+| Approved | Carson DeYoung, 2026-12-12, through the coordinator: "I need you to send debugging lanes" / "And find fixes". |
+| Branch | `claude/debug-session-switch`, from main at `67aa2e2e`. |
+| Goal and files | See the [brief](../briefs/debug-session-switch.md). Files: `app/shell/session-watch.ts`, `app/routes/_office.tsx`, `app/components/Shell.tsx`, `tests/unit/session-watch.test.ts`, `tests/e2e/debug-session-switch.spec.ts`, this record, the [change note](../changes/2026-12-12-debug-session-switch.md), CURRENT_STATE.md. |
+| Effort, provider wait, user wait | Not measured |
+| Wall clock | Not measured |
+| Cost | $0: no paid service, no package added. |
+
+## Checks and defects
+
+| Check | Result |
+|---|---|
+| `debug-session-switch.spec.ts`, mounts removed | 2 failed (no reload on focus, `/pipeline` and `/map`) |
+| `debug-session-switch.spec.ts`, with the mounts | 2 passed |
+| `a50b-language-switch`, `a4-office-links`, `design-cream-shell`, with the new spec | 11 passed |
+| `npx vitest run tests/unit/session-watch.test.ts` | 4 passed |
+| `npm run typecheck` | exit 0 |
+| `npm test` | 5,512 passed; `font-host.test.ts` fails locally (missing `@fontsource` files); a second failure on the first run did not repeat |
+| `npm run secrets:check` | no credentials found |
+
+Local runs used a local PostgreSQL with PostGIS, not the pinned images, so CI is the evidence of record.
+
+## Exit lines
+None touched.

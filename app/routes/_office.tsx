@@ -18,6 +18,7 @@ import { useRailActivity, useRailBadges, useRailWebsite } from "../shell/rail-ac
 import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
+import { useSessionWatch } from "../shell/session-watch";
 import { viewerIsStale, viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
 // never on the old screens, the phones or the link page. The tokens and fonts come from the root.
@@ -68,6 +69,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   // "Sign out" in the profile menu ends the session, then opens the sign-in page; a failure stays and says so through
   // the toast (app/shell/signout.ts).
   useSignOut(m);
+  // Another tab signing in as someone else changes the cookie under this page: reload when focus returns (app/shell/session-watch.ts).
+  useSessionWatch(loaderData.userId);
   // Help's message to support and its contact (app/shell/help.ts), and whether the New menu offers New lead (GET /api/me/access).
   const help = useHelp(loaderData, location.pathname, !online);
   const may = useMayFromAccess(loaderData);

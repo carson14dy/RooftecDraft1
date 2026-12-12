@@ -108,10 +108,12 @@ export async function loadProducts(c: pg.PoolClient, options: { activeOnly: bool
  * and sees supplier prices (cost.read: the Owner or an Admin, or Sales or a Project manager with "Sees internal costs"). The database's
  * price_event_guard is the floor behind it (migration 037).
  */
-function requireSeesPrices(actor: Actor): void {
+export function mayWriteProducts(actor: Actor): boolean {
   // The same people as the database's price_event_guard and product_role_guard, whatever a stored row adds (a General contractor with a stored Margin read still sees no supplier price here).
-  const mayWrite = actor.role === "owner_admin" || ((actor.role === "estimator" || actor.role === "project_manager") && actor.internalCostGrant && can(actor, "cost.read"));
-  if (!mayWrite) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");
+  return actor.role === "owner_admin" || ((actor.role === "estimator" || actor.role === "project_manager") && actor.internalCostGrant && can(actor, "cost.read"));
+}
+function requireSeesPrices(actor: Actor): void {
+  if (!mayWriteProducts(actor)) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");
 }
 
 /**
@@ -121,6 +123,17 @@ function requireSeesPrices(actor: Actor): void {
  */
 export function mayWritePrices(actor: Actor): boolean {
   return actor.role === "owner_admin" || actor.role === "general_contractor" || ((actor.role === "estimator" || actor.role === "project_manager") && actor.internalCostGrant && can(actor, "cost.read"));
+}
+/**
+ * What this person may do on the Pricebook, answered with the write routes' own checks (A43b, decision 1): the screen never branches on a role for a write.
+ * Verbs, never money words. `setPrice`, `restore` and `flag` are the price routes (pricebook.price + mayWritePrices); `edit` and `add` the product routes
+ * (pricebook.manage + the Owner/Admin or a granted Sales or Project manager); `import` the price file (the price routes' check); `standing` the standing price
+ * (Owner/Admin, company.configure).
+ */
+export function pricebookMay(actor: Actor) {
+  const price = can(actor, "pricebook.price") && mayWritePrices(actor);
+  const product = can(actor, "pricebook.manage") && mayWriteProducts(actor);
+  return { setPrice: price, restore: price, flag: price, edit: product, add: product, import: price, standing: can(actor, "company.configure") && actor.role === "owner_admin" };
 }
 export function requireWritesPrices(actor: Actor): void {
   if (!mayWritePrices(actor)) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");
@@ -275,6 +288,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     const costs = seesSupplierPrices(actor);
     const products = await loadProducts(c, { activeOnly: false });
     const nowMs = now();
+    const lineMay = pricebookMay(actor);
     const notices = [
       ...(settings.storeRef === null
         ? [{ constant: "MAT-4", text: "Store ID unverified: verify it from a receipt before entering real prices (N18-8)" }]
@@ -286,6 +300,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
       body: {
         constantsVersion: settings.version,
         showsCosts: costs,
+        may: pricebookMay(actor),
         store: { label: settings.storeLabel, ref: settings.storeRef, notices },
         recipe: {
           id: DURATION_RECIPE.id,
@@ -301,7 +316,7 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
           packageUnit: line.packageUnit,
           conversion: line.conversion,
           coverageFromConstants: line.conversion === "MAT-2" ? { constant: "MAT-2", sqFtPerBundle: settings.durationSqFtPerBundle } : null,
-          products: products.filter((p) => p.recipeLine === line.key).map((p) => productView(p, nowMs, settings, costs)),
+          products: products.filter((p) => p.recipeLine === line.key).map((p) => ({ ...productView(p, nowMs, settings, costs), may: lineMay })),
         })),
       },
     };

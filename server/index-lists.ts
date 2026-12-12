@@ -168,6 +168,7 @@ async function jobsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise
       source: r.source === "other" ? (r.source_other ?? "other") : r.source,
       contract: mayAmounts && r.contract_cents !== null ? formatDollars(BigInt(r.contract_cents)) : null,
       balance: balanceWord(actor.role, await balanceState(c, r.id)),
+      projectId: r.id,
     });
   }
   return { columns: COLUMNS.jobs, rows: out, amountsWithheld: withheld };
@@ -340,21 +341,21 @@ async function photosTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promi
 }
 
 async function archiveTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
-  const { rows } = await c.query<{ job_number: number; address_line: string | null; unit: string | null; customer: string | null; assigned: boolean; reason: string; retired_at: string }>(
-    `select p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, ${ASSIGNED} as assigned, p.retirement_reason::text as reason, ${ISO_US("p.retired_at")} as retired_at
+  const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; customer: string | null; assigned: boolean; reason: string; retired_at: string }>(
+    `select p.id, p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, ${ASSIGNED} as assigned, p.retirement_reason::text as reason, ${ISO_US("p.retired_at")} as retired_at
        from project p join property pr on pr.id = p.property_id where p.status = 'retired' and ${LIVE} order by p.retired_at desc, p.job_number desc`,
     args,
   );
   return {
     columns: COLUMNS.archive,
-    rows: rows.map((r) => ({ jobNumber: formatJobNumber(r.job_number), address: address(r.address_line, r.unit), customer: customerFor(actor, r.customer, r.assigned), reason: r.reason, retiredAt: r.retired_at })),
+    rows: rows.map((r) => ({ jobNumber: formatJobNumber(r.job_number), address: address(r.address_line, r.unit), customer: customerFor(actor, r.customer, r.assigned), reason: r.reason, retiredAt: r.retired_at, projectId: r.id })),
   };
 }
 
 /** Deleted jobs inside the restore window (IDX-1), or with `older` the ones past it, which stay restorable by the Owner or an Admin (W12, W26). */
 async function deletedTab(c: pg.PoolClient, older: boolean): Promise<Listing> {
-  const { rows } = await c.query<{ job_number: number; address_line: string | null; unit: string | null; customer: string | null; deleted_by: string; deleted_at: string; until: string }>(
-    `select p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, p.deleted_by, ${ISO_US("p.deleted_at")} as deleted_at,
+  const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; customer: string | null; deleted_by: string; deleted_at: string; until: string }>(
+    `select p.id, p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, p.deleted_by, ${ISO_US("p.deleted_at")} as deleted_at,
             ${ISO_US("p.deleted_at + make_interval(days => $1::int)")} as until
        from project p join property pr on pr.id = p.property_id
       where p.deleted_at is not null and ((p.deleted_at + make_interval(days => $1::int) > now()) <> $2::boolean)
@@ -370,6 +371,7 @@ async function deletedTab(c: pg.PoolClient, older: boolean): Promise<Listing> {
       deletedBy: names.get(r.deleted_by) ?? null,
       deletedAt: r.deleted_at,
       restorableUntil: r.until,
+      projectId: r.id,
     })),
   };
 }

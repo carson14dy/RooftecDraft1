@@ -220,6 +220,15 @@ describe.skipIf(!hasDatabase)("A47 screen S: the new tabs, rows that open, the G
     expect(jobs.rows.every((r) => r.contract === null)).toBe(true);
   });
 
+  it("job rows on Jobs, Archive and Deleted carry the project id the page's open, delete and restore use; the CSV keeps its columns", async () => {
+    const jobs = (await tab(w.ownerA, "jobs")).rows;
+    expect(jobs.length).toBeGreaterThan(0);
+    expect(jobs.every((r) => typeof r.projectId === "string")).toBe(true);
+    for (const t of ["archive", "deleted"]) for (const r of (await tab(w.ownerA, t)).rows) expect(typeof r.projectId, t).toBe("string");
+    const csv = (await w.fetchBytes(w.ownerA, "/api/index/jobs.csv")).bytes.toString("utf8");
+    expect(csv).not.toContain(String(jobs[0]!.projectId));
+  });
+
   it("CSV on the new tabs: Owner only, formulas escaped, quoting kept, another company's rows absent", async () => {
     for (const t of ["customers", "warranties", "documents"]) for (const m of [pm, gabe, eli, gc, w.crewA]) expect((await get(m, `/api/index/${t}.csv`)).status, `${m.email} ${t}`).toBe(403);
     const c = await w.fetchBytes(w.ownerA, "/api/index/customers.csv");

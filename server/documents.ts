@@ -391,7 +391,8 @@ export function registerDocumentRoutes(api: express.Router, route: Route, binary
     res.setHeader("content-type", file.type);
     res.setHeader("x-content-type-options", "nosniff");
     // The fingerprint is shown only to a role the screen shows it to, and only for a stored paper (an on-request one has none): not the General contractor.
-    const fingerprint = actor.role !== "general_contractor" && row.sha !== null;
+    // The work order's bytes are rendered on request from its stored content, so their hash is not the content fingerprint the screen shows: no header.
+    const fingerprint = actor.role !== "general_contractor" && row.sha !== null && (file.how === "blob" || file.stored);
     if (fingerprint) res.setHeader("x-rooftec-document-sha256", file.sha256);
     if (file.how === "blob") {
       return new Promise<void>((resolve, reject) => {

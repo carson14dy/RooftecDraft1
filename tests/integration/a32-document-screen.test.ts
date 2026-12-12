@@ -330,6 +330,9 @@ describe.skipIf(!hasDatabase)("A32 Document screen: the one-document read and fi
     const f = await file(w.ownerA, wo.rows[0]!.id);
     expect(f.status).toBe(200);
     expect(pdfLines(new Uint8Array(f.bytes)).map((l) => l.text)).toEqual(d.pages!.flat());
+    // Its bytes are rendered on request, so their hash is not the content fingerprint on screen: no fingerprint header and no etag.
+    expect(f.headers.get("x-rooftec-document-sha256")).toBeNull();
+    expect(f.headers.get("etag")).toBeNull();
     for (const kind of ["pick_list", "inspection_report"]) {
       const o = (await view(w.ownerA, await idOf(kind))).body.document as Doc;
       expect(o.stored, kind).toBe(false);

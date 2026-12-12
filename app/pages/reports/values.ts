@@ -10,7 +10,7 @@
 //
 // Parts with no source (door counts, the paperwork fix log, the baseline, review results, the other W1 measures) are off and draw no sample
 // rows (the W8 counts, A48b follow-up: leads by source, quotes accepted of approved and retired jobs by reason, draw from /api/counts/*, Owner and Admin only): the tabs do not list Canvass, and every part the markup draws unconditionally is found by its place (REPORTS_UNDRAWN), never by label.
-import { formatDollars } from "@rooftec/domain";
+import { BASELINE_FIELDS, formatDollars, formatJobNumber, REVIEW_FIGURE_LABELS, REVIEW_FIGURES, type BaselineField, type ReviewFigure } from "@rooftec/domain";
 
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
@@ -49,7 +49,33 @@ export interface QuotesBody { all: QuoteCountRow; byPerson: QuoteCountRow[]; byS
 /** GET /api/counts/retired: every reason but "completed", in the server's order. */
 export interface RetiredBody { all: { count: number }; rows: Array<{ reason: string; name: string; count: number }> }
 
+/** GET /api/pilot/fixes: the lines not withdrawn, oldest last (the server's order); the history is not drawn. */
+export interface FixLine { id: string; jobId: string; jobNumber: number; document: { kind: string; id: string; label: string } | null; what: string | null; minutes: number | null; loggedBy: string; loggedAt: string }
+export interface FixesBody { count: number; minutes: number; lines: FixLine[] }
+/** GET /api/pilot/baseline: the current row (null: never entered). */
+export interface BaselineRow { id: string; fixes: number; arriveMinutes: number; roofMinutes: number; officeMinutes: number; photosDocuments: number; recordedBy: string; recordedAt: string }
+export interface BaselineBody { current: BaselineRow | null }
+/** GET /api/pilot/reviews: the five figures with the latest result of each, and the whole history (newest first). */
+export interface ReviewRow { id: string; figure: string; result: string; checkedOn: string; checkedBy: string; note: string | null; recordedBy: string; recordedAt: string }
+export interface ReviewsBody { figures: Array<{ figure: string; label: string; current: ReviewRow | null }>; history: ReviewRow[] }
+
+/** One choice of a sheet's list: the value and what it says. */
+export interface Choice { id: string; label: string }
+/** What the three sheets hold now (the page keeps it): the typed values by form key, the field messages, the line above them, whether a save is running, and the lists the fix sheet offers. */
+export interface SheetState {
+  F: Record<string, string>;
+  E: Record<string, string>;
+  msg: string;
+  busy: boolean;
+  jobs: Load<Choice[]>;
+  /** The chosen job's signed documents: null until a job is chosen. */
+  docs: Load<Choice[]> | null;
+}
+export const NO_SHEET: SheetState = { F: {}, E: {}, msg: "", busy: false, jobs: { state: "loading" }, docs: null };
+
 export interface ReportsUi {
+  /** The company is offline (the sheets say so and hold Save). */
+  offline?: boolean;
   /** The dates filter: only what ends in the next 7 days. */
   soon?: boolean;
   /** The figure whose "how it is counted" is open. */
@@ -64,6 +90,15 @@ export interface ReportsActions {
   cpa?(): void;
   /** The "Export records and photos…" button: the records export. */
   records?(): void;
+  /** The three buttons that open the sheets, and each sheet's Save. */
+  fixOpen?(e?: unknown): void;
+  baseOpen?(e?: unknown): void;
+  revOpen?(e?: unknown): void;
+  fixSave?(): void;
+  baseSave?(): void;
+  revSave?(): void;
+  /** A field of a sheet was typed or chosen (the form key and the new value). */
+  field?(key: string, value: string): void;
 }
 export interface ReportsInput {
   viewer: Viewer;
@@ -80,6 +115,11 @@ export interface ReportsInput {
   sources?: Load<SourcesBody>;
   quotes?: Load<QuotesBody>;
   retired?: Load<RetiredBody>;
+  /** The three pilot records (the full level only); absent is still out. */
+  fixes?: Load<FixesBody>;
+  baseline?: Load<BaselineBody>;
+  reviews?: Load<ReviewsBody>;
+  sheet?: SheetState;
   ui?: ReportsUi;
   actions?: ReportsActions;
   /** The shell's own values (sh* keys, kitAnch, $link). Anything missing takes a safe default. */
@@ -149,11 +189,9 @@ export const REPORTS_UNDRAWN = [
   // Margin: one realized margin per job (contract, direct cost, margin); the design's materials, labor and approved-margin columns are not drawn.
   '[data-s="margin"] > p.kit-p',
   ...columns("margin", [3, 4, 5, 6]),
-  // Speed and quality: the baseline line and its three sheets; the three W8 parts (sources, accepted of approved, retired by reason) are the section's
-  // 4th to 6th children and draw, the three after them (the fix log, coverage, draft against measured) have no source yet. The sources part's own sentence
-  // names a sample count ("12 Opportunity Leads") and is not drawn.
-  '[data-s="quality"] .pg-qbar',
-  '[data-s="quality"] > .pg-sub2:nth-child(7)',
+  // Speed and quality: the three W8 parts (sources, accepted of approved, retired by reason) are the section's 4th to 6th children and draw, and so does the
+  // 7th (the paperwork fix log, with the baseline line and the three sheet buttons above the table); the two after it (coverage, draft against measured) have
+  // no source yet. The sources part's own sentence names a sample count ("12 Opportunity Leads") and is not drawn.
   '[data-s="quality"] > .pg-sub2:nth-child(8)',
   '[data-s="quality"] > .pg-sub2:nth-child(9)',
   '[data-s="sources"] > p.kit-p',
@@ -193,6 +231,34 @@ export function countStatuses(i: ReportsInput): PartLine[] {
     return [{ part: p.name, kind: "unavailable" as const, text: PART_DOWN.replace("{1}", p.name), retry: true }];
   });
 }
+/**
+ * The three pilot records, by the board's own places: the fix log's list, the baseline line, and the three sheet buttons above them (1st, 2nd, 3rd of the
+ * button row). A part whose read is out, failed or refused hides its list and its button: never drawn as none, and no sheet opens on a part that cannot be read.
+ * The review results draw as the figures' own rows, so they have no list to hide.
+ */
+export const PILOT_PARTS = [
+  { key: "fixes", name: "Paperwork fix log", hide: ['[data-s="quality"] > .pg-sub2:nth-child(7) > ul.pg-log', '[data-s="quality"] .pg-qbar .kit-row > button:nth-child(1)'] },
+  { key: "baseline", name: "Baseline", hide: ['[data-s="quality"] .pg-qbar > p.kit-p', '[data-s="quality"] .pg-qbar .kit-row > button:nth-child(2)'] },
+  { key: "reviews", name: "Review results", hide: ['[data-s="quality"] .pg-qbar .kit-row > button:nth-child(3)'] },
+] as const;
+export type PilotKey = (typeof PILOT_PARTS)[number]["key"];
+const pilotLoad = (i: ReportsInput, key: PilotKey): Load<unknown> => i[key] ?? LOADING;
+/** The selectors of the pilot parts whose read is not an answer now. */
+export function pilotHidden(i: ReportsInput): string[] {
+  return PILOT_PARTS.flatMap((p) => (pilotLoad(i, p.key).state === "ready" ? [] : [...p.hide]));
+}
+/** One line per pilot part whose read is out, failed or refused (403), under the Speed and quality section. */
+export function pilotStatuses(i: ReportsInput): PartLine[] {
+  if (i.level !== "full" || i.sec !== "quality" || i.timers.state !== "ready") return [];
+  return PILOT_PARTS.flatMap((p): PartLine[] => {
+    const l = pilotLoad(i, p.key);
+    if (l.state === "ready") return [];
+    if (l.state === "loading") return [{ part: p.name, kind: "loading" as const, text: LOADING_LINE, retry: false }];
+    if (l.state === "denied") return [{ part: p.name, kind: "denied" as const, text: PART_OWNER.replace("{1}", p.name), retry: false }];
+    return [{ part: p.name, kind: "unavailable" as const, text: PART_DOWN.replace("{1}", p.name), retry: true }];
+  });
+}
+
 /** Names the server words itself (not a person's name): the By person rows with these are not user text. */
 export const SELLER_WORDS: readonly string[] = ["No seller recorded", "Unnamed member"];
 /** For each By person row, in order: true when the name is a person's own (user text, left as typed in Español). */
@@ -276,6 +342,83 @@ export function statusOf(i: ReportsInput): Status {
   return null;
 }
 
+// ---- the pilot records (A48b follow-up): the sheets' words and the rows the board draws from /api/pilot/*
+/** The form key of each field the server names in a 400 (`field`): the sheets' ids are pg-f-<key>. */
+export const FORM_KEY: Readonly<Record<string, string>> = {
+  what: "what", projectId: "job", documentId: "doc", minutes: "min", figure: "fig", result: "res", checkedOn: "date", checkedBy: "who", note: "note",
+  ...Object.fromEntries(BASELINE_FIELDS.map((f) => [f, f])),
+};
+/** A refused save as the sheet shows it: the server's message on its field (the first field the sheet has) and "Nothing was saved. <message>" above. A message with no field is the line alone. */
+export function sheetRefusal(field: string | undefined, message: string): { E: Record<string, string>; msg: string } {
+  const key = field ? FORM_KEY[field] : undefined;
+  return { E: key ? { [key]: message } : {}, msg: `Nothing was saved. ${message}` };
+}
+export const FIX_NEEDS = { job: "Choose the job.", docFirst: "Choose the job first, then its signed document.", doc: "Choose the signed document." } as const;
+export const REV_NEEDS = { fig: "Choose the figure.", res: "Choose Passed or Did not pass." } as const;
+/** What the sheets check before they ask: only the choices (the typed words and numbers are the server's to check, and its message is shown). The first field to focus is the first key. */
+export function fixNeeds(F: Record<string, string>): Record<string, string> {
+  const E: Record<string, string> = {};
+  if (!F.job) E.job = FIX_NEEDS.job;
+  if (!F.doc) E.doc = F.job ? FIX_NEEDS.doc : FIX_NEEDS.docFirst;
+  return E;
+}
+export function reviewNeeds(F: Record<string, string>): Record<string, string> {
+  const E: Record<string, string> = {};
+  if (!F.fig) E.fig = REV_NEEDS.fig;
+  if (!F.res) E.res = REV_NEEDS.res;
+  return E;
+}
+/** The body of each write, from the sheet's typed values (the server checks every value; numbers go as typed). */
+export const fixBody = (F: Record<string, string>) => ({ projectId: F.job ?? "", documentId: F.doc ?? "", what: F.what ?? "", minutes: (F.min ?? "").trim() });
+export const baselineBody = (F: Record<string, string>) => Object.fromEntries(BASELINE_FIELDS.map((f) => [f, (F[f] ?? "").trim()]));
+export const reviewBody = (F: Record<string, string>) => ({ figure: F.fig ?? "", result: F.res ?? "", checkedOn: (F.date ?? "").trim(), checkedBy: F.who ?? "", ...(F.note?.trim() ? { note: F.note } : {}) });
+
+export const JOBS_DOWN = "The jobs cannot be shown right now. That is not the same as none.";
+export const SAVE_LINES = {
+  fix: "Paperwork fix logged.", base: "Baseline entered. Comparisons now use it.", rev: "Review result recorded.", failed: "Nothing was saved. Try again.",
+} as const;
+export const PASSED = "Passed";
+export const NOT_PASSED = "Did not pass";
+/** The result words, by the server's value. */
+const RESULT_WORD: Record<string, string> = { passed: PASSED, not_passed: NOT_PASSED };
+/** The baseline sheet's labels, in the server's field order (the design's). */
+const BASELINE_LABELS: Record<BaselineField, string> = {
+  fixes: "Paperwork fixes per job", arriveMinutes: "Minutes from arrival to approved quote", roofMinutes: "Minutes on the roof", officeMinutes: "Office minutes per job", photosDocuments: "Photos and documents per job",
+};
+/** The figure rows the review results draw as (the design's own how and pass-mark text, in the sheet's order). */
+const REVIEW_ROWS: Record<ReviewFigure, { how: string; pass: string }> = {
+  wipe: { how: "every photo is still on file after a phone is cleared", pass: "all photos" },
+  restore: { how: "a second person restores the backup", pass: "passed" },
+  export: { how: "an export opened on another computer", pass: "passed" },
+  unaided: { how: "observed once", pass: "yes" },
+  teachback: { how: "the customer repeats the job summary back", pass: "recorded on each job" },
+};
+export const REVIEW_GROUP = "Review results";
+export const NO_JOB_DOCS = { none: "Choose the job first", loading: "Loading the documents…", down: "The documents cannot be shown right now", empty: "This job has no signed document yet", pick: "Choose a document" } as const;
+
+/** A short day ("Oct 27") of an instant in the company's zone, and a day with its year ("Dec 12, 2026"). */
+const instantDay = (iso: string, tz: string): string => { const at = valid(iso); if (!at) return UNKNOWN; const d = parts(at, tz, { month: "short", day: "numeric" }); return `${d.get("month")} ${d.get("day")}`; };
+const instantWhen = (iso: string, tz: string): string => { const at = valid(iso); return at ? `${instantDay(iso, tz)}, ${time(at, tz)}` : UNKNOWN; };
+const dayYear = (day: string): string => { const d = parts(new Date(`${day}T12:00:00Z`), "UTC", { month: "short", day: "numeric", year: "numeric" }); return `${d.get("month")} ${d.get("day")}, ${d.get("year")}`; };
+const upFirst = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
+
+/** A fix line as the log draws it: the job (linked), the words with the document, and the day, minutes and who logged it. */
+export function fixRow(l: FixLine, tz: string) {
+  const doc = l.document?.label ? ` (${l.document.label})` : "";
+  return { job: formatJobNumber(l.jobNumber), href: `/projects/${encodeURIComponent(l.jobId)}`, text: upFirst(`${l.what ?? ""}${doc}`), meta: `${instantDay(l.loggedAt, tz)} · ${l.minutes ?? UNKNOWN} min · ${l.loggedBy}` };
+}
+/** The baseline line: who entered it and when, with the five numbers; or that none is entered (every comparison reads unknown). */
+export function baselineLine(b: BaselineRow | null, tz: string): string {
+  if (!b) return "Baseline not entered. Every comparison with the paper job reads \"unknown: baseline not entered\".";
+  return `Baseline entered by ${b.recordedBy}, ${instantWhen(b.recordedAt, tz)}: ${b.fixes} fixes, ${b.arriveMinutes} min arrival to approved quote, ${b.roofMinutes} min on the roof, ${b.officeMinutes} office min, ${b.photosDocuments} photos and documents per job.`;
+}
+/** A result's line in the popup behind a figure: the result, who checked, the day and the note. */
+export function reviewEvent(r: ReviewRow): string {
+  return `${RESULT_WORD[r.result] ?? r.result}, checked by ${r.checkedBy}, ${dayYear(r.checkedOn)}${r.note ? `: ${r.note}` : ""}`;
+}
+/** The current result's value as the figure's row says it: the result, who checked and the day (no note). */
+export const reviewValue = (r: ReviewRow): string => reviewEvent({ ...r, note: null });
+
 export function reportsValues(i: ReportsInput): Bag {
   const ui = i.ui ?? {};
   const act = i.actions ?? {};
@@ -356,6 +499,28 @@ export function reportsValues(i: ReportsInput): Bag {
   const fd = figs.find((f) => f.id === ui.fig);
   const fdRow = fd ? figRow(fd) : null;
 
+  // ---- the pilot records (full level, Speed and quality, each part once its own read answered)
+  const pl = full && sec === "quality";
+  const revs = pl && i.reviews?.state === "ready" ? i.reviews.data : null;
+  const fixes = pl && i.fixes?.state === "ready" ? i.fixes.data : null;
+  const base = pl && i.baseline?.state === "ready" ? i.baseline.data : null;
+  const NOREV = "unknown: no events yet";
+  const revRow = (id: ReviewFigure) => {
+    const cur = revs?.figures.find((f) => f.figure === id)?.current ?? null;
+    const value = cur ? reviewValue(cur) : NOREV;
+    const met = cur?.result === "passed", not = cur?.result === "not_passed";
+    const n = revs?.history.filter((h) => h.figure === id).length ?? 0;
+    const figure = REVIEW_FIGURE_LABELS[id];
+    return {
+      id, group: REVIEW_GROUP, figure, how: REVIEW_ROWS[id].how, pass: REVIEW_ROWS[id].pass, value, gradeCls: "pg-grade is-" + (met ? "met" : not ? "not" : "unk"), grade: met ? "Met" : not ? "Not met" : "unknown",
+      isMet: met, isNot: not, isUnk: !met && !not, isFree: false, chip: false, evText: n === 0 ? "none" : n === 1 ? "1 result recorded" : `${n} results recorded`,
+      aria: `${figure}: ${value}. Open how it is counted`, open: (e: unknown) => act.openFig?.(id, e),
+    };
+  };
+  if (revs) groups.push({ name: REVIEW_GROUP, rows: REVIEW_FIGURES.map(revRow) as unknown as ReturnType<typeof figRow>[] });
+  const fdRev = revs && (REVIEW_FIGURES as readonly string[]).includes(ui.fig ?? "") ? revRow(ui.fig as ReviewFigure) : null;
+  const fdEv = fdRev ? revs!.history.filter((h) => h.figure === ui.fig).map((h) => ({ t: reviewEvent(h), href: "", noHref: true })) : [];
+
   // ---- the W8 counts (full level, Speed and quality, each part once its own read answered): counts and the server's words only, in the server's order
   const wl = full && sec === "quality";
   const srcs = wl && i.sources?.state === "ready" ? i.sources.data : null;
@@ -367,13 +532,26 @@ export function reportsValues(i: ReportsInput): Bag {
     return { name: r.name, n: String(r.leads), href, aria: href ? (r.leads === 1 ? `${r.name}, 1 lead. Open the jobs from this source` : `${r.name}, ${r.leads} leads. Open the jobs from this source`) : undefined };
   });
 
+  // ---- the sheets: each field's handler, message and flag by form key; the job's signed documents and what the document list says
+  const sh = i.sheet ?? NO_SHEET;
+  const field = (k: string) => (e: unknown) => act.field?.(k, e && typeof e === "object" && "target" in e ? String((e as { target: { value?: unknown } }).target?.value ?? "") : String(e ?? ""));
+  const keys = ["what", "job", "doc", "min", "fig", "date", "who", "note", "per"];
+  const pgIn = Object.fromEntries(keys.map((k) => [k, field(k)]));
+  const pgErr: Record<string, string> = Object.fromEntries([...keys, "res", "basis"].map((k) => [k, sh.E[k] ?? ""]));
+  // The job list is the sheet's own read: a failed one is said on the job's field, never an empty list.
+  if (!pgErr.job && (sh.jobs.state === "unavailable" || sh.jobs.state === "denied")) pgErr.job = JOBS_DOWN;
+  const pgBad = Object.fromEntries(keys.map((k) => [k, pgErr[k] ? "true" : "false"]));
+  const docs = sh.docs?.state === "ready" ? sh.docs.data : [];
+  const noDocsOpen = !!sh.F.job && sh.docs?.state === "ready" && docs.length > 0;
+  const docPrompt = !sh.F.job || !sh.docs ? NO_JOB_DOCS.none : sh.docs.state === "loading" ? NO_JOB_DOCS.loading : sh.docs.state !== "ready" ? NO_JOB_DOCS.down : docs.length === 0 ? NO_JOB_DOCS.empty : NO_JOB_DOCS.pick;
+
   const out: Bag = {
     ...shellKeys(i.office, ui.fig ? "PG-FIG" : null),
     ...(denied ? { shPageOk: false, shPageDenied: true, shPermTitle: DENIED_TITLE, shPermText: DENIED_TEXT, shPermLink: DENIED_LINK, shPermHref: "/" } : {}),
     // Until the person's level is known (or when it cannot be read) nothing of the board is drawn but the status line.
     ...(i.level === "loading" || i.level === "unavailable" ? { shPageOk: false } : {}),
     pgOwner: drawn && sec !== "dates", pgSales: ownerOnly && sec === "quality", pgDeny: ownerOnly && sec !== "quality", pgIs: is,
-    pgAsOf: false, pgOffline: false, pgRetry: act.retry ?? noop, pgPeriodLabel: "All time",
+    pgAsOf: false, pgRetry: act.retry ?? noop, pgPeriodLabel: "All time",
     pgTabs: SECS.map((s) => ({ label: s[1], href: "#" + s[0], cur: s[0] === sec ? "page" : null })),
     pgPeriodOpen: noop, pgPeriods: [], pgCsvHold: true, pgCsvOff: false, pgCsvLabel: "", pgCsv: noop,
     // Dates
@@ -387,16 +565,26 @@ export function reportsValues(i: ReportsInput): Bag {
     pgMar: drawn ? marRows : [], kitChips: {},
     // Speed and quality: the figures and the empty first-use table the design draws before any event; neither the baseline nor the sources are used
     pgQReady: drawn && sec === "quality", pgQFirst: false, pgQLoading: false, pgQUnavailable: false, pgFigGroups: groups, pgFigFirst: [],
-    pgFd: fdRow ? { figure: fdRow.figure, how: fdRow.how, pass: fdRow.pass, value: fdRow.value, grade: fdRow.grade, ev: [], hasEv: false, noEv: true } : { figure: "", how: "", pass: "", value: "", grade: "", ev: [], hasEv: false, noEv: true },
-    pgBaseLine: "", pgBaseLabel: "", pgFixOpen: noop, pgBaseOpen: noop, pgRevOpen: noop, pgSources, pgSourcesN: srcs ? String(srcs.all.leads) : "0",
+    pgFd: fdRev ? { figure: fdRev.figure, how: fdRev.how, pass: fdRev.pass, value: fdRev.value, grade: fdRev.grade, ev: fdEv, hasEv: fdEv.length > 0, noEv: fdEv.length === 0 }
+      : fdRow ? { figure: fdRow.figure, how: fdRow.how, pass: fdRow.pass, value: fdRow.value, grade: fdRow.grade, ev: [], hasEv: false, noEv: true } : { figure: "", how: "", pass: "", value: "", grade: "", ev: [], hasEv: false, noEv: true },
+    pgBaseLine: base ? baselineLine(base.current, tz) : "", pgBaseLabel: base?.current ? "Enter a new baseline…" : "Enter baseline…",
+    pgFixOpen: act.fixOpen ?? noop, pgBaseOpen: act.baseOpen ?? noop, pgRevOpen: act.revOpen ?? noop, pgSources, pgSourcesN: srcs ? String(srcs.all.leads) : "0",
     pgAcc: qts ? [{ name: "By person", rows: qts.byPerson.map(accRow) }, { name: "By lead source", rows: qts.bySource.map(accRow) }] : [], pgAccAll: qts ? accRow(qts.all) : {},
     pgRet: (ret?.rows ?? []).map((r) => ({ r: r.name, n: String(r.count) })), pgRetN: ret ? String(ret.all.count) : "0",
-    pgFixRows: [], pgCov: [], pgDraft: [],
+    pgFixRows: (fixes?.lines ?? []).map((l) => fixRow(l, tz)), pgCov: [], pgDraft: [],
     pgMine: { title: OWNER_ONLY, rows: [] },
     // Exports
     pgCpaOpen: act.cpa ?? noop, pgRecordsOpen: act.records ?? noop, pgActHold: true, pgActLabel: "", pgActExport: noop, pgExpRows: [], pgExpAny: false, pgExpNone: false,
-    pgStaleReload: noop, pgF: {}, pgIn: {}, pgErr: {}, pgBad: {}, pgMsg: "", pgHold: true, pgSaveLabel: "", pgCpaLabel: "", pgCpaGo: noop, pgCpaPeriods: [], pgBases: [],
-    pgFixJobs: [], pgFixDocs: [], pgNoDocs: true, pgDocPrompt: "", pgFixSave: noop, pgBaseFields: [], pgBaseSave: noop, pgRevFigs: [], pgResults: [], pgRevSave: noop,
+    pgStaleReload: noop, pgCpaLabel: "", pgCpaGo: noop, pgCpaPeriods: [], pgBases: [],
+    // The three sheets (PG-FIX, PG-BASE, PG-REV)
+    pgF: sh.F, pgIn, pgErr, pgBad, pgMsg: sh.msg, pgHold: sh.busy || !!ui.offline, pgSaveLabel: sh.busy ? "Saving…" : "Save",
+    pgOffline: !!ui.offline,
+    pgFixJobs: sh.jobs.state === "ready" ? sh.jobs.data : [], pgFixDocs: docs, pgNoDocs: !noDocsOpen, pgDocPrompt: docPrompt, pgFixSave: act.fixSave ?? noop,
+    pgBaseFields: BASELINE_FIELDS.map((k) => ({ label: BASELINE_LABELS[k], fid: `pg-f-${k}`, eid: `pg-e-${k}`, value: sh.F[k] ?? "", err: sh.E[k] ?? "", bad: sh.E[k] ? "true" : "false", input: field(k) })),
+    pgBaseSave: act.baseSave ?? noop,
+    pgRevFigs: REVIEW_FIGURES.map((id) => ({ id, label: REVIEW_FIGURE_LABELS[id] })),
+    pgResults: ([["passed", PASSED], ["not_passed", NOT_PASSED]] as const).map(([k, label]) => ({ label, pressed: sh.F.res === k ? "true" : "false", pick: () => act.field?.("res", k) })),
+    pgRevSave: act.revSave ?? noop,
   };
   return out;
 }

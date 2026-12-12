@@ -446,7 +446,7 @@ Open items (for Carson unless noted):
 ## A48b (screen, 2026-12-12)
 
 - **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
-- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results (routes in A48a part 2, PR 174; the board does not draw them yet), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results now draw (follow-up on `claude/a48b-pilot-records`), coverage, draft against measured and the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
 - **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
 - **Records export in parts:** only part 1 downloads from this page, as from Settings.
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
@@ -462,6 +462,8 @@ Open items (for Carson unless noted):
 - **Door counts per person (A42):** the fourth W8 count stays with the maps lane.
 - **The Reports board (screen):** its quotes, retired and sources parts draw these routes since PR 171; in the sources row `leads` is every lead received (jobs among them are not drawn).
 - **Reports W8 parts (A48b follow-up, 2026-12-12):** a source link opens the Index jobs tab, which lists open jobs only, so it can show fewer rows than the source's lead count (every lead received); the per-part failure lines draw below the board, not under their part; the counts read all time until the board has a period control.
+
+- **Reports pilot records (A48b follow-up, 2026-12-12, engine lane, for Carson to overrule):** no control withdraws a fix line (`POST /api/pilot/fixes/withdraw` is built; the design draws no control on a log row, so none is built); the fix sheet lists the company\'s open jobs (`GET /api/projects`, retired jobs are not offered) and reads the chosen job\'s documents (`GET /api/projects/:id/documents`, kept to the signed kinds), so a job with no signed paper says so after it is chosen, not before; the review figures read with the server\'s labels ("Photo durability", "Restore drill" and so on), not the design\'s ("Photo wipe check"); the review sheet\'s day is typed as YYYY-MM-DD (today by default), the server\'s format; the server\'s 400 messages show as the server words them, in English; a fix row (words, day, minutes, who) is typed text and stays in English in Español (it is `data-sh-nw`; its day does not translate); a review result's value reads "Passed, checked by who, day", not the design's "Passed · who · day" (the rows for typed text need 10 fixed letters, `words-screens`); the sheets do not ask before an unsaved close (the popup\'s dirty mark is not set).
 
 ## A48a part 2 (engine, 2026-12-12)
 

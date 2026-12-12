@@ -2,7 +2,9 @@
 // server/index-lists.ts). Plain async functions over app/lib/api.ts (cookies, authorize() and View as apply); nothing is cached. A read answers
 // ready, denied (403: "Owner only."), or unavailable (anything else): a failed read is never "none" (invariant 6).
 import { api, ApiError } from "../../lib/api";
-import type { AgesBody, Level, Load, MarginBody, PaperworkBody, QuotesBody, ReceivablesBody, RetiredBody, SourcesBody, TimersBody } from "./values";
+import { SIGNED_DOCUMENT_KINDS } from "@rooftec/domain";
+
+import type { AgesBody, BaselineBody, Choice, FixesBody, Level, Load, MarginBody, PaperworkBody, QuotesBody, ReceivablesBody, RetiredBody, ReviewsBody, SourcesBody, TimersBody } from "./values";
 
 export async function load<T>(path: string): Promise<Load<T>> {
   try {
@@ -32,6 +34,43 @@ export const loadTimers = () => load<TimersBody>("/api/timers/by-job");
 export const loadSources = () => load<SourcesBody>("/api/counts/sources");
 export const loadQuotes = () => load<QuotesBody>("/api/counts/quotes");
 export const loadRetired = () => load<RetiredBody>("/api/counts/retired");
+
+// The pilot records (server/pilot-records.ts): the full level's alone (the Owner and an Admin). A Reports Read makes none of these requests.
+export const loadFixes = () => load<FixesBody>("/api/pilot/fixes");
+export const loadBaseline = () => load<BaselineBody>("/api/pilot/baseline");
+export const loadReviews = () => load<ReviewsBody>("/api/pilot/reviews");
+
+/** What the fix sheet offers: the company's open jobs (GET /api/projects), each as its number and address. */
+export async function loadJobChoices(): Promise<Load<Choice[]>> {
+  const r = await load<Array<{ id: string; jobNumber: string; address_line?: string | null }>>("/api/projects");
+  return r.state === "ready" ? { state: "ready", data: r.data.map((j) => ({ id: j.id, label: j.address_line ? `${j.jobNumber} · ${j.address_line}` : j.jobNumber })) } : r;
+}
+/** The signed papers of one job (GET /api/projects/:id/documents, kept to the kinds a fix line may name), each as its title and day. */
+export async function loadSignedDocs(projectId: string, tz: string): Promise<Load<Choice[]>> {
+  const r = await load<{ documents: Array<{ id: string; kind: string; title: string; createdAt: string }> }>(`/api/projects/${encodeURIComponent(projectId)}/documents`);
+  if (r.state !== "ready") return r;
+  const day = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric" }).format(new Date(iso));
+  return { state: "ready", data: r.data.documents.filter((d) => SIGNED_DOCUMENT_KINDS.includes(d.kind)).map((d) => ({ id: d.id, label: `${d.title} · ${day(d.createdAt)}` })) };
+}
+
+/** One write to a pilot route. The server's 400 names its field, so this reads the body itself (api() keeps the message only). */
+export type Wrote = { ok: true } | { ok: false; status: number; field?: string; message: string };
+export async function writePilot(path: string, body: Record<string, unknown>): Promise<Wrote> {
+  let res: Response;
+  try {
+    res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    return { ok: false, status: 0, message: "" };
+  }
+  if (res.ok) return { ok: true };
+  let data: { field?: unknown; message?: unknown } = {};
+  try {
+    data = (await res.json()) as typeof data;
+  } catch {
+    data = {};
+  }
+  return { ok: false, status: res.status, ...(typeof data.field === "string" ? { field: data.field } : {}), message: typeof data.message === "string" ? data.message : "" };
+}
 
 /** A CSV the server answers with: fetched (not a plain link), so a refusal is said and not shown as a page of JSON. Saves it as the server names it. */
 export async function downloadCsv(path: string, fallbackName: string): Promise<void> {

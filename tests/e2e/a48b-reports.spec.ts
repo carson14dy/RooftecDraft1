@@ -181,7 +181,7 @@ const main = (page: Page) => page.locator("main");
 const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Report sections" }).getByRole("link", { name, exact: true });
 
 /** The design's sample strings for this board: none may reach the live page. */
-const SAMPLE = ["Carson DeYoung", "Saturday, November 14", "As of 10:12 am", "P-1039", "P-1036", "P-1032", "P-1041", "Lindgren", "skylight flashing kits", "Nightly count", "Since Oct 20", "$23,400", "incomplete: a cost is unknown"];
+const SAMPLE = ["Carson DeYoung", "Saturday, November 14", "As of 10:12 am", "P-1039", "P-1036", "P-1032", "P-1041", "Lindgren", "skylight flashing kits", "Nightly count", "Since Oct 20", "$23,400", "incomplete: a cost is unknown", "Quote v1 re-issued as v2", "Baseline entered by Carson", "Nov 14, 10:12 am"];
 async function noSample(page: Page) {
   const text = await page.evaluate(() => (document.querySelector("main") as HTMLElement).innerText);
   for (const s of SAMPLE) expect(text, s).not.toContain(s);
@@ -239,8 +239,10 @@ test("the Owner opens Reports and reads the seeded job's dates, receivables, age
     const q = main(page).locator('[data-s="quality"]');
     await expect(q.locator("tr", { hasText: "Median inquiry to first contact" })).toContainText(/\d+(\.\d)? min \(1 lead\)/);
     await expect(q.locator("tr", { hasText: "Arrival on site to approved document" })).toContainText("unknown: no events yet");
-    // The three W8 count parts draw (the fix log, coverage and draft-against-measured stay off, by place).
-    await expect(q.locator(".pg-sub2:visible")).toHaveCount(3);
+    // The three W8 count parts and the fix log draw (coverage and draft-against-measured stay off, by place).
+    await expect(q.locator(".pg-sub2:visible")).toHaveCount(4);
+    await expect(q.locator("> .pg-sub2:nth-child(7) ul.pg-log > li")).toHaveCount(0);
+    await expect(q.locator(".pg-qbar > p")).toContainText("Baseline not entered.");
     const srcPart = q.locator('[data-s="sources"]');
     await expect(srcPart.locator("tbody tr", { hasText: "Referral" })).toContainText("1");
     await expect(srcPart.locator("tbody tr", { hasText: "Canvass" }).locator("td")).toHaveText("1");
@@ -330,6 +332,137 @@ test("with the revenue switch on, the receivables total row draws and the CPA CS
   }
 });
 
+test("the Owner logs a paperwork fix against the job's agreement, enters a baseline and records a review result, and sees each on the board", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 20);
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  try {
+    const docs = (await ok("GET", `/api/projects/${projectId}/documents`, undefined, 200)).documents as { id: string; kind: string }[];
+    const agreementDoc = docs.find((d) => d.kind === "agreement")!;
+    expect(agreementDoc, JSON.stringify(docs)).toBeTruthy();
+    await page.goto("/reports#quality");
+    const q = main(page).locator('[data-s="quality"]');
+    await expect(q.locator(".pg-qbar > p")).toContainText("Baseline not entered.");
+
+    // ---- the fix log: the sheet checks its choices, the server's 400 is shown on its field, then the line is saved and drawn
+    await q.getByRole("button", { name: "Log a paperwork fix…" }).click();
+    const fix = page.locator('[data-sh-pop="PG-FIX"]');
+    await expect(fix.locator("#pg-f-job > option")).not.toHaveCount(1);
+    await fix.getByRole("button", { name: "Save" }).click();
+    await expect(fix.getByRole("alert")).toContainText("Nothing was saved. Choose the job.");
+    await expect(fix.locator("#pg-f-doc")).toBeDisabled();
+    await fix.locator("#pg-f-job").selectOption(projectId);
+    await expect(fix.locator("#pg-f-doc")).toBeEnabled();
+    await expect(fix.locator("#pg-f-doc > option", { hasText: /Agreement/ })).toHaveCount(1);
+    await fix.locator("#pg-f-doc").selectOption(agreementDoc.id);
+    await fix.locator("#pg-f-what").fill("Agreement re-issued to correct the deposit line");
+    await fix.locator("#pg-f-min").fill("0");
+    await fix.getByRole("button", { name: "Save" }).click();
+    await expect(fix.locator("#pg-e-min")).toContainText("minutes is a whole number, 1 to 999.");
+    await expect(fix.locator("#pg-f-min")).toHaveAttribute("aria-invalid", "true");
+    await expect(fix.getByRole("button", { name: "Save" })).toBeEnabled();
+    await expect((await ok("GET", "/api/pilot/fixes", undefined, 200)).count).toBe(0);
+    await fix.locator("#pg-f-min").fill("12");
+    await fix.getByRole("button", { name: "Save" }).click();
+    await expect(fix).toHaveCount(0);
+    const log = q.locator("> .pg-sub2:nth-child(7) ul.pg-log > li");
+    await expect(log).toHaveCount(1);
+    await expect(log).toContainText(jobNumber);
+    await expect(log).toContainText("Agreement re-issued to correct the deposit line");
+    await expect(log.locator(".pg-tag")).toContainText("12 min");
+    await expect(log.getByRole("link", { name: jobNumber })).toHaveAttribute("href", `/projects/${projectId}`);
+    const fixes = await ok("GET", "/api/pilot/fixes", undefined, 200);
+    expect(fixes.count).toBe(1);
+    expect(fixes.lines[0]).toMatchObject({ jobId: projectId, what: "Agreement re-issued to correct the deposit line", minutes: 12, document: { kind: "agreement", id: agreementDoc.id } });
+
+    // ---- the baseline: a missing number is the server's message on its field; then the line reads the five numbers
+    await q.getByRole("button", { name: "Enter baseline…" }).click();
+    const base = page.locator('[data-sh-pop="PG-BASE"]');
+    for (const [id, v] of [["fixes", "2"], ["arriveMinutes", "240"], ["roofMinutes", "300"], ["officeMinutes", "90"]] as const) await base.locator(`#pg-f-${id}`).fill(v);
+    await base.getByRole("button", { name: "Save" }).click();
+    await expect(base.locator("#pg-e-photosDocuments")).toContainText("photosDocuments is a whole number, 0 to 9999.");
+    await base.locator("#pg-f-photosDocuments").fill("40");
+    await base.getByRole("button", { name: "Save" }).click();
+    await expect(base).toHaveCount(0);
+    await expect(q.locator(".pg-qbar > p")).toContainText("Baseline entered by A48b Owner");
+    await expect(q.locator(".pg-qbar > p")).toContainText("2 fixes, 240 min arrival to approved quote, 300 min on the roof, 90 office min, 40 photos and documents per job.");
+    await expect(q.getByRole("button", { name: "Enter a new baseline…" })).toBeVisible();
+    expect((await ok("GET", "/api/pilot/baseline", undefined, 200)).current).toMatchObject({ fixes: 2, arriveMinutes: 240, roofMinutes: 300, officeMinutes: 90, photosDocuments: 40 });
+
+    // ---- a review result: the day is not after today; the figure's row then reads the result
+    const wipeRow = q.locator('tr[data-fig="wipe"]');
+    await expect(wipeRow).toContainText("unknown: no events yet");
+    await q.getByRole("button", { name: "Record a review result…" }).click();
+    const rev = page.locator('[data-sh-pop="PG-REV"]');
+    await rev.getByRole("button", { name: "Save" }).click();
+    await expect(rev.getByRole("alert")).toContainText("Nothing was saved. Choose the figure.");
+    await expect(rev.locator(".sv-err", { hasText: "Choose Passed or Did not pass." })).toBeVisible();
+    await rev.locator("#pg-f-fig").selectOption("wipe");
+    await rev.getByRole("button", { name: "Did not pass" }).click();
+    await expect(rev.getByRole("button", { name: "Did not pass" })).toHaveAttribute("aria-pressed", "true");
+    await expect(rev.locator("#pg-f-date")).toHaveValue(centralDay());
+    await rev.locator("#pg-f-date").fill(centralDay(2));
+    await rev.locator("#pg-f-who").fill("Pat Checker");
+    await rev.locator("#pg-f-note").fill("two photos missing after the wipe");
+    await rev.getByRole("button", { name: "Save" }).click();
+    await expect(rev.locator("#pg-e-date")).toContainText("checkedOn is not after today.");
+    await rev.locator("#pg-f-date").fill(centralDay());
+    await rev.getByRole("button", { name: "Save" }).click();
+    await expect(rev).toHaveCount(0);
+    await expect(wipeRow).toContainText("Did not pass, checked by Pat Checker");
+    await expect(wipeRow).toContainText("Not met");
+    await expect(wipeRow).toContainText("1 result recorded");
+    await wipeRow.getByRole("button", { name: /Open how it is counted/ }).click();
+    await expect(page.locator('[data-sh-pop="PG-FIG"]')).toContainText("Did not pass, checked by Pat Checker");
+    await expect(page.locator('[data-sh-pop="PG-FIG"]')).toContainText("two photos missing after the wipe");
+    await page.keyboard.press("Escape");
+    await expect(q.locator('tr[data-fig="restore"]')).toContainText("unknown: no events yet");
+    await noSample(page);
+    expect(problems).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("a pilot part whose read failed says so in its own part, hides its list and button, and the others still draw", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 21);
+  try {
+    await page.route("**/api/pilot/fixes", (r) => r.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    await page.route("**/api/pilot/reviews", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden", message: "no" }) }));
+    await page.goto("/reports#quality");
+    const q = main(page).locator('[data-s="quality"]');
+    await expect(q.locator(".pg-qbar > p")).toContainText("Baseline entered by A48b Owner");
+    await expect(main(page).getByRole("alert").filter({ hasText: "Paperwork fix log cannot be shown right now. That is not the same as none." })).toBeVisible();
+    await expect(main(page).getByRole("alert").filter({ hasText: "Only the Owner or an Admin reads Review results." })).toBeVisible();
+    await expect(q.locator("> .pg-sub2:nth-child(7) ul.pg-log")).toBeHidden();
+    await expect(q.getByRole("button", { name: "Log a paperwork fix…" })).toBeHidden();
+    await expect(q.getByRole("button", { name: "Record a review result…" })).toBeHidden();
+    await expect(q.getByRole("button", { name: "Enter a new baseline…" })).toBeVisible();
+    await expect(q.locator("tr[data-fig=wipe]")).toHaveCount(0);
+    await noSample(page);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("in Español the pilot parts read in Spanish and typed text stays as typed", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 22);
+  try {
+    expect((await ctx.request.put("/api/me/language", { data: { language: "es" }, headers: { origin: baseURL } })).ok()).toBe(true);
+    await page.goto("/reports#quality");
+    const q = main(page).locator('[data-s="quality"]');
+    await expect(q.locator(".pg-qbar > p")).toContainText("Línea base ingresada por A48b Owner");
+    await expect(q.getByRole("button", { name: "Registrar una corrección de papeleo…" })).toBeVisible();
+    await expect(q.locator("> .pg-sub2:nth-child(7) h3")).toHaveText("Registro de correcciones de papeleo");
+    await expect(q.locator("> .pg-sub2:nth-child(7) ul.pg-log > li > span").first()).toContainText("Agreement re-issued to correct the deposit line");
+    await expect(q.locator('tr[data-fig="wipe"]')).toContainText("No aprobado, revisó Pat Checker");
+    await expect(q.locator('tr[data-fig="restore"]')).toContainText("desconocido: aún no hay eventos");
+    expect((await ctx.request.put("/api/me/language", { data: { language: "en" }, headers: { origin: baseURL } })).ok()).toBe(true);
+  } finally {
+    await ctx.close();
+  }
+});
+
 /** The revenue-switch role each office login is counted under (Crew have no switch). */
 const SWITCH_ROLE = { sales: "estimator", pm: "project_manager", gc: "general_contractor", salesRead: "estimator" } as const;
 /** Runs the body with the company totals switch off, then on for the one role, and restores it off after. */
@@ -344,6 +477,7 @@ async function withSwitch(role: string | null, body: (on: boolean) => Promise<vo
   }
 }
 const COUNTS = ["/api/counts/sources", "/api/counts/quotes", "/api/counts/retired"];
+const PILOT = ["/api/pilot/fixes", "/api/pilot/baseline", "/api/pilot/reviews"];
 const CPA = "/api/reports/cpa-export.csv?from=2026-01-01&to=2026-12-31";
 
 test("Sales, the Project manager and the General contractor with no Reports level see the permission panel, with the revenue switch off and on; Crew are sent to their phone", async ({ browser }) => {
@@ -362,6 +496,7 @@ test("Sales, the Project manager and the General contractor with no Reports leve
         expect((await page.request.get("/api/margin/by-job")).status(), label).toBe(403);
         expect((await page.request.get(CPA)).status(), label).toBe(403);
         for (const r of COUNTS) expect((await page.request.get(r)).status(), `${label} ${r}`).toBe(403);
+        for (const r of PILOT) expect((await page.request.get(r)).status(), `${label} ${r}`).toBe(403);
       } finally {
         await ctx.close();
       }
@@ -391,7 +526,7 @@ test("a member with a stored Reports Read sees the Sales board, with the revenue
         const label = `${key}, switch ${on ? "on" : "off"}`;
         try {
           const asked: string[] = [];
-          page.on("request", (r) => { if (r.url().includes("/api/counts/")) asked.push(r.url()); });
+          page.on("request", (r) => { if (r.url().includes("/api/counts/") || r.url().includes("/api/pilot/")) asked.push(r.url()); });
           await page.goto("/reports");
           const dates = main(page).locator('[data-s="dates"]');
           await expect(dates.locator("tbody tr", { hasText: "SD signing window ends" }), label).toContainText(jobNumber);
@@ -408,6 +543,9 @@ test("a member with a stored Reports Read sees the Sales board, with the revenue
           await expect(main(page).locator('[data-s="sources"], [data-s="accepted"], [data-s="retired"]'), label).toHaveCount(0);
           expect(asked, label).toEqual([]);
           for (const r of COUNTS) expect((await page.request.get(r)).status(), `${label} ${r}`).toBe(403);
+          // The pilot records (fix log, baseline, review results) likewise: "Owner only." with no request, and the routes refuse this person.
+          await expect(main(page).locator(".pg-qbar, tr[data-fig], [data-s=\"quality\"] .pg-sub2"), label).toHaveCount(0);
+          for (const r of PILOT) expect((await page.request.get(r)).status(), `${label} ${r}`).toBe(403);
           await noSample(page);
           // The reads behind the Owner's sections refuse this person, the CPA export too.
           expect((await page.request.get("/api/receivables/by-job")).status(), label).toBe(403);

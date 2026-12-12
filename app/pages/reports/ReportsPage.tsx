@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { ApiError } from "../../lib/api";
+import { ApiError, newKey } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Reports";
-import { cpaPath, downloadCsv, exportRecords, listPath, loadAges, loadLevel, loadMargin, loadPaperwork, loadQuotes, loadReceivables, loadRetired, loadSources, loadTimers } from "./client";
-import { COUNT_PARTS, countHidden, countStatuses, LINES, LIST_TABS, LOADING, OWNER_ONLY, personRows, REPORTS_UNDRAWN, reportsValues, secFromHash, statusOf, type AgesBody, type Level, type Load, type MarginBody, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type Sec, type SourcesBody, type TimersBody } from "./values";
+import { cpaPath, downloadCsv, exportRecords, listPath, loadAges, loadBaseline, loadFixes, loadJobChoices, loadLevel, loadMargin, loadPaperwork, loadQuotes, loadReceivables, loadRetired, loadReviews, loadSignedDocs, loadSources, loadTimers, writePilot } from "./client";
+import { baselineBody, COUNT_PARTS, countHidden, countStatuses, fixBody, fixNeeds, LINES, LIST_TABS, LOADING, NO_SHEET, OWNER_ONLY, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, reportsValues, reviewBody, reviewNeeds, SAVE_LINES, secFromHash, sheetRefusal, statusOf, type AgesBody, type BaselineBody, type FixesBody, type Level, type Load, type MarginBody, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type ReviewsBody, type Sec, type SheetState, type SourcesBody, type TimersBody } from "./values";
 
 // Reports (A48b): the live office page on A21's pattern. It sits inside the office layout, reads the frame bag and the one popup manager through
 // useOffice(), reads through app/pages/reports/client.ts, and draws the generated `Reports` board from values.ts. The section on show is the hash's
@@ -43,6 +43,10 @@ export function ReportsPage() {
   const [sources, setSources] = useState<Load<SourcesBody>>(LOADING);
   const [quotes, setQuotes] = useState<Load<QuotesBody>>(LOADING);
   const [retired, setRetired] = useState<Load<RetiredBody>>(LOADING);
+  const [fixes, setFixes] = useState<Load<FixesBody>>(LOADING);
+  const [baseline, setBaseline] = useState<Load<BaselineBody>>(LOADING);
+  const [reviews, setReviews] = useState<Load<ReviewsBody>>(LOADING);
+  const [sheet, setSheet] = useState<SheetState>(NO_SHEET);
   const [soon, setSoon] = useState(false);
   const [fig, setFig] = useState<string | undefined>();
   const [mounted, setMounted] = useState(false);
@@ -67,6 +71,7 @@ export function ReportsPage() {
       if (mine === epoch.current) set(l);
     };
     setPaperwork(LOADING); setReceivables(LOADING); setAges(LOADING); setMargin(LOADING); setTimers(LOADING); setSources(LOADING); setQuotes(LOADING); setRetired(LOADING);
+    setFixes(LOADING); setBaseline(LOADING); setReviews(LOADING);
     const got = await loadLevel();
     if (mine !== epoch.current) return;
     setLevel(got);
@@ -81,6 +86,10 @@ export function ReportsPage() {
       void loadSources().then(live(setSources));
       void loadQuotes().then(live(setQuotes));
       void loadRetired().then(live(setRetired));
+      // The pilot records are the full level's alone too: a Reports Read makes no request for them.
+      void loadFixes().then(live(setFixes));
+      void loadBaseline().then(live(setBaseline));
+      void loadReviews().then(live(setReviews));
     }
   }, []);
   useEffect(() => {
@@ -133,8 +142,63 @@ export function ReportsPage() {
     setExp({ busy: "", msg: "" });
   };
 
+
+  // ---- the three sheets (PG-FIX, PG-BASE, PG-REV): each Save writes through its route with one idempotency key per attempt. The key is kept while the
+  // same body is sent again (a retry after a refusal or a lost answer) and is new after a success or when the person changed what is sent.
+  const attempt = useRef<{ kind: string; body: string; key: string } | null>(null);
+  const saving = useRef(false);
+  const chosenJob = useRef("");
+  const openSheet = (id: string, F: Record<string, string>, e: unknown) => {
+    attempt.current = null;
+    chosenJob.current = "";
+    setSheet({ ...NO_SHEET, F });
+    m.open(id, (e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null);
+  };
+  const setField = (key: string, value: string) => {
+    if (key === "job") {
+      chosenJob.current = value;
+      if (value) void loadSignedDocs(value, tz).then((docs) => { if (chosenJob.current === value) setSheet((s) => ({ ...s, docs })); });
+    }
+    setSheet((s) => ({ ...s, F: { ...s.F, [key]: value, ...(key === "job" ? { doc: "" } : {}) }, E: { ...s.E, [key]: "" }, msg: "", ...(key === "job" ? { docs: value ? LOADING : null } : {}) }));
+  };
+  const save = async (kind: "fix" | "base" | "rev") => {
+    if (saving.current || !online) return;
+    const F = sheet.F;
+    const needs = kind === "fix" ? fixNeeds(F) : kind === "rev" ? reviewNeeds(F) : {};
+    const first = Object.keys(needs)[0];
+    if (first) {
+      setSheet((s) => ({ ...s, E: needs, msg: `Nothing was saved. ${needs[first]}` }));
+      window.setTimeout(() => document.getElementById(`pg-f-${first}`)?.focus(), 0);
+      return;
+    }
+    const path = kind === "fix" ? "/api/pilot/fixes" : kind === "base" ? "/api/pilot/baseline" : "/api/pilot/reviews";
+    const body = kind === "fix" ? fixBody(F) : kind === "base" ? baselineBody(F) : reviewBody(F);
+    const json = JSON.stringify(body);
+    if (attempt.current?.kind !== kind || attempt.current.body !== json) attempt.current = { kind, body: json, key: newKey() };
+    saving.current = true;
+    setSheet((s) => ({ ...s, busy: true, E: {}, msg: "" }));
+    const r = await writePilot(path, { idempotencyKey: attempt.current.key, ...body });
+    saving.current = false;
+    if (r.ok) {
+      attempt.current = null;
+      setSheet(NO_SHEET);
+      m.close(true);
+      toast(SAVE_LINES[kind]);
+      if (kind === "fix") void loadFixes().then(setFixes);
+      else if (kind === "base") void loadBaseline().then(setBaseline);
+      else void loadReviews().then(setReviews);
+      return;
+    }
+    // A refused value is the server's own message on its field; anything else (no answer, a 5xx) is said as not saved, and the same key is tried again.
+    const said = r.message && r.status >= 400 && r.status < 500 ? sheetRefusal(r.field, r.message) : { E: {}, msg: SAVE_LINES.failed };
+    if (r.status === 409) attempt.current = null;
+    setSheet((s) => ({ ...s, busy: false, ...said }));
+    const at = Object.keys(said.E)[0];
+    if (at) window.setTimeout(() => document.getElementById(`pg-f-${at}`)?.focus(), 0);
+  };
+
   const input: ReportsInput = {
-    viewer, level, sec, today, paperwork, receivables, ages, margin, timers, sources, quotes, retired, ui: { soon, fig }, office: bag,
+    viewer, level, sec, today, paperwork, receivables, ages, margin, timers, sources, quotes, retired, fixes, baseline, reviews, sheet, ui: { soon, fig, offline: !online }, office: bag,
     actions: {
       datesAll: () => setSoon(false),
       datesSoon: () => setSoon(true),
@@ -149,12 +213,22 @@ export function ReportsPage() {
         el?.focus();
       },
       records: () => void runRecords(),
+      fixOpen: (e) => {
+        openSheet("PG-FIX", { what: "", job: "", doc: "", min: "" }, e);
+        void loadJobChoices().then((jobs) => setSheet((x) => ({ ...x, jobs })));
+      },
+      baseOpen: (e) => openSheet("PG-BASE", {}, e),
+      revOpen: (e) => openSheet("PG-REV", { fig: "", res: "", date: today, who: "", note: "" }, e),
+      fixSave: () => void save("fix"),
+      baseSave: () => void save("base"),
+      revSave: () => void save("rev"),
+      field: setField,
     },
   };
   const values: Record<string, any> = { ...bag, ...reportsValues(input), kitAnch: String(bag.shAnchStyle ?? "") };
   const status = statusOf(input);
-  const partLines = countStatuses(input);
-  const hideNow = new Set(countHidden(input));
+  const partLines = [...countStatuses(input), ...pilotStatuses(input)];
+  const hideNow = new Set([...countHidden(input), ...pilotHidden(input)]);
   const people = personRows(quotes);
   const ownBlock = level === "full" && sec === "exports";
 
@@ -165,11 +239,18 @@ export function ReportsPage() {
     // Parts with no live meaning are found by place (REPORTS_UNDRAWN), never by label: in Español the words walk rewrites the labels.
     for (const sel of REPORTS_UNDRAWN) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = "none"));
     // The W8 parts draw once their own read answered; until then, or after a failure or a 403, the table stays off and the line below says why (never 0).
-    for (const p of COUNT_PARTS) for (const sel of p.hide) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = hideNow.has(sel) ? "none" : ""));
+    for (const p of [...COUNT_PARTS, ...PILOT_PARTS]) for (const sel of p.hide) r.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.style.display = hideNow.has(sel) ? "none" : ""));
+    // A fix row (its words, the day, minutes and who logged it) and its job number are the records' own text: the words walk leaves them as they are.
+    r.querySelectorAll<HTMLElement>('[data-s="quality"] > .pg-sub2:nth-child(7) ul.pg-log > li > span, [data-s="quality"] > .pg-sub2:nth-child(7) a.pg-lk').forEach((b) => b.setAttribute("data-sh-nw", ""));
     // A person's name in the By person rows is the records' own text: the words walk leaves it as it is (the server's "No seller recorded" is a word).
     r.querySelectorAll<HTMLElement>('[data-s="accepted"] tbody:nth-of-type(1) tr:not(.pg-gh) > th').forEach((b, n) => (people[n] ? b.setAttribute("data-sh-nw", "") : b.removeAttribute("data-sh-nw")));
     // A job number is the records' own text: the words walk leaves it as it is.
     r.querySelectorAll<HTMLElement>(".pg-jt tbody th.sv-num, .pg-jt a.pg-lk.sv-num").forEach((b) => b.setAttribute("data-sh-nw", ""));
+  });
+
+  // The fix sheet's job choices are the company's own text (a job number and an address).
+  useLayoutEffect(() => {
+    popRoot.current?.querySelectorAll<HTMLElement>("#pg-f-job > option:not(:first-child)").forEach((b) => b.setAttribute("data-sh-nw", ""));
   });
 
   const Own: ReactNode = ownBlock ? (

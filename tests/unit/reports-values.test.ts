@@ -3,7 +3,7 @@
 // design's sample rows. Synthetic data only.
 import { readFileSync } from "node:fs";
 
-import { LEAD_SOURCES, RETIREMENT_REASONS } from "@rooftec/domain";
+import { BASELINE_FIELDS, LEAD_SOURCES, PILOT_LIMITS, REVIEW_FIGURE_LABELS, REVIEW_FIGURES, RETIREMENT_REASONS, SIGNED_DOCUMENT_KINDS } from "@rooftec/domain";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -11,9 +11,10 @@ import { describe, expect, it } from "vitest";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import { makeWords } from "../../app/lib/words";
 import {
-  AGES_DOWN_LINE, COUNT_PARTS, countHidden, countStatuses, DENIED_LINK, DENIED_TEXT, DENIED_TITLE, DOWN_LINE, LINES, LIST_NAMES, LOADING, LOADING_LINE, medianOf, moneyText, OWNER_ONLY, PART_DOWN, PART_OWNER, personRows, REPORTS_UNDRAWN, reportsValues,
-  secFromHash, sourceHref, statusOf, whenText,
-  type AgesBody, type Level, type Load, type MarginBody, type Maybe, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type Sec, type SourcesBody, type TimersBody,
+  AGES_DOWN_LINE, baselineBody, baselineLine, COUNT_PARTS, countHidden, countStatuses, DENIED_LINK, DENIED_TEXT, DENIED_TITLE, DOWN_LINE, fixBody, fixNeeds, fixRow, JOBS_DOWN, LINES, LIST_NAMES, LOADING, LOADING_LINE, medianOf, moneyText,
+  NO_JOB_DOCS, NO_SHEET, NOT_PASSED, OWNER_ONLY, PART_DOWN, PART_OWNER, PASSED, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, reportsValues, reviewBody, reviewEvent, reviewNeeds, reviewValue, SAVE_LINES,
+  secFromHash, sheetRefusal, sourceHref, statusOf, whenText,
+  type AgesBody, type BaselineBody, type FixesBody, type ReviewsBody, type SheetState, type Level, type Load, type MarginBody, type Maybe, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type Sec, type SourcesBody, type TimersBody,
 } from "../../app/pages/reports/values";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Reports";
 import type { Bag } from "../../app/ui/runtime";
@@ -74,6 +75,18 @@ const quotesBody: QuotesBody = {
 };
 const retiredBody: RetiredBody = { all: { count: 3 }, rows: [{ reason: "lost_to_competitor", name: "Lost to a competitor", count: 2 }, { reason: "other", name: "Other", count: 1 }] };
 const counts = { sources: ready(sourcesBody), quotes: ready(quotesBody), retired: ready(retiredBody) };
+
+const fixesBody: FixesBody = {
+  count: 1, minutes: 12,
+  lines: [{ id: "f1", jobId: "j1", jobNumber: 1061, document: { kind: "quote", id: "d1", label: "Quote" }, what: "quote re-issued to add two flashing kits", minutes: 12, loggedBy: "Ann Seller", loggedAt: "2026-12-10T15:30:00.000Z" }],
+};
+const baselineBodyIn: BaselineBody = { current: { id: "b1", fixes: 2, arriveMinutes: 240, roofMinutes: 300, officeMinutes: 90, photosDocuments: 40, recordedBy: "Bo Estimator", recordedAt: "2026-12-11T16:05:00.000Z" } };
+const wipe = { id: "r1", figure: "wipe", result: "passed", checkedOn: "2026-12-09", checkedBy: "Bo Estimator", note: "all 40 photos found", recordedBy: "Ann Seller", recordedAt: "2026-12-09T20:00:00.000Z" };
+const reviewsBody: ReviewsBody = {
+  figures: REVIEW_FIGURES.map((figure) => ({ figure, label: REVIEW_FIGURE_LABELS[figure], current: figure === "wipe" ? wipe : null })),
+  history: [wipe, { ...wipe, id: "r0", result: "not_passed", note: null }],
+};
+const pilot = { fixes: ready(fixesBody), baseline: ready(baselineBodyIn), reviews: ready(reviewsBody) };
 
 const input = (over: Partial<ReportsInput> = {}): ReportsInput => ({
   viewer: owner, level: "full", sec: "dates", today: "2026-12-12",
@@ -326,12 +339,152 @@ describe("the W8 counts (leads by source, quotes accepted of approved, retired j
   });
 });
 
+describe("the pilot records (paperwork fix log, baseline, review results)", () => {
+  const q = (over: Partial<ReportsInput> = {}) => build({ sec: "quality", ...pilot, ...over });
+  it("a fix row is the job (linked), the words with the document, and the day, minutes and who logged it", () => {
+    expect(fixRow(fixesBody.lines[0]!, "America/Chicago")).toEqual({
+      job: "P-1061", href: "/projects/j1", text: "Quote re-issued to add two flashing kits (Quote)", meta: "Dec 10 · 12 min · Ann Seller",
+    });
+    expect(q().pgFixRows).toEqual([fixRow(fixesBody.lines[0]!, "America/Chicago")]);
+    expect(Object.keys(q().pgFixRows[0]).sort()).toEqual(["href", "job", "meta", "text"]);
+  });
+  it("the baseline line names who entered it, when, and the five numbers; none says every comparison is unknown", () => {
+    expect(q().pgBaseLine).toBe("Baseline entered by Bo Estimator, Dec 11, 10:05 am: 2 fixes, 240 min arrival to approved quote, 300 min on the roof, 90 office min, 40 photos and documents per job.");
+    expect(q().pgBaseLabel).toBe("Enter a new baseline…");
+    const none = q({ baseline: ready({ current: null }) });
+    expect(none.pgBaseLine).toBe(baselineLine(null, "America/Chicago"));
+    expect(none.pgBaseLine).toContain("Baseline not entered.");
+    expect(none.pgBaseLine).toContain("unknown: baseline not entered");
+    expect(none.pgBaseLabel).toBe("Enter baseline…");
+  });
+  it("the review results are the figures' own rows, in the sheet's order, with the server's labels; a figure with no result is unknown, never passed", () => {
+    const g = (q().pgFigGroups as Bag[]).find((x) => x.name === "Review results")!;
+    expect(g.rows.map((r: Bag) => r.id)).toEqual([...REVIEW_FIGURES]);
+    expect(g.rows.map((r: Bag) => r.figure)).toEqual(REVIEW_FIGURES.map((f) => REVIEW_FIGURE_LABELS[f]));
+    const [w, ...rest] = g.rows as Bag[];
+    expect(w).toMatchObject({ value: "Passed, checked by Bo Estimator, Dec 9, 2026", grade: "Met", isMet: true, isNot: false, isUnk: false, evText: "2 results recorded" });
+    for (const r of rest) expect(r).toMatchObject({ value: "unknown: no events yet", grade: "unknown", isUnk: true, isMet: false, isNot: false, evText: "none" });
+    const failed = q({ reviews: ready({ ...reviewsBody, figures: reviewsBody.figures.map((f) => ({ ...f, current: f.figure === "restore" ? { ...wipe, figure: "restore", result: "not_passed" } : f.current })) }) });
+    expect((failed.pgFigGroups as Bag[]).find((x) => x.name === "Review results")!.rows[1]).toMatchObject({ value: "Did not pass, checked by Bo Estimator, Dec 9, 2026", grade: "Not met", isNot: true, gradeCls: "pg-grade is-not" });
+    // the row opens the figure popup with the history behind it, newest first
+    const open = q({ ui: { fig: "wipe" } });
+    expect(open.pgFd).toMatchObject({ figure: "Photo durability", value: "Passed, checked by Bo Estimator, Dec 9, 2026", hasEv: true, noEv: false });
+    expect(open.pgFd.ev.map((e: Bag) => e.t)).toEqual(["Passed, checked by Bo Estimator, Dec 9, 2026: all 40 photos found", "Did not pass, checked by Bo Estimator, Dec 9, 2026"]);
+    expect(reviewEvent(wipe)).toBe("Passed, checked by Bo Estimator, Dec 9, 2026: all 40 photos found");
+    expect(reviewValue(wipe)).toBe("Passed, checked by Bo Estimator, Dec 9, 2026");
+    expect(q({ ui: { fig: "teachback" } }).pgFd).toMatchObject({ figure: "Job summary teach-back", noEv: true });
+  });
+  it("draws nothing for a part until its own read answered, and nothing below the full level or off the section", () => {
+    const none = { pgFixRows: [], pgBaseLine: "" };
+    expect(q({ fixes: LOADING, baseline: { state: "unavailable" }, reviews: { state: "denied" } })).toMatchObject(none);
+    const f = q({ reviews: { state: "unavailable" } });
+    expect((f.pgFigGroups as Bag[]).map((x) => x.name)).not.toContain("Review results");
+    expect(q({ fixes: undefined, baseline: undefined, reviews: undefined })).toMatchObject(none);
+    expect(build({ sec: "dates", ...pilot })).toMatchObject(none);
+    expect(q({ level: "read", viewer: sales })).toMatchObject(none);
+    expect(q({ level: "none", viewer: sales })).toMatchObject(none);
+    expect(((q({ level: "read", viewer: sales }).pgFigGroups) as Bag[]).map((x) => x.name)).not.toContain("Review results");
+  });
+  it("a failed or refused read is said in its own part and its list and button are hidden by place; a running one is loading", () => {
+    const bad = input({ sec: "quality", fixes: { state: "unavailable" }, baseline: { state: "denied" }, reviews: LOADING });
+    expect(pilotStatuses(bad)).toEqual([
+      { part: "Paperwork fix log", kind: "unavailable", text: PART_DOWN.replace("{1}", "Paperwork fix log"), retry: true },
+      { part: "Baseline", kind: "denied", text: PART_OWNER.replace("{1}", "Baseline"), retry: false },
+      { part: "Review results", kind: "loading", text: LOADING_LINE, retry: false },
+    ]);
+    expect(pilotHidden(bad)).toEqual(PILOT_PARTS.flatMap((p) => [...p.hide]));
+    expect(pilotStatuses(input({ sec: "quality", ...pilot }))).toEqual([]);
+    expect(pilotHidden(input({ sec: "quality", ...pilot }))).toEqual([]);
+    expect(pilotStatuses(input({ sec: "quality", ...pilot, level: "read", viewer: sales }))).toEqual([]);
+    expect(pilotStatuses(input({ sec: "margin" }))).toEqual([]);
+    expect(pilotStatuses(input({ sec: "quality", timers: { state: "unavailable" } }))).toEqual([]);
+    expect(PILOT_PARTS.map((p) => p.key)).toEqual(["fixes", "baseline", "reviews"]);
+  });
+  it("draws in the markup: the log rows and the baseline line, with the design's sample rows nowhere", () => {
+    const root = parseHtml(html({ sec: "quality", ...pilot }));
+    const text = (sel: string) => selectAll(root, sel).map(tableText).map((t) => t.replace(/\s+/g, " ").trim());
+    expect(text('[data-s="quality"] > .pg-sub2:nth-child(7) ul.pg-log > li')).toEqual(["P-1061 Quote re-issued to add two flashing kits (Quote) Dec 10 · 12 min · Ann Seller"]);
+    expect(selectAll(root, '[data-s="quality"] > .pg-sub2:nth-child(7) a.pg-lk').map((a) => attr(a, "href"))).toEqual(["/projects/j1"]);
+    expect(text('[data-s="quality"] .pg-qbar > p.kit-p')[0]).toContain("Baseline entered by Bo Estimator");
+    expect(text('tr[data-fig="wipe"]')[0]).toContain("Passed, checked by Bo Estimator, Dec 9, 2026");
+  });
+  it("the sheets: choices of the review figures with the server's labels, the five baseline fields in the server's order, the result buttons", () => {
+    const v = q();
+    expect(v.pgRevFigs).toEqual(REVIEW_FIGURES.map((id) => ({ id, label: REVIEW_FIGURE_LABELS[id] })));
+    expect(v.pgBaseFields.map((f: Bag) => f.fid)).toEqual(BASELINE_FIELDS.map((k) => `pg-f-${k}`));
+    expect(v.pgBaseFields.map((f: Bag) => f.label)).toEqual(["Paperwork fixes per job", "Minutes from arrival to approved quote", "Minutes on the roof", "Office minutes per job", "Photos and documents per job"]);
+    expect(v.pgResults.map((r: Bag) => r.label)).toEqual([PASSED, NOT_PASSED]);
+    expect(v.pgResults.map((r: Bag) => r.pressed)).toEqual(["false", "false"]);
+    const picked: Array<[string, string]> = [];
+    const w = q({ sheet: { ...NO_SHEET, F: { res: "not_passed" } }, actions: { field: (k, x) => picked.push([k, x]) } });
+    expect(w.pgResults.map((r: Bag) => r.pressed)).toEqual(["false", "true"]);
+    w.pgResults[0].pick();
+    w.pgIn.what({ target: { value: "typed" } });
+    w.pgBaseFields[1].input({ target: { value: "240" } });
+    expect(picked).toEqual([["res", "passed"], ["what", "typed"], ["arriveMinutes", "240"]]);
+  });
+  it("the sheet shows the server's 400 on its field and above, disables Save while saving, and holds it offline", () => {
+    const refused = sheetRefusal("minutes", "minutes is a whole number, 1 to 999.");
+    expect(refused).toEqual({ E: { min: "minutes is a whole number, 1 to 999." }, msg: "Nothing was saved. minutes is a whole number, 1 to 999." });
+    expect(sheetRefusal("checkedOn", "checkedOn is not after today.").E).toEqual({ date: "checkedOn is not after today." });
+    expect(sheetRefusal("documentId", "x").E).toEqual({ doc: "x" });
+    expect(sheetRefusal("officeMinutes", "x").E).toEqual({ officeMinutes: "x" });
+    expect(sheetRefusal(undefined, "Not found.")).toEqual({ E: {}, msg: "Nothing was saved. Not found." });
+    expect(sheetRefusal("unheard", "x").E).toEqual({});
+    const v = q({ sheet: { ...NO_SHEET, F: { what: "w", min: "0", arriveMinutes: "x" }, E: { ...refused.E, arriveMinutes: "bad" }, msg: refused.msg } });
+    expect(v.pgMsg).toBe(refused.msg);
+    expect(v.pgErr.min).toBe("minutes is a whole number, 1 to 999.");
+    expect(v.pgBad).toMatchObject({ min: "true", what: "false" });
+    expect(v.pgBaseFields[1]).toMatchObject({ err: "bad", bad: "true", value: "x" });
+    expect(v.pgHold).toBe(false);
+    expect(v.pgSaveLabel).toBe("Save");
+    expect(q({ sheet: { ...NO_SHEET, busy: true } })).toMatchObject({ pgHold: true, pgSaveLabel: "Saving…" });
+    expect(q({ ui: { offline: true } })).toMatchObject({ pgHold: true, pgOffline: true });
+    expect(q().pgOffline).toBe(false);
+    // The markup: the message above the field, the error under it, Save held while saving.
+    const out = html({ sec: "quality", ...pilot, sheet: { ...NO_SHEET, F: {}, E: refused.E, msg: refused.msg, busy: true } }, true);
+    expect(out).toContain("Nothing was saved. minutes is a whole number, 1 to 999.");
+    expect(out).toContain('id="pg-e-min"');
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*><span class="sc-interp">Saving…<\/span><\/button>/);
+  });
+  it("the choices are checked before the ask: the job and its signed document, the figure and the result; the typed values are the server's to check", () => {
+    expect(fixNeeds({})).toEqual({ job: "Choose the job.", doc: "Choose the job first, then its signed document." });
+    expect(fixNeeds({ job: "j1" })).toEqual({ doc: "Choose the signed document." });
+    expect(fixNeeds({ job: "j1", doc: "d1" })).toEqual({});
+    expect(reviewNeeds({})).toEqual({ fig: "Choose the figure.", res: "Choose Passed or Did not pass." });
+    expect(reviewNeeds({ fig: "wipe", res: "passed" })).toEqual({});
+    expect(fixBody({ what: " w ", job: "j1", doc: "d1", min: " 12 " })).toEqual({ projectId: "j1", documentId: "d1", what: " w ", minutes: "12" });
+    expect(baselineBody({ fixes: "2", arriveMinutes: " 240", roofMinutes: "", officeMinutes: "9", photosDocuments: "0" })).toEqual({ fixes: "2", arriveMinutes: "240", roofMinutes: "", officeMinutes: "9", photosDocuments: "0" });
+    expect(reviewBody({ fig: "wipe", res: "passed", date: "2026-12-12", who: "Bo", note: "  " })).toEqual({ figure: "wipe", result: "passed", checkedOn: "2026-12-12", checkedBy: "Bo" });
+    expect(reviewBody({ fig: "wipe", res: "passed", date: "2026-12-12", who: "Bo", note: "n" })).toMatchObject({ note: "n" });
+    expect(PILOT_LIMITS.minutesMax).toBe(999);
+  });
+  it("the fix sheet's job list, the job's signed documents and what the document list says", () => {
+    const sh = (over: Partial<SheetState>): SheetState => ({ ...NO_SHEET, ...over });
+    const jobs = ready([{ id: "j1", label: "P-1061 · 1 Example Rd" }]);
+    expect(q({ sheet: sh({ jobs }) })).toMatchObject({ pgFixJobs: [{ id: "j1", label: "P-1061 · 1 Example Rd" }], pgNoDocs: true, pgDocPrompt: NO_JOB_DOCS.none, pgFixDocs: [] });
+    expect(q({ sheet: sh({ jobs, F: { job: "j1" }, docs: LOADING }) })).toMatchObject({ pgNoDocs: true, pgDocPrompt: NO_JOB_DOCS.loading });
+    expect(q({ sheet: sh({ jobs, F: { job: "j1" }, docs: { state: "unavailable" } }) })).toMatchObject({ pgNoDocs: true, pgDocPrompt: NO_JOB_DOCS.down });
+    expect(q({ sheet: sh({ jobs, F: { job: "j1" }, docs: ready([]) }) })).toMatchObject({ pgNoDocs: true, pgDocPrompt: NO_JOB_DOCS.empty });
+    expect(q({ sheet: sh({ jobs, F: { job: "j1" }, docs: ready([{ id: "d1", label: "Quote · Dec 1" }]) }) })).toMatchObject({ pgNoDocs: false, pgDocPrompt: NO_JOB_DOCS.pick, pgFixDocs: [{ id: "d1", label: "Quote · Dec 1" }] });
+    // A job list that failed is said on the job's field, never an empty list.
+    const down = q({ sheet: sh({ jobs: { state: "unavailable" } }) });
+    expect(down.pgErr.job).toBe(JOBS_DOWN);
+    expect(down.pgBad.job).toBe("true");
+    expect(SIGNED_DOCUMENT_KINDS).toContain("agreement");
+  });
+  it("the sheets' own save lines are worded", () => {
+    expect(Object.values(SAVE_LINES)).toHaveLength(4);
+  });
+});
+
 describe("Page(v) and PageAfter(v) drawn from the bags", () => {
   // The design's sample strings, as the pinned board holds them (its logic and its registry): none may reach the live page.
   const SAMPLE = [
     "Carson DeYoung edited it at 10:09 am.", "Carson DeYoung", "Carson edited", "As of 10:12 am", "Saturday, November 14", "P-1039", "P-1036", "P-1032", "P-1041", "P-1043",
     "Lindgren", "Larkspur", "Jaran", "Gabe", "Eli", "Since Oct 20", "Nov 14", "Oct 27", "skylight flashing kits", "Mon Nov 16", "Tue Nov 17", "$23,400",
     "incomplete: a cost is unknown", "Nightly count", "the eleven rows", "Owner override", "Nov 14, 2026", "12 Opportunity Leads",
+    "Quote v1 re-issued as v2", "Baseline entered by Carson", "Nov 14, 10:12 am",
   ];
   const registry = readFileSync("fixtures/canvas/registry.ts", "utf8");
   /** The visible text of the markup once the parts left undrawn are taken out (by place). */
@@ -391,8 +544,6 @@ describe("REPORTS_UNDRAWN against the pinned markup", () => {
       ".pg-hd > .pg-hda": { sec: "receivables" },
       '[data-s="dates"] > p.kit-p': { sec: "dates" },
       '[data-s="margin"] > p.kit-p': { sec: "margin" },
-      '[data-s="quality"] .pg-qbar': { sec: "quality" },
-      '[data-s="quality"] > .pg-sub2:nth-child(7)': { sec: "quality" },
       '[data-s="quality"] > .pg-sub2:nth-child(8)': { sec: "quality" },
       '[data-s="quality"] > .pg-sub2:nth-child(9)': { sec: "quality" },
       '[data-s="sources"] > p.kit-p': { sec: "quality" },
@@ -402,10 +553,15 @@ describe("REPORTS_UNDRAWN against the pinned markup", () => {
       '[data-s="exports"] .pg-exl > li:nth-child(3)': { sec: "exports" },
       '[data-s="exports"] > h3.kit-h3': { sec: "exports" },
     };
-    // The three parts that draw are the 4th to 6th children and are not matched; the three after them are.
+    // The four parts that draw are the 4th to 7th children (the W8 counts, then the fix log) and are not matched; the two after them are.
     const kids = selectAll(parseHtml(html({ sec: "quality" })), '[data-s="quality"] > .pg-sub2').map((e) => attr(e, "data-s"));
     expect(kids).toEqual(["sources", "accepted", "retired", null, null, null]);
-    for (const p of COUNT_PARTS) for (const sel of p.hide) expect(count("quality", sel), sel).toBeGreaterThan(0);
+    expect(REPORTS_UNDRAWN.filter((x) => x.includes("nth-child(7)") || x.includes("pg-qbar"))).toEqual([]);
+    expect(kids.slice(3).map((_, n) => n + 7)).toEqual([7, 8, 9]);
+    for (const p of [...COUNT_PARTS, ...PILOT_PARTS]) for (const sel of p.hide) expect(count("quality", sel), sel).toBeGreaterThan(0);
+    // The fix log is the 7th child, under its own heading; the baseline line and the three sheet buttons are the bar above the figures.
+    expect(tableText(selectAll(parseHtml(html({ sec: "quality" })), '[data-s="quality"] > .pg-sub2:nth-child(7) > h3')[0]!).trim()).toBe("Paperwork fix log");
+    expect(selectAll(parseHtml(html({ sec: "quality" })), '[data-s="quality"] .pg-qbar .kit-row > button').map((b) => tableText(b).trim())).toEqual(["Log a paperwork fix…", "Enter baseline…", "Record a review result…"]);
     for (const [sel, w] of Object.entries(where)) {
       expect(REPORTS_UNDRAWN as readonly string[], sel).toContain(sel);
       expect(count(w.sec, sel, w.over), sel).toBeGreaterThan(0);
@@ -434,6 +590,8 @@ describe("REPORTS_UNDRAWN against the pinned markup", () => {
   }
 });
 
+const BASELINE_WORDS = ["Paperwork fixes per job", "Minutes from arrival to approved quote", "Minutes on the roof", "Office minutes per job", "Photos and documents per job"];
+const q0 = (f: string) => BASELINE_WORDS[(BASELINE_FIELDS as readonly string[]).indexOf(f)]!;
 describe("the words this page makes have a row in English and in Español", () => {
   const en = JSON.parse(readFileSync("public/words/en.json", "utf8")) as Record<string, string>;
   const es = JSON.parse(readFileSync("public/words/es.json", "utf8")) as Record<string, string>;
@@ -454,6 +612,20 @@ describe("the words this page makes have a row in English and in Español", () =
     "Agreement", "Payments", "Quote", "Speed to lead", "Median inquiry to first contact", "median of the jobs with both times stored", "red over 30", "shown, not graded",
     "Arrival on site to approved document", "“Mark arrived” to approval", "at or below the baseline", "16 min (2 leads)", "12 min (1 lead)", "90 min (1 quote)", "90 min (3 quotes)", "2 of 3 jobs",
     ...["Paperwork dates", "Receivables by job", "Margin by job", "Speed and quality", "Exports"],
+    // the pilot records: the parts' lines, the sheets' lines, the rows and the baseline line, the review results
+    ...PILOT_PARTS.flatMap((p) => [PART_DOWN.replace("{1}", p.name), PART_OWNER.replace("{1}", p.name)]),
+    ...Object.values(SAVE_LINES), JOBS_DOWN, ...Object.values(NO_JOB_DOCS), PASSED, NOT_PASSED, "Met", "Not met",
+    "Paperwork fix log", "Review results", "Choose the job.", "Choose the signed document.", "Choose the job first, then its signed document.", "Choose the figure.", "Choose Passed or Did not pass.", "Nothing was saved. Try again.",
+    "Enter baseline…", "Enter a new baseline…", baselineLine(null, "America/Chicago"), baselineLine(baselineBodyIn.current, "America/Chicago"),
+    reviewValue(wipe), reviewEvent(wipe), reviewEvent({ ...wipe, note: null, result: "not_passed" }), "2 results recorded", "1 result recorded",
+    ...REVIEW_FIGURES.map((f) => REVIEW_FIGURE_LABELS[f]), "every photo is still on file after a phone is cleared", "all photos", "a second person restores the backup", "passed", "an export opened on another computer",
+    "observed once", "yes", "the customer repeats the job summary back", "recorded on each job",
+    ...BASELINE_FIELDS.map((f) => q0(f)),
+    // the sheets' and the log's own static text (the pinned markup's)
+    "Log a paperwork fix…", "Record a review result…", "Log a paperwork fix", "Close log a paperwork fix", "What was fixed", "Which job", "Choose a job", "Which signed document",
+    "Accepted quotes, executed contracts and change orders on file for the job.", "Minutes it took", "Logging a fix needs a connection. Nothing was saved.", "Close enter baseline",
+    "On the paper job, the way the work was done before Rooftec. Whole numbers.", "Entering the baseline needs a connection. Nothing was saved.", "Record a review result", "Close record a review result",
+    "Which figure", "Choose a figure", "Who checked", "Recording a review result needs a connection. Nothing was saved.", PART_DOWN.replace("{1}", "Baseline"),
   ];
   it("every line is a row (exact or a pattern) and reads differently in Español", () => {
     const missing = made.filter((t) => !words.has(t));

@@ -1,0 +1,339 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import type pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { lienDeadline } from "@rooftec/domain";
+
+import { backdateExecution, sha256 } from "./agreement-helpers";
+import { hasDatabase, type Member, type World } from "./helpers";
+import { executedAt, pay, paymentApiWorld, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
+import { asMember } from "./payment-sql-helpers";
+import { key } from "./quote-helpers";
+
+// A37 screen, proof first: the server's answers the Closeout page will draw, for each role, before the page is built. Synthetic values only.
+// What this file asserts is what the server does today. Where the written rule (plan :1726-1729, brief "Rules the screen proves") is not what the
+// server does, the test says so in its title ("GAP") and pins the present answer, so a later change to the read breaks it on purpose.
+
+const STAGES = ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"] as const;
+const PDF = Buffer.from("%PDF-1.4\n% synthetic closeout document\n", "latin1");
+const PDF_SHA = createHash("sha256").update(PDF).digest("hex");
+const COVERS_THROUGH = "2028-12-31" as never;
+const plus = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per role", () => {
+  let w: World;
+  let admin: Member;
+  let jaran: Member; // General contractor, assigned to the matrix job
+  let kai: Member; // General contractor, not assigned (two GCs: the count rule needs an assignment)
+  let allen: Member; // Project manager
+  let gabe: Member; // Sales, sold the matrix job
+  let eli: Member; // Sales, did not
+  let matrix: ExecutedAt; // sold by gabe, unpaid, assigned to jaran, one work day
+  let noSeller: ExecutedAt;
+  let bare: string; // a Project with no agreement
+  const at = (id: string, tail = "") => `/api/projects/${id}${tail}`;
+  const get = (m: Member, path: string) => w.request(m, "GET", path);
+  const reasonCodes = (r: { body: any }): string[] => (r.body.closeAllowed.reasons ?? []).map((x: { code: string }) => x.code);
+  const count = async (sql: string, params: unknown[] = []) => Number((await w.pool.query<{ n: string }>(sql, params)).rows[0]!.n);
+  const complete = async (id: string, kind: string, m: Member = w.ownerA, k = key("done")) =>
+    w.request(m, "POST", at(id, "/completion"), { idempotencyKey: k, kind, ...(kind === "physical" ? { completedOn: await today(w) } : {}) });
+  const assign = async (projectId: string, m: Member) => expect((await w.request(w.ownerA, "POST", at(projectId, "/gc-assignment"), { membershipId: m.membershipId })).status).toBe(201);
+  const workDay = (e: ExecutedAt, day: string) => w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/work-days`, { idempotencyKey: key("wd"), day });
+  const delivery = (e: ExecutedAt, day: string) => w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/material-days`, { idempotencyKey: key("md"), day, kind: "delivery" });
+  const setYears = async (years: number | null) => {
+    const co = await w.request(w.ownerA, "GET", "/api/company");
+    expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: co.body.name, revision: co.body.revision, laborWarrantyYears: years })).status).toBe(200);
+  };
+
+  async function addPhoto(projectId: string, stage: string): Promise<void> {
+    const id = randomUUID();
+    const ev = await w.pool.query<{ id: string }>("insert into evidence (company_id, kind, capability_mode, subject_table, subject_id) values ($1, 'photo', 'manual', 'photo', $2) returning id", [w.companyA, id]);
+    await w.pool.query(
+      `insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state, blob_key, evidence_id, uploaded_by, synced_at)
+       values ($1, $2, $3, $4, $5, now(), 'image/jpeg', 10, $6, 10, 'synced', $7, $8, $5, now())`,
+      [id, w.companyA, projectId, stage, w.crewA.userId, sha256(id), `blob/${id}`, ev.rows[0]!.id],
+    );
+  }
+  async function bothDocs(e: ExecutedAt) {
+    for (const kind of ["completion_certificate", "warranty"] as const) {
+      const schema = kind === "warranty" ? "rooftec.warranty/1" : "rooftec.completion-certificate/1";
+      const day = (await w.pool.query<{ d: string }>(`select to_char(r.completed_on, 'YYYY-MM-DD') d from completion_record r where r.project_id = $1 and r.kind = 'physical' and not exists (select 1 from completion_record n where n.supersedes_id = r.id)`, [e.projectId])).rows[0]?.d ?? null;
+      const json = JSON.stringify(kind === "warranty" ? { laborYears: 7, number: null, schema } : { number: null, physicalCompletionOn: day, schema });
+      await asMember(w, w.ownerA, (c: pg.PoolClient) =>
+        c.query(
+          `insert into closeout_document (company_id, project_id, agreement_id, kind, schema, contract_version_id, canonical_json, canonical_sha256, pdf, byte_size, sha256,
+                                          number, number_unknown_reason, supersedes_id, idempotency_key, request_sha256)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, null, 'numbering format not set', null, $12, $13)`,
+          [w.companyA, e.projectId, e.agreementId, kind, schema, e.versionId, json, sha256(json), PDF, PDF.length, PDF_SHA, `doc-${randomUUID()}`, sha256("synthetic-request")],
+        ));
+    }
+  }
+  /** An executed job, paid in full, with all four stage photos and "No permit needed": ready for the physical and paperwork records. */
+  async function paidJob(): Promise<ExecutedAt> {
+    const e = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    const day = await today(w);
+    for (const [installment, amount] of [["deposit", "3000.00"], ["progress", "4000.00"], ["final", "3000.00"]] as const) expect((await pay(w, e.agreementId, settled(amount, installment, day))).status).toBe(201);
+    for (const s of STAGES) await addPhoto(e.projectId, s);
+    const p = await w.request(w.ownerA, "POST", at(e.projectId, "/permits"), { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" });
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
+    return e;
+  }
+
+  beforeAll(async () => {
+    w = await paymentApiWorld("a37proof");
+    admin = await w.addMember(w.companyA, "owner_admin", "admin-a37p@company-a.test");
+    jaran = await w.addMember(w.companyA, "general_contractor", "jaran-a37p@company-a.test");
+    kai = await w.addMember(w.companyA, "general_contractor", "kai-a37p@company-a.test");
+    allen = await w.addMember(w.companyA, "project_manager", "allen-a37p@company-a.test");
+    gabe = await w.addMember(w.companyA, "estimator", "gabe-a37p@company-a.test");
+    eli = await w.addMember(w.companyA, "estimator", "eli-a37p@company-a.test");
+    // Lien days accepted once for the company (the 120 days of plan 1.4f).
+    expect((await w.request(w.ownerA, "POST", "/api/company/lien-days", { days: 120 })).status).toBe(201);
+    matrix = await executedAt(w, "10000.00");
+    await w.pool.query("update project set sold_by = $2 where id = $1", [matrix.projectId, gabe.userId]);
+    expect((await postSchedule(w, matrix.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    expect((await workDay(matrix, await today(w))).status).toBe(201);
+    await assign(matrix.projectId, jaran);
+    noSeller = await executedAt(w, "8000.00");
+    await w.pool.query("update project set sold_by = null where id = $1", [noSeller.projectId]);
+    const created = await w.request(w.ownerA, "POST", "/api/projects", {
+      idempotencyKey: key("project"), workType: "replacement", leadSource: "phone_call", nextAction: "Measure the roof", nextActionDue: "2026-11-12",
+      property: { addressLine: "7 Synthetic Bare Way", city: "Sioux Falls", state: "SD" },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    bare = created.body.project.id;
+  }, 240_000);
+  afterAll(async () => w?.close());
+
+  describe("lien dates (plan 1.4f)", () => {
+    const lienRoles = () => [["Owner", w.ownerA], ["Admin", admin], ["Project manager", allen], ["Sales (sold it)", gabe], ["Sales (did not)", eli], ["GC assigned", jaran], ["GC not assigned", kai]] as const;
+
+    it("the overview's lien equals the domain's: 120 days from the later of the last work day and the last delivery, and it follows a later delivery then a later work day", async () => {
+      const e = await executedAt(w, "9000.00");
+      await backdateExecution(w, e.agreementId, 20);
+      const t = await today(w);
+      const domain = (last: string) => { const d = lienDeadline({ last: { known: true, value: last as never }, days: 120n, coversThrough: COVERS_THROUGH }); return d.known ? d.value : null; };
+      expect((await workDay(e, plus(t, -10))).status).toBe(201);
+      expect((await delivery(e, plus(t, -3))).status).toBe(201);
+      for (const [name, m] of lienRoles()) {
+        const r = await get(m, at(e.projectId, "/overview"));
+        expect(r.status, name).toBe(200);
+        expect(r.body.lien, name).toEqual({ known: true, deadline: domain(plus(t, -3)), label: "provisional - counsel", basis: "material_delivery" });
+      }
+      expect((await workDay(e, plus(t, -1))).status).toBe(201);
+      expect((await get(w.ownerA, at(e.projectId, "/overview"))).body.lien).toEqual({ known: true, deadline: domain(plus(t, -1)), label: "provisional - counsel", basis: "work_day" });
+      // A callback or warranty visit is kept and never moves it.
+      expect((await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/work-days`, { idempotencyKey: key("wd"), day: t, kind: "callback" })).status).toBe(201);
+      expect((await get(w.ownerA, at(e.projectId, "/overview"))).body.lien.deadline).toBe(domain(plus(t, -1)));
+    });
+
+    it("reads unknown with no date and no deadline while neither a work day nor a delivery is recorded, and with no agreement", async () => {
+      const e = await executedAt(w, "9000.00");
+      for (const [name, m] of lienRoles()) {
+        const r = await get(m, at(e.projectId, "/overview"));
+        expect(r.body.lien, name).toEqual({ known: false, deadline: null, label: "no work day or material delivery recorded", basis: null });
+      }
+      expect((await get(w.ownerA, at(bare, "/overview"))).body.lien).toMatchObject({ known: false, deadline: null });
+    });
+
+    it("GAP: the closeout read itself holds no lien field; the page takes its lien dates from the overview (company.read), not from GET closeout", async () => {
+      for (const [name, m] of lienRoles()) expect(Object.keys((await get(m, at(matrix.projectId, "/closeout"))).body), name).not.toContain("lien");
+      // the lien history (work days and deliveries) is the payments read's, which only the money roles open
+      expect((await get(w.ownerA, at(matrix.projectId, "/payments"))).body.lien.workDays).toHaveLength(1);
+      for (const m of [allen, gabe, jaran, kai]) expect((await get(m, at(matrix.projectId, "/payments"))).status).toBe(403);
+    });
+  });
+
+  describe("the read per role (GET /projects/:id/closeout, /summary, /overview)", () => {
+    const CODES = ["physical_missing", "paperwork_missing", "certificate_missing", "warranty_missing", "not_paid", "labor_years_not_set", "permit_final_not_passed"];
+    const everyone = () => [["Owner", w.ownerA], ["Admin", admin], ["Project manager", allen], ["Sales (sold it)", gabe], ["Sales (did not)", eli], ["GC assigned", jaran], ["GC not assigned", kai]] as const;
+    const noContact = (name: string, body: unknown) => {
+      const text = JSON.stringify(body);
+      for (const secret of ["Pat Payer", matrix.owner.phone, matrix.owner.email]) expect(text, `${name} holds ${secret}`).not.toContain(secret);
+    };
+
+    it("Owner and Admin read the close reasons with their wording, the money and the W52 basis", async () => {
+      for (const m of [w.ownerA, admin]) {
+        const r = await get(m, at(matrix.projectId, "/closeout"));
+        expect(r.status).toBe(200);
+        expect(reasonCodes(r)).toEqual(CODES);
+        expect(r.body.closeAllowed.reasons.map((x: { message: string }) => x.message)).toEqual(expect.arrayContaining(["Permit: final inspection not passed", "Warranty: labor years not set"]));
+        expect(r.body.laborWarranty).toEqual({ years: null, display: "Not set" });
+        expect(r.body.money).toEqual({ contract: "10000.00", collected: "0.00", outstanding: "10000.00" });
+        expect(r.body.commission).toMatchObject({ basis: "actual_costs" });
+        expect(r.body.flags.paid).toEqual({ known: true, value: false });
+      }
+    });
+
+    it("every other role that opens the page reads the same reasons and wording, and no amount, no commission, no customer name, phone or email", async () => {
+      for (const [name, m] of everyone().filter(([n]) => n !== "Owner" && n !== "Admin")) {
+        const r = await get(m, at(matrix.projectId, "/closeout"));
+        expect(r.status, name).toBe(200);
+        expect(reasonCodes(r), name).toEqual(CODES);
+        expect(r.body.closeAllowed.reasons.map((x: { message: string }) => x.message), name).toContain("Permit: final inspection not passed");
+        // the money reason keeps its role rule: the reason is read, an amount never is
+        const money = r.body.closeAllowed.reasons.find((x: { code: string }) => x.code === "not_paid");
+        expect(money.message, name).toBe("A balance, a pending payment or a held payment remains.");
+        expect(r.body.money, name).toBeNull();
+        expect(r.body.commission, name).toBeNull();
+        expect(JSON.stringify(r.body), name).not.toMatch(/10,?000|\$\d/);
+        noContact(name, r.body);
+      }
+      expect((await get(w.crewA, at(matrix.projectId, "/closeout"))).status).toBe(403);
+    });
+
+    it("a job with no agreement: paid reads unknown, never zero, and the reason is paid_unknown, for the Owner and the General contractor alike", async () => {
+      for (const m of [w.ownerA, kai]) {
+        const r = await get(m, at(bare, "/closeout"));
+        expect(r.status).toBe(200);
+        expect(r.body.flags.paid).toMatchObject({ known: false });
+        expect(reasonCodes(r)).toContain("paid_unknown");
+        expect(r.body.money).toBeNull();
+      }
+    });
+
+    it("the summary: Owner, Admin, Project manager and both General contractors read it; Sales and Crew are refused; only the Owner and an Admin see the amounts", async () => {
+      for (const [name, m] of everyone()) {
+        const r = await get(m, at(matrix.projectId, "/summary"));
+        const sales = name.startsWith("Sales");
+        expect(r.status, name).toBe(sales ? 403 : 200);
+        if (sales) continue;
+        const money = name === "Owner" || name === "Admin";
+        expect(/10,?000/.test(JSON.stringify(r.body)), name).toBe(money);
+        noContact(name, r.body);
+      }
+      expect((await get(w.crewA, at(matrix.projectId, "/summary"))).status).toBe(403);
+    });
+
+    it("the overview names no customer, phone or email to anyone, the unassigned General contractor included (D112.2)", async () => {
+      for (const [name, m] of everyone()) {
+        const r = await get(m, at(matrix.projectId, "/overview"));
+        expect(r.status, name).toBe(200);
+        noContact(name, r.body);
+      }
+      for (const p of ["/overview", "/closeout", "/summary"]) expect((await get(w.crewA, at(matrix.projectId, p))).status).toBe(403);
+    });
+
+    it("GAP: Sales reads another seller's job and a General contractor reads a job not assigned to him (the read has no own-job or assignment scope; only writes do)", async () => {
+      expect((await get(eli, at(matrix.projectId, "/closeout"))).status).toBe(200);
+      expect((await get(kai, at(matrix.projectId, "/closeout"))).status).toBe(200);
+      expect((await get(kai, at(matrix.projectId, "/overview"))).status).toBe(200);
+    });
+
+    it("GAP (W52): the closeout read says nothing of a seller; the Owner's commission block is the same on a job with a seller and one without, and nobody else gets it", async () => {
+      const withSeller = await get(w.ownerA, at(matrix.projectId, "/closeout"));
+      const without = await get(w.ownerA, at(noSeller.projectId, "/closeout"));
+      expect(without.body.commission).toMatchObject({ basis: "actual_costs" });
+      expect(Object.keys(without.body.commission).sort()).toEqual(["basis", "line", "profit"]);
+      expect(JSON.stringify(withSeller.body)).not.toMatch(/sold|seller|gabe/i);
+      expect(JSON.stringify(without.body)).not.toMatch(/sold|seller/i);
+      for (const [name, m] of everyone().filter(([n]) => n !== "Owner" && n !== "Admin")) expect((await get(m, at(noSeller.projectId, "/closeout"))).body.commission, name).toBeNull();
+    });
+  });
+
+  describe("who does what on the completion route (closeout.manage; paperwork needs closeout.paperwork; closed needs job.close)", () => {
+    let e: ExecutedAt;
+    const post = (m: Member, path: string, body: Record<string, unknown>) => w.request(m, "POST", at(e.projectId, path), body);
+
+    it("with two General contractors, the one assigned records physical completion, a punch item, a check and a callback; the other is refused on each", async () => {
+      e = await paidJob();
+      await setYears(7);
+      await assign(e.projectId, jaran);
+      const punch = { idempotencyKey: key("punch"), text: "Synthetic punch item", status: "done" };
+      const check = { idempotencyKey: key("check"), lineKey: "cleanup", done: true };
+      for (const [path, body] of [["/punch-items", punch], ["/closeout-checks", check]] as const) {
+        const r = await post(kai, path, body);
+        expect([path, r.status, r.body.error]).toEqual([path, 403, "not_assigned"]);
+      }
+      const refused = await complete(e.projectId, "physical", kai);
+      expect([refused.status, refused.body.error]).toEqual([403, "not_assigned"]);
+      expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(0);
+      const physical = await complete(e.projectId, "physical", jaran);
+      expect(physical.status, JSON.stringify(physical.body)).toBe(201);
+      expect((await post(jaran, "/punch-items", { ...punch, idempotencyKey: key("punch") })).status).toBe(201);
+      expect((await post(jaran, "/closeout-checks", check)).status).toBe(201);
+      const refusedCallback = await post(kai, "/callbacks", { idempotencyKey: key("cb"), nextAction: "Check the ridge flashing" });
+      expect([refusedCallback.status, refusedCallback.body.error]).toEqual([403, "not_assigned"]);
+    });
+
+    it("GAP: with two General contractors the assigned one cannot create a callback: the callback is a new, unassigned job, and migration 042's count rule refuses its first row (not_assigned); the whole write rolls back", async () => {
+      const cb = await post(jaran, "/callbacks", { idempotencyKey: key("cb"), nextAction: "Check the ridge flashing" });
+      expect([cb.status, cb.body.error], JSON.stringify(cb.body)).toEqual([403, "not_assigned"]);
+      expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(0);
+      // The Owner makes it, so the screen has a callback to read.
+      expect((await post(w.ownerA, "/callbacks", { idempotencyKey: key("cb"), nextAction: "Check the ridge flashing" })).status).toBe(201);
+      expect((await get(jaran, at(e.projectId, "/closeout"))).body.callbacks).toHaveLength(1);
+    });
+
+    it("neither General contractor can record paperwork, close, or make the certificate or the warranty document, assigned or not; Crew is refused every route", async () => {
+      await bothDocs(e);
+      for (const [name, m] of [["GC assigned", jaran], ["GC not assigned", kai]] as const) {
+        for (const kind of ["paperwork", "closed"]) {
+          const r = await complete(e.projectId, kind, m);
+          // the assignment check answers first for the unassigned one; for the assigned one the role refuses
+          expect([name, kind, r.status, r.body.error], JSON.stringify(r.body)).toEqual([name, kind, 403, name === "GC assigned" ? "forbidden" : "not_assigned"]);
+        }
+        for (const kind of ["completion_certificate", "warranty"]) expect((await post(m, "/closeout-documents", { idempotencyKey: key("doc"), kind })).status, `${name} ${kind}`).toBe(403);
+      }
+      for (const kind of ["physical", "paperwork", "closed"]) expect((await complete(e.projectId, kind, w.crewA)).status, `Crew ${kind}`).toBe(403);
+      expect(await count("select count(*) as n from completion_record where project_id = $1 and kind in ('paperwork', 'closed')", [e.projectId])).toBe(0);
+    });
+
+    it("an Admin records paperwork and closes the job, like the Owner; the close writes its one follow-up task", async () => {
+      const paperwork = await complete(e.projectId, "paperwork", admin);
+      expect(paperwork.status, JSON.stringify(paperwork.body)).toBe(201);
+      expect((await get(admin, at(e.projectId, "/closeout"))).body.closeAllowed).toEqual({ ok: true });
+      const closed = await complete(e.projectId, "closed", admin);
+      expect(closed.status, JSON.stringify(closed.body)).toBe(201);
+      expect(closed.body.record).toMatchObject({ kind: "closed", by: admin.userId });
+      expect(closed.body.followUp.title).toMatch(/^Follow Up: check in with /);
+      expect(await count("select count(*) as n from tool_task where project_id = $1", [e.projectId])).toBe(1);
+      expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'closed'", [e.projectId])).toBe(1);
+    });
+
+    it("follow-up messages are drafts for a person to send: the close and the review request write a task and a stored draft, and no delivery, text or email", async () => {
+      const phone = (await w.pool.query<{ id: string }>(
+        `select cp.id from project_contact pc join contact_point cp on cp.contact_id = pc.contact_id and cp.kind = 'phone' where pc.project_id = $1 order by pc.is_primary desc, cp.created_at, cp.id limit 1`, [e.projectId])).rows[0]!.id;
+      const body = "Thanks again! Would you leave us a review? https://example.test/review";
+      const deliveries = () => count("select count(*) as n from delivery where project_id = $1", [e.projectId]);
+      const before = await deliveries();
+      const made = await post(admin, "/review-request", { body, contactPointId: phone });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      expect(made.body.reviewRequest).toMatchObject({ body, result: null, handedBy: admin.membershipId });
+      expect(made.body.reviewRequest.handedTo).toBeTruthy(); // a person is named to send it
+      expect(await deliveries()).toBe(before);
+      expect(await count("select count(*) as n from tool_task where project_id = $1 and title like 'Follow Up:%'", [e.projectId])).toBe(1);
+    });
+
+    it("the certificate and the warranty document are made by the Owner or an Admin only; an Admin makes the certificate", async () => {
+      const f = await paidJob();
+      expect((await complete(f.projectId, "physical", w.ownerA)).status).toBe(201);
+      const asAdmin = await w.request(admin, "POST", at(f.projectId, "/closeout-documents"), { idempotencyKey: key("doc"), kind: "completion_certificate" });
+      expect(asAdmin.status, JSON.stringify(asAdmin.body)).toBe(201);
+      for (const [name, m] of [["PM", allen], ["Sales", gabe], ["GC", jaran], ["Crew", w.crewA]] as const) {
+        expect((await w.request(m, "POST", at(f.projectId, "/closeout-documents"), { idempotencyKey: key("doc"), kind: "completion_certificate" })).status, name).toBe(403);
+      }
+    });
+  });
+
+  describe("who can open the certificate and warranty documents (GET /api/closeout-documents/:id/document.pdf, closeout.read)", () => {
+    it("Owner, Admin, Project manager, any Sales and any General contractor open the stored PDF; Crew and a stranger do not (the open item of docs/plan/open-items.md:318)", async () => {
+      const f = await paidJob();
+      await assign(f.projectId, jaran);
+      expect((await complete(f.projectId, "physical", w.ownerA)).status).toBe(201);
+      const doc = (await w.request(w.ownerA, "POST", at(f.projectId, "/closeout-documents"), { idempotencyKey: key("doc"), kind: "completion_certificate" })).body.document;
+      const url = `/api/closeout-documents/${doc.id}/document.pdf`;
+      for (const [name, m] of [["Owner", w.ownerA], ["Admin", admin], ["Project manager", allen], ["Sales (did not sell it)", eli], ["Sales (sold)", gabe], ["GC assigned", jaran], ["GC not assigned", kai]] as const) {
+        const r = await w.fetchBytes(m, url);
+        expect([name, r.status]).toEqual([name, 200]);
+        expect(r.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      }
+      expect((await w.fetchBytes(w.crewA, url)).status).toBe(403);
+      expect((await w.fetchBytes(w.ownerB, url)).status).toBe(404);
+      // the read lists the documents (id, kind, hash) to every role that opens the page
+      for (const m of [allen, gabe, jaran]) expect((await get(m, at(f.projectId, "/closeout"))).body.documents[0]).toMatchObject({ id: doc.id, kind: "completion_certificate" });
+    });
+  });
+});

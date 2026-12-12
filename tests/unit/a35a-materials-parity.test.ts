@@ -70,7 +70,7 @@ function server(R: Record<string, any>, facts: Facts, prices: boolean): Material
   const materials: MaterialsBody = { orderGate: { allowed: true, releaseAt: "", reasons: [] }, orders: [order], suppliers: prices ? [WEST, EAST] : [] };
   return {
     head: { id: id(99), jobNumber: "P-1036", status: "open", revision: 1, work_type: "replacement", lead_source: "referral", address_line: "1 Test St", unit: null, city: "Sioux Falls" },
-    overview: "unavailable", materials, schedule: { schedule: { install: null, delivery: entry }, permit: null }, levels: { production: "full", pricebook: "full", materials: "full" }, assignedToMe: true,
+    overview: "unavailable", materials, schedule: { schedule: { install: null, delivery: entry }, permit: null }, levels: { production: "full", pricebook: "full", materials: "full" }, assignedToMe: true, receiptDocs: [],
   };
 }
 const live = (d: MaterialsData, role: "owner_admin" | "estimator" | "general_contractor" | "project_manager" = "owner_admin") => materialsBag({ jobId: id(99), role, tab: "picklist", data: d, now: null, ui: NO_UI, act: NO_ACTIONS });
@@ -87,7 +87,9 @@ const COMPARED = {
   tiles: ["pgTilesOn", "pgTilesWait", "pgTiles", "pgTilesNote"],
   supplier: ["pgSupOn", "pgSupHas", "pgSupNone", "pgSupName", "pgSupOther", "pgSupMore", "pgSupMoreOn", "pgSupLink"],
   timeline: ["pgTl"],
-  gates: ["pgPlaceOn", "pgPlaceRead", "pgFulDo", "pgConfOn", "pgMoveOn", "pgSupChange", "pgSupAdd"],
+  gates: ["pgPlaceOn", "pgPlaceRead", "pgFulDo", "pgConfOn", "pgMoveOn", "pgSupChange", "pgSupAdd", "pgRecOn", "pgRcDo", "pgRetDo", "pgRetOff", "pgRetWhy", "pgCostDo", "pgMarginOn"],
+  // A35b: the Order and deliveries receipt list (the Owner's: a receipt is a job document only the Owner and an Admin file).
+  receipts: ["pgRc", "pgRcNone"],
   picklist: ["pgPrice", "pgRows", "pgTabs", "pgDRows", "pgDNone", "pgDHas"],
 } as const;
 const EXCLUDED: Record<string, string> = {
@@ -124,7 +126,7 @@ const EXCLUDED: Record<string, string> = {
   pgSupAddGo: "a handler: tested in a35a-materials-save",
   // Timeline
   "(not a key) Sales' substitution proposal": "the engine has no event kind for a proposal (open item): no control is drawn for any role, and the design's \"Propose a substitution\" is not compared",
-  "(not a key) the receipt file": "a supplier file is Owner/Admin only today (open item, A35b): no receipt control or list is drawn",
+  "(not a key) the General contractor's receipt photo and return": "the design draws pgRcDo, pgRetDo and the receipt list for Jaran; he cannot file the receipt or return_photo kinds (job-documents, 403), so live both are absent for him (open item for Carson). The gate loop asserts that divergence, key by key",
   "(not a key) the Owner's override link": "A33's: the design's link text holds a sample date; pgOverride is false live",
   "(not a key) mail grace": "A33's chip: pgMailOn is false live",
   "(not a key) the timeline's rest": "(not a key) the design's other entries (the hold released by an override, the waste entered, the draft's creation by weekday and person) are facts the engine's GET does not carry as events; live there is the order's creation, the purchase and each line event",
@@ -137,21 +139,12 @@ const EXCLUDED: Record<string, string> = {
   pgWasteGo: "waste is Measure's",
   pgWasteT: "waste is Measure's",
   pgLastMat: "the design reads the registry's last material day and says it feeds the lien deadline; the page words the last recorded delivery without that claim",
-  pgRecOn: "Record delivery is the frame’s action live, and the Order and deliveries tab button is A35b’s: always false",
-  pgRecGo: "the same: A35b’s button",
-  pgRecNoteOn: "the same note",
+  pgRecNoteOn: "the design shows the note only without the Record delivery button and words it by person; live it is the same rule on the page's own words (tested in a35a-materials-bag)",
   pgRecNote: "the design shows a note only when it has no Record delivery button; with the button absent the page words its own note",
-  pgRc: "the receipt photo is A35b's: a supplier file is Owner/Admin only and the engine's GET carries no receipt",
-  pgRcNone: "the receipt photo is A35b's",
-  pgRcDo: "the receipt photo is A35b's",
-  pgRcCam: "the receipt photo is A35b's",
-  pgRcFile: "the receipt photo is A35b's",
-  pgRcHint: "the receipt photo is A35b's",
-  pgRcAsk: "the receipt photo is A35b's",
 };
 
 /** Every key of the page that is in none of the section lists above: handlers and sheet values, which are not drawn read only, the other tabs, the frame and the shell. */
-const OTHER_TABS = ["pgRets", "pgRetNone", "pgRetDo", "pgRetOff", "pgRetWhy", "pgRetGo", "pgMarginOn", "pgCostDo", "pgStates", "pgPermitFee", "pgCostRows", "pgCostNone", "pgCrOff", "pgCrWhy", "pgCostOff", "pgRcptGo", "pgInvGo", "pgCrGo", "pgPayGo", "pgEva", "pgT_picklist", "pgT_deliveries", "pgT_returns", "pgT_costs", "pgTabId", "pgTabKey"];
+const OTHER_TABS = ["pgRets", "pgRetNone", "pgRetGo", "pgStates", "pgPermitFee", "pgCostRows", "pgCostNone", "pgCrOff", "pgCrWhy", "pgCostOff", "pgRcptGo", "pgInvGo", "pgCrGo", "pgPayGo", "pgEva", "pgRecGo", "pgRcCam", "pgRcFile", "pgRcHint", "pgRcAsk", "pgT_picklist", "pgT_deliveries", "pgT_returns", "pgT_costs", "pgTabId", "pgTabKey"];
 const PAGE_STATE = ["pgFirst", "pgFirstText", "pgLoading", "pgUnavail", "pgRetry", "pgCsvGo", "pgDlHref", "pgDlOff", "kitAnch", "kitChips", "kitFrFull", "kitStale", "kitStaleKeep", "shPageOk", "shPageDenied", "shPermTitle", "shPermText", "shPermHref", "shPermLink", "shp", "shCloseBtn", "shScrim", "shMenuKey"];
 const SHEETS = ["pg71Lines", "pg71Save", "pg71Total", "pgActHint", "pgActLabel", "pgActLines", "pgActOffer", "pgActPhoto", "pgActPick", "pgActSave", "pgActSub", "pgActSubOn", "pgActTitle", "pgActWhat", "pgBadA", "pgBusyLabel", "pgConfLabel", "pgConfSave", "pgConfWhat", "pgCostCredit", "pgCostLabel", "pgCostSave", "pgCostTitle", "pgErr", "pgF", "pgFileAsk", "pgFileHint", "pgFileIn", "pgFileName", "pgIn", "pgInvs", "pgLnActs", "pgLnActsOn", "pgLnDecOn", "pgLnDecs", "pgLnFacts", "pgLnFlag", "pgLnFlagOn", "pgLnHist", "pgLnName", "pgLnRead", "pgLnReadT", "pgModes", "pgMsg", "pgOffLine", "pgPhotoGo", "pgPhotoLabel", "pgPhotoOn", "pgPlaceLabel", "pgRcptSave", "pgSaveOff", "pgStaleReload", "pgSupSave", "pgSups", "pgUnitsDown", "pgUnitsUp", "pgWhats"];
 
@@ -186,6 +179,9 @@ describe("the Materials page's bag equals the design logic's on the design's P-1
       expect(String(want.pgFulWord).startsWith(String(got.pgFulWord).replace("The pickup is at ", "Pickup at ")), `pgFulWord ${got.pgFulWord} / ${want.pgFulWord}`).toBe(true);
       expect(norm(got.pgDelLine).replace("Delivery on ", "Delivery "), "pgDelLine").toBe(norm(want.pgDelLine));
       expect(norm(got.pgPickLine).replace("The pickup is at ", "Pickup at "), "pgPickLine").toBe(norm(want.pgPickLine));
+
+      // The receipt list: the design has none on this job and says so; the page, with no receipt photo on the job, says the same.
+      for (const k of COMPARED.receipts) expect(got[k], k).toEqual(want[k]);
 
       // Tiles
       for (const k of COMPARED.tiles) expect(got[k], k).toEqual(want[k]);
@@ -225,7 +221,14 @@ describe("the Materials page's bag equals the design logic's on the design's P-1
         const { bagWith, R } = await design(who[0]);
         const want = bagWith(sc.state(R));
         const got = live(server(R, sc.facts, true), who[1]);
-        for (const k of COMPARED.gates) expect(got[k], `${who[0]} ${k}`).toEqual(want[k]);
+        for (const k of COMPARED.gates) {
+          // Jaran: the design draws the receipt photo and Record a return for him; they need a photo kind he cannot file (open item), so live they are absent.
+          if (who[0] === "gc" && (k === "pgRcDo" || k === "pgRetDo")) {
+            expect([want[k], got[k]], `${who[0]} ${k} (the recorded divergence)`).toEqual([true, false]);
+            continue;
+          }
+          expect(got[k], `${who[0]} ${k}`).toEqual(want[k]);
+        }
       });
     }
   }

@@ -17,8 +17,8 @@ import path from "node:path";
 
 const ROOT = path.resolve(__dirname, "../..");
 const SCAN = ["app/routes", "app/root.tsx", "app/routes.ts", "app/components", "app/lib", "app/map", "app/shell", "app/kit", "app/motion", "app/pages", "server", "packages"];
-/** The generated blocks production code may import (A4: the office frame's five blocks; A5: its popups; A6: the project frame), and only from app/shell. */
-const LET_IN = /^app\/ui\/generated\/_shell\/(Header|Nav|Foot|Rail|Symbols|Popups|ProjectFrame)$/;
+/** The generated blocks production code may import (A4: the office frame's five blocks; A5: its popups; A6: the project frame; A29: the kit's sheet block, drawn by app/shell/lead-sheets for New lead and Log a call), and only from app/shell. */
+const LET_IN = /^app\/ui\/generated\/_shell\/(Header|Nav|Foot|Rail|Symbols|Popups|ProjectFrame|Sheets)$/;
 /** A6: the kit's generated blocks, and only from app/kit. */
 const LET_IN_KIT = /^app\/ui\/generated\/_shell\/(KitMap|KitPaper)$/;
 /** A25a, A27a: a page's generated parts (A1b's _pages split), and only into that page's own folder (app/pages/dashboard, app/pages/pipeline); tests/unit/client-bundle.test.ts checks that no sample text rides along. */
@@ -26,6 +26,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Artboard-brj7$/, "app/pages/dashboard/"],
   [/^app\/ui\/generated\/_pages\/Pipeline$/, "app/pages/pipeline/"],
   [/^app\/ui\/generated\/_pages\/Survey2-Project$/, "app/pages/project/overview/"], // A28
+  [/^app\/ui\/generated\/_pages\/Project-Lead$/, "app/pages/project/lead/"], // A29
   [/^app\/ui\/generated\/_pages\/Project-Measure$/, "app/pages/project/measure/"], // A30
   [/^app\/ui\/generated\/_pages\/Project-Materials$/, "app/pages/project/materials/"], // A35a
   [/^app\/ui\/generated\/_pages\/Survey2-Quote$/, "app/pages/project/quote/"], // A31a
@@ -88,12 +89,12 @@ describe("production code does not import the ported design", () => {
     expect(list.length).toBeGreaterThan(20);
     expect(list).toContain("app/shell/Frame.tsx");
   });
-  it("lets in only the office frame's seven generated blocks, and only into app/shell", () => {
+  it("lets in only the office frame's eight generated blocks, and only into app/shell", () => {
     const shellImports = list
       .filter((f) => f.startsWith("app/shell/"))
       .flatMap((f) => specifiers(readFileSync(path.join(ROOT, f), "utf8")).map((s) => path.relative(ROOT, path.resolve(ROOT, path.dirname(f), s)).split(path.sep).join("/")))
       .filter((r) => /ui\/generated/.test(r));
-    expect(new Set(shellImports)).toEqual(new Set(["app/ui/generated/_shell/Header", "app/ui/generated/_shell/Nav", "app/ui/generated/_shell/Foot", "app/ui/generated/_shell/Rail", "app/ui/generated/_shell/Symbols", "app/ui/generated/_shell/Popups", "app/ui/generated/_shell/ProjectFrame"]));
+    expect(new Set(shellImports)).toEqual(new Set(["app/ui/generated/_shell/Header", "app/ui/generated/_shell/Nav", "app/ui/generated/_shell/Foot", "app/ui/generated/_shell/Rail", "app/ui/generated/_shell/Symbols", "app/ui/generated/_shell/Popups", "app/ui/generated/_shell/ProjectFrame", "app/ui/generated/_shell/Sheets"]));
   });
   it("lets in only the kit's two generated blocks, and only into app/kit", () => {
     const kitImports = list

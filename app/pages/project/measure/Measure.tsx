@@ -5,7 +5,7 @@
 // the dialog at the bottom of this file. The inspection's own writes (T4b, ./writes-inspection.ts): a checklist answer is one press, a note, a finding and a hidden
 // condition are the board's sheets (./sheets.ts), and a photo is linked from a picker over the job's existing photos (this page does not upload one: A28's reading).
 // Held: waste (its sheet, P-72, belongs to A35, so the board's button is not drawn).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
@@ -17,7 +17,7 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Measure";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, ANSWER_WORD, type InspectionBody, measureBag, NO_UI, type UiState } from "./bag";
 import { useMeasureData } from "./data";
-import { corFields, edgeFields, type Fields, findFields, findSection, hcFields, noteFields, NO_SHEET, type Pop, refillFields, saveSheet, secFields, type Sheet, sheetBag, staleText, strFields } from "./sheets";
+import { corFields, edgeFields, type Fields, findFields, findSection, hcFields, noteFields, NO_SHEET, type Pop, refillFields, saveSheet, secFields, type Sheet, sheetBag, staleText, strFields, wasteBoxShown } from "./sheets";
 import { t, tp } from "./words";
 import { type JobPhoto, linkPhoto, type LinkTarget, listPhotos, photoLine, recordAnswer } from "./writes-inspection";
 import { type Done, isStale, newTicket, setSectionScope, type Ticket } from "./writes-measure";
@@ -322,6 +322,7 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
                   }}
                 />
               ) : null}
+              <WasteBox on={sheet.pop === "PG-SEC" && !!body && wasteBoxShown(sheet.F, body)} checked={sheet.F.waste === "yes"} toggle={(on) => setField("waste", on ? "yes" : "")} />
               {picker ? <PhotoPicker jobId={jobId} picker={picker} zone={zone} online={online} onClose={() => setPicker(null)} onPick={picked} /> : null}
               {asking && sheet.pop === "PG-EDGE" ? (
                 <ReasonDialog
@@ -346,6 +347,37 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
           )
         : null}
     </div>
+  );
+}
+
+/**
+ * "This total includes waste": the add-section sheet's one box the design does not have (Carson, 2026-12-10, A30 question 3: yes). The sheet's own markup is
+ * generated from the design, so the box is drawn into its Area group by a portal and follows the kit's checkbox (kit-opt, kit-ind is-box). It shows only for a
+ * first area typed from a report; the sheet sends it as includesWaste on that first area (sheets.ts).
+ */
+function WasteBox(p: { on: boolean; checked: boolean; toggle: (on: boolean) => void }) {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!p.on) return undefined;
+    const group = document.getElementById("pg-f-sqft")?.closest("fieldset");
+    if (!group) return undefined;
+    const d = document.createElement("div");
+    d.className = "pg-waste";
+    group.insertBefore(d, group.querySelector(":scope > p[role='status']"));
+    setHost(d);
+    return () => {
+      d.remove();
+      setHost(null);
+    };
+  }, [p.on]);
+  if (!p.on || !host) return null;
+  return createPortal(
+    <label className="kit-opt">
+      <input id="pg-f-waste" type="checkbox" checked={p.checked} onChange={(e) => p.toggle(e.target.checked)} />
+      <span className="kit-ind is-box" aria-hidden="true" />
+      {t("This total includes waste")}
+    </label>,
+    host,
   );
 }
 

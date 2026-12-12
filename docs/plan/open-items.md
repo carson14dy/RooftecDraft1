@@ -25,10 +25,6 @@ Pricebook rates (row D3):
 - `Pricebook.dc.html`, rate save: a rate of 0 is taken (the server already refuses it, `server/settings.ts`). Fixed by A43.
 - `Pricebook.dc.html`, rate save: a rate keeps 3 decimals, so the paper's lines do not multiply out (the server already keeps two places). Fixed by A43.
 
-Lead calls (row C1):
-
-- `Project-Lead.dc.html`, call list: a call saved for a job before its earlier stored calls are on the page lands in front, so the first-contact stamp is wrong and Undo drops the wrong row. Fixed by A29.
-
 Money documents (row C2):
 
 - `Index.dc.html`, Documents rows: "No contract yet" on an executed contract. Fixed by A47.
@@ -87,7 +83,6 @@ Found by A6 (2026-11-29), porting the kit:
 - `Survey2-Project.dc.html`, Photos tab add control: uploading photos from this page is not built (a browser file has no capture time, and the photo flow has two store paths), so a plain line stands in (A28, 2026-12-10). Fixed by A28.
 - `Survey2-Project.dc.html`, lien line (P-70): the CLK-9 chip leads to Settings; the explanation sheet is not built (A28, 2026-12-10). Fixed by A28.
 - `Survey2-Project.dc.html`, frame accountable person (P-26): the person picker is not built (A28, 2026-12-10). Fixed by A28.
-- `Survey2-Project.dc.html`, Activity Log a call (P-17): the call sheet is not built on the live Overview (A28, 2026-12-10). Fixed by A29.
 - `Survey2-Project.dc.html`, job file rows for funding, product line and sales language: no table stores them yet, so the rows are left out live (A28, 2026-12-10). Fixed by A29, A34 and A35.
 - `_Shell.dc.html`, kit send sheet, evidence sheet, next number and track (K7, K8, K14 and the project frame): the ported rules take input the sample data never has as the design takes it. The contact mask leaves a phone written without dashes ("6055550139", "+1 605 555 0139", "605.555.0139") or with an extension, and an email with no name before the @, whole; the link's last day accepts a past date ("Nov 1, 2020") and one that does not exist ("Feb 31"); the file check accepts a name that does not match its type (`virus.exe` sent as a PDF) and an empty file, shown as "1 KB"; the counter gives "P-1001" from a value it could not read; the track calls the first step "Next" for a step not in its list. The real rules mask by digits, check the date is real and ahead, refuse an empty file, and start no counter without a read value. Fixed by A13, A28, A31a, A31b, A32, A33 and A34.
 - `_Shell.dc.html`, kit sheet while its create is busy (K5, New task): Esc or Close pressed in the busy time after Add asks "Discard what you typed?", and then the create completes anyway and closes the question and the sheet (the task added once); a sheet ignores Esc and Close while its create is busy. Fixed by A20c.
@@ -138,7 +133,9 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
   - the Owner's waste button (the P-72 sheet lives in the shell template and belongs to A35).
   Owner: an A30 follow-up.
 - The new sheets cannot mark a first typed report total as including waste. The old screen could. A correction keeps the flag the first record had. Question for Carson: add the checkbox to the add-section sheet? Recommended: yes, as an A30 follow-up.
+  **Answered by Carson, 2026-12-10: "3. yes".** Built: "This total includes waste" on the add-section sheet for a first area typed from a report, sent as `includesWaste`. A dated deviation from the design, which has no such box. Closed.
 - Sales and the Project manager may link inspection photos (Carson, 2026-12-10, item 2), but they hold no photo read, so the Measure tab cannot list the job's photos for them and draws no Add photo. It needs an engine change that lets a holder of `inspection.record` list the job's photos. Question for Carson.
+  **Answered by Carson, 2026-12-10: "4. yes".** Built: `GET /api/projects/:id/photos` is open to the Project manager on every job and to Sales on a job they own (a list of words, no original, no upload); the overview answers `canListPhotos`. Closed.
 - The old `/projects/:id/measurements` address has no redirect, so an old bookmark lands on "not found". Owner: an A30 follow-up if wanted.
 - The role and first-use pictures for Measure (Gabe, Eli, Jaran, first use, at both sizes) need golden pictures from the pinned image. The parity test covers them key by key in the meantime. Owner: the coordinator.
 - The lock card's per-section customer price is the section's direct-rate figure from the accepted version's snapshot, while the total is the version's stored total, so the rows need not sum to the total (PR 120).
@@ -339,6 +336,7 @@ A43 (2026-12-09):
 - Sales "submit for approval with a note" and "withdraw the request" (design D54) are not modelled: preparing is submitting today.
 - Compare shows a General contractor and Sales on another rep's job the section names, extras descriptions and work-not-included lines (no amounts), which the detail's customer preview hides; like A31a's free-text item, a dollar figure typed into such text would show. Hide the text too if Carson wants it.
 - CLK-10's title in `docs/spec/constants.md` reads "Price-hold days (equal to `valid_until`)"; since A31b the approver can type another date, so it is only the default. Carson may want the title reworded (not edited here).
+- Found by A35b screen (2026-12-10): the supplier-costs route keeps no reference or note, but the design's PG-COST sheet draws a Reference field and the credit a note. The page refuses typed text there ("not kept yet") instead of dropping it. Needs an engine field (a migration) or a re-pin that removes the fields. Also: the receipt photo's camera button opens the file picker (no live camera sheet), and a receipt is not linked to its photo (`jobDocumentId` is not sent).
 
 ## A31a screen (2026-12-10)
 
@@ -349,11 +347,33 @@ A43 (2026-12-09):
 
 ## A34a (engine, 2026-12-10)
 
-- "Send by email" and "Send by text" on an invoice, a receipt and a credit memo are held until A38 adds the money-paper link kind (`signed_link` purposes today are `documents` and `review_and_sign`; plan 1.4d). They are absent from the payments read meanwhile; the in-person hand-over the engine already records stays. A34b and the payments screen add the controls once A38 has the link kind.
+- "Send by email" and "Send by text" on an invoice, a receipt and a credit memo stay held in the payments read. The link kind they were waiting for now exists in A38a (branch `claude/a38-link-kinds`, 2026-12-10: `signed_link` carries an invoice, a receipt, a credit memo, a change order, a certificate and a warranty), and A38a holds the controls too. The follow-up after A34a and A38a have both merged un-holds the controls on top of that link kind; A34b and the payments screen then show them. The in-person hand-over the engine already records stays.
 - Unsigned payment-reminder constants (A34a, 2026-12-10): the cadence of 7, 21 and 45 days after the due point, the cap of three and the send hours of 8 a.m. to 8 p.m. Central (draft D21; question 57) have no line in `docs/spec/constants.md`. The engine reports the next reminder day as "not set", makes no draft by itself, and nothing caps hand-drafted reminders meanwhile. Carson signs them as constants. (Calls and texts generally run 8 a.m. to 9 p.m., D11: a different rule, no conflict.)
+- Hand-over hours (A38a, 2026-12-10; D11): the 8 a.m. to 9 p.m. window for a text or an email handed over to a customer has no line in `docs/spec/constants.md` and is not built: a delivery by SMS or email may be handed off at any hour. Unsigned and unbuilt; Carson signs the constant, then a later task adds the check to the handoff.
 - Storm refund constant (A33a, 2026-12-10): the storm-job refund period of SDCL 37-24-51 has no line in `docs/spec/constants.md`, so the storm refund target reads "not set" and only the provisional tenth-business-day date shows. Carson signs the constant.
 - A34b must not print the two invoice sentences that offer a pay link ("Pay now (bank or card) through the pay link" and its mortgage-company twin) until A38b switches the payment service on.
 - (A31a screen) The word key `app.returned` is shared by the Quote page's status pill and A35's materials count tile; its Spanish is main's "Devueltas", so a single returned quote version reads "Devueltas". A separate key would give "Devuelta".
 - (A31a screen) `a27b-pipeline.spec.ts` and `a28-project.spec.ts` forbid the design's sample time "10:12" and fail when the run crosses 10:12 am on the live clock (seen 2026-12-10); the check should use a fixed clock or a time the clock cannot print.
 - (A31a screen) On A28's frame the Estimator now sees all eight job tabs, Payments included, because the design draws every tab for every role (A28's open question on hiding tabs a role cannot open); `design-cream-7` records it.
 - (A31a screen) `t12-quote-api`'s 8-way concurrent approval and 20-way prepare tests failed once each under local load (500s), on main's code as well as this branch; they passed on rerun. Not isolated.
+
+## A29 screen (2026-12-10)
+
+Held controls (drawn by the design, not live), each waiting on the item named:
+
+- **P-20 Book a visit, Reschedule and Cancel the visit:** the sheet needs the visit kind (G9). The writes exist in `app/pages/project/lead/writes.ts`.
+- **G4 speed to lead, G6 changing the lead source after create, G7 editing a contact, G8 logging a text or email or an inbound contact (Log a call offers Call only), G9 visit kind and outcomes, G10 an area-only lead, "Sent by" and the storm day, G11 Keep separate and lifting an opt-out:** engine items held in the brief.
+- **Text and Email send:** the buttons show the consent state; sending waits for the kit's MSG sender.
+- **Offline New lead:** held. The sheet says it needs a connection.
+- **`NewLeadForm.tsx` kept until A41 (coordinator, 2026-12-10):** `app/routes/map.tsx` is the maps lane's file and the only importer, so the plan's "retires `NewLeadForm.tsx`" is deferred. Its `NewProjectForm` export is unused. When A41 moves the map to the office layout, it hands off to `/pipeline?new=lead&lat=…&lng=…&building=…` and the component and its styles are deleted.
+- **A pin-only lead has no sheet but the old map's (coordinator, 2026-12-10):** the retired `/projects/new` page could create a lead from a typed latitude and longitude with no address, and from a saved Property picked by id. P-15's pin controls (Use a pin, Use where I am) are held (G10), so when the address search finds nothing the office cannot make such a lead from the new sheet. The remaining path is the old map's New lead form (`app/components/NewLeadForm.tsx`, kept until A41), which creates a pin-only lead. A41 hands it off to `/pipeline?new=lead&lat=…&lng=…`, which P-15 prefills as a pin. A saved Property is reached by its address.
+- **No redirect from `/projects/new`:** it now meets `projects/:id` and shows the job-not-found panel.
+
+Questions for Carson:
+
+1. **Sales lead writes.** May Sales log calls, book and change visits and record outcomes on their own jobs? Today they cannot: those writes need `project.manage`, and Sales get no level from the Pipeline "own" cell (`packages/domain/src/access.ts`), so Gabe and Eli read the Lead page with the read-only banner. The design draws Sales as "own" on Pipeline and "do" on Leads, and plan 1.4 says "Sales create leads". Recommended: yes, on their own jobs only (sold or accountable), by the same own-job rule A15 uses for quotes. It widens a role, so it waits for his answer.
+   **Answered by Carson, 2026-12-10: "1. yes".** Built: the six routes (calls, visits and their confirm, arrived, cancel and reschedule, outcomes) take Sales on a job they sold or are accountable for; `may.logCall` and `may.bookVisit` follow; the General contractor stays refused. Closed. See docs/changes/2026-12-10-carson-answers-a29-a30.md.
+2. **Typed text for the General contractor.** Call notes are typed sentences, and plan row 299 keeps typed threads from him because they can carry an amount; plan row 282 and main today let him read the lead. The engine did not withhold them (G1 dropped). Should the General contractor read call notes on a job that is not his? Recommended: no.
+   **Answered by Carson, 2026-12-10: "2.no, he can read it if he wants but cant change some stuff".** So the General contractor keeps reading call notes and typed text; his lead writes stay refused. No code change. Closed.
+
+Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads the office outlet context as a `Bag` (`useOutletContext<Bag>()`), while `app/routes/_office.tsx` passes `{ bag, m, ...openers }`. The Pipeline therefore reads the context object, not the frame bag, for its shell values.

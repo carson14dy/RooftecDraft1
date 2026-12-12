@@ -269,7 +269,7 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
     expect(await count("select count(*) as n from closeout_document where project_id = $1", [e.projectId])).toBe(0);
   });
 
-  it("c. a change order delivery is an in-person draft bound to the change-order document; an SMS is refused", async () => {
+  it("c. a change order delivery is an in-person draft bound to the change-order document; an SMS needs its link expiry day (A38a)", async () => {
     const e = await executedAt(w, "10000.00");
     const v = await asOwner(async (c) => {
       const ch = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: 1_120_000n });
@@ -278,7 +278,7 @@ describe.skipIf(!hasDatabase)("T15: closeout documents and deliveries", () => {
     });
     const sms = await deliver({ purpose: "change_order", versionId: v.versionId, agreementId: e.agreementId, recipients: [{ projectContactId: e.owner.projectContactId, channel: "sms_carson_phone", contactPointId: randomUUID() }] });
     expect(sms.status, JSON.stringify(sms.body)).toBe(400);
-    expect(sms.body.message).toBe("A change order, certificate or warranty is handed over in person (link delivery waits).");
+    expect(sms.body.message).toMatch(/^linkExpiresOn: enter a link expiry day/);
     const k = key("dlv");
     const r = await deliver({ idempotencyKey: k, purpose: "change_order", versionId: v.versionId, agreementId: e.agreementId, recipients: inPerson(e) });
     expect(r.status, JSON.stringify(r.body)).toBe(201);

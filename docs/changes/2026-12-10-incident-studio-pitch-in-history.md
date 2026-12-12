@@ -1,0 +1,6 @@
+# 2026-12-10: real studio measurement numbers in git (decision)
+
+- **What happened:** while building the studio intake follow-up (PR 140), commits on its branch used two real roof pitches read from one of Carson's own Roof Layer Studio houses in a brief, a fixture and unit tests. Commit b446fa5 replaced them with made-up values before the merge, and PR 140 was merged with a merge commit, so the real pair is in main's history. No address, owner name or other identifying data was involved.
+- **Decision (Carson, 2026-12-10):** "Leave history (Recommended)", then: "having the real numbers in there isnt bad. Thats what I want". Main's history is not rewritten.
+- **Where other real data goes (Carson, 2026-12-10):** "Real data in app only (Recommended)". Customer and homeowner names, addresses, quotes, supplier costs, and permit, parcel and Storm Atlas records go into the live app on the server, which is private; never into git, because this repository is public.
+- **Rule change (CLAUDE.md, git guardrail):** real measurement numbers (pitches, areas, line lengths, waste) from Carson's own studio houses may be used in fixtures and tests. Their addresses, owner names and any customer data still stay out of git, as do the other items on the guardrail's list.

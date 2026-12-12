@@ -30,6 +30,10 @@ import type { RequestPool } from "./db-logins";
  * a file the link was not issued with 403, a review link's file or signature before this link's own consent 403. What a link reads is left to these routes for the pilot (F-D):
  * tests/unit/public-link-sql.test.ts holds their SQL to the tables they read today.
  *
+ * A38a: a link may also carry one stored paper of an agreement (a change order, a certificate, a warranty, an invoice, a receipt or a credit memo).
+ * Such a link is a documents link: it never consents or signs, serves that paper's own file and nothing live, and answers 410 not_current once
+ * the paper was superseded or voided (link_paper_current(), migration 112).
+ *
  * The signing page is simulated until counsel approves it: consent and a typed name are recorded as simulated evidence
  * and never move the agreement or the version (CG4, invariant 10). GETs run read-only. Responses are no-store,
  * no-referrer and noindex; a body is at most 4 kB.
@@ -42,14 +46,18 @@ const FILE_TITLES: Record<DeliveryFile["kind"], string> = {
   contract: "Roof replacement agreement",
   notice: "Notice of cancellation (two copies)",
   execution_record: "Execution record",
-  // T14: money documents go in person only, so no link carries these yet; the titles keep the map total.
+  // A38a: a link may carry a money paper, a change order, a certificate or a warranty (each its own stored paper, nothing live).
   invoice: "Invoice",
   receipt: "Payment receipt",
-  // T15: a change order, a certificate and a warranty go in person only, so no link carries these yet either.
+  credit_memo: "Credit memo",
   change_order: "Change order",
   completion_certificate: "Certificate of completion",
   warranty: "Warranty",
 };
+
+/** A38a: the file kinds that are one stored paper of an agreement, not the quote or the agreement's own papers. */
+const PAPER_KINDS: ReadonlySet<string> = new Set(["change_order", "completion_certificate", "warranty", "invoice", "receipt", "credit_memo"]);
+const isPaperLink = (l: LinkRead) => l.files.length === 1 && PAPER_KINDS.has(l.files[0]!.kind);
 
 interface LinkRead {
   id: string;
@@ -94,6 +102,17 @@ async function readLink(c: pg.PoolClient, link: LinkTenant): Promise<LinkRead> {
   );
   if (!rows[0]) throw new HttpError(404, "link_unavailable", "This link is not available.");
   return rows[0];
+}
+
+/**
+ * A38a: a paper link is not current once its paper was superseded or voided (link_paper_current(), migration 112: the change version voided
+ * or replaced, the certificate or warranty replaced, the invoice corrected by a credit memo, the receipt's payment reversed, any paper of a
+ * voided agreement). It answers 410 not_current. These links do not close because another version of the project was accepted: the paper
+ * is the stored one, and an accepted change is the usual end of a change order's own life.
+ */
+async function refuseNotCurrent(c: pg.PoolClient, l: LinkRead): Promise<void> {
+  const { rows } = await c.query<{ ok: boolean }>("select link_paper_current($1) as ok", [l.id]);
+  if (rows[0]?.ok !== true) throw new HttpError(410, "not_current", "This link is no longer current. Ask your contractor for your current documents.");
 }
 
 const closedOf = (l: LinkRead) =>
@@ -160,7 +179,9 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
       true,
       async (c, link) => {
         const l = await readLink(c, link);
-        refuse(linkAccess({ state: "live", purpose: l.purpose, action: "read", closed: closedOf(l) }));
+        const paper = isPaperLink(l);
+        if (paper) await refuseNotCurrent(c, l);
+        refuse(linkAccess({ state: "live", purpose: l.purpose, action: "read", closed: paper ? false : closedOf(l) }));
         const { rows: co } = await c.query<{ name: string; legal_name: string | null; legal_address: string | null; city_license_no: string | null; excise_license_no: string | null }>(
           "select name, legal_name, legal_address, city_license_no, excise_license_no from company",
         );
@@ -211,11 +232,20 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
         if (!/^[0-9a-f]{64}$/.test(want)) throw new HttpError(404, "not_found", "Not found.");
         const l = await readLink(c, link);
         const file = l.files.find((f) => f.sha256 === want) ?? null;
-        refuse(linkAccess({ state: "live", purpose: l.purpose, action: "file", closed: closedOf(l), fileBound: file !== null, consented: l.consented }));
+        const paper = isPaperLink(l);
+        if (paper) await refuseNotCurrent(c, l);
+        refuse(linkAccess({ state: "live", purpose: l.purpose, action: "file", closed: paper ? false : closedOf(l), fileBound: file !== null, consented: l.consented }));
+        const kind = file!.kind;
         const { rows } =
-          file!.kind === "customer_quote"
+          kind === "customer_quote"
             ? await c.query<{ pdf: Buffer }>("select pdf from estimate_document where version_id = $1 and sha256 = $2", [l.version_id, want])
-            : await c.query<{ pdf: Buffer }>("select pdf from agreement_document where agreement_id = $1 and kind = $2 and sha256 = $3", [l.agreement_id, file!.kind, want]);
+            : kind === "change_order"
+              ? await c.query<{ pdf: Buffer }>("select pdf from estimate_document where version_id = $1 and kind = 'change_order' and sha256 = $2", [l.version_id, want])
+              : kind === "completion_certificate" || kind === "warranty"
+                ? await c.query<{ pdf: Buffer }>("select pdf from closeout_document where agreement_id = $1 and kind = $2 and sha256 = $3", [l.agreement_id, kind, want])
+                : kind === "invoice" || kind === "receipt" || kind === "credit_memo"
+                  ? await c.query<{ pdf: Buffer }>("select pdf from payment_document where agreement_id = $1 and kind::text = $2 and sha256 = $3", [l.agreement_id, kind, want])
+                  : await c.query<{ pdf: Buffer }>("select pdf from agreement_document where agreement_id = $1 and kind = $2 and sha256 = $3", [l.agreement_id, kind, want]);
         if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
         return { bytes: rows[0].pdf, sha256: want, kind: file!.kind };
       },
@@ -238,7 +268,8 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
       false,
       async (c, link) => {
         const first = await readLink(c, link);
-        refuse(linkAccess({ state: "live", purpose: first.purpose, action: "consent", closed: closedOf(first) }));
+        if (isPaperLink(first)) await refuseNotCurrent(c, first);
+        refuse(linkAccess({ state: "live", purpose: first.purpose, action: "consent", closed: isPaperLink(first) ? false : closedOf(first) }));
         // Concurrent taps take the quote-chain locks first (as /sign does) and read again: one consent per link (review
         // F36); evidence_one_link_consent holds it in the database too.
         await c.query("select lock_quote_chain($1, $2)", [first.project_id, first.option_id]);
@@ -264,7 +295,8 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
       async (c, link, req) => {
         const b = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
         const l = await readLink(c, link);
-        refuse(linkAccess({ state: "live", purpose: l.purpose, action: "sign", closed: closedOf(l), consented: l.consented }));
+        if (isPaperLink(l)) await refuseNotCurrent(c, l);
+        refuse(linkAccess({ state: "live", purpose: l.purpose, action: "sign", closed: isPaperLink(l) ? false : closedOf(l), consented: l.consented }));
         const typed = typeof b.typedName === "string" ? b.typedName.normalize("NFC").trim() : "";
         if (typed.length < 1 || typed.length > 120) throw new HttpError(400, "invalid", "Type your name, 1 to 120 characters.");
         const bad = unprintableCharacters(typed);

@@ -12,9 +12,9 @@ import { useOnline } from "../../../shell/hooks";
 import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
-import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
+import { type Actions, KIND, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { handedTo, moveDelivery, type Outcome, planAsk, planSheet, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND } from "./save";
+import { handedTo, dollarText, moveDelivery, type Outcome, planAsk, planSheet, resumable, runResume, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND } from "./save";
 import { t, tp } from "./words";
 
 // The kit sheet of the work day (P-68) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
@@ -56,6 +56,8 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const [links, setLinks] = useState<{ doc: string; items: SendLink[] } | null>(null);
   const sendKeys = useRef<Record<string, string>>({});
   const sending = useRef(false);
+  // The waiting entries' Resume (page-owned: the generated Waiting card has no control): what the server said per entry, shown until dismissed.
+  const [resumed, setResumed] = useState<{ busy: boolean; lines: string[] }>({ busy: false, lines: [] });
   // The day the link stops is entered by the person (the server has no default lifetime), so "Send by email" first asks for it, then runs the send.
   // `again` holds the people the person ticked "Hand again" for (by project contact): who was already handed comes from the deliveries read, not from this page's memory.
   const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean> } | null>(null);
@@ -76,6 +78,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     justHanded.current = null;
     setLinks(null);
     setAsk(null);
+    setResumed({ busy: false, lines: [] });
     setUi(NO_UI);
   }, [jobId]);
 
@@ -190,6 +193,17 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
       })
       .finally(() => (sending.current = false));
   };
+  // Owner/Admin only (can.manage), and only when a waiting row can still move (a refused entry and a conflict never apply).
+  const pay = typeof data.payments === "string" ? null : data.payments;
+  const canTry = resumable(pay && "waiting" in pay && pay.can.manage ? pay.waiting : []);
+  const tryAgain = () => {
+    if (resumed.busy || !canTry.length) return;
+    setResumed({ busy: true, lines: [] });
+    void runResume((...x) => fetch(...x), canTry.map((w) => ({ inboundId: w.inboundId, label: `${KIND[w.kind]} · ${dollarText(w.amount)}` }))).then((lines) => {
+      setResumed({ busy: false, lines });
+      reload();
+    });
+  };
   const askPaper = ask ? paperOf(ask.doc, ask.channel) : null;
   const askHanded = ask && askPaper?.doc && askPaper.entry ? handedOf(askPaper.doc, ask.channel, askPaper.entry.recipients) : null;
   const v = useMemo(() => paymentsBag({ jobId, role, timeZone, data, now, ui, act, online, office }), [jobId, role, timeZone, data, now, ui, act, online, office]);
@@ -234,6 +248,27 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
           <button type="button" className="kit-act sv-f" onClick={reload}>
             {t("Retry")}
           </button>
+        </div>
+      ) : null}
+      {canTry.length || resumed.lines.length ? (
+        <div className="kit-panel" data-testid="resume-panel">
+          {canTry.length ? (
+            <button type="button" className="kit-act sv-f" disabled={resumed.busy || !online} onClick={tryAgain}>
+              {resumed.busy ? t("Trying…") : t("Try the waiting entries again")}
+            </button>
+          ) : null}
+          {resumed.lines.length ? (
+            <div role="status" data-testid="resume-lines">
+              {resumed.lines.map((l, n) => (
+                <p key={n} className="kit-p">
+                  {l}
+                </p>
+              ))}
+              <button type="button" className="kit-act sv-f" onClick={() => setResumed({ busy: false, lines: [] })}>
+                {t("Dismiss")}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {ask ? (

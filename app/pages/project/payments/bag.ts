@@ -50,7 +50,7 @@ const isExecuted = (p: PaymentsBody): p is Executed => p.agreement !== null;
 
 // ---------- words ----------
 
-const KIND: Record<PaymentEventKind, string> = {
+export const KIND: Record<PaymentEventKind, string> = {
   settled: t("Settled"), pending: t("Pending"), failed: t("Failed"), held_by_mortgagee: t("Held by mortgage company"), released_by_mortgagee: t("Released"), refund: t("Refund"), reversal: t("Reversal"),
 };
 const PILL: Record<PaymentEventKind, string> = {

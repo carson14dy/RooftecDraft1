@@ -368,6 +368,10 @@ For Carson, from the Payments page (`app/pages/project/payments/`):
 - The Waiting card has no Resume: the generated page's Waiting rows have no action key. A design re-pin with one lets the Owner or an Admin resume a waiting entry (`POST /api/inbound-events/:id/apply`, as the old screen did).
 - Approve on the Owner's Commission card is never enabled on this page; where the Owner approves commission (People page, `server/commission.ts`, `commission.manage`) was not checked by this task.
 
+## A34d2 Payments switch (2026-12-12)
+
+Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The Waiting card's Resume above is built as a page-owned control.
+
 ## A29 screen (2026-12-10)
 
 Held controls (drawn by the design, not live), each waiting on the item named:

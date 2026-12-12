@@ -5965,5 +5965,8 @@
  "app.the-app-does-not-draw-this-file-download-it-to-open-it": "La aplicación no muestra este archivo. Descárguelo para abrirlo.",
  "app.this-document-could-not-be-read": "No se pudo leer este documento.",
  "app.try-again-in-a-moment-or-use-back": "Intente de nuevo en un momento, o use Atrás.",
- "app.close-left-off-this-document": "Cerrar lo que quedó fuera de este documento"
+ "app.close-left-off-this-document": "Cerrar lo que quedó fuera de este documento",
+ "app.try-the-waiting-entries-again": "Intentar de nuevo las entradas en espera",
+ "app.trying": "Intentando…",
+ "app.applied": "Aplicada"
 }

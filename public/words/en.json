@@ -5965,5 +5965,8 @@
  "app.the-app-does-not-draw-this-file-download-it-to-open-it": "The app does not draw this file. Download it to open it.",
  "app.this-document-could-not-be-read": "This document could not be read.",
  "app.try-again-in-a-moment-or-use-back": "Try again in a moment, or use Back.",
- "app.close-left-off-this-document": "Close left off this document"
+ "app.close-left-off-this-document": "Close left off this document",
+ "app.try-the-waiting-entries-again": "Try the waiting entries again",
+ "app.trying": "Trying…",
+ "app.applied": "Applied"
 }

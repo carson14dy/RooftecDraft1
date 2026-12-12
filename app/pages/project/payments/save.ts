@@ -5,7 +5,7 @@
 import { dollars, handoffLabel } from "@rooftec/domain";
 import type { DeliveryStatus, SuppressReason } from "@rooftec/domain";
 
-import { INSTALLMENTS, amountText, newPaymentBody, recordOutcome, relatedPaymentBody, rowActions, scheduleRequest, scheduleSum } from "../../../components/payments/payments-view";
+import { INSTALLMENTS, amountText, newPaymentBody, canResume, recordOutcome, relatedPaymentBody, resumeOutcome, rowActions, scheduleRequest, scheduleSum } from "../../../components/payments/payments-view";
 import type { EventView, InstallmentKind, PayerType, PaymentsData as PaymentsBody, RowAction } from "../../../components/payments/payments-view";
 import { dayText } from "../../../shell/ProjectFrame";
 import type { AgreementPageData, DeliveryView } from "./data";
@@ -341,6 +341,26 @@ export async function runSheet(f: Fetch, plan: Extract<Plan, { ok: true }>): Pro
     default:
       return { done: true, notice: t("Hand-over saved as a draft") };
   }
+}
+
+/** The waiting entries "Try the waiting entries again" can move: the server's own reasons say which (canResume), and each is applied in turn (the apply route is idempotent). */
+export const resumable = <R extends { reason: string }>(rows: readonly R[]): R[] => rows.filter((r) => canResume(r.reason));
+
+/**
+ * Apply each waiting entry once, in turn, and say per entry what the server answered (resumeOutcome's words; "Applied" when it applied). A lost reply or a refusal
+ * is said in that entry's line, and the next entries are still tried. The caller reads the page again after.
+ */
+export async function runResume(f: Fetch, rows: ReadonlyArray<{ inboundId: string; label: string }>): Promise<string[]> {
+  const lines: string[] = [];
+  for (const row of rows) {
+    const r = await call(f, "POST", `/api/inbound-events/${row.inboundId}/apply`, {});
+    let text: string;
+    if (r.status === 0) text = t("The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice.");
+    else if (r.status < 200 || r.status >= 300 || r.body?.unreadable) text = String(r.body?.message ?? t("The server refused it."));
+    else text = resumeOutcome(r.body) ?? t("Applied");
+    lines.push(`${row.label} · ${text}`);
+  }
+  return lines;
 }
 
 /** Approve a draft hand-over, or mark an approved one handed (in person: the server records it sent, with no link). */

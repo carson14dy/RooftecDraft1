@@ -106,6 +106,14 @@ const BOARDS: Board[] = [
     lone: ["Saturday, November 14 · 10:12 am Central"],
   },
   {
+    // A47 P2 re-pin (coordinator, 2026-12-10): the date line, the "As of 10:12 am" stamp (offline only) and the three sentences that say "90 days" (the
+    // Archive note, the Deleted explanation and the "older" chip), which the page builds from the server's restore window. The tabs, the stamp and the
+    // chip are not drawn in the sample's first tab, so only the source guard sees all but the date line.
+    file: "Index",
+    holes: ["pgDateLine", "pgAsOfText", "pgArchiveNote", "pgDeletedNote", "pgOldLabel"],
+    lone: ["Saturday, November 14 · 10:12 am Central · Everything on file"],
+  },
+  {
     // A42c T0 re-pin (coordinator, 2026-12-12): the heading "East side", the map's street label, the order hint and "Times are Central." as holes.
     // The street label is aria-hidden and the board's other texts are bound already; no rule of the sample's sheets reaches a wrapper there.
     file: "Canvass-Phone",

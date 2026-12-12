@@ -80,3 +80,28 @@ export async function storageState(ask = false): Promise<StorageState> {
   }
   return { persisted, free };
 }
+
+// ---- The canvass phone (A42c): its page opens on a cold start with no signal, in a cache of its own ----
+
+/** Must match CANVASS_SHELL in public/sw.js. The name does not start with "rooftec-", so the crew's clean-up of old caches never takes it. */
+export const CANVASS_SHELL_CACHE = "canvass-phone-shell-v1";
+
+/** The canvass phone's page and every same-origin file it loaded: what it needs to open with no connection. The crew's cache is not touched. */
+export async function saveCanvassShell(): Promise<boolean> {
+  if (typeof caches === "undefined") return false;
+  try {
+    const cache = await caches.open(CANVASS_SHELL_CACHE);
+    const urls = shellUrls().map((u) => (u === "/crew" ? "/canvass/phone" : u));
+    await Promise.all(
+      urls.map(async (url) => {
+        const res = await fetch(url, { credentials: "same-origin", cache: "no-cache" });
+        if (res.ok) await cache.put(url, res);
+      }),
+    );
+    const keep = new Set(urls.map((u) => new URL(u, location.href).href));
+    for (const req of await cache.keys()) if (!keep.has(req.url)) await cache.delete(req);
+    return true;
+  } catch {
+    return false;
+  }
+}

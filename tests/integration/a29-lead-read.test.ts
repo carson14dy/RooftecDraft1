@@ -140,9 +140,9 @@ describe.skipIf(!hasDatabase)("A29: the lead read", () => {
       expect(may.manage).toBe(true);
       expect(may.language).toBe(false);
       // The New menu's Log a contact reads the person's own answer, GET /api/me/access may.logCall: plain Sales no, Sales with a stored Pipeline Full yes.
-      expect((await w.request(seller3, "GET", "/api/me/access")).body.may).toEqual({ logCall: true });
+      expect((await w.request(seller3, "GET", "/api/me/access")).body.may).toEqual({ logCall: true, reports: "none" });
       // Plain Sales: yes too (Carson, 2026-12-10); the Log a contact sheet then lists only the jobs the server accepts (GET /api/projects mayLog).
-      expect((await w.request(seller2, "GET", "/api/me/access")).body.may).toEqual({ logCall: true });
+      expect((await w.request(seller2, "GET", "/api/me/access")).body.may).toEqual({ logCall: true, reports: "none" });
       const r = await w.request(seller3, "POST", `/api/projects/${id}/sales-language`, { salesLanguage: cur.sales_language === "en" ? "es" : "en", note: "x", revision: cur.revision });
       expect([401, 403, 404]).toContain(r.status);
       expect((await read(w.ownerA, id)).body.sales_language).toBe(cur.sales_language);

@@ -191,3 +191,97 @@ export function sourceCounts<S extends string>(order: readonly S[], projects: re
   });
   return { rows, all: { leads: rows.reduce((n, r) => n + r.leads, 0), jobs: rows.reduce((n, r) => n + r.jobs, 0) } };
 }
+
+// ---------- A48a part 2: the pilot records (paperwork fix log, baseline, review results) ----------
+// Pure checks of what a person types. The lists below are the database's own (migration 170); a test reads the migration against them.
+
+/** The five exit-review figures (T17, the design's review sheet), in the sheet's order. */
+export const REVIEW_FIGURES = ["wipe", "restore", "export", "unaided", "teachback"] as const;
+export type ReviewFigure = (typeof REVIEW_FIGURES)[number];
+export const REVIEW_FIGURE_LABELS: Readonly<Record<ReviewFigure, string>> = {
+  wipe: "Photo durability",
+  restore: "Restore drill",
+  export: "Export reopens without the app",
+  unaided: "Field use unaided",
+  teachback: "Job summary teach-back",
+};
+/** What a review can find: passed or not passed (never a third state). */
+export const REVIEW_RESULTS = ["passed", "not_passed"] as const;
+export type ReviewResult = (typeof REVIEW_RESULTS)[number];
+
+/** The five baseline measures, as the answer names them, in the sheet's order. */
+export const BASELINE_FIELDS = ["fixes", "arriveMinutes", "roofMinutes", "officeMinutes", "photosDocuments"] as const;
+export type BaselineField = (typeof BASELINE_FIELDS)[number];
+
+/**
+ * The document kinds a paperwork fix line may name (A48a part 2, review round 1): the papers Rooftec signs or sends. They are the kinds the job's
+ * document list (server/document-rows.ts ListedKind) gives them. Uploaded job files, the work order, pick list and inspection report (internal
+ * prints) and the payment papers are not. Whether the certificate and the warranty count is open for Carson.
+ */
+export const SIGNED_DOCUMENT_KINDS: readonly string[] = ["quote", "agreement", "change_order", "cancellation_notice", "execution_record"];
+export const PILOT_LIMITS = { text: 300, minutesMax: 999, baselineMax: 9999, who: 120, note: 500 } as const;
+
+export type PilotCheck<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly field: string; readonly message: string };
+const bad = (field: string, message: string): PilotCheck<never> => ({ ok: false, field, message });
+
+const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** A whole number from a JSON integer or a plain digit string, between min and max. */
+function whole(v: unknown, min: number, max: number): number | null {
+  const n = typeof v === "number" && Number.isInteger(v) ? v : typeof v === "string" && /^[0-9]{1,5}$/.test(v) ? Number(v) : NaN;
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
+function words(body: Record<string, unknown>, field: string, max: number, label: string): PilotCheck<string> {
+  const v = body[field];
+  if (typeof v !== "string" || v.trim() === "" || v.trim().length > max) return bad(field, `${label} is required, 1 to ${max} characters.`);
+  if (v.includes("\u0000")) return bad(field, `${label} holds a character that cannot be stored.`);
+  return { ok: true, value: v.trim() };
+}
+
+/** A fix line's own words and minutes (the job and the document are the route's). */
+export function checkFixText(raw: unknown): PilotCheck<{ what: string; minutes: number }> {
+  const b = asRecord(raw);
+  const what = words(b, "what", PILOT_LIMITS.text, "What was fixed");
+  if (!what.ok) return what;
+  const minutes = whole(b.minutes, 1, PILOT_LIMITS.minutesMax);
+  if (minutes === null) return bad("minutes", `minutes is a whole number, 1 to ${PILOT_LIMITS.minutesMax}.`);
+  return { ok: true, value: { what: what.value, minutes } };
+}
+
+/** A withdrawal's reason. */
+export function checkWithdrawalReason(raw: unknown): PilotCheck<string> {
+  return words(asRecord(raw), "reason", PILOT_LIMITS.text, "The reason");
+}
+
+/** The baseline: all five measures, each a whole number 0 to 9999; a measure not taken is typed as 0 by the person, never defaulted. */
+export function checkBaseline(raw: unknown): PilotCheck<Record<BaselineField, number>> {
+  const b = asRecord(raw);
+  const out = {} as Record<BaselineField, number>;
+  for (const f of BASELINE_FIELDS) {
+    const n = whole(b[f], 0, PILOT_LIMITS.baselineMax);
+    if (n === null) return bad(f, `${f} is a whole number, 0 to ${PILOT_LIMITS.baselineMax}.`);
+    out[f] = n;
+  }
+  return { ok: true, value: out };
+}
+
+/** A review result. `today` is today's day (YYYY-MM-DD) in the company's zone; the checked day is a real day, not after it. */
+export function checkReview(raw: unknown, today: string): PilotCheck<{ figure: ReviewFigure; result: ReviewResult; checkedOn: string; checkedBy: string; note: string | null }> {
+  const b = asRecord(raw);
+  if (typeof b.figure !== "string" || !(REVIEW_FIGURES as readonly string[]).includes(b.figure)) return bad("figure", `figure is one of ${REVIEW_FIGURES.join(", ")}.`);
+  if (typeof b.result !== "string" || !(REVIEW_RESULTS as readonly string[]).includes(b.result)) return bad("result", `result is ${REVIEW_RESULTS.join(" or ")}.`);
+  const day = b.checkedOn;
+  const real = typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+  if (!real || (day as string) < "1900-01-01") return bad("checkedOn", "checkedOn is a day, YYYY-MM-DD, from 1900 on.");
+  if ((day as string) > today) return bad("checkedOn", "checkedOn is not after today.");
+  const who = words(b, "checkedBy", PILOT_LIMITS.who, "Who checked it");
+  if (!who.ok) return who;
+  let note: string | null = null;
+  if (b.note !== undefined && b.note !== null) {
+    if (typeof b.note !== "string" || b.note.trim().length > PILOT_LIMITS.note) return bad("note", `note is up to ${PILOT_LIMITS.note} characters.`);
+    if (b.note.includes("\u0000")) return bad("note", "note holds a character that cannot be stored.");
+    note = b.note.trim() === "" ? null : b.note.trim();
+  }
+  return { ok: true, value: { figure: b.figure as ReviewFigure, result: b.result as ReviewResult, checkedOn: day as string, checkedBy: who.value, note } };
+}

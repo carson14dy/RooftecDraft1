@@ -1,6 +1,6 @@
 // The Payments page (A34c, the first part): the generated screen's Page (the project frame, then PageBody) and PageAfter (app/ui/generated/_pages/Project-Payments.tsx)
 // drawn from the page bag (./bag.ts) on the job's payments (./data.ts). The sheets' Save calls the real routes (./save.ts) and reads the page again after a write.
-// Not routed as the job's Payments tab yet: A34d switches `projects/:id/payments` to it and removes the test address `projects/:id/payments-next`.
+// The job's Payments tab at `projects/:id/payments` (A34d2).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";

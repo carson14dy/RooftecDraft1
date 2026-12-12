@@ -250,7 +250,7 @@ for (const w of [1, 2]) {
   test(`F10: each project tab scrolls fully into its row when focused at ${vp(w).width} px`, async ({ browser }) => {
     const own = await signedIn(browser, owner, 5, vp(w));
     try {
-      await own.page.goto(`/projects/${quoteProject}/payments`);
+      await own.page.goto(`/projects/${quoteProject}/agreement`);
       const nav = own.page.getByRole("navigation", { name: "Project sections" });
       await expect(nav.getByRole("link")).toHaveCount(5);
       for (let i = 0; i < 5; i++) {
@@ -293,7 +293,8 @@ test("F30: title rows keep only the page's own actions; the tab links carry the 
   const own = await signedIn(browser, owner, 9);
   const labels = ["Overview", "Measurements", "Quote", "Agreement", "Payments"];
   try {
-    for (const path of ["agreement", "payments"]) {
+    for (const path of ["agreement"]) {
+      // A34d2: Payments is on the new frame; its tab link is checked on the Quote page below.
       await own.page.goto(`/projects/${quoteProject}/${path}`);
       await expect(own.page.locator("nav.project-tabs")).toBeVisible();
       const dup = await own.page.locator(".page-head a, header.page-head a, .page-head .actions a").evaluateAll(
@@ -325,7 +326,7 @@ test("F30: title rows keep only the page's own actions; the tab links carry the 
 test("F29: the three pages load behind a state panel, not a bare paragraph", async ({ browser }) => {
   const own = await signedIn(browser, owner, 10);
   try {
-    for (const [path, api] of [["quote", "quote"], ["agreement", "agreement"], ["payments", "payments"]] as const) {
+    for (const [path, api] of [["quote", "quote"], ["agreement", "agreement"]] as const) {
       if (path === "quote") {
         // A31a: the new page says "Loading the job…" in a status line while its reads wait. old: main .state-panel[data-state=loading] "Loading the quote." and main p.loading.
         const quoteRead = new RegExp(`/api/projects/[^/]+/quote$`);
@@ -356,21 +357,12 @@ test("F29: the three pages load behind a state panel, not a bare paragraph", asy
   }
 });
 
-test("F19 and F28: Payments has the closeout rule line, the record fold in the ledger header and a neutral chip", async ({ browser }) => {
+test("F19 and F28: Payments says the closeout rule and has no sideways scroll at three widths", async ({ browser }) => {
   const own = await signedIn(browser, owner, 11);
   try {
     await own.page.goto(`/projects/${executedProject}/payments`);
-    const rule = own.page.getByTestId("closeout-note");
-    await expect(rule).toContainText("Balance and closeout are separate");
-    await expect(rule).toHaveClass(/info/);
-    const events = own.page.getByTestId("events");
-    await expect(events.locator("header").first().getByText("Record a payment")).toBeVisible();
-    await expect(events.locator("form[aria-label='Record a payment']")).toHaveCount(1);
-    expect(await events.locator("header").first().locator("summary").count()).toBe(1);
-    await events.locator("header").first().locator("summary").click();
-    await expect(events.getByLabel("Amount ($)")).toBeVisible();
-    await expect(own.page.getByTestId("owner-only-chip")).toHaveClass(/pill/);
-    await expect(own.page.getByTestId("owner-only-chip")).not.toHaveClass(/accent/);
+    // A34d2: the design's intro line holds the rule; the old closeout-note, record fold and owner-only chip are the old screen's.
+    await expect(own.page.locator("main")).toContainText("Balance and closeout are separate");
     for (const w of [0, 1, 2]) {
       await own.page.setViewportSize(vp(w));
       const sw = await own.page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);

@@ -26,9 +26,9 @@ const get = vi.mocked(api);
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const JOB = "11111111-1111-1111-1111-111111111111";
 
-async function requests(role: string, ownLines: string[] = [JOB]): Promise<string[]> {
+async function requests(role: string): Promise<string[]> {
   get.mockImplementation((async (_method: string, path: string) =>
-    path === "/api/me/access" ? { areas: [] } : path === "/api/commission" ? { commission: { lines: ownLines.map((projectId) => ({ projectId })) } } : { ok: true }) as never);
+    path === "/api/me/access" ? { areas: [] } : { ok: true }) as never);
   const h = mountHook(() => usePaymentsData(JOB, role));
   await flush();
   h.unmount();
@@ -50,14 +50,15 @@ describe("the Payments page's reads, by role", () => {
 
   it.each(["estimator", "project_manager", "general_contractor"])("%s reads the balance and nothing of the ledger", async (role) => {
     const sent = await requests(role);
-    expect(sent).toEqual([...COMMON, BALANCE, ...(role === "estimator" ? ["GET /api/commission", COMMISSION] : [])].sort());
+    expect(sent).toEqual([...COMMON, BALANCE, ...(role === "estimator" ? [COMMISSION] : [])].sort());
     for (const l of LEDGER) expect(sent).not.toContain(l);
   });
 
-  // Bug 6: the job's commission read answers 403 for Sales on a job that is not theirs; it is sent only when their own lines name the job.
-  it("Sales do not send the job's commission read on a job none of their lines name", async () => {
-    const sent = await requests("estimator", ["99999999-9999-9999-9999-999999999999"]);
-    expect(sent).not.toContain(COMMISSION);
+  // The seller on their own job with no commission line yet still reads the job's commission (the card's empty state); the client has no own-job signal, so Sales always send it.
+  it("Sales send the job's commission read, with no read of their own lines first", async () => {
+    const sent = await requests("estimator");
+    expect(sent).toContain(COMMISSION);
+    expect(sent).not.toContain("GET /api/commission");
     expect(sent).toContain(BALANCE);
   });
 

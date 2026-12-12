@@ -104,11 +104,6 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
 export const readsLedger = (role: string): boolean => role === "owner_admin";
 /** Who reads the commission: the Owner or an Admin, and Sales (commission.read; the Project manager and the General contractor never). */
 export const readsCommission = (role: string): boolean => role === "owner_admin" || role === "estimator";
-/** Whether Sales's own lines (GET /api/commission) include a line on this job: only then does the job's commission read answer for them. */
-export function hasOwnLines(mine: unknown, jobId: string): boolean {
-  const lines = (mine as { commission?: { lines?: unknown } } | null)?.commission?.lines;
-  return Array.isArray(lines) && lines.some((l) => (l as { projectId?: string } | null)?.projectId === jobId);
-}
 /** The roles that open a Payments page at all: every office role. The Crew role has none. */
 export const opensPage = (role: string): boolean => role === "owner_admin" || role === "project_manager" || role === "estimator" || role === "general_contractor";
 
@@ -136,14 +131,10 @@ export function usePaymentsData(jobId: string, role: string): { data: PageData; 
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));
     const readCommission = () => void read(api<CommissionBody>("GET", `/api/projects/${jobId}/commission`, undefined, ctl.signal)).then((commission) => set({ commission }));
-    if (role === "owner_admin") readCommission();
-    else if (readsCommission(role)) {
-      // Sales: the job's read answers 403 for a job that is not theirs (a console error), and nothing client-side names the seller. Their own lines
-      // (GET /api/commission, always open to them) name the jobs they have lines on, so the job's read is sent only for one of those.
-      void api<{ commission: { lines: Array<{ projectId?: string }> } }>("GET", "/api/commission", undefined, ctl.signal)
-        .then((mine) => (hasOwnLines(mine, jobId) ? readCommission() : set({ commission: "skipped" })))
-        .catch(() => set({ commission: "skipped" }));
-    } else set({ commission: "skipped" });
+    // The Owner or an Admin, and Sales: the server answers Sales on a job they did not sell with 403 (shown as no card). The client has no own-job signal
+    // (GET /api/projects/:id names the seller to the Owner or an Admin alone), so the read is sent and the refusal is the answer.
+    if (readsCommission(role)) readCommission();
+    else set({ commission: "skipped" });
     if (ledger) {
       set({ balance: "skipped" });
       void read(api<PaymentsBody>("GET", `/api/projects/${jobId}/payments`, undefined, ctl.signal)).then((payments) => set({ payments }));

@@ -331,8 +331,43 @@ export async function approveVersion(v: VersionRef, validUntil: string | null, f
 export async function headTypedLines(headId: string | null, shown: QuoteDetail | null, f: Fetch): Promise<Done<string[]>> {
   if (!headId) return { ok: true, body: [] };
   const d: Done<QuoteDetail> = shown?.version.id === headId && shown.view ? { ok: true, body: shown } : await send<QuoteDetail>(f, "GET", `/api/quote-versions/${headId}`);
-  if (!d.ok) return { ...d, message: t("The work-not-included lines of the current version could not be read, so nothing was prepared. Reload the page and try again.") };
+  if (!d.ok) return { ...d, message: LINES_UNREAD() };
   return { ok: true, body: d.body.view?.workNotIncluded?.typed ?? [] };
+}
+
+/** Whether the Prepare sheet has the head's typed lines: "pending" while the read runs, "unread" when it failed, "read" once it came back. */
+export type PrepLines = "pending" | "unread" | "read";
+const LINES_UNREAD = () => t("The work-not-included lines of the current version could not be read, so nothing was prepared. Reload the page and try again.");
+/** What a finished read does to the Prepare sheet: its state, the box (an already typed box is kept) and the message. Only a read that came back opens the gate. */
+export function prepLinesFrom(r: Done<string[]>, box: string): { state: PrepLines; box: string; error: string } {
+  if (!r.ok) return { state: "unread", box, error: r.message };
+  return { state: "read", box: box.trim() ? box : r.body.join("\n"), error: "" };
+}
+/** The message that stops "Prepare version N" while the head's lines are not read (an empty box would then be sent as an empty list); null when it may go. A box the person clears after a read is theirs: it sends []. */
+export function prepLinesGate(state: PrepLines): string | null {
+  return state === "read" ? null : LINES_UNREAD();
+}
+
+/** The typed lines of the "Work not included" box: one per line, trimmed, blanks dropped. A box the person cleared is []. */
+export function notInclLines(box: string): string[] {
+  return box.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/**
+ * The typed price from one head: the head id read once by the caller is the one the lines are read from, the one the prepare expects and the one in the key.
+ * A draft already prepared is only approved, so its lines are not read again.
+ */
+export async function typedPriceFromHead(
+  a: { projectId: string; head: string | null; shown: QuoteDetail | null; total: string; validUntil: string | null; key: string; prepared?: VersionRef | null },
+  f: Fetch,
+): Promise<{ prepared: VersionRef | null; done: Done<unknown> }> {
+  let lines: string[] = [];
+  if (!a.prepared) {
+    const r = await headTypedLines(a.head, a.shown, f);
+    if (!r.ok) return { prepared: null, done: r };
+    lines = r.body;
+  }
+  return typedFinalPrice({ projectId: a.projectId, headId: a.head, total: a.total, validUntil: a.validUntil, key: a.key, workNotIncluded: lines, prepared: a.prepared ?? null }, f);
 }
 
 /**

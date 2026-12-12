@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NO_ACTIONS, NO_PREP, NO_UI, quoteBag, type QuoteInput, type UiState } from "../../app/pages/project/quote/bag";
 import {
   acceptMethod, acceptVersion, approveVersion, LOADING, prepareVersion, type JobHead, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, type DeliveryView,
-  typedDay, typedDollars, typedFinalPrice, headTypedLines, uploadSignedCopy, withdrawVersion, returnVersion, voidVersion, declineVersion,
+  typedDay, typedDollars, typedFinalPrice, headTypedLines, notInclLines, prepLinesFrom, prepLinesGate, typedPriceFromHead, uploadSignedCopy, withdrawVersion, returnVersion, voidVersion, declineVersion,
 } from "../../app/pages/project/quote/data";
 import { ADJ_KEY, FLOOR_KEY, HOLE_KEYS, SHOW_KEYS, WARRANTY_KEY } from "../../app/pages/project/quote/repin-keys";
 import { wordKey } from "../../app/pages/project/quote/words";
@@ -457,6 +457,57 @@ describe("the calls", () => {
     expect(await headTypedLines(null, null, never)).toEqual({ ok: true, body: [] });
     const down = vi.fn(async () => { throw new TypeError("network"); }) as unknown as typeof fetch;
     expect(await headTypedLines(V1, null, down)).toMatchObject({ ok: false });
+  });
+
+  describe("the Prepare sheet waits for the head's typed lines", () => {
+    const lines = detailOf(ver({ id: V1 }), { view: { ...detailOf(ver({})).view!, workNotIncluded: { excluded: [], typed: ["Gutters and downspouts", "Fence"] } } });
+    const never = vi.fn() as unknown as typeof fetch;
+
+    it("fills the box from the head's typed lines, and keeps a box the person already typed in", async () => {
+      const r = await headTypedLines(V1, lines, never);
+      expect(prepLinesFrom(r, "")).toEqual({ state: "read", box: "Gutters and downspouts\nFence", error: "" });
+      expect(prepLinesFrom(r, "My own line")).toMatchObject({ state: "read", box: "My own line" });
+    });
+
+    it("refuses while the lines are pending or unread, so no request is sent from a blank box", async () => {
+      const send = vi.fn() as unknown as typeof fetch;
+      const down = vi.fn(async () => { throw new TypeError("network"); }) as unknown as typeof fetch;
+      const failed = prepLinesFrom(await headTypedLines(V1, null, down), "");
+      expect(failed).toMatchObject({ state: "unread", box: "" });
+      expect(failed.error).toMatch(/could not be read/);
+      for (const state of ["pending", "unread", failed.state] as const) {
+        expect(prepLinesGate(state)).toMatch(/Reload the page/);
+      }
+      // prepGo sends only when the gate is open: with it shut, prepareVersion is never called.
+      if (prepLinesGate(failed.state) === null) await prepareVersion(JOB, { idempotencyKey: "key-12345678", expectedHeadVersionId: V1, pricing: { mode: "cost-derived" }, extras: [], workNotIncluded: notInclLines(failed.box), laborOverrides: [], steepAddOns: [] }, send);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("after a good read, a box the person clears sends an empty list", async () => {
+      const read = prepLinesFrom(await headTypedLines(V1, lines, never), "");
+      expect(prepLinesGate(read.state)).toBeNull();
+      expect(notInclLines(read.box)).toEqual(["Gutters and downspouts", "Fence"]);
+      expect(notInclLines("")).toEqual([]);
+      expect(notInclLines("  \n \n")).toEqual([]);
+    });
+  });
+
+  it("the typed price reads the lines and sends the prepare from the one head it was given", async () => {
+    const calls: Array<{ url: string; method: string; body: any }> = [];
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (url === `/api/quote-versions/${V1}`) return ok(detailOf(ver({ id: V1 }), { view: { ...detailOf(ver({})).view!, workNotIncluded: { excluded: [], typed: ["Gutters and downspouts"] } } }));
+      return url.endsWith("/quote-versions") ? ok(prepared(), 201) : ok({ version: {}, documentSha256: DOC });
+    }) as unknown as typeof fetch;
+    const r = await typedPriceFromHead({ projectId: JOB, head: V1, shown: detailOf(ver({ id: V2 })), total: "8950.00", validUntil: null, key: "key-12345678" }, f);
+    expect(r.done.ok).toBe(true);
+    expect(calls[0]).toMatchObject({ url: `/api/quote-versions/${V1}`, method: "GET" });
+    expect(calls[1]!.body).toMatchObject({ expectedHeadVersionId: V1, workNotIncluded: ["Gutters and downspouts"] });
+    // an unread head stops it: nothing is prepared
+    const down = vi.fn(async () => { throw new TypeError("network"); }) as unknown as typeof fetch;
+    const stopped = await typedPriceFromHead({ projectId: JOB, head: V1, shown: null, total: "8950.00", validUntil: null, key: "key-12345678" }, down);
+    expect(stopped).toMatchObject({ prepared: null, done: { ok: false } });
+    expect(down).toHaveBeenCalledTimes(1);
   });
 
   it("a prepare whose answer was lost does not say nothing was saved, and the retry reuses its key", async () => {

@@ -84,8 +84,8 @@ export const ACTIONS = [
   "permit.record", // writing the permit record (1.4g): Owner/Admin now; the General contractor joins with A14. "No permit needed" is Owner/Admin only, always
   "material.read", // material orders, pick lists and receipts (A11): Owner/Admin, or an Estimator with the internal-cost grant; prices still need cost.read
   "material.manage", // material orders, events, reorders, supplier costs and suppliers (A11): Owner/Admin
-  "closeout.read", // the closeout page, certificate and warranty documents (A12a): Owner/Admin
-  "closeout.manage", // closeout flags, the certificate, warranty and callbacks (A12a): Owner/Admin
+  "closeout.read", // the closeout page, certificate and warranty documents (A12a): the closeout area, Owner/Admin and the General contractor full, Sales and the Project manager read (access table)
+  "closeout.manage", // closeout flags, the certificate, warranty and callbacks (A12a): the closeout area at Full, Owner/Admin and the General contractor
   // A14 (plan 1.4a, 1.4b): the roles and the permission store.
   "lead.create", // creating a lead (2026-11-16 "sales may create leads"): Owner/Admin, Sales and the Project manager
   "delivery.handover", // handing over an approved quote or agreement: Owner/Admin, Sales and the Project manager; the version must be approved

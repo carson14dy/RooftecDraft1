@@ -8,6 +8,7 @@ import { seedContact } from "./agreement-helpers";
 import { type Member, hasDatabase, newProject, type World } from "./helpers";
 import { executedAt, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
 import { key } from "./quote-helpers";
+import { formatJobNumber } from "@rooftec/domain";
 
 // A47 screen, ticket S: the Customers and Warranties tabs, closeout documents in Documents, rows that open for the person they are listed to,
 // the General contractor's rules, and W5 (a customer merge that would leave two open jobs of one kind on one property is refused).
@@ -101,7 +102,9 @@ describe.skipIf(!hasDatabase)("A47 screen S: the new tabs, rows that open, the G
 
   it("Customers: A45's scope per role (Owner, Project manager, General contractor all; Sales their own jobs'), no amount, Crew refused, another company never", async () => {
     const names = async (m: Member) => (await tab(m, "customers")).rows.map((r) => r.name);
-    for (const m of [w.ownerA, pm, gc]) expect(await names(m), m.email).toEqual(expect.arrayContaining([ownerName, FORMULA]));
+    for (const m of [w.ownerA, pm]) expect(await names(m), m.email).toEqual(expect.arrayContaining([ownerName, FORMULA]));
+    // The General contractor: only customers on a job assigned to him (D112.2); Eli's job is not his.
+    expect(await names(gc)).toEqual([ownerName]);
     expect(await names(gabe)).toEqual([ownerName]);
     expect(await names(eli)).toEqual([FORMULA]);
     const t = await tab(w.ownerA, "customers");
@@ -125,20 +128,44 @@ describe.skipIf(!hasDatabase)("A47 screen S: the new tabs, rows that open, the G
     expect((await tab(w.ownerB, "warranties")).rows).toHaveLength(0);
   });
 
-  it("Documents: the certificate and warranty are listed to the Owner and Admins only; the General contractor gets no customer-amount paper", async () => {
-    const kinds = async (m: Member) => (await tab(m, "documents")).rows.map((r) => r.kind as string);
+  it("Documents: the certificate, warranty and notice follow A32's heldBack; the General contractor gets no customer-amount paper", async () => {
+    const rowsOf = async (m: Member) => (await tab(m, "documents")).rows;
+    const kinds = async (m: Member) => (await rowsOf(m)).map((r) => r.kind as string);
     const owner = await kinds(w.ownerA);
-    expect(owner).toEqual(expect.arrayContaining(["Completion certificate", "Warranty", "Quote", "Agreement", "Receipt", "Inspection report"]));
-    for (const m of [pm, gabe, gc, eli]) {
+    expect(owner).toEqual(expect.arrayContaining(["Completion certificate", "Warranty", "Notice of cancellation", "Quote", "Agreement", "Receipt", "Inspection report"]));
+    // Sales and the Project manager: held back, however closeout.read reads.
+    for (const m of [pm, gabe, eli]) {
       const k = await kinds(m);
-      expect(k, m.email).not.toContain("Completion certificate");
-      expect(k, m.email).not.toContain("Warranty");
+      for (const held of ["Completion certificate", "Warranty", "Notice of cancellation"]) expect(k, `${m.email} ${held}`).not.toContain(held);
     }
-    const g = await kinds(gc);
-    for (const bad of AMOUNT_KINDS) expect(g, bad).not.toContain(bad);
-    expect(g).toContain("Inspection report");
+    // The General contractor: certificate and warranty listed, openable, and the href opens.
+    const g = await rowsOf(gc);
+    for (const kind of ["Completion certificate", "Warranty"]) {
+      const row = g.find((r) => r.kind === kind);
+      expect(row, kind).toBeDefined();
+      expect(row).toMatchObject({ canOpen: true });
+      expect((await w.fetchBytes(gc, row!.href!)).status, kind).toBe(200);
+    }
+    const gk = g.map((r) => r.kind as string);
+    for (const bad of AMOUNT_KINDS) expect(gk, bad).not.toContain(bad);
+    expect(gk).toContain("Inspection report");
     expect(await kinds(eli)).toEqual([]);
     expect(await kinds(w.ownerB)).toEqual([]);
+  });
+
+  it("General contractor's Customers: only customers on his assigned jobs, only those job numbers, each row opens on /api/customers/:id", async () => {
+    const jobNumbers = async (projectId: string) => formatJobNumber((await w.pool.query<{ job_number: number }>("select job_number from project where id = $1", [projectId])).rows[0]!.job_number);
+    const mine = await jobNumbers(job.projectId);
+    const t = await tab(gc, "customers");
+    expect(t.rows.map((r) => r.name)).toEqual([ownerName]);
+    expect(t.rows[0]).toMatchObject({ jobs: mine, jobCount: 1 });
+    expect(JSON.stringify(t.rows)).not.toContain(await jobNumbers(eliJob.projectId));
+    for (const r of t.rows) {
+      expect(r.canOpen).toBe(true);
+      expect((await get(gc, r.href as string)).status, String(r.href)).toBe(200);
+    }
+    // The Owner still sees the others.
+    expect((await tab(w.ownerA, "customers")).rows.map((r) => r.name)).toContain(FORMULA);
   });
 
   it("each role opens every row a tab lists as openable, and what it cannot open is flat (no href) and refused by the route", async () => {

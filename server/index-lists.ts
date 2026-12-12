@@ -6,6 +6,7 @@ import { memberNames } from "./agreements";
 import { type Actor, can, HttpError, refusesCustomerPaper } from "./authorize";
 import { ISO_US } from "./clocks";
 import { customerList } from "./customers";
+import { heldBack, type ListedKind } from "./document-rows";
 import { RESTORE_WINDOW_DAYS } from "./index-delete";
 import { mayOpenProjectFile } from "./job-documents";
 import { loadLedger } from "./payment-ledger";
@@ -216,6 +217,8 @@ const DOCUMENTS = `
          d.kind = 'receipt', d.kind = 'receipt', d.project_id, null, d.created_at, d.sha256, '/api/job-documents/' || d.id, 'job', d.created_by, d.kind
     from job_document d where d.project_id is not null and d.crew_member_id is null`;
 
+const HELD_KIND: Record<string, ListedKind | undefined> = { "Completion certificate": "certificate", Warranty: "warranty", "Notice of cancellation": "cancellation_notice" };
+
 async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
   const gc = actor.role === "general_contractor";
   const { rows } = await c.query<{
@@ -238,9 +241,11 @@ async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Pr
       case "closeout": canOpen = can(actor, "closeout.read"); break;
       default: canOpen = actor.role !== "crew" && (await mayOpenProjectFile(c, actor, r.project_id, r.jkind!, r.created_by!));
     }
-    // A certificate or a warranty is listed to the Owner and Admins only (coordinator, 2026-12-10), the General contractor included, as A32's lists hold it
-    // back from Sales and the Project manager. The route itself (closeout.read) would also open it for them: the narrower list is the choice, not the route.
-    if (r.grp === "closeout" && (actor.role !== "owner_admin" || !canOpen)) continue;
+    // The certificate, the warranty and the notice of cancellation follow A32's heldBack (coordinator, 2026-12-12): held back from Sales, the Project manager
+    // and Crew, listed to the Owner, Admins and the General contractor (closeout.read) when the role can open it. A closeout document the role cannot open is not listed.
+    const held = HELD_KIND[r.kind];
+    if (held && heldBack(actor.role, held)) continue;
+    if (r.grp === "closeout" && !canOpen) continue;
     out.push({
       kind: r.kind,
       jobNumber: formatJobNumber(r.job_number),
@@ -257,7 +262,13 @@ async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Pr
 }
 
 async function customersTab(c: pg.PoolClient, actor: Actor): Promise<Listing> {
-  const customers = await customerList(c, actor);
+  let customers = await customerList(c, actor);
+  if (actor.role === "general_contractor") {
+    // D112.2: the General contractor reads a customer only through a job assigned to him, and sees only those jobs on the row.
+    const { rows } = await c.query<{ project_id: string }>("select project_id from project_gc_assignment where ended_at is null and membership_id = $1::uuid", [actor.membershipId ?? null]);
+    const mine = new Set(rows.map((r) => r.project_id));
+    customers = customers.map((x) => ({ ...x, jobs: x.jobs.filter((j) => mine.has(j.projectId)) })).filter((x) => x.jobs.length > 0);
+  }
   return {
     columns: COLUMNS.customers,
     rows: customers.map((x) => ({

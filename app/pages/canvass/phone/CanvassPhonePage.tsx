@@ -474,7 +474,9 @@ export function CanvassPhonePage() {
       askYes: (id) => {
         setAskId(null);
         setPopup(null);
-        void navigate(leadTarget(id));
+        // The phone has no New lead sheet: Maps (the office page) opens it on this building, with the City site address the door card shows.
+        const d = doors.find((x) => x.id === id);
+        void navigate(leadTarget({ pathname: "/maps", hash: "" }, id, d ? { lat: d.lat, lng: d.lng } : null, d?.address));
       },
     },
   };

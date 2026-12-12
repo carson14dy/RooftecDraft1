@@ -307,7 +307,9 @@ test("on a phone the menu opens the sheet; Escape and a link close it", async ({
     await expect(menu).toBeFocused();
     await menu.click();
     await sidebar.getByRole("link", { name: "Maps", exact: true }).click();
-    await expect(page).toHaveURL(/\/map$/);
+    await expect(page).toHaveURL(/\/maps$/); // the Maps entry goes to the new Maps page (maps-retire step 1); the old map keeps the old shell for the rest
+    await page.goto("/map");
+    await ready(page);
     await expect(sidebar).toBeHidden();
     await menu.click();
     await page.getByRole("button", { name: "Close menu" }).click();

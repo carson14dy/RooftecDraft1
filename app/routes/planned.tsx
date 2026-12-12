@@ -26,7 +26,7 @@ export function meta({ params }: { params: { item?: string } }) {
  * table and no control that looks usable.
  */
 /** Where "Back" leads: the office home for Owner/Admin, the map for an Estimator (Pipeline is Owner/Admin-only). */
-const homeOf = (me: Me): string => (me.role === "estimator" ? "/map" : "/pipeline");
+const homeOf = (me: Me): string => (me.role === "estimator" ? "/maps" : "/pipeline");
 const homeNameOf = (me: Me): string => (me.role === "estimator" ? "Maps" : "Pipeline");
 
 export default function PlannedPage() {

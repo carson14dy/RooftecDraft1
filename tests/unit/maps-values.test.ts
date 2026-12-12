@@ -270,10 +270,15 @@ describe("write controls are for lead.create only", () => {
   it("the right: the Owner or an Admin, the Project manager and Sales; not the General contractor or Crew", () => {
     expect(ROLES.map((r) => mayCreateLead({ role: r }))).toEqual([true, true, true, false, false]);
   });
-  // 2026-12-10: New lead shows for lead.create and hands off to /map (or /map?building=<id>); GC and Crew see none. No pin is placed on /maps for anyone.
-  it("New lead targets /map, or /map?building=<id> when a building's drawer is open", () => {
-    expect(newLeadTarget(null)).toBe("/map");
-    expect(newLeadTarget("b1")).toBe("/map?building=b1");
+  // 2026-12-12: New lead shows for lead.create and opens New lead (P-15) on /maps itself; GC and Crew see none.
+  it("New lead opens New lead on /maps: no prefill with no drawer; the building, its point and the City site address with one open; the hash stays", () => {
+    const here = { pathname: "/maps", hash: "#building=b1" };
+    expect(newLeadTarget(here, null, null)).toBe("/maps?new=lead#building=b1");
+    expect(newLeadTarget({ pathname: "/maps", hash: "" }, "b1", null)).toBe("/maps?new=lead&building=b1");
+    const d = { building: { lat: 43.5, lng: -96.7 }, parcel: { count: 1, parcelId: "x", address: " 4812 S Example Ave " } } as never;
+    expect(newLeadTarget(here, "b1", d)).toBe("/maps?new=lead&building=b1&lat=43.5&lng=-96.7&address=4812+S+Example+Ave#building=b1");
+    const noParcel = { building: { lat: 43.5, lng: -96.7 } } as never;
+    expect(newLeadTarget(here, "b1", noParcel)).toBe("/maps?new=lead&building=b1&lat=43.5&lng=-96.7#building=b1");
   });
   for (const role of ROLES) {
     const may = mayCreateLead({ role });

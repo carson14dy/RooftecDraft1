@@ -15,9 +15,9 @@ describe("A24 landing: safeNext", () => {
 });
 
 describe("A24 landing: landingFor", () => {
-  it("sends crew to /crew, an estimator to /map, the Owner/Admin to the Dashboard, everyone else to /pipeline", () => {
+  it("sends crew to /crew, an estimator to /maps, the Owner/Admin to the Dashboard, everyone else to /pipeline", () => {
     expect(landingFor("crew")).toBe("/crew");
-    expect(landingFor("estimator")).toBe("/map");
+    expect(landingFor("estimator")).toBe("/maps");
     expect(landingFor("owner_admin")).toBe("/");
     expect(landingFor("project_manager")).toBe("/pipeline");
     expect(landingFor("general_contractor")).toBe("/pipeline");

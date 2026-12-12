@@ -115,8 +115,10 @@ The reads were done on 2026-12-10. They settled W5, the merge, the deleted-jobs 
 - The notice of cancellation follows the same `heldBack` rule (A32 holds `cancellation_notice` back from Sales, the Project manager and Crew), so the Index no longer lists it to Sales and the Project manager. Its own test.
 - The General contractor's Customers tab lists only customers on his assigned jobs, and each row's jobs only his assigned ones (D112.2). Every listed row opens for him through `/api/customers/:id`.
 
+- Review (2026-12-12): an Index customer row opens A45's panel, which listed every job of the customer to the General contractor. The panel's jobs for him are now only his assigned jobs (D112.2), so the row opens without showing an unassigned job. Other roles and A45's list are unchanged.
+
 **Open items (2026-12-12, not built here):**
-- A45's own `GET /customers` still returns every customer name to the General contractor; the Index filter hides them on this page only. For Carson: should A45 follow D112.2 too?
+- A45's own `GET /customers` still returns every customer name to the General contractor; the Index filter hides them on this page only. For Carson: should A45's list follow D112.2 too?
 - The Warranties tab (warranty records, `closeout.read`) opens for Sales and the Project manager, while the Documents tab holds the warranty document back from them (A32's open item).
 
 **Ticket S2** (builder, before P): those changes in `server/index-lists.ts` (and the comments in `server/authorize.ts`), proved in `tests/integration/a47-index-screen.test.ts`.

@@ -164,6 +164,13 @@ describe("locked after acceptance", () => {
     // No section edit, add, answer or edge control on the lock card.
     expect(b).toMatchObject({ pgColAct: false, pgSecBtns: false, pgSecAddOn: false, pgCanAnswer: false, pgWasteBtn: false });
   });
+  it("writes the server's plain amounts as people write them: $ and thousands (debug lane, 2026-12-12)", () => {
+    // The live server sends "9250.00", not "$9,250.00"; the fixtures above are pre-formatted and hid it.
+    const l = { ...LOCKED, sections: [{ ...LOCKED.sections[0]!, customerPrice: { cash: ok("9250.00"), insurance: ok("10500.00") } }], total: { customerPrice: ok("9250.00") } };
+    const b = bag({}, { inspection: body({ locked: l }) });
+    expect(b.pgLockPrice).toBe("$9,250.00");
+    expect((b.pgLockRows as Array<Record<string, string>>)[0]).toMatchObject({ price: "$9,250.00" });
+  });
   it("reads an in-scope locked section that is unknown as unknown, and the total with it (never 0.00)", () => {
     const l = { ...LOCKED, sections: [LOCKED.sections[0]!, { ...LOCKED.sections[1]!, scope: "in" as const, squares: no("not measured"), customerPrice: no("not priced") }] };
     const b = bag({}, { inspection: body({ locked: l }) });

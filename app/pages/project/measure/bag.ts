@@ -16,7 +16,7 @@ import { settingChip } from "../../../kit/SettingChip";
 import { frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import type { JobHead, Load } from "../overview/data";
-import { momentText } from "../overview/bag";
+import { fileValueText, momentText } from "../overview/bag";
 import { repinKeys } from "./repin-keys";
 import { t, tp } from "./words";
 
@@ -432,7 +432,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       name: s.name,
       pitch: !s.pitch.known ? t("unknown") : s.pitch.value.includes("/") ? s.pitch.value : `${riseText(s.pitch.value)}/12`,
       sq: left(s) ? t("not in this scope") : s.squares.known ? s.squares.value : t("unknown"),
-      price: s.customerPrice === undefined ? "" : left(s) ? t("not in this scope") : "cash" in s.customerPrice && s.customerPrice.cash.known ? s.customerPrice.cash.value : t("unknown"),
+      price: s.customerPrice === undefined ? "" : left(s) ? t("not in this scope") : "cash" in s.customerPrice && s.customerPrice.cash.known ? fileValueText(s.customerPrice.cash.value) : t("unknown"),
     }));
     const inScope = locked.sections.filter((s) => !left(s));
     const hs = inScope.map((s) => (s.squares.known ? hundredths(s.squares.value) : null));
@@ -449,7 +449,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       pgLockLine: tp("Measured values behind version {1#} are locked. A change goes through a change order.", locked.versionNumber),
       pgLockRows: rows, pgLockMoney: money,
       pgLockTotal: sum === null ? t("unknown") : tp("{1#} billable squares", fromHundredths(sum)),
-      pgLockPrice: locked.total === undefined ? "" : locked.total.customerPrice.known ? locked.total.customerPrice.value : t("unknown"),
+      pgLockPrice: locked.total === undefined ? "" : locked.total.customerPrice.known ? fileValueText(locked.total.customerPrice.value) : t("unknown"),
       pgLockCo: !gc && mayOpen("production"), pgLockCoHref: projectTabHref("production", i.jobId), pgLockQHref: projectTabHref("quote", i.jobId), pgLockQT: tp("Open Quote v{1#}", locked.versionNumber),
       pgHcOn: !!hcRec, pgHcNone: !hcRec,
       pgHcWhat: hcRec ? (hcRec.what === "other" && hcRec.note ? hcRec.note : (HIDDEN_WORD[hcRec.what] ?? cap(words(hcRec.what)))) : "",

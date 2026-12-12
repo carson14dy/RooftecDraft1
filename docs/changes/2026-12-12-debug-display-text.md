@@ -15,3 +15,4 @@ Found driving the office UI. Display edge only: no JSON value field, export, CSV
 
 ### Checks
 `npm run typecheck`, `npm run words:check`, `npm run port:check`, `npm test` pass; integration tests a25a and a47 pass. End-to-end not run (shared local server).
+- **Measure, locked after acceptance:** the lock card's section prices and total read the server's plain "9250.00"; they now read "$9,250.00" (`app/pages/project/measure/bag.ts`, through the Overview's `fileValueText`). The unit fixtures were pre-formatted and hid it; `tests/unit/a30-measure-bag.test.ts` now feeds the server's plain shape (failed before, passes after). Found by CI's `a30-measure.spec.ts`.

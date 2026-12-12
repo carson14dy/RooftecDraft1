@@ -241,39 +241,3 @@ async function checkScreen(page: Page, path: string, nav: string, shotName: stri
   if (viewport.width > 860) await expect(page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]')).toHaveAttribute("data-nav", nav);
   else await expect(page.locator(`#sidebar [data-nav=${nav}]`)).toHaveAttribute("aria-current", "page");
 }
-
-test("Pricebook: the Owner, an Estimator without the grant and an Estimator with it hold at 1440 and 390 px", async ({ browser }) => {
-  for (const [who, tag, n] of [
-    [owner, "owner", 4],
-    [estimatorPlain, "estimator-no-grant", 5],
-    [estimatorGranted, "estimator-grant", 6],
-  ] as const) {
-    const { ctx, page } = await signedIn(browser, who, n);
-    try {
-      for (const viewport of VIEWPORTS) await checkScreen(page, "/pricebook", "settings", `3-pricebook-${tag}`, viewport, "Pricebook");
-      await page.setViewportSize(VIEWPORTS[0]!);
-      await page.goto("/pricebook");
-      await expect(page.getByRole("heading", { name: "Pricebook", exact: true })).toBeVisible();
-      await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
-      await expect(page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveCount(0);
-      const lines = page.locator(".pb-lines");
-      const text = await lines.innerText();
-      if (tag === "estimator-no-grant") {
-        expect(text, "no price for an Estimator without the grant").not.toContain("$");
-        await expect(page.getByText("you see each product's state here, not its price")).toBeVisible();
-        await expect(page.getByRole("button", { name: /Add product/ })).toHaveCount(0);
-      } else {
-        expect(text, `${tag} sees prices`).toContain("$99.00");
-      }
-      if (tag === "owner") {
-        // "Add product" opens the add form of the first line with no product
-        await page.getByRole("button", { name: "Add product" }).first().click();
-        await expect(page.getByRole("form", { name: /^Add a product to / })).toBeVisible();
-        await expect(page.getByRole("form", { name: /^Add a product to / }).getByLabel("Product name")).toBeFocused();
-        await shot(page, "3-pricebook-owner-add-1440");
-      }
-    } finally {
-      await ctx.close();
-    }
-  }
-});

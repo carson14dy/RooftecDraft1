@@ -106,6 +106,14 @@ const BOARDS: Board[] = [
     lone: ["Saturday, November 14 · 10:12 am Central"],
   },
   {
+    // A43b re-pin (coordinator, 2026-12-12): the five "As of 10:12 am" stamps (offline only), the store's name and the page note's run (the daily check the app does not run), the
+    // recipe tab's sentence, caption and last column heading (the sample job P-1036), the price history's note, the stale-edit alert in the four sheets and the import sheet's
+    // "<file> · 11 rows" line. The stamps, the alert, the history note and the import line are not drawn in the sample, so only the source guard sees them.
+    file: "Pricebook",
+    holes: ["pgAsOfText", "pgStoreT", "pgNoteText", "pgRecipeNote", "pgRecipeCap", "pgRecipeCol", "pgHistNote", "pgStaleText", "pgImp?.fileLine"],
+    lone: ["West store", "Prices are entered by hand or imported from a file. Last daily check 5:00 am: no price list to read."], // the recipe tab's three are behind the Recipe tab: the source guard sees them
+  },
+  {
     // A42c T0 re-pin (coordinator, 2026-12-12): the heading "East side", the map's street label, the order hint and "Times are Central." as holes.
     // The street label is aria-hidden and the board's other texts are bound already; no rule of the sample's sheets reaches a wrapper there.
     file: "Canvass-Phone",

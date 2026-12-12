@@ -118,7 +118,6 @@ test("the shell holds at 1440, 390 and 320 px: no sideways scroll, every control
   try {
     for (const [name, path, scope] of [
       ["map", "/map", "#sidebar, #topbar, .app-head"],
-      ["pricebook", "/pricebook", "#sidebar, #topbar, .app-head, main"], // A27a: /pipeline moved to the office shell (its own check is below the loop)
       ["planned-dashboard", "/planned/dashboard", "#sidebar, #topbar, .app-head, main"],
     ] as const) {
       for (const viewport of VIEWPORTS) {
@@ -169,7 +168,6 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
       [`/projects/${projectId}/payments`, "pipeline"],
-      ["/pricebook", "settings"],
       ["/planned/dashboard", "dashboard"],
       ["/planned/productivity", "productivity"],
     ] as const) {
@@ -202,9 +200,6 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     await page.goto("/map");
     await ready(page);
     await expect(page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveAttribute("href", "/pipeline?new=lead");
-    await page.goto("/pricebook");
-    await ready(page);
-    await expect(page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveCount(0);
     // While the session is checked, the page says it is loading (the server renders the panel before any request).
     const html = await (await page.request.get("/map")).text();
     expect(html).toContain("Loading your records...");

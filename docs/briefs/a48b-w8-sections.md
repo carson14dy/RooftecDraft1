@@ -8,7 +8,7 @@ Skill stack (DYT Brain, Skill stacks): Screen build
 On `/reports`, the Speed and quality section's three count parts that A48b left off (leads by source, quotes accepted of quotes approved, retired jobs by reason) draw from the W8 routes merged in PR 167 (`GET /api/counts/sources`, `/api/counts/quotes`, `/api/counts/retired`, `server/count-reports.ts`).
 
 ## Why
-A48b (PR 161) kept these parts off because no route answered them (`app/pages/reports/values.ts:129` `REPORTS_UNDRAWN`; open item "A48b (screen, 2026-12-12)"). PR 167 added the routes. The engine lane's queue (2026-12-12): no unheld, unblocked plan row exists (A39, A40, A44, A46 wait under Owner first; A38b needs Carson's Square account; A50 is the settings lane's), so the lane finishes its own A48 rows.
+A48b (PR 161) kept these parts off because no route answered them (`app/pages/reports/values.ts:129` `REPORTS_UNDRAWN`; open item "A48b (screen, 2026-12-12)"). PR 167 added the routes. The engine lane's queue (2026-12-12): no unheld, unblocked plan row exists (A39, A40, A44, A46 wait under Owner first; A38b (online payments) is built against a stand-in service but is a payment task whose lane is for the coordinator to say; A50 is the settings lane's), so the lane finishes its own A48 rows.
 
 ## Decisions (engine lane, 2026-12-12, recommended option, for Carson to overrule)
 - **Who:** only the full board (`may.reports` full: the Owner and an Admin) reads the three routes; a Reports Read keeps "Owner only" for the section with no request, as today. A 403 or failed read of one route is said in its own part, never drawn as empty, as the page's other parts do.
@@ -25,3 +25,9 @@ A48b (PR 161) kept these parts off because no route answered them (`app/pages/re
 ## Acceptance checks
 - [ ] `npm run typecheck`, `npm test`, `words:check`, `port:check`, `secrets:check`.
 - [ ] e2e `a48b-reports` and `t9-export` pass; CI pixel gate and canvas checks green (the `reports-*` pictures unchanged).
+
+## Where the build left the decisions (engine lane, 2026-12-12, at the done gate; for Carson to overrule)
+- A refused or failed read is said in a line under the board naming the part, with Retry for a failure; the part's own table is hidden. The part's heading stays (open item: a line under its own heading would read better).
+- The period reads "All time"; the routes are read with no period.
+- The design's sample sentence in the sources part ("12 Opportunity Leads") is hidden by place; jobs per source are not drawn (the markup has no place for them).
+- The pixel gate and canvas checks do not run for a live page under `app/pages/` (`scripts/ci-changes.mjs:80-95`: they test the sample build); the end-to-end spec proves the parts draw.

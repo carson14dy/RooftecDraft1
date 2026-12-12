@@ -50,7 +50,9 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
         expect(r.payload).toMatchObject({ projectId: e.projectId });
         expect(Object.keys(r.payload).sort()).toEqual(["installment", "jobNumber", "projectId"]);
         expect(keysOf(r.payload).filter((k) => MONEY_KEY.test(k))).toEqual([]);
-        expect(JSON.stringify(r.payload)).not.toMatch(/\$|\d{4}\.\d{2}|000/);
+        // projectId is a random UUID (checked above) and can hold "000" by chance; look for amounts in the other keys only.
+        const { projectId: _id, ...rest } = r.payload;
+        expect(JSON.stringify(rest)).not.toMatch(/\$|\d{4}\.\d{2}|000/);
       }
     });
 

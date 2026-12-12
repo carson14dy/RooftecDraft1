@@ -419,7 +419,7 @@ Open items (for Carson unless noted):
 ## A48b (screen, 2026-12-12)
 
 - **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
-- **Sections off:** the W8 counts and door counts (no engine route; see A48a's W8 item), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Sections off:** the W8 counts (engine routes on `claude/a48a-w8-counts`, PR 167; the board does not draw them yet) and door counts (A42), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
 - **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
 - **Records export in parts:** only part 1 downloads from this page, as from Settings.
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
@@ -433,4 +433,4 @@ Open items (for Carson unless noted):
 - **Ended members' names (Carson):** a member who has left but sold a counted job is listed by name to the Owner and an Admin; no rule settles it.
 - **Seller at approval (Carson):** the by-person row is the job's seller now; no history of `sold_by` is kept.
 - **Door counts per person (A42):** the fourth W8 count stays with the maps lane.
-- **The Reports board (screen):** its quotes, retired and sources sections stay off until a screen change draws these routes.
+- **The Reports board (screen):** its quotes, retired and sources sections stay off until a screen change draws these routes; in the sources row `leads` is every lead received and `jobs` the sold ones among them.

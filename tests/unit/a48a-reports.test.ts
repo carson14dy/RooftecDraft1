@@ -229,9 +229,9 @@ describe("A48a W8 reasonCounts and sourceCounts", () => {
   it("lists every reason in order with 0, and counts only listed reasons", () => {
     expect(reasonCounts(["a", "b", "c"], ["c", "c", "a", "x" as never])).toEqual({ rows: [{ reason: "a", count: 1 }, { reason: "b", count: 0 }, { reason: "c", count: 2 }], all: { count: 3 } });
   });
-  it("splits received projects into leads and jobs per source, never overlapping", () => {
+  it("counts every received project as a lead and the sold ones among them as jobs, per source", () => {
     const r = sourceCounts(["p", "q"], [{ source: "q", isJob: true }, { source: "q", isJob: false }, { source: "q", isJob: false }]);
-    expect(r.rows).toEqual([{ source: "p", leads: 0, jobs: 0 }, { source: "q", leads: 2, jobs: 1 }]);
-    expect(r.all).toEqual({ leads: 2, jobs: 1 });
+    expect(r.rows).toEqual([{ source: "p", leads: 0, jobs: 0 }, { source: "q", leads: 3, jobs: 1 }]);
+    expect(r.all).toEqual({ leads: 3, jobs: 1 });
   });
 });

@@ -227,16 +227,16 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     expect(rows.map((x) => x.source)).toEqual(["phone_call", "website_form", "ad", "referral", "word_of_mouth", "yard_sign", "repeat_customer", "neighbor_of_rooftec_job", "city_permit_record", "canvass", "booking", "storm_opportunity", "other"]);
     const by = Object.fromEntries(rows.map((x) => [x.source, [x.leads, x.jobs]]));
     expect(by).toMatchObject({
-      phone_call: [0, 1], // a1: an executed agreement is a job
+      phone_call: [1, 1], // a1: received, and a job (an executed agreement)
       website_form: [2, 0], // s1 and s2: still Leads; before, after and the deleted one are out
       referral: [1, 0], // b3: an approved, then voided quote and no agreement is a lead
       canvass: [1, 0], // sLost: retired before any quote, a lead
       yard_sign: [1, 0], // a project with only a draft quote is a lead
-      ad: [0, 1], // an executed agreement later cancelled, the project retired: still a job
+      ad: [1, 1], // received; an executed agreement later cancelled, the project retired: still a job
       other: [2, 0], // e1 (an accepted quote, no agreement) and s3 in one row, both leads
     });
     expect(rows.find((x) => x.source === "other")!.name).toBe("Other");
-    expect(r.body.all).toEqual({ leads: 7, jobs: 2 });
+    expect(r.body.all).toEqual({ leads: 9, jobs: 2 }); // every project received, and the two sold among them
     expect(JSON.stringify(r.body)).not.toMatch(/Typed secret source|Another typed name/);
   });
 

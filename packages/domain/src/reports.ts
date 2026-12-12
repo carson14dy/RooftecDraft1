@@ -182,12 +182,12 @@ export function reasonCounts<R extends string>(order: readonly R[], reasons: rea
   return { rows, all: { count: rows.reduce((n, r) => n + r.count, 0) } };
 }
 
-/** Projects received per source, in the order given: a job (jobs) once the project has an executed agreement, otherwise a lead (leads). The two never overlap. */
+/** Projects received per source, in the order given: leads counts every project received (the design's "leads received"), jobs counts those among them with an executed agreement; jobs is a subset of leads (final review: the board draws leads as all received). */
 export function sourceCounts<S extends string>(order: readonly S[], projects: readonly { source: S; isJob: boolean }[]): { rows: { source: S; leads: number; jobs: number }[]; all: { leads: number; jobs: number } } {
   const rows = order.map((source) => {
     const mine = projects.filter((p) => p.source === source);
     const jobs = mine.filter((p) => p.isJob).length;
-    return { source, leads: mine.length - jobs, jobs };
+    return { source, leads: mine.length, jobs };
   });
   return { rows, all: { leads: rows.reduce((n, r) => n + r.leads, 0), jobs: rows.reduce((n, r) => n + r.jobs, 0) } };
 }

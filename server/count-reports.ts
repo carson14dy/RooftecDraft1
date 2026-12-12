@@ -24,8 +24,8 @@ import { hoursOf } from "./inquiries";
  *   - Retired: status 'retired' dated by retired_at; 'completed' (a closed-out job, not a lost one) is left out.
  *   - Sources: "received" is created_at in the period. Here a "job" is a project with an executed agreement (not, as in the quotes report, one
  *     with an approved quote). A project is a job once it has an executed agreement (agreement.executed_at set, whatever
- *     happened after: a later cancellation still counted a sale), whatever its step now; everything else received is a lead (so a lead retired
- *     before any quote, or with only a draft, approved or accepted quote, stays a lead). The two do not overlap. "other" is one row; its typed
+ *     happened after: a later cancellation still counted a sale), whatever its step now (so a lead retired before any quote, or with only a
+ *     draft, approved or accepted quote, is not a job). `leads` counts every project received; `jobs` counts the ones among them that are jobs. "other" is one row; its typed
  *     text is never read. Every query also names the company (p.company_id = app_company_id()) behind row-level security.
  */
 

@@ -1,4 +1,4 @@
-import { businessMinutesBetween, businessTimer, cashEffect, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobReceivable, type LedgerMode, type Maybe, type PaymentEventKind, toCsvRow, wallClockTimer } from "@rooftec/domain";
+import { businessMinutesBetween, businessTimer, cashEffect, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, type PaymentEventKind, toCsvRow, wallClockTimer } from "@rooftec/domain";
 import { randomUUID } from "node:crypto";
 import type express from "express";
 import type pg from "pg";
@@ -7,7 +7,9 @@ import { type Action, type Actor, HttpError } from "./authorize";
 import type { BinaryHandler } from "./buildings/routes";
 import { type Handler } from "./http";
 import { hoursOf } from "./inquiries";
+import { loadJobProfit } from "./materials";
 import { loadLedger } from "./payment-ledger";
+import type { SettingsFor } from "./settings";
 import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
 
 /**
@@ -29,7 +31,7 @@ import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
  *     installment's balance is above zero, or unknown.
  *   - A job whose total is unknown (an amount unset) is listed with the reason and adds nothing to the company sum, which is then unknown too.
  *
- * A48a R3, the two timers (W1), from stored events only: GET /api/timers/by-job needs project.read and lists the Pipeline's own scope: every
+ * A48a R2: GET /api/margin/by-job (payment.read), see its route below. A48a R3, the two timers (W1), from stored events only: GET /api/timers/by-job needs project.read and lists the Pipeline's own scope: every
  * job that is not deleted (retired ones too), the same rows for every role that may read a project (Pipeline, A27a: job scope narrows writes and
  * amounts, not the list). Minutes only, no money. Also outside /reports, for the same reason as above.
  *   - firstContact: inquiry_received_at to first_contact_at in business minutes, by the Pipeline's own businessMinutesBetween with the company's
@@ -137,7 +139,7 @@ async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<st
   return lines.join("\r\n") + "\r\n";
 }
 
-export function registerReportRoutes(api: express.Router, route: Route, binaryRoute: (action: "payment.read", handler: BinaryHandler) => express.RequestHandler): void {
+export function registerReportRoutes(api: express.Router, route: Route, binaryRoute: (action: "payment.read", handler: BinaryHandler) => express.RequestHandler, deps: { settingsFor: SettingsFor }): void {
   // binaryRoute is not route(): the switch is checked before anything is read.
   api.get("/reports/cpa-export.csv", binaryRoute("payment.read", async (req, a, c) => {
     await requireRevenueTotals(c, a as Actor);
@@ -176,6 +178,32 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
       }
     }
     return { body: { buckets: countByAge(ages) } };
+  }));
+
+  // A48a R2: margin by job (payment.read, Owner/Admin). No company sum. A job is listed when it is not deleted and has an executed agreement.
+  api.get("/margin/by-job", route("payment.read", async (_req, _actor, c) => {
+    const settings = await deps.settingsFor(c);
+    const { rows } = await c.query<{ id: string; job_number: number }>(
+      `select p.id, p.job_number from project p
+        where p.deleted_at is null and exists (select 1 from agreement a where a.company_id = p.company_id and a.project_id = p.id and a.state = 'executed')
+        order by p.job_number`,
+    );
+    const jobs = [];
+    for (const p of rows) {
+      const profit = await loadJobProfit(c, p.id);
+      const m = jobMargin({ contract: profit.contract, direct: profit.costs.direct, exciseRate: settings.excise?.rate ?? null, overheadPct: settings.overhead });
+      jobs.push({
+        jobId: p.id,
+        jobNumber: formatJobNumber(p.job_number),
+        contractCents: m.contract.known ? m.contract.value.toString() : null,
+        directCostCents: m.direct.known ? m.direct.value.toString() : null,
+        exciseCents: m.excise.known ? m.excise.value.toString() : null,
+        overheadCents: m.overhead.known ? m.overhead.value.toString() : null,
+        marginCents: m.margin.known ? m.margin.value.toString() : null,
+        contract: cents(m.contract), direct: cents(m.direct), excise: cents(m.excise), overhead: cents(m.overhead), margin: cents(m.margin),
+      });
+    }
+    return { body: { jobs } };
   }));
 
   api.get("/timers/by-job", route("project.read", async (_req, actor, c) => {

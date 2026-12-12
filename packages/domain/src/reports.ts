@@ -2,7 +2,9 @@
 // The ledger rules stay in payments.ts: a receivable is read from ledgerSummary's per-installment figures, never recomputed from events.
 import { type InstallmentKind, type LedgerMode, type LedgerSummary, type PaymentEventKind, installmentPaid } from "./payments";
 import { satisfiesGate } from "./evidence";
-import type { Cents } from "./units";
+import { EXCISE_UNSET_MARGIN } from "./costs";
+import { mulDivHalfUp } from "./fixed";
+import { type Cents, HUNDRED_PERCENT, type Percent } from "./units";
 import { type Maybe, known, unknown } from "./unknown";
 
 /** One invoiced installment's unpaid balance: unknown while the installment amount is unset. */
@@ -104,3 +106,28 @@ export const CPA_EXPORT_COLUMNS: readonly string[] = [
   "job_number", "job_deleted", "agreement_state", "installment", "row_kind", "event_date", "mode", "payer_type", "tender", "reference",
   "amount_cents", "collected_direction", "collected_cents", "credited_cents", "owner_furnished",
 ];
+
+/** A48a R2: the reason the overhead line is unknown while PRC-5 is unset (no rate ships in code). */
+export const OVERHEAD_UNSET_MARGIN = "margin unknown: the overhead percentage is not set (PRC-5)";
+
+/** One job's margin, worked out line by line. Every line is a Maybe: unknown with its reason, never 0. */
+export interface JobMargin {
+  readonly contract: Maybe<Cents>;
+  readonly direct: Maybe<Cents>;
+  readonly excise: Maybe<Cents>;
+  readonly overhead: Maybe<Cents>;
+  readonly margin: Maybe<Cents>;
+}
+
+/**
+ * A48a R2, margin by job: contract less excise (MNY-4 rate of the contract) less the direct costs less overhead (PRC-5 percentage of
+ * the direct costs), each rounded half up to the cent. Unknown while the contract, the direct costs, MNY-4 or PRC-5 is unknown; the
+ * margin's reason names every missing part. May be negative.
+ */
+export function jobMargin(i: { readonly contract: Maybe<Cents>; readonly direct: Maybe<Cents>; readonly exciseRate: Percent | null; readonly overheadPct: Percent | null }): JobMargin {
+  const excise: Maybe<Cents> = !i.contract.known ? i.contract : i.exciseRate === null ? unknown(EXCISE_UNSET_MARGIN) : known(mulDivHalfUp(i.contract.value, i.exciseRate, HUNDRED_PERCENT));
+  const overhead: Maybe<Cents> = !i.direct.known ? i.direct : i.overheadPct === null ? unknown(OVERHEAD_UNSET_MARGIN) : known(mulDivHalfUp(i.direct.value, i.overheadPct, HUNDRED_PERCENT));
+  const reasons = [i.contract, i.direct, i.exciseRate === null ? unknown(EXCISE_UNSET_MARGIN) : known(0n), i.overheadPct === null ? unknown(OVERHEAD_UNSET_MARGIN) : known(0n)].flatMap((m) => (m.known ? [] : [m.reason]));
+  if (!i.contract.known || !i.direct.known || !excise.known || !overhead.known) return { contract: i.contract, direct: i.direct, excise, overhead, margin: unknown(reasons.join("; ")) };
+  return { contract: i.contract, direct: i.direct, excise, overhead, margin: known(i.contract.value - excise.value - i.direct.value - overhead.value) };
+}

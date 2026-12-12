@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { type InstallmentAmounts, type LedgerEvent, ledgerSummary, known, unknown } from "../../packages/domain/src";
-import { AGE_BUCKETS, countByAge, jobReceivable } from "../../packages/domain/src/reports";
+import { EXCISE_UNSET_MARGIN, type InstallmentAmounts, type LedgerEvent, ledgerSummary, known, unknown } from "../../packages/domain/src";
+import { AGE_BUCKETS, countByAge, jobMargin, jobReceivable, OVERHEAD_UNSET_MARGIN } from "../../packages/domain/src/reports";
 import fx09 from "../../fixtures/golden/fx09-installments.json";
 
 // A48a R1: receivables by job and the unpaid-invoices-by-age counts. Synthetic. FX09 holds no figure for an invoiced receivable (its
@@ -114,5 +114,56 @@ describe("A48a R4: cash effect of an export row", () => {
   it("the header is fixed", () => {
     expect(CPA_EXPORT_COLUMNS[0]).toBe("job_number");
     expect(CPA_EXPORT_COLUMNS).toHaveLength(15);
+  });
+});
+
+// A48a R2: margin by job. Synthetic rates: excise 2.5% (25000n in Percent units), overhead 10% (100000n).
+describe("A48a jobMargin", () => {
+  const EXCISE = 25_000n;
+  const OVERHEAD = 100_000n;
+  it("known: 10,000.00 contract, 6,000.00 direct: excise 250.00, overhead 600.00, margin 3,150.00", () => {
+    const m = jobMargin({ contract: known(1_000_000n), direct: known(600_000n), exciseRate: EXCISE, overheadPct: OVERHEAD });
+    expect(m).toEqual({ contract: known(1_000_000n), direct: known(600_000n), excise: known(25_000n), overhead: known(60_000n), margin: known(315_000n) });
+  });
+  it("rounds each line half up to the cent", () => {
+    // 1,000.20 x 2.5% = 25.005 -> 25.01; 400.10 x 10% = 40.010 -> 40.01
+    const up = jobMargin({ contract: known(100_020n), direct: known(40_010n), exciseRate: EXCISE, overheadPct: OVERHEAD });
+    expect(up.excise).toEqual(known(2_501n));
+    expect(up.overhead).toEqual(known(4_001n));
+    // 1,000.01 x 2.5% = 25.00025 -> 25.00; 400.04 x 10% = 40.004 -> 40.00
+    const down = jobMargin({ contract: known(100_001n), direct: known(40_004n), exciseRate: EXCISE, overheadPct: OVERHEAD });
+    expect(down.excise).toEqual(known(2_500n));
+    expect(down.overhead).toEqual(known(4_000n));
+    expect(down.margin).toEqual(known(100_001n - 2_500n - 40_004n - 4_000n)); // 53,497
+    expect(down.margin).toEqual(known(53_497n));
+  });
+  it("may be negative: 5,000.00 contract, 6,000.00 direct: 5,000 - 125 - 6,000 - 600 = -1,725.00", () => {
+    expect(jobMargin({ contract: known(500_000n), direct: known(600_000n), exciseRate: EXCISE, overheadPct: OVERHEAD }).margin).toEqual(known(-172_500n));
+  });
+  it("unknown contract: the margin carries the contract's reason, never 0", () => {
+    const m = jobMargin({ contract: unknown("no contract price"), direct: known(600_000n), exciseRate: EXCISE, overheadPct: OVERHEAD });
+    expect(m.margin).toEqual(unknown("no contract price"));
+    expect(m.excise).toEqual(unknown("no contract price"));
+    expect(m.overhead).toEqual(known(60_000n));
+  });
+  it("unknown direct cost: the margin carries its reason; excise still reads", () => {
+    const m = jobMargin({ contract: known(1_000_000n), direct: unknown("material cost not entered"), exciseRate: EXCISE, overheadPct: OVERHEAD });
+    expect(m.margin).toEqual(unknown("material cost not entered"));
+    expect(m.overhead).toEqual(unknown("material cost not entered"));
+    expect(m.excise).toEqual(known(25_000n));
+  });
+  it("MNY-4 unset: unknown with the excise reason", () => {
+    const m = jobMargin({ contract: known(1_000_000n), direct: known(600_000n), exciseRate: null, overheadPct: OVERHEAD });
+    expect(m.margin).toEqual(unknown(EXCISE_UNSET_MARGIN));
+    expect(m.excise).toEqual(unknown(EXCISE_UNSET_MARGIN));
+  });
+  it("PRC-5 unset: unknown with the overhead reason", () => {
+    const m = jobMargin({ contract: known(1_000_000n), direct: known(600_000n), exciseRate: EXCISE, overheadPct: null });
+    expect(m.margin).toEqual(unknown(OVERHEAD_UNSET_MARGIN));
+    expect(m.overhead).toEqual(unknown(OVERHEAD_UNSET_MARGIN));
+  });
+  it("several parts missing: the reason names each, in order", () => {
+    const m = jobMargin({ contract: known(1_000_000n), direct: unknown("no cost recorded"), exciseRate: null, overheadPct: null });
+    expect(m.margin).toEqual(unknown(`no cost recorded; ${EXCISE_UNSET_MARGIN}; ${OVERHEAD_UNSET_MARGIN}`));
   });
 });

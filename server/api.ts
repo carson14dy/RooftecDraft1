@@ -401,7 +401,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerSearchRoutes(api, route); // A20b: the shell's search box
   registerReviewRequestRoutes(api, route); // A37: the review request draft and its result
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word
-  registerReportRoutes(api, route, binaryRoute); // A48a R1: /receivables/* (Owner/Admin payment.read; the company sum only with the revenue switch on)
+  registerReportRoutes(api, route, binaryRoute, { settingsFor }); // A48a R1: /receivables/* (Owner/Admin payment.read; the company sum only with the revenue switch on)
   registerCommissionRoutes(api, route); // A15b: the commission record, the two rates, a job's lead type
 
   // ---------- properties, the map and address search (T6) ----------

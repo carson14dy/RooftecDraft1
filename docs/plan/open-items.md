@@ -446,7 +446,7 @@ Open items (for Carson unless noted):
 ## A48b (screen, 2026-12-12)
 
 - **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
-- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results (routes in A48a part 2, PR 174; the board does not draw them yet), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
 - **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
 - **Records export in parts:** only part 1 downloads from this page, as from Settings.
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
@@ -471,3 +471,7 @@ Open items (for Carson unless noted):
 - **Voided versions (Carson):** a voided quote or change-order version is not on the job's document list, so a fix against it is refused; a voided agreement's paper is listed, so a fix against it is taken. The rule follows the list.
 - **Purge (Carson):** a job with a fix line can never be deleted for good, as a job with a cost entry cannot.
 - **The Reports board (screen):** the fix log, the baseline and review-result sheets stay off until a screen change draws these routes.
+- **Both systems (Carson):** the spec keeps the fix log "in both systems" (`docs/spec/c-asphalt.md:199`); the table holds fixes to Rooftec-signed documents only, and the paper system's fixes are the baseline's count.
+- **Typed results (Carson):** the spec says the report is "never typed" (`docs/spec/c-asphalt.md:206`); the review results are typed by the Owner or an Admin, the restore drill and export among them, although the app stores those events (backup runs, exports).
+- **A withdrawn fix line still blocks the purge (Carson):** a job whose only fix line was withdrawn still cannot be deleted for good.
+- **Board parts with no route (coordinator):** coverage, draft against measured and the other W1 speed measures (sections entered, PDF approved, sent, signed, photo capture to durable) have no engine route; A48a's "every report number from a tested route" waits for them.

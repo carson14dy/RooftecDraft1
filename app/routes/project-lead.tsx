@@ -16,8 +16,8 @@ export function meta() {
 export const links = () => [{ rel: "stylesheet", href: page }];
 
 export default function ProjectLeadRoute() {
-  const { bag: office, openLogCall } = useOffice();
+  const { bag: office, m, openLogCall } = useOffice();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Lead office={office} openLogCall={openLogCall} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={viewer.timeZone} viewing={viewer.viewingAs !== null} />;
+  return <Lead office={office} toast={(text) => m.toast.show(text)} openLogCall={openLogCall} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={viewer.timeZone} viewing={viewer.viewingAs !== null} />;
 }

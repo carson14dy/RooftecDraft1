@@ -36,7 +36,8 @@ Checks were run locally after merging main `c26640e9`.
 | Integration: a43-*, t11-pricebook, a15-sweeps, a49-settings, a50-settings, a16b-view-as | 9 files; 95 passed. Then a43-* and a15-sweeps after the fixes: 51 passed |
 | Playwright: a43-pricebook, a49, a50, design-cream-3, t11 | 15 passed. a43-pricebook alone after the fixes: 6 passed |
 | Whole integration suite | Not run locally (out of memory). Runs in CI |
-| Pixel gate and canvas checks | Pending in CI |
+| After the done-gate fixes (main `a570319b` merged) | unit 4,219 passed (then the Jaran view-as case: bag test 36 passed); a43-* and a15-sweeps 52 passed (an identical retry gives one price event); e2e a43-pricebook 6 passed (lost reply on a price re-entry; abort then 502 then success on one key) |
+| CI on `c1efaefc` | 16 passed, 2 skipped (integration 3 shards, end-to-end, sample build smoke, pixel gate 2 shards, canvas checks 4 shards, Node 26 checks) |
 
 Defects found in review, all fixed and re-checked:
 
@@ -51,10 +52,18 @@ Defects found in review, all fixed and re-checked:
 
 No BLOCKER.
 
+Done gate, held once, then fixed:
+
+9. A retry after a lost reply was not proven recorded once on a keyed route, and a 5xx minted a new key: the key now stays until the server answers with a 2xx or 4xx; an integration test shows an identical retry gives one price event; the e2e drops a real reply on a price re-entry.
+10. Seeing prices hung on a write flag (`pgMayPrice = showsCosts && may.import`), so the Owner viewing as Jaran or a granted Sales saw no prices: new hole `pgSeePrice` (follows `showsCosts`); bag cases for both, the Jaran case as the General contractor.
+11. The screen-done claim: the pixel gate renders the sample build, so screen done is recorded as not measured.
+12. Pitch fields (LAB-2, LAB-4) accepted `$` and commas: `pitchOf`.
+
 ## Exit lines
 
 | Line | Result |
 |---|---|
-| Pixel gate, Pricebook board against page (both sizes, role cases) | Pending in CI |
+| Pixel gate, Pricebook cases (sample build, both sizes, role cases) | Passed in CI on `c1efaefc`: proves the re-pins kept the sample board; does not measure the production page |
+| Plan "Done when: screen done" | Not met, not measured (production page not compared; Suppliers and hidden conditions held). The A43 row stays open |
 | Parity test for Owner, Gabe, Eli, Jaran and the empty company | Passed locally (`a43-pricebook-parity`) |
 | Other rev 17 exit lines | Not run |

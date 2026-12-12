@@ -8,9 +8,9 @@ status: shipped
 ---
 # 2026-12-12 A43 Pricebook screen
 
-**Who:** coordinator (plan gate held once on six points, settled; done gate pending). Roles: Explore x3, builder x3, fixer x1, checker x1, reviewer x2, scribe.
+**Who:** coordinator (plan gate held once on six points, settled; done gate held once and settled). Roles: Explore x3, builder x3, fixer x1, checker x1, reviewer x2, scribe.
 **What:** the Pricebook page (plan A43, screen split off as A43b) is built on `claude/a43-pricebook-screen`. Flags come from the write routes' own checks, per line and per person. The old Cream page is retired. Cost $0.
-**When:** 2026-12-12, from main `c26640e9`, head `b65372b3`. Not committed or pushed by the scribe; PR pending. The pixel gate is pending in CI.
+**When:** 2026-12-12, from main `c26640e9` (main merged again, `a570319b`). PR #170. CI green on `c1efaefc`; the pixel gate renders the sample build, so screen done is not measured.
 **Where:** /home/user/a43-pb. Files:
 - app/pages/pricebook/ (Pricebook.tsx, bag.ts, data.ts, import.ts, repin-keys.ts, tabs.ts, words.ts, writes.ts), app/routes/pricebook.tsx, app/routes.ts, app/shell/links.ts
 - server/pricebook.ts, server/settings.ts
@@ -22,4 +22,4 @@ status: shipped
 - Import entry only with the import permission; LAB-5 refused by the import.
 - Standing price (Emergency tarp) is Owner/Admin only, read only when permitted.
 **Open for Carson:** Sales proposal flow for PRC-1 and PRC-2 (parked); suppliers read route; hidden-conditions read; the GET /pricebook/costs check.
-**Next:** the pixel gate result in CI, the done gate, the PR, then the A43 plan row.
+**Next:** the coordinator merges PR #170. The A43 plan row stays open (screen done not measured, Suppliers and hidden conditions held).

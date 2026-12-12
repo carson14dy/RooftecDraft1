@@ -143,7 +143,7 @@ describe("Products and prices, by role", () => {
   });
 
   it("seeing a price is split from changing one: showsCosts alone draws the prices, the book's `may` alone draws the write controls", () => {
-    // The Owner viewing as Jaran (Sales, no costs): states only, the note, no price. Viewing as a granted Sales (showsCosts true, `may` absent from the book or all off): the
+    // The Owner viewing as an ungranted Sales (no costs): states only, the note, no price. Viewing as a granted Sales (showsCosts true, `may` absent from the book or all off): the
     // price column and the line-name button, no Import/Add block, no Actions, no "state, not price" note.
     const noMay = (): BookV => {
       const b = book({ showsCosts: true }, NONE);
@@ -168,12 +168,24 @@ describe("Products and prices, by role", () => {
         expect(html, `${name} ${role}`).not.toContain("Enter price");
       }
     }
-    // The Owner viewing as Jaran: Jaran's book has no costs.
-    const jaran = bag({ role: "estimator", viewing: true, data: data({ book: book({ showsCosts: false }, NONE) }) });
-    expect(jaran).toMatchObject({ pgSales: true, pgSeePrice: false, pgMayPrice: false });
-    const jh = renderToString(createElement("div", null, Page(jaran)));
-    expect(jh).toContain("Prices are internal costs");
-    expect(jh).not.toContain("$38.90");
+    // The Owner viewing as an ungranted Sales: the book has no costs.
+    const gabe = bag({ role: "estimator", viewing: true, data: data({ book: book({ showsCosts: false }, NONE) }) });
+    expect(gabe).toMatchObject({ pgSales: true, pgSeePrice: false, pgMayPrice: false });
+    const gh = renderToString(createElement("div", null, Page(gabe)));
+    expect(gh).toContain("Prices are internal costs");
+    expect(gh).not.toContain("$38.90");
+    // The Owner viewing as Jaran (the General contractor): his book shows supplier prices (seesSupplierPrices: he holds pricebook.price), `may` absent while
+    // viewing: the prices draw, no write control, no "state, not price" note.
+    const noMayGc = noMay();
+    const jaran = bag({ role: "general_contractor", viewing: true, data: data({ book: noMayGc }) });
+    expect(jaran).toMatchObject({ pgSales: false, pgSeePrice: true, pgMayPrice: false });
+    expect(rowsOfBag(jaran)[0]).toMatchObject({ priceT: "$38.90 per bundle", hasPrice: true, canEnter: false });
+    const jh = renderToString(createElement("div", null, Page(jaran), PageAfter(jaran)));
+    expect(jh).toContain("$38.90");
+    expect(jh).not.toContain("Prices are internal costs");
+    expect(jh).not.toContain("Import prices");
+    expect(jh).not.toContain("+ Add product");
+    expect(jh).not.toContain("Enter price");
     // The write block still follows the flag: costs and `import` draw it, the Owner viewing as him included.
     const owner = bag({ viewing: true, data: data({ book: book({}, ALL) }) });
     expect(owner).toMatchObject({ pgSeePrice: true, pgMayPrice: true });

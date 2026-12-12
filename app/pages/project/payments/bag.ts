@@ -172,8 +172,9 @@ function loaded(i: PaymentsInput, head: Exclude<PageData["head"], string>): Bag 
     kitFrTabsList: JOB_TABS.filter(([k]) => mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, jobId) }, "payments", [])),
     ...(o ? {} : { kitFrTrack: [], kitFrStepName: "" }),
   };
-  // Unknown is not a fact: while the Overview is not read (loading, failed or denied) the funding line stays empty; "not chosen" is said only when the Overview was read and holds none.
-  const funding = !o ? "" : o.funding ? `Funding: ${o.funding}` : t("Funding: not chosen");
+  // Unknown is not a fact: while the Overview is not read (loading, failed or denied) the funding line stays empty. A read Overview with no funding says
+  // "unknown", as the Overview page does: no table stores a funding choice yet (server/project-overview.ts), so "not chosen" would state a decision nobody made.
+  const funding = !o ? "" : o.funding ? `Funding: ${o.funding}` : t("Funding: unknown");
   const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, pgOverHref: `/projects/${encodeURIComponent(jobId)}`, pgAgrHref: `/projects/${encodeURIComponent(jobId)}/agreement`, pgFunding: funding };
 
   if (!readsLedger(role)) return { ...common, ...otherRole(i, o ? { funding: o.funding ?? "" } : null, head.jobNumber) };
@@ -201,8 +202,9 @@ function otherRole(i: PaymentsInput, overview: { funding: string } | null, jobNu
   return {
     pgSales: true, pgWord: word,
     pgSalesFund: !!sch && !!overview,
-    // The design's "Contract {amount} · your job" line (pgSalesAmt) sits in the card below the schedule: Sales on their own job; no schedule entered reads "unknown".
-    pgSalesAmt: i.role === "estimator" && sent ? (sch ? dollarText(sumText(sch.map((x) => x.amount))) : t("unknown")) : "",
+    // The design's "Contract {amount} · your job" line (pgSalesAmt) draws only for Sales on their own job when the schedule card does not (the design's
+    // `mine && !seeSch`), so the contract never draws twice. With no schedule entered, Sales' read holds no contract, so it reads "unknown".
+    pgSalesAmt: i.role === "estimator" && sent && !sch ? t("unknown") : "",
     pgSalesYours: i.role === "estimator" && sent,
     pgSalesSch: { show: !!sch, rows, contract: sch ? tp("Contract {1}", dollarText(sumText(sch.map((x) => x.amount)))) : "", head: tp("Payment schedule, {1}", jobNumber) },
   };
@@ -343,6 +345,8 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   // ---- documents
   const docTitle = (d: PaymentDocumentView) => docName(d.kind, INST_WORD[d.installment]);
   const docs = p.documents.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // `amount` is null only on an invoice, by the table's rule (db/migrations/018_payment_documents.sql: an invoice has paid-to-date and due-now, a
+  // receipt and a credit memo always an amount), so an invoice line carries no amount rather than "unknown".
   const docRows = docs.map((d) => ({
     title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : ""].filter(Boolean).join(" · "),
     href: d.pdfUrl, aria: tp("Open the {1}", low(docTitle(d))), fp: tp("Fingerprint {1}…{2}", d.sha256.slice(0, 4), d.sha256.slice(-4)),

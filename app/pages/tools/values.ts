@@ -443,6 +443,13 @@ function shellKeys(office: Bag | undefined, pop: Pop | null, menuKey: (e: unknow
   };
 }
 
+/** A long address would size the Job select to its longest option and push Add off a phone screen: the option shows a short form. */
+const JOB_ADDR_MAX = 28;
+const jobAddr = (a: string): string => (a.length > JOB_ADDR_MAX ? a.slice(0, JOB_ADDR_MAX - 1).trimEnd() + "…" : a);
+
+/** Why a booking-type switch does nothing for this viewer (the generated switch has no disabled state, so the reason is drawn beside it). */
+const NO_SWITCH = "Only the Owner or an Admin can change this";
+
 export function toolsValues(input: ToolsInput): Bag {
   const { viewer, data } = input;
   const ui = input.ui ?? NO_TOOLS_UI;
@@ -471,7 +478,10 @@ export function toolsValues(input: ToolsInput): Bag {
       const j = ({ ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 } as Record<string, number>)[e.key ?? ""];
       if (j === undefined) return;
       e.preventDefault?.();
-      act.go?.(LIVE_TOOLS[j]!);
+      const next = LIVE_TOOLS[j]!;
+      act.go?.(next);
+      // The tablist pattern: the arrow moves focus with the selection, so the next key press starts on the new tab (the strip is roving-tabindex).
+      (e.currentTarget as { ownerDocument?: { getElementById?(id: string): { focus?(): void } | null } } | undefined)?.ownerDocument?.getElementById?.("pg-tab-" + next)?.focus?.();
     },
   }));
 
@@ -548,7 +558,7 @@ export function toolsValues(input: ToolsInput): Bag {
     pgTaskInput: (e: Ev) => act.taskInput?.(e.target?.value ?? ""), pgTaskAdd: addTask,
     pgTaskKey: (e: Ev) => { if (e.key === "Enter") { e.preventDefault?.(); addTask(); } },
     pgTaskJob: ui.taskJob,
-    pgTaskJobs: [{ v: "", label: "No job" }, ...data.jobs.map((j) => ({ v: j.number, label: j.number + " · " + (j.address || "no address yet") }))],
+    pgTaskJobs: [{ v: "", label: "No job" }, ...data.jobs.map((j) => ({ v: j.number, label: j.number + " · " + jobAddr(j.address || "no address yet") }))],
     pgTaskJobPick: (e: Ev) => act.pickJob?.(e.target?.value ?? ""),
     pgTaskDue: ui.taskDue, pgTaskDueIn: (e: Ev) => act.dueIn?.(e.target?.value ?? ""),
     pgTaskGroups: groups, pgTaskNone: !vis.length, pgIsList: true, pgIsQ: false,
@@ -750,7 +760,8 @@ function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneF
     pgECancel: (e?: { currentTarget?: unknown }) => { if (ev && !busy) act.cancelEvent?.(ev, e?.currentTarget); },
     pgEArrived: noop, pgERecord: noop, pgEResched: noop,
     pgTypes: !av ? [] : TYPES.map((t) => ({
-      name: KIND_WORD[t.type]!, meta: t.on ? "Bookable" : "Off the booking page", c: NEUTRAL, on: t.on ? "true" : "false", aria: KIND_WORD[t.type] + " bookable",
+      name: KIND_WORD[t.type]!, meta: (t.on ? "Bookable" : "Off the booking page") + (can.settings ? "" : " · " + NO_SWITCH), c: NEUTRAL, on: t.on ? "true" : "false",
+      aria: KIND_WORD[t.type] + " bookable" + (can.settings ? "" : ", " + NO_SWITCH),
       toggle: () => { if (can.settings) act.toggleType?.(t.type, !t.on); },
     })),
     pgLink: can.decide ? cal?.contactText ?? "" : "", pgCopyLabel: copyLabel, pgCopyAria: copyLabel, pgCopy: () => act.copyContact?.(),

@@ -5,9 +5,10 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
-// A34c: /projects/:id/payments-next on a seeded executed job, with the hold released. As the Owner the page draws the frame, the Order card and the
-// Pick list on the job's own orders, and nothing of the design's sample data. As the General contractor on his assigned job, Place order with a typed
-// price paid records the purchase (the price is read back from the server) and saves the delivery day. As Sales no price shows. Synthetic data only.
+// A34c: /projects/:id/payments-next on a seeded executed job. As the Owner the page draws the first-use schedule, then the schedule saved, a payment
+// recorded (read back from the server as a settled ledger event with its receipt), a progress invoice, a credit memo and an approved hand-over, with
+// nothing of the design's sample data and no send control, pay link or card field. The General contractor reads the line and no amount; Sales, not the
+// seller on this job, read the word and no ledger. Synthetic data only.
 // Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 240_000 });

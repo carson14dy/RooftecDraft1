@@ -122,7 +122,7 @@ function quiet(): Bag {
     pgHandRows: [], pgHandNone: true, pgHo: { what: [], none: true, to: [], x: "false", label: "" }, pgHandOpen: noop, pgHandSave: noop, pgHoX: "false", pgHoTitle: "",
     pgRm: { title: "" }, pgRemHand: noop, pgRemSkip: noop, pgRemLabel: "", pgPl: { title: "", how: [], code: false, cells: [], codeAria: "", noCode: true, label: "", last: "" }, pgLinkSend: noop, pgLinkDone: noop,
     // The rail
-    pgWait: [], pgWaitNone: true, pgWaitSome: false, pgWd: { rows: [], none: true, add: false, unknown: false, line: "", used: "", howGo: noop, howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false },
+    pgWait: [], pgWaitNone: true, pgWaitSome: false, pgWd: { rows: [], none: true, add: false, addGo: noop, unknown: false, line: "", used: "", howGo: noop, howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false },
     pgRf: { on: false, owed: "", due: "", restock: noop },
     // The project frame's own keys.
     kitFrOn: false, kitFrCrumb: "", kitFrCrumbHref: "", kitFrCrumbJob: "", kitFrCrumbTab: "", kitFrTitle: "", kitFrSub: "", kitFrActs: [], kitFrHasMore: false, kitFrMoreX: "false", kitFrMoreOpen: noop,
@@ -246,7 +246,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const pgIn: Record<string, (e: { target?: { value?: string } } | string) => void> = {};
   const pgErr: Record<string, string> = {};
   const pgBad: Record<string, string> = {};
-  for (const k of ["a0", "a1", "a2", "u0", "u1", "u2", "o0", "o1", "o2", "amt", "date", "tender", "ref", "why", "what", "inst", "payer", "how", "to", "text"]) {
+  for (const k of ["a0", "a1", "a2", "u0", "u1", "u2", "o0", "o1", "o2", "amt", "date", "tender", "ref", "why", "what", "inst", "payer", "how", "to", "text", "day", "note"]) {
     pgIn[k] = (e) => setF(k, typeof e === "string" ? e : e?.target?.value ?? "");
     pgErr[k] = ui.err[k] ?? "";
     pgBad[k] = ui.err[k] ? "true" : "false";
@@ -401,7 +401,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   });
   const L = p.lien;
   const lienUnknown = !L.lienDeadline.known;
-  const actName = ({ fol: t("Recording this entry"), ref: ui.followKind === "reversal" ? t("Recording a reversal") : t("Recording a refund"), sch: t("Saving the schedule"), pay: t("Recording a payment"), inv: t("Creating an invoice"), cred: t("Creating a credit memo"), hand: t("Saving a hand-over") } as Record<string, string>)[open] ?? "";
+  const actName = ({ fol: t("Recording this entry"), ref: ui.followKind === "reversal" ? t("Recording a reversal") : t("Recording a refund"), sch: t("Saving the schedule"), pay: t("Recording a payment"), inv: t("Creating an invoice"), cred: t("Creating a credit memo"), wd: t("Recording a work day"), hand: t("Saving a hand-over") } as Record<string, string>)[open] ?? "";
   const online = i.online !== false;
   const first = !sched && events.length === 0;
   // The two buttons on the frame (the design's pgFrameActs): Create invoice first while nothing is recorded and an installment has none, then Record payment. A cancelled agreement has neither.
@@ -454,11 +454,31 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     pgFx: follow.fx, pgFollowSave: act.save, pgRefundSave: act.save, pgRf: refundCard,
     pgWait: waits, pgWaitNone: !waits.length, pgWaitSome: waits.length > 0,
     pgWd: {
-      rows: L.workDays.map((w) => ({ day: dayText(w.day), note: w.note ?? "", hasNote: !!w.note, struck: w.superseded, live: !w.superseded, fix: false, fixAria: "", fixGo: noop })), none: !L.workDays.length, add: false,
+      rows: L.workDays.map((w) => {
+        const day = dayText(w.day);
+        const fix = manage && !w.superseded;
+        return { day, note: w.note ?? "", hasNote: !!w.note, struck: w.superseded, live: !w.superseded, fix, fixAria: fix ? tp("Correct the work day {1}", day) : "", fixGo: fix ? () => act.open("wd", { f: { day }, workFix: w.id }) : noop };
+      }), none: !L.workDays.length, add: manage, addGo: () => act.open("wd", { f: {} }),
       unknown: lienUnknown, line: L.lienDeadline.known ? tp("Last day of work {1} · Lien deadline {2}", L.lastWorkDay.known ? dayText(L.lastWorkDay.value) : t("not recorded"), dayText(L.lienDeadline.value)) : "", used: L.lienDeadline.known ? L.lienDeadlineLabel : "",
       howGo: () => act.go("/settings"), howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false,
     },
-    shp: { PG61: open === "sch", PG62: open === "pay", PG65: open === "inv", PG66: open === "cred", PG67: open === "hand", PG63: open === "fol", PG64: open === "ref", PG69: false, PGPAY: false, PGCLAIM: false }, shCloseBtn: act.close, shScrim: act.close,
+    ...workSheet(i, L, ui, pgIn, pgErr, pgBad, F, busy, online, readsOk, actName),
+    shp: { P68: open === "wd", PG61: open === "sch", PG62: open === "pay", PG65: open === "inv", PG66: open === "cred", PG67: open === "hand", PG63: open === "fol", PG64: open === "ref", PG69: false, PGPAY: false, PGCLAIM: false }, shCloseBtn: act.close, shScrim: act.close,
+  };
+}
+
+/** The work-day sheet (P-68, the shell's own sheet): the keys it reads, drawn only while it is open. The server's sentence for a refusal shows under the day. */
+function workSheet(i: PaymentsInput, L: Executed["lien"], ui: UiState, pgIn: Record<string, (e: { target?: { value?: string } } | string) => void>, pgErr: Record<string, string>, pgBad: Record<string, string>, F: Record<string, string>, busy: boolean, online: boolean, readsOk: boolean, actName: string): Bag {
+  const on = ui.sheet === "wd";
+  if (!on) return { kitOn: { P68: false } };
+  const row = ui.workFor ? L.workDays.find((w) => w.id === ui.workFor && !w.superseded) : undefined;
+  const fix = !!ui.workFor;
+  return {
+    kitOn: { P68: true }, kitSheetS: true, kitSheetId: "P-68", kitSheetTitle: fix ? t("Correct a work day") : t("Add a work day"), kitSheetW: "width:420px", kitCloseAria: t("Close the work day"),
+    kitWd: { fix, old: row ? dayText(row.day) : "", now: tp("Lien deadline now: {1}", L.lienDeadline.known ? dayText(L.lienDeadline.value) : t("unknown")), label: busy ? t("Saving…") : fix ? t("Correct") : t("Add") },
+    kitF: F, kitIn: { day: pgIn.day!, note: pgIn.note! }, kitBad: { day: pgBad.day! }, kitErr: { day: pgErr.day || ui.msg },
+    kitWdSave: i.act.save, kitOffHold: busy || !online || !readsOk,
+    kitOffLine: !online ? tp("{1} needs a connection. Nothing was saved.", actName) : !readsOk ? UNREAD_LINE : "",
   };
 }
 

@@ -6,6 +6,7 @@ import { dollars } from "@rooftec/domain";
 
 import { INSTALLMENTS, amountText, newPaymentBody, recordOutcome, relatedPaymentBody, rowActions, scheduleRequest, scheduleSum } from "../../../components/payments/payments-view";
 import type { EventView, InstallmentKind, PayerType, PaymentsData as PaymentsBody, RowAction } from "../../../components/payments/payments-view";
+import { dayText } from "../../../shell/ProjectFrame";
 import type { AgreementPageData, DeliveryView } from "./data";
 import type { FollowKind, Sheet } from "./ui";
 import { t, tp } from "./words";
@@ -61,7 +62,7 @@ export function followAction(events: readonly EventView[], id: string, kind: str
 }
 
 export interface Env {
-  ui: { sheet: Sheet; f: Record<string, string>; creditFor: string; followFor?: string; followKind?: FollowKind | "" };
+  ui: { sheet: Sheet; f: Record<string, string>; creditFor: string; followFor?: string; followKind?: FollowKind | ""; workFor?: string };
   /** The Owner's or an Admin's read, with an executed or cancelled agreement. */
   p: Extract<PaymentsBody, { agreement: { id: string } }>;
   a: AgreementPageData;
@@ -72,7 +73,7 @@ export interface Env {
 }
 
 export type Plan =
-  | { ok: true; method: "POST"; path: string; body: Record<string, unknown>; kind: Sheet; inst?: string; amount?: string; follow?: FollowKind }
+  | { ok: true; method: "POST"; path: string; body: Record<string, unknown>; kind: Sheet; inst?: string; amount?: string; follow?: FollowKind; day?: string }
   | { ok: false; err: Record<string, string>; msg: string };
 
 const bad = (err: Record<string, string>, msg = ""): Plan => {
@@ -195,6 +196,21 @@ export function planSheet(e: Env): Plan {
       const body = { idempotencyKey: e.key, ...relatedPaymentBody(entry, a.kind, { amount, occurredOn: day!, tender: tender || null, reference: null }) };
       return { ok: true, method: "POST", path: `/api/agreements/${agreementId}/payments`, body, kind: e.ui.sheet, inst: INST_WORD[entry.installment], amount, follow: a.kind };
     }
+    case "wd": {
+      // A work day (P-68): the contractor's own day, added or corrected. The server decides the rest (between the executed day and today; one correction per row).
+      const fixId = e.ui.workFor ?? "";
+      const days = e.p.lien.workDays;
+      if (fixId && !days.some((w) => w.id === fixId && !w.superseded)) return bad({}, t("This work day has changed since the page was read, so nothing was recorded. Close this and look at the list again."));
+      const typed = (f.day ?? "").trim();
+      const day = parseDay(typed, e.today);
+      if (!day) return bad({ day: t("Enter the day, like Thu Nov 12.") });
+      if (day > e.today) return bad({ day: t("A work day cannot be in the future.") });
+      if (days.some((w) => !w.superseded && w.id !== fixId && w.day === day)) return bad({ day: t("That day is already on the list.") });
+      const note = (f.note ?? "").trim();
+      if ([...note].length > 500) return bad({}, t("The note is at most 500 characters."));
+      const body = { idempotencyKey: e.key, day, ...(fixId ? { correctsId: fixId } : {}), ...(note ? { note } : {}) };
+      return { ok: true, method: "POST", path: `/api/agreements/${agreementId}/work-days`, body, kind: "wd", day };
+    }
     default:
       return bad({}, "");
   }
@@ -244,7 +260,7 @@ function refusal(r: { status: number; body: any }): Outcome {
   const message = String(r.body?.message ?? t("The server refused it."));
   if (r.status === 409 && r.body?.error === "schedule_moved") return { done: false, notice: "", msg: message, reload: true };
   const field = r.body?.field ? String(r.body.field) : "";
-  const key = { amount: "amt", occurredOn: "date", tender: "tender", reference: "ref", reason: "why" }[field];
+  const key = { amount: "amt", occurredOn: "date", tender: "tender", reference: "ref", reason: "why", day: "day", note: "day" }[field];
   return { done: false, notice: "", msg: message, ...(key ? { err: { [key]: message } } : {}), reload: r.status === 409 };
 }
 
@@ -274,6 +290,12 @@ export async function runSheet(f: Fetch, plan: Extract<Plan, { ok: true }>): Pro
       return { done: true, notice: t("Invoice created") };
     case "cred":
       return { done: true, notice: t("Credit memo created") };
+    case "wd": {
+      // The lien deadline is the server's answer; an unknown one reads unknown.
+      const dl = r.body?.lien?.lienDeadline;
+      const day = dayText(plan.day ?? "");
+      return { done: true, notice: dl?.known ? tp("Work day {1} recorded. Lien deadline {2}, provisional.", day, dayText(String(dl.value))) : tp("Work day {1} recorded. Lien deadline unknown.", day) };
+    }
     default:
       return { done: true, notice: t("Hand-over saved as a draft") };
   }

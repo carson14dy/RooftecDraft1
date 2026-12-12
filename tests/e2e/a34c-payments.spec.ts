@@ -275,6 +275,38 @@ test("the Owner refunds part of the settled deposit from its ledger row, and the
   }
 });
 
+test("the Owner adds a work day from the lien card, and the server's lien read has it", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 9);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const before = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    const day = centralDay(0);
+    await page.goto(`/projects/${projectId}/payments-next`);
+    await page.getByRole("button", { name: "Add a work day…" }).click();
+    await expect(page.getByRole("dialog", { name: "Add a work day" })).toBeVisible();
+    // A day the page can read is the only one sent; a future day is held on the page.
+    await page.locator("#kit-f-day").fill(centralDay(2));
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText("A work day cannot be in the future.");
+    expect(((await call("GET", `/api/projects/${projectId}/payments`)).body.lien.workDays as unknown[]).length).toBe(before.lien.workDays.length);
+    await page.locator("#kit-f-day").fill(day);
+    await page.locator("#kit-f-note").fill("Tear-off, synthetic");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const after = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    expect(after.lien.workDays).toHaveLength(before.lien.workDays.length + 1);
+    expect(after.lien.workDays.at(-1)).toMatchObject({ day, note: "Tear-off, synthetic", correctsId: null, superseded: false });
+    expect(after.lien.lastWorkDay).toEqual({ known: true, value: day });
+    await expect(page.getByRole("list", { name: "Work days" })).toContainText("Tear-off, synthetic");
+    // Nothing of the proposed day is drawn.
+    for (const s of ["Accept", "Return…", "A proposed day does not move"]) await expect(page.getByText(s, { exact: true })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("the General contractor reads the line and no amount; Sales read the word", async ({ browser }) => {
   const g = await signedIn(browser, gc, 4);
   try {

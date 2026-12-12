@@ -11,6 +11,7 @@ import type { MemberRole } from "../../../lib/viewer";
 import { useOnline } from "../../../shell/hooks";
 import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
+import { Sheets } from "../../../ui/generated/_shell/Sheets";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
@@ -18,7 +19,7 @@ import { moveDelivery, type Outcome, planSheet, runSheet } from "./save";
 import { t } from "./words";
 
 /** The heading each sheet puts focus on when it opens. */
-const FOCUS: Record<string, string> = { sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h", fol: "pg-63-h", ref: "pg-64-h" };
+const FOCUS: Record<string, string> = { sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h", fol: "pg-63-h", ref: "pg-64-h", wd: "kit-sheet-s-h" };
 
 export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
@@ -75,7 +76,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
       menuKey: () => {},
       open: (sheet, init) => {
         key.current = newKey();
-        setUi((u) => ({ ...NO_UI, filter: u.filter, sheet, f: init?.f ?? {}, creditFor: init?.creditFor ?? "", followFor: init?.follow?.id ?? "", followKind: init?.follow?.kind ?? "" }));
+        setUi((u) => ({ ...NO_UI, filter: u.filter, sheet, f: init?.f ?? {}, creditFor: init?.creditFor ?? "", followFor: init?.follow?.id ?? "", followKind: init?.follow?.kind ?? "", workFor: init?.workFix ?? "" }));
       },
       close: () => setUi((u) => ({ ...NO_UI, filter: u.filter })),
       field: (k, v) => {
@@ -151,7 +152,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
           </button>
         </div>
       ) : null}
-      {host ? createPortal(<div data-sh-words style={{ display: "contents" }}>{PageAfter(v)}</div>, host) : null}
+      {host ? createPortal(<div data-sh-words style={{ display: "contents" }}>{PageAfter(v)}{v.shp?.P68 ? Sheets(v) : null}</div>, host) : null}
     </div>
   );
 }

@@ -266,7 +266,13 @@ test("the typed-price sheet approves with a typed valid-until day (CLK-10 unset:
   const { ctx, page } = await signedIn(browser, owner, 9);
   try {
     await page.goto(quotePath(jobs.tp!));
-    await prepare(page, 1);
+    // Version 1 carries a typed work-not-included line; the typed-price version after it must keep it, not print "None listed."
+    await page.getByRole("button", { name: "Prepare version 1…" }).click();
+    const first = dialog(page, "Prepare version 1");
+    await first.locator("#pg-f-ni").fill("Gutters and downspouts");
+    await first.getByRole("button", { name: "Prepare version 1", exact: true }).click();
+    await expect(first).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
     await page.getByRole("button", { name: /^Or set a final price yourself/ }).click();
     await page.locator("#pg-f-price").fill("11,000.00");
     // No day typed and the price-hold days unset: the fold says the day is required, and nothing is sent.
@@ -286,6 +292,11 @@ test("the typed-price sheet approves with a typed valid-until day (CLK-10 unset:
     const q = await ok("GET", `/api/projects/${jobs.tp}/quote`, undefined, 200);
     const approved = (q.versions as Array<{ state: string; validUntil: { known: boolean; value?: string } }>).find((v) => v.state === "approved");
     expect(approved?.validUntil).toEqual({ known: true, value: validUntil });
+    const typedVersion = (q.versions as Array<{ id: string; state: string }>).find((v) => v.state === "approved")!;
+    const d = await ok("GET", `/api/quote-versions/${typedVersion.id}`, undefined, 200);
+    expect(d.view.pricing.mode).toBe("final-entered");
+    expect(d.view.workNotIncluded.typed).toEqual(["Gutters and downspouts"]);
+    expect(JSON.stringify(d.customerPreview.lines)).toContain("Gutters and downspouts");
   } finally {
     await ctx.close();
   }

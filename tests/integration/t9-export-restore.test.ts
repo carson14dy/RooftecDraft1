@@ -211,7 +211,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
         "schedule_entry", "permit", "site_review", "work_order_version", "work_order_acceptance", "supplier", "material_order",
         "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "material_receipt", "cost_entry", "readiness_signoff", "project", "punch_item", "closeout_check", "inspection_answer", "inspection_finding", "hidden_condition", "inspection_photo", "project_waste",
         "completion_record", "closeout_document", "warranty_record", "team", "role_permission", "member_permission", "word_change", "job_counter", "project_step_entered", "inquiry", "business_hours", "notification", "notification_choice", "tool_list", "tool_task", "tool_note", "project_gc_assignment", "commission_rate", "project_lead_type", "commission_line", "revenue_visibility", "project_sales_language_change", "calendar_event", "booking_request", "booking_availability", "company_booking_value", "website_visit_day",
-        "territory", "city_tag_change", "city_refresh_run", "city_export_upload", "city_permit_export", "setting_value", "custom_rate", "company_legal_value", "company_support_value", "support_message", "price_import", "standing_price"];
+        "territory", "city_tag_change", "city_refresh_run", "city_export_upload", "city_permit_export", "setting_value", "custom_rate", "company_legal_value", "company_support_value", "support_message", "price_import", "standing_price", "paperwork_fix", "pilot_baseline", "pilot_review_result"];
       // Stored bytes go in quotes/, agreements/ and payments/ as files; a link token's hash never leaves the server.
       const asFiles: Record<string, string> = {
         estimate_document: "pdf", agreement_document: "pdf", agreement_return_file: "bytes", signed_link: "token_sha256", payment_document: "pdf",
@@ -723,6 +723,30 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
   let w: World;
   let files: Record<string, Uint8Array>;
   let manifest: any;
+  // A48a part 2 (migration 170): the pilot records, written through their routes on the executed job below.
+  const pilot = { jobId: "", doc: { id: "", title: "" }, lineId: "", withdrawalId: "", baselineId: "", reviewId: "" };
+  const REASON = "Logged on the wrong job";
+  /** An RFC 4180 reader: quoted cells, doubled quotes, CRLF lines. Rows come back keyed by the header, an empty cell as "". */
+  function csvRows(text: string): Array<Record<string, string>> {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let cell = "";
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i]!;
+      if (quoted) {
+        if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (ch === '"') quoted = false;
+        else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ",") { row.push(cell); cell = ""; }
+      else if (ch === "\r" && text[i + 1] === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; i++; }
+      else cell += ch;
+    }
+    expect(cell === "" && row.length === 0, "the file ends with CRLF").toBe(true);
+    const [head, ...rest] = rows;
+    return rest.map((r) => Object.fromEntries(head!.map((h, i) => [h, r[i] ?? ""])));
+  }
   const A11_TABLES = ["supplier", "material_order", "material_order_line", "material_order_setting", "material_event", "supplier_cost_event", "material_receipt", "cost_entry", "readiness_signoff"];
 
   async function download(): Promise<Uint8Array> {
@@ -790,6 +814,22 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     expect(g.status, JSON.stringify(g.body)).toBe(200);
     const signed = await post(`/api/projects/${pid}/readiness-signoffs`, { idempotencyKey: key("sign"), expectedFactsSha256: g.body.factsSha256 });
     expect(signed.status, JSON.stringify(signed.body)).toBe(201);
+    // a paperwork fix line on the job's signed agreement, its withdrawal, a baseline and a review result
+    pilot.jobId = pid;
+    const doc = ((await w.request(w.ownerA, "GET", `/api/projects/${pid}/documents`)).body.documents as Array<{ id: string; kind: string; title: string }>).find((d) => d.kind === "agreement")!;
+    pilot.doc = { id: doc.id, title: doc.title };
+    const fix = await post("/api/pilot/fixes", { idempotencyKey: key("fix"), projectId: pid, documentId: doc.id, what: "Wrong roof area, on the quote", minutes: 20 });
+    expect(fix.status, JSON.stringify(fix.body)).toBe(201);
+    pilot.lineId = fix.body.fix.id;
+    const wd = await post("/api/pilot/fixes/withdraw", { idempotencyKey: key("wd"), fixId: pilot.lineId, reason: REASON });
+    expect(wd.status, JSON.stringify(wd.body)).toBe(201);
+    pilot.withdrawalId = wd.body.fix.id;
+    const bl = await post("/api/pilot/baseline", { idempotencyKey: key("bl"), fixes: 3, arriveMinutes: 200, roofMinutes: 310, officeMinutes: 80, photosDocuments: 35 });
+    expect(bl.status, JSON.stringify(bl.body)).toBe(201);
+    pilot.baselineId = bl.body.baseline.id;
+    const rv = await post("/api/pilot/reviews", { idempotencyKey: key("rv"), figure: "wipe", result: "passed", checkedOn: "2026-01-02", checkedBy: "Carson, \"the owner\"", note: "Synthetic note" });
+    expect(rv.status, JSON.stringify(rv.body)).toBe(201);
+    pilot.reviewId = rv.body.review.id;
     files = unzipSync(await download());
     manifest = JSON.parse(strFromU8(files["manifest.json"]!));
   }, 300_000);
@@ -820,6 +860,36 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
     expect(strFromU8(files["csv/material_receipt.csv"]!)).toContain("10700");
   });
 
+  it("exports the pilot records: the fix line, its withdrawal, the baseline and the review result, in seq order, each with its row count", () => {
+    for (const [table, rows] of [["paperwork_fix", 2], ["pilot_baseline", 1], ["pilot_review_result", 1]] as const) {
+      expect(manifest.files.find((f: { table?: string }) => f.table === table)?.rows, table).toBe(rows);
+      expect(files[`csv/${table}.csv`], table).toBeDefined();
+      const read = csvRows(strFromU8(files[`csv/${table}.csv`]!));
+      expect(read, table).toHaveLength(rows);
+      const seqs = read.map((r) => Number(r.seq));
+      expect(seqs, `${table} in seq order`).toEqual([...seqs].sort((a, b) => a - b));
+      expect(new Set(seqs).size, `${table} seq is unique`).toBe(rows);
+      for (const r of read) expect([r.company_id, r.created_by, r.created_at, r.created_xact, r.idempotency_key, r.request_sha256].every((v) => v !== ""), table).toBe(true);
+    }
+    const [line, withdrawal] = csvRows(strFromU8(files["csv/paperwork_fix.csv"]!));
+    expect(Number(line!.seq)).toBeLessThan(Number(withdrawal!.seq));
+    expect(line).toMatchObject({
+      id: pilot.lineId, project_id: pilot.jobId, withdraws_id: "", document_kind: "agreement", document_id: pilot.doc.id, document_label: pilot.doc.title,
+      what: "Wrong roof area, on the quote", minutes: "20", reason: "",
+    });
+    expect(pilot.doc.title).not.toBe("");
+    // the withdrawal names the line and carries nothing of a line: its columns are empty, not zero
+    expect(withdrawal).toMatchObject({
+      id: pilot.withdrawalId, project_id: pilot.jobId, withdraws_id: pilot.lineId, document_kind: "", document_id: "", document_label: "", what: "", minutes: "", reason: REASON,
+    });
+    expect(csvRows(strFromU8(files["csv/pilot_baseline.csv"]!))[0]).toMatchObject({
+      id: pilot.baselineId, fixes: "3", arrive_minutes: "200", roof_minutes: "310", office_minutes: "80", photos_documents: "35",
+    });
+    expect(csvRows(strFromU8(files["csv/pilot_review_result.csv"]!))[0]).toMatchObject({
+      id: pilot.reviewId, figure: "wipe", result: "passed", checked_on: "2026-01-02", checked_by_name: 'Carson, "the owner"', note: "Synthetic note",
+    });
+  });
+
   describe.skipIf(!process.env.PG_DUMP && !has("pg_dump"))("isolated restore", () => {
     it("keeps the A11 rows and their relationships", async () => {
       const u = new URL(ADMIN_URL!);
@@ -842,6 +912,15 @@ describe.skipIf(!hasDatabase)("A11: materials, costs and readiness in the record
         for (const table of [...A11_TABLES, "material_day"]) {
           expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBeGreaterThanOrEqual(1);
         }
+        // the pilot records restore with their ids, seq and the withdrawal's pointer at its line
+        for (const [table, rows] of [["paperwork_fix", 2], ["pilot_baseline", 1], ["pilot_review_result", 1]] as const) {
+          expect(report.tables.find((t) => t.table === table)?.restoredRows, table).toBe(rows);
+          const same = (p: pg.Pool) => p.query(`select id, seq::text as seq from ${table} order by seq`).then((r) => r.rows);
+          expect(await same(restored), table).toEqual(await same(w.pool));
+        }
+        const pointers = await restored.query("select wd.id, wd.withdraws_id, l.id as line_id, l.seq::text as line_seq, wd.seq::text as wd_seq from paperwork_fix wd join paperwork_fix l on l.id = wd.withdraws_id");
+        expect(pointers.rows).toEqual([{ id: pilot.withdrawalId, withdraws_id: pilot.lineId, line_id: pilot.lineId, line_seq: expect.any(String), wd_seq: expect.any(String) }]);
+        expect(Number(pointers.rows[0].line_seq)).toBeLessThan(Number(pointers.rows[0].wd_seq));
         const unknownCost = await restored.query("select amount_cents, unknown_reason from cost_entry where line_key = 'dump'");
         expect(unknownCost.rows).toEqual([{ amount_cents: null, unknown_reason: "quote not in" }]);
         const fixed = await restored.query("select c.amount_cents, c.kind, o.amount_cents as original_cents, o.id is not null as names_original from cost_entry c left join cost_entry o on o.id = c.corrects_id where c.line_key = 'cleanup' and c.corrects_id is not null");

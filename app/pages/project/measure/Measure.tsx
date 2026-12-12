@@ -21,6 +21,7 @@ import { corFields, edgeFields, type Fields, findFields, findSection, hcFields, 
 import { t, tp } from "./words";
 import { type JobPhoto, linkPhoto, type LinkTarget, listPhotos, photoLine, recordAnswer } from "./writes-inspection";
 import { type Done, isStale, newTicket, setSectionScope, type Ticket } from "./writes-measure";
+import { StatusLine } from "../../../ui/StatusLine";
 
 const DIALOG_FOCUS: Record<string, string> = { "PG-SEC": "pg-sec-sh", "PG-COR": "pg-cor-h", "PG-RET": "pg-ret-h", "PG-STR": "pg-str-h", "PG-EDGE": "pg-edge-h", "PG-NOTE": "pg-note-h", "PG-FIND": "pg-find-h", "PG-HC": "pg-hcs-h" };
 
@@ -284,11 +285,7 @@ export function Measure({ office, jobId, role, timeZone }: { office: Bag; jobId:
           {t("Loading the job…")}
         </p>
       ) : null}
-      {status ? (
-        <p className="kit-p" role="status">
-          {status}
-        </p>
-      ) : null}
+      <StatusLine text={status} />
       {Page(v)}
       {host
         ? createPortal(

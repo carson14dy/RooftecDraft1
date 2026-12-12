@@ -420,3 +420,12 @@ export function phoneValues(i: PhoneInput): Bag {
     pgAskYes: () => { if (i.askId) i.act.askYes(i.askId); },
   };
 }
+
+/**
+ * The notice after a send. "Back online." belongs only to a send that follows a time the phone was offline (or could not reach the server);
+ * an online save keeps its own saved message. A result the server holds is told either way.
+ */
+export function syncNotice(sum: { sent: number; held: number }, wasOffline: boolean): { backOnline: boolean } | null {
+  if (sum.sent > 0 || sum.held > 0) return wasOffline || sum.held > 0 ? { backOnline: wasOffline } : null;
+  return null;
+}

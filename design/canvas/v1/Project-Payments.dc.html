@@ -1233,7 +1233,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="pg-cols">
 <div class="pg-main">
 <section class="sv-card sv-sf" aria-labelledby="pg-ho-h" data-s="handovers">
-<div class="sv-hdr"><h2 id="pg-ho-h" class="sv-h2">Hand-overs</h2><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-expanded="{{pgHoX}}" onClick="{{pgHandOpen}}">Hand over in person…</button></div>
+<div class="sv-hdr"><h2 id="pg-ho-h" class="sv-h2">Hand-overs</h2><sc-if value="{{pgHo.on}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-expanded="{{pgHoX}}" onClick="{{pgHandOpen}}">Hand over in person…</button></sc-if></div>
 <p class="kit-p kit-muted">Each hand-over starts as a draft Carson approves, then is marked handed. Reminders never go out by themselves.</p>
 <sc-if value="{{pgHandNone}}" hint-placeholder-val="{{false}}"><p class="pg-line">Nothing to hand over yet.</p></sc-if>
 <ul class="pg-list" aria-label="Hand-overs"><sc-for list="{{pgHandRows}}" as="r" hint-placeholder-count="1"><li class="pg-lr">
@@ -9280,7 +9280,7 @@ this.kitDone(state === 'Handed' ? 'Reminder handed over · ' + SS.pgRemFor.toLow
 const hOpts = full ? this.pgHandOpts(m) : [], cts = this.kitContacts(id);
 const pgHo = { what: hOpts.map((o) => ({ label: o.label, pressed: F.what === o.v ? 'true' : 'false', pick: () => setF({ what: o.v }, 'what') })), none: !hOpts.length,
 to: cts.map((c) => ({ label: c.name, checked: F['to:' + c.name] ? 'true' : 'false', pick: () => this.setState({ pgF: Object.assign({}, S().pgF, { ['to:' + c.name]: !(S().pgF || {})['to:' + c.name] }), pgE: Object.assign({}, S().pgE, { to: '' }), shDirty: true }) })),
-x: open === 'PG-67' ? 'true' : 'false', label: busy ? 'Saving…' : 'Save draft' };
+x: open === 'PG-67' ? 'true' : 'false', on: true, label: busy ? 'Saving…' : 'Save draft' };
 // Pay link (P-PAY): text and email reach the customer only with consent on file; a code on this screen always works.
 const li = I[st.pgLinkFor] || null, reach = (w) => cts.find((c) => (w === 'email' ? c.email : c.phone) && (c.consent || {})[w] === 'yes'), noWhy = (w) => { const c0 = cts[0] || { name: 'the customer', consent: {} };
 return !cts.some((c) => (w === 'email' ? c.email : c.phone)) ? 'No ' + (w === 'email' ? 'email' : 'phone') + ' on file for ' + c0.name + '.' : 'No consent to ' + w + ' on file for ' + c0.name + '.'; };

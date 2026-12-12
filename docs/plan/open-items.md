@@ -365,8 +365,23 @@ For Carson, from the Payments page (`app/pages/project/payments/`):
 - The reminder cadence (7, 21 and 45 days, three at most) is unsigned, so the next reminder day reads "not set". The reminder sheet (PG-69) stays closed until the cadence is signed and there is a route for the reminder text and for skipping a reminder.
 - The refund sheet sends `reference: null`: the design has no field for the server's refund reference. Add the field to the design if Carson wants it kept.
 - The Commission card's "Open Costs" link goes to the Materials tab (`/projects/:id/materials`) because no Costs address exists yet; give it one and re-point the link.
-- The Waiting card has no Resume: the generated page's Waiting rows have no action key. A design re-pin with one lets the Owner or an Admin resume a waiting entry (`POST /api/inbound-events/:id/apply`, as the old screen did).
+- The Waiting card's Resume is built (A34d2) as a page-owned button, "Try the waiting entries again" (`POST /api/inbound-events/:id/apply`, as the old screen did). The open item is only the design key: a Resume control on the generated Waiting row, which would replace the page-owned one.
+- The hand-over rows' follow-ups (Mark sent now, It was sent earlier, Mark failed, Revoke the link) are page-owned (A34d2 review round 1), in a panel under the list, because the generated hand-over row has only Approve and Mark handed. A design key for them would move them into the row.
 - Approve on the Owner's Commission card is never enabled on this page; where the Owner approves commission (People page, `server/commission.ts`, `commission.manage`) was not checked by this task.
+
+## A34d2 Payments switch (2026-12-12)
+
+Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null; receipt drafts go to the signers), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The ledger row has no link key (the receipt is named in the row's text and opened from the Documents card); a design key for it lets the page draw the link.
+
+Page-owned controls the design does not draw (each needs a design key or region to move into the generated page; Fixed by A34d2's follow-up design task):
+- The send link-day form ("Send by email" and "Send by text" first ask the day the link stops): needs a design key/region; Fixed by a design task for the Payments send form.
+- The links panel (the sms: and mailto: links, shown once): needs a design key/region; Fixed by the same task.
+- The "Hand again" boxes on the send form: needs a design key/region; Fixed by the same task.
+- Resume ("Try the waiting entries again") on the Waiting card: needs a design key/region; Fixed by a design task for the Waiting row.
+- The delivery follow-ups panel (Mark sent now, It was sent earlier, Mark failed, Revoke the link): needs a design key/region; Fixed by a design task for the hand-over row.
+- "Hand off" on a queued electronic hand-over: needs a design key/region on the hand-over row; Fixed by the same task as the follow-ups.
+
+For Carson, or a later server task: a queued hand-over that the server refuses at hand-off (409: `version_accepted`, the Spanish papers, `unsafe_recipient`; `server/deliveries.ts`) stays queued and has no way to be closed. It needs a server cancel route (and a button for it).
 
 ## A29 screen (2026-12-10)
 

@@ -108,12 +108,13 @@ describe("the follow-up bodies", () => {
     }
   });
 
-  it("a refund is typed, at most what is still settled, with a tender", () => {
+  it("a refund is typed, at most what is still settled; its tender is optional (A34d2 ticket 2b, GAP-3)", () => {
     const e = (f: Record<string, string>) => env({ sheet: "ref", followFor: id(3), followKind: "refund", f: { date: "2026-12-09", ...f } });
     const plan = body(e({ amt: "500.00", tender: "check" }));
     expect(plan.body).toEqual({ idempotencyKey: "key-1", kind: "refund", amount: "500.00", relatesTo: id(3), payerType: "homeowner", occurredOn: "2026-12-09", tender: "check" });
     expect(planSheet(e({ amt: "2,000.01", tender: "check" }))).toMatchObject({ ok: false, err: { amt: expect.stringContaining("$2,000.00") } });
-    expect(planSheet(e({ amt: "", tender: "" }))).toMatchObject({ ok: false, err: { amt: expect.any(String), tender: expect.any(String) } });
+    expect(planSheet(e({ amt: "", tender: "" }))).toMatchObject({ ok: false, err: { amt: expect.any(String) } });
+    expect(planSheet(e({ amt: "5.00", tender: "" }))).toMatchObject({ ok: true, body: { amount: "5.00" } });
     expect(planSheet(e({ amt: "5.00", tender: "check", date: "2026-12-11" }))).toMatchObject({ ok: false, err: { date: "The date is in the future." } });
   });
 

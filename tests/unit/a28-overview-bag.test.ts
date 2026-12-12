@@ -51,6 +51,7 @@ const overview = (over: Partial<OverviewBody> = {}): OverviewBody => ({
   canAddFile: true,
   canAddSupplierFile: true,
   canOpenPhotos: true,
+  canListPhotos: true,
   ...over,
 });
 /** GET /api/me/access, as the server answers it today for the tab areas: only Payments reads "none" for every role but the Owner/Admin. */
@@ -99,7 +100,7 @@ describe("the Overview bag's keys", () => {
       expect(b.pgTabHi).toBe(tab === "history");
     }
     expect(bag().pgTabs).toEqual([
-      { label: "Summary", href: `/projects/${JOB}`, cur: "page" },
+      { label: "Summary", href: `/projects/${JOB}?tab=summary`, cur: "page" },
       { label: "Photos", href: `/projects/${JOB}?tab=photos`, cur: null },
       { label: "History", href: `/projects/${JOB}?tab=history`, cur: null },
     ]);

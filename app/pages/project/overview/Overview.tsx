@@ -18,7 +18,7 @@ import { type Actions, fileKindOf, NO_UI, overviewBag, RETIRE_REASONS, type Tab,
 import { addJobFile, attachModel, exportJob, type JobHead, retireJob, useOverviewData } from "./data";
 import { t, tp } from "./words";
 
-export function Overview({ office, jobId, userId, role, timeZone }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string }) {
+export function Overview({ office, jobId, userId, role, timeZone, openLogCall }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string; openLogCall?: (jobId: string, after: () => void) => void }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const tab: Tab = params.get("tab") === "photos" ? "photos" : params.get("tab") === "history" ? "history" : "summary";
@@ -103,9 +103,10 @@ export function Overview({ office, jobId, userId, role, timeZone }: { office: Ba
       viewPhoto: (id) => void window.open(`/api/photos/${id}/original`, "_blank", "noopener"),
       openModel: () => void window.open(`/api/projects/${jobId}/model-file/content`, "_blank", "noopener"),
       retry: reload,
+      logCall: openLogCall ? () => openLogCall(jobId, reload) : undefined,
       menuKey: (e) => menuKey(e, () => setUi((u) => ({ ...u, moreOpen: false }))),
     }),
-    [jobId, navigate, patch, reload, say, ui.fileForm.kind],
+    [jobId, navigate, patch, reload, say, ui.fileForm.kind, openLogCall],
   );
 
   const v = useMemo(() => overviewBag({ jobId, role, userId, timeZone, tab, data, now, offline: !online, ui, act, office }), [jobId, role, userId, timeZone, tab, data, now, online, ui, act, office]);

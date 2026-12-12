@@ -257,6 +257,21 @@ export function supplierCost(events: readonly SupplierCostEvent[]): SupplierCost
   return { ok: true, invoiced, credited, net: invoiced - credited, paid };
 }
 
+/**
+ * What is left to credit on a supplier invoice: its amount less the credits already against it. Never below zero: a credit that would pass the
+ * invoice is refused (`supplierCost` says credit_exceeds_invoice), so a negative result only means the data is wrong and reads as nothing left.
+ */
+export function creditRoom(invoice: Cents, credited: Cents): Cents {
+  if (invoice <= 0n) throw new RangeError("a supplier invoice amount must be positive");
+  if (credited < 0n) throw new RangeError("credited cannot be negative");
+  return credited >= invoice ? 0n : invoice - credited;
+}
+
+/** A store receipt's three amounts agree: the total is the subtotal plus the tax (tax may be zero; the rebate is an expected figure and is not part of it). */
+export function receiptTotalsAgree(subtotal: Cents, tax: Cents, total: Cents): boolean {
+  return subtotal > 0n && tax >= 0n && total > 0n && subtotal + tax === total;
+}
+
 export type PickListSource = Pick<PricedTakeoffLine, "key" | "label" | "product" | "quantity" | "price">;
 
 export interface PickListLine {

@@ -11,12 +11,15 @@ export interface HelpInput {
   offline: boolean;
   keys: boolean;
   onKeys: () => void;
+  /** N opens New lead (the shortcut list says so only when it does). */
+  newLead?: boolean;
 }
 
 /** The shortcut rows: the keys that work now, or only Esc once the switch is off (the design's rule). */
-export function keyRows(keys: boolean): { key: string; does: string }[] {
+export function keyRows(keys: boolean, newLead = false): { key: string; does: string }[] {
   const esc = { key: "Esc", does: "Close a menu or popup" };
-  return keys ? [{ key: "/", does: "Search" }, { key: "T", does: "Tasks for today" }, { key: "?", does: "This list" }, esc] : [esc];
+  // N opens New lead where the person may add one and the sheet is there (A29 T5); the design lists it between Search and Tasks.
+  return keys ? [{ key: "/", does: "Search" }, ...(newLead ? [{ key: "N", does: "New lead" }] : []), { key: "T", does: "Tasks for today" }, { key: "?", does: "This list" }, esc] : [esc];
 }
 
 export function helpValues(m: PopupManager, i: HelpInput): Bag {
@@ -48,6 +51,6 @@ export function helpValues(m: PopupManager, i: HelpInput): Bag {
     shKeysChecked: i.keys ? "true" : "false",
     shKeysWord: i.keys ? "On" : "Off",
     shKeysToggle: i.onKeys,
-    shKeyRows: keyRows(i.keys),
+    shKeyRows: keyRows(i.keys, i.newLead),
   };
 }

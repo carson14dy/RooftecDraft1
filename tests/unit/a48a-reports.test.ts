@@ -295,8 +295,12 @@ describe("pilot records: a review result", () => {
   it("refuses an unknown figure or result, a bad or future day, a blank or long name and a long note", () => {
     expect(checkReview({ ...ok, figure: "other" }, "2026-12-12")).toMatchObject({ ok: false, field: "figure" });
     expect(checkReview({ ...ok, result: "maybe" }, "2026-12-12")).toMatchObject({ ok: false, field: "result" });
-    for (const checkedOn of [undefined, "2026-02-30", "12/12/2026", "2026-12-13"]) expect(checkReview({ ...ok, checkedOn }, "2026-12-12"), String(checkedOn)).toMatchObject({ ok: false, field: "checkedOn" });
+    for (const checkedOn of [undefined, "2026-02-30", "12/12/2026", "2026-12-13", "0000-01-01", "1899-12-31"]) expect(checkReview({ ...ok, checkedOn }, "2026-12-12"), String(checkedOn)).toMatchObject({ ok: false, field: "checkedOn" });
     expect(checkReview({ ...ok, checkedBy: " " }, "2026-12-12")).toMatchObject({ ok: false, field: "checkedBy" });
+    // A NUL character cannot be stored in PostgreSQL text: refused as a 400, never a 500 (review round 3).
+    expect(checkReview({ ...ok, checkedBy: "Car\u0000son" }, "2026-12-12")).toMatchObject({ ok: false, field: "checkedBy" });
+    expect(checkReview({ ...ok, note: "a\u0000b" }, "2026-12-12")).toMatchObject({ ok: false, field: "note" });
+    expect(checkFixText({ what: "x\u0000", minutes: 5 })).toMatchObject({ ok: false, field: "what" });
     expect(checkReview({ ...ok, checkedBy: "x".repeat(121) }, "2026-12-12")).toMatchObject({ ok: false, field: "checkedBy" });
     expect(checkReview({ ...ok, note: "x".repeat(501) }, "2026-12-12")).toMatchObject({ ok: false, field: "note" });
     expect(checkReview({ ...ok, note: 5 }, "2026-12-12")).toMatchObject({ ok: false, field: "note" });

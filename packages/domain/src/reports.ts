@@ -235,6 +235,7 @@ function whole(v: unknown, min: number, max: number): number | null {
 function words(body: Record<string, unknown>, field: string, max: number, label: string): PilotCheck<string> {
   const v = body[field];
   if (typeof v !== "string" || v.trim() === "" || v.trim().length > max) return bad(field, `${label} is required, 1 to ${max} characters.`);
+  if (v.includes("\u0000")) return bad(field, `${label} holds a character that cannot be stored.`);
   return { ok: true, value: v.trim() };
 }
 
@@ -272,13 +273,14 @@ export function checkReview(raw: unknown, today: string): PilotCheck<{ figure: R
   if (typeof b.result !== "string" || !(REVIEW_RESULTS as readonly string[]).includes(b.result)) return bad("result", `result is ${REVIEW_RESULTS.join(" or ")}.`);
   const day = b.checkedOn;
   const real = typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
-  if (!real) return bad("checkedOn", "checkedOn is a day, YYYY-MM-DD.");
+  if (!real || (day as string) < "1900-01-01") return bad("checkedOn", "checkedOn is a day, YYYY-MM-DD, from 1900 on.");
   if ((day as string) > today) return bad("checkedOn", "checkedOn is not after today.");
   const who = words(b, "checkedBy", PILOT_LIMITS.who, "Who checked it");
   if (!who.ok) return who;
   let note: string | null = null;
   if (b.note !== undefined && b.note !== null) {
     if (typeof b.note !== "string" || b.note.trim().length > PILOT_LIMITS.note) return bad("note", `note is up to ${PILOT_LIMITS.note} characters.`);
+    if (b.note.includes("\u0000")) return bad("note", "note holds a character that cannot be stored.");
     note = b.note.trim() === "" ? null : b.note.trim();
   }
   return { ok: true, value: { figure: b.figure as ReviewFigure, result: b.result as ReviewResult, checkedOn: day as string, checkedBy: who.value, note } };

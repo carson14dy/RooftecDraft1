@@ -4,7 +4,7 @@ import type pg from "pg";
 
 import { type Action, type Actor, canSeeCommission, HttpError } from "./authorize";
 import { isUuid } from "./db";
-import { documentsOfJob } from "./documents";
+import { documentOfJob } from "./documents";
 import { type Handler } from "./http";
 import { hoursOf } from "./inquiries";
 import { sha256Hex } from "./quote-pdf";
@@ -122,7 +122,7 @@ export function registerPilotRecords(api: express.Router, route: Route): void {
     }
     const job = await c.query("select 1 from project where id = $1 and deleted_at is null", [projectId]);
     if (job.rowCount === 0) throw new HttpError(404, "not_found", "Not found.");
-    const doc = (await documentsOfJob(c, actor, projectId)).find((d) => d.id.toLowerCase() === documentId);
+    const doc = await documentOfJob(c, actor, projectId, documentId); // by id, so a job with a long list still finds an old signed paper (review round 3)
     if (!doc) throw new HttpError(400, "invalid", "documentId is not one of this job's documents.", { field: "documentId" });
     if (!SIGNED_DOCUMENT_KINDS.includes(doc.kind)) {
       throw new HttpError(400, "invalid", "A fix line names a signed paper: the job's quote, agreement, change order, cancellation notice or execution record.", { field: "documentId" });

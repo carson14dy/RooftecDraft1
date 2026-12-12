@@ -19,7 +19,7 @@ import type { Bag } from "../../../ui/runtime";
 import { type Actions, NO_PREP, NO_UI, quoteBag, type UiState } from "./bag";
 import {
   acceptVersion, approveVersion, COPY_METHODS, type CopyMethod, type DeliveryView, declineVersion, failedDelivery, handoffDelivery, newKey, type PrepareInput, prepareVersion, type PricingChoice,
-  type QuoteData, type QuoteVersionHead, refOf, returnVersion, sentDelivery, typedDay, typedDollars, typedFinalPrice, type VersionRef, uploadSignedCopy, useQuoteData, voidVersion, withdrawVersion,
+  type QuoteData, type QuoteVersionHead, refOf, returnVersion, sentDelivery, typedDay, typedDollars, headTypedLines, notInclLines, prepLinesFrom, prepLinesGate, type PrepLines, typedPriceFromHead, type VersionRef, uploadSignedCopy, useQuoteData, voidVersion, withdrawVersion,
   currentOf,
 } from "./data";
 import { t, tp } from "./words";
@@ -363,6 +363,8 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
   const busyR = useRef(false);
   // The idempotency keys: one per act, kept while it is retried, renewed once it has succeeded or its inputs have changed.
   const keys = useRef({ prep: newKey(), prepSig: "", tp: newKey(), tpSig: "", acc: newKey(), accSig: "", signed: newKey() });
+  // Whether the open Prepare sheet has the head's typed lines (see PrepLines); `seq` drops the answer of a read the sheet no longer waits for.
+  const prepRead = useRef<{ state: PrepLines; seq: number }>({ state: "unread", seq: 0 });
   const tpPrepared = useRef<{ price: string; ref: VersionRef } | null>(null);
   const patch = useCallback((p: Partial<UiState>) => setUi((u) => ({ ...u, ...p })), []);
   const say = useCallback((s: string) => setStatus(s), []);
@@ -454,10 +456,26 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
       withdraw: () => setDlg({ kind: "withdraw" }),
       openPrepare: () => {
         patch({ sheet: "prep", prep: NO_PREP, prepErr: "" });
+        // A new version starts from the newest one's typed work-not-included lines (the person can edit them); the server copies nothing forward.
+        // "Prepare version N" waits for that read: a blank box that only means "not read yet" must never be sent as an empty list.
+        const seq = prepRead.current.seq + 1;
+        prepRead.current = { state: "pending", seq };
+        const head = curNow()?.id ?? null;
+        void (async () => {
+          const r = await headTypedLines(head, detailNow(), fetch);
+          if (prepRead.current.seq !== seq) return;
+          const was = uiR.current.prepErr;
+          const next = prepLinesFrom(r, uiR.current.prep.notIncl);
+          prepRead.current = { state: next.state, seq };
+          // A refusal shown while the read was still running goes away once it came back.
+          patch({ prep: { ...uiR.current.prep, notIncl: next.box }, ...(next.error || was === prepLinesGate("pending") ? { prepErr: next.error } : {}) });
+        })();
       },
       prepGo: () => {
         const pr = uiR.current.prep;
         const bad = (m: string) => patch({ prepErr: m });
+        const unread = prepLinesGate(prepRead.current.state);
+        if (unread) return bad(unread);
         let pricing: PricingChoice;
         if (pr.mode === "typed") {
           const m = typedDollars(pr.typed);
@@ -490,7 +508,7 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
           if (!sec) return bad(t("Choose the section."));
           steepAddOns.push({ sectionId: sec, perSquare: m.text, reason: pr.stWhy.trim() });
         }
-        const workNotIncluded = pr.notIncl.split("\n").map((l) => l.trim()).filter(Boolean);
+        const workNotIncluded = notInclLines(pr.notIncl);
         // The same request keeps its key, so a retry after a lost answer replays the version that request made; an edited one gets a new key.
         const head = curNow()?.id ?? null;
         const sig = JSON.stringify([head, pricing, extras, workNotIncluded, laborOverrides, steepAddOns]);
@@ -570,13 +588,16 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         if (!ok) return;
         void run(async () => {
           // A draft prepared for another price is not approved: the price the person confirmed is the one that goes.
-          const sig = JSON.stringify([curNow()?.id ?? null, ok.price]);
+          // One read of the head serves the lines, the expected head and the key: a reload between them cannot pair one head's lines with another's id.
+          const head = curNow()?.id ?? null;
+          const sig = JSON.stringify([head, ok.price]);
           if (tpPrepared.current && tpPrepared.current.price !== ok.price) tpPrepared.current = null;
           if (!tpPrepared.current && keys.current.tpSig !== sig) {
             keys.current.tp = newKey();
             keys.current.tpSig = sig;
           }
-          const r = await typedFinalPrice({ projectId: jobId, headId: curNow()?.id ?? null, total: ok.price, validUntil: ok.until || null, key: keys.current.tp, prepared: tpPrepared.current?.ref ?? null }, fetch);
+          // The sheet stands alone, so the version it makes keeps the newest version's typed work-not-included lines, as the Prepare sheet starts with them.
+          const r = await typedPriceFromHead({ projectId: jobId, head, shown: detailNow(), total: ok.price, validUntil: ok.until || null, key: keys.current.tp, prepared: tpPrepared.current?.ref ?? null }, fetch);
           if (r.prepared) tpPrepared.current = { price: ok.price, ref: r.prepared };
           if (r.done.ok) {
             tpPrepared.current = null;

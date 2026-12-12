@@ -324,18 +324,65 @@ export async function approveVersion(v: VersionRef, validUntil: string | null, f
 }
 
 /**
+ * The typed work-not-included lines of the newest version (the head), which a new version starts from: the server freezes exactly what a request sends and
+ * never copies the head forward, so a version prepared without them prints "None listed." The page's own read is used when it is the head; otherwise the head is read.
+ * Extras are not carried: they add to a typed total (quote.ts: base + extrasTotal), so carrying them would change the price the person typed.
+ */
+export async function headTypedLines(headId: string | null, shown: QuoteDetail | null, f: Fetch): Promise<Done<string[]>> {
+  if (!headId) return { ok: true, body: [] };
+  const d: Done<QuoteDetail> = shown?.version.id === headId && shown.view ? { ok: true, body: shown } : await send<QuoteDetail>(f, "GET", `/api/quote-versions/${headId}`);
+  if (!d.ok) return { ...d, message: LINES_UNREAD() };
+  return { ok: true, body: d.body.view?.workNotIncluded?.typed ?? [] };
+}
+
+/** Whether the Prepare sheet has the head's typed lines: "pending" while the read runs, "unread" when it failed, "read" once it came back. */
+export type PrepLines = "pending" | "unread" | "read";
+const LINES_UNREAD = () => t("The work-not-included lines of the current version could not be read, so nothing was prepared. Reload the page and try again.");
+/** What a finished read does to the Prepare sheet: its state, the box (an already typed box is kept) and the message. Only a read that came back opens the gate. */
+export function prepLinesFrom(r: Done<string[]>, box: string): { state: PrepLines; box: string; error: string } {
+  if (!r.ok) return { state: "unread", box, error: r.message };
+  return { state: "read", box: box.trim() ? box : r.body.join("\n"), error: "" };
+}
+/** The message that stops "Prepare version N" while the head's lines are not read (an empty box would then be sent as an empty list); null when it may go. A box the person clears after a read is theirs: it sends []. */
+export function prepLinesGate(state: PrepLines): string | null {
+  return state === "read" ? null : LINES_UNREAD();
+}
+
+/** The typed lines of the "Work not included" box: one per line, trimmed, blanks dropped. A box the person cleared is []. */
+export function notInclLines(box: string): string[] {
+  return box.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/**
+ * The typed price from one head: the head id read once by the caller is the one the lines are read from, the one the prepare expects and the one in the key.
+ * A draft already prepared is only approved, so its lines are not read again.
+ */
+export async function typedPriceFromHead(
+  a: { projectId: string; head: string | null; shown: QuoteDetail | null; total: string; validUntil: string | null; key: string; prepared?: VersionRef | null },
+  f: Fetch,
+): Promise<{ prepared: VersionRef | null; done: Done<unknown> }> {
+  let lines: string[] = [];
+  if (!a.prepared) {
+    const r = await headTypedLines(a.head, a.shown, f);
+    if (!r.ok) return { prepared: null, done: r };
+    lines = r.body;
+  }
+  return typedFinalPrice({ projectId: a.projectId, headId: a.head, total: a.total, validUntil: a.validUntil, key: a.key, workNotIncluded: lines, prepared: a.prepared ?? null }, f);
+}
+
+/**
  * The typed final price: prepare a final-entered version, then approve it. When prepare succeeds and approve does not, `prepared` still comes back so
  * the page shows that draft with the approve error on it; a retry passes it as `prepared` and only approves: it never prepares a second version.
  */
 export async function typedFinalPrice(
-  a: { projectId: string; headId: string | null; total: string; validUntil: string | null; key: string; prepared?: VersionRef | null; reason?: string },
+  a: { projectId: string; headId: string | null; total: string; validUntil: string | null; key: string; workNotIncluded: string[]; prepared?: VersionRef | null; reason?: string },
   f: Fetch,
 ): Promise<{ prepared: VersionRef | null; done: Done<unknown> }> {
   let ref = a.prepared ?? null;
   if (!ref) {
     const made = await prepareVersion(
       a.projectId,
-      { idempotencyKey: a.key, expectedHeadVersionId: a.headId, pricing: { mode: "final-entered", total: a.total }, extras: [], workNotIncluded: [], laborOverrides: [], steepAddOns: [] },
+      { idempotencyKey: a.key, expectedHeadVersionId: a.headId, pricing: { mode: "final-entered", total: a.total }, extras: [], workNotIncluded: a.workNotIncluded, laborOverrides: [], steepAddOns: [] },
       f,
     );
     if (!made.ok) return { prepared: null, done: made };

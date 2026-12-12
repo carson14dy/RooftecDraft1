@@ -7,7 +7,7 @@ import { type Me, Shell } from "../components/Shell";
 import { StatePanel } from "../components/StatePanel";
 
 // A23: the old Calendar and Planner pages are the live Tools page now; the Dashboard and Productivity are the live Dashboard and Reports.
-const MOVED: Record<string, string> = { calendar: "/tools/cal", planner: "/tools/tasks", dashboard: "/", productivity: "/reports" };
+export const MOVED: Record<string, string> = { calendar: "/tools/cal", planner: "/tools/tasks", dashboard: "/", productivity: "/reports" };
 
 export function loader({ params }: LoaderFunctionArgs) {
   const to = params.item ? MOVED[params.item] : undefined;

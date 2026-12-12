@@ -7,7 +7,9 @@ import path from "node:path";
 import { matchRoutes } from "react-router";
 import { describe, expect, it } from "vitest";
 
+import { NAV } from "../../app/components/Shell";
 import routes from "../../app/routes";
+import { MOVED } from "../../app/routes/planned";
 import { newAddress, REPLACED, shellHref } from "../../app/shell/links";
 import { FILES } from "../../app/sample/addresses";
 
@@ -100,6 +102,12 @@ describe("(a) to (c): every office link leads to the live page, and never to a 4
   it("names the files that stay off REPLACED, each still needed", () => {
     for (const file of SAME_ADDRESS.keys()) expect(REPLACED.has(file), file).toBe(false);
   });
+
+  it("keeps the KNOWN SignIn#state=invite entry only while the invite link still leads to /sign-in", () => {
+    // Fixing the link (to /set-password) makes this fail: then drop the KNOWN entry.
+    expect(KNOWN.has("SignIn#state=invite")).toBe(true);
+    expect(shellHref("SignIn", "#state=invite"), "SignIn#state=invite no longer leads to its old address: drop its KNOWN entry").toBe("/sign-in");
+  });
 });
 
 describe("(d) the guard bites", () => {
@@ -108,9 +116,46 @@ describe("(d) the guard bites", () => {
       const without = new Set([...REPLACED].filter((f) => f !== file));
       const bad = violations(without);
       expect(bad.length).toBeGreaterThan(0);
-      expect(bad.some((b) => b.startsWith(file))).toBe(true);
+      // The message starts with the design file's own name, then a "#fragment" or ": ": an exact match, so Canvass-Phone cannot stand in for Canvass.
+      expect(bad.some((b) => b.split(/[#:]/)[0] === file)).toBe(true);
     });
   }
+});
+
+/** The Cream sidebar's problems (the guard's check (f)): a live entry must reach a new page, a Planned entry its old Planned page that has not moved. */
+type NavItem = { key: string; to: string; planned: boolean };
+function navViolations(nav: readonly NavItem[], moved: Record<string, string>): string[] {
+  const bad: string[] = [];
+  for (const n of nav) {
+    const at = where(n.to);
+    if (!n.planned) {
+      if (at.kind !== "new") bad.push(`${n.key}: a live entry leads to ${n.to}, which is ${at.kind === "old" ? "an old screen" : "a 404"} (${at.leaf})`);
+      continue;
+    }
+    if (n.key in moved) bad.push(`${n.key}: a Planned entry, but /planned/${n.key} now redirects to ${moved[n.key]}`);
+    if (n.to !== `/planned/${n.key}` || where(`/planned/${n.key}`).kind !== "old") bad.push(`${n.key}: a Planned entry that does not lead to its old Planned page /planned/${n.key} (${n.to})`);
+  }
+  return bad;
+}
+
+describe("(f) the Cream sidebar", () => {
+  it("has no violation with the real NAV and MOVED", () => {
+    expect(NAV.length).toBeGreaterThan(5);
+    expect(NAV.some((n) => n.planned)).toBe(true); // the scan sees both kinds
+    expect(NAV.some((n) => !n.planned)).toBe(true);
+    expect(navViolations(NAV, MOVED)).toEqual([]);
+  });
+
+  it("bites: a live entry on an old screen, a live entry on a 404, a Planned entry that has moved, a Planned entry off its page", () => {
+    const real = [...NAV];
+    expect(navViolations([...real, { key: "x", to: "/planned/aerial", planned: false }], MOVED).some((b) => b.startsWith("x:"))).toBe(true);
+    expect(navViolations([...real, { key: "x", to: "/no/such/page", planned: false }], MOVED).some((b) => b.startsWith("x:"))).toBe(true);
+    // The old state of the sidebar: Dashboard as a Planned entry while /planned/dashboard redirects.
+    expect(navViolations([...real, { key: "dashboard", to: "/planned/dashboard", planned: true }], MOVED).some((b) => b.startsWith("dashboard:"))).toBe(true);
+    expect(navViolations([...real, { key: "aerial", to: "/maps", planned: true }], MOVED).some((b) => b.startsWith("aerial:"))).toBe(true);
+    // And without the move, that same old entry is fine: the check reads MOVED.
+    expect(navViolations([{ key: "dashboard", to: "/planned/dashboard", planned: true }], {})).toEqual([]);
+  });
 });
 
 /** Hard-coded old links in pages and the shell: address, file, and the reason it stays. */

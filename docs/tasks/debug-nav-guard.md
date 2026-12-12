@@ -20,7 +20,9 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npx vitest run tests/unit/nav-fixes.test.ts`, after | 3 passed |
 | `npx vitest run tests/unit/nav-guard.test.ts` | 6 passed, including the cases that take `Pricebook` and `Canvass` out of `REPLACED` and expect the guard to fail |
 | `npm run typecheck` | exit 0 |
-| `npm test` | 286 files passed, 1 skipped; 5,371 tests passed, 5 skipped, 1 todo |
+| `npm test` (after review) | 286 files passed, 1 skipped; 5,374 tests passed, 5 skipped, 1 todo |
+| Review | 1 blocker (two e2e specs still pinned the Planned Dashboard), 2 should-fix (the guard did not read the Cream sidebar; the `KNOWN` entry had no staleness check), 3 nits (1 fixed); all blockers and should-fix items fixed |
+| e2e (local, production build) | `design-cream-shell` and `design-cream-review-R3`: 14 passed; `a4-office-links` and `mx2-map`: 6 passed |
 | `npm run words:check` | 6,332 keys in each language (no visible text changed) |
 | Production build walk (Playwright, synthetic data, 5 roles at 1280 and 390 px) | Bugs 1 and 2 of the change note found; after the fixes, the Cream sidebar on `/map` links Dashboard to `/` and Productivity to `/reports` for every office role, and `/planned/dashboard` and `/planned/productivity` redirect (Sales: `/` then `/maps`) |
 

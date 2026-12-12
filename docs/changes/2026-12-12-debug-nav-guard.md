@@ -49,12 +49,14 @@ The navigation and routing debug lane, started by the coordinator at Carson's re
 
 ### Dated lines (the debug lane, 2026-12-12)
 - 2026-12-12. **Old screens fixed, not redesigned.** The two Cream sidebar entries keep their label and icon. Only their address changes, and the "Planned" chip goes.
-- 2026-12-12. **Tests edited:** none; two new files, `tests/unit/nav-guard.test.ts` and `tests/unit/nav-fixes.test.ts`.
+- 2026-12-12. **Tests edited:** `tests/e2e/design-cream-shell.spec.ts` and `tests/e2e/design-cream-review-R3.spec.ts` pinned Dashboard and Productivity as Planned entries. Their still-planned cases now use Aerial Imagery and Documents, and they assert that Dashboard and Productivity lead to `/` and `/reports` with no chip. New: `tests/unit/nav-guard.test.ts`, which also checks the Cream sidebar's `NAV` against the routes and `MOVED` (now exported from `app/routes/planned.tsx`), and `tests/unit/nav-fixes.test.ts`.
 - 2026-12-12. **The guard's allowlists.** `SAME_ADDRESS` lists `Maps`, `SignIn` and `Project-Payments`, which reach their live page without being in `REPLACED`. `KNOWN` lists `SignIn#state=invite` (see the open items). The hard-coded-link list holds only the Canvass territory link. Each entry gives its reason, and the test fails once an entry stops being needed.
 
 ### Checks (local, Node 22; CI on Node 26 is the evidence)
 - `npx vitest run tests/unit/nav-fixes.test.ts`: 3 of 3 failed before the fixes, 3 passed after.
 - `npx vitest run tests/unit/nav-guard.test.ts`: 6 passed, including the cases where `Pricebook` and `Canvass` are taken out of `REPLACED` and the guard must fail.
 - `npm run typecheck`: clean. `npm run words:check`: 6332 keys, each with its twin.
-- `npm test`: 286 files passed, 1 skipped; 5371 tests passed, 5 skipped, 1 todo.
+- `npx vitest run tests/unit/nav-guard.test.ts tests/unit/nav-fixes.test.ts`: 12 passed (after review).
+- `npm test`: 286 files passed, 1 skipped; 5374 tests passed, 5 skipped, 1 todo.
+- e2e against the production build: `design-cream-shell`, `design-cream-review-R3`: 14 passed; `a4-office-links`, `mx2-map`: 6 passed.
 - **Production build, after the fixes.** For the Owner/Admin, Project manager, Sales and General contractor, `/map`'s sidebar links Dashboard to `/` and Productivity to `/reports`. `/planned/dashboard` lands on `/` (Sales: `/maps`), and `/planned/productivity` lands on `/reports`.

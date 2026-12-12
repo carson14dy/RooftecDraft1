@@ -145,7 +145,7 @@ export interface AgreementPageData {
   project: { id: string; addressLine: string | null; unit: string | null; city: string | null };
   can: { manage: boolean; send: boolean; payment: boolean };
   rulesPack: { version: string; counsel: string; line: string; sha256: string };
-  company: { legalName: string; legalAddress: string; cityLicenseNo: string; exciseLicenseNo: string; notSet: string[]; timeZone: string; timeZoneMatches: boolean };
+  company: { companyPhone: string; legalName: string; legalAddress: string; cityLicenseNo: string; exciseLicenseNo: string; notSet: string[]; timeZone: string; timeZoneMatches: boolean };
   eligibleVersions: { id: string; number: number; state: string; documentSha256: string | null; validUntil: MaybeView<string> }[];
   contacts: ContactView[];
   members: { userId: string; name: string }[];

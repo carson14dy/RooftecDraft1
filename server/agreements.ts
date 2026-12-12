@@ -39,7 +39,9 @@ import {
   linkExpiryDay,
   localTimeText,
   noticeDocument,
-  noticeToCanonical,
+  NoticeLayoutError,
+  type NoticePaper,
+  noticePaper,
   noticesRequired,
   paperLanguageFor,
   paymentScheduleSet,
@@ -61,7 +63,8 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
 import { storedLegal } from "./settings";
-import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "./agreement-pdf";
+import { renderContractPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "./agreement-pdf";
+import { footerFits, textPdf } from "./pdf";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { jobScopeFor, SALES_NOT_YOURS } from "./job-scope";
@@ -250,9 +253,11 @@ export function s49Block(co: CompanyIdentity): S49Block {
   };
 }
 
-export function s49View(co: CompanyIdentity) {
+export function s49View(co: CompanyIdentity, companyPhone: string | null) {
   const shown = (v: string | null) => v ?? "not set";
+  const phoneSet = companyPhone !== null && companyPhone.trim() !== "";
   return {
+    companyPhone: phoneSet ? companyPhone : "not set",
     legalName: shown(co.legal_name),
     legalAddress: shown(co.legal_address),
     cityLicenseNo: shown(co.city_license_no),
@@ -262,6 +267,8 @@ export function s49View(co: CompanyIdentity) {
       ...(co.legal_address === null ? ["legalAddress"] : []),
       ...(co.city_license_no === null ? ["cityLicenseNo"] : []),
       ...(co.excise_license_no === null ? ["exciseLicenseNo"] : []),
+      // The notice of cancellation never prints "not set" for the phone (A33b1): preparing needs it.
+      ...(phoneSet ? [] : ["companyPhone"]),
     ],
   };
 }
@@ -290,6 +297,9 @@ function parsePrepare(b: Record<string, unknown>): PrepareInput {
   }
   return { signers, paperOfRecord, ownerCheck };
 }
+
+/** The pages a textPdf has (its page objects). */
+const pdfPageCount = (bytes: Uint8Array): number => (Buffer.from(bytes).toString("latin1").match(/\/Type \/Page /g) ?? []).length;
 
 async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInput, agreementId: string, pack: RulesPack) {
   const co = await companyIdentity(c);
@@ -320,14 +330,67 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
   });
   const notice = noticeDocument({ contractor, agreementId, versionNumber: BigInt(v.number), quoteSha256: v.document_sha256, rulesPack: pack });
   const unprintable = [...agreementUnprintable(contract).map((f) => `contract.${f}`), ...agreementUnprintable(notice).map((f) => `notice.${f}`)];
-  return { co, contract, notice, unprintable, names: input.signers.map((s) => byId.get(s.projectContactId)!) };
+  const names = input.signers.map((s) => byId.get(s.projectContactId)!);
+  // A33b1: the notices print from the notice templates, a copy pair per signer for each form the job needs (storm unknown: both).
+  const { rows: contacts } = await c.query<{ field: string; value: string | null }>(
+    "select distinct on (field) field, value from company_legal_value where field in ('company_phone', 'company_email') order by field, seq desc",
+  );
+  const contact = (f: string) => contacts.find((r) => r.field === f)?.value ?? null;
+  // The company phone is never unknown on a notice (the drafts' field tables): without it nothing is printed, and the route refuses
+  // with required_fields beside the legal name and address.
+  const phone = contact("company_phone");
+  const missingPhone = phone === null || phone.trim() === "";
+  let noticePrinted: NoticePaper | null = null;
+  if (!missingPhone) {
+    try {
+      noticePrinted = noticePaper({
+        kinds: noticesRequired({ storm: null, insurance: null }).kinds,
+        contractor,
+        companyDisplayName: co.name,
+        companyPhone: phone,
+        companyEmail: contact("company_email"),
+        agreementId,
+        signers: names.map((n) => entered(n, "project contact", "")),
+        rulesPack: pack,
+        hash: sha256Hex,
+        fitsOnePage: (lines) => pdfPageCount(textPdf("fit", lines.map((l) => ({ ...l })))) === 1,
+        // The PDF footer: the agreement's footer, the licence numbers and the widest page number ("page 99 of 99").
+        fitsFooter: (licence) => footerFits(`${notice.footer} - ${licence} - page 99 of 99`),
+      });
+    } catch (e) {
+      if (e instanceof NoticeLayoutError) throw new HttpError(409, "notice_too_long", e.message, { fields: e.fields, form: e.form });
+      throw e;
+    }
+    if (noticePrinted.lines.some((l) => unprintableCharacters(l.text).length > 0)) unprintable.push("notice.paper");
+  }
+  return { co, contract, notice, noticePrinted, missingContact: missingPhone ? ["company_phone"] : [], unprintable, names };
 }
 
-async function insertDocument(c: pg.PoolClient, agreementId: string, kind: "contract" | "notice" | "execution_record", schema: string, json: string, pdf: Uint8Array) {
+/** The stored notice's schema once it prints from the notice templates (migration 113). */
+export const NOTICE_TEMPLATE_SCHEMA = "rooftec.cancellation-notice/2";
+
+/** The stored notice's canonical text: what was printed (the lines), the forms, and the wording used. */
+function noticePaperToCanonical(built: Awaited<ReturnType<typeof buildDocuments>>, printed: NoticePaper): string {
+  const n = built.notice;
+  return canonicalJson({
+    schema: NOTICE_TEMPLATE_SCHEMA,
+    agreementId: n.agreementId,
+    footer: n.footer,
+    licenceFooter: printed.licenceFooter,
+    signers: built.names,
+    pages: printed.pages,
+    wording: printed.wording,
+    // Per form: the fingerprint and the rendered text it was computed over (fingerprintMatches(text, fingerprint) holds).
+    printed: printed.printed,
+    lines: printed.lines,
+  });
+}
+
+async function insertDocument(c: pg.PoolClient, agreementId: string, kind: "contract" | "notice" | "execution_record", schema: string, json: string, pdf: Uint8Array, wording: readonly unknown[] | null = null) {
   await c.query(
-    `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256)
-     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8)`,
-    [agreementId, kind, schema, json, sha256Hex(json), Buffer.from(pdf), pdf.length, sha256Hex(pdf)],
+    `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256, wording_record)
+     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
+    [agreementId, kind, schema, json, sha256Hex(json), Buffer.from(pdf), pdf.length, sha256Hex(pdf), wording === null ? null : JSON.stringify(wording)],
   );
 }
 
@@ -836,7 +899,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },
         can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), payment: can(actor, "payment.read") },
         rulesPack: { version: pack.version, counsel: pack.counsel, line: rulesPackLine(pack), sha256: resolved.sha256 },
-        company: { ...s49View(co), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },
+        company: { ...s49View(co, (await c.query<{ value: string | null }>("select value from company_legal_value where field = 'company_phone' order by seq desc limit 1")).rows[0]?.value ?? null), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },
         eligibleVersions: versions
           .filter((v) => !v.superseded)
           .map((v) => ({ id: v.id, number: v.number, state: v.state, documentSha256: v.document_sha256, validUntil: v.valid_until === null ? { known: false, reason: "unset (CLK-10)" } : { known: true, value: v.valid_until } })),
@@ -872,7 +935,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     return {
       body: {
         contract: { lines: agreementLines(built.contract) },
-        notice: { lines: agreementLines(built.notice) },
+        notice: { lines: built.noticePrinted?.lines ?? [] },
+        missing: built.missingContact,
         unprintable: built.unprintable,
         warnings: signerWarnings(input.signers, input.ownerCheck),
       },
@@ -901,9 +965,13 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     if (live.length > 0) throw new HttpError(409, "agreement_exists", `Version ${v.number} already has a live agreement; void it first.`);
     const agreementId = randomUUID();
     const built = await buildDocuments(c, v, input, agreementId, pack);
-    if (built.co.legal_name === null || built.co.legal_address === null) {
-      throw new HttpError(409, "required_fields", "Set the company's legal name and address first (S49): the notice of cancellation must give them.", {
-        fields: [...(built.co.legal_name === null ? (built.co.legal_missing.length > 0 ? built.co.legal_missing : ["legalName"]) : []), ...(built.co.legal_address === null ? ["legalAddress"] : [])],
+    if (built.co.legal_name === null || built.co.legal_address === null || built.noticePrinted === null) {
+      throw new HttpError(409, "required_fields", "Set the company's legal name, address and phone first (S49): the notice of cancellation must give them.", {
+        fields: [
+          ...(built.co.legal_name === null ? (built.co.legal_missing.length > 0 ? built.co.legal_missing : ["legalName"]) : []),
+          ...(built.co.legal_address === null ? ["legalAddress"] : []),
+          ...built.missingContact,
+        ],
       });
     }
     if (built.co.time_zone !== pack.timeZone) {
@@ -913,9 +981,10 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       throw new HttpError(409, "unprintable_text", "The agreement's PDF cannot print some of this text; correct it on the contact or company record.", { fields: built.unprintable });
     }
     const contractJson = contractToCanonical(built.contract);
-    const noticeJson = noticeToCanonical(built.notice);
+    const printedNotice = built.noticePrinted;
+    const noticeJson = noticePaperToCanonical(built, printedNotice);
     const contractPdf = renderContractPdf(built.contract);
-    const noticePdf = renderNoticePdf(built.notice);
+    const noticePdf = renderNoticePaperPdf(printedNotice, agreementId, built.notice.footer);
     await c.query(
       `insert into agreement (id, company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version,
          rules_pack_sha256, rules_pack_counsel, time_zone, paper_of_record, owner_check_source, owner_checked_on, contract_sha256, notice_sha256,
@@ -948,7 +1017,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       );
     }
     await insertDocument(c, agreementId, "contract", built.contract.schema, contractJson, contractPdf);
-    await insertDocument(c, agreementId, "notice", built.notice.schema, noticeJson, noticePdf);
+    await insertDocument(c, agreementId, "notice", NOTICE_TEMPLATE_SCHEMA, noticeJson, noticePdf, printedNotice.wording);
     return { status: 201, body: { agreement: await viewOf(c, agreementId) } };
   }));
 

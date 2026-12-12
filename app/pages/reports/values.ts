@@ -8,8 +8,8 @@
 // except the counts of the unpaid-by-age buckets. A company total (the receivables total row) is drawn only from `outstandingTotal` in the answer,
 // which the server leaves out while the revenue switch is off.
 //
-// Parts with no source (W8 counts, door counts, the paperwork fix log, the baseline, review results, the other W1 measures) are off and draw no sample
-// rows: the tabs do not list Canvass, and every part the markup draws unconditionally is found by its place (REPORTS_UNDRAWN), never by label.
+// Parts with no source (door counts, the paperwork fix log, the baseline, review results, the other W1 measures) are off and draw no sample
+// rows (the W8 counts, A48b follow-up: leads by source, quotes accepted of approved and retired jobs by reason, draw from /api/counts/*, Owner and Admin only): the tabs do not list Canvass, and every part the markup draws unconditionally is found by its place (REPORTS_UNDRAWN), never by label.
 import { formatDollars } from "@rooftec/domain";
 
 import type { Viewer } from "../../lib/viewer";
@@ -41,6 +41,14 @@ export interface MarginBody { jobs: Array<{ jobId: string; jobNumber: string; co
 export type Timer = { recorded: true; minutes: number } | { recorded: false; label: string };
 export interface TimersBody { rows: Array<{ jobId: string; jobNumber: string; firstContact: Timer; arrivalToApproval: Timer }> }
 
+/** GET /api/counts/sources: every lead source in the server's fixed order (`leads` every project received; `jobs` is not drawn: the markup has no place for it). */
+export interface SourcesBody { all: { leads: number; jobs: number }; rows: Array<{ source: string; name: string; leads: number; jobs: number }> }
+export interface QuoteCountRow { name: string; approved: number; accepted: number; share: string }
+/** GET /api/counts/quotes: by person (the server's order), by lead source, and the All row (its own name). */
+export interface QuotesBody { all: QuoteCountRow; byPerson: QuoteCountRow[]; bySource: Array<QuoteCountRow & { source: string }> }
+/** GET /api/counts/retired: every reason but "completed", in the server's order. */
+export interface RetiredBody { all: { count: number }; rows: Array<{ reason: string; name: string; count: number }> }
+
 export interface ReportsUi {
   /** The dates filter: only what ends in the next 7 days. */
   soon?: boolean;
@@ -68,6 +76,10 @@ export interface ReportsInput {
   ages: Load<AgesBody>;
   margin: Load<MarginBody>;
   timers: Load<TimersBody>;
+  /** The three W8 count reads (the full level only); absent is still out. */
+  sources?: Load<SourcesBody>;
+  quotes?: Load<QuotesBody>;
+  retired?: Load<RetiredBody>;
   ui?: ReportsUi;
   actions?: ReportsActions;
   /** The shell's own values (sh* keys, kitAnch, $link). Anything missing takes a safe default. */
@@ -137,10 +149,14 @@ export const REPORTS_UNDRAWN = [
   // Margin: one realized margin per job (contract, direct cost, margin); the design's materials, labor and approved-margin columns are not drawn.
   '[data-s="margin"] > p.kit-p',
   ...columns("margin", [3, 4, 5, 6]),
-  // Speed and quality: the baseline line and its three sheets, then every part below the figures (sources, accepted of approved, retired by reason,
-  // the fix log, coverage, draft against measured) have no source yet.
+  // Speed and quality: the baseline line and its three sheets; the three W8 parts (sources, accepted of approved, retired by reason) are the section's
+  // 4th to 6th children and draw, the three after them (the fix log, coverage, draft against measured) have no source yet. The sources part's own sentence
+  // names a sample count ("12 Opportunity Leads") and is not drawn.
   '[data-s="quality"] .pg-qbar',
-  '[data-s="quality"] .pg-sub2',
+  '[data-s="quality"] > .pg-sub2:nth-child(7)',
+  '[data-s="quality"] > .pg-sub2:nth-child(8)',
+  '[data-s="quality"] > .pg-sub2:nth-child(9)',
+  '[data-s="sources"] > p.kit-p',
   // The Sales block's own sentences (their first replies have no source): only its heading is used, to say "Owner only."
   ".pg-mine > p.kit-p",
   ".pg-mine > ul.pg-log",
@@ -149,6 +165,42 @@ export const REPORTS_UNDRAWN = [
   '[data-s="exports"] .pg-exl > li:nth-child(3)',
   '[data-s="exports"] > h3.kit-h3',
 ] as const;
+
+/** The three W8 parts, by the board's own section name: their table and sentence are hidden (never drawn as 0) while the part's read is out, failed or refused. */
+export const COUNT_PARTS = [
+  { key: "sources", name: "Leads by source", hide: ['[data-s="sources"] > .pg-tw'] },
+  { key: "quotes", name: "Quotes accepted of quotes approved", hide: ['[data-s="accepted"] > .pg-tw', '[data-s="accepted"] > p.kit-p'] },
+  { key: "retired", name: "Retired jobs by reason", hide: ['[data-s="retired"] > .pg-tw'] },
+] as const;
+export type CountKey = (typeof COUNT_PARTS)[number]["key"];
+
+const countLoad = (i: ReportsInput, key: CountKey): Load<unknown> => i[key] ?? LOADING;
+/** The selectors of the count parts whose table must not draw now: every part whose read is not an answer. */
+export function countHidden(i: ReportsInput): string[] {
+  return COUNT_PARTS.flatMap((p) => (countLoad(i, p.key).state === "ready" ? [] : [...p.hide]));
+}
+export const PART_DOWN = "{1} cannot be shown right now. That is not the same as none.";
+export const PART_OWNER = "Only the Owner or an Admin reads {1}.";
+/** One line per count part whose read is out, failed or refused (403), under the Speed and quality section; a failed read is never drawn as none. */
+export type PartLine = NonNullable<Status> & { part: string };
+export function countStatuses(i: ReportsInput): PartLine[] {
+  if (i.level !== "full" || i.sec !== "quality" || i.timers.state !== "ready") return [];
+  return COUNT_PARTS.flatMap((p): PartLine[] => {
+    const l = countLoad(i, p.key);
+    if (l.state === "ready") return [];
+    if (l.state === "loading") return [{ part: p.name, kind: "loading" as const, text: LOADING_LINE, retry: false }];
+    if (l.state === "denied") return [{ part: p.name, kind: "denied" as const, text: PART_OWNER.replace("{1}", p.name), retry: false }];
+    return [{ part: p.name, kind: "unavailable" as const, text: PART_DOWN.replace("{1}", p.name), retry: true }];
+  });
+}
+/** Names the server words itself (not a person's name): the By person rows with these are not user text. */
+export const SELLER_WORDS: readonly string[] = ["No seller recorded", "Unnamed member"];
+/** For each By person row, in order: true when the name is a person's own (user text, left as typed in Español). */
+export function personRows(q: Load<QuotesBody> | undefined): boolean[] {
+  return q?.state === "ready" ? q.data.byPerson.map((r) => !SELLER_WORDS.includes(r.name)) : [];
+}
+/** The Index list of the jobs from one source: the Index reads #tab=jobs&source=<what its Source column holds> (the stored source; "other" holds typed text, so it has none). */
+export const sourceHref = (source: string): string | undefined => (source === "other" ? undefined : `/index#tab=jobs&source=${encodeURIComponent(source)}`);
 
 /** The shell's own keys with safe defaults, then whatever the office layout passes. */
 function shellKeys(office: Bag | undefined, popId: string | null | undefined): Bag {
@@ -304,13 +356,24 @@ export function reportsValues(i: ReportsInput): Bag {
   const fd = figs.find((f) => f.id === ui.fig);
   const fdRow = fd ? figRow(fd) : null;
 
+  // ---- the W8 counts (full level, Speed and quality, each part once its own read answered): counts and the server's words only, in the server's order
+  const wl = full && sec === "quality";
+  const srcs = wl && i.sources?.state === "ready" ? i.sources.data : null;
+  const qts = wl && i.quotes?.state === "ready" ? i.quotes.data : null;
+  const ret = wl && i.retired?.state === "ready" ? i.retired.data : null;
+  const accRow = (r: QuoteCountRow) => ({ name: r.name, appr: String(r.approved), acc: String(r.accepted), share: r.share });
+  const pgSources = (srcs?.rows ?? []).map((r) => {
+    const href = sourceHref(r.source);
+    return { name: r.name, n: String(r.leads), href, aria: href ? (r.leads === 1 ? `${r.name}, 1 lead. Open the jobs from this source` : `${r.name}, ${r.leads} leads. Open the jobs from this source`) : undefined };
+  });
+
   const out: Bag = {
     ...shellKeys(i.office, ui.fig ? "PG-FIG" : null),
     ...(denied ? { shPageOk: false, shPageDenied: true, shPermTitle: DENIED_TITLE, shPermText: DENIED_TEXT, shPermLink: DENIED_LINK, shPermHref: "/" } : {}),
     // Until the person's level is known (or when it cannot be read) nothing of the board is drawn but the status line.
     ...(i.level === "loading" || i.level === "unavailable" ? { shPageOk: false } : {}),
     pgOwner: drawn && sec !== "dates", pgSales: ownerOnly && sec === "quality", pgDeny: ownerOnly && sec !== "quality", pgIs: is,
-    pgAsOf: false, pgOffline: false, pgRetry: act.retry ?? noop, pgPeriodLabel: "",
+    pgAsOf: false, pgOffline: false, pgRetry: act.retry ?? noop, pgPeriodLabel: "All time",
     pgTabs: SECS.map((s) => ({ label: s[1], href: "#" + s[0], cur: s[0] === sec ? "page" : null })),
     pgPeriodOpen: noop, pgPeriods: [], pgCsvHold: true, pgCsvOff: false, pgCsvLabel: "", pgCsv: noop,
     // Dates
@@ -325,7 +388,9 @@ export function reportsValues(i: ReportsInput): Bag {
     // Speed and quality: the figures and the empty first-use table the design draws before any event; neither the baseline nor the sources are used
     pgQReady: drawn && sec === "quality", pgQFirst: false, pgQLoading: false, pgQUnavailable: false, pgFigGroups: groups, pgFigFirst: [],
     pgFd: fdRow ? { figure: fdRow.figure, how: fdRow.how, pass: fdRow.pass, value: fdRow.value, grade: fdRow.grade, ev: [], hasEv: false, noEv: true } : { figure: "", how: "", pass: "", value: "", grade: "", ev: [], hasEv: false, noEv: true },
-    pgBaseLine: "", pgBaseLabel: "", pgFixOpen: noop, pgBaseOpen: noop, pgRevOpen: noop, pgSources: [], pgSourcesN: 0, pgAcc: [], pgAccAll: {}, pgRet: [], pgRetN: "0",
+    pgBaseLine: "", pgBaseLabel: "", pgFixOpen: noop, pgBaseOpen: noop, pgRevOpen: noop, pgSources, pgSourcesN: srcs ? String(srcs.all.leads) : "0",
+    pgAcc: qts ? [{ name: "By person", rows: qts.byPerson.map(accRow) }, { name: "By lead source", rows: qts.bySource.map(accRow) }] : [], pgAccAll: qts ? accRow(qts.all) : {},
+    pgRet: (ret?.rows ?? []).map((r) => ({ r: r.name, n: String(r.count) })), pgRetN: ret ? String(ret.all.count) : "0",
     pgFixRows: [], pgCov: [], pgDraft: [],
     pgMine: { title: OWNER_ONLY, rows: [] },
     // Exports

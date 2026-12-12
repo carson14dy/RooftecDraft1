@@ -94,7 +94,7 @@ async function noSideways(page: Page, label: string) {
 test("F1: each role lands on its own home from sign-in and from /", async ({ browser }) => {
   for (const [who, n, path, h1] of [
     [owner, 3, "/", "Dashboard"], // A26: the Owner/Admin signs in to the Dashboard (the Pipeline stays the Project manager's and General contractor's home)
-    [estimator, 4, "/map", "Map and properties"],
+    [estimator, 4, "/maps", "Maps"],
   ] as const) {
     const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(n) });
     const page = await ctx.newPage();
@@ -217,7 +217,7 @@ test("F26: the source-down panel names the source and says what failed in its me
 test("the Planned page's back link leads to the role's home (final check, 2026-11-08)", async ({ browser }) => {
   // An Estimator is refused on /pipeline, so "Back to Pipeline" would send them to a locked panel.
   for (const [who, n, href, name] of [
-    [estimator, 14, "/map", "Back to Maps"],
+    [estimator, 14, "/maps", "Back to Maps"],
     [owner, 15, "/pipeline", "Back to Pipeline"],
   ] as const) {
     const { ctx, page } = await signedIn(browser, who, n);

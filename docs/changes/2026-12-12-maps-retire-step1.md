@@ -18,7 +18,7 @@ Brief: [docs/briefs/maps-retire-old-map.md](../briefs/maps-retire-old-map.md).
 
 ### Checks
 - `npm run typecheck` exit 0. `npm test`: 282 files passed, 1 skipped; 5286 tests passed, 5 skipped, 1 todo. `npm run words:check` ok (6155 keys, English and Español).
-- e2e on a fresh database: `a41-maps`, `a42-canvass`, `mx4-canvass`, `a29-lead`, `mx2-map`, `t6-property`, `a42c-canvass-phone`, `design-cream-shell` (its phone-menu test now expects the Maps entry to land on `/maps`), `design-cream-1`: all passed (50 + 7 + 16).
+- e2e on a fresh database: `a41-maps`, `a42-canvass`, `mx4-canvass`, `a29-lead`, `mx2-map`, `t6-property`, `a42c-canvass-phone`, `design-cream-shell` (its phone-menu test now clicks the Dashboard entry on its own planned page, same old-shell page and path, so only the link's click can close the sheet, then expects the Maps entry to land on `/maps`), `design-cream-1`: all passed (50 + 7 + 16). `design-cream-review-R3` (F1 now expects Sales on `/maps` with h1 "Maps"; the planned page's back link `/maps`) and `design-cream-shell`: 14 passed on a fresh database.
 - The e2e database collects the 501-building batch of `a42-canvass` on every run, so that one test counts more than 501 on a reused database; run it on a fresh one.
 
 ### Open items (step 2)

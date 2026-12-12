@@ -19,6 +19,7 @@ import en from "../../public/words/en.json";
 import es from "../../public/words/es.json";
 // @ts-expect-error: plain JavaScript module without type declarations
 import { sampleSentinels } from "../../scripts/words-check.mjs";
+import { plain } from "../support/typed-text";
 
 // A28 P1: the Overview's page bag. The keys come from the generated page itself (PageBody and PageAfter, and the project frame the page draws first),
 // so a key the page adds is caught here. Synthetic data only.
@@ -340,7 +341,7 @@ describe("the frame on a real job", () => {
     expect(track).toHaveLength(12);
     expect(track.map((s) => s.word)).toEqual(["Done", "Done", "Done", "Here now", "Next", "Later", "Later", "Later", "Later", "Later", "Later", "Exit"]);
     expect(track[3]).toMatchObject({ name: "Quote", cur: "step", href: `/projects/${JOB}/quote` });
-    expect(b).toMatchObject({ kitFrTitle: "700 Dash Test Ave", kitFrCrumbJob: "P-1001 700 Dash Test Ave", kitFrWho: "Wren Tester", kitFrWhoInit: "WT", kitFrNextText: "Send the quote", kitFrDue: "Due Dec 20, 2026", kitFrDueCls: "kit-due", kitFrStepName: "Quote" });
+    expect(plain(b)).toMatchObject({ kitFrTitle: "700 Dash Test Ave", kitFrCrumbJob: "P-1001 700 Dash Test Ave", kitFrWho: "Wren Tester", kitFrWhoInit: "WT", kitFrNextText: "Send the quote", kitFrDue: "Due Dec 20, 2026", kitFrDueCls: "kit-due", kitFrStepName: "Quote" });
     expect((b.kitFrTabsList as Array<{ label: string; href: string; cur: string | null }>).map((t) => [t.label, t.href, t.cur])).toEqual([
       ["Overview", `/projects/${JOB}`, "page"], ["Measure", `/projects/${JOB}/measure`, null], ["Quote", `/projects/${JOB}/quote`, null], ["Agreement", `/projects/${JOB}/agreement`, null],
       ["Payments", `/projects/${JOB}/payments`, null], ["Materials", `/projects/${JOB}/materials`, null], ["Production", "/planned/production", null], ["Closeout", "/planned/closeout", null],

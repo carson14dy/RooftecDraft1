@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { pipelineBag, queryOf, type PipelineInput, type PipelineRowIn } from "../../app/pages/pipeline/bag";
 import type { PipelineListBody } from "../../server/pipeline";
+import { plain } from "../support/typed-text";
 
 // A27a: the Pipeline's page bag. The keys come from the generated page itself, so a key the page adds is caught here.
 const src = readFileSync(new URL("../../app/ui/generated/_pages/Pipeline.tsx", import.meta.url), "utf8").split("\n");
@@ -85,8 +86,8 @@ describe("pipelineBag", () => {
   it("the rows: unknown stays unknown, a withheld amount shows nothing, dates come from the data", () => {
     const b = pipelineBag({ ...base, data });
     const [a, o, w] = b.pgRows;
-    expect(a).toMatchObject({ id: "P-1001", addr: "1 Test St", addrT: "1 Test St · Customer 1", noAddr: false, sid: "quote", stage: "Quote", money: "$10,000.00 contract", hasMoney: true, next: "Call back", due: "Dec 20", when: "Today", go: `/projects/${data.rows[0]!.id}` });
-    expect(o).toMatchObject({ noAddr: true, where: "no address yet", money: "unknown", hasMoney: true, next: "No next action set", due: "unknown", dueCls: "pg-due is-none", accWho: "Needs a person", blk: true, blkT: "Held" });
+    expect(plain(a)).toMatchObject({ id: "P-1001", addr: "1 Test St", addrT: "1 Test St · Customer 1", noAddr: false, sid: "quote", stage: "Quote", money: "$10,000.00 contract", hasMoney: true, next: "Call back", due: "Dec 20", when: "Today", go: `/projects/${data.rows[0]!.id}` });
+    expect(plain(o)).toMatchObject({ noAddr: true, where: "no address yet", money: "unknown", hasMoney: true, next: "No next action set", due: "unknown", dueCls: "pg-due is-none", accWho: "Needs a person", blk: true, blkT: "Held" });
     expect(w).toMatchObject({ hasMoney: false, money: "", due: "Overdue Dec 1", dueCls: "pg-due is-ov", blkT: "Next action overdue" });
     expect(w.aria).not.toMatch(/\$|unknown/);
     expect(w.aria).toContain("Install");
@@ -170,7 +171,7 @@ describe("pipelineBag", () => {
     for (const r of [withheld, leaky]) {
       const b = pipelineBag({ ...base, data: { ...data, rows: [r] } });
       const x = b.pgRows[0];
-      expect(x).toMatchObject({ cust: "", addrT: `${r.address}`, place: `${r.address}` });
+      expect(plain(x)).toMatchObject({ cust: "", addrT: `${r.address}`, place: `${r.address}` });
       expect(x.aria).not.toMatch(/Customer|unknown|·/);
     }
     expect(pipelineBag({ ...base, data: { ...data, rows: [row(6)] } }).pgRows[0]).toMatchObject({ cust: "Customer 6" });

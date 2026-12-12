@@ -278,11 +278,12 @@ export function Pipeline({ who }: { who: Who }) {
     [list.data, list.fetchedAt, list.roles, list.retry, list.archive, list.board, list.inquiries, offline, chip, sort, step, hl, now, who.timeZone, who.userId, who.initials, who.role, message, menu, rowMenu, view, drag, move, reason, office, toggleSort, closeMenus],
   );
   return (
-    <>
+    // data-sh-words: the page reads in the person's language through the word files (app/shell/words.ts); the portal is outside the root, so it carries its own.
+    <div data-sh-words style={{ display: "contents" }}>
       {Page(v)}
       {PageAfter(v)}
       {/* The sheets are drawn outside <main>, as the sample frame draws them. Kit carries the shared icon symbols and the reason dialog. */}
-      {sheets && typeof document !== "undefined" ? createPortal(<div style={{ display: "contents" }}>{Kit(v)}{office.shp?.P23 ? Sheets(v) : null}</div>, document.body) : null}
-    </>
+      {sheets && typeof document !== "undefined" ? createPortal(<div data-sh-words style={{ display: "contents" }}>{Kit(v)}{office.shp?.P23 ? Sheets(v) : null}</div>, document.body) : null}
+    </div>
   );
 }

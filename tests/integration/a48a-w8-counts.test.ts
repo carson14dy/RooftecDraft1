@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { LEAD_SOURCES, RETIREMENT_REASONS } from "../../packages/domain/src/leads";
 import { buildRoof, hasDatabase, type Member, newProject, type World } from "./helpers";
 import { executedAt, paymentApiWorld } from "./payment-api-helpers";
-import { accept, approved, oneSection, prepared } from "./quote-helpers";
+import { accept, approved, newOption, oneSection, prepared } from "./quote-helpers";
 
 // A48a W8: the three count reports over HTTP: GET /api/counts/quotes, /retired and /sources. Owner/Admin only (project.read and the
 // commission role lock). Synthetic data only. The company zone is America/Chicago (CDT from 2026-03-08, UTC-5), so a day starts at 05:00Z.
@@ -39,7 +40,7 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
 
   // `executed` takes the job through a real signed and executed agreement (the accepted version comes with it); otherwise the quote is only
   // approved (and accepted when `accepted`), which makes no job: a project is a job once it has an executed agreement.
-  interface QuoteJob { seller: Member | null; source: string; approvedAt: string; accepted?: boolean; executed?: boolean; voided?: boolean; deleted?: boolean; other?: string }
+  interface QuoteJob { seller: Member | null; source: string; approvedAt: string; firstApprovedAt?: string; accepted?: boolean; executed?: boolean; voided?: boolean; deleted?: boolean; other?: string }
   const quoteJob = async (key: string, j: QuoteJob) => {
     const built = j.executed
       ? await executedAt(w, "9000.00")
@@ -55,6 +56,14 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
       expect(r.status, JSON.stringify(r.body)).toBe(200);
     }
     await forced("update estimate_version set approved_at = $2 where id = $1", [v.version.id, j.approvedAt]);
+    if (j.firstApprovedAt) {
+      // A second root version (on a second option) approved later than the first: the job's date is the first approval, so a version approved
+      // inside the period does not bring the job in when the first one was before it.
+      const first = await prepared(w, w.ownerA, built.projectId, { pricing: { mode: "final-entered", total: "9000.00" }, optionId: await newOption(w, w.ownerA, built.projectId), expectedHeadVersionId: null });
+      await approved(w, w.ownerA, first.version.id);
+      await forced("update estimate_version set approved_at = $2 where id = $1", [first.version.id, j.firstApprovedAt]);
+      expect((await w.pool.query("select 1 from estimate_version where project_id = $1 and amends_id is null and approved_at is not null", [built.projectId])).rowCount).toBe(2);
+    }
     await w.pool.query("update project set sold_by = $2, lead_source = $3, lead_source_other = $4 where id = $1", [built.projectId, j.seller?.userId ?? null, j.source, j.other ?? null]);
     if (j.deleted) await forced("update project set status = 'retired', retirement_reason = 'no_response', retired_at = '2026-03-12T15:00:00Z', deleted_at = now(), deleted_by = $2 where id = $1", [built.projectId, w.ownerA.userId]); // a deleted job is a retired one
     ids[key] = built.projectId;
@@ -98,6 +107,7 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     await quoteJob("n1", { seller: null, source: "phone_call", approvedAt: "2026-03-17T04:59:59Z", accepted: true }); // last second of to (03-16 23:59:59 CDT)
     await quoteJob("before", { seller: w.estimatorA, source: "phone_call", approvedAt: "2026-03-10T04:59:59Z" }); // 03-09 23:59:59 CDT
     await quoteJob("after", { seller: w.estimatorA, source: "phone_call", approvedAt: "2026-03-17T05:00:00Z", accepted: true }); // 03-17 00:00 CDT
+    await quoteJob("twice", { seller: w.estimatorA, source: "phone_call", approvedAt: "2026-03-12T15:00:00Z", firstApprovedAt: "2026-03-09T15:00:00Z" }); // first approval before from, second inside: not counted
     await quoteJob("deleted", { seller: w.estimatorA, source: "phone_call", approvedAt: "2026-03-12T15:00:00Z", accepted: true, deleted: true });
     await w.pool.query("update membership set revoked_at = now() where id = $1", [ended.membershipId]);
     // A draft that was never approved is no approved quote.
@@ -178,7 +188,7 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
   it("quotes: period edges are days in the company zone; a draft, a deleted job and jobs just outside are left out; no period is all time", async () => {
     const all = (await get(w.ownerA, "quotes")).body;
     expect(all.period).toEqual({ from: null, to: null });
-    expect(all.all).toMatchObject({ approved: 11, accepted: 7 }); // plus before, after and the cancelled job; the deleted job and the draft never count
+    expect(all.all).toMatchObject({ approved: 12, accepted: 7 }); // plus before, after, twice and the cancelled job; the deleted job and the draft never count
     const one = (await get(w.ownerA, "quotes?from=2026-03-10&to=2026-03-10")).body;
     expect(one.all).toMatchObject({ approved: 1, accepted: 1 }); // a1 alone: 05:00Z is the first moment of 03-10 in Chicago
     const last = (await get(w.ownerA, "quotes?from=2026-03-16&to=2026-03-16")).body;
@@ -262,5 +272,43 @@ describe.skipIf(!hasDatabase)("A48a W8: count reports", () => {
     expect(set.status, JSON.stringify(set.body)).toBe(201);
     expect((await w.request(w.estimatorA, "GET", "/api/me/access")).body.may.reports).toBe("read");
     for (const route of ["quotes", "retired", "sources"]) expect((await get(w.estimatorA, route)).status, route).toBe(403);
+  });
+
+  it("quotes: a job with two root versions approved on different days is dated by the first approval", async () => {
+    const r = (await get(w.ownerA, `quotes${QUOTE_PERIOD}`)).body;
+    expect(r.all.approved).toBe(8); // "twice" (first approved 03-09, second 03-12) is not in the period
+    const first = (await get(w.ownerA, "quotes?from=2026-03-09&to=2026-03-09")).body;
+    expect(first.all).toMatchObject({ approved: 2, accepted: 0 }); // "twice" is counted on the day of its first approval, once, with "before" (03-09 23:59:59 CDT)
+    const second = (await get(w.ownerA, "quotes?from=2026-03-12&to=2026-03-12")).body;
+    expect(second.all).toMatchObject({ approved: 2, accepted: 2 }); // b1 and b2 only, not "twice"
+  });
+
+  it("quotes: an Owner viewing as a Sales member gets 403 (the preview is that person's own read)", async () => {
+    const started = await w.request(w.ownerA, "POST", "/api/view-as", { membershipId: w.estimatorA.membershipId });
+    expect(started.status, JSON.stringify(started.body)).toBeLessThan(300);
+    try {
+      for (const route of ["quotes", "retired", "sources"]) expect((await get(w.ownerA, route)).status, route).toBe(403);
+    } finally {
+      expect((await w.request(w.ownerA, "DELETE", "/api/view-as")).status).toBeLessThan(300);
+    }
+    expect((await get(w.ownerA, "quotes")).status).toBe(200);
+  });
+
+  it("quotes: a seller changed after approval moves the job to the current seller's row", async () => {
+    const rowsOf = async () => Object.fromEntries(((await get(w.ownerA, `quotes${QUOTE_PERIOD}`)).body.byPerson as Array<{ name: string; approved: number; accepted: number }>).map((x) => [x.name, [x.approved, x.accepted]]));
+    expect(await rowsOf()).toMatchObject({ alpha: [0, 0], bravo: [3, 2] });
+    const moved = await w.request(w.ownerA, "POST", `/api/projects/${ids.b1!}/sold-by`, { userId: alpha.userId }); // b1: approved and accepted
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    try {
+      expect(await rowsOf()).toMatchObject({ alpha: [1, 1], bravo: [2, 1] });
+    } finally {
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${ids.b1!}/sold-by`, { userId: bravo.userId })).status).toBe(200);
+    }
+  });
+
+  it("the database enums and the domain lists agree: every lead_source is in LEAD_SOURCES and every retirement_reason in RETIREMENT_REASONS", async () => {
+    const values = async (type: string) => (await w.pool.query<{ v: string }>(`select unnest(enum_range(null::${type}))::text as v`)).rows.map((r) => r.v);
+    expect((await values("lead_source")).sort()).toEqual(Object.keys(LEAD_SOURCES).sort());
+    expect((await values("retirement_reason")).sort()).toEqual(Object.keys(RETIREMENT_REASONS).sort());
   });
 });

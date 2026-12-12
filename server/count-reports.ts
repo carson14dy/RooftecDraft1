@@ -15,13 +15,15 @@ import { hoursOf } from "./inquiries";
  * The event dated is named in each answer's `date`. A deleted job is left out of every count.
  *
  * Readings (engine lane, 2026-12-12, for Carson to overrule):
- *   - Quotes: one count per job, not per version. A job is approved when a root version (amends_id is null) has approved_at, dated by its first
+ *   - Quotes: one count per job, not per version. Here a "job" is a project with an approved quote (not, as in the sources report, one with an
+ *     executed agreement). A job is approved when a root version (amends_id is null) has approved_at, dated by its first
  *     approval; a voided or withdrawn version that was approved still counts (as the timers do). It is accepted when any root version is
  *     state 'accepted' (accepted_at is set exactly then), whenever that happened.
- *   - By person: the job's sold_by. Rows are every member (active or ended) who sold a counted job, every active Sales (estimator) member, and one
+ *   - By person: the job's current sold_by (a seller changed after approval moves the job to the new seller's row; no history is kept). Rows are every member (active or ended) who sold a counted job, every active Sales (estimator) member, and one
  *     "No seller recorded" row when a counted job has no seller; ordered by the membership's join time, then name.
  *   - Retired: status 'retired' dated by retired_at; 'completed' (a closed-out job, not a lost one) is left out.
- *   - Sources: "received" is created_at in the period. A project is a job once it has an executed agreement (agreement.executed_at set, whatever
+ *   - Sources: "received" is created_at in the period. Here a "job" is a project with an executed agreement (not, as in the quotes report, one
+ *     with an approved quote). A project is a job once it has an executed agreement (agreement.executed_at set, whatever
  *     happened after: a later cancellation still counted a sale), whatever its step now; everything else received is a lead (so a lead retired
  *     before any quote, or with only a draft, approved or accepted quote, stays a lead). The two do not overlap. "other" is one row; its typed
  *     text is never read. Every query also names the company (p.company_id = app_company_id()) behind row-level security.
@@ -62,6 +64,7 @@ const NO_SELLER = "No seller recorded";
 
 interface ApprovedRow { sold_by: string | null; lead_source: LeadSource; accepted: boolean }
 
+/** The quotes report's "job": a project with an approved quote, dated by its first approval (min, so a later root version never moves it); sold_by is the current seller. */
 async function approvedJobs(c: pg.PoolClient, zone: string, p: { from: string | null; to: string | null }): Promise<ApprovedRow[]> {
   const { rows } = await c.query<ApprovedRow>(
     `select p.sold_by, p.lead_source::text as lead_source,

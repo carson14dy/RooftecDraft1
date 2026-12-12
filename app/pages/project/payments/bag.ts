@@ -64,6 +64,9 @@ const MONEY_PURPOSE = new Set(["invoice", "receipt", "credit_memo", "payment_rem
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const low = (s: string) => s.toLowerCase();
 
+/** A waiting entry's first line: its kind and amount. A simulated entry is marked "Simulated - not money" (the old Waiting card's mark), so it never reads as a payment. */
+export const waitWhat = (w: { kind: PaymentEventKind; amount: string; mode?: "manual" | "simulated" }): string => `${w.mode === "simulated" ? t("Simulated - not money") + " · " : ""}${KIND[w.kind]} · ${dollarText(w.amount)}`;
+
 /** The sum of dollar texts, in cents (no float). */
 const sumText = (list: string[]): string => formatDollars(list.reduce((n, x) => n + dollars(x), 0n));
 
@@ -303,11 +306,13 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const filt = ui.filter;
   const chosen = filt.startsWith("inst:") ? filt.slice(5) : "";
   const names = INSTALLMENTS.map((k) => INST_WORD[k]);
+  // The status pill is narrow (the design's own sample reads "Invoiced Nov 9, not paid"): a day in this year is said without the year, so it fits at 390 px; another year keeps it.
+  const dayShort = (d: string): string => (today && d.slice(0, 4) === today.slice(0, 4) ? dayText(d).replace(/, \d{4}$/, "") : dayText(d));
   const schRows = INSTALLMENTS.map((k, n) => {
     const row = sched?.installments[n];
     const part = partOf(k);
     const isPaid = paid(k);
-    const status = !sched ? t("Unknown") : isPaid ? t("Paid") : hasInvoice(k) ? tp("Invoiced {1}, {2}", dayText(invDay(k)), part || t("not paid")) : part ? cap(part) : t("Not invoiced");
+    const status = !sched ? t("Unknown") : isPaid ? t("Paid") : hasInvoice(k) ? tp("Invoiced {1}, {2}", dayShort(invDay(k)), part || t("not paid")) : part ? cap(part) : t("Not invoiced");
     const has = events.some((e) => e.installment === k);
     const name = INST_WORD[k];
     const on = chosen === name;
@@ -358,14 +363,20 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     ["notinv", t("Remaining not invoiced"), maybe(S.remainingNotInvoiced), t("not a receivable until invoiced"), (e) => instOk(e, (k) => !hasInvoice(k))],
     ["outstanding", t("Outstanding"), maybe({ known: true, value: S.outstanding }), "", (e) => instOk(e, (k) => !paid(k))],
     ["overpaid", t("Overpaid"), maybe({ known: true, value: S.overpaid }), "", () => false],
+    // Simulated money is not money: its figure reads with those words and never stands as a plain amount (the old screen's tile; its entries are not ledger rows).
+    ["simulated", t("Simulated"), maybe({ known: true, value: S.simulated }), t("not money"), () => false],
     ["credited", t("Credited"), maybe(S.credited ? { known: true, value: S.credited } : { known: false, reason: "" }), "", () => false],
     ["payout", t("Payout"), { v: t("unknown"), unknown: true, reason: S.payout.reason }, S.payout.reason, () => false],
   ];
+  // A cancelled agreement owes nothing more: the three owed figures read in words, as the old screen's money states did, and no dollar figure is drawn for them (the refund card holds what is owed back).
+  const gone = (key: string) => p.agreement.state === "cancelled" && (key === "receivable" || key === "notinv" || key === "outstanding");
   const pgStats = STATS.map(([key, label, m, note, _pred]) => {
     const on = filt === key;
+    const words = gone(key);
+    const value = words ? t("not owed - agreement cancelled") : m.v;
     return {
-      label, value: m.v, note: m.unknown && key !== "payout" ? (m.reason || t("no schedule yet")) : note, vcls: "pg-stat-v" + (m.unknown ? " is-word" : ""), on: on ? "true" : "false",
-      aria: tp("{1}, {2}. Show the ledger rows behind it", label, m.v), pick: () => act.setFilter(on ? "" : key),
+      label, value, note: words ? t("see the refund panel") : m.unknown && key !== "payout" ? (m.reason || t("no schedule yet")) : note, vcls: "pg-stat-v" + (m.unknown || words ? " is-word" : ""), on: on ? "true" : "false",
+      aria: tp("{1}, {2}. Show the ledger rows behind it", label, value), pick: () => act.setFilter(on ? "" : key),
     };
   });
   const stat = STATS.find((x) => x[0] === filt);
@@ -390,8 +401,11 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
       ? rowActions(e, p.events).map((a) => ({ label: LABEL[a.kind]!, aria: ARIA[a.kind]!, go: () => act.open(a.kind === "refund" || a.kind === "reversal" ? "ref" : "fol", { f: { date: today ?? "" }, follow: { id: e.id, kind: a.kind } }) }))
       : [];
     const meta = e.kind === "released_by_mortgagee" ? tp("Released by the mortgage company · {1}", payer) : e.kind === "refund" ? tp("Refunded to the {1}", PAYER[e.payerType] ?? "") + (e.tender ? ` · ${e.tender}` : "") : [payer, e.tender ?? "", e.reference ? tp("ref {1}", e.reference) : ""].filter(Boolean).join(" · ");
+    // The generated ledger row has no link key: the receipt this entry made is named in the row's meta line, and its PDF opens from the Documents card.
+    const receipt = p.documents.find((d) => d.kind === "receipt" && d.paymentEventId === e.id);
+    const metaLine = [cap(meta), receipt ? tp("Receipt: {1}, under Documents", low(docName(receipt.kind, INST_WORD[receipt.installment]))) : ""].filter(Boolean).join(" · ");
     return {
-      kind: KIND[e.kind], pill: PILL[e.kind], amount: dollarText(e.amount), inst: INST_WORD[e.installment], on: dayText(e.occurredOn), meta: cap(meta), hasMeta: !!meta,
+      kind: KIND[e.kind], pill: PILL[e.kind], amount: dollarText(e.amount), inst: INST_WORD[e.installment], on: dayText(e.occurredOn), meta: metaLine, hasMeta: !!metaLine,
       by: tp("Recorded {1} by {2}", momentText(e.recorded.at, zone), e.recorded.name ?? t("a former member")),
       fee: false, feeLabel: "", feeGo: noop,
       linked: root ? tp("Follows the {1} entry: {2} · {3} · {4}", dayText(root.occurredOn), low(KIND[root.kind]), dollarText(root.amount), low(INST_WORD[root.installment])) : "",
@@ -411,12 +425,19 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     const has = { email: p.can.manage && Boolean(s?.email?.recipients.length), text: p.can.manage && Boolean(s?.text?.recipients.length) };
     return { sendE: has.email, sendT: has.text, email: () => act.send(d.id, "email"), text: () => act.send(d.id, "text"), sendMail: tp("Send the {1} by email", low(docTitle(d))), sendText: tp("Send the {1} by text", low(docTitle(d))) };
   };
+  // The old document card's facts, in the row's own `asks` line (the design draws it under the title): an invoice's Due now, Paid to date and Credited (the server's figures, a
+  // figure not sent is skipped), and the reason a number is not assigned yet (the design's "Number: not assigned" text and the NUM-1 chip stay).
+  const docFacts = (d: PaymentDocumentView): string => {
+    const credited = (d as PaymentDocumentView & { credited?: string | null }).credited;
+    const figures = d.kind === "invoice" ? [d.dueNow !== null ? tp("Due now on this invoice {1}", dollarText(d.dueNow)) : "", d.paidToDate !== null ? tp("Paid to date {1}", dollarText(d.paidToDate)) : "", credited && credited !== "0.00" ? tp("Credited to date {1}", dollarText(credited)) : ""] : [];
+    return [...figures, d.number === null ? tp("Number not yet assigned: {1}", d.numberUnknownReason) : ""].filter(Boolean).join(" · ");
+  };
   const docRows = docs.map((d) => ({
     title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : ""].filter(Boolean).join(" · "),
     href: d.pdfUrl, aria: tp("Open the {1}", low(docTitle(d))), fp: tp("Fingerprint {1}…{2}", d.sha256.slice(0, 4), d.sha256.slice(-4)),
     rec: "", hasRec: false, ...sendKeys(d),
     credit: d.kind === "invoice" && p.can.manage, creditAria: tp("Credit memo on the {1} invoice", low(INST_WORD[d.installment])), creditX: open === "cred" && ui.creditFor === d.id ? "true" : "false",
-    creditGo: () => act.open("cred", { creditFor: d.id }), asks: "",
+    creditGo: () => act.open("cred", { creditFor: d.id }), asks: docFacts(d),
   }));
   const instChosen = INSTALLMENTS.find((k) => INST_WORD[k] === F.inst) ?? null;
   const invFor = instChosen ? p.documents.find((d) => d.kind === "invoice" && d.installment === instChosen) : undefined;
@@ -466,7 +487,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   // ---- the rail: waiting entries and the lien card, drawn from the read with no control (A34d)
   const waits = [...p.waiting, ...p.conflicts].map((w) => {
     const line = waitLine(w.reason, w.detail);
-    return { what: `${KIND[w.kind]} · ${dollarText(w.amount)}`, why: line.detail ? `${line.label}. ${line.detail}` : line.label };
+    return { what: waitWhat(w), why: line.detail ? `${line.label}. ${line.detail}` : line.label };
   });
   const L = p.lien;
   const lienUnknown = !L.lienDeadline.known;
@@ -511,7 +532,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     pgReady: !first, pgFirst: first, pgEmpty: !first && events.length === 0,
     pgFiltered: !!label, pgFiltLabel: label, pgFiltCount: tp("{1} of {2} rows shown", shown.length, events.length), pgFiltClear: () => act.setFilter(""),
     pgHasRows: shown.length > 0, pgFiltNone: !!label && !shown.length && events.length > 0,
-    pgFiltNoneText: filt === "payout" ? t("No pay-page payment has cleared, so no rows sit behind Payout.") : filt === "credited" ? t("Credits are credit memos, not ledger rows. They are listed with the documents.") : "", pgFiltNoneGen: filt !== "payout" && filt !== "credited",
+    pgFiltNoneText: filt === "payout" ? t("No pay-page payment has cleared, so no rows sit behind Payout.") : filt === "credited" ? t("Credits are credit memos, not ledger rows. They are listed with the documents.") : filt === "simulated" ? t("Simulated entries are not money and are not ledger rows.") : "", pgFiltNoneGen: filt !== "payout" && filt !== "credited" && filt !== "simulated",
     pgRowsList: rowsList, pgStats, pgF: F, pgIn, pgErr, pgBad, pgMsg: ui.msg,
     pgOptWhat: opts("what", [["settled", t("Settled, money received")], ["pending", t("Pending, not yet cleared")], ["held", t("Held by mortgage company")]]),
     pgOptInst: opts("inst", sched ? names.map((n): [string, string] => [n, n]) : []), pgInstHint: instHint,
@@ -521,7 +542,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     pgDocRows: docRows, pgDocNone: !docRows.length, pgCr, pgCredSave: act.save,
     // The payment service is off: no sentence offers a pay link or a card (A34a, A38b).
     pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
-    pgHandRows: [...remRows, ...handRows], pgHandNone: readsOk && !handRows.length && !remRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: () => act.open("hand", { f: {} }), pgHandSave: act.save,
+    pgHandRows: [...remRows, ...handRows], pgHandNone: readsOk && !handRows.length && !remRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: cancelled ? () => act.notice(t("A hand-over cannot be made on a cancelled agreement.")) : () => act.open("hand", { f: {} }), pgHandSave: act.save,
     pgFx: follow.fx, pgFollowSave: act.save, pgRefundSave: act.save, pgRf: refundCard,
     pgWait: waits, pgWaitNone: !waits.length, pgWaitSome: waits.length > 0,
     pgWd: {

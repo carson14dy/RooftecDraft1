@@ -315,6 +315,56 @@ test("the Owner adds a work day from the lien card, and the server's lien read h
   }
 });
 
+test("at 390 px the Owner reads the schedule, ledger, documents and hand-overs, and the page does not scroll sideways", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 16, { width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.goto(`/projects/${projectId}/payments-next`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Pallet Ave");
+    await expect(page.getByRole("heading", { name: "Installment schedule" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Ledger rows" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Documents" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Hand-overs" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Record payment…" }).first()).toBeVisible();
+    const w = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      inner: window.innerWidth,
+      // The elements that reach past the window (named in the failure message).
+      past: [...document.querySelectorAll("#sv-main *")].filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5 && el.getBoundingClientRect().width > 0).slice(0, 6).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} right=${Math.round(el.getBoundingClientRect().right)} "${(el.textContent ?? "").trim().slice(0, 30)}"`),
+    }));
+    expect(w.scroll, `scrollWidth ${w.scroll} is wider than the ${w.inner} px window: ${w.past.join(" | ")}`).toBeLessThanOrEqual(w.inner);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the Owner drafts a payment reminder for the progress invoice: the server holds a draft hand-over and nothing is sent", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 17);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const reminders = async () => ((await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ purpose: string; status: string; channel: string; sentAt: string | null; paymentDocumentId: string | null }>).filter((d) => d.purpose === "payment_reminder");
+    const before = (await reminders()).length;
+    await page.goto(`/projects/${projectId}/payments-next`);
+    const list = page.getByRole("list", { name: "Hand-overs" });
+    await list.getByRole("button", { name: "Draft the progress payment reminder" }).click();
+    const sheet = page.locator("#pg-67");
+    await expect(sheet).toBeVisible();
+    await sheet.locator("button.kit-opt, [role=checkbox]").last().click();
+    await sheet.getByRole("button", { name: "Save draft" }).click();
+    await expect(sheet).toHaveCount(0);
+    const after = await reminders();
+    expect(after).toHaveLength(before + 1);
+    expect(after.at(-1)).toMatchObject({ purpose: "payment_reminder", status: "draft", channel: "in_person", sentAt: null });
+    await expect(list.locator("li").filter({ hasText: "Draft saved by" }).filter({ hasText: "Payment reminder" })).toHaveCount(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("the Owner sends the progress invoice by email: a hand-over is recorded, the page shows the mailto: link to click, nothing is sent; with consent withdrawn the controls are gone", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 10);
   const errors: string[] = [];
@@ -546,5 +596,32 @@ test("a project with no executed agreement draws the line and no money form or f
     await expect(o.page.getByRole("button", { name: /Record payment|Create invoice/ })).toHaveCount(0);
   } finally {
     await o.ctx.close();
+  }
+});
+
+test("the Owner reverses the settled deposit from its ledger row, and the server holds a reversal of what was still settled", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 18);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const before = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    const first = before.events.find((e: { kind: string; installment: string }) => e.kind === "settled" && e.installment === "deposit") as { id: string; amount: string };
+    const refunded = (before.events as Array<{ kind: string; relatesTo: string | null; amount: string }>).filter((e) => e.kind === "refund" && e.relatesTo === first.id).reduce((n, e) => n + BigInt(e.amount.replace(".", "")), 0n);
+    const left = BigInt(first.amount.replace(".", "")) - refunded;
+    await page.goto(`/projects/${projectId}/payments-next`);
+    const row = page.getByRole("list", { name: "Ledger rows" }).locator("li", { hasText: "Settled" }).first();
+    await row.getByRole("button", { name: /^Reverse the deposit payment/ }).click();
+    await expect(page.locator("#pg-64")).toBeVisible();
+    await page.getByRole("button", { name: "Record reversal" }).click();
+    await expect(page.locator("#pg-64")).toHaveCount(0);
+    const after = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    expect(after.events).toHaveLength(before.events.length + 1);
+    expect(after.events.at(-1)).toMatchObject({ kind: "reversal", relatesTo: first.id, amount: `${left / 100n}.${String(left % 100n).padStart(2, "0")}` });
+    await expect(page.getByRole("list", { name: "Ledger rows" })).toContainText("Reversal");
+    // A reversed entry offers no second follow-up.
+    await expect(page.getByRole("list", { name: "Ledger rows" }).locator("li", { hasText: "Settled" }).first().getByRole("button", { name: /^Reverse the deposit payment/ })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
   }
 });

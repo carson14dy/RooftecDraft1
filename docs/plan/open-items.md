@@ -372,6 +372,8 @@ For Carson, from the Payments page (`app/pages/project/payments/`):
 
 Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The Waiting card's Resume above is built as a page-owned control.
 
+After ticket 2b: the ledger row has no link key (the receipt is named in the row's text and opened from the Documents card); "Hand over in person…" has no gate key, so on a cancelled agreement it still draws, says a hand-over cannot be made there, and opens nothing. A design key for each lets the page draw the link and hide the button.
+
 ## A29 screen (2026-12-10)
 
 Held controls (drawn by the design, not live), each waiting on the item named:

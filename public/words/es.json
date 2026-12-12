@@ -5968,5 +5968,12 @@
  "app.close-left-off-this-document": "Cerrar lo que quedó fuera de este documento",
  "app.try-the-waiting-entries-again": "Intentar de nuevo las entradas en espera",
  "app.trying": "Intentando…",
- "app.applied": "Aplicada"
+ "app.applied": "Aplicada",
+ "app.not-money": "no es dinero",
+ "app.simulated-entries-are-not-money-and-are-not-ledger-rows": "Las entradas simuladas no son dinero y no son filas del libro.",
+ "app.receipt-x-under-documents": "Recibo: {1}, en Documentos",
+ "app.due-now-on-this-invoice-x": "A pagar ahora en esta factura {1}",
+ "app.credited-to-date-x": "Acreditado hasta la fecha {1}",
+ "app.number-not-yet-assigned-x": "Número aún no asignado: {1}",
+ "app.a-hand-over-cannot-be-made-on-a-cancelled-agreement": "No se puede hacer una entrega en un acuerdo cancelado."
 }

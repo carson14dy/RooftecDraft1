@@ -193,6 +193,8 @@ export function planSheet(e: Env): Plan {
       return { ok: true, method: "POST", path: `/api/payment-documents/${e.ui.creditFor}/credit-memos`, body: { idempotencyKey: e.key, amount, reason: why }, kind: "cred", amount: amount! };
     }
     case "hand": {
+      // The old screen drew no hand-over on a cancelled agreement; the generated page cannot hide its button, so the sheet never saves one.
+      if (e.p.agreement.state === "cancelled") return bad({}, t("A hand-over cannot be made on a cancelled agreement."));
       const err: Record<string, string> = {};
       const [kind, id] = (f.what ?? "").split(":");
       const doc = id ? e.p.documents.find((d) => d.id === id) : undefined;
@@ -227,8 +229,8 @@ export function planSheet(e: Env): Plan {
         if (typed === null) err.amt = t("Enter the refund in dollars, like 500.00. It must be above $0.00.");
         else if (a.max !== null && dollars(typed) > dollars(a.max)) err.amt = tp("A refund cannot be more than {1}, the amount still settled on this payment.", dollarText(a.max));
         else amount = typed;
+        // The tender is optional, as the server and the old refund form have it (the design draws the field; it is not required).
         tender = (f.tender ?? "").trim();
-        if (!tender) err.tender = t("Enter how it was paid back, like check.");
       }
       if (Object.values(err).some(Boolean)) return bad(err);
       const body = { idempotencyKey: e.key, ...relatedPaymentBody(entry, a.kind, { amount, occurredOn: day!, tender: tender || null, reference: null }) };

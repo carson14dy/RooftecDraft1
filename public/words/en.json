@@ -5968,5 +5968,12 @@
  "app.close-left-off-this-document": "Close left off this document",
  "app.try-the-waiting-entries-again": "Try the waiting entries again",
  "app.trying": "Trying…",
- "app.applied": "Applied"
+ "app.applied": "Applied",
+ "app.not-money": "not money",
+ "app.simulated-entries-are-not-money-and-are-not-ledger-rows": "Simulated entries are not money and are not ledger rows.",
+ "app.receipt-x-under-documents": "Receipt: {1}, under Documents",
+ "app.due-now-on-this-invoice-x": "Due now on this invoice {1}",
+ "app.credited-to-date-x": "Credited to date {1}",
+ "app.number-not-yet-assigned-x": "Number not yet assigned: {1}",
+ "app.a-hand-over-cannot-be-made-on-a-cancelled-agreement": "A hand-over cannot be made on a cancelled agreement."
 }

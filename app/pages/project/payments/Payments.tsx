@@ -12,9 +12,9 @@ import { useOnline } from "../../../shell/hooks";
 import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
-import { type Actions, KIND, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
+import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState, waitWhat } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { handedTo, dollarText, moveDelivery, type Outcome, planAsk, planSheet, resumable, runResume, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND } from "./save";
+import { handedTo, moveDelivery, type Outcome, planAsk, planSheet, resumable, runResume, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND } from "./save";
 import { t, tp } from "./words";
 
 // The kit sheet of the work day (P-68) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
@@ -199,7 +199,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const tryAgain = () => {
     if (resumed.busy || !canTry.length) return;
     setResumed({ busy: true, lines: [] });
-    void runResume((...x) => fetch(...x), canTry.map((w) => ({ inboundId: w.inboundId, label: `${KIND[w.kind]} · ${dollarText(w.amount)}` }))).then((lines) => {
+    void runResume((...x) => fetch(...x), canTry.map((w) => ({ inboundId: w.inboundId, label: waitWhat(w) }))).then((lines) => {
       setResumed({ busy: false, lines });
       reload();
     });

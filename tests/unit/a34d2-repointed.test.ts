@@ -53,7 +53,7 @@ describe("documents (was t14-payments-documents, DocumentsCard)", () => {
     expect(rows.map((r) => r.title)).toEqual(["Progress invoice", "Progress receipt", "Credit memo, progress invoice"]);
     expect(rows[2]!.line).toContain("$100.00");
     expect(rows[0]!.line).not.toMatch(/\$|unknown/);
-    expect(text(rows)).not.toContain("$0.00");
+    expect(text(rows.map((r) => r.line))).not.toContain("$0.00");
     expect(rows.map((r) => r.href)).toEqual(docs.map((d) => d.pdfUrl));
     expect(stat(b, "Credited").value).toBe("$0.00");
     expect(stat(bagOf(full({ documents: docs, summary: { ...summary, credited: "50.00" } })), "Credited").value).toBe("$50.00");
@@ -129,9 +129,9 @@ describe("the schedule (was t14-payments-schedule, ScheduleCard)", () => {
 });
 
 describe("the money states (was t14-payments-states, MoneyStates and RefundCard)", () => {
-  it("one figure each, in the old order, with the held and pending notes; the Simulated tile is not drawn (GAP in the mapping)", () => {
+  it("one figure each, in the old order, with the held and pending notes (the Simulated tile is GAP-5, below)", () => {
     const b = bagOf(full());
-    expect(stats(b).map((s) => s.label)).toEqual(["Contract", "Collected", "Pending", "Failed", "Held by mortgage company", "Refunded", "Reversed", "Invoiced", "Receivable", "Remaining not invoiced", "Outstanding", "Overpaid", "Credited", "Payout"]);
+    expect(stats(b).map((s) => s.label)).toEqual(["Contract", "Collected", "Pending", "Failed", "Held by mortgage company", "Refunded", "Reversed", "Invoiced", "Receivable", "Remaining not invoiced", "Outstanding", "Overpaid", "Simulated", "Credited", "Payout"]);
     expect(stat(b, "Held by mortgage company").note).toBe("not paid");
   });
   it("shows the collected and held figures as recorded and adds none into another", () => {
@@ -192,5 +192,83 @@ describe("the schedule's amounts (was F21, scheduleAmounts) and the saved bodies
   it("refuses a comma that is not a thousands group and a word, and normalizes the rest", () => {
     for (const bad of ["12,34", "1,2,3", "abc"]) expect(planSheet(env({ ...f, a0: bad })), bad).toMatchObject({ ok: false });
     expect(planSheet(env({ ...f, a0: "$3,000.00" }))).toMatchObject({ ok: true, body: { deposit: "3000.00" } });
+  });
+});
+
+// A34d2, ticket 2b: the gaps the old screen's tests held that the page did not (docs/tasks/A34d2.md, GAP-1 to GAP-8). Synthetic data only.
+describe("ticket 2b: the gaps closed", () => {
+  const env = (ui: Record<string, unknown>, p: Body): Env => ({ ui: ui as never, p: p as never, a: { project: { id: JOB }, can: { manage: true }, contacts: [] } as never, deliveries: [], today: "2026-12-10", key: "k1" });
+  const spies = () => {
+    const calls: string[] = [];
+    return { calls, act: { ...NO_ACTIONS, notice: (x: string) => calls.push("notice:" + x), open: (x: string) => calls.push("open:" + x) } };
+  };
+
+  it("GAP-1: an invoice row says Due now and Paid to date (and Credited when not zero), a figure the server did not send is skipped, and a paper with no number says why", () => {
+    const rows = (docs: unknown[]) => bagOf(full({ documents: docs })).pgDocRows as Array<{ asks: string; line: string }>;
+    const r = rows([doc(10, "invoice", { dueNow: "2775.00", paidToDate: "925.00", credited: "50.00" }), doc(11, "receipt", { amount: "925.00", dueNow: null, paidToDate: null }), doc(12, "invoice", { dueNow: null, paidToDate: null, credited: "0.00", number: 7 })]);
+    expect(r[0]!.asks).toBe("Due now on this invoice $2,775.00 · Paid to date $925.00 · Credited to date $50.00 · Number not yet assigned: x");
+    expect(r[1]!.asks).toBe("Number not yet assigned: x");
+    expect(r[2]!.asks).toBe("");
+    expect(r[1]!.line).toContain("$925.00");
+  });
+
+  it("GAP-2: a ledger row names the receipt its entry made (the generated row has no link key; the PDF opens from the document row)", () => {
+    const dep = ev(1, "settled", "deposit", "3000.00");
+    const receipt = doc(11, "receipt", { installment: "deposit", amount: "3000.00", paymentEventId: id(1), dueNow: null, paidToDate: null });
+    const withReceipt = (bagOf(full({ events: [dep], documents: [receipt] })).pgRowsList as Array<{ meta: string }>)[0]!;
+    expect(withReceipt.meta).toBe("Received from the homeowner · check · ref 4502 · Receipt: deposit receipt, under Documents");
+    expect(((bagOf(full({ events: [dep] })).pgRowsList as Array<{ meta: string }>)[0]!).meta).not.toContain("Receipt");
+    expect((bagOf(full({ events: [dep], documents: [receipt] })).pgDocRows as Array<{ href: string }>)[0]!.href).toBe(receipt.pdfUrl);
+  });
+
+  it("GAP-3: a refund needs no tender (it is sent when typed, left out when not); a payment still needs one", () => {
+    const p = full({ events: [ev(1, "settled", "deposit", "3000.00")] });
+    const ui = (f: Record<string, string>) => ({ sheet: "ref", f: { amt: "100.00", date: "2026-12-09", ...f }, creditFor: "", followFor: id(1), followKind: "refund" });
+    const none = planSheet(env(ui({}), p));
+    expect(none).toMatchObject({ ok: true, path: `/api/agreements/${AG}/payments`, body: { kind: "refund", amount: "100.00", relatesTo: id(1) } });
+    expect(none.ok && "tender" in none.body).toBe(false);
+    expect(planSheet(env(ui({ tender: " check " }), p))).toMatchObject({ ok: true, body: { tender: "check" } });
+    expect(planSheet(env({ sheet: "pay", f: { what: "settled", inst: "Deposit", amt: "100.00", payer: "Homeowner", date: "2026-12-09" }, creditFor: "" }, p))).toMatchObject({ ok: false, err: { tender: expect.any(String) } });
+  });
+
+  it("GAP-5: the Simulated figure is a tile that reads 'not money', and no ledger row stands behind it", () => {
+    const b = bagOf(full({ summary: { ...summary, simulated: "10.00" }, events: [ev(1, "settled", "deposit", "3000.00"), ev(2, "settled", "deposit", "10.00", { mode: "simulated", modeLabel: "Simulated - not money" })] }));
+    expect(stat(b, "Simulated")).toMatchObject({ value: "$10.00", note: "not money" });
+    expect(stats(b).findIndex((s) => s.label === "Simulated")).toBe(stats(b).findIndex((s) => s.label === "Overpaid") + 1);
+    expect((b.pgRowsList as unknown[]).length).toBe(1);
+  });
+
+  it("GAP-6: a simulated waiting row says 'Simulated - not money' before its kind and amount; a manual row does not", () => {
+    const w = (o: Record<string, unknown>) => ({ inboundId: "i1", source: "manual", eventId: "e1", mode: "manual", kind: "settled", amount: "10.00", receivedAt: "2026-11-08T04:58:49.353Z", receivedBy: "u1", conflictsWith: null, reason: "related_event", detail: null, ...o });
+    const rows = bagOf(full({ waiting: [w({ mode: "simulated", source: "simulated_provider" }), w({})] })).pgWait as Array<{ what: string }>;
+    expect(rows.map((r) => r.what)).toEqual(["Simulated - not money · Settled · $10.00", "Settled · $10.00"]);
+    // Resume's own label is built by the same function.
+    expect(read("app/pages/project/payments/Payments.tsx")).toContain("label: waitWhat(w)");
+  });
+
+  it("GAP-7: on a cancelled agreement Outstanding, Receivable and Remaining not invoiced read 'not owed' in words with no dollar figure (the probed server figures $8,325.00, $100.00 and $9,250.00 are not drawn); the other tiles stand", () => {
+    const sum = { ...summary, collected: "925.00", outstanding: "8325.00", receivable: "100.00", remainingNotInvoiced: maybe("9250.00") };
+    const b = bagOf(full({ agreement: cancelled, summary: sum }));
+    for (const label of ["Outstanding", "Receivable", "Remaining not invoiced"]) {
+      expect(stat(b, label)).toMatchObject({ value: "not owed - agreement cancelled", note: "see the refund panel", vcls: "pg-stat-v is-word" });
+      expect(text(stat(b, label)), label).not.toContain("$");
+    }
+    expect(stat(b, "Collected").value).toBe("$925.00");
+    // An executed agreement still shows the server's figures.
+    const e = bagOf(full({ summary: sum }));
+    expect([stat(e, "Outstanding").value, stat(e, "Receivable").value, stat(e, "Remaining not invoiced").value]).toEqual(["$8,325.00", "$100.00", "$9,250.00"]);
+    expect(stat(e, "Remaining not invoiced").note).toBe("not a receivable until invoiced");
+  });
+
+  it("GAP-8: on a cancelled agreement Hand over in person opens no sheet and says why, and a hand-over is never saved (the generated button cannot be hidden: open item)", () => {
+    const { calls, act } = spies();
+    const b = paymentsBag({ jobId: JOB, role: "owner_admin", data: data(full({ agreement: cancelled, documents: [doc(10, "invoice")] })), now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act } satisfies PaymentsInput) as Record<string, () => void>;
+    b.pgHandOpen!();
+    expect(calls).toEqual(["notice:A hand-over cannot be made on a cancelled agreement."]);
+    const p = full({ agreement: cancelled, documents: [doc(10, "invoice")] });
+    expect(planSheet(env({ sheet: "hand", f: { what: `doc:${id(10)}`, "to:c1": "true" }, creditFor: "" }, p))).toMatchObject({ ok: false, msg: "A hand-over cannot be made on a cancelled agreement." });
+    const open = spies();
+    (paymentsBag({ jobId: JOB, role: "owner_admin", data: data(full({ documents: [doc(10, "invoice")] })), now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: open.act } satisfies PaymentsInput) as Record<string, () => void>).pgHandOpen!();
+    expect(open.calls).toEqual(["open:hand"]);
   });
 });

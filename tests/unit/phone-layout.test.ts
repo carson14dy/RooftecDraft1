@@ -11,16 +11,16 @@ const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
 const code = (f: string) => read(f).replace(/^\s*\/\/.*$/gm, "");
 
 describe("the phone layout (A8b, app/routes/_phone.tsx)", () => {
-  it("is in the production route table, in the phone tree, holding no route yet", () => {
+  it("is in the production route table, in the phone tree, holding the canvass phone only (A42c)", () => {
     const routes = code("app/routes.ts");
-    expect(routes).toContain('layout("routes/_phone.tsx", [])');
+    expect(routes).toContain('layout("routes/_phone.tsx", [route("canvass/phone", "routes/canvass-phone.tsx")])');
     // After the office layout's tree and before the old crew screen and the public tree: tree 2 of plan 1.1.
     expect(routes.indexOf('layout("routes/_phone.tsx"')).toBeLessThan(routes.indexOf("old-screens-phone"));
     expect(routes.indexOf('layout("routes/_phone.tsx"')).toBeGreaterThan(routes.indexOf('route("pricebook"'));
     // No production address changes: /crew stays the old screen (A39 retires it), and no sales or canvass phone address exists.
     expect(routes).toContain('route("crew", "routes/crew.tsx")');
-    expect(routes).not.toMatch(/_phone\.tsx",\s*\[\s*[^\]\s]/);
-    expect(routes).not.toMatch(/route\("(sales|canvass\/phone)/); // A42b: /canvass is the office board; the canvass phone address stays unrouted until A42c
+    expect(routes).not.toMatch(/route\("sales/); // the sales phone (A40) is not routed yet; A42c routes the canvass phone and nothing else here
+    expect(code("app/routes.ts").match(/layout\("routes\/_phone\.tsx", \[([^\]]*)\]/)?.[1]).toBe('route("canvass/phone", "routes/canvass-phone.tsx")');
   });
 
   it("renders its page and nothing else", () => {

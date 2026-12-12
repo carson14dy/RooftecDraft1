@@ -53,6 +53,8 @@ const LET_IN_PIPELINE: Record<string, readonly string[]> = {
 /** A42b: the Canvass page's generated page parts and the shell's sheets (the building drawer P-101 and Do not knock P-100), by exact file and only from the one file that draws them. */
 const LET_IN_CANVASS: Record<string, readonly string[]> = {
   "app/pages/canvass/CanvassPage.tsx": ["app/ui/generated/_pages/Canvass", "app/ui/generated/_shell/Sheets", "app/ui/generated/_shell/Kit"],
+  // A42c: the canvass phone draws the whole generated Canvass-Phone board (a bare board has no page/after split), from the one file that draws it.
+  "app/pages/canvass/phone/CanvassPhonePage.tsx": ["app/ui/generated/Canvass-Phone"],
 };
 /** A21: the Tools page's generated page parts, by exact file and only from the one file that draws them. A22: and the kit block that draws the reason dialog (K6). */
 const LET_IN_TOOLS: Record<string, readonly string[]> = {

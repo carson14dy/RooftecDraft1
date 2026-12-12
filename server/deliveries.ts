@@ -17,9 +17,11 @@ import {
   composeHandoffSubject,
   deliveryRecheck,
   formatLongDay,
+  handoffUri,
   initialDeliveryStatus,
   isElectronic,
   isMoneyPurpose,
+  isSafeHandoffRecipient,
   isT15Purpose,
   linkExpiryDay,
   redactLink,
@@ -714,6 +716,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const project = await getProjectRef(c, d.project_id);
     const propertyLine = [project.address_line, project.unit, project.city].filter((x): x is string => typeof x === "string" && x.trim() !== "").join(", ");
     if (d.capability_mode === "manual" && isElectronic(d.channel)) {
+      // A34 review: an address with a character that could add a recipient or header in the sender's app is refused before any link
+      // exists; the row stays queued and no broken or widened link is ever shown.
+      if (!isSafeHandoffRecipient(d.channel, d.recipient_snapshot)) throw new HttpError(409, "unsafe_recipient", "This address or number has a character that cannot go safely into a link. Correct the contact, then queue the send again.");
       if (d.link_expires_on === null) throw new HttpError(409, "no_link_expiry", "This delivery has no link expiry day.");
       const token = randomBytes(32).toString("base64url");
       const purpose = d.purpose === "agreement" || d.purpose === "reminder" ? "review_and_sign" : "documents";
@@ -733,10 +738,12 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       });
       const stored = redactLink(message, url);
       await c.query("update delivery set status = 'handed', link_id = $1, message_text = $2, message_sha256 = $3 where id = $4", [link[0]!.id, stored, sha256Hex(stored), id]);
-      const uri =
-        d.channel === "sms_carson_phone"
-          ? `sms:${d.recipient_snapshot}?body=${encodeURIComponent(message)}`
-          : `mailto:${d.recipient_snapshot}?subject=${encodeURIComponent(composeHandoffSubject({ companyName: co.legal_name ?? co.name, purpose: d.purpose }))}&body=${encodeURIComponent(message)}`;
+      const uri = handoffUri({
+        channel: d.channel,
+        recipient: d.recipient_snapshot,
+        subject: composeHandoffSubject({ companyName: co.legal_name ?? co.name, purpose: d.purpose }),
+        message,
+      });
       return { body: { status: "handed", message, uri, delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
     }
     // In person, or simulated: sent now, with no link. A simulated message is labelled and never reaches a customer.

@@ -449,6 +449,8 @@ const jobAddr = (a: string): string => (a.length > JOB_ADDR_MAX ? a.slice(0, JOB
 
 /** Why a booking-type switch does nothing for this viewer (the generated switch has no disabled state, so the reason is drawn beside it). */
 const NO_SWITCH = "Only the Owner or an Admin can change this";
+/** The same reason, short enough for the switch row's one-line meta (the full sentence is in the aria-label). */
+const NO_SWITCH_SHORT = "Owner or Admin sets this";
 
 export function toolsValues(input: ToolsInput): Bag {
   const { viewer, data } = input;
@@ -760,7 +762,7 @@ function calendarValues(input: ToolsInput, ui: ToolsUi, act: ToolsActions, zoneF
     pgECancel: (e?: { currentTarget?: unknown }) => { if (ev && !busy) act.cancelEvent?.(ev, e?.currentTarget); },
     pgEArrived: noop, pgERecord: noop, pgEResched: noop,
     pgTypes: !av ? [] : TYPES.map((t) => ({
-      name: KIND_WORD[t.type]!, meta: (t.on ? "Bookable" : "Off the booking page") + (can.settings ? "" : " · " + NO_SWITCH), c: NEUTRAL, on: t.on ? "true" : "false",
+      name: KIND_WORD[t.type]!, meta: (t.on ? "Bookable" : "Off the booking page") + (can.settings ? "" : " · " + NO_SWITCH_SHORT), c: NEUTRAL, on: t.on ? "true" : "false",
       aria: KIND_WORD[t.type] + " bookable" + (can.settings ? "" : ", " + NO_SWITCH),
       toggle: () => { if (can.settings) act.toggleType?.(t.type, !t.on); },
     })),

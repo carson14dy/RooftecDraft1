@@ -780,7 +780,7 @@ describe("debug-tools regressions", () => {
   it("booking-type switches say why they do nothing for a role without booking.settings", () => {
     const rw = calBuild(calData(filledFeed({ can: { ...ALL, settings: false } })));
     for (const t of rw.pgTypes) {
-      expect(t.meta).toMatch(/Only the Owner or an Admin can change this/);
+      expect(t.meta).toMatch(/Owner or Admin sets this/);
       expect(t.aria).toMatch(/Only the Owner or an Admin can change this/);
     }
     const ok = calBuild(calData(filledFeed()));

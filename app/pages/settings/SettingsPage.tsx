@@ -5,7 +5,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError, newKey } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { NOTICE_LABELS } from "../../shell/notice-labels";
-import { companyErrorField, companySheetShown, formatHint, historyLines, lineValueText, mayReadRates, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
+import { companyErrorField, companyErrorText, companySheetShown, formatHint, historyLines, lineValueText, mayReadRates, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
@@ -430,10 +430,10 @@ export function SettingsPage() {
       }
       if (Object.keys(put).length) await api("PUT", "/api/company/legal", put);
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.";
+      const message = e instanceof ApiError ? companyErrorText(e.message) : "Could not save. Check the connection and try again.";
       if (patched) await refresh();
       // The sheet draws a message under a field only: the server's reason goes under the field it names, and the toast says what was and was not saved.
-      const field = e instanceof ApiError ? companyErrorField(message) : "dname";
+      const field = e instanceof ApiError ? companyErrorField(e.message) : "dname";
       toast((patched ? "Part was saved; the phone and email were not. " : "Nothing was saved. ") + message);
       return setCo({ ...co, busy: false, err: "", ferr: { [field]: message }, msg: (patched ? "Part was saved; the phone and email were not. " : "Nothing was saved. ") + message });
     }

@@ -74,6 +74,12 @@ describe("3. a company save refusal lands on the field it names", () => {
     expect(V.companyErrorField("legalAddress is too long")).toBe("laddr");
     expect(V.companyErrorField("something else")).toBe("dname");
   });
+  it("names the field in words, not the server's key (debug walk: \"companyEmail is an email address\" was shown as typed by the API)", () => {
+    expect(V.companyErrorText("companyEmail is an email address, or null to clear it.")).toBe("The company email must be an email address, such as office@example.com.");
+    expect(V.companyErrorText("companyPhone is too long")).toBe("The company phone is too long");
+    expect(V.companyErrorText("legalName is too long")).toBe("The legal name is too long");
+    expect(V.companyErrorText("Could not save.")).toBe("Could not save.");
+  });
 });
 
 describe("4. the company sheet draws on whichever pane opened it", () => {

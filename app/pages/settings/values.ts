@@ -327,6 +327,14 @@ export function companyErrorField(message: string): "dname" | "legal" | "laddr" 
   return "dname";
 }
 
+/** The server's company refusal in the sheet's words: its field key ("companyEmail …") becomes the field's name, and the email rule reads plainly. */
+const CO_FIELD_WORDS: readonly [RegExp, string][] = [[/^companyEmail\b/, "The company email"], [/^companyPhone\b/, "The company phone"], [/^legalName\b/, "The legal name"], [/^legalAddress\b/, "The legal address"]];
+export function companyErrorText(message: string): string {
+  if (/^companyEmail is an email address/.test(message)) return "The company email must be an email address, such as office@example.com.";
+  for (const [key, words] of CO_FIELD_WORDS) if (key.test(message)) return message.replace(key, words);
+  return message;
+}
+
 /** The company sheet is drawn wherever it was opened from (the Company pane, or a licence row on Getting ready), and only while a draft exists. */
 export function companySheetShown(shp: Record<string, unknown> | undefined, hasDraft: boolean): boolean {
   return !!shp?.P60 && hasDraft;

@@ -14,9 +14,9 @@ import { syncModal, trapTab } from "../../kit/Sheet";
 import { useOnline } from "../../shell/hooks";
 import { Page, PageAfter } from "../../ui/generated/_pages/Pricebook";
 import type { Bag } from "../../ui/runtime";
-import { type Actions, NO_SHEET, usd, NO_UI, pricebookBag, rowsOf, type Pop, type SheetState, TABS, type UiState } from "./bag";
+import { type Actions, type HeldWhy, NO_SHEET, usd, NO_UI, parseHash, pricebookBag, rowsOf, type Pop, type SheetState, type UiState } from "./bag";
 import { usePricebookData } from "./data";
-import { confirmImport, NO_IMPORT, previewImport, type ImportState } from "./import";
+import { confirmEnd, confirmImport, NO_IMPORT, previewImport, type ImportState } from "./import";
 import { TARP_LABEL, tarpOf } from "./tabs";
 import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, isStale, refusalText, restoreProduct, restoreRate, setRate, setStanding, type Done, type Gate } from "./writes";
 import { t, tp } from "./words";
@@ -89,13 +89,9 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   // The fragment, after mount and on every change: #tab=rates, #rates, #suppliers, #sku=<sku>.
   useEffect(() => {
     const read = () => {
-      const raw = decodeURIComponent(window.location.hash.replace(/^#/, ""));
-      if (!raw) return;
-      const parts = raw.split("&");
-      const get = (k: string) => parts.find((p) => p.startsWith(`${k}=`))?.slice(k.length + 1) ?? "";
-      const name = get("tab") || (TABS.some((x) => x[0] === raw) ? raw : parts.find((p) => TABS.some((x) => x[0] === p)) ?? "");
-      if (TABS.some((x) => x[0] === name)) setUi((u) => ({ ...u, tab: name }));
-      if (get("sku")) setSku(get("sku"));
+      const h = parseHash(window.location.hash);
+      if (h.tab) setUi((u) => ({ ...u, tab: h.tab }));
+      if (h.sku) setSku(h.sku);
     };
     read();
     window.addEventListener("hashchange", read);
@@ -121,7 +117,11 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     key.current = newKey();
     setSheet({ ...NO_SHEET, pop, sel, F });
   }, []);
-  const held = useCallback(() => say(t("This sheet is not built yet. Nothing was changed.")), []);
+  // No reason: the engine has no route for it. A reason: the control is off for this person (viewing as someone else, or the server's `may`).
+  const held = useCallback(
+    (why?: HeldWhy) => say(why === "viewing" ? t("Nothing changes while you view as someone else.") : why === "role" ? t("Your role does not change this.") : t("This sheet is not built yet. Nothing was changed.")),
+    [],
+  );
   const rowOf = useCallback((id: string) => (typeof dataRef.current.book === "string" ? null : rowsOf(dataRef.current.book, timeZone).find((r) => r.id === id) ?? null), [timeZone]);
 
   // #sku=<sku>: that product's history opens once, when the book is read (a role that sees prices).
@@ -264,22 +264,25 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     } finally {
       busy.current = false;
     }
-    if (seq !== impSeq.current) return;
-    if (r.ok && r.body.changed) await after(tp("{1} prices imported from {2}.", r.body.saved.length, file.name));
-    else if (r.ok) {
-      setImp((x) => ({ ...x, busy: false, message: r.body.import ? t("This file was already imported. Nothing changed.") : t("Nothing in this file changes a price.") }));
+    // The sheet may have closed while the file was posted (impSeq moved on): an import that committed still refreshes the page and says so; nothing else of the sheet is touched.
+    const end = confirmEnd(r, file.name, seq === impSeq.current);
+    if (end.kind === "saved") await after(end.say, end.closeSheet);
+    else if (end.kind === "nothing") {
+      setImp((x) => ({ ...x, busy: false, message: end.message }));
       await fresh();
-    } else if (r.status === 409 && r.code === "fingerprint_mismatch") {
+    } else if (end.kind === "reread") {
       // The file is not the one that was previewed: say so, and read it again so the lists and the fingerprint are the file's own.
       setImp((x) => ({ ...x, busy: false, preview: null }));
-      await previewRef.current(refusalText(r));
-    } else setImp((x) => ({ ...x, busy: false, message: refusalText(r) }));
+      await previewRef.current(end.message);
+    } else if (end.kind === "refused") setImp((x) => ({ ...x, busy: false, message: end.message }));
   };
 
   const saveRef = useRef<() => Promise<void>>(async () => {});
   saveRef.current = async () => {
     const s = sheetRef.current;
     if (!s.pop || s.busy || busy.current) return;
+    // One press is one event (the busy guard holds a second press); the next press, after a refusal or a lost connection, is a new one with its own key.
+    key.current = newKey();
     const d = dataRef.current;
     const b = typeof d.book === "string" ? null : d.book;
     const F = s.F;
@@ -310,7 +313,7 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
       const line = b?.lines.find((l) => l.key === (editing ? r?.lineKey : F.line));
       const name = (F.name ?? "").trim();
       const cov = (F.cov ?? "").trim();
-      const fixed = !!r?.hasPrice;
+      const fixed = !!r?.hasLast;
       const E = {
         line: editing || line ? "" : t("Choose the recipe line."),
         name: name ? "" : t("Enter the product’s name."),
@@ -354,7 +357,6 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
       busy.current = false;
     }
     if (r.ok) {
-      key.current = newKey();
       await after(done);
     } else if (isStale(r)) setSheet((x) => ({ ...x, busy: false, stale: true }));
     else if (s.pop === "PGRATE" && r.status === 400) setSheet((x) => ({ ...x, busy: false, E: { value: r.message } }));

@@ -268,3 +268,43 @@ test("Sales sees no cost on the Pricebook", async ({ browser }) => {
   expect((await ctx.request.get("/api/pricebook/standing-prices")).status()).toBe(403);
   await ctx.close();
 });
+
+test("a fragment that is not valid percent-encoding does not break the page; a press after a refusal is a new request with its own key", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 6);
+  const main = page.locator("main");
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/pricebook#tab=%");
+  await expect(main.getByRole("heading", { name: "Products and prices" })).toBeVisible();
+  await page.evaluate(() => {
+    window.location.hash = "#tab=%E0%A4%A";
+  });
+  await page.evaluate(() => {
+    window.location.hash = "#tab=rates";
+  });
+  await expect(main.getByRole("heading", { name: "Rates", exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+
+  // The first press of Save is refused by the server; the second press is its own request: another key, and it is saved.
+  const keys: string[] = [];
+  await page.route("**/api/rates/PRC-2", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    keys.push((route.request().postDataJSON() as { key: string }).key);
+    if (keys.length === 1) return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom", message: "Synthetic refusal." }) });
+    return route.continue();
+  });
+  await main.getByRole("button", { name: /^Change .*, PRC-2$/ }).click();
+  const dlg = page.getByRole("dialog", { name: /^Change a rate/ });
+  await dlg.locator("#pg-f-value").fill("401.25");
+  await dlg.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dlg).toContainText("Synthetic refusal.");
+  await dlg.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dlg).toHaveCount(0);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).not.toBe(keys[1]);
+  const row = main.locator("tr").filter({ hasText: "PRC-2" });
+  await expect(row).toContainText("$401.25 per square");
+  await row.getByRole("button", { name: /^Restore the default for / }).click();
+  await expect(row.getByRole("button", { name: /^Restore the default for / })).toHaveCount(0);
+  await ctx.close();
+});

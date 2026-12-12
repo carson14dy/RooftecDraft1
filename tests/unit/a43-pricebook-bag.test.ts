@@ -6,7 +6,7 @@ import { renderToString } from "react-dom/server";
 import { StaticRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import { NO_ACTIONS, NO_SHEET, NO_UI, pricebookBag, rowsOf, type Actions, type SheetState, type UiState } from "../../app/pages/pricebook/bag";
+import { NO_ACTIONS, NO_SHEET, NO_UI, parseHash, pricebookBag, rowsOf, type Actions, type SheetState, type UiState } from "../../app/pages/pricebook/bag";
 import type { BookMay, BookV, LineV, PricebookData, ProductV, RateHistoryRow, RateLine } from "../../app/pages/pricebook/data";
 import { Pricebook } from "../../app/pages/pricebook/Pricebook";
 import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, restoreProduct, restoreRate, setRate, type Gate } from "../../app/pages/pricebook/writes";
@@ -118,6 +118,30 @@ describe("Products and prices, by role", () => {
     expect(text(b).match(/.{20}\$\d.{10}/g)).toBeNull();
   });
 
+  it("Sales and the Project manager granted the costs are drawn as the price role: no 'internal costs' note, no second line name, no Owner-only tab", () => {
+    const GRANT: BookMay = { ...NONE, setPrice: true, flag: true, import: true };
+    for (const role of ["estimator", "project_manager"] as const) {
+      const b = bag({ role, data: data({ book: book({ showsCosts: true }, GRANT) }) });
+      expect(b, role).toMatchObject({ pgSales: false, pgOwner: false, pgGc: false, pgMayPrice: true });
+      expect(rowsOfBag(b)[0], role).toMatchObject({ priceT: "$38.90 per bundle", hasPrice: true });
+      // The page draws the line name once: as the price role's button, not also as the Sales view's plain text.
+      const html = renderToString(createElement("div", null, Page(b)));
+      expect(html, role).not.toContain("Prices are internal costs");
+      expect(html.match(/data-pg-line="p-shingles"/g), role).toHaveLength(1);
+      expect([...html.matchAll(/<th scope="row">(.*?)<\/th>/g)][0]![1]!.replace(/<[^>]*>/g, "").match(/Shingles/g), role).toHaveLength(1);
+      expect((b.pgTabs as Array<{ href: string }>).map((x) => x.href), role).not.toContain("#tab=hidden");
+    }
+    // Without the grant they are still the Sales view: the note, one plain line name, no price.
+    for (const role of ["estimator", "project_manager"] as const) {
+      const b = bag({ role, data: data({ book: book({ showsCosts: false }, NONE) }) });
+      expect(b, role).toMatchObject({ pgSales: true, pgMayPrice: false });
+      const html = renderToString(createElement("div", null, Page(b)));
+      expect(html, role).toContain("Prices are internal costs");
+      expect(html, role).not.toContain("data-pg-line");
+      expect((b.pgTabs as Array<{ href: string }>).map((x) => x.href), role).toContain("#tab=hidden");
+    }
+  });
+
   it("the General contractor sees prices and flags, not the product's edit or add", () => {
     const b = bag({ role: "general_contractor", data: data({ book: book({}, GCM) }), sheet: { pop: "PGHIST", sel: "p-shingles" } });
     expect(b).toMatchObject({ pgGc: true, pgMayPrice: true });
@@ -142,6 +166,58 @@ describe("Products and prices, by role", () => {
     expect(h.rows[0].t).toBe("Default restored: the price now reads unknown");
     expect(h.canRestore).toBe(false);
     expect(h.title).toBe("Shingles · Test shingles");
+  });
+
+  it("a product marked unavailable reads unknown for its price; the last good price is only in the price sheet and the history", () => {
+    const flagged = { ...priced("shingles", "38.9", "unavailable"), flag: { kind: "unavailable" as const, reason: "Out of stock at the store" } };
+    const b = bag({ data: data({ book: book({ lines: [line("shingles", "Shingles", [flagged])] }) }), sheet: { pop: "PGPRICE", sel: "p-shingles" } });
+    const r = rowsOfBag(b)[0]!;
+    expect(r).toMatchObject({ status: "Unavailable", hasPrice: false, priceT: "unknown: marked unavailable", srcT: expect.any(String), custom: false, customT: "", hasLast: true });
+    expect(r.priceT).not.toMatch(/\$/);
+    expect(b.pgP).toMatchObject({ cur: expect.stringContaining("Last good price: $38.90 per bundle") });
+    // The history still lists it, and Restore the default still applies (a price is on file).
+    const h = bag({ data: data({ book: book({ lines: [line("shingles", "Shingles", [flagged])] }) }), sheet: { pop: "PGHIST", sel: "p-shingles" } });
+    expect((h.pgH as { rows: Array<{ t: string }>; canRestore: boolean }).rows.map((e) => e.t)).toContain("$38.90 per bundle · receipt");
+    expect((h.pgH as { canRestore: boolean }).canRestore).toBe(true);
+    // A stale product keeps its price on the row.
+    const stale = bag({ data: data({ book: book({ lines: [line("shingles", "Shingles", [{ ...priced("shingles", "38.9", "stale"), flag: { kind: "stale" as const, reason: "x" } }])] }) }) });
+    expect(rowsOfBag(stale)[0]).toMatchObject({ hasPrice: true, priceT: "$38.90 per bundle" });
+  });
+
+  it("a control the person may not use says why, never 'not built yet'; the engine's gaps keep that word", () => {
+    const act = spies();
+    // The Owner viewing as someone else: every control off, and it says so.
+    const v = bag({ viewing: true, act, data: data({ book: book({}, ALL) }) });
+    (v.pgAdd as () => void)();
+    (v.pgImpOpen as () => void)();
+    expect(act.held.mock.calls.map((c) => c[0])).toEqual(["viewing", "viewing"]);
+    // A role the server's `may` refuses: "role".
+    const act2 = spies();
+    const s = bag({ role: "estimator", act: act2, data: data({ book: book({ showsCosts: true }, NONE) }) });
+    (s.pgAdd as () => void)();
+    (s.pgImpOpen as () => void)();
+    (s.pgImpGo as () => void)();
+    expect(act2.held.mock.calls.map((c) => c[0])).toEqual(["role", "role", "role"]);
+    const act3 = spies();
+    const t3 = bag({ role: "project_manager", act: act3, ui: { tab: "hidden" }, data: data({ book: book({}, NONE), standing: "denied" }) });
+    (t3.pgTarpOpen as () => void)();
+    expect(act3.held.mock.calls.map((c) => c[0])).toEqual(["role"]);
+    // An engine gap (Suppliers, adding a product for the General contractor) is "not built yet": no reason.
+    const act4 = spies();
+    const g = bag({ role: "general_contractor", act: act4, ui: { tab: "suppliers" }, data: data({ book: book({}, GCM) }) });
+    (g.pgSupAdd as () => void)();
+    (g.pgAdd as () => void)();
+    expect(act4.held.mock.calls.map((c) => c[0])).toEqual([undefined, undefined]);
+  });
+
+  it("a fragment that is not valid percent-encoding names nothing and does not throw", () => {
+    expect(() => parseHash("#tab=%")).not.toThrow();
+    expect(parseHash("#tab=%")).toEqual({ tab: "", sku: "" });
+    expect(parseHash("#sku=%E0%A4%A")).toEqual({ tab: "", sku: "" });
+    expect(parseHash("")).toEqual({ tab: "", sku: "" });
+    expect(parseHash("#tab=rates&sku=ABC%2D1")).toEqual({ tab: "rates", sku: "ABC-1" });
+    expect(parseHash("#suppliers")).toEqual({ tab: "suppliers", sku: "" });
+    expect(parseHash("#tab=nonsense")).toEqual({ tab: "", sku: "" });
   });
 
   it("a product with a hand flag reads Stale or Unavailable, and Re-enter price now", () => {
@@ -334,6 +410,9 @@ describe("the writes", () => {
     expect(dollarsOf("$42.5")).toBe("42.50");
     expect(dollarsOf("1,042")).toBe("1042.00");
     for (const bad of ["", "0", "0.00", "-3", "4.999", "abc", "1e3"]) expect(dollarsOf(bad), bad).toBeNull();
+    // Only a well-formed amount: a stray comma or space never joins two digits into a bigger number.
+    for (const [raw, want] of [["42", "42.00"], [" $42.50 ", "42.50"], ["$1,042.5", "1042.50"], ["12,345,678.90", "12345678.90"], ["1042.07", "1042.07"]] as const) expect(dollarsOf(raw), raw).toBe(want);
+    for (const bad of ["1,5", "4 2", "1,04", "1,0422", ",100", "100,", "1,,000", "$ 42", "$$42", "42.", ".50", "4.2.1", "1 042", "42 .50", "$", " ", "1,000,00", "٤٢"]) expect(dollarsOf(bad), bad).toBeNull();
   });
 
   it("every POST carries the body key it was given, and a refused write sends nothing", async () => {

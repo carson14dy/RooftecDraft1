@@ -6298,5 +6298,8 @@
  "app.whole-rolls-rounded-up": "whole rolls, rounded up",
  "app.whole-boxes-rounded-up": "whole boxes, rounded up",
  "app.whole": "whole",
- "app.version": "version"
+ "app.version": "version",
+ "app.unknown-marked-unavailable": "unknown: marked unavailable",
+ "app.nothing-changes-while-you-view-as-someone-else": "Nothing changes while you view as someone else.",
+ "app.your-role-does-not-change-this": "Your role does not change this."
 }

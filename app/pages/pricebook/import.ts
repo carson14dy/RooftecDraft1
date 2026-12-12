@@ -4,7 +4,7 @@
 // POST /api/pricebook/import/confirm with x-rooftec-file-name and x-rooftec-fingerprint (the SHA-256 the preview gave). Closing the sheet before Confirm saves nothing.
 // The design's sheet has no alert block, so every message (already imported, a refusal, a connection) is its status line, pgOffImp. Pure: no I/O but the two writes.
 import type { Bag } from "../../ui/runtime";
-import { allowed, sendRaw, type Done, type Fetch, type Gate } from "./writes";
+import { allowed, refusalText, sendRaw, type Done, type Fetch, type Gate } from "./writes";
 import { t, tp } from "./words";
 
 /** One row of POST /api/pricebook/import/preview (server/pricebook-import.ts rowView). */
@@ -130,6 +130,22 @@ export function importBag(i: ImportInput): Bag {
       goLabel: s.busy ? t("Importing…") : n > 0 ? tp("Import {1} prices", n) : t("Nothing to import"), goOff: n === 0 || s.busy || i.off !== "" || !i.may, nothing,
     },
   };
+}
+
+/** What the page does when Confirm's reply comes back. `live` is whether the sheet is still the one Confirm was pressed on: a sheet closed in the meantime is not touched, but an import
+ * that committed (`changed`) still refreshes the page and says so, so the book never shows prices older than what was saved. */
+export type ConfirmEnd =
+  | { kind: "saved"; say: string; closeSheet: boolean }
+  | { kind: "nothing"; message: string }
+  | { kind: "reread"; message: string }
+  | { kind: "refused"; message: string }
+  | { kind: "ignore" };
+export function confirmEnd(r: Done<{ changed: boolean; import?: unknown; saved: unknown[] }>, fileName: string, live: boolean): ConfirmEnd {
+  if (r.ok && r.body.changed) return { kind: "saved", say: tp("{1} prices imported from {2}.", r.body.saved.length, fileName), closeSheet: live };
+  if (!live) return { kind: "ignore" };
+  if (r.ok) return { kind: "nothing", message: r.body.import ? t("This file was already imported. Nothing changed.") : t("Nothing in this file changes a price.") };
+  if (r.status === 409 && r.code === "fingerprint_mismatch") return { kind: "reread", message: refusalText(r) };
+  return { kind: "refused", message: refusalText(r) };
 }
 
 /** A header value is Latin-1: a name with other characters keeps its letters and loses the rest. */

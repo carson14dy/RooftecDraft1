@@ -6298,5 +6298,8 @@
  "app.whole-rolls-rounded-up": "rollos enteros, redondeados hacia arriba",
  "app.whole-boxes-rounded-up": "cajas enteras, redondeadas hacia arriba",
  "app.whole": "entero",
- "app.version": "versión"
+ "app.version": "versión",
+ "app.unknown-marked-unavailable": "desconocido: marcado como no disponible",
+ "app.nothing-changes-while-you-view-as-someone-else": "No cambia nada mientras ve la cuenta de otra persona.",
+ "app.your-role-does-not-change-this": "Su rol no cambia esto."
 }

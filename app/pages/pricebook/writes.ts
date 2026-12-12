@@ -50,11 +50,12 @@ async function send<T>(f: Fetch, method: string, path: string, json?: unknown, r
 /** A POST of a file's own bytes (the price import): the headers carry the file's name and fingerprint. */
 export const sendRaw = <T>(f: Fetch, path: string, body: ArrayBuffer, headers: Record<string, string>): Promise<Done<T>> => send<T>(f, "POST", path, undefined, { body, headers });
 
-/** The dollars text a route takes ("42.50"), from what was typed ("$42.5", "1,042"); null for an empty, zero, negative or over-precise entry. Never 0. */
+/** The dollars text a route takes ("42.50"), from what was typed ("$42.5", "1,042"); null for an empty, zero, negative or over-precise entry. Never 0.
+ * What is accepted: an optional "$", then digits or digits grouped by commas in threes ("1,042", never "1,5"), then an optional ".", one or two digits; spaces only around it ("4 2" is refused). */
 export function dollarsOf(raw: string): string | null {
-  const s = raw.replace(/[$,\s]/g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
-  const v = dollars(s); // packages/domain parseScaled(text, 2): exact, never a float
+  const m = /^\$?(\d+|\d{1,3}(?:,\d{3})+)(\.\d{1,2})?$/.exec(raw.trim());
+  if (!m) return null;
+  const v = dollars(`${m[1]!.replace(/,/g, "")}${m[2] ?? ""}`); // packages/domain parseScaled(text, 2): exact, never a float
   return v > 0n ? formatDollars(v) : null;
 }
 

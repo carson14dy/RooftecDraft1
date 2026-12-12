@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { NO_ACTIONS, NO_SHEET, NO_UI, pricebookBag, type Actions } from "../../app/pages/pricebook/bag";
 import type { BookMay, BookV, PricebookData } from "../../app/pages/pricebook/data";
-import { bucketsOf, confirmImport, NO_IMPORT, previewImport, type ImportPreview, type ImportRowV, type ImportState } from "../../app/pages/pricebook/import";
+import { bucketsOf, confirmEnd, confirmImport, NO_IMPORT, previewImport, type ImportPreview, type ImportRowV, type ImportState } from "../../app/pages/pricebook/import";
 import { refusalText } from "../../app/pages/pricebook/writes";
 import { PageAfter } from "../../app/ui/generated/_pages/Pricebook";
 import type { Bag } from "../../app/ui/runtime";
@@ -162,3 +162,24 @@ describe("the import's two writes", () => {
     expect(await previewImport(off, gate(), { fileName: "a.csv", bytes })).toMatchObject({ ok: false, code: "offline" });
   });
 });
+
+describe("what the page does when Confirm's reply comes back (confirmEnd)", () => {
+  const saved = (changed: boolean, extra: Record<string, unknown> = {}) => ({ ok: true as const, body: { changed, saved: changed ? [1, 2, 3] : [], ...extra } });
+  it("an import that committed is said and refreshes the page, closing the sheet only if it is still the one Confirm was pressed on", () => {
+    expect(confirmEnd(saved(true), "a.csv", true)).toEqual({ kind: "saved", say: "3 prices imported from a.csv.", closeSheet: true });
+    // The sheet was closed (or another opened) while the file was posted: the book is still refreshed, and the new sheet is left alone.
+    expect(confirmEnd(saved(true), "a.csv", false)).toEqual({ kind: "saved", say: "3 prices imported from a.csv.", closeSheet: false });
+  });
+  it("a reply that changed nothing, or was refused, touches nothing once the sheet is gone", () => {
+    expect(confirmEnd(saved(false), "a.csv", false)).toEqual({ kind: "ignore" });
+    expect(confirmEnd({ ok: false, status: 409, code: "fingerprint_mismatch", message: "x" }, "a.csv", false)).toEqual({ kind: "ignore" });
+    expect(confirmEnd({ ok: false, status: 500, code: "error", message: "x" }, "a.csv", false)).toEqual({ kind: "ignore" });
+  });
+  it("with the sheet still open: nothing changed, already imported, the file differs, a refusal", () => {
+    expect(confirmEnd(saved(false), "a.csv", true)).toEqual({ kind: "nothing", message: "Nothing in this file changes a price." });
+    expect(confirmEnd(saved(false, { import: { id: "i" } }), "a.csv", true)).toEqual({ kind: "nothing", message: "This file was already imported. Nothing changed." });
+    expect(confirmEnd({ ok: false, status: 409, code: "fingerprint_mismatch", message: "x" }, "a.csv", true)).toEqual({ kind: "reread", message: "This file is not the one that was previewed. Choose it again." });
+    expect(confirmEnd({ ok: false, status: 400, code: "bad", message: "Nope" }, "a.csv", true)).toEqual({ kind: "refused", message: "Nope" });
+  });
+});
+

@@ -23,6 +23,8 @@ export interface HistRow {
   pill: string;
   markOn: boolean;
   hasPrice: boolean;
+  /** A price is on file, though the line may read it as unknown (marked unavailable): Restore the default still applies. */
+  hasLast: boolean;
   perW: string;
   events: Array<{ t: string; m: string }>;
   may: BookMay | undefined;
@@ -47,7 +49,7 @@ export function histBag(i: TabsInput): Bag {
       rows: h.events, none: h.events.length === 0, status: h.status, pill: h.pill,
       canEnter: may?.setPrice === true && !h.retired, enterLabel: h.markOn ? "Re-enter price now…" : t("Enter price…"),
       // "Restore the default": a supplier price has no recorded default, so it goes to unknown (decision 4).
-      canRestore: may?.restore === true && h.hasPrice, offR: i.offLine,
+      canRestore: may?.restore === true && h.hasLast, offR: i.offLine,
       owner: (may?.flag === true || may?.edit === true) && !h.retired, retired: h.retired,
     },
     pgHEnter: i.act.enter, pgHRestore: i.act.restore, pgHStale: () => i.act.flag("stale"), pgHUnav: () => i.act.flag("unavailable"), pgHRetire: i.act.held, pgHEdit: i.act.edit,
@@ -55,7 +57,10 @@ export function histBag(i: TabsInput): Bag {
 }
 
 export interface HeldTabsInput {
+  /** The "not built yet" press (the engine has no route). */
   held: () => void;
+  /** The press of a control this person may not use: it says why (the Owner viewing as someone else, or the server's `may`). */
+  no: () => void;
   chips: Bag;
   /** The recipe of the book (absent while the book is not read). */
   recipe: RecipeV | undefined;
@@ -99,7 +104,7 @@ export function tabsBag(i: HeldTabsInput): Bag {
     pgRecipeCap: r ? `${r.productLine} · ${t("version")} ${r.version} · ${r.validated ? t("validated") : t("not validated")}` : t("The recipe lines are not listed here yet."), pgRecipeCol: t("Ordered"),
     pgTarp: set ? { has: true, t: i.usd(tarp!.price!), covers: tarp!.note ?? "", m: i.day(tarp!.enteredAt) }
       : failed ? { has: true, t: i.unknown, covers: t("the standing price could not be read"), m: t("reload to try again") } : { has: false },
-    pgTarpNone: !set && !failed, pgTarpOpen: i.mayStanding && !failed ? i.openTarp : i.held, pgTarpLabel: set ? t("Change the standing price…") : t("Set the standing price…"), pgTarpSave: i.save,
+    pgTarpNone: !set && !failed, pgTarpOpen: !i.mayStanding ? i.no : failed ? i.held : i.openTarp, pgTarpLabel: set ? t("Change the standing price…") : t("Set the standing price…"), pgTarpSave: i.save,
     pgSups: [], pgSupAdd: i.held, kitChips: i.chips,
   };
 }

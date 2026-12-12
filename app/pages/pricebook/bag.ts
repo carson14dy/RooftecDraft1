@@ -32,6 +32,22 @@ export const RATE_IDS = ["PRC-1", "PRC-2", "LAB-2", "LAB-4", "LAB-1", "LAB-3", "
 const PER_SQUARE = ["PRC-1", "PRC-2", "PRC-3", "LAB-1", "LAB-3"];
 const PERCENT = ["PRC-5", "PRC-6", "PRC-7"];
 
+export type HeldWhy = "viewing" | "role";
+/** The page's fragment ("#tab=rates", "#rates", "#suppliers", "#sku=<sku>") as the tab and the SKU it names. A fragment that is not valid percent-encoding ("#tab=%") names nothing
+ * and never throws: the page is read as it stands. */
+export function parseHash(hash: string): { tab: string; sku: string } {
+  let raw: string;
+  try {
+    raw = decodeURIComponent(hash.replace(/^#/, ""));
+  } catch {
+    return { tab: "", sku: "" };
+  }
+  if (!raw) return { tab: "", sku: "" };
+  const parts = raw.split("&");
+  const get = (k: string) => parts.find((p) => p.startsWith(`${k}=`))?.slice(k.length + 1) ?? "";
+  const name = get("tab") || (TABS.some((x) => x[0] === raw) ? raw : parts.find((p) => TABS.some((x) => x[0] === p)) ?? "");
+  return { tab: TABS.some((x) => x[0] === name) ? name : "", sku: get("sku") };
+}
 export type Pop = "" | "PGHIST" | "PGPRICE" | "PGPROD" | "PGRATE" | "PGIMP" | "PGTARP";
 export interface UiState {
   tab: string;
@@ -75,8 +91,9 @@ export interface Actions {
   flag: (kind: "stale" | "unavailable") => void;
   staleReload: () => void;
   staleKeep: () => void;
-  /** The "not built yet" press. */
-  held: () => void;
+  /** The press of a control that does nothing. With no reason it says "not built yet" (the engine has no route: Suppliers, Hidden conditions, Retire, adding a product for the General
+   * contractor). With a reason it says why the control is off for this person: "viewing" (the Owner views as someone else) or "role" (the server's `may` says no). */
+  held: (why?: HeldWhy) => void;
   /** The price import sheet (./import.ts): open it, choose the file, read it (the preview), Confirm. */
   openImport: (e?: unknown) => void;
   impPick: () => void;
@@ -161,6 +178,8 @@ export interface Row extends HistRow {
   srcT: string;
   custom: boolean;
   customT: string;
+  /** The last good price when the line is marked unavailable: its price reads unknown (it is not drawn), and this holds the price that was good before, for the price sheet. */
+  lastT: string;
   defT: string;
   per: string;
   mark: "stale" | "unavailable" | null;
@@ -177,7 +196,11 @@ export function rowsOf(book: BookV, zone?: string): Row[] {
     const perW = per === "each" ? ` ${t("each")}` : ` ${t("per")} ${per}`;
     const last = p?.lastGood ?? null;
     const price = costs && p && p.state !== "missing" && p.state !== "unavailable" ? p.unitPrice ?? last?.price ?? null : costs ? last?.price ?? null : null;
-    const hasPrice = !retired && price !== null && p?.state !== "missing";
+    // A price is on file (hasLast). A product marked unavailable has one, and its price reads unknown (as the domain's extendedCost does: unknown, never the old figure); the last good
+    // price stays in the history and in the price sheet's "Last good price" line only.
+    const hasLast = !retired && price !== null && p?.state !== "missing";
+    const unavailable = !retired && p?.state === "unavailable";
+    const hasPrice = hasLast && !unavailable;
     const mark = p?.flag?.kind === "stale" || p?.flag?.kind === "unavailable" ? (p.flag.kind as "stale" | "unavailable") : null;
     const status = p === null ? "No product" : !p.active ? "No product" : p.state === "unavailable" ? "Unavailable" : p.state === "stale" ? "Stale" : p.state === "missing" ? t("No price: unknown") : p.state === "current" ? t("Current") : "Freshness unknown (MAT-7)";
     const cov = line.conversion === "MAT-2" ? (line.coverageFromConstants?.sqFtPerBundle != null ? `${line.coverageFromConstants.sqFtPerBundle} sq ft ${t("per")} ${per}` : "") : p?.coverage ? `${p.coverage} ${BASIS_UNIT[line.basis] ?? ""} ${t("per")} ${per}` : "";
@@ -189,11 +212,12 @@ export function rowsOf(book: BookV, zone?: string): Row[] {
     }));
     return {
       id: p?.id ?? `none-${line.key}`, line: line.label, lineKey: line.key, name: retired && p === null ? "No product" : p!.name, store, unit: per, sku: p?.sku ?? "", retired, status, pill: `pg-pill ${PILL[status] ?? "is-unk"}`,
-      markOn: mark !== null, mark, hasPrice, perW, events, may: p?.may ?? book.may, p, per,
+      markOn: mark !== null, mark, hasPrice, hasLast, perW, events, may: p?.may ?? book.may, p, per,
       skuT: p?.sku ?? t("unset"),
       covT: cov || t("coverage not entered: unknown"), covCls: cov ? "" : "pg-muted", covFixed: line.conversion === "MAT-2" && cov !== "", covSub: line.conversion === "MAT-2" ? t("MAT-2 · fixed for this product") : "",
-      priceT: retired ? t("No product on this line") : hasPrice ? `${usd(price!)}${perW}` : t("unknown: price not entered"),
-      srcT: hasPrice ? [cap(last?.source ?? ""), last?.observedAt ? nbsp(dayOf(last.observedAt, zone)) : ""].filter(Boolean).join(" · ") : "",
+      priceT: retired ? t("No product on this line") : hasPrice ? `${usd(price!)}${perW}` : unavailable ? t("unknown: marked unavailable") : t("unknown: price not entered"),
+      lastT: unavailable && hasLast ? `${usd(price!)}${perW} · ${[cap(last?.source ?? ""), last?.observedAt ? nbsp(dayOf(last.observedAt, zone)) : ""].filter(Boolean).join(" · ")}` : "",
+      srcT: hasLast ? [cap(last?.source ?? ""), last?.observedAt ? nbsp(dayOf(last.observedAt, zone)) : ""].filter(Boolean).join(" · ") : "",
       custom: hasPrice, customT: hasPrice ? t("Custom price") : "", defT: hasPrice ? t("Default: no price recorded, unknown") : "",
     };
   };
@@ -237,7 +261,7 @@ function quiet(): Bag {
     pgPr: { edit: false, add: true, title: "", fixed: false, free: true, lineOpts: [], many: false, one: false, lineT: "", active: "true", activeT: "", unitT: "", covT: "" }, pgActTog: noop, pgProdSave: noop,
     pgRates: [], pgRateNote: "", pgR: {}, pgRateSave: noop,
     ...importBag({ may: false, held: noop, state: NO_IMPORT, open: noop, pick: noop, read: noop, go: noop, usd, day: (s) => s, off: "" }),
-    ...tabsBag({ held: noop, chips: {}, recipe: undefined, recipeRows: [], standing: undefined, mayStanding: false, openTarp: noop, save: noop, usd, day: (s) => s, unknown: UNKNOWN }),
+    ...tabsBag({ held: noop, no: noop, chips: {}, recipe: undefined, recipeRows: [], standing: undefined, mayStanding: false, openTarp: noop, save: noop, usd, day: (s) => s, unknown: UNKNOWN }),
   };
 }
 
@@ -266,14 +290,22 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   // The page draws "Import prices…" and "+ Add product" in one block, shown with the costs. The import entry is the server's own flag (`import`), so a role without it sees
   // neither (the flag is read from the book, not the viewing gate, so the Owner viewing as someone else still sees the block; its controls are off).
   const mayPrice = !!B?.showsCosts && B.may?.import === true;
+  // The page's `pgSales` draws "Prices are internal costs: you see each product's state, not its price.", the line's name as plain text (the price role draws it as a button) and the
+  // "Owner only." / suppliers notes. A Sales or Project manager role the Owner granted "Sees internal costs" and the price import is drawn as the price role (pgMayPrice), so it
+  // is not "sales" to the page: both would draw the line name twice and say the prices are hidden above visible prices. The rate note (`sales`) is about the rate list, so it stays.
+  const salesView = sales && !mayPrice;
   const rows = B ? rowsOf(B, zone) : [];
   const first = !!B && rows.every((r) => r.p === null);
-  const tabs = TABS.filter((x) => !(gc && x[0] === "hidden"));
+  // The Hidden conditions tab is the Owner's: a role with the price view but not the Owner (the General contractor, a granted Sales or Project manager) has no tab, because the page's
+  // "Owner only." line is drawn for `pgSales` alone.
+  const tabs = TABS.filter((x) => !((gc || (sales && mayPrice)) && x[0] === "hidden"));
   const tab = tabs.some((x) => x[0] === ui.tab) ? ui.tab : "products";
   const is: Record<string, boolean> = {};
   for (const x of tabs) is[x[0]] = x[0] === tab;
   const offLine = (a: string) => (!online ? tp("{1} needs a connection. Nothing was saved.", a) : "");
   const msgOf = (pop: Pop, a: string) => offLine(a) || (sheet.pop === pop ? sheet.msg : "");
+  // A control the person may not use says why (the Owner viewing as someone else, or the server's `may`), never "not built yet": that is for the engine's gaps only.
+  const no = () => act.held(i.viewing ? "viewing" : "role");
   const F = sheet.F;
   const E = sheet.E;
   const busy = sheet.busy;
@@ -349,31 +381,33 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   const bad = Object.fromEntries(["price", "source", "at", "name", "line", "unit", "value", "reason", "amount", "covers"].map((k) => [k, E[k] ? "true" : "false"]));
   const editing = sheet.pop === "PGPROD" && !!sheet.sel;
   const ed = editing ? rowSel : null;
-  const fixed = !!(ed && ed.hasPrice);
+  const fixed = !!(ed && ed.hasLast);
   const lineOpts = empty.map((l) => ({ label: l.label, pressed: F.line === l.key ? "true" : "false", pick: () => act.setFields({ line: l.key, unit: l.packageUnit }) }));
   const activeOn = F.active !== "false";
   const hist = histBag({
     sel: sheet.pop === "PGHIST" ? rowSel : null, offLine: msgOf("PGHIST", t("Restoring the default")),
     act: {
-      held: act.held, enter: () => rowSel && act.openPrice(rowSel.id), edit: () => (rowSel?.may?.edit === true ? act.openEdit(rowSel.id) : act.held()),
+      held: act.held, enter: () => rowSel && act.openPrice(rowSel.id), edit: () => (rowSel?.may?.edit === true ? act.openEdit(rowSel.id) : no()),
       flag: act.flag, restore: () => rowSel && act.restoreProduct(rowSel.id),
     },
   });
   const chips = chipsOf(lines, () => act.go("/settings"));
   const tabsPart = tabsBag({
-    held: act.held, chips, recipe: B?.recipe, recipeRows: rows, standing: data.standing, mayStanding: may?.standing === true, openTarp: act.openTarp, save: act.save,
+    held: act.held, no, chips, recipe: B?.recipe, recipeRows: rows, standing: data.standing, mayStanding: may?.standing === true, openTarp: act.openTarp, save: act.save,
     usd, day: (iso) => dayOf(iso, zone), unknown: UNKNOWN,
   });
+  // Adding a product is held for the General contractor (engine gap); anyone else the server's `may` refuses is told so.
+  const addOff = gc && !i.viewing ? act.held : no;
   const imp = importBag({
-    may: may?.import === true, held: act.held, state: i.imp ?? NO_IMPORT, open: act.openImport, pick: act.impPick, read: act.impRead, go: act.impGo, usd, day: (s) => dayOf(s, zone),
+    may: may?.import === true, held: no, state: i.imp ?? NO_IMPORT, open: act.openImport, pick: act.impPick, read: act.impRead, go: act.impGo, usd, day: (s) => dayOf(s, zone),
     off: online ? "" : tp("{1} needs a connection. Nothing was saved.", t("Importing prices")),
   });
 
   return {
-    pgOwner: owner, pgSales: sales, pgGc: gc, pgMayPrice: mayPrice, pgAsOf: false, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry,
-    pgFirstT: may?.add === true ? t("No products yet. Add one for each recipe line.") : t("No products yet."), pgFirstA: t("Add product"), pgFirstGo: may?.add === true ? act.openAdd : act.held,
+    pgOwner: owner, pgSales: salesView, pgGc: gc, pgMayPrice: mayPrice, pgAsOf: false, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry,
+    pgFirstT: may?.add === true ? t("No products yet. Add one for each recipe line.") : t("No products yet."), pgFirstA: t("Add product"), pgFirstGo: may?.add === true ? act.openAdd : addOff,
     pgTabs: tabs.map((x) => ({ label: x[1], href: `#tab=${x[0]}`, cur: x[0] === tab ? "page" : null })), pgIs: is,
-    pgAddOff: allHave, pgAdd: may?.add === true ? act.openAdd : act.held,
+    pgAddOff: allHave, pgAdd: may?.add === true ? act.openAdd : addOff,
     pgStoreT: B?.store.label ?? "", pgNoteText: t("Prices are entered by hand or imported from a file."), pgEntered: t("Prices are entered by hand or imported from a file. Re-check before quoting."),
     pgHistNote: t("Prices are before mail-in rebates; earlier prices keep their times."),
     pgFilters: [fopt("all", t("All")), fopt("stale", "Stale"), fopt("noprice", t("No price"))], pgRows: prodRows, pgRowsAny: prodRows.length > 0, pgRowsNone: prodRows.length === 0,
@@ -381,7 +415,7 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
     ...hist,
     pgP: rowSel ? {
       title: rowSel.markOn ? tp("Re-enter price now · {1}", rowSel.line) : tp("Enter price · {1}", rowSel.line), name: `${rowSel.name} · ${rowSel.store}`, perL: rowSel.per === "each" ? t("Price each, dollars") : tp("Price per {1}, dollars", rowSel.per),
-      unit: rowSel.unit, cur: rowSel.hasPrice ? `${"Last good price:"} ${rowSel.priceT} · ${rowSel.srcT}` : t("No price on file: unknown."),
+      unit: rowSel.unit, cur: rowSel.hasPrice ? `${"Last good price:"} ${rowSel.priceT} · ${rowSel.srcT}` : rowSel.lastT ? `${"Last good price:"} ${rowSel.lastT}` : t("No price on file: unknown."),
     } : {},
     pgF: F, pgIn: Object.fromEntries(["price", "at", "name", "sku", "unit", "cov", "covFrom", "value", "reason", "amount", "covers"].map((k) => [k, pin(k)])), pgErr: E, pgBad: bad,
     pgSrcs: SOURCES.map(([v, label]) => ({ label, pressed: F.source === v ? "true" : "false", pick: () => act.setFields({ source: v }) })),

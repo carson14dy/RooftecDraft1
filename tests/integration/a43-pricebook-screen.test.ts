@@ -99,6 +99,39 @@ describe.skipIf(!hasDatabase)("A43b: the Pricebook screen's flags, by role", () 
     }
   }, 120_000);
 
+  // The role-by-line matrix: which roles are sent a price line's value (server/settings.ts maySee). A customer rate (PRC-1, PRC-2) needs the customer amounts: the Owner and the Project
+  // manager. The pitch lines (LAB-2, LAB-4) are read by every office role and the General contractor. The labor lines (LAB-1, LAB-3) need the Owner, the General contractor or the cost grant.
+  // The cost grant gives no customer amounts. Crew are sent no value. A refused write is refused by the role check alone: the same body, valid, is let in for a role that sees the line.
+  it("each price line's value reaches exactly the roles that see that kind of price, and a refused write is the role check's 403 (never a 400 about the body)", async () => {
+    const SEES: Record<string, string[]> = {
+      Owner: ["PRC-1", "PRC-2", "LAB-1", "LAB-2", "LAB-3", "LAB-4"],
+      "Project manager": ["PRC-1", "PRC-2", "LAB-2", "LAB-4"],
+      "Project manager, sees internal costs": ["PRC-1", "PRC-2", "LAB-1", "LAB-2", "LAB-3", "LAB-4"],
+      Sales: ["LAB-2", "LAB-4"],
+      "Sales, sees internal costs": ["LAB-1", "LAB-2", "LAB-3", "LAB-4"],
+      "General contractor": ["LAB-1", "LAB-2", "LAB-3", "LAB-4"],
+      Crew: [],
+    };
+    const VALID: Record<string, unknown> = { "PRC-1": "391.00", "PRC-2": "401.00", "LAB-1": "111.00", "LAB-3": "12.50", "LAB-2": "6.50", "LAB-4": { rise: "13.00", inclusive: true } };
+    // The Owner's own write of each body is let in: the body is valid, so a refusal below can only be the role.
+    for (const id of Object.keys(VALID)) expect([200, 201], `Owner ${id}`).toContain((await req(w.ownerA, "PUT", `rates/${id}`, { value: VALID[id] })).status);
+    for (const [name, m] of roles) {
+      const s = await req(m, "GET", "settings");
+      expect(s.status, name).toBe(200);
+      const lines = (s.body.settings as Array<{ id: string; customizable: boolean; value?: unknown; may?: { setRate: boolean } }>).filter((l) => l.customizable);
+      for (const l of lines) {
+        const sees = SEES[name]!.includes(l.id);
+        expect(l.value !== undefined, `${name} ${l.id} value sent`).toBe(sees);
+        const put = await req(m, "PUT", `rates/${l.id}`, { value: VALID[l.id] });
+        if (l.may!.setRate) expect([200, 201], `${name} ${l.id} may change it: ${JSON.stringify(put.body)}`).toContain(put.status);
+        else expect([403, 404], `${name} ${l.id} refused by the role check, not the body: ${put.status} ${JSON.stringify(put.body)}`).toContain(put.status);
+        // A role that does not see a line is never told its value, and the Owner or an Admin alone changes the pitch lines.
+        if (!sees) expect(l.may!.setRate, `${name} ${l.id} may not change a line it does not see`).toBe(false);
+        if (l.id === "LAB-2" || l.id === "LAB-4") expect(l.may!.setRate, `${name} ${l.id} is the Owner's`).toBe(name === "Owner");
+      }
+    }
+  }, 120_000);
+
   it("no cost reaches a role without it: no price, reason or history on a product, no value on a line the role does not see", async () => {
     for (const [name, m] of roles) {
       const costs = ["Owner", "Project manager, sees internal costs", "Sales, sees internal costs", "General contractor"].includes(name);

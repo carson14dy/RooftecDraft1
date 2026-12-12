@@ -172,8 +172,9 @@ function loaded(i: PaymentsInput, head: Exclude<PageData["head"], string>): Bag 
     kitFrTabsList: JOB_TABS.filter(([k]) => mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, jobId) }, "payments", [])),
     ...(o ? {} : { kitFrTrack: [], kitFrStepName: "" }),
   };
-  // Unknown is not a fact: while the Overview is not read (loading, failed or denied) the funding line stays empty; "not chosen" is said only when the Overview was read and holds none.
-  const funding = !o ? "" : o.funding ? `Funding: ${o.funding}` : t("Funding: not chosen");
+  // Unknown is not a fact: while the Overview is not read (loading, failed or denied) the funding line stays empty. A read Overview with no funding says
+  // "unknown", as the Overview page does: no table stores a funding choice yet (server/project-overview.ts), so "not chosen" would state a decision nobody made.
+  const funding = !o ? "" : o.funding ? `Funding: ${o.funding}` : t("Funding: unknown");
   const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, pgOverHref: `/projects/${encodeURIComponent(jobId)}`, pgAgrHref: `/projects/${encodeURIComponent(jobId)}/agreement`, pgFunding: funding };
 
   if (!readsLedger(role)) return { ...common, ...otherRole(i, o ? { funding: o.funding ?? "" } : null, head.jobNumber) };
@@ -345,7 +346,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const docTitle = (d: PaymentDocumentView) => docName(d.kind, INST_WORD[d.installment]);
   const docs = p.documents.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const docRows = docs.map((d) => ({
-    title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : ""].filter(Boolean).join(" · "),
+    title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : t("amount unknown")].filter(Boolean).join(" · "),
     href: d.pdfUrl, aria: tp("Open the {1}", low(docTitle(d))), fp: tp("Fingerprint {1}…{2}", d.sha256.slice(0, 4), d.sha256.slice(-4)),
     rec: "", hasRec: false, send: false, email: noop, text: noop, sendMail: "", sendText: "",
     credit: d.kind === "invoice" && p.can.manage, creditAria: tp("Credit memo on the {1} invoice", low(INST_WORD[d.installment])), creditX: open === "cred" && ui.creditFor === d.id ? "true" : "false",

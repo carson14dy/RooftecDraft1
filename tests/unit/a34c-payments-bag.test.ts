@@ -115,8 +115,8 @@ describe("the role states (A34 tests: a non-owner gets the word and no ledger)",
       expect(html(own)).not.toContain("Funding");
       expect(bagOf(ownerData({ overview: o })).pgFunding).toBe("");
     }
-    // Read, and none chosen: that is a fact the page may say.
-    expect(bagOf(otherData(sched3, { overview: { ...(overview as object), funding: null } as never }), { role: "estimator" })).toMatchObject({ pgFunding: "Funding: not chosen", pgSalesFund: true });
+    // Read, with no funding stored: unknown, never "not chosen" (no table stores a funding choice yet).
+    expect(bagOf(otherData(sched3, { overview: { ...(overview as object), funding: null } as never }), { role: "estimator" })).toMatchObject({ pgFunding: "Funding: unknown", pgSalesFund: true });
   });
 
   it("Sales on an own job read the word, the schedule and the contract amount, and no ledger", () => {

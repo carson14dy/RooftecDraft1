@@ -195,7 +195,8 @@ async function call(f: Fetch, method: string, path: string, body?: unknown): Pro
     try {
       data = text ? JSON.parse(text) : null;
     } catch {
-      data = { message: text };
+      // A body that is not JSON (a proxy's error page) is not shown raw: the write may or may not have reached the server.
+      data = { message: t("The server did not give a readable answer, so it may or may not have been saved. Try again: it will not be recorded twice.") };
     }
     return { status: res.status, body: data };
   } catch {
@@ -203,9 +204,9 @@ async function call(f: Fetch, method: string, path: string, body?: unknown): Pro
   }
 }
 
-/** What the server refused with, in the server's own sentence; a dropped connection says nothing was sent for sure. */
+/** What the server refused with, in the server's own sentence. A dropped connection does not know whether the write arrived, and says so; a retry keeps the same idempotency key. */
 function refusal(r: { status: number; body: any }): Outcome {
-  if (r.status === 0) return { done: false, notice: "", msg: t("The connection dropped. Nothing was saved here; try again.") };
+  if (r.status === 0) return { done: false, notice: "", msg: t("The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice.") };
   const message = String(r.body?.message ?? t("The server refused it."));
   if (r.status === 409 && r.body?.error === "schedule_moved") return { done: false, notice: "", msg: message, reload: true };
   const field = r.body?.field ? String(r.body.field) : "";

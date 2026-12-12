@@ -107,8 +107,9 @@ export function registerPermissionRoutes(api: express.Router, route: Route): voi
   api.get("/me/access", route("company.read", async (_req, a: Actor) => ({
     body: {
       role: a.role,
-      // What the screens ask of the server instead of a role name: may the person log a call (the New menu's Log a contact).
-      may: { logCall: mayWorkContacts(a, true) },
+      // What the screens ask of the server instead of a role name: may the person log a call (the New menu's Log a contact), and the person's level on
+      // the Reports area ("none", "read" or "full": the Reports page draws the Owner's board for full, the Sales board for read, the refusal panel for none; A48b).
+      may: { logCall: mayWorkContacts(a, true), reports: effectiveAccess(a, "reports") },
       areas: ACCESS_AREAS.map((x) => ({ area: x.area, label: x.label, cell: areaCell(a.role, x.area), level: effectiveAccess(a, x.area), partial: partialRights(a, x.area) })),
     },
   })));

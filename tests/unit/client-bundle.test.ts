@@ -249,7 +249,7 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
 
   it("the chunks Crew and the customer link page /l load carry no money module, screen or route (F34)", () => {
     const manifest = readManifest(sources);
-    const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measure", "routes/project-lead", "routes/project-studio-import", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline", "routes/document"];
+    const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measure", "routes/project-lead", "routes/project-studio-import", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline", "routes/document", "routes/reports"];
     for (const route of ["routes/crew", "routes/link"]) {
       const set = chunkSet(sources, manifest, route);
       expect(set.size, route).toBeGreaterThan(2);
@@ -612,18 +612,26 @@ describe("client bundle: the phone layout loads no shell, no Motion and no share
   const phoneSheets = (fs: Map<string, string>, set: Set<string>): string[] =>
     [...new Set([...set].flatMap((url) => [...fs.get(join(CLIENT, url))!.matchAll(/\/assets\/(?:kit|shell|live)-[\w-]+\.css/g)].map((m) => m[0])))].sort();
 
-  it("is in the build, holds no route yet, and does not load the office layout", () => {
+  it("is in the build, holds the canvass phone (A42c) and nothing else, and does not load the office layout", () => {
     const manifest = readManifest(sources);
     const phone = manifest.routes["routes/_phone"] as ManifestRoute & { css?: string[] };
     expect(phone, "the phone layout route").toBeDefined();
     expect(phone.css ?? []).toEqual([]);
-    expect(Object.values(manifest.routes).filter((r) => r.parentId === "routes/_phone")).toEqual([]);
+    expect(Object.entries(manifest.routes).filter(([, r]) => r.parentId === "routes/_phone").map(([id]) => id)).toEqual(["routes/canvass-phone"]);
     expect(chunkSet(sources, manifest, "routes/_phone").has(manifest.routes["routes/_office"]!.module)).toBe(false);
   });
 
   it("loads no part of the office shell and no Motion code", () => {
     const set = chunkSet(sources, readManifest(sources), "routes/_phone");
     expect(set.size).toBeGreaterThan(2);
+    expect(shellLeaks(sources, set)).toEqual([]);
+    expect(motionLeaks(sources, set)).toEqual([]);
+  });
+
+  it("the canvass phone loads no office layout, no office shell and no Motion code (A42c)", () => {
+    const manifest = readManifest(sources);
+    const set = chunkSet(sources, manifest, "routes/canvass-phone");
+    expect(set.has(manifest.routes["routes/_office"]!.module)).toBe(false);
     expect(shellLeaks(sources, set)).toEqual([]);
     expect(motionLeaks(sources, set)).toEqual([]);
   });

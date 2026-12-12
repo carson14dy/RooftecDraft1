@@ -3057,7 +3057,7 @@
    "pictureHeight": 1409,
    "sha256": "1d1decd3f54aadf7db14e2ff09be21a1c29bf08a0e3803969a8c7d0d05b72dac",
    "bytes": 244312,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-390x844": {
    "file": "index-390x844.png",
@@ -3067,7 +3067,7 @@
    "pictureHeight": 2233,
    "sha256": "4b34aec78005fe7781c5c014008631132906dde3155d829c0d382f4125720577",
    "bytes": 149897,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "tools-notes": {
    "file": "tools-notes.png",
@@ -3467,7 +3467,7 @@
    "pictureHeight": 900,
    "sha256": "49d997d4ad30f5d7f505bd856b257a373d3ac57b3e2c443f12b94449eca2ac0b",
    "bytes": 158898,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-gabe": {
    "file": "index-gabe.png",
@@ -3477,7 +3477,7 @@
    "pictureHeight": 900,
    "sha256": "d296cc1c203f221ee33e25e81dbf691567e8ac21b83e2c7318a20dc7c511686a",
    "bytes": 150938,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-eli": {
    "file": "index-eli.png",
@@ -3487,7 +3487,7 @@
    "pictureHeight": 900,
    "sha256": "f7e1a041c6b479b142a8c265be4e71eb350bf971b3a4acf5c336719894a00c63",
    "bytes": 131310,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-gc": {
    "file": "index-gc.png",
@@ -3497,7 +3497,7 @@
    "pictureHeight": 900,
    "sha256": "ee8f6853aafa2e14450ec01e36864ab1318e8400fefd77183e29643adeb721ab",
    "bytes": 148838,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-first-use": {
    "file": "index-first-use.png",
@@ -3507,7 +3507,7 @@
    "pictureHeight": 900,
    "sha256": "a0bb64c6a3f7fe2ed4a815755023afd20a63f41da7796f2fa4888692b684b20e",
    "bytes": 81045,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-loading": {
    "file": "index-loading.png",
@@ -3517,7 +3517,7 @@
    "pictureHeight": 900,
    "sha256": "421e346f1b3bdc0317cc907ebc6e3596ecd5d150f1b57764b3e4a36d7e0bba81",
    "bytes": 87983,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-offline-390x844": {
    "file": "index-offline-390x844.png",
@@ -3527,7 +3527,7 @@
    "pictureHeight": 844,
    "sha256": "362009547ef3cf225933230306ffb63a781f23bf78b531bbcb874e130a0aa8fb",
    "bytes": 60152,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-export": {
    "file": "index-export.png",
@@ -3537,7 +3537,7 @@
    "pictureHeight": 900,
    "sha256": "e3dbeebec89426b74f7581b0ff1186fb4fbb83e1fb97162e2fc234d31f486e1b",
    "bytes": 170766,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "index-merge": {
    "file": "index-merge.png",
@@ -3547,7 +3547,7 @@
    "pictureHeight": 900,
    "sha256": "04b0b50e3f57871bb8433c3e70ff7a695da78e4d16dca16d6a543f12488c5938",
    "bytes": 175048,
-   "design": "c3595fc9395ed7eea1c101f0c46e5c19924173d2fde7ade17c7bf5b43e252310"
+   "design": "3ea4c988316342ad27baecefb75b1aa5ec8f9fa67556e74dc47eba8d0eddd3ac"
   },
   "role-dashboard-gabe-390x844": {
    "file": "role-dashboard-gabe-390x844.png",

@@ -54,7 +54,7 @@ const view = (r: Row) => ({
 });
 
 const PROPOSE_FIELDS = new Set(["idempotencyKey", "day", "note"]);
-const WITHDRAW_FIELDS = new Set<string>([]);
+const WITHDRAW_FIELDS = new Set(["idempotencyKey"]);
 const DECISION_FIELDS = new Set(["idempotencyKey", "decision", "reason"]);
 const only = (b: Record<string, unknown>, allowed: Set<string>) => {
   for (const k of Object.keys(b)) if (!allowed.has(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
@@ -146,16 +146,36 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
     return row;
   };
 
-  // The proposer takes it back while it is open.
+  // A decision key (an answer's or a withdrawal's) ends one proposal of the company, as a propose key starts one: used on another proposal it is key_reused.
+  const keyUsedElsewhere = async (c: pg.PoolClient, id: string, key: string): Promise<Row["status"] | null> =>
+    (await c.query<{ status: Row["status"] }>("select status from work_day_proposal where decision_key = $1 and id <> $2", [key, id])).rows[0]?.status ?? null;
+  const keyReused = (message = "This key was already used for a different request.") => new HttpError(409, "key_reused", message);
+  // The company's decision-key index answers a race the lookup above cannot see (two proposals ended at once with one key).
+  const onKeyIndex = (error: unknown): never => {
+    const e = error as { code?: string; constraint?: string };
+    if (e.code === "23505" && e.constraint === "work_day_proposal_decision_key") throw keyReused();
+    throw error;
+  };
+
+  // The proposer takes it back while it is open. The key makes a retry safe: the same key replays the withdrawal, another key on an ended proposal is refused.
   api.post("/work-day-proposals/:id/withdraw", route("workorder.decide", async (req, actor, c) => {
     if (actor.role !== "general_contractor") throw forbidden();
     const b = obj(req.body ?? {});
     only(b, WITHDRAW_FIELDS);
+    const key = idempotency(b);
     const p = await lockedProposal(c, idParam(req));
     if (p.proposed_by !== actor.userId) throw forbidden();
-    if (p.status !== "open") throw new HttpError(409, "already_decided", `This proposal is ${p.status}.`);
+    if (await keyUsedElsewhere(c, p.id, key)) throw keyReused();
+    if (p.status !== "open") {
+      if (p.status === "withdrawn" && p.decision_key === key) return { status: 200, body: { proposal: view(p) } };
+      throw new HttpError(409, "already_decided", `This proposal is ${p.status}.`);
+    }
     await assertGcScope(c, actor, p.project_id);
-    await c.query("update work_day_proposal set status = 'withdrawn' where id = $1", [p.id]);
+    try {
+      await c.query("update work_day_proposal set status = 'withdrawn', decision_key = $2 where id = $1", [p.id, key]);
+    } catch (error) {
+      onKeyIndex(error);
+    }
     return { body: { proposal: view((await c.query<Row>(`select ${COLS} from work_day_proposal where id = $1`, [p.id])).rows[0]!) } };
   }));
 
@@ -175,10 +195,12 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
       throw new HttpError(400, "invalid", "An accepted proposal takes no reason.", { field: "reason" });
     }
     const p = await lockedProposal(c, idParam(req));
+    const usedBy = await keyUsedElsewhere(c, p.id, key);
+    if (usedBy) throw keyReused(usedBy === "accepted" && decision === "accepted" ? "This key was already used for another work day." : undefined);
     if (p.status !== "open") {
       // The same decision with the same key is a replay; any other attempt on a decided or withdrawn proposal is refused.
       if (p.status === decision && p.decision_key === key) {
-        if (decision === "returned" && p.decision_reason !== reason) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+        if (decision === "returned" && p.decision_reason !== reason) throw keyReused();
         return { status: 200, body: { proposal: view(p), replayed: true } };
       }
       throw new HttpError(409, "already_decided", `This proposal is ${p.status}.`);
@@ -193,7 +215,11 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
       if (out.replayed) throw new HttpError(409, "key_reused", "This key was already used for another work day.");
       workDayId = out.workDay.id;
     }
-    await c.query("update work_day_proposal set status = $2, decision_reason = $3, decision_key = $4, work_day_id = $5 where id = $1", [p.id, decision, reason, key, workDayId]);
+    try {
+      await c.query("update work_day_proposal set status = $2, decision_reason = $3, decision_key = $4, work_day_id = $5 where id = $1", [p.id, decision, reason, key, workDayId]);
+    } catch (error) {
+      onKeyIndex(error);
+    }
     return { body: { proposal: view((await c.query<Row>(`select ${COLS} from work_day_proposal where id = $1`, [p.id])).rows[0]!), replayed: false } };
   }));
 }

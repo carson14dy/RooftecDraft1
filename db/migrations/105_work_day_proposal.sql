@@ -2,7 +2,8 @@
 --   * The General contractor proposes one work day (and a note) on a job he may write (the count rule, 042). It is a request, not a record: it
 --     counts for nothing until the Owner or an Admin accepts it, and accepting it writes a work_day row through the work-day route's own code.
 --   * One open proposal per job. It ends once: accepted (work_day_id names the work day it wrote), returned (with the reason) or withdrawn
---     (by the person who proposed it). A decided or withdrawn row never changes again; a row is never deleted. No amount is stored.
+--     (by the person who proposed it). Each end carries the key of the request that made it (decision_key), so a replay is told from another request.
+--     A decided or withdrawn row never changes again; a row is never deleted. No amount is stored.
 --   * It references only company, auth_user and project (migrations before 105). work_day_id names a work day of the same company, checked by the guard:
 --     a foreign key onto work_day would change that table's own truncate refusal (t14-backstops).
 create table work_day_proposal (
@@ -29,11 +30,13 @@ create table work_day_proposal (
   check ((status = 'open') = (decided_by is null and decided_at is null)),
   check ((status = 'accepted') = (work_day_id is not null)),
   check ((status = 'returned') = (decision_reason is not null)),
-  check ((status in ('accepted', 'returned')) = (decision_key is not null))
+  check ((status <> 'open') = (decision_key is not null))
 );
 create unique index work_day_proposal_one_open on work_day_proposal (company_id, project_id) where status = 'open';
 -- One work day is written by one accepted proposal at most.
 create unique index work_day_proposal_one_work_day on work_day_proposal (company_id, work_day_id) where work_day_id is not null;
+-- A decision key (the key of an answer or of a withdrawal) ends one proposal of the company, like a propose key.
+create unique index work_day_proposal_decision_key on work_day_proposal (company_id, decision_key) where decision_key is not null;
 create index work_day_proposal_project_idx on work_day_proposal (company_id, project_id, created_at);
 
 create function work_day_proposal_guard() returns trigger

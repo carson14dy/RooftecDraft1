@@ -538,7 +538,7 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
     const wdp = (pid: string) => `/api/projects/${pid}/work-day-proposals`;
     // The day defaults to today: the jobs here were executed today, so it is the one day the proposal's window (executed day to today) holds.
     const propose = async (m: Member | null, pid: string, over: Record<string, unknown> = {}) => w.request(m, "POST", wdp(pid), { idempotencyKey: key("wdp"), day: await today(w), note: "Weather pushed the tear-off.", ...over });
-    const withdraw = (m: Member, id: string) => w.request(m, "POST", `/api/work-day-proposals/${id}/withdraw`, {});
+    const withdraw = (m: Member, id: string, over: Record<string, unknown> = {}) => w.request(m, "POST", `/api/work-day-proposals/${id}/withdraw`, { idempotencyKey: key("wdw"), ...over });
     const decide = (m: Member, id: string, over: Record<string, unknown> = {}) => w.request(m, "POST", `/api/work-day-proposals/${id}/decision`, { idempotencyKey: key("wdd"), decision: "accepted", ...over });
     const workDays = (agreementId: string) => count("select count(*) as n from work_day where agreement_id = $1", [agreementId]);
     const proposals = (pid: string) => rowsOf("work_day_proposal", pid);
@@ -782,6 +782,57 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       const other = await decide(w.ownerA, p.body.proposal.id, { idempotencyKey: k, decision: "returned", reason: "A different reason." });
       expect([other.status, other.body.error]).toEqual([409, "key_reused"]);
       expect((await w.pool.query("select decision_reason from work_day_proposal where id = $1", [p.body.proposal.id])).rows[0].decision_reason).toBe("Not that day.");
+    });
+
+    it("withdraw takes a key: required; the same key replays 200 with the same body; another key on a withdrawn proposal is 409 already_decided; a key used elsewhere is 409 key_reused", async () => {
+      const pid = jobA.projectId;
+      const first = await propose(gcA, pid);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const id = first.body.proposal.id as string;
+      for (const [name, over] of [["no key", { idempotencyKey: undefined }], ["short key", { idempotencyKey: "short" }], ["an unknown field", { reason: "x" }]] as const) {
+        const r = await withdraw(gcA, id, over);
+        expect([name, r.status, r.body.error], name).toEqual([name, 400, "invalid"]);
+      }
+      expect((await w.pool.query("select status from work_day_proposal where id = $1", [id])).rows[0].status).toBe("open");
+      const k = key("wdw");
+      const ok = await withdraw(gcA, id, { idempotencyKey: k });
+      expect([ok.status, ok.body.proposal.status], JSON.stringify(ok.body)).toEqual([200, "withdrawn"]);
+      const again = await withdraw(gcA, id, { idempotencyKey: k });
+      expect([again.status, again.body]).toEqual([200, ok.body]);
+      const other = await withdraw(gcA, id);
+      expect([other.status, other.body.error]).toEqual([409, "already_decided"]);
+      // the withdraw key of one proposal is refused on another, and the other stays open
+      const second = await propose(gcA, pid);
+      expect(second.status, JSON.stringify(second.body)).toBe(201);
+      const reused = await withdraw(gcA, second.body.proposal.id, { idempotencyKey: k });
+      expect([reused.status, reused.body.error]).toEqual([409, "key_reused"]);
+      expect((await w.pool.query("select status from work_day_proposal where id = $1", [second.body.proposal.id])).rows[0].status).toBe("open");
+      expect((await withdraw(gcA, second.body.proposal.id)).status).toBe(200);
+    });
+
+    it("a decision key is the company's: the key of one proposal's answer is 409 key_reused on another proposal, accepted or returned, and a withdraw key too", async () => {
+      const day = await today(w);
+      const a = await propose(gcA, jobA.projectId, { day });
+      expect(a.status, JSON.stringify(a.body)).toBe(201);
+      const k = key("wdd");
+      expect((await decide(w.ownerA, a.body.proposal.id, { idempotencyKey: k, decision: "returned", reason: "Not that day." })).status).toBe(200);
+      const b = await propose(gcA, jobA.projectId, { day });
+      expect(b.status, JSON.stringify(b.body)).toBe(201);
+      const ret = await decide(w.ownerA, b.body.proposal.id, { idempotencyKey: k, decision: "returned", reason: "Not that day." });
+      expect([ret.status, ret.body.error]).toEqual([409, "key_reused"]);
+      const acc = await decide(w.ownerA, b.body.proposal.id, { idempotencyKey: k });
+      expect([acc.status, acc.body.error]).toEqual([409, "key_reused"]);
+      const kw = key("wdw");
+      const wd = await withdraw(gcA, b.body.proposal.id, { idempotencyKey: k });
+      expect([wd.status, wd.body.error]).toEqual([409, "key_reused"]);
+      expect((await w.pool.query("select status, decision_key from work_day_proposal where id = $1", [b.body.proposal.id])).rows[0]).toEqual({ status: "open", decision_key: null });
+      expect((await withdraw(gcA, b.body.proposal.id, { idempotencyKey: kw })).status).toBe(200);
+      // a withdraw key refused as a decision key on a later proposal
+      const c = await propose(gcA, jobA.projectId, { day });
+      expect(c.status, JSON.stringify(c.body)).toBe(201);
+      const viaWithdrawKey = await decide(w.ownerA, c.body.proposal.id, { idempotencyKey: kw, decision: "returned", reason: "Not that day." });
+      expect([viaWithdrawKey.status, viaWithdrawKey.body.error]).toEqual([409, "key_reused"]);
+      expect((await withdraw(gcA, c.body.proposal.id)).status).toBe(200);
     });
 
     it("a propose key is the proposer's own: a second General contractor reusing the first one's key gets 409, not the first one's proposal", async () => {
@@ -1083,7 +1134,7 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       expect(r.status, JSON.stringify(r.body)).toBe(201);
       expect(r.body.proposal).toMatchObject({ projectId: pid, day, status: "open", proposedBy: gc1.userId });
       expect(await count("select count(*) as n from notification n join membership m on m.id = n.membership_id where n.kind = 'workday_proposed' and n.subject_id = $1 and m.user_id = $2", [r.body.proposal.id, ownerC.userId])).toBe(1);
-      expect((await w.request(gc1, "POST", `/api/work-day-proposals/${r.body.proposal.id}/withdraw`, {})).status).toBe(200);
+      expect((await w.request(gc1, "POST", `/api/work-day-proposals/${r.body.proposal.id}/withdraw`, { idempotencyKey: key("wdw") })).status).toBe(200);
     });
 
     it("(d) two General contractors: the one not assigned to the job is refused by the database, the assigned one decides, and ending the assignment ends the right", async () => {

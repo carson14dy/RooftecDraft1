@@ -12,7 +12,16 @@ Skill stack: Feature build, screen port
 
 ## Why
 - **The plan.** A37 (`docs/plan/rooftec-app-plan.md:1723-1729`). "Screen done" is at plan :1124.
-- **Dependencies.** A36a, A12b and A34 are on main. A36a's engine (PR 188) merged on 2026-12-12, and its re-pin (PR 190) is merging. A36a's screens (A36a-1, A36a-2) are not built yet; that is an open item for the coordinator, who ordered A37 next (2026-12-12).
+- **Dependencies.** A12b (PR 53), A31b (PR 122) and A34 are on main. A36a's engine (PR 188) merged on 2026-12-12, and its re-pin (PR 190) is merging. A36a's screens (A36a-1, A36a-2) are not built.
+  - The coordinator's message named PR 188 as "A36a production" and ordered A37, then A36b. Whether the coordinator knows the Production screens are unbuilt is not known.
+  - A36b ports the Production board's change-order cards and needs `app/pages/project/production/`, so A36a-1 and A36a-2 come before A36b (reading, 2026-12-12).
+
+## Decisions (2026-12-12, recommended options)
+- **One rule for certificates and warranties on both pages.** The Closeout page follows the Index (A32's `heldBack`): Sales and the Project manager read the closeout facts and the warranty record, but get no open link to the certificate or warranty document. The Owner, Admins and the General contractor open them. Recorded so this page does not reverse the Index.
+- **The re-pin waits for PR 190 to merge,** since both edit `SHA256SUMS`, the manifest, `repin-text-nodes` and the port report.
+- **Where a name sits inside a sentence** ("Carson, Allen and Sales"), the whole sentence is the hole, for Español.
+- **The sample contact line** ("Lee Novak · (605) 555-0132") becomes a hole that can read "unknown" or be absent for a role that must not see it, with no CSS change.
+- **The screen waits for the proof ticket**, which proves each server answer the page needs. If the server lacks one, an engine pull request goes first.
 - **The engine** is on main (`docs/tasks/A37-engine.md`, `docs/changes/2026-12-10-a37-closeout-engine.md`). It left the screen, its words and its re-pin to this task, and the hand-over step to A46.
 - **The size rule** (plan :1177): `Project-Closeout` page logic is 36,617 bytes, under 40,960. No split.
 

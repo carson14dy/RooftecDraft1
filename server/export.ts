@@ -209,7 +209,7 @@ const TABLES: TableSpec[] = [
   {
     table: "agreement_document",
     sql: `select id, company_id, agreement_id, kind, schema, media_type, renderer, document_json, document_json_sha256, byte_size, sha256, created_by,
-            created_at, created_xact from agreement_document order by created_at, id`,
+            created_at, created_xact, wording_record from agreement_document order by created_at, id`,
   },
   {
     table: "agreement_return_file",

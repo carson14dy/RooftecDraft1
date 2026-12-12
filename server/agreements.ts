@@ -39,7 +39,7 @@ import {
   linkExpiryDay,
   localTimeText,
   noticeDocument,
-  noticeToCanonical,
+  noticePaper,
   noticesRequired,
   paperLanguageFor,
   paymentScheduleSet,
@@ -61,7 +61,7 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
 import { storedLegal } from "./settings";
-import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "./agreement-pdf";
+import { renderContractPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "./agreement-pdf";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { jobScopeFor, SALES_NOT_YOURS } from "./job-scope";
@@ -320,14 +320,50 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
   });
   const notice = noticeDocument({ contractor, agreementId, versionNumber: BigInt(v.number), quoteSha256: v.document_sha256, rulesPack: pack });
   const unprintable = [...agreementUnprintable(contract).map((f) => `contract.${f}`), ...agreementUnprintable(notice).map((f) => `notice.${f}`)];
-  return { co, contract, notice, unprintable, names: input.signers.map((s) => byId.get(s.projectContactId)!) };
+  const names = input.signers.map((s) => byId.get(s.projectContactId)!);
+  // A33b1: the notices print from the notice templates, a copy pair per signer for each form the job needs (storm unknown: both).
+  const { rows: contacts } = await c.query<{ field: string; value: string | null }>(
+    "select distinct on (field) field, value from company_legal_value where field in ('company_phone', 'company_email') order by field, seq desc",
+  );
+  const contact = (f: string) => contacts.find((r) => r.field === f)?.value ?? null;
+  const noticePrinted = noticePaper({
+    kinds: noticesRequired({ storm: null, insurance: null }).kinds,
+    contractor,
+    companyDisplayName: co.name,
+    companyPhone: contact("company_phone"),
+    companyEmail: contact("company_email"),
+    agreementId,
+    signers: names.map((n) => entered(n, "project contact", "")),
+    rulesPack: pack,
+    hash: sha256Hex,
+  });
+  if (noticePrinted.lines.some((l) => unprintableCharacters(l.text).length > 0)) unprintable.push("notice.paper");
+  return { co, contract, notice, noticePrinted, unprintable, names };
 }
 
-async function insertDocument(c: pg.PoolClient, agreementId: string, kind: "contract" | "notice" | "execution_record", schema: string, json: string, pdf: Uint8Array) {
+/** The stored notice's schema once it prints from the notice templates (migration 113). */
+export const NOTICE_TEMPLATE_SCHEMA = "rooftec.cancellation-notice/2";
+
+/** The stored notice's canonical text: what was printed (the lines), the forms, and the wording used. */
+function noticePaperToCanonical(built: Awaited<ReturnType<typeof buildDocuments>>): string {
+  const n = built.notice;
+  return canonicalJson({
+    schema: NOTICE_TEMPLATE_SCHEMA,
+    agreementId: n.agreementId,
+    footer: n.footer,
+    signers: built.names,
+    pages: built.noticePrinted.pages,
+    wording: built.noticePrinted.wording,
+    printed: built.noticePrinted.printed,
+    lines: built.noticePrinted.lines,
+  });
+}
+
+async function insertDocument(c: pg.PoolClient, agreementId: string, kind: "contract" | "notice" | "execution_record", schema: string, json: string, pdf: Uint8Array, wording: readonly unknown[] | null = null) {
   await c.query(
-    `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256)
-     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8)`,
-    [agreementId, kind, schema, json, sha256Hex(json), Buffer.from(pdf), pdf.length, sha256Hex(pdf)],
+    `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256, wording_record)
+     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
+    [agreementId, kind, schema, json, sha256Hex(json), Buffer.from(pdf), pdf.length, sha256Hex(pdf), wording === null ? null : JSON.stringify(wording)],
   );
 }
 
@@ -872,7 +908,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     return {
       body: {
         contract: { lines: agreementLines(built.contract) },
-        notice: { lines: agreementLines(built.notice) },
+        notice: { lines: built.noticePrinted.lines },
         unprintable: built.unprintable,
         warnings: signerWarnings(input.signers, input.ownerCheck),
       },
@@ -913,9 +949,9 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       throw new HttpError(409, "unprintable_text", "The agreement's PDF cannot print some of this text; correct it on the contact or company record.", { fields: built.unprintable });
     }
     const contractJson = contractToCanonical(built.contract);
-    const noticeJson = noticeToCanonical(built.notice);
+    const noticeJson = noticePaperToCanonical(built);
     const contractPdf = renderContractPdf(built.contract);
-    const noticePdf = renderNoticePdf(built.notice);
+    const noticePdf = renderNoticePaperPdf(built.noticePrinted, agreementId, built.notice.footer);
     await c.query(
       `insert into agreement (id, company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version,
          rules_pack_sha256, rules_pack_counsel, time_zone, paper_of_record, owner_check_source, owner_checked_on, contract_sha256, notice_sha256,
@@ -948,7 +984,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       );
     }
     await insertDocument(c, agreementId, "contract", built.contract.schema, contractJson, contractPdf);
-    await insertDocument(c, agreementId, "notice", built.notice.schema, noticeJson, noticePdf);
+    await insertDocument(c, agreementId, "notice", NOTICE_TEMPLATE_SCHEMA, noticeJson, noticePdf, built.noticePrinted.wording);
     return { status: 201, body: { agreement: await viewOf(c, agreementId) } };
   }));
 

@@ -6869,5 +6869,11 @@
  "app.back-online-1-door-result-sent-x-door-results-held": "Back online. 1 door result sent, {1#} door results held.",
  "app.back-online-x-door-results-sent": "Back online. {1#} door results sent.",
  "app.back-online-x-door-results-sent-1-door-result-held": "Back online. {1#} door results sent, 1 door result held.",
- "app.back-online-x-door-results-sent-x-door-results-held": "Back online. {1#} door results sent, {2#} door results held."
+ "app.back-online-x-door-results-sent-x-door-results-held": "Back online. {1#} door results sent, {2#} door results held.",
+ "app.notice-work-order-published": "A new work order was published for {1}.",
+ "app.notice-readiness-signed": "Readiness was signed for {1}.",
+ "app.settings-work-orders-published-on-your-jobs": "Work orders published on your jobs",
+ "app.settings-readiness-signed-on-a-job": "Readiness signed on a job",
+ "app.notice-workday-proposed": "A work day was proposed for {1}.",
+ "app.settings-work-days-proposed-on-a-job": "Work days proposed on a job"
 }

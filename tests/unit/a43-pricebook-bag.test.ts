@@ -233,6 +233,94 @@ describe("Rates, by role", () => {
   });
 });
 
+const RECIPE = {
+  id: "oc-duration", version: "r1-unvalidated", validated: false, productLine: "Test shingle line",
+  lines: [
+    { key: "shingles", label: "Shingles", basis: "area", drivers: ["roof_area"], packageUnit: "bundle", conversion: "MAT-2", waste: "QTY-3" },
+    { key: "starter", label: "Starter", basis: "linear", drivers: ["eave", "rake"], packageUnit: "bundle", conversion: "product", waste: "QTY-3" },
+    { key: "hip_ridge", label: "Hip and ridge", basis: "linear", drivers: ["hip", "ridge"], packageUnit: "bundle", conversion: "product", waste: "QTY-3" },
+  ],
+};
+const STANDING = { standingPrices: [{ id: "s1", label: "Emergency tarp", state: "set" as const, price: "450.00", note: "Up to 400 sq ft", enteredAt: "2026-12-05T18:00:00.000Z" }], history: [] };
+
+describe("Recipe, standing price and import entry (T2b)", () => {
+  const rec = (over: Partial<PricebookData> = {}, role: Role = "owner_admin", may: BookMay = ALL) => bag({ role, ui: { tab: "recipe" }, data: data({ book: book({ recipe: RECIPE }, may), ...over }) });
+
+  it("the Recipe tab lists the recipe's lines with the line's product, driver and coverage; the ordered column is a dash, never 0", () => {
+    const rows = rec().pgRecipe as Array<Record<string, string>>;
+    expect(rows.map((r) => r.line)).toEqual(["Shingles", "Starter", "Hip and ridge"]);
+    expect(rows[0]).toMatchObject({ name: "Test shingles", driver: "Roof area", cov: "32.8 sq ft per bundle", pack: "whole bundles, rounded up", ordered: "—" });
+    expect(rows[1]).toMatchObject({ name: "Test starter", driver: "Eave, rake", cov: "coverage not entered: unknown" });
+    expect(rows[2]).toMatchObject({ name: "No product" });
+    expect(rec().pgRecipeCap).toBe("Test shingle line · version r1-unvalidated · not validated");
+    expect(text(rec())).not.toContain("$0.00");
+  });
+  it("with no recipe in the book the tab is empty and says so", () => {
+    const b = bag({ ui: { tab: "recipe" } });
+    expect(b.pgRecipe).toEqual([]);
+    expect(b.pgRecipeCap).toBe("The recipe lines are not listed here yet.");
+  });
+
+  it("the Owner sees the standing price the route sent, in dollars; its sheet opens and Save is the page's", () => {
+    const open = vi.fn();
+    const held = vi.fn();
+    const b = bag({ ui: { tab: "hidden" }, data: data({ book: book({ recipe: RECIPE }), standing: STANDING }), act: { openTarp: open, held } });
+    expect(b.pgTarp).toEqual({ has: true, t: "$450.00", covers: "Up to 400 sq ft", m: "Dec 5, 2026" });
+    expect(b).toMatchObject({ pgTarpNone: false, pgTarpLabel: "Change the standing price…" });
+    (b.pgTarpOpen as () => void)();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(held).not.toHaveBeenCalled();
+  });
+  it("no standing price yet reads Set the standing price; a price the route sent as unknown is never $0.00; a failed read is not drawn as none set", () => {
+    const none = bag({ ui: { tab: "hidden" }, data: data({ standing: { standingPrices: [], history: [] } }) });
+    expect(none).toMatchObject({ pgTarp: { has: false }, pgTarpNone: true, pgTarpLabel: "Set the standing price…" });
+    const unk = bag({ ui: { tab: "hidden" }, data: data({ standing: { standingPrices: [{ ...STANDING.standingPrices[0]!, state: "unknown", price: null }], history: [] } }) });
+    expect(unk.pgTarp).toEqual({ has: false });
+    expect(text(unk)).not.toContain("$0.00");
+    const failed = bag({ ui: { tab: "hidden" }, data: data({ standing: "unavailable" }) });
+    expect(failed).toMatchObject({ pgTarpNone: false, pgTarp: { has: true, t: "unknown" } });
+    const held = vi.fn();
+    const f2 = bag({ ui: { tab: "hidden" }, data: data({ standing: "unavailable" }), act: { held, openTarp: vi.fn() } });
+    (f2.pgTarpOpen as () => void)();
+    expect(held).toHaveBeenCalled();
+  });
+  it("a role the server gave no `standing` flag, and the Owner viewing as someone else, cannot open or save it", () => {
+    for (const [role, may, viewing] of [["estimator", { ...ALL, standing: false }, false], ["project_manager", NONE, false], ["owner_admin", ALL, true]] as const) {
+      const open = vi.fn();
+      const held = vi.fn();
+      const b = bag({ role, viewing, ui: { tab: "hidden" }, data: data({ book: book({}, may), standing: "denied" }), act: { openTarp: open, held } });
+      (b.pgTarpOpen as () => void)();
+      expect(open, role).not.toHaveBeenCalled();
+      expect(held, role).toHaveBeenCalled();
+      expect(b.pgTarp, role).toEqual({ has: false });
+      expect((b.shp as Record<string, boolean>).PGTARP, role).toBe(false);
+    }
+    // Sales and the Project manager see the board's own "Owner only." (pgSales); the General contractor has no tab.
+    expect(bag({ role: "estimator", ui: { tab: "hidden" }, data: data({ book: book({}, NONE), standing: "denied" }) })).toMatchObject({ pgSales: true, pgOwner: false });
+    expect((bag({ role: "general_contractor", data: data({ book: book({}, GCM) }) }).pgTabs as Array<{ href: string }>).map((x) => x.href)).not.toContain("#tab=hidden");
+    // The sheet shows only when the flag is true.
+    expect((bag({ sheet: { pop: "PGTARP" } }).shp as Record<string, boolean>).PGTARP).toBe(true);
+  });
+  it("the standing price's own words: amount and covers are required by the page's save", () => {
+    const b = bag({ sheet: { pop: "PGTARP", F: { amount: "", covers: "" } } });
+    expect((b.shp as Record<string, boolean>).PGTARP).toBe(true);
+    expect(b.pgOffTarp).toBe("");
+  });
+
+  it("the import entry shows only with `may.import`: a role with costs but without it sees no Import prices block and its sheet never draws", () => {
+    const noImp: BookMay = { ...ALL, import: false };
+    const b = bag({ role: "estimator", data: data({ book: book({}, noImp) }), sheet: { pop: "PGIMP" } });
+    expect(b.pgMayPrice).toBe(false);
+    expect((b.shp as Record<string, boolean>).PGIMP).toBe(false);
+    const html = renderToString(createElement("div", null, Page(b), PageAfter(b)));
+    expect(html).not.toContain("Import prices");
+    const ok = bag({ data: data({ book: book({}, ALL) }), sheet: { pop: "PGIMP" } });
+    expect(ok.pgMayPrice).toBe(true);
+    expect((ok.shp as Record<string, boolean>).PGIMP).toBe(true);
+    expect(renderToString(createElement("div", null, Page(ok), PageAfter(ok)))).toContain("Import prices");
+  });
+});
+
 describe("the writes", () => {
   const gate = (book: BookMay | undefined = ALL, viewing = false): Gate => ({ book, viewing });
   const ok = (body: unknown = {}) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });

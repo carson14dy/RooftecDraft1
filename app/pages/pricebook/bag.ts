@@ -62,6 +62,8 @@ export interface Actions {
   openHist: (id: string, e?: unknown) => void;
   openPrice: (id: string, e?: unknown) => void;
   openAdd: (e?: unknown) => void;
+  /** The standing price sheet (the emergency tarp). */
+  openTarp: (e?: unknown) => void;
   openEdit: (id: string, e?: unknown) => void;
   openRate: (id: string, e?: unknown) => void;
   close: () => void;
@@ -82,7 +84,7 @@ export interface Actions {
   impGo: () => void;
 }
 export const NO_ACTIONS: Actions = {
-  go: noop, retry: noop, setFilter: noop, toggleRateHist: noop, openHist: noop, openPrice: noop, openAdd: noop, openEdit: noop, openRate: noop, close: noop, setField: noop, setFields: noop,
+  go: noop, retry: noop, setFilter: noop, toggleRateHist: noop, openHist: noop, openPrice: noop, openAdd: noop, openTarp: noop, openEdit: noop, openRate: noop, close: noop, setField: noop, setFields: noop,
   save: noop, restoreRate: noop, restoreProduct: noop, flag: noop, staleReload: noop, staleKeep: noop, held: noop, openImport: noop, impPick: noop, impRead: noop, impGo: noop,
 };
 
@@ -235,7 +237,7 @@ function quiet(): Bag {
     pgPr: { edit: false, add: true, title: "", fixed: false, free: true, lineOpts: [], many: false, one: false, lineT: "", active: "true", activeT: "", unitT: "", covT: "" }, pgActTog: noop, pgProdSave: noop,
     pgRates: [], pgRateNote: "", pgR: {}, pgRateSave: noop,
     ...importBag({ may: false, held: noop, state: NO_IMPORT, open: noop, pick: noop, read: noop, go: noop, usd, day: (s) => s, off: "" }),
-    ...tabsBag({ held: noop, owner: false, chips: {} }),
+    ...tabsBag({ held: noop, chips: {}, recipe: undefined, recipeRows: [], standing: undefined, mayStanding: false, openTarp: noop, save: noop, usd, day: (s) => s, unknown: UNKNOWN }),
   };
 }
 
@@ -261,7 +263,9 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   const B: BookV | null = typeof book === "string" ? null : book;
   const lines: RateLine[] | null = typeof data.rates === "string" ? null : data.rates.lines;
   const may: BookMay | undefined = i.viewing ? undefined : B?.may;
-  const mayPrice = !!B?.showsCosts;
+  // The page draws "Import prices…" and "+ Add product" in one block, shown with the costs. The import entry is the server's own flag (`import`), so a role without it sees
+  // neither (the flag is read from the book, not the viewing gate, so the Owner viewing as someone else still sees the block; its controls are off).
+  const mayPrice = !!B?.showsCosts && B.may?.import === true;
   const rows = B ? rowsOf(B, zone) : [];
   const first = !!B && rows.every((r) => r.p === null);
   const tabs = TABS.filter((x) => !(gc && x[0] === "hidden"));
@@ -356,7 +360,10 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
     },
   });
   const chips = chipsOf(lines, () => act.go("/settings"));
-  const tabsPart = tabsBag({ held: act.held, owner: may?.standing === true, chips });
+  const tabsPart = tabsBag({
+    held: act.held, chips, recipe: B?.recipe, recipeRows: rows, standing: data.standing, mayStanding: may?.standing === true, openTarp: act.openTarp, save: act.save,
+    usd, day: (iso) => dayOf(iso, zone), unknown: UNKNOWN,
+  });
   const imp = importBag({
     may: may?.import === true, held: act.held, state: i.imp ?? NO_IMPORT, open: act.openImport, pick: act.impPick, read: act.impRead, go: act.impGo, usd, day: (s) => dayOf(s, zone),
     off: online ? "" : tp("{1} needs a connection. Nothing was saved.", t("Importing prices")),
@@ -379,7 +386,7 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
     pgF: F, pgIn: Object.fromEntries(["price", "at", "name", "sku", "unit", "cov", "covFrom", "value", "reason", "amount", "covers"].map((k) => [k, pin(k)])), pgErr: E, pgBad: bad,
     pgSrcs: SOURCES.map(([v, label]) => ({ label, pressed: F.source === v ? "true" : "false", pick: () => act.setFields({ source: v }) })),
     pgPriceSave: act.save, pgSaveLabel: busy ? t("Saving…") : t("Save"), pgBusy: busy || !online,
-    pgOffPrice: msgOf("PGPRICE", t("Entering a price")), pgOffProd: msgOf("PGPROD", t("Saving a product")), pgOffRate: msgOf("PGRATE", t("Changing a rate")), pgOffTarp: offLine(t("Setting the standing price")),
+    pgOffPrice: msgOf("PGPRICE", t("Entering a price")), pgOffProd: msgOf("PGPROD", t("Saving a product")), pgOffRate: msgOf("PGRATE", t("Changing a rate")), pgOffTarp: msgOf("PGTARP", t("Setting the standing price")),
     pgStale: sheet.stale, pgStaleText: t("This changed since you opened it. Reload to see it, then try again."), pgStaleReload: act.staleReload, pgStaleKeep: act.staleKeep,
     pgPr: {
       edit: editing, add: !editing, title: editing && ed ? tp("Edit product · {1}", ed.line) : t("Add product"), fixed, free: !fixed, lineOpts, many: empty.length > 1, one: empty.length === 1, lineT: empty.length === 1 ? empty[0]!.label : "",
@@ -396,7 +403,7 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
     } : {},
     pgRateSave: act.save,
     ...imp, ...tabsPart,
-    shp: { PGHIST: sheet.pop === "PGHIST", PGPRICE: sheet.pop === "PGPRICE", PGPROD: sheet.pop === "PGPROD", PGRATE: sheet.pop === "PGRATE", PGIMP: sheet.pop === "PGIMP", PGTARP: sheet.pop === "PGTARP" },
+    shp: { PGHIST: sheet.pop === "PGHIST", PGPRICE: sheet.pop === "PGPRICE", PGPROD: sheet.pop === "PGPROD", PGRATE: sheet.pop === "PGRATE", PGIMP: sheet.pop === "PGIMP" && may?.import === true, PGTARP: sheet.pop === "PGTARP" && may?.standing === true },
     shCloseBtn: act.close, shScrim: act.close, shPageOk: true, shPageDenied: false,
   };
 }

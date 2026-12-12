@@ -6033,5 +6033,18 @@
  "app.x-rows": "{1#} filas",
  "app.supplier-prices-and-labor-rates": "Precios de proveedores y tarifas de mano de obra",
  "app.importing": "Importando…",
- "app.import-x-prices": "Importar {1} precios"
+ "app.import-x-prices": "Importar {1} precios",
+ "app.enter-the-amount-in-dollars-like-450-00": "Escriba el monto en dólares, como 450.00.",
+ "app.say-what-the-price-covers": "Diga qué cubre el precio.",
+ "app.emergency-tarp-standing-price-x": "Precio fijo de lona de emergencia: {1}",
+ "app.not-validated": "sin validar",
+ "app.the-standing-price-could-not-be-read": "no se pudo leer el precio fijo",
+ "app.reload-to-try-again": "recargue para intentarlo de nuevo",
+ "app.change-the-standing-price": "Cambiar el precio fijo…",
+ "app.whole-pieces-rounded-up": "piezas enteras, redondeadas hacia arriba",
+ "app.whole-bundles-rounded-up": "paquetes enteros, redondeados hacia arriba",
+ "app.whole-rolls-rounded-up": "rollos enteros, redondeados hacia arriba",
+ "app.whole-boxes-rounded-up": "cajas enteras, redondeadas hacia arriba",
+ "app.whole": "entero",
+ "app.version": "versión"
 }

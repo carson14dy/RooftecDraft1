@@ -123,3 +123,11 @@ export function restoreRate(f: Fetch, g: RateGate, a: { id: string; key: string 
   if (g.viewing || g.may?.restoreRate !== true) return rateDenied(g);
   return send(f, "POST", `/api/rates/${enc(a.id)}/restore`, { key: a.key });
 }
+
+/** The emergency tarp's standing price (POST /api/pricebook/standing-prices, Owner/Admin). The route keeps no idempotency key: the page's busy guard makes one press one row. */
+export function setStanding(f: Fetch, g: Gate, a: { label: string; price: string; note: string }): Promise<Done> | Done {
+  if (!allowed(g, "standing")) return denied(g);
+  const price = dollarsOf(a.price);
+  if (price === null) return refuse(t("Enter the amount in dollars, like 450.00."));
+  return send(f, "POST", "/api/pricebook/standing-prices", { label: a.label, price, note: a.note.trim() });
+}

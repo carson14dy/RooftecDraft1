@@ -80,6 +80,7 @@ const DIFFERENCES: Record<string, string> = {
   pgRateNote: "the Sales and Project manager sentence about a proposal is not true live; the other two sentences are compared.",
   pgRows: "compared by recipe line for the nine products; live order is the recipe's, the design's list has two rows outside the recipe and a Nails row where the recipe says Fasteners.",
   pgFirstGo: "a function.",
+  pgRecipe: "ordered is a dash (no job here), pack says pieces where the design says 10 ft pieces, the caption names the recipe's version, and the design's Fasteners line is Nails.",
   pgAsOf: "the design's offline stamp; live there is no offline cache yet: always false.",
   pgEntered: "the design says its prices are sample figures; live says they are entered by hand or imported.",
 };
@@ -123,6 +124,20 @@ describe.each(ROLES)("A43b parity: $who", (r) => {
     expect(d.pgIs).toMatchObject({ rates: true });
     expect(l.pgIs).toMatchObject({ rates: true });
     if (r.who === "owner") expect((l.pgRates as unknown[]).length).toBe(12);
+  });
+});
+
+describe.each(ROLES)("A43b parity (tabs): $who", (r) => {
+  it("draws the standing price's empty state, the recipe's column head and the recipe lines as the design does", async () => {
+    const d = await design(r.who, "ready", "hidden");
+    const l = live(r, bookOf(d, r), ratesOf(d, r), { ...NO_UI, tab: "hidden" });
+    expect(pick(l, ["pgTarpNone", "pgTarpLabel", "pgIs"])).toEqual(pick(d, ["pgTarpNone", "pgTarpLabel", "pgIs"]));
+    expect(l.pgRecipeCol, "Ordered: DIFFERENCES.pgRecipeCol").toBe("Ordered");
+    expect((d.pgRecipe as unknown[]).length).toBe(9);
+    // Live the recipe rows come with the engine's recipe (a book with no `recipe` draws none).
+    const withRecipe = pricebookBag({ role: r.role, timeZone: "America/Chicago", data: { book: { ...bookOf(d, r), recipe: { id: "x", version: "v", validated: false, productLine: "p", lines: DURATION_RECIPE.lines.map((x) => ({ ...x, drivers: [...x.drivers] })) } }, rates: { lines: [] }, history: {} } as PricebookData, ui: NO_UI, sheet: NO_SHEET, act: NO_ACTIONS, office: {} });
+    const want = (d.pgRecipe as Array<Record<string, string>>).map((x) => x.line);
+    expect((withRecipe.pgRecipe as Array<Record<string, string>>).map((x) => x.line).filter((x) => x !== "Fasteners")).toEqual(want.filter((x) => x !== "Nails"));
   });
 });
 

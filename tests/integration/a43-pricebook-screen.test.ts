@@ -70,6 +70,10 @@ describe.skipIf(!hasDatabase)("A43b: the Pricebook screen's flags, by role", () 
       expect(!refused(imp.status), `${name} import ${imp.status}`).toBe(may.import);
       const standing = await req(m, "GET", "pricebook/standing-prices");
       expect(!refused(standing.status), `${name} standing ${standing.status}`).toBe(may.standing);
+      // The flag is also what setting one answers (the screen's Set the standing price).
+      const setStanding = await req(m, "POST", "pricebook/standing-prices", { label: "Emergency tarp", price: "450.00", note: "Synthetic check" });
+      expect(!refused(setStanding.status), `${name} set standing ${setStanding.status}`).toBe(may.standing);
+      if (may.standing) expect(setStanding.body, name).toMatchObject({ label: "Emergency tarp", state: "set", price: "450.00" });
     }
   }, 120_000);
 

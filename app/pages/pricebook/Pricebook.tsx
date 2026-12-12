@@ -2,7 +2,7 @@
 // lines (./data.ts), as A29's Lead page is. The shell's own values come from the office layout's bag. What the person does here calls the real routes (./writes.ts); every
 // write is gated by the server's `may` for that line, and by nothing the page works out from the role. The Owner viewing as someone else changes nothing.
 // Fragments (#tab=…, #rates, #suppliers, #sku=…) are read after mount, so the server's first render and the browser's first render are the same (hydration).
-// The price import sheet is ./import.ts (the file is read here and posted by its two writes). Held (open item "A43b engine gap"): the Suppliers tab, the standing price and the Recipe list (./tabs.ts), Retire, adding a product for the
+// The price import sheet is ./import.ts (the file is read here and posted by its two writes). The Recipe list and the standing price are ./tabs.ts. Held (open item "A43b engine gap"): the Suppliers tab, the hidden-conditions read, Retire, adding a product for the
 // General contractor. Their controls say "not built yet" and change nothing.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -14,13 +14,14 @@ import { syncModal, trapTab } from "../../kit/Sheet";
 import { useOnline } from "../../shell/hooks";
 import { Page, PageAfter } from "../../ui/generated/_pages/Pricebook";
 import type { Bag } from "../../ui/runtime";
-import { type Actions, NO_SHEET, NO_UI, pricebookBag, rowsOf, type Pop, type SheetState, TABS, type UiState } from "./bag";
+import { type Actions, NO_SHEET, usd, NO_UI, pricebookBag, rowsOf, type Pop, type SheetState, TABS, type UiState } from "./bag";
 import { usePricebookData } from "./data";
 import { confirmImport, NO_IMPORT, previewImport, type ImportState } from "./import";
-import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, isStale, refusalText, restoreProduct, restoreRate, setRate, type Done, type Gate } from "./writes";
+import { TARP_LABEL, tarpOf } from "./tabs";
+import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, isStale, refusalText, restoreProduct, restoreRate, setRate, setStanding, type Done, type Gate } from "./writes";
 import { t, tp } from "./words";
 
-const FOCUS: Record<string, string> = { PGHIST: "pg-hist-h", PGPRICE: "pg-f-price", PGPROD: "pg-f-name", PGRATE: "pg-f-value", PGIMP: "pg-imp-h" };
+const FOCUS: Record<string, string> = { PGHIST: "pg-hist-h", PGPRICE: "pg-f-price", PGPROD: "pg-f-name", PGRATE: "pg-f-value", PGIMP: "pg-imp-h", PGTARP: "pg-f-amount" };
 
 /** A modal box drawn by this page: focus on its heading, Tab kept inside, Escape closes. */
 function Box({ id, title, close, closeAria, children }: { id: string; title: string; close: () => void; closeAria: string; children: ReactNode }) {
@@ -175,6 +176,10 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
         const b = dataRef.current.book;
         const empty = typeof b === "string" ? [] : b.lines.filter((l) => !l.products.some((p) => p.active));
         open("PGPROD", "", { line: empty.length === 1 ? empty[0]!.key : "", unit: empty.length === 1 ? empty[0]!.packageUnit : "", name: "", sku: "", cov: "", covFrom: "", active: "true" }, e);
+      },
+      openTarp: (e) => {
+        const now = tarpOf(dataRef.current.standing);
+        open("PGTARP", "", { amount: now?.state === "set" && now.price !== null ? now.price : "", covers: now?.note ?? "" }, e);
       },
       openEdit: (id, e) => {
         const r = rowOf(id);
@@ -332,6 +337,13 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
       const inclusive = typeof l.value === "object" && l.value !== null && "inclusive" in l.value ? (l.value as { inclusive: boolean }).inclusive : typeof l.signedValue === "object" && l.signedValue !== null && "inclusive" in l.signedValue ? (l.signedValue as { inclusive: boolean }).inclusive : true;
       done = tp("The change to {1} is saved.", l.name);
       call = setRate(fetch, { may: l.may, viewing: seeing }, { id: l.id, value: l.id === "LAB-4" ? { rise: v, inclusive } : v, key: key.current });
+    } else if (s.pop === "PGTARP") {
+      const amount = dollarsOf(F.amount ?? "");
+      const covers = (F.covers ?? "").trim();
+      const E = { amount: amount === null ? t("Enter the amount in dollars, like 450.00.") : "", covers: covers ? "" : t("Say what the price covers.") };
+      if (E.amount || E.covers) return fail(E);
+      done = tp("Emergency tarp standing price: {1}", usd(amount ?? ""));
+      call = setStanding(fetch, gateRef.current, { label: TARP_LABEL, price: amount!, note: covers });
     } else return;
     busy.current = true;
     setSheet((x) => ({ ...x, busy: true, msg: "", E: {} }));

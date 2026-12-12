@@ -6033,5 +6033,18 @@
  "app.x-rows": "{1#} rows",
  "app.supplier-prices-and-labor-rates": "Supplier prices and labor rates",
  "app.importing": "Importing…",
- "app.import-x-prices": "Import {1} prices"
+ "app.import-x-prices": "Import {1} prices",
+ "app.enter-the-amount-in-dollars-like-450-00": "Enter the amount in dollars, like 450.00.",
+ "app.say-what-the-price-covers": "Say what the price covers.",
+ "app.emergency-tarp-standing-price-x": "Emergency tarp standing price: {1}",
+ "app.not-validated": "not validated",
+ "app.the-standing-price-could-not-be-read": "the standing price could not be read",
+ "app.reload-to-try-again": "reload to try again",
+ "app.change-the-standing-price": "Change the standing price…",
+ "app.whole-pieces-rounded-up": "whole pieces, rounded up",
+ "app.whole-bundles-rounded-up": "whole bundles, rounded up",
+ "app.whole-rolls-rounded-up": "whole rolls, rounded up",
+ "app.whole-boxes-rounded-up": "whole boxes, rounded up",
+ "app.whole": "whole",
+ "app.version": "version"
 }

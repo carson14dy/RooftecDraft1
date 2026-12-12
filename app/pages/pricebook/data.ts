@@ -56,8 +56,30 @@ export interface LineV {
   coverageFromConstants: { constant: string; sqFtPerBundle: string | number | null } | null;
   products: ProductV[];
 }
+/** The recipe of GET /api/pricebook: its lines name each line's drivers. */
+export interface RecipeV {
+  id: string;
+  version: string;
+  validated: boolean;
+  productLine: string;
+  lines: Array<{ key: string; label: string; basis: string; drivers: string[]; packageUnit: string; conversion: string; waste: string }>;
+}
+/** One standing price of GET /api/pricebook/standing-prices. `price` is dollars text ("450.00"), or null while no price was entered (unknown, never $0.00). */
+export interface StandingRow {
+  id: string;
+  label: string;
+  state: "set" | "unknown";
+  price: string | null;
+  note: string | null;
+  enteredAt: string;
+}
+export interface StandingV {
+  standingPrices: StandingRow[];
+  history: StandingRow[];
+}
 export interface BookV {
   showsCosts: boolean;
+  recipe?: RecipeV;
   may?: BookMay;
   store: { label: string | null; ref: string | null; notices: { constant: string; text: string }[] };
   lines: LineV[];
@@ -87,9 +109,11 @@ export interface PricebookData {
   /** The settings lines; "unavailable" leaves the Rates tab saying so while Products stands. */
   rates: Load<{ lines: RateLine[] }>;
   history: Record<string, RateHistoryRow[]>;
+  /** The standing prices: read only when the book's `may.standing` is true (Owner/Admin); absent or "denied" for everyone else. */
+  standing?: Load<StandingV>;
 }
 
-export const LOADING: PricebookData = { book: "loading", rates: "loading", history: {} };
+export const LOADING: PricebookData = { book: "loading", rates: "loading", history: {}, standing: "loading" };
 
 async function read<T extends object>(call: Promise<T | null>): Promise<Load<T>> {
   try {
@@ -118,7 +142,9 @@ export async function readAll(signal?: AbortSignal): Promise<PricebookData> {
         }),
     );
   }
-  return { book, rates, history };
+  // The standing prices are the Owner/Admin's: no read (and no 403) for a role the book does not give the flag.
+  const standing: Load<StandingV> = typeof book !== "string" && book.may?.standing === true ? await read<StandingV>(api<StandingV>("GET", "/api/pricebook/standing-prices", undefined, signal)) : "denied";
+  return { book, rates, history, standing };
 }
 
 export function usePricebookData(): { data: PricebookData; readAt: Date | null; reload: () => void; fresh: () => Promise<PricebookData> } {

@@ -212,6 +212,39 @@ test("the Owner previews a price file (nothing is saved), confirms it (the price
   await ctx.close();
 });
 
+test("the Owner sets the emergency tarp's standing price and sees it; the Recipe tab lists the recipe", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 7);
+  const main = page.locator("main");
+  await page.goto("/pricebook#tab=recipe");
+  await expect(main.getByRole("heading", { name: "Recipe", exact: true })).toBeVisible();
+  const recipe = main.locator("table").filter({ hasText: "Recipe line" });
+  await expect(recipe.locator("tbody tr")).toHaveCount(9);
+  await expect(recipe.locator("tr").filter({ hasText: "Starter" })).toContainText("E2E starter strip");
+  await expect(recipe).not.toContainText("$0.00");
+
+  await page.goto("/pricebook#tab=hidden");
+  await expect(main.getByRole("heading", { name: "Hidden conditions and standing prices" })).toBeVisible();
+  await main.getByRole("button", { name: "Set the standing price…" }).click();
+  const dlg = page.getByRole("dialog", { name: /^Set the standing price/ });
+  await expect(dlg).toBeVisible();
+  // Nothing typed: refused with the reason, nothing posted.
+  await dlg.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dlg).toContainText("Enter the amount in dollars, like 450.00.");
+  await expect(dlg).toContainText("Say what the price covers.");
+  await dlg.locator("#pg-f-amount").fill("450.00");
+  await dlg.locator("#pg-f-covers").fill("Up to 400 sq ft, synthetic");
+  await dlg.getByRole("button", { name: "Save", exact: true }).dblclick();
+  await expect(dlg).toHaveCount(0);
+  await expect(main).toContainText("$450.00");
+  await expect(main).toContainText("Covers: Up to 400 sq ft, synthetic");
+  await expect(main.getByRole("button", { name: "Change the standing price…" })).toBeVisible();
+  // One press, one row.
+  const got = await ctx.request.get("/api/pricebook/standing-prices");
+  expect(got.status()).toBe(200);
+  expect(((await got.json()) as { history: unknown[] }).history.length).toBe(1);
+  await ctx.close();
+});
+
 test("Sales sees no cost on the Pricebook", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, sales, 4);
   const main = page.locator("main");
@@ -226,5 +259,12 @@ test("Sales sees no cost on the Pricebook", async ({ browser }) => {
   await page.goto("/pricebook#tab=rates");
   await expect(main.getByRole("heading", { name: "Rates", exact: true })).toBeVisible();
   await expect(main).not.toContainText(/\$\d/);
+  // The standing price is the Owner's: Sales is told so, sees no way to set one, and the route refuses.
+  await page.goto("/pricebook#tab=hidden");
+  await expect(main.getByRole("heading", { name: "Hidden conditions and standing prices" })).toBeVisible();
+  await expect(main).toContainText("Owner only.");
+  await expect(main.getByRole("button", { name: /standing price/ })).toHaveCount(0);
+  await expect(main).not.toContainText(/\$\d/);
+  expect((await ctx.request.get("/api/pricebook/standing-prices")).status()).toBe(403);
   await ctx.close();
 });

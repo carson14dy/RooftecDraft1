@@ -1,10 +1,13 @@
 // The Recipe, Hidden conditions and standing price and Suppliers tabs, and the PG-HIST sheet (A43b). bag.ts calls `tabsBag` once and spreads what it returns, so a later
 // ticket fills a tab here without editing bag.ts.
-//   * Recipe, Hidden conditions and standing price, Suppliers: held. They draw their empty state and every control says the "not built yet" toast (decision 3, the open item
-//     "A43b engine gap": no suppliers route, no hidden-conditions read; the Standing price tab's read is GET /api/pricebook/standing-prices, Owner/Admin).
+//   * Recipe: live and read-only. The recipe of GET /api/pricebook (the engine has no recipe write route), one row per line with the line's active product and coverage.
+//     The design's "Ordered" figure comes from a job (P-1036); the price book has none, so that column is a dash, never 0.
+//   * Hidden conditions and standing price: the standing price is live (GET and POST /api/pricebook/standing-prices, Owner/Admin: the book's `may.standing`). The board draws
+//     one, "Emergency tarp": its amount is the price, "What it covers" the note. Other labels have no place on the board. The hidden-conditions list has no engine read: held.
+//   * Suppliers: held (decision 3, the open item "A43b engine gap": no suppliers route). The list is empty and every control says the "not built yet" toast.
 //   * PG-HIST: live. A product's last ten events, newest first, from GET /api/pricebook (`history`, only for a role that sees supplier prices).
 import type { Bag } from "../../ui/runtime";
-import type { BookMay } from "./data";
+import type { BookMay, Load, RecipeV, StandingV } from "./data";
 import { t, tp } from "./words";
 
 /** The row of the Products tab the history sheet reads (built by bag.ts). */
@@ -53,17 +56,50 @@ export function histBag(i: TabsInput): Bag {
 
 export interface HeldTabsInput {
   held: () => void;
-  /** The book's `standing` flag (Owner/Admin). */
-  owner: boolean;
   chips: Bag;
+  /** The recipe of the book (absent while the book is not read). */
+  recipe: RecipeV | undefined;
+  /** One per recipe line with its product, as bag.ts builds them for the Products tab. */
+  recipeRows: Array<{ lineKey: string; name: string; retired: boolean; covT: string }>;
+  /** The standing prices read, or why not; undefined is "not read". */
+  standing: Load<StandingV> | undefined;
+  /** The book's `standing` flag, with no Owner viewing as someone else: the sheet opens and Save posts only then. */
+  mayStanding: boolean;
+  openTarp: (e?: unknown) => void;
+  save: () => void;
+  usd: (text: string) => string;
+  day: (iso: string) => string;
+  unknown: string;
 }
 
-/** The three held tabs, quiet: no recipe lines, no standing price, no suppliers. */
+/** The tarp is the one standing price the board draws. */
+export const TARP_LABEL = "Emergency tarp";
+export const tarpOf = (s: Load<StandingV> | undefined) => (typeof s === "object" && s !== null ? s.standingPrices.find((r) => r.label.toLowerCase() === TARP_LABEL.toLowerCase()) ?? null : null);
+
+const driverWord = (d: string) => d.replace(/_/g, " ");
+const cap1 = (x: string) => x.replace(/^./, (c) => c.toUpperCase());
+const pack = (unit: string): string =>
+  unit === "each" || unit === "piece" ? t("whole pieces, rounded up") : unit === "bundle" ? t("whole bundles, rounded up") : unit === "roll" ? t("whole rolls, rounded up") : unit === "box" ? t("whole boxes, rounded up") : `${t("whole")} ${unit}`;
+
+/** The Recipe, Hidden conditions and standing price and Suppliers tabs. */
 export function tabsBag(i: HeldTabsInput): Bag {
+  const r = i.recipe;
+  const rows = r
+    ? r.lines.map((l) => {
+        const x = i.recipeRows.find((y) => y.lineKey === l.key);
+        return { line: l.label, name: !x || x.retired ? "No product" : x.name, driver: cap1(l.drivers.map(driverWord).join(", ")), pack: pack(l.packageUnit), cov: x?.covT ?? t("coverage not entered: unknown"), ordered: "—" };
+      })
+    : [];
+  const st = i.standing;
+  const tarp = tarpOf(st);
+  const set = tarp !== null && tarp.state === "set" && tarp.price !== null;
+  const failed = st === "unavailable" || st === "missing";
   return {
-    pgRecipe: [], pgRecipeNote: t("The nine lines of an architectural-shingle roof. Each line’s quantity comes from its driver, with the job’s waste, divided by the coverage per package and rounded up to whole packages."),
-    pgRecipeCap: t("The recipe lines are not listed here yet."), pgRecipeCol: t("Ordered"),
-    pgTarp: { has: false }, pgTarpNone: true, pgTarpOpen: i.held, pgTarpLabel: t("Set the standing price…"), pgTarpSave: i.held,
+    pgRecipe: rows, pgRecipeNote: t("The nine lines of an architectural-shingle roof. Each line’s quantity comes from its driver, with the job’s waste, divided by the coverage per package and rounded up to whole packages."),
+    pgRecipeCap: r ? `${r.productLine} · ${t("version")} ${r.version} · ${r.validated ? t("validated") : t("not validated")}` : t("The recipe lines are not listed here yet."), pgRecipeCol: t("Ordered"),
+    pgTarp: set ? { has: true, t: i.usd(tarp!.price!), covers: tarp!.note ?? "", m: i.day(tarp!.enteredAt) }
+      : failed ? { has: true, t: i.unknown, covers: t("the standing price could not be read"), m: t("reload to try again") } : { has: false },
+    pgTarpNone: !set && !failed, pgTarpOpen: i.mayStanding && !failed ? i.openTarp : i.held, pgTarpLabel: set ? t("Change the standing price…") : t("Set the standing price…"), pgTarpSave: i.save,
     pgSups: [], pgSupAdd: i.held, kitChips: i.chips,
   };
 }

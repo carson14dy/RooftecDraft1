@@ -252,8 +252,9 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     const b = await building(w, lat, lng);
     const other = await building(w, lat + 0.0005, lng);
     const win = `west=${lng - 0.001}&south=${lat - 0.001}&east=${lng + 0.001}&north=${lat + 0.001}`;
+    // The earlier result is someone else's, so the Do not knock setter's name can only reach the General contractor through Do not knock itself.
     expect((await w.request(w.estimatorA, "POST", `/api/canvass/buildings/${b}/events`, status("no_answer"))).status).toBe(201);
-    expect((await w.request(w.estimatorA, "POST", `/api/canvass/buildings/${b}/events`, dnk("asked_not_to_return"))).status).toBe(201);
+    expect((await w.request(pm, "POST", `/api/canvass/buildings/${b}/events`, dnk("asked_not_to_return"))).status).toBe(201);
     expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${b}/events`, note())).status).toBe(201);
     expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${other}/events`, status("not_visited"))).status).toBe(201);
     // Every role that records still reads the status, its reason and who set it.
@@ -282,12 +283,14 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     expect(gDots.find((x: { id: string }) => x.id === other)).toMatchObject({ status: "not_visited" });
     const gSel = (await w.request(gc, "GET", `/api/canvass/selection?${win}`)).body;
     expect(gSel.buildings.find((x: { id: string }) => x.id === b)).toMatchObject({ status: null, statusWords: "", statusAt: null });
-    expect(gSel.byStatus.do_not_knock).toBe(0);
+    expect(gSel.byStatus).not.toHaveProperty("do_not_knock"); // no count at all, not even a zero
+    expect(gSel.byStatus.not_visited).toBe(2); // the hidden building is answered as if no status were shown
     expect((await w.request(gc, "GET", `/api/canvass/selection?${win}&status=do_not_knock`)).body.total).toBe(0);
     const all = JSON.stringify([g, gDots, gSel]);
     expect(all).not.toMatch(/do_not_knock|asked_not_to_return|Asked not to return/);
     expect(seen[0]).toBeTruthy();
-    if (seen[0] !== "A member") expect(all).not.toContain(seen[0]);
+    expect(seen[0]).not.toBe("A member"); // a real name, so the check below means something
+    expect(all).not.toContain(seen[0]);
     // The export stays the Owner/Admin's whole file: the General contractor has none, the Owner's still names the status and the reason.
     expect((await w.request(gc, "GET", "/api/canvass/export.csv")).status).toBe(403);
     const csv = await (await fetch(`${w.baseURL}/api/canvass/export.csv`, { headers: { cookie: w.ownerA.cookie } })).text();

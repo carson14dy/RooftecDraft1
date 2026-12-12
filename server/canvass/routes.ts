@@ -213,7 +213,9 @@ async function selection(c: pg.PoolClient, q: Record<string, unknown>, hideDnk: 
       group by 1`,
     params,
   );
-  const byStatus = Object.fromEntries(CANVASS_STATUSES.map((st) => [st, counts.rows.find((r) => r.status === st)?.n ?? 0]));
+  // A viewer who may not see Do not knock (design D113.2) gets no count for it at all, not even a zero: the key itself names the status.
+  const shownStatuses = hideDnk ? CANVASS_STATUSES.filter((st) => st !== "do_not_knock") : CANVASS_STATUSES;
+  const byStatus: Partial<Record<CanvassStatus, number>> = Object.fromEntries(shownStatuses.map((st) => [st, counts.rows.find((r) => r.status === st)?.n ?? 0]));
   const total = statuses ? statuses.reduce((t, st) => t + (byStatus[st] ?? 0), 0) : counts.rows.reduce((t, r) => t + r.n, 0);
   return {
     label,

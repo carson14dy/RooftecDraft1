@@ -38,7 +38,7 @@ export interface SelectionBody {
   /** The selection's whole count, less the status filter when one is set. */
   total: number;
   /** The whole selection's count per status (not reduced by the status filter): the tiles. */
-  byStatus: Record<CanvassStatus, number>;
+  byStatus: Partial<Record<CanvassStatus, number>>; // no do_not_knock key for a viewer who may not see it (D113.2)
   limit: number;
   words: { selection: string; notALead: string };
   credit: string;

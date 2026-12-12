@@ -197,35 +197,35 @@ async function propertiesTab(c: pg.PoolClient, args: unknown[]): Promise<Listing
  */
 const DOCUMENTS = `
   select d.id, case when v.amends_id is null then 'Quote' else 'Change order' end as kind, true as amount, false as payment, v.project_id, 'v' || v.number as version, d.created_at, d.sha256,
-         '/api/quote-versions/' || v.id || '/document.pdf' as href, 'estimate' as grp, null::text as created_by, null::text as jkind
+         '/api/quote-versions/' || v.id || '/document.pdf' as href, 'estimate' as grp, null::text as created_by, null::text as jkind, null::text as listed_kind
     from estimate_document d join estimate_version v on v.id = d.version_id where v.state in ('approved', 'issued', 'accepted')
   union all
   select d.id, case d.kind when 'contract' then 'Agreement' when 'notice' then 'Notice of cancellation' else 'Agreement execution record' end,
          d.kind <> 'notice', false, a.project_id, null, d.created_at, d.sha256,
-         '/api/agreements/' || a.id || '/documents/' || case d.kind when 'contract' then 'contract.pdf' when 'notice' then 'notice.pdf' else 'execution_record.pdf' end, 'agreement', null, null
+         '/api/agreements/' || a.id || '/documents/' || case d.kind when 'contract' then 'contract.pdf' when 'notice' then 'notice.pdf' else 'execution_record.pdf' end, 'agreement', null, null,
+         case d.kind when 'notice' then 'cancellation_notice' end
     from agreement_document d join agreement a on a.id = d.agreement_id
   union all
   select d.id, case d.kind when 'invoice' then 'Invoice' when 'receipt' then 'Receipt' else 'Credit memo' end, true, true, d.project_id, null, d.created_at, d.sha256,
-         '/api/payment-documents/' || d.id || '/pdf', 'payment', null, null
+         '/api/payment-documents/' || d.id || '/pdf', 'payment', null, null, null
     from payment_document d
   union all
   select d.id, case d.kind when 'completion_certificate' then 'Completion certificate' else 'Warranty' end, false, false, d.project_id, null, d.created_at, d.sha256,
-         '/api/closeout-documents/' || d.id || '/document.pdf', 'closeout', null, null
+         '/api/closeout-documents/' || d.id || '/document.pdf', 'closeout', null, null,
+         case d.kind when 'completion_certificate' then 'certificate' else 'warranty' end
     from closeout_document d where not exists (select 1 from closeout_document n where n.company_id = d.company_id and n.supersedes_id = d.id)
   union all
   select d.id, case when d.kind = 'inspection_document' then 'Inspection report' when d.kind = 'receipt' then 'Receipt' else initcap(replace(d.kind, '_', ' ')) end,
-         d.kind = 'receipt', d.kind = 'receipt', d.project_id, null, d.created_at, d.sha256, '/api/job-documents/' || d.id, 'job', d.created_by, d.kind
+         d.kind = 'receipt', d.kind = 'receipt', d.project_id, null, d.created_at, d.sha256, '/api/job-documents/' || d.id, 'job', d.created_by, d.kind, null
     from job_document d where d.project_id is not null and d.crew_member_id is null`;
-
-const HELD_KIND: Record<string, ListedKind | undefined> = { "Completion certificate": "certificate", Warranty: "warranty", "Notice of cancellation": "cancellation_notice" };
 
 async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
   const gc = actor.role === "general_contractor";
   const { rows } = await c.query<{
-    id: string; kind: string; project_id: string; job_number: number; version: string | null; created_at: string; sha256: string; href: string; grp: string; created_by: string | null; jkind: string | null;
+    id: string; kind: string; project_id: string; job_number: number; version: string | null; created_at: string; sha256: string; href: string; grp: string; created_by: string | null; jkind: string | null; listed_kind: ListedKind | null;
   }>(
-    `select d.id, d.kind, d.project_id, p.job_number, d.version, ${ISO_US("d.created_at")} as created_at, d.sha256, d.href, d.grp, d.created_by, d.jkind
-       from (${DOCUMENTS}) as d(id, kind, amount, payment, project_id, version, created_at, sha256, href, grp, created_by, jkind)
+    `select d.id, d.kind, d.project_id, p.job_number, d.version, ${ISO_US("d.created_at")} as created_at, d.sha256, d.href, d.grp, d.created_by, d.jkind, d.listed_kind
+       from (${DOCUMENTS}) as d(id, kind, amount, payment, project_id, version, created_at, sha256, href, grp, created_by, jkind, listed_kind)
        join project p on p.id = d.project_id
       where ${LIVE} and (not $3::boolean or not d.amount) and (not $4::boolean or not d.payment)
       order by d.created_at desc, d.id`,
@@ -243,8 +243,8 @@ async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Pr
     }
     // The certificate, the warranty and the notice of cancellation follow A32's heldBack (coordinator, 2026-12-12): held back from Sales, the Project manager
     // and Crew, listed to the Owner, Admins and the General contractor (closeout.read) when the role can open it. A closeout document the role cannot open is not listed.
-    const held = HELD_KIND[r.kind];
-    if (held && heldBack(actor.role, held)) continue;
+    // Keyed on the source document's kind (listed_kind), never on the row's label.
+    if (r.listed_kind && heldBack(actor.role, r.listed_kind)) continue;
     if (r.grp === "closeout" && !canOpen) continue;
     out.push({
       kind: r.kind,

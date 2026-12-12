@@ -237,6 +237,85 @@ describe.skipIf(!hasDatabase)("A47 screen S: the new tabs, rows that open, the G
     expect(d.split("\r\n")[0]).toBe("Kind,P-number,Version,Date,Fingerprint,Document id");
   });
 
+  describe("D112.2: the General contractor's customer panel lists only the jobs assigned to him, as his Index row does", () => {
+    const assign = (projectId: string, m: Member | null) => w.request(w.ownerA, "POST", `/api/projects/${projectId}/gc-assignment`, { membershipId: m ? m.membershipId : null });
+    const numberOf = async (projectId: string) => formatJobNumber((await w.pool.query<{ job_number: number }>("select job_number from project where id = $1", [projectId])).rows[0]!.job_number);
+    const link = (projectId: string, contactId: string) =>
+      w.pool.query("insert into project_contact (company_id, project_id, contact_id, role, is_primary) values ($1, $2, $3, 'owner', false)", [w.companyA, projectId, contactId]);
+    const panelJobs = async (m: Member, id: string): Promise<string[]> => {
+      const r = await get(m, `/api/customers/${id}`);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return (r.body.jobs as { jobNumber: string }[]).map((j) => j.jobNumber);
+    };
+    const rowFor = async (m: Member, name: string) => (await tab(m, "customers")).rows.filter((r) => r.name === name);
+
+    it("a customer with an assigned and an unassigned job: the row and the panel list only the assigned one; the Owner's panel lists both; GET /customers is unchanged", async () => {
+      const g = await w.addMember(w.companyA, "general_contractor", "gc-d112@company-a.test");
+      const mine = await newProject(w, w.ownerA, "31 Synthetic Panel Way");
+      const other = await newProject(w, w.ownerA, "32 Synthetic Panel Way");
+      const ct = await seedContact(w, w.companyA, mine.projectId, "Panel Split Customer");
+      await link(other.projectId, ct.contactId);
+      expect((await assign(mine.projectId, g)).status).toBe(201);
+      const [a, b] = [await numberOf(mine.projectId), await numberOf(other.projectId)];
+
+      const rows = await rowFor(g, "Panel Split Customer");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ jobs: a, jobCount: 1 });
+      expect(await panelJobs(g, rows[0]!.id)).toEqual([a]);
+      const raw = JSON.stringify((await get(g, `/api/customers/${ct.contactId}`)).body);
+      expect(raw).not.toContain(b);
+      expect(raw).not.toContain("32 Synthetic Panel Way");
+      // Other roles keep every job; A45's list is not changed for him (open item for Carson).
+      expect((await panelJobs(w.ownerA, ct.contactId)).sort()).toEqual([a, b].sort());
+      expect((await panelJobs(pm, ct.contactId)).sort()).toEqual([a, b].sort());
+      const list = await get(g, "/api/customers");
+      expect((list.body.customers as { name: string; jobs: unknown[] }[]).find((x) => x.name === "Panel Split Customer")!.jobs).toHaveLength(2);
+    });
+
+    it("an ended assignment: the job leaves the row and the panel, and a customer whose only job it was leaves the Customers tab", async () => {
+      const g = await w.addMember(w.companyA, "general_contractor", "gc-ended@company-a.test");
+      const one = await newProject(w, w.ownerA, "33 Synthetic Ended Way");
+      const two = await newProject(w, w.ownerA, "34 Synthetic Ended Way");
+      const both = await seedContact(w, w.companyA, one.projectId, "Ended Both Customer");
+      await link(two.projectId, both.contactId);
+      const solo = await seedContact(w, w.companyA, two.projectId, "Ended Solo Customer");
+      expect((await assign(one.projectId, g)).status).toBe(201);
+      expect((await assign(two.projectId, g)).status).toBe(201);
+      const [n1, n2] = [await numberOf(one.projectId), await numberOf(two.projectId)];
+      expect((await panelJobs(g, both.contactId)).sort()).toEqual([n1, n2].sort());
+      expect(await rowFor(g, "Ended Solo Customer")).toHaveLength(1);
+
+      expect((await assign(two.projectId, null)).status).toBe(200);
+      const both2 = await rowFor(g, "Ended Both Customer");
+      expect(both2[0]).toMatchObject({ jobs: n1, jobCount: 1 });
+      expect(await panelJobs(g, both.contactId)).toEqual([n1]);
+      expect(await rowFor(g, "Ended Solo Customer")).toHaveLength(0);
+      expect(await panelJobs(g, solo.contactId)).toEqual([]);
+    });
+
+    it("a merged-away contact whose job is assigned to him lists under the survivor and opens, showing only the assigned job", async () => {
+      const g = await w.addMember(w.companyA, "general_contractor", "gc-merged@company-a.test");
+      const first = await newProject(w, w.ownerA, "35 Synthetic Merge Way");
+      const second = await newProject(w, w.ownerA, "36 Synthetic Merge Way");
+      const survivor = await seedContact(w, w.companyA, first.projectId, "Merge Survivor Customer");
+      const away = await seedContact(w, w.companyA, second.projectId, "Merge Away Customer");
+      const rev = (await w.pool.query<{ revision: number }>("select revision from contact where id = $1", [away.contactId])).rows[0]!.revision;
+      const merged = await w.request(w.ownerA, "POST", `/api/customers/${away.contactId}/merge`, { idempotencyKey: key("merge"), into: survivor.contactId, revision: rev });
+      expect(merged.status, JSON.stringify(merged.body)).toBe(200);
+      expect((await assign(second.projectId, g)).status).toBe(201);
+      const [n1, n2] = [await numberOf(first.projectId), await numberOf(second.projectId)];
+
+      expect(await rowFor(g, "Merge Away Customer")).toHaveLength(0);
+      const rows = await rowFor(g, "Merge Survivor Customer");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ id: survivor.contactId, jobs: n2, jobCount: 1, canOpen: true, href: `/api/customers/${survivor.contactId}` });
+      expect(await panelJobs(g, survivor.contactId)).toEqual([n2]);
+      expect(await panelJobs(g, away.contactId)).toEqual([n2]);
+      expect(JSON.stringify((await get(g, rows[0]!.href as string)).body)).not.toContain(n1);
+      expect((await panelJobs(w.ownerA, survivor.contactId)).sort()).toEqual([n1, n2].sort());
+    });
+  });
+
   describe("W5: a merge that leaves two open jobs of one kind on one property", () => {
     const merge = (m: Member, b: string, into: string) =>
       w.pool.query<{ revision: number }>("select revision from contact where id = $1", [b]).then((r) => w.request(m, "POST", `/api/customers/${b}/merge`, { idempotencyKey: key("merge"), into, revision: r.rows[0]!.revision }));

@@ -68,6 +68,13 @@ const JOBS_SQL = `select p.id as project_id, p.job_number, p.status, p.work_type
     from project_contact pc join project p on p.id = pc.project_id join property pr on pr.id = p.property_id
    where pc.contact_id = any($2::uuid[]) and ${JOB_SCOPE} order by p.job_number, pc.role`;
 
+/** The same jobs, only those with an active assignment (ended_at is null) for membership $3: what the General contractor's panel lists (D112.2; index-lists.ts ASSIGNED). */
+const ASSIGNED_JOBS_SQL = `select p.id as project_id, p.job_number, p.status, p.work_type, pc.role, pr.address_line, pr.unit, pr.city
+    from project_contact pc join project p on p.id = pc.project_id join property pr on pr.id = p.property_id
+   where pc.contact_id = any($2::uuid[]) and ${JOB_SCOPE}
+     and exists (select 1 from project_gc_assignment a where a.project_id = p.id and a.ended_at is null and a.membership_id = $3::uuid)
+   order by p.job_number, pc.role`;
+
 /** The customer's members: the survivor and every contact merged into it. A contact that is not merged is a group of one. */
 async function groupOf(c: pg.PoolClient, survivorId: string): Promise<string[]> {
   const { rows } = await c.query<{ id: string }>("select id from contact where id = $1 or merged_into = $1 order by (id = $1) desc, created_at, id", [survivorId]);
@@ -244,7 +251,11 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
         [ct.members],
       )
     ).rows;
-    const jobs = (await c.query<JobRow>(JOBS_SQL, [scopeParam(actor), ct.members])).rows;
+    // D112.2: the General contractor's panel lists only the jobs assigned to him, as his Index row does; A45's list of names is unchanged.
+    const jobs =
+      actor.role === "general_contractor"
+        ? (await c.query<JobRow>(ASSIGNED_JOBS_SQL, [scopeParam(actor), ct.members, actor.membershipId ?? null])).rows
+        : (await c.query<JobRow>(JOBS_SQL, [scopeParam(actor), ct.members])).rows;
     const body: Record<string, unknown> = {
       id: ct.id,
       name: ct.name,

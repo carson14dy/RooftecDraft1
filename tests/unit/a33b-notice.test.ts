@@ -14,6 +14,8 @@ import {
   entered,
   fingerprintMatches,
   noticeDocument,
+  NoticeLayoutError,
+  NoticeMissingValueError,
   noticePaper,
   noticesRequired,
   parseTemplate,
@@ -21,6 +23,7 @@ import {
   templateReferences,
 } from "@rooftec/domain/server";
 
+import { renderNoticePaperPdf } from "../../server/agreement-pdf";
 import { type PdfLine, textPdf } from "../../server/pdf";
 import { flat, pdfText } from "../pdf-text";
 
@@ -249,10 +252,10 @@ describe("A33b1: the notice paper", () => {
   });
 
   it("prints a value with no source as not set, and the blanks for the dates written at execution", () => {
-    const t = texts({ contractor: { legalName: null, address: null, cityLicense: null, exciseLicense: null }, companyDisplayName: null, companyPhone: null, companyEmail: null }).join("\n");
+    const t = texts({ contractor: { legalName: null, address: null, cityLicense: null, exciseLicense: null }, companyDisplayName: null, companyEmail: null }).join("\n");
     expect(t).toContain("not set");
     expect(t).toContain("City contractor license: not set · State excise license: not set");
-    expect(t).toContain("Phone not set · Email not set");
+    expect(t).toContain("Phone 605-555-0100 · Email not set");
     expect(t).not.toContain("An electronic notice may be sent to");
     const full = texts().join("\n");
     expect(full).toContain("City contractor license: CL-1234 · State excise license: EX-5678");
@@ -291,6 +294,70 @@ describe("A33b1: the notice paper", () => {
     expect(fingerprintMatches("x", "", hash)).toBe(false);
   });
 
+  it("the storm cover's inline email sentence prints only when the email is set; the door-to-door line likewise", () => {
+    const both = noticesRequired({ storm: true, insurance: false }).kinds;
+    const withEmail = texts({ kinds: both }).join("\n");
+    expect(withEmail).toContain("We also accept an email to office@example.test.");
+    expect(withEmail).toContain("An electronic notice may be sent to office@example.test.");
+    for (const companyEmail of [null, "", "  "]) {
+      const paper = noticePaper(input({ kinds: both, companyEmail }));
+      const t = paper.lines.map((l) => l.text).join("\n");
+      expect(t).not.toMatch(/We also accept an email|An electronic notice may be sent/);
+      expect(t).toContain("Email not set");
+      // the sentence before it still ends the paragraph
+      expect(t).toContain("and has a stamp.");
+      expect(paper.printed.map((p) => p.text).join("")).not.toMatch(/We also accept an email|An electronic notice may be sent/);
+    }
+  });
+
+  it("refuses to build without a company phone (the drafts say it is never unknown), naming the field", () => {
+    for (const companyPhone of [null, "", "   "]) {
+      for (const kinds of [noticesRequired({ storm: false, insurance: false }).kinds, noticesRequired({ storm: true, insurance: false }).kinds]) {
+        let caught: unknown;
+        try {
+          noticePaper(input({ kinds, companyPhone }));
+        } catch (e) {
+          caught = e;
+        }
+        expect(caught).toBeInstanceOf(NoticeMissingValueError);
+        expect((caught as NoticeMissingValueError).fields).toEqual(["company_phone"]);
+      }
+    }
+  });
+
+  it("the printed fingerprint is the hash of exactly the text stored for the form, with and without an email", () => {
+    for (const companyEmail of ["office@example.test", null]) {
+      const paper = noticePaper(input({ kinds: ["door_to_door_notice", "storm_notice"], signers: [PAT, SAM], companyEmail }));
+      expect(paper.printed.map((p) => p.kind)).toEqual(["door_to_door_notice", "storm_notice"]);
+      const printedLines = paper.lines.map((l) => l.text).join("\n");
+      for (const p of paper.printed) {
+        expect(fingerprintMatches(p.text, p.fingerprint, hash), `${p.kind}, email ${String(companyEmail)}`).toBe(true);
+        expect(printedLines).toContain(p.fingerprint);
+        // a changed word no longer matches
+        expect(fingerprintMatches(p.text.replace("(pending counsel)", "(approved)"), p.fingerprint, hash)).toBe(false);
+        // the dropped sentences are not in the hashed text either
+        if (companyEmail === null) expect(p.text).not.toMatch(/We also accept an email|An electronic notice may be sent/);
+      }
+    }
+  });
+
+  it("refuses a form page that would not fit on one PDF page, naming the long entry", () => {
+    const fits = (lines: readonly PdfLine[]) => pagesOf(lines).length === 1;
+    expect(() => noticePaper(input({ fitsOnePage: fits, kinds: ["door_to_door_notice", "storm_notice"], signers: [PAT, SAM] }))).not.toThrow();
+    const long = entered(`${"1601 S Discovery Avenue, Suite 400, Sioux Falls, South Dakota 57106, ".repeat(12)}`, "company record", AT);
+    let caught: unknown;
+    try {
+      noticePaper(input({ fitsOnePage: fits, contractor: { ...S49, address: long } }));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(NoticeLayoutError);
+    expect((caught as NoticeLayoutError).fields).toEqual(["legalAddress"]);
+    // a long signer name is named by its position
+    const name = entered("Pat ".repeat(400).trim(), "project contact", AT);
+    expect(() => noticePaper(input({ fitsOnePage: fits, signers: [PAT, name] }))).toThrow(/signers\[1\]|legalAddress|name/);
+  });
+
   it("refuses no signer and no form", () => {
     expect(() => noticePaper(input({ signers: [] }))).toThrow(/at least one signer/);
     expect(() => noticePaper(input({ kinds: [] }))).toThrow(/at least one form/);
@@ -302,10 +369,30 @@ describe("A33b1: no value today's notice prints is lost", () => {
   const oldText = agreementLines(old).map((l) => l.text);
   const fresh = texts().join("\n");
 
-  it("the values the old notice printed from the company, the agreement and the pack are in the new one", () => {
-    const carried = ["Synthetic Roofing LLC", "200 Example St, Sioux Falls, SD 57104", "CL-1234", "EX-5678", AGREEMENT, `v${RULES_PACK.version}`];
-    for (const value of carried) expect(oldText.join("\n"), `old ${value}`).toContain(value);
-    for (const value of [...carried, "I HEREBY CANCEL THIS TRANSACTION.", "(Buyer's signature)"]) expect(fresh, value).toContain(value);
+  it("each value the notice has a source for appears in the printed lines and in the PDF", () => {
+    const paper = noticePaper(input({ kinds: ["door_to_door_notice", "storm_notice"], signers: [PAT, SAM] }));
+    const printed = paper.lines.map((l) => l.text).join("\n");
+    // The notice carries no property address (neither the old notice nor the templates have a property field): not asserted here.
+    for (const [what, value] of [
+      ["agreement number", AGREEMENT],
+      ["the first signer", "Pat Example"],
+      ["the second signer", "Sam Tenant"],
+      ["the company's display name", "Synthetic Roofing"],
+      ["the legal name", "Synthetic Roofing LLC"],
+      ["the seller address", "200 Example St, Sioux Falls, SD 57104"],
+      ["the city licence", "CL-1234"],
+      ["the excise licence", "EX-5678"],
+      ["the phone", "605-555-0100"],
+      ["the email", "office@example.test"],
+      ["the rules pack", `Rules pack v${RULES_PACK.version}`],
+      ["the form's sentence", "I HEREBY CANCEL THIS TRANSACTION."],
+    ] as const) expect(printed, what).toContain(value);
+    // The PDF footer of every page: the agreement's footer (with its quote version), the licence numbers and the page number.
+    const footer = "Agreement 3f2a9c1b - quote v7 - 5be0c4a1f2d3";
+    const pdf = Buffer.from(renderNoticePaperPdf(paper, AGREEMENT, footer));
+    const raw = [...pdf.toString("latin1").matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) => pdfText(Buffer.from(m[1]!, "latin1")));
+    expect(raw).toHaveLength(12);
+    raw.forEach((page, n) => expect(page.at(-1), `page ${n + 1}`).toBe(`${footer} - City license CL-1234 - State excise license EX-5678 - page ${n + 1} of 12`));
   });
 
   it("every old line that is not carried over word for word is replaced by template wording, listed here", () => {

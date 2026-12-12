@@ -1,7 +1,10 @@
-import { DOCUMENT_WORDING_MANIFEST } from "@rooftec/domain/server";
+import { createHash } from "node:crypto";
+
+import { DOCUMENT_WORDING_MANIFEST, fingerprintMatches } from "@rooftec/domain/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { approvedProject, execute, prepareAgreement, readyToExecute, seedContact, setS49 } from "./agreement-helpers";
+import { withTenant } from "../../server/db";
 import { createWorld, hasDatabase, type World } from "./helpers";
 import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
 
@@ -53,6 +56,39 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     });
   }
 
+  it("the stored text of each form gives its printed fingerprint back (and the PDF prints it)", async () => {
+    const p = await approvedProject(w, false);
+    const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const notice = (await rowsOf(ag.id)).find((r) => r.kind === "notice")!;
+    const stored = JSON.parse((await w.pool.query<{ document_json: string }>("select document_json from agreement_document where agreement_id = $1 and kind = 'notice'", [ag.id])).rows[0]!.document_json);
+    const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+    expect(stored.printed.map((x: { kind: string }) => x.kind)).toEqual(FORMS);
+    for (const f of stored.printed as { kind: string; fingerprint: string; text: string }[]) {
+      expect(fingerprintMatches(f.text, f.fingerprint, sha), f.kind).toBe(true);
+      expect(stored.lines.map((l: { text: string }) => l.text).join("\n")).toContain(f.fingerprint);
+    }
+    // The stored company email is set here, so its sentences print; the licence numbers sit in the footer of every page.
+    expect(stored.printed[1].text).toContain("We also accept an email to office@example.test.");
+    expect(notice.pdf.toString("latin1")).toContain("City license");
+  });
+
+  it("the migration's checks: a /2 notice needs a non-empty record, a /1 row has none", async () => {
+    const p = await approvedProject(w, false);
+    const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const forge = (schema: string, record: string | null) =>
+      withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) =>
+        c.query(
+        `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256, wording_record)
+         select company_id, agreement_id, kind, $2, document_json, document_json_sha256, pdf, byte_size, sha256, $3::jsonb
+           from agreement_document where agreement_id = $1 and kind = 'notice'`,
+        [ag.id, schema, record],
+      ));
+    await expect(forge("rooftec.cancellation-notice/2", null)).rejects.toThrow(/notice_2_wording/);
+    await expect(forge("rooftec.cancellation-notice/2", "[]")).rejects.toThrow(/notice_2_wording/);
+    await expect(forge("rooftec.cancellation-notice/1", '[{"kind":"door_to_door_notice"}]')).rejects.toThrow(/notice_1_no_wording/);
+    await expect(forge("rooftec.cancellation-notice/2", '{"a":1}')).rejects.toThrow();
+  });
+
   it("the wording record cannot be changed or removed, and the execution record has none", async () => {
     const r = await readyToExecute(w);
     const notice = (await rowsOf(r.agreement.id)).find((x) => x.kind === "notice")!;
@@ -64,6 +100,27 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     const record = (await rowsOf(r.agreement.id)).find((x) => x.kind === "execution_record")!;
     expect([record.schema, record.wording_record]).toEqual(["rooftec.execution-record/1", null]);
+  });
+
+  it("without the company phone the agreement is not prepared: required_fields names company_phone; the email is optional", async () => {
+    const p = await approvedProject(w, false);
+    const put = (body: Record<string, unknown>) => w.request(w.ownerA, "PUT", "/api/company/legal", body);
+    expect((await put({ companyPhone: null })).status).toBe(201);
+    try {
+      const res = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, {
+        idempotencyKey: `a33b-phone-${Math.random()}`,
+        signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }],
+        paperOfRecord: "rooftec_pdf",
+      });
+      expect([res.status, res.body.error, res.body.fields]).toEqual([409, "required_fields", ["company_phone"]]);
+      // A missing email does not refuse: the sentences that need it are left out.
+      expect((await put({ companyPhone: "605-555-0100", companyEmail: null })).status).toBe(201);
+      const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      const stored = JSON.parse((await w.pool.query<{ document_json: string }>("select document_json from agreement_document where agreement_id = $1 and kind = 'notice'", [ag.id])).rows[0]!.document_json);
+      expect(JSON.stringify(stored)).not.toMatch(/We also accept an email|An electronic notice may be sent/);
+    } finally {
+      expect((await put({ companyPhone: "605-555-0100", companyEmail: "office@example.test" })).status).toBe(201);
+    }
   });
 
   it("a Spanish sale is still refused with spanish_papers_not_built", async () => {

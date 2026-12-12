@@ -89,6 +89,7 @@ async function setupWorld(tag: string, rulesPack?: typeof PACK_48): Promise<Worl
   await addPrices(w, w.ownerA, ODD_PRICES);
   const company = await w.request(w.ownerA, "GET", "/api/company");
   await w.request(w.ownerA, "PATCH", "/api/company", { name: company.body.name, revision: company.body.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" });
+  await w.request(w.ownerA, "PUT", "/api/company/legal", { companyPhone: "605-555-0100" });
   return w;
 }
 

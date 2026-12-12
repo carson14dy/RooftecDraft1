@@ -70,7 +70,7 @@ export async function seedContact(
 }
 
 /** The S49 block through PATCH /company (synthetic values). */
-export async function setS49(w: World, m: Member = w.ownerA, over: Record<string, unknown> = {}) {
+export async function setS49(w: World, m: Member = w.ownerA, over: Record<string, unknown> = {}, phone: string | null = "605-555-0100") {
   const company = await w.request(m, "GET", "/api/company");
   const r = await w.request(m, "PATCH", "/api/company", {
     name: company.body.name,
@@ -80,6 +80,11 @@ export async function setS49(w: World, m: Member = w.ownerA, over: Record<string
     ...over,
   });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
+  // The company phone prints on the notices and is never unknown (A33b1): an agreement cannot be prepared without it.
+  if (phone !== null) {
+    const p = await w.request(m, "PUT", "/api/company/legal", { companyPhone: phone, companyEmail: "office@example.test" });
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
+  }
   return r.body;
 }
 

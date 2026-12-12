@@ -83,6 +83,7 @@ describe.skipIf(!hasDatabase)("T9: record export and isolated restore", () => {
     // link, so the new tables carry rows and agreements/ carries files.
     const company = await w.request(w.ownerA, "GET", "/api/company");
     expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: company.body.name, revision: company.body.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" })).status).toBe(200);
+    expect((await w.request(w.ownerA, "PUT", "/api/company/legal", { companyPhone: "605-555-0100" })).status).toBe(201);
     const pc = (await w.pool.query<{ id: string; contact_id: string; point: string }>(
       "select pc.id, pc.contact_id, cp.id as point from project_contact pc join contact_point cp on cp.contact_id = pc.contact_id where pc.project_id = $1 and cp.kind = 'phone'",
       [photoProject],

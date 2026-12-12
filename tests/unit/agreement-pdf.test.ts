@@ -203,7 +203,7 @@ describe("the agreement's PDFs (T13)", () => {
       }
       for (const page of all) expect(page).toContain("pending counsel");
       // The agreement's footer and page number print on every page.
-      p.forEach((page, i) => expect(page.at(-1)).toBe(`${notice().footer} - page ${i + 1} of ${p.length}`));
+      p.forEach((page, i) => expect(page.at(-1)).toBe(`${notice().footer} - City license not set - State excise license not set - page ${i + 1} of ${p.length}`));
     }
   });
 

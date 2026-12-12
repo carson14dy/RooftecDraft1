@@ -43,7 +43,7 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
       const body = { idempotencyKey: key("ag"), signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf" };
       const missing = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, body);
       expect(missing.status, JSON.stringify(missing.body)).toBe(409);
-      expect(missing.body).toMatchObject({ error: "required_fields", fields: ["legalName", "legalAddress"] });
+      expect(missing.body).toMatchObject({ error: "required_fields", fields: ["legalName", "legalAddress", "company_phone"] });
       for (const m of [w.estimatorA, w.crewA]) expect((await w.request(m, "POST", `/api/quote-versions/${p.versionId}/agreements`, body)).status).toBe(403);
       expect((await w.request(w.ownerB, "POST", `/api/quote-versions/${p.versionId}/agreements`, body)).status).toBe(404);
       // The page still reads: S49 lines "not set", the rules pack pending counsel, the order gate closed.

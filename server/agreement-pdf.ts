@@ -21,10 +21,10 @@ export function renderContractPdf(doc: ContractDocument): Uint8Array {
 
 /**
  * A33b1: the notice printed from the notice templates (noticePaper). Its lines already carry each page's break and practice mark;
- * the PDF's footer is the agreement's footer with the page number, as on the other papers.
+ * the PDF's footer is the agreement's footer, the contractor's licence numbers (the template's copy pages carry none) and the page number.
  */
 export function renderNoticePaperPdf(paper: NoticePaper, agreementId: string, footerText: string): Uint8Array {
-  return textPdf(`Agreement ${short(agreementId)} notice of cancellation`, paper.lines.map((l) => ({ ...l })), { footer: footer(footerText) });
+  return textPdf(`Agreement ${short(agreementId)} notice of cancellation`, paper.lines.map((l) => ({ ...l })), { footer: footer(`${footerText} - ${paper.licenceFooter}`) });
 }
 
 export function renderExecutionRecordPdf(doc: ExecutionRecord): Uint8Array {

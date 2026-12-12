@@ -422,6 +422,19 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   // When the deliveries or the agreement page could not be read, the list is not drawn as "none" and Save is held with the reason (unknown is not none).
   const readsOk = !!agreementRead && !!deliveries;
   const handRows = (deliveries ?? []).filter((d) => MONEY_PURPOSE.has(d.purpose)).map((d) => handRow(d, docOf(d.paymentDocumentId), manage, act, zone));
+  // Payment reminders (PG-69, Question 57): a draft hand-over for the Owner or an Admin to review, never sent by itself. The next reminder day is the server's own word
+  // ("not set" while Carson has signed no cadence): no 7, 21 or 45 days, no cap and no skip are drawn or worked out here.
+  const next = (p as Executed & { reminder?: { nextDay?: { known: boolean; value?: string } } }).reminder?.nextDay;
+  const nextText = !next ? t("unknown") : next.known && next.value ? dayText(next.value) : t("not set");
+  const remRows = !manage || !readsOk ? [] : p.documents.filter((d) => d.kind === "invoice" && !paid(d.installment)).map((d) => {
+    const handed = (deliveries ?? []).filter((x) => x.purpose === "payment_reminder" && x.paymentDocumentId === d.id && (x.status === "sent" || x.status === "handed")).length;
+    const inst = INST_WORD[d.installment];
+    return {
+      what: tp("Payment reminder · {1}", inst), to: "", state: t("Outstanding"), pill: "kit-pill", hasActs: true,
+      line: tp("Next reminder day: {1}. Handed over so far: {2}.", nextText, handed),
+      acts: [{ label: t("Draft a reminder…"), aria: tp("Draft the {1} payment reminder", low(inst)), popup: "dialog", x: open === "hand" && F.what === `rem:${d.id}` ? "true" : "false", go: () => act.open("hand", { f: { what: `rem:${d.id}` } }) }],
+    };
+  });
   const hOpts: Array<[string, string]> = [
     ...p.documents.map((d): [string, string] => [`doc:${d.id}`, docTitle(d)]),
     ...p.documents.filter((d) => d.kind === "invoice").map((d): [string, string] => [`rem:${d.id}`, tp("Payment reminder, {1}", low(INST_WORD[d.installment]))]),
@@ -490,7 +503,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     pgDocRows: docRows, pgDocNone: !docRows.length, pgCr, pgCredSave: act.save,
     // The payment service is off: no sentence offers a pay link or a card (A34a, A38b).
     pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
-    pgHandRows: handRows, pgHandNone: readsOk && !handRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: () => act.open("hand", { f: {} }), pgHandSave: act.save,
+    pgHandRows: [...remRows, ...handRows], pgHandNone: readsOk && !handRows.length && !remRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: () => act.open("hand", { f: {} }), pgHandSave: act.save,
     pgFx: follow.fx, pgFollowSave: act.save, pgRefundSave: act.save, pgRf: refundCard,
     pgWait: waits, pgWaitNone: !waits.length, pgWaitSome: waits.length > 0,
     pgWd: {

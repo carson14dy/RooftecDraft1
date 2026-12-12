@@ -5915,5 +5915,9 @@
  "app.found-by-the-rep": "Found by the rep",
  "app.paid-out": "Paid out",
  "app.cleared-x": "cleared {1}",
- "app.commission-on-this-job": "Commission on this job"
+ "app.commission-on-this-job": "Commission on this job",
+ "app.outstanding": "Outstanding",
+ "app.next-reminder-day-x-handed-over-so-far-x": "Next reminder day: {1}. Handed over so far: {2}.",
+ "app.draft-a-reminder": "Draft a reminder…",
+ "app.draft-the-x-payment-reminder": "Draft the {1} payment reminder"
 }

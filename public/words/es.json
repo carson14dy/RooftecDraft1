@@ -5915,5 +5915,9 @@
  "app.found-by-the-rep": "Lo encontró el vendedor",
  "app.paid-out": "Pagada",
  "app.cleared-x": "cobrado el {1}",
- "app.commission-on-this-job": "Comisión en este trabajo"
+ "app.commission-on-this-job": "Comisión en este trabajo",
+ "app.outstanding": "Pendiente de pago",
+ "app.next-reminder-day-x-handed-over-so-far-x": "Próximo día de recordatorio: {1}. Entregados hasta ahora: {2}.",
+ "app.draft-a-reminder": "Preparar un recordatorio…",
+ "app.draft-the-x-payment-reminder": "Preparar el recordatorio de pago de {1}"
 }

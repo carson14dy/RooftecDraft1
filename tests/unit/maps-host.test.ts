@@ -60,6 +60,17 @@ describe("MapHost", () => {
     expect(off.storms!.radar).toBeNull();
   });
 
+  it("canvass and onView reach MapView only when given", () => {
+    const none = mapViewProps(base());
+    expect("canvass" in none).toBe(false);
+    expect("onView" in none).toBe(false);
+    const canvass = { b1: "knocked" };
+    const onView = vi.fn();
+    const given = mapViewProps({ ...base(), canvass, onView });
+    expect(given.canvass).toBe(canvass);
+    expect(given.onView).toBe(onView);
+  });
+
   it("renders MapView and the credit lines word for word, linked to /maps/credits, opaque and absolute", () => {
     seen.length = 0;
     const html = renderToStaticMarkup(createElement(HostBody, base()));

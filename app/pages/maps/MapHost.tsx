@@ -31,6 +31,8 @@ export function mapViewProps(props: MapHostProps & MapHostExtras): Parameters<ty
     buildings: { selectedId: props.selectedBuildingId, onSelect: (b) => props.onBuilding(b) },
     storms: { reports, radar: props.layers.radar ? (props.radar ?? null) : null, onSelectReport: (id) => props.onReport(id) },
     focus: props.focus,
+    ...(props.canvass ? { canvass: props.canvass } : {}),
+    ...(props.onView ? { onView: props.onView } : {}),
   };
 }
 

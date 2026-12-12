@@ -1098,25 +1098,25 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <button type="button" class="sv-btn sv-pri sv-f" aria-haspopup="dialog" disabled="{{pgAddOff}}" onClick="{{pgAdd}}">+ Add product</button>
 </div></sc-if>
 </div>
-<div class="pg-note" role="note"><span class="kit-row pg-nw"><b>West store</b><span>· store ID</span><button type="button" class="{{kitChips.MAT4.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.MAT4.aria}}" onClick="{{kitChips.MAT4.open}}">{{kitChips.MAT4.label}}</button></span><span>Prices are entered by hand or imported from a file. Last daily check 5:00 am: no price list to read.</span></div>
+<div class="pg-note" role="note"><span class="kit-row pg-nw"><b>{{pgStoreT}}</b><span>· store ID</span><button type="button" class="{{kitChips.MAT4.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.MAT4.aria}}" onClick="{{kitChips.MAT4.open}}">{{kitChips.MAT4.label}}</button></span><span>{{pgNoteText}}</span></div>
 <nav class="kit-tabs pg-tabs" aria-label="Pricebook sections"><sc-for list="{{pgTabs}}" as="t" hint-placeholder-count="5"><a class="kit-tab sv-f" href="{{t.href}}" aria-current="{{t.cur}}">{{t.label}}</a></sc-for></nav>
 
 <sc-if value="{{pgIs.products}}" hint-placeholder-val="{{true}}"><section class="sv-card sv-sf pg-sec" data-s="products" aria-labelledby="pg-prod-h">
 <div class="sv-hdr"><h2 id="pg-prod-h" class="sv-h2" tabindex="-1">Products and prices</h2>
-<div class="kit-row"><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if>
+<div class="kit-row"><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if>
 <div class="sh-tabs pg-seg" role="group" aria-label="Show lines"><sc-for list="{{pgFilters}}" as="f" hint-placeholder-count="3"><button type="button" class="sh-tab sv-f" aria-pressed="{{f.pressed}}" onClick="{{f.pick}}">{{f.label}}</button></sc-for></div></div></div>
 <sc-if value="{{pgSales}}" hint-placeholder-val="{{false}}"><p class="kit-p">Prices are internal costs: you see each product’s state, not its price.</p></sc-if>
-<sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><p class="kit-p">{{pgEntered}}</p></sc-if>
-<sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><p class="kit-p kit-muted">A line opens its price history. A new price changes drafts only; accepted versions keep the prices they were made with.</p></sc-if>
+<sc-if value="{{pgSeePrice}}" hint-placeholder-val="{{true}}"><p class="kit-p">{{pgEntered}}</p></sc-if>
+<sc-if value="{{pgSeePrice}}" hint-placeholder-val="{{true}}"><p class="kit-p kit-muted">A line opens its price history. A new price changes drafts only; accepted versions keep the prices they were made with.</p></sc-if>
 <sc-if value="{{pgReady}}" hint-placeholder-val="{{true}}">
 <sc-if value="{{pgRowsAny}}" hint-placeholder-val="{{true}}"><div class="pg-tw"><table class="sv-t pg-pt"><caption class="sv-vh">Recipe lines and their products</caption>
-<thead><tr><th scope="col">Recipe line</th><th scope="col">Store</th><th scope="col">Product</th><th scope="col">SKU</th><th scope="col">Sold by</th><th scope="col">Coverage</th><sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><th scope="col">Last good price</th></sc-if><th scope="col">Status</th><sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><th scope="col"><span class="sv-vh">Actions</span></th></sc-if></tr></thead>
+<thead><tr><th scope="col">Recipe line</th><th scope="col">Store</th><th scope="col">Product</th><th scope="col">SKU</th><th scope="col">Sold by</th><th scope="col">Coverage</th><sc-if value="{{pgSeePrice}}" hint-placeholder-val="{{true}}"><th scope="col">Last good price</th></sc-if><th scope="col">Status</th><sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><th scope="col"><span class="sv-vh">Actions</span></th></sc-if></tr></thead>
 <tbody><sc-for list="{{pgRows}}" as="r" hint-placeholder-count="19"><tr>
-<th scope="row"><sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><button type="button" class="pg-lk sv-f" data-pg-line="{{r.id}}" aria-haspopup="dialog" aria-label="{{r.histAria}}" onClick="{{r.hist}}">{{r.line}}</button></sc-if><sc-if value="{{pgSales}}" hint-placeholder-val="{{false}}"><span>{{r.line}}</span></sc-if><sc-if value="{{r.extra}}" hint-placeholder-val="{{false}}"><span class="pg-sub">Not a recipe line</span></sc-if></th>
+<th scope="row"><sc-if value="{{pgSeePrice}}" hint-placeholder-val="{{true}}"><button type="button" class="pg-lk sv-f" data-pg-line="{{r.id}}" aria-haspopup="dialog" aria-label="{{r.histAria}}" onClick="{{r.hist}}">{{r.line}}</button></sc-if><sc-if value="{{pgSales}}" hint-placeholder-val="{{false}}"><span>{{r.line}}</span></sc-if><sc-if value="{{r.extra}}" hint-placeholder-val="{{false}}"><span class="pg-sub">Not a recipe line</span></sc-if></th>
 <td class="pg-nw2">{{r.store}}</td><td>{{r.name}}<sc-if value="{{r.retired}}" hint-placeholder-val="{{false}}"><span class="pg-sub">Retired</span></sc-if></td>
 <td class="pg-muted pg-nw2">SKU {{r.skuT}}</td><td class="pg-nw2">{{r.unit}}</td>
 <td><span class="{{r.covCls}}">{{r.covT}}</span><sc-if value="{{r.covFixed}}" hint-placeholder-val="{{false}}"><span class="pg-sub">{{r.covSub}}</span></sc-if></td>
-<sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><td class="pg-price"><b>{{r.priceT}}</b><sc-if value="{{r.hasPrice}}" hint-placeholder-val="{{true}}"><span class="pg-sub">{{r.srcT}}</span></sc-if>
+<sc-if value="{{pgSeePrice}}" hint-placeholder-val="{{true}}"><td class="pg-price"><b>{{r.priceT}}</b><sc-if value="{{r.hasPrice}}" hint-placeholder-val="{{true}}"><span class="pg-sub">{{r.srcT}}</span></sc-if>
 <sc-if value="{{r.custom}}" hint-placeholder-val="{{false}}"><span class="kit-row pg-cus"><span class="kit-pill">{{r.customT}}</span><span class="pg-sub">{{r.defT}}</span></span></sc-if></td></sc-if>
 <td><span class="{{r.pill}}">{{r.status}}</span></td>
 <sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><td><sc-if value="{{r.canEnter}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{r.enterAria}}" onClick="{{r.enter}}">{{r.enterLabel}}</button></sc-if></td></sc-if>
@@ -1130,7 +1130,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </section></sc-if>
 
 <sc-if value="{{pgIs.rates}}" hint-placeholder-val="{{false}}"><section class="sv-card sv-sf pg-sec" data-s="rates" aria-labelledby="pg-rates-h">
-<div class="sv-hdr"><h2 id="pg-rates-h" class="sv-h2" tabindex="-1">Rates</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-rates-h" class="sv-h2" tabindex="-1">Rates</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <p class="kit-p kit-muted">{{pgRateNote}}</p>
 <div class="pg-tw"><table class="sv-t pg-rt"><caption class="sv-vh">Rate lines</caption>
 <thead><tr><th scope="col">Rate</th><th scope="col">Value</th><th scope="col"><span class="sv-vh">Change</span></th></tr></thead>
@@ -1155,16 +1155,16 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </section></sc-if>
 
 <sc-if value="{{pgIs.recipe}}" hint-placeholder-val="{{false}}"><section class="sv-card sv-sf pg-sec" data-s="recipe" aria-labelledby="pg-recipe-h">
-<div class="sv-hdr"><h2 id="pg-recipe-h" class="sv-h2" tabindex="-1">Recipe</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
-<p class="kit-p kit-muted">The nine lines of an architectural-shingle roof. Each line’s quantity comes from its driver, with the job’s waste, divided by the coverage per package and rounded up to whole packages. The products are the West store’s, the P-1036 supplier.</p>
+<div class="sv-hdr"><h2 id="pg-recipe-h" class="sv-h2" tabindex="-1">Recipe</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
+<p class="kit-p kit-muted">{{pgRecipeNote}}</p>
 <p class="kit-p pg-chipline"><span>Waste factor:</span><button type="button" class="{{kitChips.QTY3.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.QTY3.aria}}" onClick="{{kitChips.QTY3.open}}">{{kitChips.QTY3.label}}</button><span>entered per job until it is set</span></p>
-<div class="pg-tw"><table class="sv-t pg-ct"><caption class="pg-cap kit-muted">Ordered on {{pgRecipeJob}}</caption>
-<thead><tr><th scope="col">Recipe line</th><th scope="col">Product</th><th scope="col">Driver</th><th scope="col">Package</th><th scope="col">Coverage per package</th><th scope="col" class="sv-r">Ordered on P-1036</th></tr></thead>
+<div class="pg-tw"><table class="sv-t pg-ct"><caption class="pg-cap kit-muted">{{pgRecipeCap}}</caption>
+<thead><tr><th scope="col">Recipe line</th><th scope="col">Product</th><th scope="col">Driver</th><th scope="col">Package</th><th scope="col">Coverage per package</th><th scope="col" class="sv-r">{{pgRecipeCol}}</th></tr></thead>
 <tbody><sc-for list="{{pgRecipe}}" as="r" hint-placeholder-count="9"><tr><th scope="row">{{r.line}}</th><td>{{r.name}}</td><td>{{r.driver}}</td><td>{{r.pack}}</td><td>{{r.cov}}</td><td class="sv-r sv-num">{{r.ordered}}</td></tr></sc-for></tbody></table></div>
 </section></sc-if>
 
 <sc-if value="{{pgIs.hidden}}" hint-placeholder-val="{{false}}"><section class="sv-card sv-sf pg-sec" data-s="hidden" aria-labelledby="pg-hidden-h">
-<div class="sv-hdr"><h2 id="pg-hidden-h" class="sv-h2" tabindex="-1">Hidden conditions and standing prices</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if></div>
+<div class="sv-hdr"><h2 id="pg-hidden-h" class="sv-h2" tabindex="-1">Hidden conditions and standing prices</h2><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if></div>
 <sc-if value="{{pgOwner}}" hint-placeholder-val="{{true}}">
 <h3 class="sv-h3">Hidden conditions</h3>
 <ul class="pg-list">
@@ -1182,7 +1182,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </section></sc-if>
 
 <sc-if value="{{pgIs.suppliers}}" hint-placeholder-val="{{false}}"><section class="sv-card sv-sf pg-sec" data-s="suppliers" aria-labelledby="pg-sup-h">
-<div class="sv-hdr"><h2 id="pg-sup-h" class="sv-h2" tabindex="-1">Suppliers</h2><div class="kit-row"><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if>
+<div class="sv-hdr"><h2 id="pg-sup-h" class="sv-h2" tabindex="-1">Suppliers</h2><div class="kit-row"><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">{{pgAsOfText}}</span></sc-if>
 <sc-if value="{{pgMayPrice}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgSupAdd}}">Add a supplier…</button></sc-if></div></div>
 <ul class="pg-list"><sc-for list="{{pgSups}}" as="s" hint-placeholder-count="2"><li><span class="pg-sn"><b>{{s.name}}</b><span class="pg-sub">{{s.kind}}</span><sc-if value="{{s.hasMore}}" hint-placeholder-val="{{false}}"><span class="pg-sub">{{s.more}}</span></sc-if></span>
 <span class="kit-row"><sc-if value="{{s.west}}" hint-placeholder-val="{{true}}"><span class="pg-sub">Store ID</span><button type="button" class="{{kitChips.MAT4.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.MAT4.aria}}" onClick="{{kitChips.MAT4.open}}">{{kitChips.MAT4.label}}</button></sc-if>
@@ -1913,7 +1913,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <p class="kit-p kit-muted">{{pgH.sub}} · <span class="{{pgH.pill}}">{{pgH.status}}</span></p>
 <sc-if value="{{pgH.none}}" hint-placeholder-val="{{false}}"><p class="kit-p">No price entered yet: unknown.</p></sc-if>
 <ul class="pg-hl"><sc-for list="{{pgH.rows}}" as="h" hint-placeholder-count="3"><li><b>{{h.t}}</b><span class="pg-sub">{{h.m}}</span></li></sc-for></ul>
-<p class="kit-p kit-muted">Daily check 5:00 am: no price list to read. Prices are before mail-in rebates; earlier prices keep their times.</p>
+<p class="kit-p kit-muted">{{pgHistNote}}</p>
 <sc-if value="{{pgH.retired}}" hint-placeholder-val="{{false}}"><p class="kit-p">This product is retired. Add a product for this recipe line.</p></sc-if>
 <div class="sh-acts pg-wrap">
 <sc-if value="{{pgH.owner}}" hint-placeholder-val="{{true}}"><button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgHEdit}}">Edit product…</button><button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgHStale}}">Mark stale…</button><button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgHUnav}}">Mark unavailable…</button><button type="button" class="sv-btn sv-f" aria-haspopup="dialog" onClick="{{pgHRetire}}">Retire…</button></sc-if>
@@ -1927,7 +1927,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGPRICE}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div id="pg-dlg-price" class="sh-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-price-h" data-sh-pop="PG-PRICE" style="width:460px">
 <div class="sh-dlgh"><h2 id="pg-price-h" tabindex="-1">{{pgP.title}}</h2><button type="button" class="sh-x sv-f" aria-label="Close enter price" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{pgStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="pg-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{pgStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{pgStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="pg-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{pgStaleKeep}}">Keep my text</button></div></div></sc-if>
 <p class="kit-p kit-muted">{{pgP.name}} · sold by {{pgP.unit}}. {{pgP.cur}}</p>
 <label class="sv-lab">{{pgP.perL}}<input id="pg-f-price" class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{pgF.price}}" aria-invalid="{{pgBad.price}}" onChange="{{pgIn.price}}"></label><sc-if value="{{pgErr.price}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.price}}</p></sc-if>
 <fieldset class="kit-fs"><legend>Source</legend><div class="kit-opts kit-opts-row"><sc-for list="{{pgSrcs}}" as="o" hint-placeholder-count="4"><button type="button" id="pg-f-source-{{$index}}" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
@@ -1941,7 +1941,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGPROD}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div id="pg-dlg-prod" class="sh-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-prod-sh" data-sh-pop="PG-PROD" style="width:480px">
 <div class="sh-dlgh"><h2 id="pg-prod-sh" tabindex="-1">{{pgPr.title}}</h2><button type="button" class="sh-x sv-f" aria-label="Close product" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{pgStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="pg-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{pgStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{pgStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="pg-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{pgStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgPr.add}}" hint-placeholder-val="{{true}}"><sc-if value="{{pgPr.one}}" hint-placeholder-val="{{true}}"><p class="kit-p">Recipe line: <b>{{pgPr.lineT}}</b></p></sc-if>
 <sc-if value="{{pgPr.many}}" hint-placeholder-val="{{false}}"><fieldset class="kit-fs"><legend>Recipe line</legend><div class="kit-opts kit-opts-row"><sc-for list="{{pgPr.lineOpts}}" as="o" hint-placeholder-count="1"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset></sc-if>
 <sc-if value="{{pgErr.line}}" hint-placeholder-val="{{false}}"><p class="sv-err" id="pg-f-line" tabindex="-1">{{pgErr.line}}</p></sc-if></sc-if>
@@ -1961,7 +1961,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGRATE}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div id="pg-dlg-rate" class="sh-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-rate-h" data-sh-pop="PG-RATE" style="width:460px">
 <div class="sh-dlgh"><h2 id="pg-rate-h" tabindex="-1">{{pgR.title}}</h2><button type="button" class="sh-x sv-f" aria-label="Close change a rate" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{pgStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="pg-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{pgStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{pgStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="pg-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{pgStaleKeep}}">Keep my text</button></div></div></sc-if>
 <p class="kit-p kit-muted">{{pgR.def}}</p>
 <sc-if value="{{pgR.notPrice}}" hint-placeholder-val="{{false}}"><p class="kit-p">{{pgR.notPriceT}}</p></sc-if>
 <sc-if value="{{pgR.propose}}" hint-placeholder-val="{{false}}"><p class="kit-p">Carson or an Admin accepts or returns it. The rate in use stays until then, and quotes keep using it.</p></sc-if>
@@ -1976,7 +1976,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div id="pg-dlg-imp" class="sh-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-imp-h" data-sh-pop="PG-IMP" style="width:560px">
 <div class="sh-dlgh"><h2 id="pg-imp-h" tabindex="-1">Import prices</h2><button type="button" class="sh-x sv-f" aria-label="Close import prices" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
 <p class="kit-p kit-muted">Nothing changes until you confirm. Coverage is never imported: it is fixed per product.</p>
-<div class="kit-row pg-imf"><button type="button" class="kit-act sv-f" onClick="{{pgImpPick}}">Choose a file…</button><sc-if value="{{pgImp.hasFile}}" hint-placeholder-val="{{false}}"><span class="sv-num">{{pgImp.file}} · 11 rows</span></sc-if><sc-if value="{{pgImp.noFile}}" hint-placeholder-val="{{true}}"><span class="pg-sub">No file chosen.</span></sc-if></div>
+<div class="kit-row pg-imf"><button type="button" class="kit-act sv-f" onClick="{{pgImpPick}}">Choose a file…</button><sc-if value="{{pgImp.hasFile}}" hint-placeholder-val="{{false}}"><span class="sv-num">{{pgImp.fileLine}}</span></sc-if><sc-if value="{{pgImp.noFile}}" hint-placeholder-val="{{true}}"><span class="pg-sub">No file chosen.</span></sc-if></div>
 <fieldset class="kit-fs"><legend>The file holds</legend><div class="kit-opts kit-opts-row"><sc-for list="{{pgImp.kinds}}" as="o" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgImp.canRead}}" hint-placeholder-val="{{false}}"><div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{pgImpRead}}">Read the file</button></div></sc-if>
 <sc-if value="{{pgImp.read}}" hint-placeholder-val="{{false}}"><div class="pg-imp" role="region" aria-label="What the file would change">
@@ -1992,7 +1992,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PGTARP}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div id="pg-dlg-tarp" class="sh-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-tarp-h" data-sh-pop="PG-TARP" style="width:440px">
 <div class="sh-dlgh"><h2 id="pg-tarp-h" tabindex="-1">Set the standing price · Emergency tarp</h2><button type="button" class="sh-x sv-f" aria-label="Close set the standing price" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{pgStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>Carson changed this at 10:09 am. Reload to see it, then try again.</p><div class="kit-row"><button type="button" id="pg-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{pgStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{pgStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleText}}</p><div class="kit-row"><button type="button" id="pg-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{pgStaleKeep}}">Keep my text</button></div></div></sc-if>
 <label class="sv-lab">Amount, dollars<input id="pg-f-amount" class="sv-fld sv-f" type="text" inputmode="decimal" autocomplete="off" value="{{pgF.amount}}" aria-invalid="{{pgBad.amount}}" onChange="{{pgIn.amount}}"></label><sc-if value="{{pgErr.amount}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.amount}}</p></sc-if>
 <label class="sv-lab">What it covers<textarea id="pg-f-covers" class="sv-fld sv-f kit-ta" value="{{pgF.covers}}" aria-invalid="{{pgBad.covers}}" onChange="{{pgIn.covers}}"></textarea></label><sc-if value="{{pgErr.covers}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.covers}}</p></sc-if>
 <p class="kit-p kit-muted">An emergency tarp job takes this price when it is filed. Jobs already filed keep theirs.</p>
@@ -8810,7 +8810,9 @@ edit: (e) => this.kitOpen('P-75', e, {}, { kitSup: { name: s.name } }), editAria
 const recipe = lines.filter((l) => l.recipe).map((l) => ({ line: l.line, name: l.retired ? 'No product' : l.name, driver: l.driver, pack: 'whole ' + (l.per === 'each' ? 'pieces' : l.per === 'piece' ? '10 ft pieces' : l.per + (l.per === 'box' ? 'es' : 's')) + ', rounded up',
 cov: l.covT, ordered: String(l.ordered) }));
 
-return Object.assign({ pgOwner: owner, pgSales: sales, pgGc: gc, pgMayPrice: mayPrice, pgAsOf: pn.offline, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: pn.retry,
+return Object.assign({ pgAsOfText: NOW.asOf, pgStaleText: 'Carson changed this at 10:09 am. Reload to see it, then try again.', pgNoteText: 'Prices are entered by hand or imported from a file. Last daily check 5:00 am: no price list to read.', pgHistNote: 'Daily check 5:00 am: no price list to read. Prices are before mail-in rebates; earlier prices keep their times.', pgStoreT: 'West store',
+pgRecipeNote: 'The nine lines of an architectural-shingle roof. Each line’s quantity comes from its driver, with the job’s waste, divided by the coverage per package and rounded up to whole packages. The products are the West store’s, the P-1036 supplier.', pgRecipeCap: 'Ordered on P-1036: ' + PICKLISTS['P-1036'].squares.toFixed(2) + ' squares, waste ' + PICKLISTS['P-1036'].waste + '% entered for this job', pgRecipeCol: 'Ordered on P-1036',
+pgOwner: owner, pgSales: sales, pgGc: gc, pgMayPrice: mayPrice, pgSeePrice: mayPrice, pgAsOf: pn.offline, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: pn.retry,
 pgFirstT: pnl.first, pgFirstA: pnl.action, pgFirstGo: (e) => this.pgForm('PG-PROD', e, '', { line: '', name: '', sku: '', unit: '', cov: '', covFrom: '', active: true }),
 pgTabs: tabs.map((t) => ({ label: t[1], href: '#tab=' + t[0], cur: t[0] === tab ? 'page' : null })), pgIs: is,
 pgAddOff: allHave, pgAddOn: !allHave, pgAdd: (e) => this.pgForm('PG-PROD', e, '', { line: empty.length === 1 ? empty[0].id : '', name: '', sku: '', unit: '', cov: '', covFrom: '', active: true }),
@@ -8833,7 +8835,7 @@ pgR: rs ? { title: 'Change a rate · ' + rs.name, def: 'Default: ' + (this.kitIs
 label: ru === 'pct' ? 'New value, percent' : ru === 'pitch' ? 'New value, rise per 12' : 'New value, dollars per square', notPrice: rs.id === 'LAB-2' || rs.id === 'LAB-4',
 notPriceT: rs.id === 'LAB-4' ? 'Not a price: it sets where the first steep band ends, so it moves the customer’s price.' : 'Not a price: it sets where the customer’s pitch add-on starts, so it moves the customer’s price.',
 propose, go: propose ? busy('Send for approval', 'Sending…') : busy('Save', 'Saving…') } : {}, pgRateSave,
-pgImp: { file: imp.file || '', hasFile: !!imp.file, noFile: !imp.file, read: !!imp.read, canRead: !!imp.file && !imp.read, kinds, prev: prev || { changed: [], added: [], same: [], none: [], bad: [] },
+pgImp: { file: imp.file || '', fileLine: (imp.file || '') + ' · 11 rows', hasFile: !!imp.file, noFile: !imp.file, read: !!imp.read, canRead: !!imp.file && !imp.read, kinds, prev: prev || { changed: [], added: [], same: [], none: [], bad: [] },
 nC: prev ? prev.changed.length : 0, nA: prev ? prev.added.length : 0, nS: prev ? prev.same.length : 0, nN: prev ? prev.none.length : 0, nB: prev ? prev.bad.length : 0,
 goLabel: st.kitBusy ? 'Importing…' : nImp ? 'Import ' + nImp + ' prices' : 'Nothing to import', goOff: !nImp || !!st.kitBusy || off, nothing: !!prev && !nImp },
 pgImpPick: () => setImp({ file: 'prices-nov.csv', read: false }), pgImpRead: () => setImp({ read: true }), pgImpGo,

@@ -209,6 +209,19 @@ function checkRateRole(actor: Actor, id: string): void {
   if (!maySee(actor, id)) throw new HttpError(403, "forbidden", "Your role does not see this kind of price, so it does not change it.");
 }
 
+/** What this person may do on a custom price line (A43b, decision 1): the rate routes' own check (checkRateRole, behind company.read), as verbs. The page never branches on a role for a write. */
+export function rateMay(actor: Actor, id: string): { setRate: boolean; restoreRate: boolean } {
+  let ok = can(actor, "company.read");
+  if (ok) {
+    try {
+      checkRateRole(actor, id);
+    } catch {
+      ok = false;
+    }
+  }
+  return { setRate: ok, restoreRate: ok };
+}
+
 /** A value that the engine would refuse is refused here, before it is stored. */
 export function checkReads(typed: Record<string, string>, custom: Record<string, string>, pair = true): void {
   try {
@@ -265,7 +278,7 @@ export function registerSettingsRoutes(api: express.Router, route: Route): void 
     return {
       body: {
         constantsVersion: CONSTANTS.version,
-        settings: SETTINGS_LIST.map((e) => lineView(e, s, actor)),
+        settings: SETTINGS_LIST.map((e) => (CUSTOM_PRICE_IDS.includes(e.id) ? { ...lineView(e, s, actor), may: rateMay(actor, e.id) } : lineView(e, s, actor))),
         ...(company ? { companyValues: { lienDays: company.lien_days, laborWarrantyYears: company.years } } : {}),
       },
     };

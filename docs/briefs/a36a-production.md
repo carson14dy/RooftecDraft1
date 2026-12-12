@@ -70,6 +70,25 @@ Skill stack: Feature build, screen port
    - FX11's 13 cases are unchanged.
 6. **Crew assignment and its end, and P-96.** Confirm the fields that assign and end a crew (`schedule_entry.crew_member_id` through schedule-entries), and whether the General contractor holds `workorder.decide` for accepting his own work order (permissions.md:288 says he may). Build the smallest addition only where a written rule needs it.
 
+## Proof results (2026-12-12, `tests/integration/a36a-production.test.ts`, 17 tests)
+- **The count rule holds** on schedule (add, move), permits, work orders and site reviews. With two General contractors he gets 403 `not_assigned` on an unassigned job; with one, he is allowed.
+- **The sign-off rules hold.**
+  - An unassigned General contractor is refused, even when he is the only one.
+  - His sign-off stays after the assignment ends, and he cannot sign again.
+  - Unknown gives 409 `not_ready`; Applied blocks, Pulled clears; "No permit needed" is Owner or Admin with a reason.
+  - A status saved from the lookup clears the line like a typed one.
+- **The pre-start amount** goes to the Owner, Admins, and any member with a stored Payments read. The Project manager, Sales with the grant and the General contractor read the word. Sales without the grant and Crew get 403 on the readiness read.
+  - The stored grant is Carson's own choice when he gives it, so no change.
+  - The A15 conflict stays an open item.
+- **Crew** is set and ended on `schedule_entry.crew_member_id` through schedule-entries, with a `rescheduleReason`.
+- **Another company's job:** 404 on all nine routes.
+- **Does not hold: the General contractor and his own work order.** `permissions.md:288` gives him "accept or decline his own", but `workorder.decide` is Crew's and the Owner's only (`server/authorize.ts:82`, :210). The handler already decides for a member with a crew record on an assigned job.
+  - Decision, 2026-12-12 (recommended, it follows the written rule): the General contractor gets `workorder.decide`, so he decides a work order addressed to his own crew record on a job assigned to him. Built in ticket E2.
+
+## Engine tickets after the proof
+- **E2:** the General contractor's `workorder.decide`, and the notices (item 3; the readiness recipients are listed for Carson).
+- **E3, last and on its own:** the work-day proposal (item 1), with propose and withdraw by the General contractor, and accept or decline by the Owner or an Admin. Migration 104 if a table is needed.
+
 ## Re-pin (P0, its own pull request, before A36a-1)
 - **Date and time literals** (18 lines on the generated board):
   - :60 "As of 10:12 am";
@@ -114,4 +133,5 @@ Skill stack: Feature build, screen port
 - 2026-12-12: no new refusal for the General contractor's writes. The count rule stands (engine item 2).
 - **For Carson:**
   - **The pre-start amount.** Plan :1709 and the code show it to the Owner and Admins only. `permissions.md:50` (A15) also shows the deposit amount to the Project manager, and to Sales on their own jobs. Which holds on Production?
+  - **Readiness notice recipients.** Read as the Owner and Admin members, never the actor (2026-12-12). The plan names none.
   - **The ask-to-move reading.** If Carson meant a different flow (for example the Project manager asking the Owner to move a date), engine item 1 changes.

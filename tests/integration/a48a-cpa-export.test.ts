@@ -168,6 +168,25 @@ describe.skipIf(!hasDatabase)("A48a R4: CPA export", () => {
     expect((await get(`?from=${day}&to=${day}`)).status).toBe(200);
   });
 
+  // Review round 3: a stored Payments Read opens payment.read for Sales, the Project manager and the General contractor, and the revenue switch
+  // can be turned on for their roles, but the export lists deleted jobs' payments and typed references (A47): Owner/Admin only.
+  it("is refused to a General contractor, Project manager and Sales with a stored Payments Read and their revenue switch on; the Owner still gets 200", async () => {
+    const [pmM, gcM] = others as [Member, Member];
+    const given = [[pmM, "project_manager"], [gcM, "general_contractor"], [w.estimatorA, "estimator"]] as const;
+    for (const [m, role] of given) {
+      expect((await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: m.membershipId, area: "payments", level: "read" })).status, m.email).toBe(201);
+      expect((await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role, on: true, confirmed: true })).status, role).toBe(200);
+    }
+    const before = (await w.pool.query("select 1 from audit_event where after->>'report' = 'cpa-export'")).rowCount;
+    for (const [m] of given) {
+      const r = await get(`?from=${day}&to=${day}`, m);
+      expect(r.status, m.email).toBe(403);
+      expect(JSON.stringify(r.body)).not.toMatch(/job_number|=SUM/);
+    }
+    expect((await w.pool.query("select 1 from audit_event where after->>'report' = 'cpa-export'")).rowCount).toBe(before);
+    expect((await get(`?from=${day}&to=${day}`)).status).toBe(200);
+  });
+
   it("refuses a missing, malformed, impossible or reversed period (400 invalid)", async () => {
     for (const q of ["", `?from=${day}`, `?to=${day}`, "?from=2026-02-30&to=2026-03-01", "?from=2026-1-1&to=2026-03-01", `?from=${day}&to=nope`, "?from=2026-05-02&to=2026-05-01"]) {
       const r = await get(q);

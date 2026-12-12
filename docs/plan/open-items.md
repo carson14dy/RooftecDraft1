@@ -382,6 +382,7 @@ Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads
 
 - **Part 2 waits for a migration number (coordinator):** the fix log, the baseline and the review results tables, their routes, the export and `t9-export-restore` table lists, the A47 purge classification. The lane's 050–059 block is full.
 - **Review results (Carson):** the plan names them ("small event tables", plan :731) without a definition. A reading for part 2: one row per exit-review measure the app cannot stamp (field use rating, teach-back, restore drill), typed by the Owner or an Admin.
+- **A General contractor with a stored Payments Read (Carson):** sees receivables for every job, not only assigned ones, as the payments read does.
 - **Accrual CPA export (Carson and the CPA):** invoices as receivables and the deposit liability are not built; the export is a cash ledger.
 - **Receivable per installment (Carson):** the report shows each invoiced installment's own unpaid balance. `ledgerSummary.receivable` is cumulative, so the two differ when a later installment is paid before an earlier invoiced one (final paid, deposit unpaid: the report shows the deposit owed, the ledger 0).
 - **A34b:** PR 153 (A34c, 2026-12-12) changed no ledger, payment server or migration file, so the invoice marker R1 reads (a `payment_document` of kind `invoice`) is unchanged. If the payment papers later change it, R1 is revisited.

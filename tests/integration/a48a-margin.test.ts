@@ -214,8 +214,8 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
   });
 
   // Review round 2: a stored Payments Read opens payment.read for Sales (the Estimator role), the Project manager and the General contractor,
-  // so receivables open for them; margin also needs cost.read (the internal-cost grant, Estimator and Project manager only).
-  it("a stored Payments Read opens receivables but not margin; margin needs the internal-cost grant as well", async () => {
+  // so receivables open for them; margin is Owner/Admin only (round 3: permit fee and profit), whatever is stored or granted.
+  it("a stored Payments Read opens receivables but not margin, with or without the internal-cost grant", async () => {
     const store = (m: Member) => w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: m.membershipId, area: "payments", level: "read" });
     const grant = async (m: Member, on: boolean) => {
       const row = (await w.request(w.ownerA, "GET", "/api/members")).body.find((x: { user_id: string }) => x.user_id === m.userId);
@@ -240,19 +240,23 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
     expect(gcMargin.status).toBe(403);
     expect(gcMargin.body.error).toBe("forbidden");
 
-    // Project manager: Payments Read without the grant reads receivables, not margin; with the grant, both.
+    // Project manager: Payments Read reads receivables, not margin, and the internal-cost grant does not open it (review round 3: margin holds the
+    // permit fee and a profit, which are the Owner's and an Admin's).
     expect((await recv(pm)).status).toBe(200);
     expect((await byJob(w, pm)).status).toBe(403);
     await grant(pm, true);
     const pmMargin = await byJob(w, pm);
-    expect(pmMargin.status, JSON.stringify(pmMargin.body)).toBe(200);
-    expect(Object.keys(pmMargin.body)).toEqual(["jobs"]);
+    expect(pmMargin.status, JSON.stringify(pmMargin.body)).toBe(403);
+    expect(pmMargin.body.error).toBe("forbidden");
+    expect((await recv(pm)).status).toBe(200);
 
-    // Sales (Estimator role): Payments Read and the grant read margin too; with the grant switched off again, margin is refused.
+    // Sales (Estimator role): Payments Read and the grant still read receivables, not margin; the grant off again changes nothing.
     expect((await recv(w.estimatorA)).status).toBe(200);
-    expect((await byJob(w, w.estimatorA)).status).toBe(200);
+    const salesMargin = await byJob(w, w.estimatorA);
+    expect(salesMargin.status, JSON.stringify(salesMargin.body)).toBe(403);
     await grant(w.estimatorA, false);
     expect((await byJob(w, w.estimatorA)).status).toBe(403);
+    expect((await recv(w.estimatorA)).status).toBe(200);
 
     // Crew has no stored change at all: still refused.
     expect((await byJob(w, w.crewA)).status).toBe(403);

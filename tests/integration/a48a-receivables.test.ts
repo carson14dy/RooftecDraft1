@@ -204,3 +204,57 @@ describe.skipIf(!hasDatabase)("A48a: unpaid invoices by age, back-dated", () => 
     expect(r.body.buckets.map((b: { count: number }) => b.count)).toEqual([1, 2, 2, 1]);
   });
 });
+
+// Review round 3: one agreement whose ledger cannot be read (a refund larger than what was settled, forced past the triggers) makes its own
+// row unknown, not the whole report a 500. The other jobs keep their figures.
+describe.skipIf(!hasDatabase)("A48a: one unreadable ledger", () => {
+  let w: World;
+  let good: string;
+  let bad: string;
+  beforeAll(async () => {
+    w = await paymentApiWorld("a48abad");
+    const day = await today(w);
+    const split = { deposit: "3000.00", progress: "4000.00", final: "3000.00" };
+    const g = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, g.agreementId, split)).status).toBe(201);
+    expect((await invoice(w, g.agreementId, "deposit")).status).toBe(201);
+    good = g.projectId;
+
+    const b = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, b.agreementId, split)).status).toBe(201);
+    expect((await invoice(w, b.agreementId, "deposit")).status).toBe(201);
+    const paid = await pay(w, b.agreementId, settled("3000.00", "deposit", day));
+    expect(paid.status, JSON.stringify(paid.body)).toBe(201);
+    expect((await pay(w, b.agreementId, { kind: "refund", amount: "500.00", relatesTo: paid.body.payment.id, payerType: "homeowner", occurredOn: day })).status).toBe(201);
+    // The settled payment is cut to 100.00 under the 500.00 refund: the ledger throws a RangeError for this agreement.
+    const forced = await w.pool.connect();
+    try {
+      await forced.query("set session_replication_role = replica");
+      const r = await forced.query("update payment_event set amount_cents = 10000 where id = $1", [paid.body.payment.id]);
+      expect(r.rowCount).toBe(1);
+    } finally {
+      await forced.query("reset session_replication_role");
+      forced.release();
+    }
+    bad = b.projectId;
+  }, 240_000);
+  afterAll(async () => w?.close());
+
+  it("by-job answers 200 with the bad job's row unknown, the company sum unknown, and the other job intact", async () => {
+    expect((await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "owner_admin", on: true, confirmed: true })).status).toBe(200);
+    const r = await w.request(w.ownerA, "GET", "/api/receivables/by-job");
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const row = (id: string) => r.body.jobs.find((j: { jobId: string }) => j.jobId === id);
+    expect(row(good).receivable).toEqual({ known: true, cents: "300000" });
+    expect(row(bad).receivableCents).toBeNull();
+    expect(row(bad).receivable).toEqual({ known: false, cents: null, reason: "ledger cannot be read" });
+    expect(row(bad).installments).toEqual([{ kind: "deposit", receivable: { known: false, cents: null, reason: "ledger cannot be read" } }]);
+    expect(r.body.outstandingTotal).toEqual({ known: false, cents: null, reason: "ledger cannot be read" });
+  });
+
+  it("unpaid-by-age answers 200 and counts the bad job's invoice as unpaid", async () => {
+    const r = await w.request(w.ownerA, "GET", "/api/receivables/unpaid-by-age");
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.buckets.map((b: { count: number }) => b.count)).toEqual([2, 0, 0, 0]);
+  });
+});

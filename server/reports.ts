@@ -1,9 +1,9 @@
-import { actualDirectCost, businessMinutesBetween, businessTimer, cashEffect, costViews, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, type PaymentEventKind, toCsvRow, wallClockTimer } from "@rooftec/domain";
+import { actualDirectCost, businessMinutesBetween, businessTimer, cashEffect, costViews, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, type PaymentEventKind, toCsvRow, unknown, wallClockTimer } from "@rooftec/domain";
 import { randomUUID } from "node:crypto";
 import type express from "express";
 import type pg from "pg";
 
-import { type Action, type Actor, can, HttpError } from "./authorize";
+import { type Action, type Actor, can, canSeeCommission, HttpError } from "./authorize";
 import type { BinaryHandler } from "./buildings/routes";
 import { type Handler } from "./http";
 import { hoursOf } from "./inquiries";
@@ -13,7 +13,8 @@ import type { SettingsFor } from "./settings";
 import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
 
 /**
- * A48a R1, the money reports (plan A48a; W8): receivables by job and unpaid invoices by age. Both need `payment.read` (Owner or Admin).
+ * A48a R1, the money reports (plan A48a; W8): receivables by job and unpaid invoices by age. Both need `payment.read` (Owner or Admin by default;
+ * a stored Payments Read opens them for Sales, the Project manager or the General contractor, over every job, as the payments read does).
  *
  *   GET /api/receivables/by-job            per job: the unpaid balance of each invoiced installment (amount keys receivable...). A job with a
  *                                           deleted_at is left out. The company sum (outstandingTotal) is a company total: it is read by the
@@ -30,8 +31,11 @@ import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
  *   - An invoice's age is whole days from the day it was created to today, both in the agreement's time zone. An invoice is unpaid when its
  *     installment's balance is above zero, or unknown.
  *   - A job whose total is unknown (an amount unset) is listed with the reason and adds nothing to the company sum, which is then unknown too.
+ *   - An agreement whose ledger cannot be read (loadLedger or jobReceivable throws a RangeError or TypeError: for example a refund above what was
+ *     settled) is one row with the reason "ledger cannot be read", and the company sum is unknown; unpaid-by-age counts its invoices as unpaid.
+ *     Any other error still throws (review round 3).
  *
- * A48a R2: GET /api/margin/by-job (payment.read and cost.read), see its route below. A48a R3, the two timers (W1), from stored events only: GET /api/timers/by-job needs project.read and lists the Pipeline's own scope: every
+ * A48a R2: GET /api/margin/by-job (Owner/Admin only: payment.read, cost.read and the commission lock), see its route below. A48a R3, the two timers (W1), from stored events only: GET /api/timers/by-job needs project.read and lists the Pipeline's own scope: every
  * job that is not deleted (retired ones too), the same rows for every role that may read a project (Pipeline, A27a: job scope narrows writes and
  * amounts, not the list). Minutes only, no money. Also outside /reports, for the same reason as above.
  *   - firstContact: inquiry_received_at to first_contact_at in business minutes, by the Pipeline's own businessMinutesBetween with the company's
@@ -65,14 +69,26 @@ async function invoicedAgreements(c: pg.PoolClient): Promise<InvoicedAgreement[]
   return [...out.values()];
 }
 
+const LEDGER_UNREADABLE = "ledger cannot be read";
+
+/** One agreement's receivable by installment, or null when its stored rows break a ledger rule (a RangeError or TypeError). Other errors throw. */
+async function receivableOf(c: pg.PoolClient, a: InvoicedAgreement): Promise<ReturnType<typeof jobReceivable> | null> {
+  try {
+    const facts = await loadLedger(c, { id: a.agreementId, version_id: a.versionId });
+    return jobReceivable(facts.summary, a.invoices.map((i) => i.kind));
+  } catch (e) {
+    if (e instanceof RangeError || e instanceof TypeError) return null;
+    throw e;
+  }
+}
+
 const cents = (m: Maybe<bigint>): { known: boolean; cents: string | null; reason?: string } => (m.known ? { known: true, cents: m.value.toString() } : { known: false, cents: null, reason: m.reason });
 
 async function receivables(c: pg.PoolClient) {
   const jobs = [];
   let sum: Maybe<bigint> = { known: true, value: 0n };
   for (const a of await invoicedAgreements(c)) {
-    const facts = await loadLedger(c, { id: a.agreementId, version_id: a.versionId });
-    const r = jobReceivable(facts.summary, a.invoices.map((i) => i.kind));
+    const r = await receivableOf(c, a) ?? { total: unknown(LEDGER_UNREADABLE), installments: a.invoices.map((i) => ({ kind: i.kind, balance: unknown(LEDGER_UNREADABLE) })) };
     jobs.push({
       jobId: a.projectId,
       jobNumber: formatJobNumber(a.jobNumber),
@@ -88,7 +104,8 @@ async function receivables(c: pg.PoolClient) {
 
 /**
  * A48a R4, the CPA export: GET /api/reports/cpa-export.csv?from=YYYY-MM-DD&to=YYYY-MM-DD, a cash ledger (no basis parameter: with ledger rows
- * only and no revenue recognition a basis would change nothing). payment.read (Owner/Admin) and the revenue switch (a company total, off by default).
+ * only and no revenue recognition a basis would change nothing). Owner/Admin only (payment.read and the commission lock: it lists deleted jobs'
+ * payments and typed references, which A47 shows to the Owner and Admin alone), and the revenue switch (a company total, off by default).
  * Rows: every payment_event of every agreement (any state, deleted jobs flagged) dated in the period by occurred_on, and every credit memo dated by
  * created_at in its agreement's time zone. Amounts are unsigned cents; the effect columns say which rows move the ledger (cashEffect). An
  * accrual export (deposit liability) is an open item for Carson and the CPA. owner_furnished is not stored, so it reads "unknown".
@@ -140,8 +157,10 @@ async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<{ 
 }
 
 export function registerReportRoutes(api: express.Router, route: Route, binaryRoute: (action: "payment.read", handler: BinaryHandler) => express.RequestHandler, deps: { settingsFor: SettingsFor }): void {
-  // binaryRoute is not route(): the switch is checked before anything is read.
+  // binaryRoute is not route(): the role is checked first, then the switch, before anything is read. A stored Payments Read opens payment.read for
+  // other roles, but the export is Owner/Admin's alone (review round 3).
   api.get("/reports/cpa-export.csv", binaryRoute("payment.read", async (req, a, c) => {
+    if (!canSeeCommission(a as Actor)) throw new HttpError(403, "forbidden", "Your role does not allow this.");
     await requireRevenueTotals(c, a as Actor);
     const from = dayParam(req.query.from, "from");
     const to = dayParam(req.query.to, "to");
@@ -159,7 +178,7 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     };
   }));
 
-  // Per-job rows are Owner/Admin's by payment.read. The company sum is added only when the revenue switch is on for the actor.
+  // Per-job rows follow payment.read (Owner/Admin; a stored Payments Read opens them). The company sum is added only when the revenue switch is on for the actor.
   api.get("/receivables/by-job", route("payment.read", async (_req, actor, c) => {
     const { jobs, sum } = await receivables(c);
     const body: Record<string, unknown> = { jobs };
@@ -170,20 +189,20 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
   api.get("/receivables/unpaid-by-age", route("payment.read", async (_req, _actor, c) => {
     const ages: number[] = [];
     for (const a of await invoicedAgreements(c)) {
-      const facts = await loadLedger(c, { id: a.agreementId, version_id: a.versionId });
-      const r = jobReceivable(facts.summary, a.invoices.map((i) => i.kind));
+      const r = await receivableOf(c, a);
       for (const inv of a.invoices) {
-        const bal = r.installments.find((i) => i.kind === inv.kind)!.balance;
+        const bal = r ? r.installments.find((i) => i.kind === inv.kind)!.balance : unknown(LEDGER_UNREADABLE);
         if (!bal.known || bal.value > 0n) ages.push(inv.ageDays);
       }
     }
     return { body: { buckets: countByAge(ages) } };
   }));
 
-  // A48a R2: margin by job (payment.read and cost.read; review round 2). No company sum. A job is listed when it is not deleted and has an executed agreement.
+  // A48a R2: margin by job, Owner/Admin only (payment.read, cost.read and the commission lock; review rounds 2 and 3). No company sum. A job is listed when it is not deleted and has an executed agreement.
   api.get("/margin/by-job", route("payment.read", async (_req, actor, c) => {
-    // A stored Payments Read opens payment.read for Sales, the Project manager and the General contractor, but a margin row is the contract less the costs.
-    if (!can(actor, "cost.read")) throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    // A stored Payments Read opens payment.read for Sales, the Project manager and the General contractor, but a margin row is the contract less the
+    // costs (the permit fee and card fee, W46) and a profit, which the commission lock keeps with the Owner and Admin.
+    if (!can(actor, "cost.read") || !canSeeCommission(actor)) throw new HttpError(403, "forbidden", "Your role does not allow this.");
     const settings = await deps.settingsFor(c);
     const { rows } = await c.query<{ id: string; job_number: number }>(
       `select p.id, p.job_number from project p

@@ -76,7 +76,7 @@ describe("the ledger rows' follow-up controls", () => {
     const sheet = (ui: Partial<UiState>) => paymentsBag(input(d, { ui: { ...NO_UI, ...ui } }));
     const s = sheet({ sheet: "fol", followFor: id(1), followKind: "failed" });
     expect(s.shp).toMatchObject({ PG63: true, PG64: false });
-    expect(s.pgFx).toMatchObject({ title: "Failed: progress payment, $3,000.00", fail: true, refund: false, reverse: false, btn: "Record failed" });
+    expect(s.pgFx).toMatchObject({ title: "Failed: progress payment, $3,000.00", fail: false, refund: false, reverse: false, btn: "Record failed" });
     const r = sheet({ sheet: "ref", followFor: id(3), followKind: "refund" });
     expect(r.shp).toMatchObject({ PG63: false, PG64: true });
     expect(r.pgFx).toMatchObject({ refund: true, most: "At most $2,000.00", left: "$2,000.00" });
@@ -144,6 +144,26 @@ describe("the follow-up bodies", () => {
     expect(lost.msg).toContain("may or may not have been saved");
     expect(lost.msg).toContain("will not be recorded twice");
     expect(sent.length).toBe(3);
+  });
+
+  it("never sends the design's why, and a 2xx reply that cannot be read is not Recorded", async () => {
+    for (const kind of ["settled", "failed", "released_by_mortgagee"] as const) {
+      const ev0 = kind === "released_by_mortgagee" ? ev(5, "held_by_mortgagee", "final", "3250.00") : events[0]!;
+      const plan = body(env({ followKind: kind, followFor: ev0.id, f: { date: "2026-12-09", why: "The check was returned unpaid" } }, [ev0]));
+      expect(plan.body).not.toHaveProperty("why");
+      expect(plan.body).not.toHaveProperty("reason");
+    }
+    const rev = body(env({ sheet: "ref", followFor: id(3), followKind: "reversal", f: { date: "2026-12-09", why: "Wrong job" } }));
+    expect(rev.body).not.toHaveProperty("why");
+    expect(rev.body).not.toHaveProperty("reason");
+    for (const plan of [body(env({})), rev]) {
+      const out = await runSheet(async () => new Response("<html>200 captive page</html>", { status: 200 }), plan);
+      expect(out.done).toBe(false);
+      expect(out.msg).toContain("may or may not have been saved");
+      expect(out.msg).toContain("will not be recorded twice");
+      expect(JSON.stringify(out)).not.toContain("Recorded");
+      expect(JSON.stringify(out)).not.toContain("captive");
+    }
   });
 });
 

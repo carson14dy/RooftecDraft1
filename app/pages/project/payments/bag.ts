@@ -483,7 +483,8 @@ function followSheet(p: Executed, ui: UiState, busy: boolean, _today: string | n
   return {
     fx: {
       line, title: tp(w.title, inst, dollarText(e.amount)), dateLabel: w.date, note: w.note, btn: busy ? t("Recording…") : w.btn, closeAria,
-      fail: a.kind === "failed", refund: a.kind === "refund", reverse: a.kind === "reversal", left: dollarText(left),
+      // The fail sheet's "What happened" input sends nothing (the server keeps no reason), so it is hidden; the sheet's note says so.
+      fail: false, refund: a.kind === "refund", reverse: a.kind === "reversal", left: dollarText(left),
       revLine: dollarText(left) + t(", the full amount still settled. No reason is kept with the entry."), most: tp("At most {1}", dollarText(left)),
     },
   };

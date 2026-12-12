@@ -252,6 +252,8 @@ function refusal(r: { status: number; body: any }): Outcome {
 export async function runSheet(f: Fetch, plan: Extract<Plan, { ok: true }>): Promise<Outcome> {
   const r = await call(f, plan.method, plan.path, plan.body);
   if (r.status < 200 || r.status >= 300) return refusal(r);
+  // A 2xx whose body cannot be read says nothing about what was applied: never "saved" or "Recorded, but not applied". The key stays, so a retry is not recorded twice.
+  if (r.body?.unreadable) return { done: false, notice: "", msg: String(r.body.message) };
   switch (plan.kind) {
     case "sch":
       return { done: true, notice: t("Schedule saved") };

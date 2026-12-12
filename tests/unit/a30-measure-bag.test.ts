@@ -56,7 +56,7 @@ function sec(o: { id: string; name: string; sq?: string; rise?: string; draft?: 
 const MAY: MayV = { editMeasure: true, recordInspection: true, linkPhoto: true, reportHidden: true, setWaste: true };
 const NO_MAY: MayV = { editMeasure: false, recordInspection: false, linkPhoto: false, reportHidden: false, setWaste: false };
 const mat = (priced: boolean): MaterialV[] => [
-  { key: "shingles", label: "Architectural shingle", basis: "area", quantity: no("coverage not entered"), ...(priced ? { price: { state: "current" as const, unitPrice: "$40.00" }, extended: no("quantity unknown") } : {}) },
+  { key: "shingles", label: "Architectural shingle", basis: "area", quantity: no("coverage not entered"), ...(priced ? { price: { state: "current" as const, unitPrice: "40.00" }, extended: no("quantity unknown") } : {}) },
 ];
 function body(over: Partial<InspectionBody> & { sections?: SectionV[]; amounts?: boolean; supplier?: boolean } = {}): InspectionBody {
   const sections = over.sections ?? [sec({ id: "s1", name: "Main roof", sq: "14.60", rise: "6" }), sec({ id: "s2", name: "Garage", draft: "2.50" })];
@@ -70,7 +70,7 @@ function body(over: Partial<InspectionBody> & { sections?: SectionV[]; amounts?:
     findings: [], hiddenCondition: { current: no("none reported"), history: [] }, waste: { current: no("unknown: no waste entered for this job"), history: [] },
     takeoff: {
       complete: false, warnings: [], materials: mat(!!supplier),
-      lines: sections.map((s) => ({ id: s.id, structureId: s.structureId, name: s.name, scope: s.scope, area: null, draftBeside: null, ...(amounts ? { customerPrice: { cash: s.area.squares.known && s.id === "s1" ? ok("$5,402.00") : no("not priced"), insurance: no("not priced") } } : {}) })),
+      lines: sections.map((s) => ({ id: s.id, structureId: s.structureId, name: s.name, scope: s.scope, area: null, draftBeside: null, ...(amounts ? { customerPrice: { cash: s.area.squares.known && s.id === "s1" ? ok("5402.00") : no("not priced"), insurance: no("not priced") } } : {}) })),
       ...(amounts ? { total: { customerPrice: { cash: no("a section is unknown"), insurance: no("a section is unknown") } } } : {}),
     },
     locked: null, may: MAY, ...rest,
@@ -78,8 +78,8 @@ function body(over: Partial<InspectionBody> & { sections?: SectionV[]; amounts?:
 }
 const LOCKED = {
   versionNumber: 2, acceptedAt: "2026-12-02T18:00:00.000Z",
-  sections: [{ id: "s1", structureId: "st1", name: "Main roof", pitch: ok("6.00"), squares: ok("14.60"), customerPrice: { cash: ok("$5,402.00"), insurance: ok("$5,900.00") } }, { id: "s2", structureId: "st1", name: "Garage", pitch: ok("4.00"), squares: ok("8.20"), customerPrice: { cash: ok("$3,034.00"), insurance: ok("$3,300.00") } }],
-  total: { customerPrice: ok("$8,436.00") },
+  sections: [{ id: "s1", structureId: "st1", name: "Main roof", pitch: ok("6.00"), squares: ok("14.60"), customerPrice: { cash: ok("5402.00"), insurance: ok("5900.00") } }, { id: "s2", structureId: "st1", name: "Garage", pitch: ok("4.00"), squares: ok("8.20"), customerPrice: { cash: ok("3034.00"), insurance: ok("3300.00") } }],
+  total: { customerPrice: ok("8436.00") },
 };
 const input = (over: Partial<MeasureInput> = {}, data: Partial<MeasureInput["data"]> = {}): MeasureInput => ({
   jobId: JOB, role: "owner_admin", timeZone: "America/Chicago", data: { head, inspection: body(), levels: null, canListPhotos: true, ...data }, now: new Date("2026-12-10T16:00:00Z"), offline: false, asOf: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: NO_ACTIONS, ...over,
@@ -133,7 +133,7 @@ describe("draft values are never priced", () => {
     expect(text(g)).not.toMatch(/\$\d/);
     // Even if a server fault sent a number for a section with no measured area, the cell does not show it.
     const faulty = body();
-    faulty.takeoff.lines[1] = { ...faulty.takeoff.lines[1]!, customerPrice: { cash: ok("$925.00"), insurance: ok("$1,000.00") } };
+    faulty.takeoff.lines[1] = { ...faulty.takeoff.lines[1]!, customerPrice: { cash: ok("925.00"), insurance: ok("1000.00") } };
     const g2 = rows(bag({}, { inspection: faulty })).find((r) => r.name === "Garage")!;
     expect(g2.priceT).toBe("unknown · not measured");
     expect(bag({}, { inspection: faulty }).pgTotPrice).toBe("unknown");
@@ -152,6 +152,39 @@ describe("draft values are never priced", () => {
   });
 });
 
+describe("the unlocked takeoff writes the server's plain amounts with $ and thousands (debug lane, 2026-12-12)", () => {
+  // The live server sends "8140.00" and "9250.00" (formatDollars), not "$8,140.00"; the fixtures were pre-formatted and hid it.
+  const plain = (): InspectionBody => {
+    const b = body({ sections: [sec({ id: "s1", name: "Main roof", sq: "22.00", rise: "6" }), sec({ id: "s2", name: "Porch", sq: "3.00", rise: "4" })], supplier: true });
+    b.takeoff.lines = b.takeoff.lines.map((l, n) => ({ ...l, customerPrice: { cash: ok(n === 0 ? "8140.00" : "1110.00"), insurance: ok("1.00") } }));
+    b.takeoff.total = { customerPrice: { cash: ok("9250.00"), insurance: ok("10500.00") } };
+    b.takeoff.materials = [{ ...b.takeoff.materials[0]!, price: { state: "current", unitPrice: "1240.50" }, extended: ok("3721.50") }];
+    b.takeoff.materialsTotal = ok("3721.50");
+    return b;
+  };
+  it("section prices and the total", () => {
+    const b = bag({}, { inspection: plain() });
+    expect(rows(b).map((r) => r.priceT)).toEqual(["$8,140.00", "$1,110.00"]);
+    expect(b.pgTotPrice).toBe("$9,250.00");
+  });
+  it("a material's unit price, its extension and the materials total", () => {
+    const b = bag({}, { inspection: plain() });
+    expect((b.pgTk as Array<Record<string, string>>)[0]).toMatchObject({ up: "$1,240.50", ext: "$3,721.50" });
+    expect(b.pgTkTotal).toBe("$3,721.50");
+  });
+  it("unknown stays unknown, never $0.00", () => {
+    const u = plain();
+    u.takeoff.lines[1] = { ...u.takeoff.lines[1]!, customerPrice: { cash: no("no pitch"), insurance: no("no pitch") } };
+    u.takeoff.total = { customerPrice: { cash: no("a section is unknown"), insurance: no("a section is unknown") } };
+    u.takeoff.materials = [{ ...u.takeoff.materials[0]!, price: { state: "missing" }, extended: no("no price") }];
+    u.takeoff.materialsTotal = no("a line is unknown");
+    const b = bag({}, { inspection: u });
+    expect(rows(b).map((r) => r.priceT)).toEqual(["$8,140.00", "unknown"]);
+    expect(b).toMatchObject({ pgTotPrice: "unknown", pgTkTotal: "unknown" });
+    expect((b.pgTk as Array<Record<string, string>>)[0]).toMatchObject({ up: "unknown: price not entered", ext: "unknown" });
+  });
+});
+
 describe("locked after acceptance", () => {
   const locked = () => bag({}, { inspection: body({ locked: LOCKED }) });
   it("shows the pinned rows and the change-order copy, and no edit control, though the server's `may` would allow an edit", () => {
@@ -165,7 +198,7 @@ describe("locked after acceptance", () => {
     expect(b).toMatchObject({ pgColAct: false, pgSecBtns: false, pgSecAddOn: false, pgCanAnswer: false, pgWasteBtn: false });
   });
   it("writes the server's plain amounts as people write them: $ and thousands (debug lane, 2026-12-12)", () => {
-    // The live server sends "9250.00", not "$9,250.00"; the fixtures above are pre-formatted and hid it.
+    // The live server sends "9250.00", not "$9,250.00"; the fixtures above were pre-formatted and hid it (they now carry the server's plain shape too).
     const l = { ...LOCKED, sections: [{ ...LOCKED.sections[0]!, customerPrice: { cash: ok("9250.00"), insurance: ok("10500.00") } }], total: { customerPrice: ok("9250.00") } };
     const b = bag({}, { inspection: body({ locked: l }) });
     expect(b.pgLockPrice).toBe("$9,250.00");
@@ -221,7 +254,7 @@ describe("the General contractor reads", () => {
     expect(b).toMatchObject({ pgColPrice: false, pgColDiff: true, pgColAct: false, pgReadyOn: false, pgEditOn: false, pgSecBtns: false, pgSecAddOn: false, pgCanAnswer: false, pgReadAnswer: true, pgCanCam: false, pgWasteBtn: false, pgGc: true, pgNotGc: false, pgGridCls: "pg-grid is-one", pgTotPrice: "unknown" });
     expect(rows(b).every((r) => r.priceT === "" || r.priceT.startsWith("unknown ·"))).toBe(true);
     expect(rows(b).every((r) => r.canEdit === false && r.noEdit === true)).toBe(true);
-    expect(text(b)).not.toMatch(/\$5,402/);
+    expect(text(b)).not.toMatch(/5,?402/);
   });
   it("has the hidden-condition button and Add photo only where the server says he may (locked job)", () => {
     const lockedBody = (may: MayV) => gcBody(may, { locked: { ...LOCKED, sections: LOCKED.sections.map(({ customerPrice: _c, ...s }) => s) as never, total: undefined } });

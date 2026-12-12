@@ -144,7 +144,7 @@ test("the Owner measures sections, and every unknown says why, never $0.00", asy
     await expect(rowA).toContainText("6.00/12");
     await expect(rowA).toContainText("Sloped area on the roof");
     await expect(rowA).toContainText("25.00");
-    await expect(rowA).toContainText("9250.00");
+    await expect(rowA).toContainText("$9,250.00");
     // 8.00/12: the footprint is the way it was taken; the customer add-on waits on PRC-3 and the price reads "unknown" with the reason.
     await expect(rowB).toContainText("Footprint");
     await expect(rowB).toContainText("unknown");
@@ -193,7 +193,7 @@ test("at 390 px neither screen scrolls sideways, and the pricebook's controls ar
       // The Measure page is the generated design: its own control sizes are held by the pixel gate and the canvas checks, not here (the Pricebook's too, A43b).
     }
     await page.goto(measurementsPath());
-    await expect(page.locator("tr", { hasText: "A · Main house" }).first()).toContainText("9250.00");
+    await expect(page.locator("tr", { hasText: "A · Main house" }).first()).toContainText("$9,250.00");
   } finally {
     await ctx.close();
   }
@@ -203,7 +203,7 @@ test("the Estimator measures and sees customer prices, but no supplier prices", 
   const { ctx, page } = await signedIn(browser, estimator, 6);
   try {
     await page.goto(measurementsPath());
-    await expect(page.locator("tr", { hasText: "A · Main house" }).first()).toContainText("9250.00");
+    await expect(page.locator("tr", { hasText: "A · Main house" }).first()).toContainText("$9,250.00");
     await expect(page.getByRole("columnheader", { name: "Customer price" })).toBeVisible();
     const takeoff = page.locator("section", { has: page.getByRole("heading", { name: /^Takeoff/ }) });
     await expect(takeoff).not.toContainText("$99.00");

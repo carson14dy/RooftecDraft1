@@ -368,10 +368,10 @@ export function measureBag(i: MeasureInput): Bag {
   return { ...base, ...frame, ...loaded(i, head, inspection) };
 }
 
-/** The cash price of a section's line: the server's text, or unknown. */
+/** The cash price of a section's line: the server's plain dollars ("8140.00") as "$8,140.00", or unknown. */
 function cashOf(cp: NonNullable<TakeoffLineV["customerPrice"]>): string {
   const c = "cash" in cp ? cp.cash : null;
-  return c && c.known ? c.value : t("unknown");
+  return c && c.known ? fileValueText(c.value) : t("unknown");
 }
 
 function frameOf(i: MeasureInput, head: JobHead): Bag {
@@ -602,8 +602,8 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       qT: q.known ? q.value.units : t("unknown"),
       // The unit a product is sold in is not in the response: held.
       unit: "", ps, pc,
-      up: m.price?.unitPrice ?? (m.price?.state === "missing" ? t("unknown: price not entered") : t("unknown")),
-      ext: m.extended === undefined ? t("unknown") : m.extended.known ? m.extended.value : t("unknown"),
+      up: m.price?.unitPrice !== undefined ? fileValueText(m.price.unitPrice) : m.price?.state === "missing" ? t("unknown: price not entered") : t("unknown"),
+      ext: m.extended === undefined ? t("unknown") : m.extended.known ? fileValueText(m.extended.value) : t("unknown"),
     };
   });
 
@@ -664,7 +664,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
     pgTotSq: knownSq.length ? fromHundredths(knownSq.reduce((a, h) => a + h, 0)) : t("unknown"),
     pgTotSub: fu ? t("no sections yet") : unmeasured.length ? tp("{1} not measured", unmeasured.join(", ")) : t("every section measured"),
     pgTotDraft: draftSum.length ? fromHundredths(draftSum.reduce((a, h) => a + h, 0)) : t("none"),
-    pgTotPrice: totalPrice?.known ? totalPrice.value : t("unknown"), pgTotKnown: false, pgTotKnownT: "",
+    pgTotPrice: totalPrice?.known ? fileValueText(totalPrice.value) : t("unknown"), pgTotKnown: false, pgTotKnownT: "",
     pgOutN: allSecs.filter((s) => s.excluded || s.scope.kind === "excluded").length,
     // edges and counts, waste
     pgEdgesOn: true, pgEditOn: edit, pgEdgeGo: act.editEdges, pgEdgeCards: cards, pgEdgeMeta: edgeMeta,
@@ -672,7 +672,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
     // pgWasteBtn is held (false): the board's waste button opens P-72, which lives in the shell template and belongs to A35 (docs/briefs/a30-measure-screen.md). The design draws it for the Owner (`owner`).
     pgWasteChip: { cls: "kit-chip sv-f", label: "", aria: "", go: () => act.openSetting("QTY-3") }, pgWasteBtn: false, pgWasteGo: act.setWaste, pgWasteBtnT: waste ? t("Change waste for this job…") : t("Enter waste for this job…"),
     // takeoff
-    pgTkState: supplier, pgTkCost: supplier, pgTk: tk, pgTkTotal: b.takeoff.materialsTotal && b.takeoff.materialsTotal.known ? b.takeoff.materialsTotal.value : t("unknown"), pgTkKnown: false, pgTkKnownT: "",
+    pgTkState: supplier, pgTkCost: supplier, pgTk: tk, pgTkTotal: b.takeoff.materialsTotal && b.takeoff.materialsTotal.known ? fileValueText(b.takeoff.materialsTotal.value) : t("unknown"), pgTkKnown: false, pgTkKnownT: "",
     pgTkMeta: supplier ? t("Unit prices are internal costs, before rebates and tax. A quantity is unknown until its coverage and the job’s waste are entered.") : t("A quantity is unknown until its coverage and the job’s waste are entered."),
     // ready bar
     pgReadyOn: !gc, pgReadyCls: "pg-rt" + (ready && sectionReady ? " is-ok" : ""), pgReady: ready && sectionReady, pgNotReady: !(ready && sectionReady),

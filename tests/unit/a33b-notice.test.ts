@@ -1,0 +1,333 @@
+import { createHash } from "node:crypto";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  DOCUMENT_TEMPLATES,
+  DOCUMENT_TEMPLATES_ES,
+  DOCUMENT_WORDING_MANIFEST,
+  PENDING_COUNSEL_MARK,
+  RULES_PACK,
+  type S49Block,
+  agreementLines,
+  blankFingerprint,
+  entered,
+  fingerprintMatches,
+  noticeDocument,
+  noticePaper,
+  noticesRequired,
+  parseTemplate,
+  printableText,
+  templateReferences,
+} from "@rooftec/domain/server";
+
+import { type PdfLine, textPdf } from "../../server/pdf";
+import { flat, pdfText } from "../pdf-text";
+
+// A33b1: the cancellation notices printed from the drafted notice templates. Synthetic inputs only.
+
+const AT = "2026-11-07T15:00:00Z";
+const AGREEMENT = "3f2a9c1b-0000-4000-8000-000000000013";
+const hash = (t: string) => createHash("sha256").update(t).digest("hex");
+const S49: S49Block = {
+  legalName: entered("Synthetic Roofing LLC", "company record", AT),
+  address: entered("200 Example St, Sioux Falls, SD 57104", "company record", AT),
+  cityLicense: entered("CL-1234", "company record", AT),
+  exciseLicense: entered("EX-5678", "company record", AT),
+};
+const PAT = entered("Pat Example", "project contact", AT);
+const SAM = entered("Sam Tenant", "project contact", AT);
+const input = (over: Partial<Parameters<typeof noticePaper>[0]> = {}): Parameters<typeof noticePaper>[0] => ({
+  kinds: noticesRequired({ storm: false, insurance: false }).kinds,
+  contractor: S49,
+  companyDisplayName: "Synthetic Roofing",
+  companyPhone: "605-555-0100",
+  companyEmail: "office@example.test",
+  agreementId: AGREEMENT,
+  signers: [PAT],
+  rulesPack: RULES_PACK,
+  hash,
+  ...over,
+});
+const texts = (over?: Parameters<typeof input>[0]) => noticePaper(input(over)).lines.map((l) => l.text);
+const count = (list: readonly string[], text: string) => list.filter((t) => t === text).length;
+/** The PDF pages of a paper, each as its printed lines. */
+function pagesOf(lines: readonly PdfLine[]): string[][] {
+  const raw = Buffer.from(textPdf("notice", lines.map((l) => ({ ...l })))).toString("latin1");
+  return [...raw.matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) => pdfText(Buffer.from(m[1]!, "latin1")));
+}
+
+// Where each reference of the four templates comes from (a: typed agreement document, other shape; b: database, not carried; c: no source).
+// Recorded in docs/tasks/A33b.md; this test fails when a template gains or loses a reference, so the table is kept current.
+type Source = "a" | "b" | "c";
+const SOURCES: Record<string, readonly [Source, string]> = {
+  pending_counsel: ["a", "PENDING_COUNSEL_MARK / agreement-document PENDING_COUNSEL"],
+  company_display_name: ["b", "company.name"],
+  seller_name: ["a", "contractor.legalName"],
+  seller_address: ["a", "contractor.address"],
+  company_phone: ["b", "company_legal_value company_phone"],
+  company_email: ["b", "company_legal_value company_email"],
+  city_licence_number: ["a", "contractor.cityLicense"],
+  state_excise_licence_number: ["a", "contractor.exciseLicense"],
+  agreement_number: ["a", "agreementId / heading.agreementId"],
+  customer_name: ["a", "parties.signers[].name"],
+  cancel_by_date: ["b", "deadline_clock (written at execution; blank at build)"],
+  transaction_date: ["b", "agreement.executed_at (at execution; blank at build)"],
+  emergency_authorization_on_job: ["c", "no D12 record"],
+  issued_with_emergency_authorization: ["c", "no D12 record"],
+  emergency_authorization_number: ["c", "no D12 record"],
+  emergency_authorization_date: ["c", "no D12 record"],
+  storm_notice_required: ["a", "noticesRequired().kinds"],
+  copy_number: ["a", "derived by noticePaper"],
+  copy_number_is_1: ["a", "derived by noticePaper"],
+  document_fingerprint: ["a", "derived by documentFingerprint"],
+  rules_pack_version: ["a", "NoticeDocument.rulesPack / RulesPack.version"],
+  page: ["a", "derived by noticePaper"],
+  pages: ["a", "derived by noticePaper"],
+  // the contract and execution record, for A33b2 and A33b3
+  signers: ["a", "parties.signers"],
+  name: ["a", "parties.signers[].name"],
+  relationship: ["a", "parties.signers[].relationship"],
+  job_number: ["b", "project.job_number"],
+  quote_version_number: ["a", "heading.versionNumber"],
+  quote_approved_on: ["b", "estimate_version approved_at"],
+  quote_fingerprint: ["a", "heading.quoteSha256"],
+  property_address: ["a", "parties.property"],
+  owner_check_source: ["a", "parties.ownerCheck (one string)"],
+  owner_check_date: ["a", "parties.ownerCheck (one string)"],
+  sections: ["a", "scope.sections (strings; CustomerDocument.sections)"],
+  section_name: ["a", "CustomerDocument.sections[].name"],
+  system: ["a", "CustomerDocument.sections[].system"],
+  squares: ["a", "CustomerDocument.sections[].squares"],
+  pitch: ["a", "CustomerDocument.sections[].pitch"],
+  product: ["c", "no product choice on the quote document"],
+  colour: ["c", "no colour choice anywhere"],
+  material_lines: ["c", "no per-agreement material lines"],
+  line_name: ["c", "no per-agreement material lines"],
+  line_detail: ["c", "no per-agreement material lines"],
+  items_to_choose: ["c", "no selection record"],
+  extras_none: ["a", "scope.extras empty"],
+  extras_set: ["a", "scope.extras non-empty"],
+  extras: ["a", "scope.extras"],
+  extra_name: ["a", "scope.extras (name: value string)"],
+  extra_amount: ["a", "scope.extras (name: value string)"],
+  work_not_included: ["a", "scope.workNotIncluded"],
+  item: ["a", "scope.workNotIncluded[]"],
+  reason: ["c", "no reason beside a work-not-included line"],
+  roof_price: ["a", "scope.roof"],
+  extras_total: ["c", "not carried (sum of extras)"],
+  excise_line: ["c", "taxes term only (TAXES_TERM), no amount"],
+  total_price: ["a", "scope.price"],
+  payment_schedule_set: ["b", "payment_schedule (entered after execution, T14)"],
+  installments: ["b", "installment"],
+  installment_name: ["b", "installment.kind"],
+  installment_amount: ["b", "installment amount"],
+  due_upon: ["b", "installment due rule"],
+  estimated_work_days: ["c", "no source"],
+  estimated_completion: ["c", "no source"],
+  permit_fee_treatment: ["c", "no source"],
+  hidden_condition_prices_set: ["c", "PRC-10 unset"],
+  hidden_condition_prices: ["c", "PRC-10 unset"],
+  unit_price: ["c", "PRC-10 unset"],
+  unit: ["c", "PRC-10 unset"],
+  hidden_condition_limit: ["c", "PRC-10 unset"],
+  material_price_change_rule: ["c", "CLK-11 unset"],
+  disposal_treatment: ["c", "no source"],
+  warranty_term: ["b", "company.labor_warranty_years (032)"],
+  manufacturer_registration: ["c", "no source"],
+  storm_answer: ["c", "server passes null (A33c)"],
+  insurance_answer: ["c", "server passes null (A33c)"],
+  insurance_funded: ["c", "server passes null (A33c)"],
+  selection_sheet: ["c", "no selection record"],
+  selection_sheet_date: ["c", "no selection record"],
+  price_valid_until: ["a", "terms[0] (valid_until)"],
+  company_signer_name: ["b", "company_legal_value signer_name; contractor.signature is the joined block"],
+  company_signer_role: ["b", "company_legal_value signer_title; contractor.signature is the joined block"],
+  contract_version_number: ["a", "ExecutionRecord.reference.versionNumber"],
+  contract_fingerprint: ["a", "reference.contractSha256"],
+  notice_d07_fingerprint: ["a", "reference.noticeSha256 (one hash for both forms today)"],
+  notice_d08_fingerprint: ["a", "reference.noticeSha256 (one hash for both forms today)"],
+  sales_talk_language: ["b", "project sales language (058)"],
+  not_owner: ["a", "signers[].relationship"],
+  d07_handed_at: ["c", "no hand-over time per notice form"],
+  d08_handed_at: ["c", "no hand-over time per notice form"],
+  oral_notice_by: ["a", "ExecutionRecord.oralNotice (one string)"],
+  oral_notice_at: ["a", "ExecutionRecord.oralNotice (one string)"],
+  oral_notice_record: ["b", "agreement oral notice columns (013)"],
+  notice_acknowledged_at: ["a", "signers[].acknowledgedAt"],
+  signed_at: ["a", "signers[].signedAt"],
+  signing_method: ["a", "signers[].method"],
+  erecords_consent_state: ["a", "signers[].eRecordsConsent"],
+  executed_copy_delivery: ["b", "delivery rows (014)"],
+  company_signed_at: ["a", "ExecutionRecord.executedAt"],
+  executed_at: ["a", "ExecutionRecord.executedAt"],
+  storm_signing_window_ends: ["b", "deadline_clock sd_signing"],
+  insurer_denial_notified_at: ["c", "no denial record"],
+  storm_denial_window_ends: ["c", "no denial record"],
+  order_hold_release: ["b", "deadline_clock hold"],
+  order_hold_override: ["b", "deadline_clock hold_release"],
+  emergency_authorization: ["c", "no D12 record"],
+  statement_received_at: ["c", "no source"],
+  paper_of_record: ["a", "reference.paperOfRecord"],
+  signed_page_photos: ["c", "no source"],
+  originals_location: ["c", "no source"],
+};
+const MAPPED = ["agreement", "execution_record", "door_to_door_notice", "storm_notice"] as const;
+const namesOf = (source: string) => [...new Set(templateReferences(parseTemplate(source)).map((r) => r.name))].sort();
+
+describe("A33b1: the template references, by source", () => {
+  for (const kind of MAPPED) {
+    it(`${kind}: every reference has a classed source, in English and Spanish alike`, () => {
+      const en = namesOf(DOCUMENT_TEMPLATES[kind]);
+      expect(namesOf(DOCUMENT_TEMPLATES_ES[kind])).toEqual(en);
+      expect(en.filter((n) => !(n in SOURCES))).toEqual([]);
+    });
+  }
+  it("a notice reference that is not class (a) or (b) is one the paper handles as a block that does not apply", () => {
+    for (const kind of ["door_to_door_notice", "storm_notice"] as const) {
+      const c = namesOf(DOCUMENT_TEMPLATES[kind]).filter((n) => SOURCES[n]![0] === "c");
+      expect(c.sort()).toEqual(["emergency_authorization_date", "emergency_authorization_number", "emergency_authorization_on_job", "issued_with_emergency_authorization"].filter((n) => namesOf(DOCUMENT_TEMPLATES[kind]).includes(n)).sort());
+    }
+  });
+});
+
+describe("A33b1: the notice paper", () => {
+  it("one signer, door-to-door only: a cover page and the copy pair, once", () => {
+    const t = texts();
+    expect(t.filter((x) => x === "NOTICE OF CANCELLATION")).toHaveLength(2);
+    expect(t.filter((x) => x.startsWith("Copy ") && x.includes("of 2 for Pat Example."))).toEqual(["Copy 1 of 2 for Pat Example. Keep this copy.", "Copy 2 of 2 for Pat Example. Use this copy if you decide to cancel."]);
+    expect(t.filter((x) => x.startsWith("## Cover") || x.startsWith("Cover page"))).toHaveLength(1);
+    expect(noticePaper(input()).pages).toBe(3);
+    expect(t.join("\n")).not.toContain("Storm damage notice for");
+  });
+
+  it("two signers: a copy pair and a cover page for each, in order", () => {
+    const paper = noticePaper(input({ signers: [PAT, SAM] }));
+    const t = paper.lines.map((l) => l.text);
+    expect(t.filter((x) => x === "NOTICE OF CANCELLATION")).toHaveLength(4);
+    const copies = t.filter((x) => /^Copy \d of 2 for /.test(x));
+    expect(copies).toEqual([
+      "Copy 1 of 2 for Pat Example. Keep this copy.",
+      "Copy 2 of 2 for Pat Example. Use this copy if you decide to cancel.",
+      "Copy 1 of 2 for Sam Tenant. Keep this copy.",
+      "Copy 2 of 2 for Sam Tenant. Use this copy if you decide to cancel.",
+    ]);
+    expect(paper.pages).toBe(6);
+    expect(pagesOf(paper.lines)).toHaveLength(6);
+  });
+
+  it("storm required prints both forms, each as a copy pair per signer; not required prints one", () => {
+    const one = noticePaper(input());
+    const both = noticePaper(input({ kinds: noticesRequired({ storm: true, insurance: false }).kinds, signers: [PAT, SAM] }));
+    expect(one.wording.map((w) => w.kind)).toEqual(["door_to_door_notice"]);
+    expect(both.wording.map((w) => w.kind)).toEqual(["door_to_door_notice", "storm_notice"]);
+    const t = both.lines.map((l) => l.text);
+    expect(t.filter((x) => x.startsWith("Storm damage roofing notice, copy "))).toHaveLength(4);
+    expect(t.filter((x) => x.startsWith("Copy ") && x.includes(" of 2 for "))).toHaveLength(4);
+    expect(both.pages).toBe(12);
+    expect(pagesOf(both.lines)).toHaveLength(12);
+    // the door-to-door cover points to the second notice only when it is required
+    expect(texts().join("\n")).not.toContain("This job also has a second notice");
+    expect(t.join("\n")).toContain("This job also has a second notice");
+  });
+
+  it("puts the practice mark and its meaning on every page, and every page's number in its footer", () => {
+    const paper = noticePaper(input({ kinds: ["door_to_door_notice", "storm_notice"], signers: [PAT, SAM] }));
+    const pages = pagesOf(paper.lines);
+    expect(pages).toHaveLength(12);
+    pages.forEach((page, n) => {
+      const text = flat(page);
+      expect(text, `page ${n + 1}`).toContain(`Rules pack v${RULES_PACK.version}${PENDING_COUNSEL_MARK.en}`);
+      expect(text).toContain("Lines marked pending counsel have not been reviewed by a lawyer yet.");
+      expect(text).toMatch(new RegExp(`Page ${(n % 6) + 1} of 6`));
+    });
+    // the first form's pages start on page boundaries: the cover is the first line of each third page
+    expect(pages[0]![0]).toMatch(/Cover page: your right to cancel/);
+    expect(pages[1]![0]).toMatch(/^Copy 1 of 2/);
+    expect(pages[2]![0]).toMatch(/^Copy 2 of 2/);
+    expect(pages[6]![0]).toMatch(/storm damage right to cancel/);
+  });
+
+  it("prints a value with no source as not set, and the blanks for the dates written at execution", () => {
+    const t = texts({ contractor: { legalName: null, address: null, cityLicense: null, exciseLicense: null }, companyDisplayName: null, companyPhone: null, companyEmail: null }).join("\n");
+    expect(t).toContain("not set");
+    expect(t).toContain("City contractor license: not set · State excise license: not set");
+    expect(t).toContain("Phone not set · Email not set");
+    expect(t).not.toContain("An electronic notice may be sent to");
+    const full = texts().join("\n");
+    expect(full).toContain("City contractor license: CL-1234 · State excise license: EX-5678");
+    expect(full).toContain("An electronic notice may be sent to office@example.test.");
+    // no date is computed: the transaction and cancel-by days are blanks to fill in by hand
+    expect(texts()).toContain("____________________");
+    expect(full).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
+    expect(full).not.toMatch(/\$0\.00|undefined|\[object/);
+  });
+
+  it("prints only what the PDF can print, and never a drafting note or a template tag", () => {
+    const all = texts({ kinds: ["door_to_door_notice", "storm_notice"], signers: [PAT, SAM] });
+    for (const line of all) expect(printableText(line), line).toBe(true);
+    const text = all.join("\n");
+    expect(text).not.toMatch(/\{\{|\}\}|<!--|counsel to confirm|header note|drafting note|outline section/i);
+  });
+
+  it("lists the wording versions used, equal to the manifest's rows with their fingerprints", () => {
+    const paper = noticePaper(input({ kinds: ["door_to_door_notice", "storm_notice"] }));
+    expect(paper.wording).toHaveLength(2);
+    for (const w of paper.wording) {
+      const row = DOCUMENT_WORDING_MANIFEST.find((r) => r.kind === w.kind && r.language === "en")!;
+      expect(w).toEqual({ kind: row.kind, docId: row.docId, language: "en", version: row.version, fingerprint: row.fingerprint });
+      expect(w.fingerprint).toBe(hash(DOCUMENT_TEMPLATES[w.kind]));
+    }
+    expect(paper.wording.map((w) => w.docId)).toEqual(["D07", "D08"]);
+  });
+
+  it("gives each form a printed fingerprint that rebuilds from the text on its pages", () => {
+    const paper = noticePaper(input({ signers: [PAT, SAM] }));
+    const [printed] = paper.printed;
+    expect(printed!.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    const text = paper.lines.map((l) => l.text).join("\n");
+    expect(text).toContain(printed!.fingerprint);
+    expect(blankFingerprint(text, printed!.fingerprint)).not.toContain(printed!.fingerprint);
+    expect(fingerprintMatches("x", "", hash)).toBe(false);
+  });
+
+  it("refuses no signer and no form", () => {
+    expect(() => noticePaper(input({ signers: [] }))).toThrow(/at least one signer/);
+    expect(() => noticePaper(input({ kinds: [] }))).toThrow(/at least one form/);
+  });
+});
+
+describe("A33b1: no value today's notice prints is lost", () => {
+  const old = noticeDocument({ contractor: S49, agreementId: AGREEMENT, versionNumber: 1n, quoteSha256: "5be0c4a1f2d3".padEnd(64, "0"), rulesPack: RULES_PACK });
+  const oldText = agreementLines(old).map((l) => l.text);
+  const fresh = texts().join("\n");
+
+  it("the values the old notice printed from the company, the agreement and the pack are in the new one", () => {
+    const carried = ["Synthetic Roofing LLC", "200 Example St, Sioux Falls, SD 57104", "CL-1234", "EX-5678", AGREEMENT, `v${RULES_PACK.version}`];
+    for (const value of carried) expect(oldText.join("\n"), `old ${value}`).toContain(value);
+    for (const value of [...carried, "I HEREBY CANCEL THIS TRANSACTION.", "(Buyer's signature)"]) expect(fresh, value).toContain(value);
+  });
+
+  it("every old line that is not carried over word for word is replaced by template wording, listed here", () => {
+    const REPLACED: Record<string, string> = {
+      "NOTICE OF CANCELLATION - copy 1 of 2 (keep)": "Copy 1 of 2 for <name>. Keep this copy.",
+      "NOTICE OF CANCELLATION - copy 2 of 2 (to cancel, sign and send)": "Copy 2 of 2 for <name>. Use this copy if you decide to cancel.",
+      "Send to:": "the statutory form's 'TO <seller> AT <address> NOT LATER THAN MIDNIGHT OF'",
+      "Agreement ": "agreement number on the cover page and the page footer (the quote version stays in the PDF's own page footer)",
+      "Transaction date:": "'(Date)' blank above the form",
+      "South Dakota right to cancel:": "the storm notice's seventy-two hours; the door-to-door form's three business days",
+      "Federal right to cancel:": "'WITHIN THREE BUSINESS DAYS FROM THE ABOVE DATE' in the statutory form",
+      "Cancel by:": "'NOT LATER THAN MIDNIGHT OF' blank",
+      "Mailbox rule:": "the storm cover page's mailbox sentence",
+      "Refund after a cancellation:": "'RETURNED WITHIN TEN BUSINESS DAYS' in the statutory form",
+      "Statutory statement (": "the statutory form itself",
+      "I HEREBY CANCEL THIS TRANSACTION.": "the form's own sentence, in bold, without the old \" - pending counsel\" tag (the footer carries the mark)",
+      "(date)": "'(Date)' blanks",
+      "Rules pack v": "the footer's 'Rules pack v<version> (pending counsel)'",
+      "Lines marked pending counsel are not reviewed by counsel and are not final terms.": "'Lines marked pending counsel have not been reviewed by a lawyer yet.'",
+      "City license no.:": "the identity block's 'City contractor license:' line",
+    };
+    const unaccounted = oldText.filter((line) => !fresh.includes(line) && !Object.keys(REPLACED).some((k) => line.startsWith(k) || line.includes(k)));
+    expect(unaccounted).toEqual([]);
+  });
+});

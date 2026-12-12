@@ -57,7 +57,7 @@ Skill stack: Feature build, screen port
     - Before the first push, diff every Index case before and after in the same Chromium.
 - **"Restorable until"** is the server's date, never worked out on the page.
 - **Screen done** (plan 1.5, `:681-683`): the pixel gate at 1440 and 390, the role views (Gabe, Eli, Jaran), an empty company, the loading, unavailable and offline states, and Español (4.1).
-- **Records.** Change note `docs/changes/2026-12-10-a47-index-screen.md`, record `docs/tasks/A47-screen.md`, a CURRENT_STATE line.
+- **Records.** Change note `docs/changes/2026-12-12-a47-index-screen.md`, record `docs/tasks/A47-screen.md`, a CURRENT_STATE line.
 
 ## Acceptance checks
 - [ ] `tests/integration/a47-index-screen.test.ts`:

@@ -1,4 +1,4 @@
-import { formatLongDay } from "@rooftec/domain";
+import { formatLongDay, handoffLabel } from "@rooftec/domain";
 import { useState } from "react";
 
 import { api } from "../../lib/api";
@@ -102,7 +102,7 @@ export function DeliveriesLog({ deliveries, versionNumber, canSend, timeZone, on
                   <textarea className="input" id={`msg-${d.id}`} readOnly value={once.message} rows={4} />
                   {once.uri ? (
                     <a className="btn primary" href={once.uri} data-testid="open-handoff">
-                      {once.uri.startsWith("sms:") ? "Open in Messages" : "Open in Mail"}
+                      {handoffLabel(once.uri)}
                     </a>
                   ) : null}
                 </div>

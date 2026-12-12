@@ -414,3 +414,4 @@ Open items (for Carson unless noted):
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
 - **Sales on Reports (Carson):** the design draws a Sales board, plan :302 says the permission panel; a stored Reports Read gives the design's Sales board, no level gives the panel.
 - **Sample header line before hydration:** the board's sample date line is in the server HTML until hydration hides it, as on Tools and Customers.
+- **Reports Read and the timers:** the design's Sales board draws the person's own first replies; there is no per-person timer answer, so the section reads "Owner only" on a Reports Read.

@@ -58,3 +58,10 @@ Plan A48b (`docs/plan/rooftec-app-plan.md:1839-1844`): ports `Reports`; the Repo
 - [ ] `npm run typecheck`, `npm test`, `words:check`, `port:check`, `secrets:check`, `licenses:check`, `constants:check`.
 - [ ] e2e: the Owner opens `/reports` from the sidebar; receivables, ages, margin ("unknown"), timers and paperwork dates draw from a seeded job; no totals row and the CPA export refused while the switch is off; after turning the switch on, the totals row and the CSV download; five roles with the switch off and on (W3): Owner/Admin full; Sales, Project manager and General contractor with no Reports level get the permission panel, and with a stored Reports Read the Sales board; Crew refused.
 - [ ] CI: pixel gate, canvas checks and integration green on one head; the `reports-*` pictures unchanged.
+
+## Where the build left the closures (engine lane, 2026-12-12, at the done gate; for Carson to overrule)
+- **The reduced board is decided by `may.reports`** (the server's answer on `/api/me/access`: full, read or none), not by each section's 403: `/api/timers/by-job` answers 200 for Sales, so a 403 would not have hidden it. Still no role name in the client.
+- **A Reports Read shows no timers.** The design's Sales board draws the person's own first replies; the timers route lists every job's minutes, not one person's own, so the section reads "Owner only" until a per-person answer exists (open item).
+- **No revenue-switch control on Reports.** The design's Reports board draws none; the switch stays in Settings (A16a). The table's "Show revenue totals: live" means the page obeys it.
+- **The page opens by address.** No sidebar item or live Dashboard link reaches `/reports` yet (open item); the e2e opens it by address.
+- **From/To and the list CSVs** sit in a block the design does not draw (A48a dropped the CPA basis; the design's period sheet has no From and To). Open item.

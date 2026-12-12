@@ -132,7 +132,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     pipeline: "project", appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import", "work-day-proposals": "work_day_proposal",
     watched: "watched_address", // A41: its own line, so other lanes' edits to the lines above do not conflict with it
   };
   const hasProject = new Set<string>();
@@ -285,6 +285,9 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch before tear-off."] })).status).toBeLessThan(300);
     // A32: the General contractor is assigned to this job, so the sweep reads his assigned-job answers (the work order among them) instead of a refusal.
     expect((await w.request(w.ownerA, "POST", `/api/projects/${gabes.projectId}/gc-assignment`, { membershipId: jaran.membershipId })).status).toBe(201);
+    // A36a: the General contractor proposes a work day on his assigned job, so the sweep fills the work-day proposal routes (no amount anywhere).
+    const wdp = await w.request(jaran, "POST", `/api/projects/${gabes.projectId}/work-day-proposals`, { idempotencyKey: key("wdp"), day, note: "Synthetic sweep day" });
+    expect(wdp.status, JSON.stringify(wdp.body)).toBe(201);
     // Four synced photos (one per stage, the Crew member took them), physical completion and a completion certificate.
     for (const stage of ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"]) {
       const id = randomUUID();

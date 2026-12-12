@@ -231,8 +231,8 @@ test("after a version is accepted the lock card shows the change-order copy and 
     await expect(page.getByText(/Measured values behind version 1 are locked/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Quote v1" })).toBeVisible();
     // The Owner reads the amounts on this same job (Jaran's lock card, below, has none).
-    // (The server writes a dollar amount as digits, "9250.00", so the amount itself is what is looked for.)
-    await expect(page.locator("main")).toContainText("9250.00");
+    // (The server writes a dollar amount as digits, "9250.00"; the page draws it as "$9,250.00".)
+    await expect(page.locator("main")).toContainText("$9,250.00");
     await expect(page.getByRole("button", { name: "Add section…" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add structure…" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
@@ -291,7 +291,7 @@ test("Jaran on his assigned job records a hidden condition with a photo and link
     await expect(link).toHaveCount(0);
     await expect(page.getByText(/Recorded by Jaran Tester · 2 photos/)).toBeVisible();
     await expect(page.locator("main")).not.toContainText("$");
-    await expect(page.locator("main")).not.toContainText("9250");
+    await expect(page.locator("main")).not.toContainText("9,250");
     await expect(page.getByRole("button", { name: "Add section…" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Edit / })).toHaveCount(0);
   } finally {
@@ -402,7 +402,7 @@ test("Jaran on a LOCKED job not assigned to him reads the lock card: no price, n
     // The Owner's lock card on the same kind of job carries the amounts (above); his has none.
     await expect(page.locator("main")).toContainText("25.00 billable squares");
     await expect(page.locator("main")).not.toContainText("$");
-    await expect(page.locator("main")).not.toContainText("9250");
+    await expect(page.locator("main")).not.toContainText("9,250");
   } finally {
     await ctx.close();
   }

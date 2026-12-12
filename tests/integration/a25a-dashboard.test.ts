@@ -109,12 +109,12 @@ describe.skipIf(!hasDatabase)("A25a: dashboard cards", () => {
     const list = r.body.projects as Array<{ id: string; jobNumber: string; contractCents: number | null; contractWord: string; step: string; address: string }>;
     expect(list).toHaveLength(6);
     expect(list.slice(0, 2).map((p) => p.id)).toEqual([gabes.projectId, elis.projectId]);
-    expect(list[0]).toMatchObject({ contractCents: Number(gabes.totalCents), contractWord: "$10000.00 contract", step: "agreement" });
+    expect(list[0]).toMatchObject({ contractCents: Number(gabes.totalCents), contractWord: "$10,000.00 contract", step: "agreement" });
     expect(list[1]!.contractCents).toBe(Number(elis.totalCents));
     // The figure is the one the job's own page shows.
     const own = await w.request(w.ownerA, "GET", `/api/projects/${gabes.projectId}/payments`);
     expect(own.body.summary.contract).toBe("10000.00");
-    expect(list[0]!.contractWord).toBe(`$${own.body.summary.contract} contract`);
+    expect(list[0]!.contractWord).toBe("$10,000.00 contract"); // the display word is grouped; the summary field stays plain dollars
     const plain = list.slice(2);
     expect(plain.length).toBe(4);
     for (const p of plain.filter((x) => ids.includes(x.id))) {

@@ -2,6 +2,7 @@ import {
   canonicalJson,
   decodeWorkOrder,
   encodeWorkOrder,
+  formatJobNumber,
   formatSquares,
   quoteFromSnapshot,
   snapshotFromCanonical,
@@ -23,6 +24,7 @@ import { isUuid } from "./db";
 import { type Handler, idParam, oneOf } from "./http";
 import { keyReused } from "./job-documents";
 import { assertGcScope } from "./job-scope";
+import { notify, recipientsOf } from "./notifications";
 import { customerContext, idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 
@@ -125,7 +127,7 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
   }
 
   // ---------- a new version (Owner/Admin) ----------
-  api.post("/projects/:id/work-orders", route("schedule.manage", async (req, _actor, c) => {
+  api.post("/projects/:id/work-orders", route("schedule.manage", async (req, actor, c) => {
     const projectId = idParam(req);
     const b = obj(req.body);
     const key = idempotency(b);
@@ -206,6 +208,24 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
        returning id, number, content_json, request_sha256, created_at`,
       [projectId, agreement[0].id, content.number, head?.id ?? null, contract[0].id, encoded, sha256Hex(encoded), key, requestSha256],
     );
+    // A36a E2: the General contractor assigned to the job is told, in this transaction. No amount, no work order content in the notice.
+    const { rows: gc } = await c.query<{ user_id: string; job_number: number }>(
+      `select m.user_id, p.job_number from project p
+         join project_gc_assignment a on a.project_id = p.id and a.ended_at is null
+         join membership m on m.id = a.membership_id and m.revoked_at is null and m.role = 'general_contractor'
+        where p.id = $1`,
+      [projectId],
+    );
+    if (gc[0]) {
+      const recipients = await recipientsOf(c, actor.companyId, "work_order_published", { only: gc[0].user_id, except: actor.userId });
+      await notify(c, {
+        companyId: actor.companyId,
+        kind: "work_order_published",
+        recipients,
+        subject: { table: "work_order_version", id: rows[0]!.id },
+        payload: { projectId, jobNumber: formatJobNumber(gc[0].job_number), versionNumber: rows[0]!.number },
+      });
+    }
     return { status: 201, body: { workOrder: versionView(rows[0]!) } };
   }));
 
@@ -265,7 +285,9 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
       const { rows } = await c.query<{ id: string }>("select id from crew_member where user_id = $1", [actor.userId]);
       if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
       crewMemberId = rows[0].id;
-      if (!(await isAssigned(c, wo[0].project_id, actor.userId))) throw new HttpError(403, "not_assigned", "This job is no longer assigned to you.");
+      // The General contractor decides his own work order on a job the count rule lets him write (A36a E2); Crew on a job assigned to them.
+      if (actor.role === "general_contractor") await assertGcScope(c, actor, wo[0].project_id);
+      else if (!(await isAssigned(c, wo[0].project_id, actor.userId))) throw new HttpError(403, "not_assigned", "This job is no longer assigned to you.");
     }
 
     const requestSha256 = sha256Hex(canonicalJson({ workOrderVersionId: id, crewMemberId, decision, typedName, reason, onBehalf }));

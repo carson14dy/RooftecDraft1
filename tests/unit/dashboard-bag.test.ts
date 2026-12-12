@@ -26,7 +26,7 @@ const pipeline: PipelineBody = { groups: [
   { key: "lost-dead", label: "Lost & Dead", now: 2, steps: [{ step: "lost-dead", jobs: 2 }] },
 ] };
 const projects: ProjectsBody = { projects: [
-  { id: "11111111-1111-1111-1111-111111111111", jobNumber: "P-1001", address: "1 Test St", unit: null, customer: "Test Customer", step: "quote", lastWorkedAt: "2026-12-09T15:30:00Z", contractCents: 1000000, contractWord: "$10000.00 contract" },
+  { id: "11111111-1111-1111-1111-111111111111", jobNumber: "P-1001", address: "1 Test St", unit: null, customer: "Test Customer", step: "quote", lastWorkedAt: "2026-12-09T15:30:00Z", contractCents: 1000000, contractWord: "$10,000.00 contract" },
   { id: "22222222-2222-2222-2222-222222222222", jobNumber: "P-1002", address: null, unit: null, customer: null, step: "leads", lastWorkedAt: "2026-12-05T15:30:00Z", contractCents: null, contractWord: "unknown" },
   { id: "33333333-3333-3333-3333-333333333333", jobNumber: "P-1003", address: "3 Test St", unit: "Unit 2", customer: "Other", step: "install", lastWorkedAt: "2026-11-12T15:30:00Z", amountsWithheld: true },
 ] };
@@ -92,7 +92,7 @@ describe("dashBag", () => {
     expect(bag.pgTops[5].cls).toBe("sv-p5x");
     expect(bag.pgProjPn).toMatchObject({ ready: true, first: false });
     expect(bag.pgProjSub).toBe("Your last 3");
-    expect(bag.pgProjects.map((p: any) => p.money)).toEqual(["$10000.00 contract", "unknown", "Install"]);
+    expect(bag.pgProjects.map((p: any) => p.money)).toEqual(["$10,000.00 contract", "unknown", "Install"]);
     expect(bag.pgProjects[1]).toMatchObject({ id: "P-1002", noAddr: true, cust: "", go: "/projects/22222222-2222-2222-2222-222222222222" });
     expect(bag.pgProjects.map((p: any) => p.when)).toEqual(["Today", "Sat", "Nov 12"]);
     expect(bag.pgProjects[0].aria).toContain("Last worked Today.");

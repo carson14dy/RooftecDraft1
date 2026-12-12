@@ -139,3 +139,68 @@ describe.skipIf(!hasDatabase)("A48a: receivables by job", () => {
     });
   });
 });
+
+// Review round 1: an invoice's age is whole days from the day it was created to today, both in the agreement's time zone. The invoices'
+// created_at is back-dated (forced past the triggers, as the deleted job above is) to a local time of day that differs from its UTC date
+// at one end of each boundary: ages 30 | 31 and 60 | 61 and 90 | 91.
+describe.skipIf(!hasDatabase)("A48a: unpaid invoices by age, back-dated", () => {
+  let w: World;
+  beforeAll(async () => {
+    w = await paymentApiWorld("a48aage");
+    const backdate = async (agreementId: string, kind: string, days: number, localTime: string) => {
+      const forced = await w.pool.connect();
+      try {
+        await forced.query("set session_replication_role = replica");
+        const r = await forced.query(
+          `update payment_document d set created_at = ((((now() at time zone a.time_zone)::date - $3::int)::text || ' ' || $4)::timestamp) at time zone a.time_zone
+             from agreement a where a.id = d.agreement_id and d.agreement_id = $1 and d.kind = 'invoice' and d.installment_kind = $2`,
+          [agreementId, kind, days, localTime],
+        );
+        expect(r.rowCount, `${kind} ${days}`).toBe(1);
+      } finally {
+        await forced.query("reset session_replication_role");
+        forced.release();
+      }
+    };
+    // Two agreements, three unpaid invoices each (nothing paid): ages 30, 31, 61 and 91, and 60 and 90 beside them.
+    for (const ages of [[30, 31, 61], [91, 90, 60]] as const) {
+      const e = await executedAt(w, "10000.00");
+      expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+      for (const kind of ["deposit", "progress", "final"] as const) expect((await invoice(w, e.agreementId, kind)).status).toBe(201);
+      await backdate(e.agreementId, "deposit", ages[0], "23:30");
+      await backdate(e.agreementId, "progress", ages[1], "00:30");
+      await backdate(e.agreementId, "final", ages[2], "12:00");
+    }
+  }, 240_000);
+  afterAll(async () => w?.close());
+
+  it("buckets the unpaid invoices exactly: 30 in 0-30; 31 and 60 in 31-60; 61 and 90 in 61-90; 91 in 91+", async () => {
+    const r = await w.request(w.ownerA, "GET", "/api/receivables/unpaid-by-age");
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toEqual({
+      buckets: [
+        { key: "0-30", label: "0 to 30 days", count: 1 },
+        { key: "31-60", label: "31 to 60 days", count: 2 },
+        { key: "61-90", label: "61 to 90 days", count: 2 },
+        { key: "91+", label: "91 days or more", count: 1 },
+      ],
+    });
+  });
+
+  it("a paid invoice, however old, is not counted", async () => {
+    const e = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    expect((await invoice(w, e.agreementId, "deposit")).status).toBe(201);
+    expect((await pay(w, e.agreementId, settled("3000.00", "deposit", await today(w)))).status).toBe(201);
+    const forced = await w.pool.connect();
+    try {
+      await forced.query("set session_replication_role = replica");
+      await forced.query("update payment_document set created_at = created_at - interval '120 days' where agreement_id = $1 and kind = 'invoice'", [e.agreementId]);
+    } finally {
+      await forced.query("reset session_replication_role");
+      forced.release();
+    }
+    const r = await w.request(w.ownerA, "GET", "/api/receivables/unpaid-by-age");
+    expect(r.body.buckets.map((b: { count: number }) => b.count)).toEqual([1, 2, 2, 1]);
+  });
+});

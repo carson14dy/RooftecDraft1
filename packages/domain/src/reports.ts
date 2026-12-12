@@ -2,7 +2,7 @@
 // The ledger rules stay in payments.ts: a receivable is read from ledgerSummary's per-installment figures, never recomputed from events.
 import { type InstallmentKind, type LedgerMode, type LedgerSummary, type PaymentEventKind, installmentPaid } from "./payments";
 import { satisfiesGate } from "./evidence";
-import { EXCISE_UNSET_MARGIN } from "./costs";
+import { type CostState, EXCISE_UNSET_MARGIN } from "./costs";
 import { mulDivHalfUp } from "./fixed";
 import { type Cents, HUNDRED_PERCENT, type Percent } from "./units";
 import { type Maybe, known, unknown } from "./unknown";
@@ -109,6 +109,20 @@ export const CPA_EXPORT_COLUMNS: readonly string[] = [
 
 /** A48a R2: the reason the overhead line is unknown while PRC-5 is unset (no rate ships in code). */
 export const OVERHEAD_UNSET_MARGIN = "margin unknown: the overhead percentage is not set (PRC-5)";
+
+/** A48a review round 1: why a job's direct cost is unknown for the margin report while a counted cost line is still only an estimate. */
+export const ESTIMATED_COST_MARGIN = "margin unknown: a cost is still estimated";
+
+/**
+ * The direct cost as the margin report reads it. The margin is an actual one, so a job with any counted cost line still at
+ * "estimated" (its furthest state, after corrections) has no actual direct cost yet: unknown with ESTIMATED_COST_MARGIN, never the
+ * estimate. Committed, invoiced and paid lines count. An already unknown direct cost keeps its own reason. The materials screen's
+ * profit does not use this: it keeps jobDirectCosts as it is.
+ */
+export function actualDirectCost(direct: Maybe<Cents>, lineStates: readonly CostState[]): Maybe<Cents> {
+  if (!direct.known) return direct;
+  return lineStates.includes("estimated") ? unknown(ESTIMATED_COST_MARGIN) : direct;
+}
 
 /** One job's margin, worked out line by line. Every line is a Maybe: unknown with its reason, never 0. */
 export interface JobMargin {

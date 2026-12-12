@@ -58,6 +58,7 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
   let negative: string;
   let deleted: string;
   let noAgreement: string;
+  let estimated: string;
   beforeAll(async () => {
     w = await world("a48am-set", { excise: { rate: percent("2.5"), includeInBase: false } });
     pm = await w.addMember(w.companyA, "project_manager", "pm@company-a.test");
@@ -67,6 +68,11 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
     known = (await executedAt(w, "10000.00")).projectId;
     expect((await cost(w, known, { lineKey: "labor", state: "paid", amount: "6000.00" })).status).toBe(201);
     expect((await permit(w, known, { permitRequired: "yes", status: "pulled", authority: "Synthetic City", fee: "125.00" })).status).toBe(201);
+
+    // Review round 1: the only cost line is an estimated labor line (no permit needed). It is moved up to committed and then paid in the tests.
+    estimated = (await executedAt(w, "10000.00")).projectId;
+    expect((await cost(w, estimated, { lineKey: "labor", state: "estimated", amount: "4000.00" })).status).toBe(201);
+    expect((await permit(w, estimated, { permitRequired: "no", noPermitReason: "Synthetic: no permit" })).status).toBe(201);
 
     // No cost recorded at all: the direct cost is unknown.
     costUnknown = (await executedAt(w, "10000.00")).projectId;
@@ -115,6 +121,27 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
     expect(row.exciseCents).toBe("25000");
   });
 
+  it("a counted cost line still estimated: the direct cost and the margin are unknown with that reason; committed or paid, they are known", async () => {
+    const reason = "margin unknown: a cost is still estimated";
+    const row = rowOf((await byJob(w)).body, estimated)!;
+    expect(row.contractCents).toBe("1000000");
+    expect(row.exciseCents).toBe("25000");
+    expect(row.directCostCents).toBeNull();
+    expect(row.overheadCents).toBeNull();
+    expect(row.marginCents).toBeNull();
+    expect(row.margin).toEqual({ known: false, cents: null, reason });
+    // The same line committed at 4,000.00: direct 4,000.00, overhead 400.00, margin 10,000 - 250 - 4,000 - 400 = 5,350.00.
+    expect((await cost(w, estimated, { lineKey: "labor", state: "committed", amount: "4000.00" })).status).toBe(201);
+    const committed = rowOf((await byJob(w)).body, estimated)!;
+    expect(committed.directCostCents).toBe("400000");
+    expect(committed.margin).toEqual({ known: true, cents: "535000" });
+    // Paid: the same figures.
+    expect((await cost(w, estimated, { lineKey: "labor", state: "paid", amount: "4000.00" })).status).toBe(201);
+    const paid = rowOf((await byJob(w)).body, estimated)!;
+    expect(paid.directCostCents).toBe("400000");
+    expect(paid.margin).toEqual({ known: true, cents: "535000" });
+  });
+
   it("a loss reads as a negative margin: 10,000.00 - 250.00 - 11,000.00 - 1,100.00 = -2,350.00", async () => {
     const row = rowOf((await byJob(w)).body, negative)!;
     expect(row.marginCents).toBe("-235000");
@@ -124,7 +151,7 @@ describe.skipIf(!hasDatabase)("A48a: margin by job, MNY-4 and PRC-5 set", () => 
     const body = (await byJob(w)).body;
     expect(rowOf(body, deleted)).toBeUndefined();
     expect(rowOf(body, noAgreement)).toBeUndefined();
-    expect(body.jobs.map((j: Row) => j.jobId).sort()).toEqual([known, costUnknown, negative].sort());
+    expect(body.jobs.map((j: Row) => j.jobId).sort()).toEqual([known, estimated, costUnknown, negative].sort());
     expect(Object.keys(body)).toEqual(["jobs"]);
   });
 

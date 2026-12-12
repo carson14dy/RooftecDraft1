@@ -42,6 +42,7 @@ function parseCsv(text: string): Row[] {
 describe.skipIf(!hasDatabase)("A48a R4: CPA export", () => {
   let w: World;
   let day: string;
+  let late: { agreementId: string; projectId: string; jobNumber: string; localDay: string; utcDay: string };
   let jobs: Record<"main" | "cancelled" | "deleted" | "edge", { agreementId: string; versionId: string; projectId: string; jobNumber: string }>;
   const others: Member[] = [];
 
@@ -125,6 +126,33 @@ describe.skipIf(!hasDatabase)("A48a R4: CPA export", () => {
       await f2.query("reset session_replication_role");
       f2.release();
     }
+    // Review round 1: a job outside `jobs` (so the per-job reconciliation above is untouched) with a payment whose stored reference holds a
+    // CR LF, and a credit memo back-dated to 23:30 local time on a day whose UTC date is the next day. The audit row counts data rows.
+    const lateSeed = await seed(await executedAt(w, "10000.00"));
+    expect((await pay(w, lateSeed.agreementId, settled("50.00", "deposit", day, { reference: "line one line two" }))).status).toBe(201);
+    const lateInv = await invoice(w, lateSeed.agreementId, "deposit");
+    expect(lateInv.status, JSON.stringify(lateInv.body)).toBe(201);
+    const lateMemo = await w.request(w.ownerA, "POST", `/api/payment-documents/${lateInv.body.document.id}/credit-memos`, { idempotencyKey: key("memo"), amount: "7.00", reason: "Synthetic late memo" });
+    expect(lateMemo.status, JSON.stringify(lateMemo.body)).toBe(201);
+    const localDay = await shift(-7);
+    const f3 = await w.pool.connect();
+    try {
+      await f3.query("set session_replication_role = replica");
+      const u = await f3.query<{ utc: string }>(
+        `update payment_document d set created_at = (($2::date + time '23:30') at time zone a.time_zone)
+           from agreement a where a.id = d.agreement_id and d.agreement_id = $1 and d.kind = 'credit_memo'
+         returning to_char(d.created_at at time zone 'UTC', 'YYYY-MM-DD') as utc`,
+        [lateSeed.agreementId, localDay],
+      );
+      expect(u.rowCount).toBe(1);
+      // The payment API refuses control characters in a reference, so the CR LF is forced into the stored row (a legacy or imported row).
+      const ref = await f3.query("update payment_event set reference = $2 where agreement_id = $1 and reference = 'line one line two'", [lateSeed.agreementId, "line one\r\nline two"]);
+      expect(ref.rowCount).toBe(1);
+      late = { agreementId: lateSeed.agreementId, projectId: lateSeed.projectId, jobNumber: await jobNumber(lateSeed.projectId), localDay, utcDay: u.rows[0]!.utc };
+    } finally {
+      await f3.query("reset session_replication_role");
+      f3.release();
+    }
     jobs = { main, cancelled, deleted, edge };
     for (const j of Object.values(jobs)) j.jobNumber = await jobNumber(j.projectId);
   }, 300_000);
@@ -159,6 +187,25 @@ describe.skipIf(!hasDatabase)("A48a R4: CPA export", () => {
     // Order: event date, then job number.
     const order = rows.map((r) => `${r.event_date} ${r.job_number.padStart(12, "0")}`);
     expect(order).toEqual([...order].sort());
+  });
+
+  it("the audit row counts the data rows, not the lines: a reference holding a CR LF is one row", async () => {
+    const { text, rows } = await wide();
+    const withBreak = rows.filter((r) => r.reference.includes("\r\n"));
+    expect(withBreak).toHaveLength(1);
+    expect(withBreak[0]).toMatchObject({ job_number: late.jobNumber, reference: "line one\r\nline two" });
+    expect(text.split("\r\n").length - 2).toBeGreaterThan(rows.length); // the line count the old audit used overshoots
+    const audit = await w.pool.query("select after from audit_event where after->>'report' = 'cpa-export' order by id desc limit 1");
+    expect(audit.rows[0].after.rows).toBe(rows.length);
+  });
+
+  it("a credit memo made at 23:30 local time is in the period of its local date, not the next day", async () => {
+    expect(late.utcDay, "the memo's UTC date is the next day").not.toBe(late.localDay);
+    const memos = async (d: string) => parseCsv((await get(`?from=${d}&to=${d}`)).body as string).filter((r) => r.row_kind === "credit_memo" && r.job_number === late.jobNumber);
+    const onLocal = await memos(late.localDay);
+    expect(onLocal).toHaveLength(1);
+    expect(onLocal[0]).toMatchObject({ event_date: late.localDay, credited_cents: "700" });
+    expect(await memos(late.utcDay)).toHaveLength(0);
   });
 
   it("per agreement and in total: in minus out is the ledger's collected and the raw SQL sum; credited is the ledger's and the raw SQL sum", async () => {

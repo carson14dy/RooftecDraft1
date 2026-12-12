@@ -1,4 +1,4 @@
-import { businessMinutesBetween, businessTimer, cashEffect, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, type PaymentEventKind, toCsvRow, wallClockTimer } from "@rooftec/domain";
+import { actualDirectCost, businessMinutesBetween, businessTimer, cashEffect, costViews, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, type PaymentEventKind, toCsvRow, wallClockTimer } from "@rooftec/domain";
 import { randomUUID } from "node:crypto";
 import type express from "express";
 import type pg from "pg";
@@ -106,7 +106,7 @@ interface CpaRow {
   mode: LedgerMode | null; payer_type: string | null; tender: string | null; reference: string | null; amount: string;
 }
 
-async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<string> {
+async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<{ csv: string; count: number }> {
   const { rows } = await c.query<CpaRow>(
     `select job_number, deleted, state, installment, row_kind, event_date, mode, payer_type, tender, reference, amount, id from (
        select p.job_number, p.deleted_at is not null as deleted, a.state::text as state,
@@ -136,7 +136,7 @@ async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<st
       amount, fx.direction, fx.collected, fx.credited, "unknown",
     ]));
   }
-  return lines.join("\r\n") + "\r\n";
+  return { csv: lines.join("\r\n") + "\r\n", count: rows.length };
 }
 
 export function registerReportRoutes(api: express.Router, route: Route, binaryRoute: (action: "payment.read", handler: BinaryHandler) => express.RequestHandler, deps: { settingsFor: SettingsFor }): void {
@@ -146,11 +146,11 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     const from = dayParam(req.query.from, "from");
     const to = dayParam(req.query.to, "to");
     if (from > to) throw new HttpError(400, "invalid", "from is on or before to.");
-    const csv = await cpaExport(c, from, to);
+    const { csv, count } = await cpaExport(c, from, to);
     await c.query(
       `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after)
        values (app_company_id(), app_user_id(), 'export', 'export', $1, $2)`,
-      [randomUUID(), JSON.stringify({ report: "cpa-export", from, to, rows: csv.split("\r\n").length - 2 })],
+      [randomUUID(), JSON.stringify({ report: "cpa-export", from, to, rows: count })],
     );
     return {
       body: Buffer.from(csv, "utf8"),
@@ -191,7 +191,9 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     const jobs = [];
     for (const p of rows) {
       const profit = await loadJobProfit(c, p.id);
-      const m = jobMargin({ contract: profit.contract, direct: profit.costs.direct, exciseRate: settings.excise?.rate ?? null, overheadPct: settings.overhead });
+      // An actual margin: a counted cost line still at "estimated" leaves the direct cost unknown (review round 1).
+      const direct = actualDirectCost(profit.costs.direct, costViews(profit.inputs, p.id).lines.map((l) => l.latest));
+      const m = jobMargin({ contract: profit.contract, direct, exciseRate: settings.excise?.rate ?? null, overheadPct: settings.overhead });
       jobs.push({
         jobId: p.id,
         jobNumber: formatJobNumber(p.job_number),

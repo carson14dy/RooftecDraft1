@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { EXCISE_UNSET_MARGIN, type InstallmentAmounts, type LedgerEvent, ledgerSummary, known, unknown } from "../../packages/domain/src";
-import { AGE_BUCKETS, countByAge, jobMargin, jobReceivable, OVERHEAD_UNSET_MARGIN } from "../../packages/domain/src/reports";
+import { actualDirectCost, AGE_BUCKETS, countByAge, ESTIMATED_COST_MARGIN, jobMargin, jobReceivable, OVERHEAD_UNSET_MARGIN } from "../../packages/domain/src/reports";
 import fx09 from "../../fixtures/golden/fx09-installments.json";
 
 // A48a R1: receivables by job and the unpaid-invoices-by-age counts. Synthetic. FX09 holds no figure for an invoiced receivable (its
@@ -165,5 +165,26 @@ describe("A48a jobMargin", () => {
   it("several parts missing: the reason names each, in order", () => {
     const m = jobMargin({ contract: known(1_000_000n), direct: unknown("no cost recorded"), exciseRate: null, overheadPct: null });
     expect(m.margin).toEqual(unknown(`no cost recorded; ${EXCISE_UNSET_MARGIN}; ${OVERHEAD_UNSET_MARGIN}`));
+  });
+});
+
+// A48a review round 1: the margin is an actual one, so a counted cost line still at "estimated" leaves the direct cost unknown.
+describe("A48a actualDirectCost", () => {
+  const EXCISE = 25_000n;
+  const OVERHEAD = 100_000n;
+  it("an estimated line makes the direct cost unknown with the reason, and the margin with it, never the estimate", () => {
+    const d = actualDirectCost(known(600_000n), ["paid", "estimated"]);
+    expect(d).toEqual(unknown(ESTIMATED_COST_MARGIN));
+    expect(ESTIMATED_COST_MARGIN).toBe("margin unknown: a cost is still estimated");
+    const m = jobMargin({ contract: known(1_000_000n), direct: d, exciseRate: EXCISE, overheadPct: OVERHEAD });
+    expect(m.margin).toEqual(unknown(ESTIMATED_COST_MARGIN));
+    expect(m.excise).toEqual(known(25_000n));
+  });
+  it("committed, invoiced and paid lines count: the direct cost stands", () => {
+    expect(actualDirectCost(known(600_000n), ["committed", "invoiced", "paid"])).toEqual(known(600_000n));
+    expect(actualDirectCost(known(600_000n), [])).toEqual(known(600_000n));
+  });
+  it("an already unknown direct cost keeps its own reason", () => {
+    expect(actualDirectCost(unknown("material cost not entered"), ["estimated"])).toEqual(unknown("material cost not entered"));
   });
 });

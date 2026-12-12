@@ -213,6 +213,29 @@ describe.skipIf(!hasDatabase)("A28 S4: history, export and overview", () => {
       expect(((await get(w.ownerA, `/api/projects/${job.projectId}/overview`)).body.file as Array<{ k: string }>).map((r) => r.k)).toContain("Collected");
     });
 
+    it("a stored quote and contract row carries the documentId that /api/documents/:id opens; a row the viewer would not open carries none", async () => {
+      type Doc = { id: string; kind: string; documentId?: string };
+      for (const m of [w.ownerA, pm, sales]) {
+        const docs = (await get(m, `/api/projects/${job.projectId}/overview`)).body.docs as Doc[];
+        for (const kind of ["Quote", "Contract"]) {
+          const row = docs.find((d) => d.kind === kind);
+          expect(row, kind).toBeDefined();
+          expect(row!.documentId, kind).toBeTruthy();
+          expect(row!.documentId, kind).not.toBe(row!.id); // the overview row's id is the version's or the agreement's, not the stored document's
+          const opened = await get(m, `/api/documents/${row!.documentId}`);
+          expect(opened.status, kind).toBe(200);
+          expect((opened.body.document as { id: string }).id).toBe(row!.documentId);
+        }
+        for (const d of docs) {
+          if (d.documentId === undefined) expect((await get(m, `/api/documents/${d.id}`)).status, d.kind).not.toBe(200);
+          else expect((await get(m, `/api/documents/${d.documentId}`)).status, d.kind).toBe(200);
+        }
+      }
+      // The Project manager is held back from the certificate and warranty by the list, so those rows carry none.
+      const pmDocs = (await get(pm, `/api/projects/${job.projectId}/overview`)).body.docs as Doc[];
+      for (const d of pmDocs.filter((x) => x.kind === "Warranty" || x.kind === "Completion certificate")) expect(d.documentId).toBeUndefined();
+    });
+
     it("Sales on another seller's job get no contract amount, no quote or contract document and no amount anywhere in the answer", async () => {
       const other = await w.addMember(w.companyA, "estimator", "sales2-a28ov@company-a.test");
       const r = await get(other, `/api/projects/${job.projectId}/overview`);

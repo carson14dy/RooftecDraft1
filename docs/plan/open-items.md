@@ -347,8 +347,8 @@ A43 (2026-12-09):
 
 ## A34a (engine, 2026-12-10)
 
-- "Send by email" and "Send by text" on an invoice, a receipt and a credit memo stay held in the payments read. The link kind they were waiting for now exists in A38a (branch `claude/a38-link-kinds`, 2026-12-10: `signed_link` carries an invoice, a receipt, a credit memo, a change order, a certificate and a warranty), and A38a holds the controls too. The follow-up after A34a and A38a have both merged un-holds the controls on top of that link kind; A34b and the payments screen then show them. The in-person hand-over the engine already records stays.
-- Unsigned payment-reminder constants (A34a, 2026-12-10): the cadence of 7, 21 and 45 days after the due point, the cap of three and the send hours of 8 a.m. to 8 p.m. Central (draft D21; question 57) have no line in `docs/spec/constants.md`. The engine reports the next reminder day as "not set", makes no draft by itself, and nothing caps hand-drafted reminders meanwhile. Carson signs them as constants. (Calls and texts generally run 8 a.m. to 9 p.m., D11: a different rule, no conflict.)
+- "Send by email" and "Send by text" on an invoice, a receipt and a credit memo are built in A34 (server, 2026-12-10): the payments read carries a `send` entry on a paper only when the send may be used (Owner/Admin; the channel's consent, e-records consent, no stop, no opt-out; not a Spanish sale; an invoice not yet settled), and a send is a delivery whose handoff makes the paper's link and opens the sender's own app. The payments screen places the controls. The in-person hand-over the engine already records stays.
+- Unsigned payment-reminder constants (A34a, 2026-12-10): the cadence of 7, 21 and 45 days after the due point, the cap of three and the send hours of 8 a.m. to 8 p.m. Central (draft D21; question 57) have no line in `docs/spec/constants.md`. The engine reports the next reminder day as "not set", makes no draft by itself, and nothing caps hand-drafted reminders meanwhile. Carson signs them as constants. (Calls and texts generally run 8 a.m. to 9 p.m., D11: a different rule, no conflict.) A34 hours (D11, plan 1.4e): no constant is signed for the 8 a.m. to 9 p.m. hand-over window, so "Send by text" checks no hour meanwhile; Carson signs the hours as a constant.
 - Hand-over hours (A38a, 2026-12-10; D11): the 8 a.m. to 9 p.m. window for a text or an email handed over to a customer has no line in `docs/spec/constants.md` and is not built: a delivery by SMS or email may be handed off at any hour. Unsigned and unbuilt; Carson signs the constant, then a later task adds the check to the handoff.
 - Storm refund constant (A33a, 2026-12-10): the storm-job refund period of SDCL 37-24-51 has no line in `docs/spec/constants.md`, so the storm refund target reads "not set" and only the provisional tenth-business-day date shows. Carson signs the constant.
 - A34b must not print the two invoice sentences that offer a pay link ("Pay now (bank or card) through the pay link" and its mortgage-company twin) until A38b switches the payment service on.
@@ -377,3 +377,15 @@ Questions for Carson:
    **Answered by Carson, 2026-12-10: "2.no, he can read it if he wants but cant change some stuff".** So the General contractor keeps reading call notes and typed text; his lead writes stay refused. No code change. Closed.
 
 Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads the office outlet context as a `Bag` (`useOutletContext<Bag>()`), while `app/routes/_office.tsx` passes `{ bag, m, ...openers }`. The Pipeline therefore reads the context object, not the frame bag, for its shell values.
+
+## A32 screen (2026-12-12)
+
+Open items (for Carson unless noted):
+
+1. **Constant IDs on stored agreements and execution records:** their terms lines print constant IDs, e.g. "(CLK-11)", against the "no constant ID on a customer document" rule. Fixing it needs a template change that moves stored fingerprints, and golden values need Carson's sign-off. The A32 test names those two kinds and fails if another kind gains an ID.
+2. **Certificates and warranties for Sales, the Project manager and Crew:** the engine holds them back (`heldBack`), while the design lets Sales and the Project manager open them. The screen followed the engine.
+3. **The viewer is narrower than the old per-kind routes for the Project manager and Sales** on permit, insurance-paper and "other" job files (the W34 rule, asked on top of the photo right). The cells are named in `OLD_ROUTE_DIFFERS`.
+4. **Send by email and Send by text:** drawn, held until the send sheet (P-31) exists.
+5. **The paper region does not match the design's drawn blocks** (headings, tables, totals). The paper shows the stored file's own lines (coordinator decision a, 2026-12-12). "Screen done for every document kind" is not met.
+6. **The General contractor's certificate and warranty show the customer's own name and the job address,** as the old route did. This is the customer's name, not an owner of record.
+7. **Local only:** `tests/integration/a28-job-files.test.ts`, "round-trips the name…", fails in this container identically on main (an en-dash file name, 400). Not caused by A32; CI is the record.

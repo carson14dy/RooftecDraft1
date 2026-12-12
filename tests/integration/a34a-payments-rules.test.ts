@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { erecordsConsent, localDay, tokenOf } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, invoice, ledger, paymentApiWorld, pay, postSchedule, settled, today } from "./payment-api-helpers";
 import { key } from "./quote-helpers";
@@ -50,7 +51,9 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
         expect(r.payload).toMatchObject({ projectId: e.projectId });
         expect(Object.keys(r.payload).sort()).toEqual(["installment", "jobNumber", "projectId"]);
         expect(keysOf(r.payload).filter((k) => MONEY_KEY.test(k))).toEqual([]);
-        expect(JSON.stringify(r.payload)).not.toMatch(/\$|\d{4}\.\d{2}|000/);
+        // projectId is a random UUID (checked above) and can hold "000" by chance; look for amounts in the other keys only.
+        const { projectId: _id, ...rest } = r.payload;
+        expect(JSON.stringify(rest)).not.toMatch(/\$|\d{4}\.\d{2}|000/);
       }
     });
 
@@ -88,13 +91,170 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
       expect(r.body.reminder.nextDay).toMatchObject({ known: false });
       expect(r.body.reminder.nextDay.reason).toMatch(/not set/);
       expect(Object.keys(r.body.reminder)).toEqual(["nextDay"]);
-      expect(keysOf(r.body).filter((k) => /^(send|mailto|sms|reminderDraft)|byEmail|byText/i.test(k))).toEqual([]);
+      // A34 turns "no send key" into the presence rules (the describe below); a reminder draft and a ready-made link are still nowhere.
+      expect(keysOf(r.body).filter((k) => /^(mailto|sms|reminderDraft)|byEmail|byText/i.test(k))).toEqual([]);
       for (const m of [sales, pm, gc, w.crewA]) {
         const x = await ledger(w, e.projectId, m);
         expect(x.status, m.email).toBe(403);
         expect(JSON.stringify(x.body)).not.toMatch(/reminder/);
       }
     });
+  });
+
+  describe("A34: the send controls on the payments read", () => {
+    type Doc = { id: string; kind: string; installment: string; send?: { text?: { recipients: Array<Record<string, string>> }; email?: { recipients: Array<Record<string, string>> } } };
+    /** A job with an unsettled progress invoice, a settled deposit invoice, its receipt, and a credit memo on the progress invoice. */
+    async function job() {
+      const j = await executedAt(w, "10000.00");
+      expect((await postSchedule(w, j.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+      expect((await invoice(w, j.agreementId, "deposit")).status).toBe(201);
+      expect((await pay(w, j.agreementId, settled("3000.00", "deposit", day))).status).toBe(201);
+      const progress = await invoice(w, j.agreementId, "progress");
+      expect(progress.status).toBe(201);
+      const memo = await w.request(w.ownerA, "POST", `/api/payment-documents/${progress.body.document.id}/credit-memos`, { idempotencyKey: key("credit"), amount: "100.00", reason: "Goodwill adjustment" });
+      expect(memo.status, JSON.stringify(memo.body)).toBe(201);
+      return j;
+    }
+    const docs = async (j: { projectId: string }) => (await ledger(w, j.projectId)).body.documents as Doc[];
+    /** Which channels each paper offers: [kind installment]: channels. */
+    const offered = async (j: { projectId: string }) => Object.fromEntries((await docs(j)).map((d) => [`${d.kind} ${d.installment}`, Object.keys(d.send ?? {}).sort()]));
+    const ALL = { "invoice deposit": [], "receipt deposit": ["text"], "invoice progress": ["text"], "credit_memo progress": ["text"] };
+
+    it("an unsettled invoice, a receipt and a credit memo offer a send by text; a settled invoice offers none; email waits for its e-records consent", async () => {
+      const j = await job();
+      expect(await offered(j)).toEqual(ALL);
+      const progress = (await docs(j)).find((d) => d.kind === "invoice" && d.installment === "progress")!;
+      expect(progress.send).toEqual({ text: { recipients: [{ projectContactId: j.owner.projectContactId, contactPointId: j.owner.phonePointId, name: j.owner.name }] } });
+      expect(keysOf(progress.send).filter((k) => MONEY_KEY.test(k))).toEqual([]);
+      await erecordsConsent(w, j.owner, j.projectId, "email");
+      expect(await offered(j)).toEqual({ "invoice deposit": [], "receipt deposit": ["email", "text"], "invoice progress": ["email", "text"], "credit_memo progress": ["email", "text"] });
+      const mail = (await docs(j)).find((d) => d.kind === "receipt")!.send!.email!;
+      expect(mail.recipients).toEqual([{ projectContactId: j.owner.projectContactId, contactPointId: j.owner.emailPointId, name: j.owner.name }]);
+    }, 120_000);
+
+    it("a consent withdrawn, a stop or a do-not-contact on the channel takes that control away, for each paper, and nothing else", async () => {
+      const j = await job();
+      await erecordsConsent(w, j.owner, j.projectId, "email");
+      const both = { "invoice deposit": [], "receipt deposit": ["email", "text"], "invoice progress": ["email", "text"], "credit_memo progress": ["email", "text"] };
+      const only = (ch: string) => ({ "invoice deposit": [], "receipt deposit": [ch], "invoice progress": [ch], "credit_memo progress": [ch] });
+      expect(await offered(j)).toEqual(both);
+      await w.pool.query("update contact_point set consent_text = false where id = $1", [j.owner.phonePointId]);
+      expect(await offered(j)).toEqual(only("email"));
+      await w.pool.query("update contact_point set consent_text = true where id = $1", [j.owner.phonePointId]);
+      await w.pool.query("update contact_point set consent_email = false where id = $1", [j.owner.emailPointId]);
+      expect(await offered(j)).toEqual(only("text"));
+      await w.pool.query("update contact_point set consent_email = true where id = $1", [j.owner.emailPointId]);
+      expect(await offered(j)).toEqual(both);
+      await w.pool.query("update contact set stop_text_at = now(), stop_text_by = $2 where id = $1", [j.owner.contactId, w.ownerA.userId]);
+      expect(await offered(j)).toEqual(only("email"));
+      await w.pool.query("update contact set stop_text_at = null, stop_text_by = null, stop_email_at = now(), stop_email_by = $2 where id = $1", [j.owner.contactId, w.ownerA.userId]);
+      expect(await offered(j)).toEqual(only("text"));
+      await w.pool.query("update contact set stop_email_at = null, stop_email_by = null where id = $1", [j.owner.contactId]);
+      expect(await offered(j)).toEqual(both);
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${j.projectId}/outcomes`, { kind: "opt_out", note: "Synthetic: asked not to be contacted" })).status).toBe(201);
+      expect(await offered(j)).toEqual({ "invoice deposit": [], "receipt deposit": [], "invoice progress": [], "credit_memo progress": [] });
+      expect(JSON.stringify((await ledger(w, j.projectId)).body)).not.toMatch(/"send"/);
+    }, 120_000);
+
+    it("a Spanish sale offers no send until the Spanish papers are built", async () => {
+      const j = await job();
+      expect(Object.values(await offered(j)).flat()).not.toEqual([]);
+      await w.pool.query("update project set sales_language = 'es' where id = $1", [j.projectId]);
+      expect(Object.values(await offered(j)).flat()).toEqual([]);
+    }, 120_000);
+
+    it("an invoice settled by a payment offers no send, and Sales, a Project manager, a General contractor and Crew read no payments page at all", async () => {
+      const j = await job();
+      expect((await pay(w, j.agreementId, settled("4000.00", "progress", day))).status).toBe(201);
+      expect(await offered(j)).toMatchObject({ "invoice progress": [] });
+      for (const m of [sales, pm, gc, w.crewA]) expect((await ledger(w, j.projectId, m)).status, m.email).toBe(403);
+    }, 120_000);
+
+    /** Queue a send of the job's unsettled progress invoice by `channel` to the owner's point, approved if it needs it. */
+    async function queued(j: Awaited<ReturnType<typeof job>>, channel: "sms_carson_phone" | "email_carson_mailbox") {
+      const progress = (await docs(j)).find((d) => d.kind === "invoice" && d.installment === "progress")!;
+      const to = (channel === "sms_carson_phone" ? progress.send!.text! : progress.send!.email!).recipients[0]!;
+      const made = await w.request(w.ownerA, "POST", "/api/deliveries", {
+        idempotencyKey: key("dlv"), mode: "manual", purpose: "invoice", paymentDocumentId: progress.id, linkExpiresOn: await localDay(w, 7),
+        recipients: [{ projectContactId: to.projectContactId, channel, contactPointId: to.contactPointId }],
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      const d = made.body.deliveries[0];
+      if (d.status === "draft") expect((await w.request(w.ownerA, "POST", `/api/deliveries/${d.id}/approve`, {})).status).toBe(200);
+      return d.id as string;
+    }
+
+    it("a send records the hand-over with the paper's link and the number, and sends nothing: the sender's own app opens", async () => {
+      const j = await job();
+      const id = await queued(j, "sms_carson_phone");
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+      expect(h.status, JSON.stringify(h.body)).toBe(200);
+      expect(h.body.status).toBe("handed");
+      expect(h.body.uri).toMatch(new RegExp(`^sms:${j.owner.phone}\\?body=`));
+      expect(tokenOf(h.body)).toMatch(/\S+/);
+      const row = (await w.pool.query("select status, link_id, sent_at, recipient_snapshot from delivery where id = $1", [id])).rows[0];
+      expect(row).toMatchObject({ status: "handed", sent_at: null, recipient_snapshot: j.owner.phone });
+      expect(row.link_id).toMatch(/\S+/);
+      const link = (await w.pool.query("select purpose, files from signed_link where id = $1", [row.link_id])).rows[0];
+      expect(link.purpose).toBe("documents");
+      expect(link.files).toEqual([{ kind: "invoice", sha256: expect.any(String) }]);
+      // The limit of this check: the app has no mailer or SMS client, so there is nothing to stub; a hand-over only opens the sender's
+      // own app. "Nothing went out" is therefore the delivery staying handed and never reaching 'sent' by itself.
+      expect((await w.pool.query("select count(*)::int as n from delivery where id = $1 and status = 'sent'", [id])).rows[0].n).toBe(0);
+    }, 120_000);
+
+    it("an email send builds a mailto: link with the address, the encoded subject and the message with the paper's link, records the hand-over, and sends nothing", async () => {
+      const j = await job();
+      await erecordsConsent(w, j.owner, j.projectId, "email");
+      const id = await queued(j, "email_carson_mailbox");
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+      expect(h.status, JSON.stringify(h.body)).toBe(200);
+      expect(h.body.status).toBe("handed");
+      const uri = new URL(h.body.uri as string);
+      expect(uri.protocol).toBe("mailto:");
+      expect(h.body.uri).toMatch(new RegExp(`^mailto:${j.owner.email.replace(/\./g, "\\.")}\\?subject=[^&]+&body=`));
+      const subject = uri.searchParams.get("subject")!;
+      const body = uri.searchParams.get("body")!;
+      expect(subject).toMatch(/\S/);
+      expect(body).toBe(h.body.message);
+      const token = tokenOf(h.body);
+      expect(body).toContain(`#t=${token}`);
+      expect(uri.searchParams.get("bcc")).toBeNull();
+      const row = (await w.pool.query("select status, link_id, sent_at, recipient_snapshot, message_text from delivery where id = $1", [id])).rows[0];
+      expect(row).toMatchObject({ status: "handed", sent_at: null, recipient_snapshot: j.owner.email });
+      expect(row.message_text).not.toContain(token);
+      const link = (await w.pool.query("select purpose, files from signed_link where id = $1", [row.link_id])).rows[0];
+      expect(link.purpose).toBe("documents");
+      expect(link.files).toEqual([{ kind: "invoice", sha256: expect.any(String) }]);
+      // The app has no mailer or SMS client to stub; a hand-over only opens the sender's own app. "Nothing went out" is the delivery
+      // staying handed, never 'sent' by itself.
+      expect((await w.pool.query("select count(*)::int as n from delivery where id = $1 and status = 'sent'", [id])).rows[0].n).toBe(0);
+    }, 120_000);
+
+    it("an address that could add a recipient or header offers no email control, and a hand-over to one is refused before any link exists", async () => {
+      const j = await job();
+      await erecordsConsent(w, j.owner, j.projectId, "email");
+      const hostile = "a@b.com?bcc=x@y.example";
+      // The address is changed on the contact point before the send is queued (a queued delivery's recipient never changes).
+      await w.pool.query("update contact_point set normalized = $2 where id = $1", [j.owner.emailPointId, hostile]);
+      expect(Object.keys((await docs(j)).find((d) => d.kind === "invoice" && d.installment === "progress")!.send ?? {})).toEqual(["text"]);
+      const progress = (await docs(j)).find((d) => d.kind === "invoice" && d.installment === "progress")!;
+      const made = await w.request(w.ownerA, "POST", "/api/deliveries", {
+        idempotencyKey: key("dlv"), mode: "manual", purpose: "invoice", paymentDocumentId: progress.id, linkExpiresOn: await localDay(w, 7),
+        recipients: [{ projectContactId: j.owner.projectContactId, channel: "email_carson_mailbox", contactPointId: j.owner.emailPointId }],
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      const id = made.body.deliveries[0].id as string;
+      if (made.body.deliveries[0].status === "draft") expect((await w.request(w.ownerA, "POST", `/api/deliveries/${id}/approve`, {})).status).toBe(200);
+      const linkCount = async () => (await w.pool.query("select count(*)::int as n from signed_link where project_id = $1", [j.projectId])).rows[0].n as number;
+      const linksBefore = await linkCount();
+      const h = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+      expect(h.status, JSON.stringify(h.body)).toBe(409);
+      expect(JSON.stringify(h.body)).toContain("unsafe_recipient");
+      const row = (await w.pool.query("select status, link_id from delivery where id = $1", [id])).rows[0];
+      expect(row).toMatchObject({ status: "queued", link_id: null });
+      expect(await linkCount()).toBe(linksBefore);
+    }, 120_000);
   });
 
   describe("role lines on the payments read (plan A34, sixth round; also covered in a15-job-scope and t14-permissions)", () => {

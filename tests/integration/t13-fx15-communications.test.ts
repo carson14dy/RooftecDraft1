@@ -206,6 +206,43 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       expect(rows[0].n).toBe(1);
     });
 
+    // A34 review, round 2: the recipient allow-list guards every hand-over, the agreement's included.
+    async function queuedAgreementEmail(address: string) {
+      const p = await approvedProject(w, false);
+      const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+      await erecordsConsent(w, p.owner, p.projectId, "email");
+      await w.pool.query("update contact_point set normalized = $2, value = $2 where id = $1", [p.owner.emailPointId, address]);
+      const [d] = await queue(w, {
+        purpose: "agreement",
+        versionId: p.versionId,
+        agreementId: agreement.id,
+        recipients: [{ projectContactId: p.owner.projectContactId, channel: "email_carson_mailbox", contactPointId: p.owner.emailPointId }],
+        linkExpiresOn: await localDay(w, 7),
+      });
+      return { ...p, delivery: d! };
+    }
+
+    it("an agreement hand-over to an address that could add a recipient is refused 409 unsafe_recipient, stays queued, and makes no link", async () => {
+      const q = await queuedAgreementEmail("a@b.com?bcc=x@y.example");
+      const linksBefore = (await w.pool.query("select count(*)::int as n from signed_link where project_id = $1", [q.projectId])).rows[0].n as number;
+      const h = await handoff(q.delivery.id);
+      expect([h.status, h.body.error], JSON.stringify(h.body)).toEqual([409, "unsafe_recipient"]);
+      expect((await w.pool.query("select status, link_id from delivery where id = $1", [q.delivery.id])).rows[0]).toEqual({ status: "queued", link_id: null });
+      expect((await w.pool.query("select count(*)::int as n from signed_link where project_id = $1", [q.projectId])).rows[0].n).toBe(linksBefore);
+    });
+
+    it("an agreement hand-over to an address with an apostrophe builds the mailto: link and records the hand-over", async () => {
+      const address = "o'brien@example.com";
+      const q = await queuedAgreementEmail(address);
+      const h = await handoff(q.delivery.id);
+      expect(h.status, JSON.stringify(h.body)).toBe(200);
+      expect(h.body.status).toBe("handed");
+      expect(h.body.uri).toMatch(/^mailto:o'brien@example\.com\?subject=[^&]+&body=/);
+      expect(new URL(h.body.uri as string).searchParams.get("body")).toBe(h.body.message);
+      expect((await w.pool.query("select status, recipient_snapshot from delivery where id = $1", [q.delivery.id])).rows[0]).toEqual({ status: "handed", recipient_snapshot: address });
+      expect(await linksFor(q.delivery.id)).toBe(1);
+    });
+
     it("a handed message confirmed sent after its version gets a newer version, or another version is accepted, records sent; the version is not issued", async () => {
       // A quote SMS, handed; then v2 is prepared before Carson confirms the send.
       const p = await approvedProject(w, false);

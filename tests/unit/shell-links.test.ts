@@ -62,8 +62,8 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(newAddress("Tools", "#tool-inbox")).toBe("/tools/inbox");
   });
 
-  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, Tools, A21, and Team Hub with Customers and the customer panel, A45; People keeps its old address, the job's Overview, A28, its Measure tab, A30, the job's Lead, A29, its Quote, A31a, its Materials tab, A35a, and the Index, A47)", () => {
-    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Lead", "Project-Measure", "Project-Materials", "Index"]);
+  it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, Tools, A21, and Team Hub with Customers and the customer panel, A45; People keeps its old address, the job's Overview, A28, its Measure tab, A30, the job's Lead, A29, its Quote, A31a, and its Materials tab, A35a)", () => {
+    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Lead", "Project-Measure", "Project-Materials", "Document", "Index"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");
@@ -77,7 +77,6 @@ describe("the address map (app/shell/links.ts)", () => {
       // The old screen exists in the production route table (its first segment is a route there).
       expect(seg === "" || routes.includes(`route("${seg}`) || routes.includes(`route("${seg}/`), `${href} -> ${to}`).toBe(true);
     }
-    expect(shellHref("Index")).toBe("/index"); // A47: the Index is replaced, its link leads to /index
     expect(shellHref("Artboard-brj7")).toBe("/"); // A25a: the Dashboard is replaced, its link leads to /
     // A27a: the Pipeline is replaced; the Dashboard strip's links keep their fragment, which the page reads (app/pages/pipeline/Pipeline.tsx, readHash).
     expect(shellHref("Pipeline")).toBe("/pipeline");
@@ -93,6 +92,10 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(shellHref("TeamHub")).toBe("/team");
     expect(shellHref("TeamHub-Customers")).toBe("/team/customers");
     expect(shellHref("CustomerDrawer", "#customer=c-1")).toBe("/team/customers?customer=c-1");
+    // A32: the stored document is replaced; its link leads to /documents/:id (the page reads `from` from its own query, never from the design's fragment).
+    expect(shellHref("Document", "#doc=d-1&from=Survey2-Quote.dc.html")).toBe("/documents/d-1");
+    expect(shellHref("Document")).toBe("/pipeline");
+    expect(shellHref("Index")).toBe("/index"); // A47: the Index is replaced, its link leads to /index
     expect(shellHref("TeamHub-People")).toBe(OLD["TeamHub-People"]);
     expect(OLD["TeamHub-People"]).toBe("/planned/team");
     // A28: the Overview is replaced, so its link leads to /projects/:id; the other job tabs lead to the old screen of that job (a link without a job: the Pipeline).
@@ -184,7 +187,7 @@ describe("the office layout reads the viewer once (app/routes/_office.tsx)", () 
     expect(shouldRevalidate({ ...(base as object), formMethod: "POST" } as never)).toBe(true);
   });
 
-  it("only the office layout reads the viewer source; pages read it from the layout (useViewer)", () => {
+  it("only the office layout and the bare Document route (A32, brief decision 7: no routed layout is both bare and viewer-aware) read the viewer source; pages read it from the layout (useViewer)", () => {
     const hits: string[] = [];
     const walk = (rel: string) => {
       for (const n of readdirSync(path.join(ROOT, rel))) {
@@ -194,7 +197,7 @@ describe("the office layout reads the viewer once (app/routes/_office.tsx)", () 
       }
     };
     walk("app");
-    expect(hits).toEqual(["app/routes/_office.tsx"]);
+    expect(hits).toEqual(["app/routes/_office.tsx", "app/routes/document.tsx"]);
   });
   it("a Team Hub conversation link keeps its old address until A44b; the Team Hub itself opens Customers (A45)", () => {
     expect(shellHref("TeamHub", "#chat=everyone")).toBe(OLD.TeamHub);

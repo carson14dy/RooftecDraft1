@@ -92,3 +92,27 @@ describe("A48a R3: timers", () => {
     expect(businessTimer(d("2026-03-06T22:30:00Z"), d("2026-03-09T14:15:00Z"), bad)).toEqual({ recorded: false, label: "not recorded" });
   });
 });
+
+// A48a R4: which rows of the CPA export move the ledger. Synthetic.
+import { cashEffect, collectedDirection, CPA_EXPORT_COLUMNS } from "../../packages/domain/src/reports";
+
+describe("A48a R4: cash effect of an export row", () => {
+  it("manual settled is in; manual refund and reversal are out", () => {
+    expect(collectedDirection("settled", "manual")).toBe("in");
+    expect(collectedDirection("refund", "manual")).toBe("out");
+    expect(collectedDirection("reversal", "manual")).toBe("out");
+  });
+  it("pending, failed, held, released and every simulated row move no money", () => {
+    for (const k of ["pending", "failed", "held_by_mortgagee", "released_by_mortgagee"] as const) expect(collectedDirection(k, "manual"), k).toBeNull();
+    for (const k of ["settled", "refund", "reversal", "pending"] as const) expect(collectedDirection(k, "simulated"), k).toBeNull();
+  });
+  it("collected carries the unsigned amount only with a direction; a credit memo carries credited only", () => {
+    expect(cashEffect({ rowKind: "refund", mode: "manual", amount: 50000n })).toEqual({ direction: "out", collected: 50000n, credited: null });
+    expect(cashEffect({ rowKind: "settled", mode: "simulated", amount: 50000n })).toEqual({ direction: null, collected: null, credited: null });
+    expect(cashEffect({ rowKind: "credit_memo", mode: null, amount: 10000n })).toEqual({ direction: null, collected: null, credited: 10000n });
+  });
+  it("the header is fixed", () => {
+    expect(CPA_EXPORT_COLUMNS[0]).toBe("job_number");
+    expect(CPA_EXPORT_COLUMNS).toHaveLength(15);
+  });
+});

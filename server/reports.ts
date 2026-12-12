@@ -1,12 +1,14 @@
-import { businessMinutesBetween, businessTimer, countByAge, formatJobNumber, type InstallmentKind, jobReceivable, type Maybe, wallClockTimer } from "@rooftec/domain";
+import { businessMinutesBetween, businessTimer, cashEffect, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobReceivable, type LedgerMode, type Maybe, type PaymentEventKind, toCsvRow, wallClockTimer } from "@rooftec/domain";
+import { randomUUID } from "node:crypto";
 import type express from "express";
 import type pg from "pg";
 
-import { type Action } from "./authorize";
+import { type Action, type Actor, HttpError } from "./authorize";
+import type { BinaryHandler } from "./buildings/routes";
 import { type Handler } from "./http";
 import { hoursOf } from "./inquiries";
 import { loadLedger } from "./payment-ledger";
-import { revenueTotalsOn } from "./visibility";
+import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
 
 /**
  * A48a R1, the money reports (plan A48a; W8): receivables by job and unpaid invoices by age. Both need `payment.read` (Owner or Admin).
@@ -82,7 +84,79 @@ async function receivables(c: pg.PoolClient) {
   return { jobs, sum };
 }
 
-export function registerReportRoutes(api: express.Router, route: Route): void {
+/**
+ * A48a R4, the CPA export: GET /api/reports/cpa-export.csv?from=YYYY-MM-DD&to=YYYY-MM-DD, a cash ledger (no basis parameter: with ledger rows
+ * only and no revenue recognition a basis would change nothing). payment.read (Owner/Admin) and the revenue switch (a company total, off by default).
+ * Rows: every payment_event of every agreement (any state, deleted jobs flagged) dated in the period by occurred_on, and every credit memo dated by
+ * created_at in its agreement's time zone. Amounts are unsigned cents; the effect columns say which rows move the ledger (cashEffect). An
+ * accrual export (deposit liability) is an open item for Carson and the CPA. owner_furnished is not stored, so it reads "unknown".
+ */
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+function dayParam(raw: unknown, name: string): string {
+  const m = typeof raw === "string" ? DAY.exec(raw) : null;
+  const d = m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+  if (!m || !d || d.toISOString().slice(0, 10) !== raw) throw new HttpError(400, "invalid", `${name} is a day as YYYY-MM-DD.`);
+  return raw as string;
+}
+
+interface CpaRow {
+  job_number: number; deleted: boolean; state: string; installment: string | null; row_kind: PaymentEventKind | "credit_memo"; event_date: string;
+  mode: LedgerMode | null; payer_type: string | null; tender: string | null; reference: string | null; amount: string;
+}
+
+async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<string> {
+  const { rows } = await c.query<CpaRow>(
+    `select job_number, deleted, state, installment, row_kind, event_date, mode, payer_type, tender, reference, amount, id from (
+       select p.job_number, p.deleted_at is not null as deleted, a.state::text as state,
+              payment_event_installment(e.company_id, e.id)::text as installment, e.kind::text as row_kind,
+              to_char(e.occurred_on, 'YYYY-MM-DD') as event_date, e.capability_mode::text as mode, e.payer_type::text as payer_type,
+              e.tender, e.reference, e.amount_cents::text as amount, e.id::text as id
+         from payment_event e
+         join agreement a on a.company_id = e.company_id and a.id = e.agreement_id
+         join project p on p.company_id = a.company_id and p.id = a.project_id
+        where e.company_id = app_company_id() and e.occurred_on between $1::date and $2::date
+       union all
+       select p.job_number, p.deleted_at is not null, a.state::text, d.installment_kind::text, 'credit_memo',
+              to_char((d.created_at at time zone a.time_zone)::date, 'YYYY-MM-DD'), null, null, null, null, d.amount_cents::text, d.id::text
+         from payment_document d
+         join agreement a on a.company_id = d.company_id and a.id = d.agreement_id
+         join project p on p.company_id = a.company_id and p.id = a.project_id
+        where d.company_id = app_company_id() and d.kind = 'credit_memo' and (d.created_at at time zone a.time_zone)::date between $1::date and $2::date
+     ) x order by event_date, job_number, id`,
+    [from, to],
+  );
+  const lines = [toCsvRow(CPA_EXPORT_COLUMNS)];
+  for (const r of rows) {
+    const amount = BigInt(r.amount);
+    const fx = cashEffect({ rowKind: r.row_kind, mode: r.mode, amount });
+    lines.push(toCsvRow([
+      formatJobNumber(r.job_number), r.deleted ? "yes" : "no", r.state, r.installment, r.row_kind, r.event_date, r.mode, r.payer_type, r.tender, r.reference,
+      amount, fx.direction, fx.collected, fx.credited, "unknown",
+    ]));
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+export function registerReportRoutes(api: express.Router, route: Route, binaryRoute: (action: "payment.read", handler: BinaryHandler) => express.RequestHandler): void {
+  // binaryRoute is not route(): the switch is checked before anything is read.
+  api.get("/reports/cpa-export.csv", binaryRoute("payment.read", async (req, a, c) => {
+    await requireRevenueTotals(c, a as Actor);
+    const from = dayParam(req.query.from, "from");
+    const to = dayParam(req.query.to, "to");
+    if (from > to) throw new HttpError(400, "invalid", "from is on or before to.");
+    const csv = await cpaExport(c, from, to);
+    await c.query(
+      `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after)
+       values (app_company_id(), app_user_id(), 'export', 'export', $1, $2)`,
+      [randomUUID(), JSON.stringify({ report: "cpa-export", from, to, rows: csv.split("\r\n").length - 2 })],
+    );
+    return {
+      body: Buffer.from(csv, "utf8"),
+      contentType: "text/csv; charset=utf-8",
+      headers: { "Content-Disposition": `attachment; filename="cpa-export-${from}-to-${to}.csv"`, "Cache-Control": "no-store" },
+    };
+  }));
+
   // Per-job rows are Owner/Admin's by payment.read. The company sum is added only when the revenue switch is on for the actor.
   api.get("/receivables/by-job", route("payment.read", async (_req, actor, c) => {
     const { jobs, sum } = await receivables(c);

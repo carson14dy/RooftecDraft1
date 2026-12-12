@@ -1,6 +1,7 @@
 // A48a (plan A48a; W8; invariants 6 and 10): the pure maths behind the Reports routes. No I/O, integer cents in bigint.
 // The ledger rules stay in payments.ts: a receivable is read from ledgerSummary's per-installment figures, never recomputed from events.
-import { type InstallmentKind, type LedgerSummary, installmentPaid } from "./payments";
+import { type InstallmentKind, type LedgerMode, type LedgerSummary, type PaymentEventKind, installmentPaid } from "./payments";
+import { satisfiesGate } from "./evidence";
 import type { Cents } from "./units";
 import { type Maybe, known, unknown } from "./unknown";
 
@@ -74,3 +75,32 @@ export function businessTimer(start: Date | null, end: Date | null, between: (fr
   if (!start || !end || end.getTime() < start.getTime()) return NOT_RECORDED;
   try { return { recorded: true, minutes: between(start, end) }; } catch (e) { if (e instanceof RangeError) return NOT_RECORDED; throw e; }
 }
+
+/**
+ * A48a R4, the CPA export (a cash ledger). Which payment rows move money in the ledger: only manual-mode settled (in) and refund or
+ * reversal (out), exactly the rows ledgerSummary's collected adds up (payments.ts). Pending, failed, held, released and simulated rows
+ * move none, so they carry no collected figure. A credit memo is not a payment event: it carries a credited figure instead.
+ */
+export type CollectedDirection = "in" | "out";
+
+export function collectedDirection(kind: PaymentEventKind, mode: LedgerMode): CollectedDirection | null {
+  if (!satisfiesGate(mode)) return null;
+  if (kind === "settled") return "in";
+  if (kind === "refund" || kind === "reversal") return "out";
+  return null;
+}
+
+/** One export row's effect cells: collected (with its direction) for a payment row, credited for a credit memo, otherwise both empty. */
+export interface CashEffect { readonly direction: CollectedDirection | null; readonly collected: Cents | null; readonly credited: Cents | null }
+
+export function cashEffect(row: { readonly rowKind: PaymentEventKind | "credit_memo"; readonly mode: LedgerMode | null; readonly amount: Cents }): CashEffect {
+  if (row.rowKind === "credit_memo") return { direction: null, collected: null, credited: row.amount };
+  const direction = row.mode === null ? null : collectedDirection(row.rowKind, row.mode);
+  return { direction, collected: direction === null ? null : row.amount, credited: null };
+}
+
+/** The CPA export's header row: every cell is a fixed word. */
+export const CPA_EXPORT_COLUMNS: readonly string[] = [
+  "job_number", "job_deleted", "agreement_state", "installment", "row_kind", "event_date", "mode", "payer_type", "tender", "reference",
+  "amount_cents", "collected_direction", "collected_cents", "credited_cents", "owner_furnished",
+];

@@ -91,7 +91,39 @@ export function extrasTotal(extras: readonly { readonly value: string }[]): Mayb
 /** A work-not-included line as "item: reason" (the quote prints excluded sections that way); a line with no ": " has no reason on record. */
 function splitExcluded(line: string): { item: string; reason: string } {
   const at = line.indexOf(": ");
-  return at < 0 ? { item: line, reason: NOT_SET } : { item: line.slice(0, at), reason: line.slice(at + 2) };
+  return at < 0 ? { item: line, reason: "" } : { item: line.slice(0, at), reason: line.slice(at + 2) };
+}
+
+const EXCLUDED_LEAD = "The following is not part of this agreement:";
+const OWNER_UNRECORDED = "- Ownership checked: not recorded on not recorded";
+const TERMS_LINES = [/^Refund after a cancellation: /, /^Restocking charge: /];
+const SIGNATURES_HEADING = "## 19. Signatures";
+
+/**
+ * The rendered text, adjusted line by line before the fingerprint (so the fingerprint covers what prints):
+ *   - a work-not-included item with no reason prints the item only ("- Gutters"), as today's contract does, and an empty list prints
+ *     "None listed." under the lead-in (the template's "- item: reason" would read "Gutters: not set" or print nothing);
+ *   - no ownership check on record prints "Ownership checked: not recorded";
+ *   - the refund and restocking terms today's contract prints, which the drafted agreement does not carry yet, print under "Terms" before the
+ *     signatures, word for word from the typed contract (counsel list: add them to the agreement draft).
+ */
+function adjustPrinted(text: string, c: ContractDocument, data: TemplateData): string {
+  const reasonless = new Set(
+    (data.work_not_included as readonly { item: string; reason: string }[]).filter((w) => w.reason === "").map((w) => `- ${w.item}: `),
+  );
+  let out = text
+    .split("\n")
+    .map((l) => (reasonless.has(l) || reasonless.has(`${l} `) ? l.replace(/: ?$/, "") : l))
+    .join("\n");
+  if ((data.work_not_included as readonly unknown[]).length === 0) {
+    if (!out.includes(`${EXCLUDED_LEAD}\n`)) throw new Error("The agreement template's work-not-included lead-in is missing");
+    out = out.replace(`${EXCLUDED_LEAD}\n`, `${EXCLUDED_LEAD}\nNone listed.\n`);
+  }
+  out = out.replace(OWNER_UNRECORDED, "- Ownership checked: not recorded");
+  const terms = c.terms.filter((t) => TERMS_LINES.some((re) => re.test(t)));
+  if (terms.length !== TERMS_LINES.length) throw new Error("The contract is missing its refund or restocking term");
+  if (!out.includes(`\n${SIGNATURES_HEADING}`)) throw new Error("The agreement template's signatures heading is missing");
+  return out.replace(`${SIGNATURES_HEADING}`, `## Terms\n\n${terms.join("\n\n")}\n\n${SIGNATURES_HEADING}`);
 }
 
 /** The template data of the contract, before the fingerprint. */
@@ -204,7 +236,7 @@ export function contractPaper(i: ContractPaperInput): ContractPaper {
   const data = contractData(i);
   const source = DOCUMENT_TEMPLATES.agreement;
   const render = (fingerprint: string): string => {
-    const text = renderTemplate(source, { ...data, document_fingerprint: fingerprint }).trim();
+    const text = adjustPrinted(renderTemplate(source, { ...data, document_fingerprint: fingerprint }).trim(), i.contract, data);
     if (!text.includes(PAGE_TAIL)) throw new Error("The agreement template's footer has no page tail");
     return text.replace(PAGE_TAIL, "");
   };

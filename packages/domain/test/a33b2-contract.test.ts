@@ -282,8 +282,6 @@ describe("parity with today's contract", () => {
     [/^South Dakota right to cancel: /, "section 16 template wording; the hours print on the notice"],
     [/^Federal right to cancel: /, "section 16 template wording; the days print on the notice"],
     [/^Mailbox rule: /, "section 16 template wording"],
-    [/^Refund after a cancellation: /, "NO TEMPLATE LINE: listed for counsel (docs/tasks/A33b.md)"],
-    [/^Restocking charge: /, "NO TEMPLATE LINE: listed for counsel (docs/tasks/A33b.md)"],
     [/^Emergency-repair charge: /, "section 6 template wording (emergency work is a separate authorization)"],
     [/^Times are Central time /, "All dates and times in this agreement are Central time."],
     [/^I received two copies of the Notice of Cancellation/, "the signer's acknowledgment sentence"],
@@ -323,5 +321,44 @@ describe("parity with today's contract", () => {
   });
   it("the contractor's countersignature prints the company's name", () => {
     expect(text).toContain("**For Synthetic Roofing LLC**");
+  });
+});
+
+describe("round 1: carried-over terms and the work-not-included and ownership lines", () => {
+  const today = contractDocument(contractIn());
+  const refund = today.terms.find((t) => t.startsWith("Refund after a cancellation: "))!;
+  const restock = today.terms.find((t) => t.startsWith("Restocking charge: "))!;
+  it("the refund and restocking terms print word for word under Terms, before the signatures, inside the fingerprint", () => {
+    const p = contractPaper(paperIn());
+    expect(refund).toBe(`Refund after a cancellation: within ${RULES_PACK.refundBusinessDays} business days - pending counsel`);
+    for (const t of [refund, restock]) {
+      expect(p.text, t).toContain(t);
+      expect(p.lines.map((l) => l.text), t).toContain(t);
+    }
+    expect(p.text.indexOf("## Terms")).toBeGreaterThan(0);
+    expect(p.text.indexOf("## Terms")).toBeLessThan(p.text.indexOf(refund));
+    expect(p.text.indexOf(restock)).toBeLessThan(p.text.indexOf("## 19. Signatures"));
+    expect(fingerprintMatches(p.text, p.fingerprint, hash)).toBe(true);
+    expect(fingerprintMatches(p.text.replace(restock, ""), p.fingerprint, hash)).toBe(false);
+  });
+  it("an item with no reason prints the item only, with a reason as item: reason", () => {
+    const p = contractPaper(paperIn(quoteWith({ workNotIncluded: [typed("Gutters"), typed("Fascia: rot is not covered")] })));
+    expect(p.text).toContain("\n- Gutters\n");
+    expect(p.text).not.toMatch(/- Gutters:/);
+    expect(p.text).toContain("- Fascia: rot is not covered");
+    expect(p.data.work_not_included).toEqual([
+      { item: "Gutters", reason: "" },
+      { item: "Fascia", reason: "rot is not covered" },
+    ]);
+  });
+  it("an empty list prints None listed. under the lead-in", () => {
+    const p = contractPaper(paperIn());
+    expect(p.text).toContain("The following is not part of this agreement:\nNone listed.\n");
+    expect(contractPaper(paperIn(quoteWith({ workNotIncluded: [typed("Gutters")] }))).text).not.toContain("None listed.");
+  });
+  it("no ownership check on record prints \"not recorded\" once", () => {
+    const p = contractPaper(paperIn(quoteWith(), { ownerCheck: null }, { ownerCheck: null }));
+    expect(p.text).toContain("- Ownership checked: not recorded\n");
+    expect(p.text).not.toContain("not recorded on");
   });
 });

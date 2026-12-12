@@ -1,14 +1,16 @@
-import { useCallback, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Outlet, redirect, useLocation, useNavigate, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
 
 import { OfficeFrame } from "../shell/Frame";
+import { LeadSheets, makeOpeners } from "../shell/lead-sheets/LeadSheets";
+import { prefillOf } from "../shell/lead-sheets/new-lead";
 import type { OfficeContext } from "../shell/office-context";
 import { useKeys, useNarrow, useOnline, useSidebar } from "../shell/hooks";
 import { LIVE_LOCAL, officeBag, type LiveLocal } from "../shell/popups/live";
 import { useOfficePopups } from "../shell/popups/usePopups";
 import { useNotices } from "../shell/notices";
 import { useNoticeChoices } from "../shell/notice-choices";
-import { useHelp, useMayAddLead } from "../shell/help";
+import { useHelp, useMayFromAccess } from "../shell/help";
 import { kindsOn, useSearch } from "../shell/search";
 import { useRail } from "../shell/rail";
 import { useRailCal } from "../shell/rail-cal";
@@ -68,7 +70,8 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   useSignOut(m);
   // Help's message to support and its contact (app/shell/help.ts), and whether the New menu offers New lead (GET /api/me/access).
   const help = useHelp(loaderData, location.pathname, !online);
-  const mayAddLead = useMayAddLead(loaderData);
+  const may = useMayFromAccess(loaderData);
+  const mayAddLead = may.addLead;
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState<LiveLocal>(LIVE_LOCAL);
@@ -109,7 +112,31 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     },
     [m, store],
   );
-  m.opts = { keysOn: () => keys.on };
+  // New lead (P-15) and Log a call (P-17): the sheets this layout draws (app/shell/lead-sheets/), opened from the New menu, N and the pages through the outlet context.
+  // Nothing opens while the Owner views as someone else (every write is refused then). New lead opens offline too: the sheet says it needs a connection (held).
+  const openers = useMemo(() => makeOpeners(m, store), [m, store]);
+  const viewing = !!loaderData.viewingAs || !!loaderData.previewing;
+  const canNewLead = mayAddLead && !viewing;
+  // Log a contact follows the server's answer on the Pipeline's Full cell (project.manage), never a role name.
+  const canLogCall = may.logCall && !viewing;
+  const zone = loaderData.timeZone || "America/Chicago";
+  const today = useCallback(() => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), [zone]);
+  // A29: "/pipeline?new=lead" (the old shell's "+ Project", and the old map's hand-off) opens New lead (P-15), prefilled from
+  // lat, lng, building and address when they are given, then drops the question so a reload does not open it again.
+  const askedNewLead = location.search.includes("new=lead");
+  useEffect(() => {
+    if (!askedNewLead || !canNewLead) return; // the question waits for the server's answer on who may add leads
+    const q = new URLSearchParams(location.search);
+    if (q.get("new") !== "lead") return;
+    const prefill = prefillOf(q);
+    openers.openNewLead(prefill);
+    // Drop only what this hand-off carried; any other parameter and the hash stay.
+    for (const k of ["new", "lat", "lng", "building", "address"]) q.delete(k);
+    const rest = q.toString();
+    navigate({ pathname: location.pathname, search: rest ? `?${rest}` : "", hash: location.hash }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedNewLead, canNewLead]);
+  m.opts = { keysOn: () => keys.on, canNewLead: () => canNewLead };
   const bag = officeBag(m, {
     viewer: loaderData,
     pathname: location.pathname,
@@ -132,12 +159,16 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
     railSite,
     badges,
     help,
-    mayAddLead,
-    go: navigate,
+    mayAddLead: canNewLead,
+    openNewLead: () => openers.openNewLead(),
+    openLogCall: canLogCall ? () => openers.openLogCall() : undefined,
   });
   return (
-    <OfficeFrame bag={bag}>
-      <Outlet context={{ bag, m } satisfies OfficeContext} />
-    </OfficeFrame>
+    <>
+      <OfficeFrame bag={bag}>
+        <Outlet context={{ bag, m, ...openers } satisfies OfficeContext} />
+      </OfficeFrame>
+      <LeadSheets m={m} store={store} bag={bag} role={loaderData.role} viewing={viewing} online={online} navigate={navigate} today={today} />
+    </>
   );
 }

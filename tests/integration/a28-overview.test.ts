@@ -179,7 +179,7 @@ describe.skipIf(!hasDatabase)("A28 S4: history, export and overview", () => {
       for (const [who, m] of [["Owner", w.ownerA], ["project manager", pm], ["Sales", sales], ["General contractor", gc]] as const) {
         const r = await get(m, `/api/projects/${job.projectId}/overview`);
         expect(r.status, `${who} ${JSON.stringify(r.body)}`).toBe(200);
-        expect(Object.keys(r.body).sort()).toEqual(["canAddFile", "canAddSupplierFile", "canAttach", "canOpenPhotos", "clocks", "docs", "file", "files", "funding", "lien", "model", "photos", "rail", "railCount", "sections", "step", "trio"]);
+        expect(Object.keys(r.body).sort()).toEqual(["canAddFile", "canAddSupplierFile", "canAttach", "canListPhotos", "canOpenPhotos", "clocks", "docs", "file", "files", "funding", "lien", "model", "photos", "rail", "railCount", "sections", "step", "trio"]);
         const trio = Object.fromEntries((r.body.trio as Array<{ k: string; v: string }>).map((t) => [t.k, t.v]));
         expect(trio["Physical work"], who).toBe("Not recorded");
         expect(BALANCE, who).toContain(trio.Balance);

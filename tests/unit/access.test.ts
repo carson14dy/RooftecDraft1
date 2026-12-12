@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 // @ts-expect-error the script is plain JavaScript
 import { readAccessTable } from "../../scripts/gen-access.mjs";
-import { ACTIONS, type Action, type Actor, AREA_ACTIONS, can, LOCKED_ACTIONS, type Role, roleDefaults, WITHHELD } from "../../server/authorize";
+import { ACTIONS, type Action, type Actor, AREA_ACTIONS, can, LOCKED_ACTIONS, mayManageJobs, type Role, roleDefaults, WITHHELD } from "../../server/authorize";
 import { effectiveAccess, partialRights } from "../../server/permissions";
 
 // The access matrix (plan A14): every area of the design's table and of Carson's rounds 6 to 27, each role, the fixed locks and
@@ -413,5 +413,18 @@ describe("A15: own jobs, assigned jobs and money by role (the pure rules)", () =
     expect((["paid", "outstanding", "unknown"] as const).map((s) => balanceWord("estimator", s))).toEqual(["Paid", "Outstanding", "Unknown"]);
     expect((["paid", "outstanding", "unknown"] as const).map((s) => balanceWord("general_contractor", s))).toEqual(["Paid", "Not paid", "Unknown"]);
     expect(balanceWord("project_manager", "outstanding")).toBe("Outstanding");
+  });
+});
+
+// A29 (2026-12-10): the New menu's "Log a contact" asks the server (GET /api/me/access `may.logCall`, which is mayManageJobs), never a role name.
+describe("may log a call (mayManageJobs: the New menu's Log a contact)", () => {
+  it("is the Owner or an Admin, the Project manager, and Sales or any other role the stored Pipeline gives Full; plain Sales and the General contractor never", () => {
+    expect(mayManageJobs(actor("owner_admin"))).toBe(true);
+    expect(mayManageJobs(actor("project_manager"))).toBe(true);
+    expect(mayManageJobs(actor("estimator"))).toBe(false);
+    expect(mayManageJobs(actor("estimator", { stored: { roleChanges: { pipeline: "full" }, added: {} } }))).toBe(true);
+    expect(mayManageJobs(actor("general_contractor"))).toBe(false);
+    expect(mayManageJobs(actor("general_contractor", { stored: { roleChanges: { pipeline: "full" }, added: {} } }))).toBe(false);
+    expect(mayManageJobs(actor("crew"))).toBe(false);
   });
 });

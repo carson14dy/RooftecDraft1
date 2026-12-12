@@ -171,12 +171,13 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
 
   const path = location.pathname;
   const isOwner = me?.role === "owner_admin";
-  // "+ Project" is on every office page except the pricebook (template 18) and the new-project page itself, and only
-  // for the Owner/Admin: starting a project is theirs, so nobody else is shown a control that can only refuse (F6).
-  const showNewProject = isOwner && !(path === "/pricebook" || path === "/projects/new");
+  // "+ Project" is on every old office page except the pricebook (template 18), and only for the Owner/Admin: starting a
+  // project is theirs, so nobody else is shown a control that can only refuse (F6). A29: it opens the New lead sheet (P-15)
+  // of the office layout, through /pipeline?new=lead (the old shell has no office context).
+  const showNewProject = isOwner && path !== "/pricebook";
   const backupNote = backup && backup.level !== "ok" ? backup : null;
   const newProject = (
-    <Link className="btn primary new-project" to="/projects/new" aria-label="+ Project" onClick={() => closeSheet(false)}>
+    <Link className="btn primary new-project" to="/pipeline?new=lead" aria-label="+ Project" onClick={() => closeSheet(false)}>
       <Icon name="plus" size={20} />
       <span>Project</span>
     </Link>

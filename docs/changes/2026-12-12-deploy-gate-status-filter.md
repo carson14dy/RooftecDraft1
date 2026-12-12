@@ -1,0 +1,6 @@
+# 2026-12-12: deploy gate no longer relies on GitHub's status filter
+
+- **Problem:** the deploy workflow's "Refuse unless CI passed on this commit" step asked GitHub for ci.yml runs with the query-string filter `status=completed`. For main commits fbb89a4 (2026-12-10) and d74152c (2026-12-10, still on 2026-12-12) GitHub returned no run with that filter even though the run had concluded success; without the filter the same query returned it. The gate refused both deploys ("latest completed run: none").
+- **Change:** `.github/workflows/deploy.yml` drops the query-string status filter and selects `status == "completed"` in the jq filter. The rule is unchanged: the latest completed CI run on main for this exact commit must have concluded success.
+- **Tests:** `tests/unit/deploy-workflow.test.ts` asserts the query has no status filter, gives every sample run a status, and adds two cases: a run still in progress is ignored (the earlier completed success decides), and an in-progress run alone refuses. `npx vitest run tests/unit/deploy-workflow.test.ts`: 26 passed. The new query against the real d74152c run returns `success`.
+- **Tier:** L (deploy infrastructure); advisor done gate before merge.

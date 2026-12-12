@@ -110,7 +110,9 @@ describe.skipIf(!hasDatabase)("T14: money deliveries and the payment reminder", 
     const p = await payDeposit(ea);
     const receiptId = p.body.receipt.id as string;
     const sms = await queueMoney(ea, "payment_reminder", invoiceId, { recipients: [{ projectContactId: ea.owner.projectContactId, channel: "sms_carson_phone", contactPointId: ea.owner.phonePointId }] });
+    // A38a: an SMS reminder is no longer refused for its channel (it goes by link); it is refused for want of the day its link stops.
     expect(sms.status, JSON.stringify(sms.body)).toBe(400);
+    expect(JSON.stringify(sms.body)).toContain("linkExpiresOn");
     expect((await queueMoney(ea, "payment_reminder", invoiceId, { mode: "simulated" })).status).toBe(400);
     expect((await queueMoney(ea, "invoice", receiptId)).status).toBe(400);
     expect((await queueMoney(ea, "receipt", invoiceId)).status).toBe(400);

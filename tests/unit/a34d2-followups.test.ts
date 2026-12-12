@@ -142,6 +142,21 @@ describe("hand-over follow-ups on an electronic hand-over (was DeliveriesLog's M
     expect(queuedNoLink!.line).not.toContain("Send by email");
   });
 
+  it("review: a link whose last day is before today says it expired, never that it works; today and a later day say it works until the end of that day; revoked stays revoked", () => {
+    // The helper's clock is 2026-12-10 16:00Z (Dec 10 in Sioux Falls).
+    const link = (expiresOn: string, revoked = false) => ({ linkId: id(91), expiresOn, revoked });
+    const [past, today, future, revoked] = handRows([
+      del(1, { status: "sent", sentAt: "2026-12-06T18:00:00Z", link: link("2026-12-09") }), del(2, { status: "sent", sentAt: "2026-12-06T18:00:00Z", link: link("2026-12-10") }),
+      del(3, { status: "sent", sentAt: "2026-12-06T18:00:00Z", link: link("2026-12-11") }), del(4, { status: "sent", sentAt: "2026-12-06T18:00:00Z", link: link("2026-12-09", true) }),
+    ]);
+    expect(past!.line).toMatch(/\. Link expired at the end of Dec 9, 2026$/);
+    expect(past!.line).not.toContain("works");
+    expect(today!.line).toMatch(/\. Link works until the end of Dec 10, 2026$/);
+    expect(future!.line).toMatch(/\. Link works until the end of Dec 11, 2026$/);
+    expect(revoked!.line).toMatch(/\. Link revoked$/);
+    expect(revoked!.line).not.toContain("expired");
+  });
+
   it("the page draws them (page-owned) for the Owner or an Admin on a handed email hand-over, and none for a hand-over in person, a manager who cannot manage or a sent one with no live link", () => {
     state.data = pageData(full(), [del(1)]);
     const html = page(state.data as PageData);

@@ -381,6 +381,8 @@ Page-owned controls the design does not draw (each needs a design key or region 
 - The delivery follow-ups panel (Mark sent now, It was sent earlier, Mark failed, Revoke the link): needs a design key/region; Fixed by a design task for the hand-over row.
 - "Hand off" on a queued electronic hand-over: needs a design key/region on the hand-over row; Fixed by the same task as the follow-ups.
 
+For Carson, or a later server task: a queued hand-over that the server refuses at hand-off (409: `version_accepted`, the Spanish papers, `unsafe_recipient`; `server/deliveries.ts`) stays queued and has no way to be closed. It needs a server cancel route (and a button for it).
+
 ## A29 screen (2026-12-10)
 
 Held controls (drawn by the design, not live), each waiting on the item named:

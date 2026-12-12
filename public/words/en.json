@@ -5992,6 +5992,8 @@
  "app.awaiting-your-confirmation": "Awaiting your confirmation",
  "app.failed-to-send-x": "Failed to send: {1}",
  "app.link-works-until-the-end-of-x": "Link works until the end of {1}",
+ "app.link-expired-at-the-end-of-x": "Link expired at the end of {1}",
+ "app.handing-off": "Handing off…",
  "app.phone-do-not-knock-list-last-updated-unknown": "Do-not-knock list last updated: unknown.",
  "app.phone-do-not-knock-list-last-updated-x": "Do-not-knock list last updated {1}.",
  "app.phone-peddler-license-unknown": "Peddler license: unknown",

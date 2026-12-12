@@ -24,8 +24,10 @@ export interface UiState {
   workFor: string;
   /** The money figure or installment whose ledger rows are shown ("" for all): "inst:Deposit" or a figure key. */
   filter: string;
+  /** The hand-over (its id) whose "Hand off" is in flight, so its button says so ("" for none). */
+  handId: string;
 }
-export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, creditFor: "", followFor: "", followKind: "", workFor: "", filter: "" };
+export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, creditFor: "", followFor: "", followKind: "", workFor: "", filter: "", handId: "" };
 
 /** What the page's controls do (Payments.tsx wires them; the tests pass no-ops). */
 export interface Actions {

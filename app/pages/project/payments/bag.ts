@@ -456,7 +456,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const docOf = (id: string | null | undefined) => (id ? p.documents.find((d) => d.id === id) : undefined);
   // When the deliveries or the agreement page could not be read, the list is not drawn as "none" and Save is held with the reason (unknown is not none).
   const readsOk = !!agreementRead && !!deliveries;
-  const handRows = (deliveries ?? []).filter((d) => MONEY_PURPOSE.has(d.purpose)).map((d) => handRow(d, docOf(d.paymentDocumentId), manage, act, zone));
+  const handRows = (deliveries ?? []).filter((d) => MONEY_PURPOSE.has(d.purpose)).map((d) => handRow(d, docOf(d.paymentDocumentId), manage, act, zone, today, ui.handId));
   // Payment reminders (PG-69, Question 57): a draft hand-over for the Owner or an Admin to review, never sent by itself. The next reminder day is the server's own word
   // ("not set" while Carson has signed no cadence): no 7, 21 or 45 days, no cap and no skip are drawn or worked out here.
   const next = (p as Executed & { reminder?: { nextDay?: { known: boolean; value?: string } } }).reminder?.nextDay;
@@ -625,7 +625,7 @@ export function followUps(deliveries: readonly DeliveryView[], canManage: boolea
 }
 
 /** A hand-over row from one delivery of a money paper: its state is the delivery's own status. */
-function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: boolean, act: Actions, zone: string | undefined) {
+function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: boolean, act: Actions, zone: string | undefined, today: string | null, handId: string) {
   const what = handWhat(d, doc);
   const done = d.status === "sent" || d.status === "handed";
   const state = d.status === "draft" ? t("Draft") : d.status === "queued" ? t("Approved") : done ? t("Handed") : statusText(d);
@@ -648,9 +648,9 @@ function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: 
   const queuedElectronic = d.status === "queued" && d.channel !== "in_person";
   const acts = !manage ? [] : d.status === "draft" ? [{ label: t("Approve"), aria: t("Approve the hand-over"), popup: "false", x: "false", go: () => act.approve(d.id) }]
     : d.status === "queued" && !queuedElectronic ? [{ label: t("Mark handed"), aria: t("Mark the hand-over handed"), popup: "false", x: "false", go: () => act.handed(d.id) }]
-    : queuedElectronic ? [{ label: t("Hand off"), aria: tp("Hand off the hand-over to {1}", d.contactName), popup: "false", x: "false", go: () => act.handOff(d.id) }] : [];
+    : queuedElectronic ? [{ label: handId === d.id ? t("Handing off…") : t("Hand off"), aria: tp("Hand off the hand-over to {1}", d.contactName), popup: "false", x: "false", go: () => act.handOff(d.id) }] : [];
   // The customer link's state, on every hand-over that has a link (the old delivery log's "Link works until the end of <day>" and "Link revoked").
-  const linkLine = d.link?.revoked ? t("Link revoked") : d.link?.linkId && d.link.expiresOn ? tp("Link works until the end of {1}", dayText(d.link.expiresOn)) : "";
+  const linkLine = d.link?.revoked ? t("Link revoked") : d.link?.linkId && d.link.expiresOn ? (today && d.link.expiresOn < today ? tp("Link expired at the end of {1}", dayText(d.link.expiresOn)) : tp("Link works until the end of {1}", dayText(d.link.expiresOn))) : "";
   return { what, to: d.contactName, state, pill: done ? "kit-pill is-sent" : d.status === "draft" ? "kit-pill is-draft" : d.status === "queued" ? "kit-pill is-draft" : "kit-pill", line: line + (linkLine ? ". " + linkLine : ""), acts, hasActs: acts.length > 0 };
 }
 

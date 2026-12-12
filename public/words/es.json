@@ -5992,6 +5992,8 @@
  "app.awaiting-your-confirmation": "Esperando su confirmación",
  "app.failed-to-send-x": "No se pudo enviar: {1}",
  "app.link-works-until-the-end-of-x": "El enlace funciona hasta el final del {1}",
+ "app.link-expired-at-the-end-of-x": "El enlace venció al final del {1}",
+ "app.handing-off": "Entregando…",
  "app.phone-do-not-knock-list-last-updated-unknown": "Lista de no tocar actualizada por última vez: se desconoce.",
  "app.phone-do-not-knock-list-last-updated-x": "Lista de no tocar actualizada por última vez {1}.",
  "app.phone-peddler-license-unknown": "Licencia de vendedor ambulante: se desconoce",

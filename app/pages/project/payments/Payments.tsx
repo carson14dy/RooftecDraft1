@@ -57,6 +57,8 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const sendKeys = useRef<Record<string, string>>({});
   const sending = useRef(false);
   const handing = useRef(false);
+  // One number per request that can come back after the person moved on (Hand off, Try again, a follow-up): an answer whose number is not the latest is ignored, so a job A, B, A walk never takes B's or an older A's answer for this one.
+  const reqNo = useRef({ hand: 0, resume: 0, fu: 0 });
   // The waiting entries' Resume (page-owned: the generated Waiting card has no control): what the server said per entry, shown until dismissed.
   const [resumed, setResumed] = useState<{ busy: boolean; lines: string[] }>({ busy: false, lines: [] });
   // The follow-ups of a handed electronic hand-over (page-owned: the generated hand-over row has no such control): which row is working, and the server's words per row.
@@ -74,9 +76,6 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
 
   // Another job: nothing of the last one stays (an open sheet, typed text, the key of an unfinished write).
   const lastJob = useRef(jobId);
-  // The job on screen right now, kept in render: a result that comes back for another job is ignored (`staleJob`).
-  const jobNow = useRef(jobId);
-  jobNow.current = jobId;
   useEffect(() => {
     if (lastJob.current === jobId) return;
     lastJob.current = jobId;
@@ -88,6 +87,8 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     setResumed({ busy: false, lines: [] });
     setFu({ busy: "", msg: {} });
     fuBusy.current = false;
+    handing.current = false;
+    reqNo.current = { hand: reqNo.current.hand + 1, resume: reqNo.current.resume + 1, fu: reqNo.current.fu + 1 };
     setUi(NO_UI);
   }, [jobId]);
 
@@ -152,6 +153,8 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
         const row = typeof data.deliveries === "string" ? undefined : data.deliveries.deliveries.find((d) => d.id === id);
         if (!row || handing.current) return;
         handing.current = true;
+        setUi((u) => ({ ...u, handId: id }));
+        const mine = ++reqNo.current.hand;
         const read = data.deliveries;
         void handOffQueued((...x) => fetch(...x), row)
           .then((o) => {
@@ -169,7 +172,12 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
             say(o.done ? o.notice : (o.msg ?? ""));
             if (o.done || o.reload) reload();
           })
-          .finally(() => (handing.current = false));
+          .finally(() => {
+            // A job switch reset the flag and the number; this answer's clean-up must not clear a newer request's.
+            if (reqNo.current.hand !== mine) return;
+            handing.current = false;
+            setUi((u) => (u.handId === id ? { ...u, handId: "" } : u));
+          });
       },
     }),
     [navigate, reload, data.payments, data.agreement, data.deliveries, today, finish, say],
@@ -232,9 +240,9 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const tryAgain = () => {
     if (resumed.busy || !canTry.length) return;
     setResumed({ busy: true, lines: [] });
-    const startedOn = jobId;
+    const mine = ++reqNo.current.resume;
     void runResume((...x) => fetch(...x), canTry.map((w) => ({ inboundId: w.inboundId, label: waitWhat(w) }))).then((lines) => {
-      if (jobNow.current !== startedOn) return;
+      if (reqNo.current.resume !== mine) return;
       setResumed({ busy: false, lines });
       reload();
     });
@@ -251,17 +259,17 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     }
     fuBusy.current = true;
     setFu({ busy: d.id, msg: {} });
-    const startedOn = jobId;
+    const mine = ++reqNo.current.fu;
     void runFollowStep((...x) => fetch(...x), d, s)
       .then((o) => {
         // The person moved to another job meanwhile: this answer is for the last one and shows nothing here.
-        if (jobNow.current !== startedOn) return;
+        if (reqNo.current.fu !== mine) return;
         setFu({ busy: "", msg: o.done ? {} : { [d.id]: o.msg ?? "" } });
         if (o.done) say(o.notice);
         if (o.done || o.reload) reload();
       })
       .finally(() => {
-        if (jobNow.current === startedOn) fuBusy.current = false;
+        if (reqNo.current.fu === mine) fuBusy.current = false;
       });
   };
   const askPaper = ask ? paperOf(ask.doc, ask.channel) : null;

@@ -108,6 +108,8 @@ export interface SettingsActions {
   go(pane: string): void;
   retry(): void;
   editCompany(e?: unknown): void;
+  /** A plain line to the person (the office toast), for a press the page declines. */
+  notice?(text: string): void;
   openSetting(id: string, e?: unknown): void;
   restoreRate(id: string): void;
   /** null clears it. */
@@ -233,14 +235,80 @@ function dayIn(iso: string, zone: string | null | undefined): string {
   }
 }
 
-/** A value as the list shows it: the page's own words, a number as typed, LAB-4's band as its rise. */
+const CO_READ_ONLY = "Only the Owner or an Admin changes the company identity.";
+
+/** A figure with its unit word, the word singular for exactly one. */
+const counted = (n: string, one: string, many: string) => `${n} ${n === "1" ? one : many}`;
+/** A whole or decimal count, trimmed to two places (8, 1.5, 0.25). */
+const trim = (n: number) => String(Math.round(n * 100) / 100);
+
+/**
+ * One entry of an object-valued constant, read from the unit its key names (docs/spec/constants.md, "Photo and backup limits"
+ * and the storm walk list): bytes in decimal GB and MB (1 GB = 10^9, 1 MB = 10^6), metres, hours, seconds, days, years, percent, points.
+ * Any other key reads as its own words, so a new shape never shows braces.
+ */
+function entryShown(key: string, raw: unknown): string {
+  const t = String(raw);
+  if (!/^-?\d+(\.\d+)?$/.test(t)) return t;
+  const n = Number(t);
+  const k = key.toLowerCase();
+  if (k.endsWith("bytes")) return n >= 1e9 ? `${trim(n / 1e9)} GB` : n >= 1e6 ? `${trim(n / 1e6)} MB` : n >= 1e3 ? `${trim(n / 1e3)} KB` : counted(t, "byte", "bytes");
+  if (k.endsWith("meters")) return `${t} m`;
+  if (k.endsWith("hours")) return counted(t, "hour", "hours");
+  if (k.endsWith("seconds")) return counted(t, "second", "seconds");
+  if (k.endsWith("days")) return counted(t, "day", "days");
+  if (k.endsWith("years")) return counted(t, "year", "years");
+  if (k.endsWith("percent")) return `${t}%`;
+  if (k.endsWith("perinch")) return `${t} points per inch`;
+  if (k.startsWith("cap")) return `${t} ${k.endsWith("points") ? "points " : ""}at most`;
+  if (k === "floor") return `${t} at least`;
+  if (k.endsWith("points")) return counted(t, "point", "points");
+  return `${key.replace(/([A-Z])/g, " $1").toLowerCase()} ${t}`;
+}
+
+/** A value as the list shows it: the page's own words, a number as typed, LAB-4's band as its rise, an object by the unit its keys name. */
 function shown(id: string, v: unknown): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "object") {
     const o = v as { rise?: string; inclusive?: boolean };
-    return o.rise ? `${o.rise}/12${o.inclusive ? " and under" : ""}` : JSON.stringify(v);
+    if (o.rise) return `${o.rise}/12${o.inclusive ? " and under" : ""}`;
+    return Object.entries(v as Record<string, unknown>).map(([k, x]) => entryShown(k, x)).join(", ");
   }
   return String(v);
+}
+
+/** The kind of figure a typed line holds, read from the line's own name (the signed list's Constant column): the format hint and the saved value both use it. */
+type UnitKind = "percent" | "days" | "hail" | "dollars" | "plain";
+function unitKind(l: { id: string; name: string; customizable?: boolean }): UnitKind {
+  if (l.id === "LAB-2") return "plain";
+  if (l.customizable || PER_SQUARE.includes(l.id)) return "dollars";
+  const n = l.name.toLowerCase();
+  if (/%|percent|margin|overhead|waste/.test(n)) return "percent";
+  if (/\bdays\b/.test(n)) return "days";
+  if (/hail size/.test(n)) return "hail";
+  if (/\b(price|rate|rates|amount|amounts|cost|fee)\b/.test(n)) return "dollars";
+  return "plain";
+}
+
+/** The "Format:" line of the Set sheet, from the line's own unit. */
+export function formatHint(l: { id: string; name: string; customizable?: boolean }): string {
+  if (l.id === "LAB-2") return "a rise per 12, such as 6.50";
+  switch (unitKind(l)) {
+    case "percent": return "a percent, such as 25";
+    case "days": return "a whole number of days, such as 30";
+    case "hail": return "a hail size in inches, such as 1.5 or 3/4";
+    case "dollars": return "dollars, such as 385.00";
+    default: return "a number or text, as the line states it";
+  }
+}
+
+/** The text the Set sheet and the list show for one line's value (null when none): a typed or custom value carries its unit. */
+export function lineValueText(l: SettingsLine, custom = l.source === "custom"): string {
+  const t = shown(l.id, l.value);
+  if (custom) return customShown(l.id, l.value);
+  if (l.source !== "typed" || !/^\d+(\.\d+)?$/.test(t)) return t;
+  const k = unitKind(l);
+  return k === "percent" ? `${t}%` : k === "days" ? counted(t, "day", "days") : k === "dollars" ? `$${t}` : t;
 }
 function customShown(id: string, v: unknown): string {
   const t = shown(id, v);
@@ -248,6 +316,25 @@ function customShown(id: string, v: unknown): string {
   if (id === "LAB-2") return `${t}/12`;
   if (/^\d+(\.\d+)?$/.test(t)) return `$${t}`;
   return t;
+}
+
+/** Which field of the company sheet a refusal names (the server's reason opens with the field's name); anything else is the sheet's first field. */
+export function companyErrorField(message: string): "dname" | "legal" | "laddr" | "phone" | "email" {
+  if (/companyEmail|\bemail\b/i.test(message)) return "email";
+  if (/companyPhone|\bphone\b/i.test(message)) return "phone";
+  if (/legalAddress/i.test(message)) return "laddr";
+  if (/legalName/i.test(message)) return "legal";
+  return "dname";
+}
+
+/** The company sheet is drawn wherever it was opened from (the Company pane, or a licence row on Getting ready), and only while a draft exists. */
+export function companySheetShown(shp: Record<string, unknown> | undefined, hasDraft: boolean): boolean {
+  return !!shp?.P60 && hasDraft;
+}
+
+/** Whether the page asks for GET /api/company/rates: the Owner or an Admin reads it; every other role gets a 403, so it is not asked for. */
+export function mayReadRates(viewer: Pick<Viewer, "seat">): boolean {
+  return viewer.seat === "owner";
 }
 
 /** The history as the page lists it, from either row shape: a custom line's before and after, or a typed line's value read against the one before it. */
@@ -273,7 +360,7 @@ export function lineView(l: SettingsLine, d: { custom: boolean; history: History
   const row: SettingRow = { id: l.id, name: l.name, who: l.setters.join(" and ").toLowerCase(), status: l.word };
   const chip = settingChip(row, isSet, d.open);
   const custom = d.custom || l.source === "custom";
-  const value = custom ? customShown(l.id, l.value) : isSet ? shown(l.id, l.value) : "";
+  const value = custom ? customShown(l.id, l.value) : isSet ? lineValueText(l, false) : "";
   const hist = historyLines(d.history);
   return {
     key: key(l.id), rid: "pg-row-" + key(l.id), cls: "", name: l.name, code: l.id, codeShort: l.id, known: isSet, unknown: !isSet, value,
@@ -341,8 +428,9 @@ export function settingsValues(i: SettingsInput): Bag {
   // A value in hand is shown even when it came from the column while the legal store is unread; only an empty value takes the state's word.
   Object.assign(out, {
     pgCo: coRows.map(([k, v, st, sub]) => ({ k, v: v ?? st ?? "Not set", cls: v ? "" : "pg-ns", sub, hasSub: !!sub })),
-    pgCoPractice: sCo || (lic1 && lic2) ? "" : "Real agreements stay practice copies until both numbers are entered.",
-    pgCoEdit: (e?: unknown) => actions.editCompany(e),
+    // Only the Owner or an Admin saves the company (PATCH /api/company is theirs): any other role reads it, and the edit button says why it does nothing.
+    pgCoPractice: !owner ? CO_READ_ONLY : sCo || (lic1 && lic2) ? "" : "Real agreements stay practice copies until both numbers are entered.",
+    pgCoEdit: (e?: unknown) => (owner ? actions.editCompany(e) : actions.notice?.(CO_READ_ONLY)),
     hasSupport: !!support, hasBooking: !!bk,
   });
 

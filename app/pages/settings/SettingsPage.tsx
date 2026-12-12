@@ -5,7 +5,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError, newKey } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { NOTICE_LABELS } from "../../shell/notice-labels";
-import { historyLines, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
+import { companyErrorField, companySheetShown, formatHint, historyLines, lineValueText, mayReadRates, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
@@ -29,6 +29,8 @@ type CoKey = (typeof CO_KEYS)[number];
 interface CoSheet {
   f: Record<CoKey, string>;
   err: string;
+  /** A refusal that names a field, shown under that field (the sheet draws a message line for no other). */
+  ferr: Partial<Record<CoKey, string>>;
   msg: string;
   busy: boolean;
 }
@@ -94,12 +96,13 @@ async function readBooking(): Promise<SettingsPageData["booking"]> {
   }
 }
 
-async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
+async function loadPage(owner: boolean, mayRates: boolean, touched: Set<string>): Promise<SettingsPageData> {
   const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm, booking] = await Promise.all([
     read<Record<string, unknown>>("/api/company"),
     read<{ values: any; contacts: any }>("/api/company/legal"),
     read<{ settings: SettingsLine[] }>("/api/settings"),
-    read<{ custom: string[] }>("/api/company/rates"),
+    // The rates route answers the Owner/Admin (and a cost grant); a role without it is not asked, so no 403 reaches the console.
+    mayRates ? read<{ custom: string[] }>("/api/company/rates") : Promise.resolve(null),
     owner ? read<NonNullable<SettingsPageData["backups"]>>("/api/system/backups") : Promise.resolve(null),
     owner ? read<NonNullable<SettingsPageData["laborWarranty"]>>("/api/company/labor-warranty") : Promise.resolve(null),
     // GET /api/words answers for every member: their own language, and the company's changed words (the Words pane's, for the Owner/Admin).
@@ -112,24 +115,25 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
     owner ? readBooking() : Promise.resolve(undefined),
   ]);
-  const ids = new Set([...(rates?.custom ?? []), ...touched]);
+  // Not asked: the lines the settings answer itself marks custom (it hides a price the role may not see).
+  const ratesRead = rates ?? (mayRates ? null : { custom: (settings?.settings ?? []).filter((l) => l.source === "custom").map((l) => l.id) });
+  const ids = new Set([...(ratesRead?.custom ?? []), ...touched]);
   const history: Record<string, HistoryRow[]> = {};
   await Promise.all([...ids].map(async (id) => {
     const h = await read<{ history: HistoryRow[] }>(`/api/settings/${encodeURIComponent(id)}/history`);
     if (h) history[id] = h.history;
   }));
   const words = me && wordFileEn && wordFileEs ? { files: { en: wordFileEn, es: wordFileEs }, changes: me.changes } : null;
-  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates, history, backups, laborWarranty, booking,
+  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates: ratesRead, history, backups, laborWarranty, booking,
     city, notices, storm, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
     unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, storm: !storm } : {}) } };
 }
-
-const FORMAT = (id: string) => (id === "LAB-2" ? "a rise per 12, such as 6.50" : "dollars, such as 385.00");
 
 export function SettingsPage() {
   const { bag, m } = useOffice();
   const viewer = useViewer();
   const owner = viewer.seat === "owner";
+  const mayRates = mayReadRates(viewer);
   const online = useOnline();
   const params = useParams();
   const { hash } = useLocation();
@@ -166,15 +170,15 @@ export function SettingsPage() {
   });
 
   const refresh = useCallback(async () => {
-    setData(await loadPage(owner, touched.current));
-  }, [owner]);
+    setData(await loadPage(owner, mayRates, touched.current));
+  }, [owner, mayRates]);
   useEffect(() => {
     let alive = true;
-    void loadPage(owner, touched.current).then((d) => alive && setData(d));
+    void loadPage(owner, mayRates, touched.current).then((d) => alive && setData(d));
     return () => {
       alive = false;
     };
-  }, [owner, tries]);
+  }, [owner, mayRates, tries]);
 
   // A City refresh the server is still driving: read its state again until it finishes. A read only; nothing here starts a run.
   // The tick reads only /api/city/status. A failed read keeps what is drawn and tries again on the next tick; after a press whose first read
@@ -327,11 +331,12 @@ export function SettingsPage() {
   const actions: SettingsActions = {
     refreshCity, uploadCityExport, setNotice, setLanguage, editWord, wordBack,
     go: (p) => navigate(`/settings/${p}`),
+    notice: toast,
     retry: () => setTries((n) => n + 1),
     editCompany: (e) => {
       const c = data.company, ct = data.legal?.contacts;
       const trigger = ((e as { currentTarget?: Element | null } | undefined)?.currentTarget ?? null) as Element | null;
-      setCo({ f: { dname: c?.name ?? "", legal: c?.legal_name ?? "", laddr: c?.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c?.city_license_no ?? "", lic2: c?.excise_license_no ?? "", bkemail: data.booking?.email ?? "", bkphone: data.booking?.phone ?? "" }, err: "", msg: "", busy: false });
+      setCo({ f: { dname: c?.name ?? "", legal: c?.legal_name ?? "", laddr: c?.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c?.city_license_no ?? "", lic2: c?.excise_license_no ?? "", bkemail: data.booking?.email ?? "", bkphone: data.booking?.phone ?? "" }, err: "", ferr: {}, msg: "", busy: false });
       m.open("P-60", trigger);
     },
     openSetting: (id, e) => {
@@ -400,7 +405,7 @@ export function SettingsPage() {
     const c = data.company, ct = data.legal?.contacts;
     if (!c) return;
     const t = (k: CoKey) => co.f[k].trim();
-    if (!t("dname")) return setCo({ ...co, err: "Enter the display name.", msg: "Nothing was saved. Enter the display name." });
+    if (!t("dname")) return setCo({ ...co, err: "Enter the display name.", ferr: {}, msg: "Nothing was saved. Enter the display name." });
     const was: Record<CoKey, string> = { dname: c.name, legal: c.legal_name ?? "", laddr: c.legal_address ?? "", phone: ct?.companyPhone ?? "", email: ct?.companyEmail ?? "", lic1: c.city_license_no ?? "", lic2: c.excise_license_no ?? "", bkemail: data.booking?.email ?? "", bkphone: data.booking?.phone ?? "" };
     const changed = (k: CoKey) => t(k) !== was[k];
     const nul = (k: CoKey) => t(k) || null;
@@ -427,7 +432,10 @@ export function SettingsPage() {
     } catch (e) {
       const message = e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.";
       if (patched) await refresh();
-      return setCo({ ...co, busy: false, err: "", msg: (patched ? "Part was saved; the phone and email were not. " : "Nothing was saved. ") + message });
+      // The sheet draws a message under a field only: the server's reason goes under the field it names, and the toast says what was and was not saved.
+      const field = e instanceof ApiError ? companyErrorField(message) : "dname";
+      toast((patched ? "Part was saved; the phone and email were not. " : "Nothing was saved. ") + message);
+      return setCo({ ...co, busy: false, err: "", ferr: { [field]: message }, msg: (patched ? "Part was saved; the phone and email were not. " : "Nothing was saved. ") + message });
     }
     if (Object.keys(bk).length) {
       // The booking contact is its own store (PUT /api/tools/booking-contact, Owner and Admin): saved last, and what is left is said.
@@ -436,7 +444,8 @@ export function SettingsPage() {
       } catch (e) {
         const message = e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.";
         await refresh();
-        return setCo({ ...co, busy: false, err: "", msg: "The company identity was saved; the booking contact was not. " + message });
+        toast("The company identity was saved; the booking contact was not. " + message);
+        return setCo({ ...co, busy: false, err: "", ferr: {}, msg: "The company identity was saved; the booking contact was not. " + message });
       }
     }
     m.close();
@@ -453,8 +462,8 @@ export function SettingsPage() {
     const dl = detail ? lineOf(detail) : undefined;
     const coBag = {
       kitSheetS: true, kitSheetId: "P-60", kitSheetTitle: "Company identity", kitSheetW: "width:480px", kitCloseAria: "Close company identity",
-      kitOn: { P60: true }, kitMsg: co?.msg ?? "", kitF: co?.f ?? {}, kitBad: { dname: co?.err ? "true" : "false" }, kitErr: { dname: co?.err ?? "" },
-      kitIn: Object.fromEntries(CO_KEYS.map((k) => [k, (e: { target?: { value?: string } }) => setCo((s) => (s ? { ...s, f: { ...s.f, [k]: e?.target?.value ?? "" }, err: "", msg: "" } : s))])),
+      kitOn: { P60: true }, kitMsg: co?.msg ?? "", kitF: co?.f ?? {}, kitBad: Object.fromEntries(CO_KEYS.map((k) => [k, (k === "dname" ? co?.err || co?.ferr[k] : co?.ferr[k]) ? "true" : "false"])), kitErr: Object.fromEntries(CO_KEYS.map((k) => [k, (k === "dname" ? co?.err || co?.ferr[k] : co?.ferr[k]) || ""])),
+      kitIn: Object.fromEntries(CO_KEYS.map((k) => [k, (e: { target?: { value?: string } }) => setCo((s) => (s ? { ...s, f: { ...s.f, [k]: e?.target?.value ?? "" }, err: "", ferr: {}, msg: "" } : s))])),
       kitCo: { label: co?.busy ? "Saving…" : "Save" }, kitCoSave: () => void saveCo(), kitOffHold: !!co?.busy || !online,
     };
     // Words (A50a): the design's board has no hook for these, so the page supplies them. A button the values builder leaves without an
@@ -491,10 +500,11 @@ export function SettingsPage() {
       ...city,
       // Notifications: the one column is the viewer's own choices, so it carries the viewer's role, not the design's Owner column.
       ...(v.pgIs?.notices ? { pgMxCols: [{ name: viewer.roleName, who: "" }] } : {}),
-      ...(v.pgIs?.company && bag.shp?.P60 ? coBag : {}),
+      // Drawn on any pane that opened it (a licence row on Getting ready too), and only while its draft exists.
+      ...(companySheetShown(bag.shp, !!co) ? coBag : {}),
       shPageOk: true,
       shPageDenied: false,
-      pgS: { title: sl ? `${sl.customizable ? "Custom price" : "Set"}: ${sl.name}` : "", code: sl?.id ?? "", now: sl && sl.value !== undefined && sl.value !== null ? String(sl.value) : "Unknown", who: sl?.setters.join(" and ") ?? "", valLabel: sl?.customizable ? "Custom price" : "Value", format: sl ? FORMAT(sl.id) : "", effLabel: "Applies to", isSet: false, isAns: false, fileName: "", foot: "The signed value stays in the history, and Restore brings it back.", save: sheet?.busy ? "Saving…" : "Save" },
+      pgS: { title: sl ? `${sl.customizable ? "Custom price" : "Set"}: ${sl.name}` : "", code: sl?.id ?? "", now: sl && sl.value !== undefined && sl.value !== null ? lineValueText(sl) : "Unknown", who: sl?.setters.join(" and ") ?? "", valLabel: sl?.customizable ? "Custom price" : "Value", format: sl ? formatHint(sl) : "", effLabel: "Applies to", isSet: false, isAns: false, fileName: "", foot: "The signed value stays in the history, and Restore brings it back.", save: sheet?.busy ? "Saving…" : "Save" },
       pgF: { value: sheet?.value ?? "", eff: "New quotes and clocks", who: "", note: wordSheet?.note ?? "", en: wordSheet?.en ?? "", es: wordSheet?.es ?? "" },
       pgBad: { value: sheet?.err ? "true" : "false" },
       pgErr: { value: sheet?.err ?? "" },
@@ -503,7 +513,7 @@ export function SettingsPage() {
       pgHold: wordOpen ? !!wordSheet?.busy || !online : !!sheet?.busy || !online,
       pgSetSave: () => void saveSheet(),
       pgStaleReload: () => {},
-      pgD: { name: dl?.name ?? "", code: dl?.id ?? "", value: dl && dl.value !== undefined && dl.value !== null ? String(dl.value) : "Unknown", status: dl?.word ?? "", who: dl?.setters.join(" and ") ?? "", format: "", drives: [], holds: "", hist: [], hasAct: false, canSet: false, canAnswer: false, noneText: "", pb: false },
+      pgD: { name: dl?.name ?? "", code: dl?.id ?? "", value: dl && dl.value !== undefined && dl.value !== null ? lineValueText(dl) : "Unknown", status: dl?.word ?? "", who: dl?.setters.join(" and ") ?? "", format: "", drives: [], holds: "", hist: [], hasAct: false, canSet: false, canAnswer: false, noneText: "", pb: false },
     };
   })();
 

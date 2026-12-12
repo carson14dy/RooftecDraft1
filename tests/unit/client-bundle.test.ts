@@ -249,7 +249,7 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
 
   it("the chunks Crew and the customer link page /l load carry no money module, screen or route (F34)", () => {
     const manifest = readManifest(sources);
-    const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measure", "routes/project-lead", "routes/project-studio-import", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline"];
+    const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measure", "routes/project-lead", "routes/project-studio-import", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline", "routes/document"];
     for (const route of ["routes/crew", "routes/link"]) {
       const set = chunkSet(sources, manifest, route);
       expect(set.size, route).toBeGreaterThan(2);
@@ -425,7 +425,25 @@ describe("client bundle: the office shell stays off the phone and public pages (
     const manifest = readManifest(sources);
     expect(manifest.routes["routes/_office"], "the office layout route").toBeDefined();
     const set = chunkSet(sources, manifest, "routes/_office");
-    expect(shellLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(SHELL_MARKERS.map(([w]) => w).sort());
+    // A marker may sit in more than one chunk of the set: A32's Document board shares the popups block with the office frame, which put it in a chunk of its own.
+    expect([...new Set(shellLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")))].sort()).toEqual(SHELL_MARKERS.map(([w]) => w).sort());
+  });
+
+  it("the Document page (A32, routes/document) draws the bare board: it loads no office layout, and no server module or query rides in its chunks", () => {
+    const manifest = readManifest(sources);
+    expect(manifest.routes["routes/document"], "the document route").toBeDefined();
+    const set = chunkSet(sources, manifest, "routes/document");
+    expect(set.has(manifest.routes["routes/_office"]!.module), "loads the office layout").toBe(false);
+    const own = [...set].map((u) => sources.get(join(CLIENT, u)) ?? "").join("\n");
+    // the paper's lines are read from the API; the page holds no renderer, no query and no frame-guard
+    for (const re of [/X-Frame-Options/i, /frame-ancestors/i, /from estimate_document/, /pdfLines/, /textPdf/, /pg-boss/, /require\(["']pg["']\)/]) expect(own, String(re)).not.toMatch(re);
+    expect(own).toContain("/api/documents/");
+    // and no source of the page imports a server module (type imports are erased)
+    for (const f of ["app/routes/document.tsx", ...readdirSync("app/pages/document").filter((n) => /\.tsx?$/.test(n)).map((n) => `app/pages/document/${n}`)]) {
+      const code = readFileSync(f, "utf8");
+      const bad = [...code.matchAll(/^import\s(?!type\b)[^;]*?from\s*["']([^"']+)["']/gm)].map((m) => m[1]!).filter((m) => /(^|\/)server(\/|$)|^pg$|^node:/.test(m));
+      expect(bad, f).toEqual([]);
+    }
   });
 
   for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {

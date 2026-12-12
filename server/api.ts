@@ -396,7 +396,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   registerWebsiteRoutes(api, route); // A23: the Website tab: inquiry counts and list, visit figures, the revenue line (behind its switch)
   registerIndexDeleteRoutes(api, route); // A47: delete a retired job, restore a deleted one
   registerIndexListRoutes(api, route, binaryRoute); // A47: the Index lists and "this list as CSV"
-  registerDocumentRoutes(api, route, binaryRoute); // A32: a job's document list and the inspection report
+  registerDocumentRoutes(api, route, binaryRoute, { db, auth, blobs }); // A32: a job's document list, the inspection report and the one-document viewer
   registerSearchRoutes(api, route); // A20b: the shell's search box
   registerReviewRequestRoutes(api, route); // A37: the review request draft and its result
   registerJobScopeRoutes(api, route); // A15: sold by, the assigned General contractor, the balance word

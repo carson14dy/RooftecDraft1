@@ -4,7 +4,6 @@ import { DOCUMENT_WORDING_MANIFEST, fingerprintMatches } from "@rooftec/domain/s
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { approvedProject, execute, prepareAgreement, readyToExecute, seedContact, setS49 } from "./agreement-helpers";
-import { withTenant } from "../../server/db";
 import { createWorld, hasDatabase, type World } from "./helpers";
 import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
 
@@ -75,14 +74,24 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
   it("the migration's checks: a /2 notice needs a non-empty record, a /1 row has none", async () => {
     const p = await approvedProject(w, false);
     const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
-    const forge = (schema: string, record: string | null) =>
-      withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) =>
-        c.query(
-        `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256, wording_record)
-         select company_id, agreement_id, kind, $2, document_json, document_json_sha256, pdf, byte_size, sha256, $3::jsonb
-           from agreement_document where agreement_id = $1 and kind = 'notice'`,
-        [ag.id, schema, record],
-      ));
+    // The paper is rendered once, in the transaction that prepares it (a trigger refuses a second one), so the forged rows go in with
+    // triggers off (session_replication_role = replica) inside a transaction that is rolled back; check constraints still run.
+    const forge = async (schema: string, record: string | null) => {
+      const c = await w.pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("set local session_replication_role = replica");
+        await c.query(
+          `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256, wording_record, created_by, created_xact)
+           select company_id, agreement_id, kind, $2, document_json, document_json_sha256, pdf, byte_size, sha256, $3::jsonb, created_by, created_xact
+             from agreement_document where agreement_id = $1 and kind = 'notice'`,
+          [ag.id, schema, record],
+        );
+      } finally {
+        await c.query("rollback");
+        c.release();
+      }
+    };
     await expect(forge("rooftec.cancellation-notice/2", null)).rejects.toThrow(/notice_2_wording/);
     await expect(forge("rooftec.cancellation-notice/2", "[]")).rejects.toThrow(/notice_2_wording/);
     await expect(forge("rooftec.cancellation-notice/1", '[{"kind":"door_to_door_notice"}]')).rejects.toThrow(/notice_1_no_wording/);

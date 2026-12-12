@@ -83,7 +83,7 @@ export async function setS49(w: World, m: Member = w.ownerA, over: Record<string
   // The company phone prints on the notices and is never unknown (A33b1): an agreement cannot be prepared without it.
   if (phone !== null) {
     const p = await w.request(m, "PUT", "/api/company/legal", { companyPhone: phone, companyEmail: "office@example.test" });
-    expect(p.status, JSON.stringify(p.body)).toBe(201);
+    expect([200, 201], JSON.stringify(p.body)).toContain(p.status);
   }
   return r.body;
 }

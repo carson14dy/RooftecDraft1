@@ -229,6 +229,16 @@ describe.skipIf(!hasDatabase)("A47 screen S: the new tabs, rows that open, the G
     expect(csv).not.toContain(String(jobs[0]!.projectId));
   });
 
+  it("each role opens the job overview of every project id its Jobs and Archive rows carry (brief item 4)", async () => {
+    for (const m of [w.ownerA, pm, gabe, eli, gc]) {
+      for (const t of ["jobs", "archive"]) {
+        for (const r of (await tab(m, t)).rows) {
+          expect((await get(m, `/api/projects/${String(r.projectId)}/overview`)).status, `${m.email} ${t} ${String(r.jobNumber)}`).toBe(200);
+        }
+      }
+    }
+  });
+
   it("CSV on the new tabs: Owner only, formulas escaped, quoting kept, another company's rows absent", async () => {
     for (const t of ["customers", "warranties", "documents"]) for (const m of [pm, gabe, eli, gc, w.crewA]) expect((await get(m, `/api/index/${t}.csv`)).status, `${m.email} ${t}`).toBe(403);
     const c = await w.fetchBytes(w.ownerA, "/api/index/customers.csv");

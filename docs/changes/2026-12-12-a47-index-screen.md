@@ -25,13 +25,16 @@ Brief: [docs/briefs/a47-index-screen.md](../briefs/a47-index-screen.md). Re-pin:
 - A45's `GET /customers` still returns every customer name to the General contractor, and he can open an unassigned customer's panel (name and contact points, no jobs). For Carson: should A45 follow D112.2 too?
 - The Warranties tab (warranty records, `closeout.read`) opens for Sales and the Project manager, while the Documents tab holds the warranty document back from them (A32's open item).
 - A central refusal of every write to a deleted job (brief, "Deleted jobs").
+- The notice of cancellation is now held back from Sales and the Project manager on the Index as on A32's lists; whether those roles should read it at all is A32's open item (permissions.md names no rule).
+- The customer panel change applies to A45's Team Hub panel too, not only to rows opened from the Index: outside the brief's "Out" line, made so a listed row never opens an unassigned job. Recorded for Carson with the A45 item above.
+- The duplicates rail pairs customers whose names match exactly, and "Not a duplicate" lasts only the visit (nothing stored).
 - Not built for lack of a source: leads not filed, the clock and unpaid chips, a customer's phone and consent on the Customers tab, warranty callbacks, Repeat job, delete for good on the Archive; the Archive's "Retired by" reads "not on file" and "Kept here until" "unknown".
 
 ### Checks
 Measured 2026-12-12 on `ab483e3` (main `aced8bf` merged in), local PostgreSQL 16 with PostGIS and Playwright 1.63.0's Chromium outside the pinned image:
 - `npm run typecheck`: pass. `npm test`: 265 files, 4,967 tests pass (5 skipped, 1 todo). The first run failed `no-trigger-bypass` only because two agent worktrees sat under `.claude/worktrees/`; after removing them, 6 of 6 pass.
 - `words:check` (5,973 keys each), `port:check` (131 files), `secrets:check`, `constants:check`, `licenses:check`: pass. `npm run build`, then `client-bundle`: 50 pass, no new allowlist entry.
-- `npm run test:integration`: 176 files, 2,414 tests pass. The A47 files: `a47-index-screen` (15 tests, among them the General contractor's documents, customers and panel, W5, CSV escaping, another company's rows, each role opening each listed row), `a47-index`, `a47-lists`, `a47-purge`, `a45-customers`, `a45-search`, `a15-sweeps`, `a16a-visibility`.
+- `npm run test:integration`: 176 files, 2,414 tests pass. The A47 files: `a47-index-screen` (13 tests, among them the General contractor's documents, customers and panel, W5, CSV escaping, another company's rows, each role opening each listed row), `a47-index`, `a47-lists`, `a47-purge`, `a45-customers`, `a45-search`, `a15-sweeps`, `a16a-visibility`.
 - `npm run test:e2e`: 210 pass, 1 skipped. `a47-index.spec.ts`: as the Owner, the seeded jobs, search, tabs, CSV, delete, reload, Deleted with the server's date, restore, compare and merge; as the General contractor, no Deleted tab and no actions.
 - Pixel gate (`npm run sample:build && npm run visual`): the 11 Index cases at 0 different pixels. Over all 377 cases, 27 differ, the same cases by the same counts on a build of main `aced8bf` in the same browser (the Crew and Canvass phones, three popups, `maps-pin`, `quote-history`, and the browser-build line): this local browser, not the change. CI's pinned image is the source of truth.
 - Canvas checks: 248 pass, 58 skipped.

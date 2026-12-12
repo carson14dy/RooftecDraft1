@@ -16,6 +16,15 @@ export function I(x: unknown): ReactNode {
   return createElement("span", { className: "sc-interp" }, String(x));
 }
 
+/**
+ * Rule 1 for a typed value (a customer, an address, a next action, a person's name): the same span as a text hole, marked
+ * data-sh-nw so the word walk (app/shell/words.ts) leaves it as it was typed in the person's language. Only for text holes:
+ * an attribute (`cat()`) is a string, and a word row never matches the long sentences those hold.
+ */
+export function typedText(s: string): ReactNode {
+  return createElement("span", { className: "sc-interp", "data-sh-nw": "" }, s);
+}
+
 /** An attribute built from text and holes: each hole `?? ""`, then joined as text. */
 export function cat(...parts: unknown[]): string {
   let s = "";

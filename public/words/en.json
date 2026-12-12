@@ -5920,8 +5920,6 @@
  "app.handed-over-so-far-x": "Handed over so far: {1}.",
  "app.draft-a-reminder": "Draft a reminder…",
  "app.draft-the-x-payment-reminder": "Draft the {1} payment reminder",
- "app.send-by-email-is-not-offered-for-this-customer": "Send by email is not offered for this customer.",
- "app.send-by-text-is-not-offered-for-this-customer": "Send by text is not offered for this customer.",
  "app.send-the-x-by-email": "Send the {1} by email",
  "app.send-the-x-by-text": "Send the {1} by text",
  "app.a-link-already-handed-over-cannot-be-shown-again-check-the-hand-overs-list": "A link already handed over cannot be shown again. Check the hand-overs list.",

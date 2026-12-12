@@ -81,7 +81,7 @@ describe("the ledger rows' follow-up controls", () => {
     expect(r.shp).toMatchObject({ PG63: false, PG64: true });
     expect(r.pgFx).toMatchObject({ refund: true, most: "At most $2,000.00", left: "$2,000.00" });
     const v = sheet({ sheet: "ref", followFor: id(3), followKind: "reversal" });
-    expect(v.pgFx).toMatchObject({ reverse: true, btn: "Record reversal" });
+    expect(v.pgFx).toMatchObject({ reverse: true, why: false, btn: "Record reversal" });
     expect(String((v.pgFx as { revLine: string }).revLine)).toContain("$2,000.00");
   });
 });

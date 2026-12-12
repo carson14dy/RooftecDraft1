@@ -29,7 +29,7 @@ const body = (documents: unknown[]): Body => ({
 }) as never;
 const data = (payments: Body): PageData => ({ head, overview: "denied", payments, agreement: { project: { id: JOB }, can: { manage: true }, contacts: [] }, deliveries: { deliveries: [] }, balance: "skipped", commission: "skipped", levels: LEVELS } as never);
 const input = (d: PageData, over: Partial<PaymentsInput> = {}): PaymentsInput => ({ jobId: JOB, role: "owner_admin", data: d, now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: NO_ACTIONS, ...over });
-type Row = { send: boolean; sendMail: string; sendText: string; email: () => void; text: () => void };
+type Row = { sendE: boolean; sendT: boolean; sendMail: string; sendText: string; email: () => void; text: () => void };
 const rows = (b: Record<string, unknown>) => b.pgDocRows as Row[];
 
 describe("the send controls on a paper row", () => {
@@ -39,21 +39,18 @@ describe("the send controls on a paper row", () => {
       doc(11, "progress"),
       doc(12, "final", { kind: "receipt", send: { email: { recipients: [who] } } }),
     ]))));
-    expect(rows(b).map((r) => r.send)).toEqual([true, false, true]);
+    expect(rows(b).map((r) => [r.sendE, r.sendT])).toEqual([[true, true], [false, false], [true, false]]);
     expect(rows(b)[0]!.sendMail).toBe("Send the deposit invoice by email");
     expect(rows(b)[0]!.sendText).toBe("Send the deposit invoice by text");
   });
 
-  it("start the send for the channel that was clicked, and for a channel the server did not offer say so and send nothing", () => {
+  it("draw each button only for a channel the server offered, and start the send for the channel that was clicked", () => {
     const send = vi.fn();
-    const notice = vi.fn();
-    const b = paymentsBag(input(data(body([doc(10, "deposit", { send: { email: { recipients: [who] } } })])), { act: { ...NO_ACTIONS, send, notice } }));
+    const b = paymentsBag(input(data(body([doc(10, "deposit", { send: { email: { recipients: [who] } } })])), { act: { ...NO_ACTIONS, send } }));
     const r = rows(b)[0]!;
+    expect([r.sendE, r.sendT]).toEqual([true, false]);
     r.email();
     expect(send).toHaveBeenCalledWith(id(10), "email");
-    r.text();
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(notice).toHaveBeenCalledWith("Send by text is not offered for this customer.");
   });
 });
 

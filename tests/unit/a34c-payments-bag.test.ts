@@ -180,8 +180,8 @@ describe("the Owner's page on the job's own payments", () => {
     expect(rows[0]!.by).toMatch(/^Recorded Dec 2, 2026, 12:00 pm by Wren Tester$/);
     const stats = b.pgStats as Array<{ label: string; value: string; note: string }>;
     expect(Object.fromEntries(stats.map((s) => [s.label, s.value]))).toMatchObject({ Contract: "$9,250.00", Collected: "$3,000.00", Outstanding: "$6,250.00", "Remaining not invoiced": "$6,250.00", Payout: "unknown" });
-    const docs = b.pgDocRows as Array<{ title: string; href: string; send: boolean; credit: boolean; fp: string }>;
-    expect(docs.map((d) => [d.title, d.send, d.credit])).toEqual([["Deposit invoice", false, true], ["Deposit receipt", false, false]]);
+    const docs = b.pgDocRows as Array<{ title: string; href: string; sendE: boolean; sendT: boolean; credit: boolean; fp: string }>;
+    expect(docs.map((d) => [d.title, d.sendE || d.sendT, d.credit])).toEqual([["Deposit invoice", false, true], ["Deposit receipt", false, false]]);
     expect(docs[0]!.href).toBe(`/api/payment-documents/${id(10)}/pdf`);
     // An invoice has no amount by the table's rule (it carries paid-to-date and due-now): its line names no amount and never says "unknown".
     const inv = bagOf(ownerData({ payments: full({ documents: [doc(10, "invoice", "deposit", null), doc(11, "receipt", "deposit")] }) })).pgDocRows as Array<{ line: string }>;

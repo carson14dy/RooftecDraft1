@@ -7,7 +7,7 @@
 //   * Unknown is not zero: a figure the server sent as unknown reads "unknown", and a figure a role was not sent is not drawn.
 //   * No money arithmetic but the schedule's own: the contract shown to Sales is the sum of the installments the server sent (they add up to it by the server's rule).
 //   * The cards of A34d (refund and follow-up, the pay link, the lien card's controls, the send controls) show the design's first-use or hidden
-//     state: `pgCom.on`, `pgRf.on` and the pay link are off, a ledger row has no follow-up control, and a document row has no send control (key `send`).
+//     state: `pgCom.on`, `pgRf.on` and the pay link are off, a ledger row has no follow-up control, and a document row shows a send button only for a channel the server offered (keys `sendE`, `sendT`).
 //   * `pgCanPay` stays false: in the generated page it gates the in-card "Record payment…" buttons, and the payment service is off. Record payment and Create
 //     invoice are the frame's two buttons instead.
 import { dollars, formatDollars } from "@rooftec/domain";
@@ -109,10 +109,11 @@ function commissionCard(read: PageData["commission"], jobId: string, who: "owner
   if (!c || !Array.isArray(c.lines)) return null;
   const owner = who === "owner";
   const seller = owner ? c.seller ?? null : null;
-  // The generated page draws the Owner's card with fixed text: "Profit on the approved estimate: unknown. This job's costs are not complete." and a disabled
-  // Approve "The amount is unknown." (Project-Payments.tsx, pgCom). That is true only while a line's amount is unknown, so the Owner's card is drawn only then; with every
-  // amount known it stays hidden (the People page keeps the commission). The seller's card has no such text and is drawn from any read.
-  if (owner && !c.lines.some((l) => l.amount.known === false)) return null;
+  // The generated card draws "Profit on the approved estimate: unknown. This job's costs are not complete." (key `profit`) and Approve's reason "The amount is unknown."
+  // (hole `why`). Both are true only while a line's amount is unknown; the seller's read holds no profit, so the seller's card never draws the profit line.
+  // No seller and no line: there is no commission to show.
+  if (owner && !seller && c.lines.length === 0) return null;
+  const someUnknown = c.lines.some((l) => l.amount.known === false);
   const rows = c.lines.map((l) => {
     const inst = l.installment ? INST_WORD[l.installment] : "";
     const name = l.kind === "closeout_adjustment" ? t("Closeout adjustment") : l.kind === "reversal" ? tp("Reversal of {1}", low(inst)) : inst;
@@ -129,6 +130,7 @@ function commissionCard(read: PageData["commission"], jobId: string, who: "owner
     title: !owner ? t("Your commission on this job") : seller?.name ? tp("{1}’s commission on this job", seller.name) : t("Commission on this job"),
     lead: LEAD[c.leadType], leadHref: href + "/lead", costHref: href + "/materials",
     rows, has: rows.length > 0, none: rows.length === 0, held: [], hasHeld: false,
+    profit: owner && someUnknown, why: someUnknown ? t("The amount is unknown.") : "",
   };
 }
 
@@ -144,7 +146,7 @@ function quiet(): Bag {
     pgGc: false, pgGcWord: "", pgGcIns: false, pgGcFund: "", pgSales: false, pgSalesFund: false, pgSalesAmt: "", pgSalesYours: false, pgSalesSch: { show: false, rows: [], contract: "", head: "" },
     pgWord: "", pgOverHref: "", pgAgrHref: "", pgOwnerOn: false, pgPre: false, pgPreLine: "", pgFull: false, pgFunding: "", pgCl: { on: false, sum: "", x: "false", fields: [], payers: [], view: [], papers: [], noPapers: true, paperOn: false, ask: false, payer: "" },
     pgClaimOpen: noop, pgClaimPayerIn: noop, pgClaimSave: noop, pgPaperAskGo: noop, pgPaperAdd: noop, pgClTitle: "",
-    pgComAlone: false, pgCom: { on: false, title: "", lead: "", owner: false, seller: false, leadHref: "", costHref: "", rows: [], has: false, none: true, held: [], hasHeld: false },
+    pgComAlone: false, pgCom: { on: false, title: "", lead: "", owner: false, seller: false, leadHref: "", costHref: "", rows: [], has: false, none: true, held: [], hasHeld: false, profit: false, why: "" },
     pgSch: { rows: [], none: true, lock: false, canEdit: false, btn: "", title: "", x: "false", head: "", co: "", intro: "" }, pgSchF: [], pgSumLine: "", pgSchOpen: noop, pgSchSave: noop, pgCapOpen: noop,
     pgWaiver: { label: "", cls: "kit-chip sv-f", aria: "", open: noop },
     // The ledger
@@ -152,7 +154,7 @@ function quiet(): Bag {
     pgFiltered: false, pgFiltLabel: "", pgFiltCount: "", pgFiltClear: noop, pgHasRows: false, pgEmpty: false, pgFiltNone: false, pgFiltNoneText: "", pgFiltNoneGen: false, pgRowsList: [], pgStats: [],
     pgF: {}, pgIn: {}, pgErr: {}, pgBad: {}, pgMsg: "", pgOptWhat: [], pgOptInst: [], pgOptPayer: [], pgInstHint: "", pgHold: false, pgOffLine: "", pgSaveLabel: "", pgStaleReload: noop,
     // The follow-up sheets (A34d): never open
-    pgFx: { closeAria: "", line: "", title: "", dateLabel: "", note: "", btn: "", fail: false, refund: false, reverse: false, left: "", revLine: "", most: "" }, pgFollowSave: noop, pgRefundSave: noop,
+    pgFx: { closeAria: "", line: "", title: "", dateLabel: "", note: "", btn: "", fail: false, refund: false, reverse: false, why: false, left: "", revLine: "", most: "" }, pgFollowSave: noop, pgRefundSave: noop,
     // Documents
     pgIv: { opts: [], pick: false, again: false, fresh: true, againText: "", againHref: "", againAria: "", lines: [], x: "false", can: false, no: false, cut: false, label: "" }, pgIvTitle: "", pgInvOpen: noop, pgInvSave: noop,
     pgDocRows: [], pgDocNone: true, pgCr: { title: "", asks: "", label: "" }, pgCredSave: noop, pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
@@ -399,13 +401,12 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const docs = p.documents.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   // `amount` is null only on an invoice, by the table's rule (db/migrations/018_payment_documents.sql: an invoice has paid-to-date and due-now, a
   // receipt and a credit memo always an amount), so an invoice line carries no amount rather than "unknown".
-  // The server's `send` entry decides (consent, stop, opt-out, do-not-contact, the Spanish hold, a settled invoice): no entry, no controls. The generated row has one
-  // gate for both buttons, so a channel the server did not offer keeps its button while the other is offered, and its click only says so (nothing is queued).
+  // The server's `send` entry decides (consent, stop, opt-out, do-not-contact, the Spanish hold, a settled invoice): a channel it did not offer has no button (keys
+  // `sendE` and `sendT`), and no entry means no controls.
   const sendKeys = (d: PaymentDocumentView) => {
     const s = (d as PaymentDocumentView & { send?: PaperSend }).send;
-    const has = { email: Boolean(s?.email?.recipients.length), text: Boolean(s?.text?.recipients.length) };
-    const go = (c: "email" | "text") => () => (has[c] ? act.send(d.id, c) : act.notice(c === "email" ? t("Send by email is not offered for this customer.") : t("Send by text is not offered for this customer.")));
-    return { send: p.can.manage && (has.email || has.text), email: go("email"), text: go("text"), sendMail: tp("Send the {1} by email", low(docTitle(d))), sendText: tp("Send the {1} by text", low(docTitle(d))) };
+    const has = { email: p.can.manage && Boolean(s?.email?.recipients.length), text: p.can.manage && Boolean(s?.text?.recipients.length) };
+    return { sendE: has.email, sendT: has.text, email: () => act.send(d.id, "email"), text: () => act.send(d.id, "text"), sendMail: tp("Send the {1} by email", low(docTitle(d))), sendText: tp("Send the {1} by text", low(docTitle(d))) };
   };
   const docRows = docs.map((d) => ({
     title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : ""].filter(Boolean).join(" · "),
@@ -561,7 +562,7 @@ const FX_WORDS = (): Record<string, { title: string; date: string; note: string;
 function followSheet(p: Executed, ui: UiState, busy: boolean, _today: string | null): { fx: Bag } {
   const hit = ui.sheet === "fol" || ui.sheet === "ref" ? followAction(p.events, ui.followFor, ui.followKind) : undefined;
   const closeAria = t("Close this follow-up");
-  if (!hit) return { fx: { closeAria, line: "", title: t("Payment"), dateLabel: t("Date"), note: "", btn: t("Record"), fail: false, refund: false, reverse: false, left: "", revLine: "", most: "" } };
+  if (!hit) return { fx: { closeAria, line: "", title: t("Payment"), dateLabel: t("Date"), note: "", btn: t("Record"), fail: false, refund: false, reverse: false, why: false, left: "", revLine: "", most: "" } };
   const { e, a } = hit;
   const w = FX_WORDS()[a.kind]!;
   const inst = low(INST_WORD[e.installment]);
@@ -571,7 +572,7 @@ function followSheet(p: Executed, ui: UiState, busy: boolean, _today: string | n
     fx: {
       line, title: tp(w.title, inst, dollarText(e.amount)), dateLabel: w.date, note: w.note, btn: busy ? t("Recording…") : w.btn, closeAria,
       // The fail sheet's "What happened" input sends nothing (the server keeps no reason), so it is hidden; the sheet's note says so.
-      fail: false, refund: a.kind === "refund", reverse: a.kind === "reversal", left: dollarText(left),
+      fail: false, refund: a.kind === "refund", reverse: a.kind === "reversal", why: false, left: dollarText(left),
       revLine: dollarText(left) + t(", the full amount still settled. No reason is kept with the entry."), most: tp("At most {1}", dollarText(left)),
     },
   };

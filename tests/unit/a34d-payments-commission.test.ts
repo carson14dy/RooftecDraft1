@@ -106,17 +106,21 @@ describe("the Commission card, the Owner or an Admin", () => {
     expect(com(b).rows[0]!.t).toContain("date not entered");
   });
 
-  it("is drawn only while at least one line's amount is unknown: the page's fixed profit-unknown text and disabled Approve are false once every amount is known", () => {
+  it("the profit-unknown line and Approve's reason are drawn only while a line's amount is unknown", () => {
     const known = { amount: { known: true, dollars: "360.00" } };
     const allKnown = bag(ownerData(ownerBody([ownerLine(1, known), ownerLine(2, known)])), "owner_admin");
-    expect(com(allKnown).on).toBe(false);
+    expect(com(allKnown)).toMatchObject({ on: true, profit: false, why: "" });
     const h = html(allKnown);
-    for (const text of ["Profit on the approved estimate", "The amount is unknown", "Rene Seller", "Commission"]) expect(h, text).not.toContain(text);
+    expect(h).toContain("Rene Seller");
+    expect(h).toContain("$360.00");
+    for (const text of ["Profit on the approved estimate", "The amount is unknown"]) expect(h, text).not.toContain(text);
+    expect(renderToStaticMarkup(PageAfter(allKnown as never)) + renderToStaticMarkup(Page(allKnown as never))).toMatch(/<button[^>]*disabled[^>]*>Approve/);
     const one = bag(ownerData(ownerBody([ownerLine(1, known), ownerLine(2)])), "owner_admin");
-    expect(com(one).on).toBe(true);
+    expect(com(one)).toMatchObject({ on: true, profit: true, why: "The amount is unknown." });
     expect(html(one)).toContain("Profit on the approved estimate: unknown");
-    // No line yet: no amount is unknown, so nothing is claimed and the card stays hidden.
-    expect(com(bag(ownerData(ownerBody([])), "owner_admin")).on).toBe(false);
+    expect(html(one)).toContain("The amount is unknown.");
+    // No line yet: no amount is unknown, so nothing is claimed.
+    expect(com(bag(ownerData(ownerBody([])), "owner_admin"))).toMatchObject({ on: true, profit: false, why: "" });
   });
 
   it("the seller's card is unaffected: drawn with known amounts, with no profit sentence", () => {

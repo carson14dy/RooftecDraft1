@@ -216,6 +216,11 @@ test("offline: a door result is queued, survives a reload with no signal, and is
     await expect(row(page, ids.d1)).toBeVisible({ timeout: 20_000 });
     await expect(row(page, ids.d1)).toContainText("On this phone");
     expect(((await readStore(page, "outbox")) as Array<{ id: string }>).map((q) => q.id)).toEqual([key]);
+    // The list's age line reads from the stored asOf, not "unknown".
+    await page.getByRole("button", { name: "Offline" }).click();
+    const age = page.locator("#pg-ban");
+    await expect(age).toContainText(/Do-not-knock list last updated \d{1,2}:\d{2} [ap]m\./);
+    await expect(age).not.toContainText("unknown");
 
     // The signal returns: sent once, the queue empties.
     await ctx.setOffline(false);

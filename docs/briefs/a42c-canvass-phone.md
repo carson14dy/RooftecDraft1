@@ -68,3 +68,6 @@ Key table: [docs/tasks/A42c-phone-keys.md](../tasks/A42c-phone-keys.md) (38 keys
 - 2026-12-12. **T0's four texts are page-owned:** `Canvass-Phone.dc.html` lines 1001, 1013, 1023 and 1056 are inside `PAGE:CONTENT`; their other copies in the 29 files are design data, not markup. T0 is cut from `origin/main`. Its rules are A25a's (`docs/changes/2026-12-09-a25a-dashboard.md`, PR 95): each hole replaces a whole text node; the design logic returns the old string; no page, kit or shell rule styles the hole's `span.sc-interp` wrapper (audit `.pg-tt`, `.pg-h1`, `.pg-ml`, `.pg-hint`); the pin moves in `SHA256SUMS` and the manifest's `design` field; `port:check`, `port:verify-canvas`, `repin-text-nodes` pass; the pixel gate and canvas checks run in CI.
 - 2026-12-12. **T1:** the address lookup is one set-based query for up to 500 doors; `docs/spec/data-model.md` gets `observed_at` with a dated line; one test per offline matrix row (`photo-contract.md:79`).
 - 2026-12-12. **T2:** the phone refuses a second result on a door with a queued Do not knock (the server would only hold it).
+
+## Settled after build
+- 2026-12-12. The answer's door count is `assigned`, not `total` (the money-key rule matched `total`). An out-of-range `observed_at` is stored null and the event is accepted; the acceptance line's "refused" is superseded.

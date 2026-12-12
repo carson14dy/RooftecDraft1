@@ -3,6 +3,7 @@
 // design's sample rows. Synthetic data only.
 import { readFileSync } from "node:fs";
 
+import { LEAD_SOURCES, RETIREMENT_REASONS } from "@rooftec/domain";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -10,13 +11,13 @@ import { describe, expect, it } from "vitest";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import { makeWords } from "../../app/lib/words";
 import {
-  AGES_DOWN_LINE, DENIED_LINK, DENIED_TEXT, DENIED_TITLE, DOWN_LINE, LINES, LIST_NAMES, LOADING, LOADING_LINE, medianOf, moneyText, OWNER_ONLY, REPORTS_UNDRAWN, reportsValues,
-  secFromHash, statusOf, whenText,
-  type AgesBody, type Level, type Load, type MarginBody, type Maybe, type PaperworkBody, type ReceivablesBody, type ReportsInput, type Sec, type TimersBody,
+  AGES_DOWN_LINE, COUNT_PARTS, countHidden, countStatuses, DENIED_LINK, DENIED_TEXT, DENIED_TITLE, DOWN_LINE, LINES, LIST_NAMES, LOADING, LOADING_LINE, medianOf, moneyText, OWNER_ONLY, PART_DOWN, PART_OWNER, personRows, REPORTS_UNDRAWN, reportsValues,
+  secFromHash, sourceHref, statusOf, whenText,
+  type AgesBody, type Level, type Load, type MarginBody, type Maybe, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type Sec, type SourcesBody, type TimersBody,
 } from "../../app/pages/reports/values";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Reports";
 import type { Bag } from "../../app/ui/runtime";
-import { parseHtml, selectAll, type MEl } from "../support/mini-select";
+import { attr, parseHtml, selectAll, type MEl } from "../support/mini-select";
 
 const record: ViewerRecord = {
   userId: "u1", id: "m1", name: "Test Owner", role: "owner_admin", isOwner: true, language: "en", companyId: "c1", companyName: "Example Roofing", companyRevision: 1,
@@ -58,6 +59,21 @@ const timers: TimersBody = {
     { jobId: "j3", jobNumber: "P-1063", firstContact: { recorded: false, label: "not recorded" }, arrivalToApproval: { recorded: false, label: "not recorded" } },
   ],
 };
+
+const sourcesBody: SourcesBody = {
+  all: { leads: 6, jobs: 2 },
+  rows: [
+    { source: "phone_call", name: "Phone call", leads: 3, jobs: 1 }, { source: "referral", name: "Referral", leads: 1, jobs: 1 },
+    { source: "ad", name: "Ad", leads: 2, jobs: 0 }, { source: "other", name: "Other", leads: 0, jobs: 0 },
+  ],
+};
+const quotesBody: QuotesBody = {
+  all: { name: "All approved quotes", approved: 4, accepted: 3, share: "75%" },
+  byPerson: [{ name: "Ann Seller", approved: 3, accepted: 3, share: "100%" }, { name: "Bo Estimator", approved: 0, accepted: 0, share: "unknown: no approved quote" }, { name: "No seller recorded", approved: 1, accepted: 0, share: "0%" }],
+  bySource: [{ source: "phone_call", name: "Phone call", approved: 4, accepted: 3, share: "75%" }],
+};
+const retiredBody: RetiredBody = { all: { count: 3 }, rows: [{ reason: "lost_to_competitor", name: "Lost to a competitor", count: 2 }, { reason: "other", name: "Other", count: 1 }] };
+const counts = { sources: ready(sourcesBody), quotes: ready(quotesBody), retired: ready(retiredBody) };
 
 const input = (over: Partial<ReportsInput> = {}): ReportsInput => ({
   viewer: owner, level: "full", sec: "dates", today: "2026-12-12",
@@ -239,12 +255,83 @@ describe("Speed and quality: the two timers", () => {
   });
 });
 
+describe("the W8 counts (leads by source, quotes accepted of approved, retired jobs by reason)", () => {
+  const q = (over: Partial<ReportsInput> = {}) => build({ sec: "quality", ...counts, ...over });
+  it("draws the server's rows in its order, leads only, with the server's words and numbers", () => {
+    const v = q();
+    expect(v.pgSources.map((r: Bag) => [r.name, r.n])).toEqual([["Phone call", "3"], ["Referral", "1"], ["Ad", "2"], ["Other", "0"]]);
+    expect(v.pgSourcesN).toBe("6");
+    expect(v.pgAcc.map((g: Bag) => g.name)).toEqual(["By person", "By lead source"]);
+    expect(v.pgAcc[0].rows).toEqual([
+      { name: "Ann Seller", appr: "3", acc: "3", share: "100%" }, { name: "Bo Estimator", appr: "0", acc: "0", share: "unknown: no approved quote" }, { name: "No seller recorded", appr: "1", acc: "0", share: "0%" },
+    ]);
+    expect(v.pgAcc[1].rows).toEqual([{ name: "Phone call", appr: "4", acc: "3", share: "75%" }]);
+    expect(v.pgAccAll).toEqual({ name: "All approved quotes", appr: "4", acc: "3", share: "75%" });
+    expect(v.pgRet).toEqual([{ r: "Lost to a competitor", n: "2" }, { r: "Other", n: "1" }]);
+    expect(v.pgRetN).toBe("3");
+    expect(Object.keys(v.pgSources[0]).sort()).toEqual(["aria", "href", "n", "name"]);
+  });
+  it("a source links to the Index list with its stored source; Other (typed text) has no link", () => {
+    expect(sourceHref("phone_call")).toBe("/index#tab=jobs&source=phone_call");
+    expect(sourceHref("other")).toBeUndefined();
+    const rows = q().pgSources as Bag[];
+    expect(rows[0]).toMatchObject({ href: "/index#tab=jobs&source=phone_call", aria: "Phone call, 3 leads. Open the jobs from this source" });
+    expect(rows[1]).toMatchObject({ aria: "Referral, 1 lead. Open the jobs from this source" });
+    expect(rows[3]).toMatchObject({ href: undefined, aria: undefined });
+  });
+  it("draws nothing for a part until its own read answered, and nothing at all below the full level or off the section", () => {
+    const empty = { pgSources: [], pgSourcesN: "0", pgAcc: [], pgAccAll: {}, pgRet: [], pgRetN: "0" };
+    expect(q({ sources: LOADING, quotes: { state: "unavailable" }, retired: { state: "denied" } })).toMatchObject(empty);
+    expect(q({ sources: undefined, quotes: undefined, retired: undefined })).toMatchObject(empty);
+    expect(build({ sec: "dates", ...counts })).toMatchObject(empty);
+    expect(q({ level: "read", viewer: sales })).toMatchObject(empty);
+    expect(q({ level: "none", viewer: sales })).toMatchObject(empty);
+    const one = q({ quotes: { state: "unavailable" } });
+    expect(one.pgSources).toHaveLength(4);
+    expect(one.pgRet).toHaveLength(2);
+    expect(one.pgAcc).toEqual([]);
+  });
+  it("a failed or refused read is said in its own part, a running one is loading, and the table of a part that has not answered is hidden by place", () => {
+    expect(countStatuses(input({ sec: "quality", sources: { state: "unavailable" }, quotes: { state: "denied" }, retired: LOADING }))).toEqual([
+      { part: "Leads by source", kind: "unavailable", text: PART_DOWN.replace("{1}", "Leads by source"), retry: true },
+      { part: "Quotes accepted of quotes approved", kind: "denied", text: PART_OWNER.replace("{1}", "Quotes accepted of quotes approved"), retry: false },
+      { part: "Retired jobs by reason", kind: "loading", text: LOADING_LINE, retry: false },
+    ]);
+    expect(countHidden(input({ sec: "quality", sources: { state: "unavailable" }, quotes: { state: "denied" }, retired: LOADING }))).toEqual([
+      '[data-s="sources"] > .pg-tw', '[data-s="accepted"] > .pg-tw', '[data-s="accepted"] > p.kit-p', '[data-s="retired"] > .pg-tw',
+    ]);
+    expect(countStatuses(input({ sec: "quality", ...counts }))).toEqual([]);
+    expect(countHidden(input({ sec: "quality", ...counts }))).toEqual([]);
+    // Not the full level, not this section, or the figures themselves not read: no count line (the figures' own line stands).
+    expect(countStatuses(input({ sec: "quality", level: "read", viewer: sales }))).toEqual([]);
+    expect(countStatuses(input({ sec: "margin" }))).toEqual([]);
+    expect(countStatuses(input({ sec: "quality", timers: { state: "unavailable" } }))).toEqual([]);
+    expect(COUNT_PARTS.map((p) => p.key)).toEqual(["sources", "quotes", "retired"]);
+  });
+  it("a person's name is user text; the server's own words (No seller recorded, Unnamed member) are not", () => {
+    expect(personRows(ready(quotesBody))).toEqual([true, true, false]);
+    expect(personRows({ state: "unavailable" })).toEqual([]);
+    expect(personRows(undefined)).toEqual([]);
+  });
+  it("draws in the markup: the three parts' tables, with no sample row", () => {
+    const root = parseHtml(html({ sec: "quality", ...counts }));
+    const cell = (s: string) => selectAll(root, s).map(tableText).map((t) => t.replace(/\s+/g, " ").trim());
+    expect(cell('[data-s="sources"] tbody th')).toEqual(["Phone call", "Referral", "Ad", "Other"]);
+    expect(cell('[data-s="sources"] tfoot td')).toEqual(["6"]);
+    expect(cell('[data-s="accepted"] tbody th.pg-ghl, [data-s="accepted"] tbody .pg-ghl')).toEqual(["By person", "By lead source"]);
+    expect(cell('[data-s="accepted"] tfoot td')).toEqual(["4", "3", "75%"]);
+    expect(cell('[data-s="retired"] tbody th')).toEqual(["Lost to a competitor", "Other"]);
+    expect(cell('[data-s="retired"] tfoot td')).toEqual(["3"]);
+    expect(selectAll(root, '[data-s="sources"] tbody th a.pg-lk').length).toBe(4);
+  });
+});
+
 describe("Page(v) and PageAfter(v) drawn from the bags", () => {
   // The design's sample strings, as the pinned board holds them (its logic and its registry): none may reach the live page.
   const SAMPLE = [
     "Carson DeYoung edited it at 10:09 am.", "Carson DeYoung", "Carson edited", "As of 10:12 am", "Saturday, November 14", "P-1039", "P-1036", "P-1032", "P-1041", "P-1043",
     "Lindgren", "Larkspur", "Jaran", "Gabe", "Eli", "Since Oct 20", "Nov 14", "Oct 27", "skylight flashing kits", "Mon Nov 16", "Tue Nov 17", "$23,400",
-    "incomplete: a cost is unknown", "Nightly count", "the eleven rows", "Owner override", "Nov 14, 2026",
+    "incomplete: a cost is unknown", "Nightly count", "the eleven rows", "Owner override", "Nov 14, 2026", "12 Opportunity Leads",
   ];
   const registry = readFileSync("fixtures/canvas/registry.ts", "utf8");
   /** The visible text of the markup once the parts left undrawn are taken out (by place). */
@@ -305,13 +392,20 @@ describe("REPORTS_UNDRAWN against the pinned markup", () => {
       '[data-s="dates"] > p.kit-p': { sec: "dates" },
       '[data-s="margin"] > p.kit-p': { sec: "margin" },
       '[data-s="quality"] .pg-qbar': { sec: "quality" },
-      '[data-s="quality"] .pg-sub2': { sec: "quality" },
+      '[data-s="quality"] > .pg-sub2:nth-child(7)': { sec: "quality" },
+      '[data-s="quality"] > .pg-sub2:nth-child(8)': { sec: "quality" },
+      '[data-s="quality"] > .pg-sub2:nth-child(9)': { sec: "quality" },
+      '[data-s="sources"] > p.kit-p': { sec: "quality" },
       ".pg-mine > p.kit-p": { sec: "quality", over: { level: "read", viewer: sales } },
       ".pg-mine > ul.pg-log": { sec: "quality", over: { level: "read", viewer: sales } },
       '[data-s="exports"] .pg-exl > li:nth-child(1) .pg-tag': { sec: "exports" },
       '[data-s="exports"] .pg-exl > li:nth-child(3)': { sec: "exports" },
       '[data-s="exports"] > h3.kit-h3': { sec: "exports" },
     };
+    // The three parts that draw are the 4th to 6th children and are not matched; the three after them are.
+    const kids = selectAll(parseHtml(html({ sec: "quality" })), '[data-s="quality"] > .pg-sub2').map((e) => attr(e, "data-s"));
+    expect(kids).toEqual(["sources", "accepted", "retired", null, null, null]);
+    for (const p of COUNT_PARTS) for (const sel of p.hide) expect(count("quality", sel), sel).toBeGreaterThan(0);
     for (const [sel, w] of Object.entries(where)) {
       expect(REPORTS_UNDRAWN as readonly string[], sel).toContain(sel);
       expect(count(w.sec, sel, w.over), sel).toBeGreaterThan(0);
@@ -348,6 +442,14 @@ describe("the words this page makes have a row in English and in Español", () =
   const made: string[] = [
     ...Object.values(LINES), ...LIST_NAMES.map((n) => LINES.listAria.replace("{1}", n)),
     OWNER_ONLY, LOADING_LINE, DOWN_LINE, AGES_DOWN_LINE, DENIED_TITLE, DENIED_TEXT, DENIED_LINK,
+    // the W8 counts: the parts' lines, the server's words for the people, the sources (the ones the design's own list lacks too) and the design's static text
+    ...COUNT_PARTS.flatMap((p) => [PART_DOWN.replace("{1}", p.name), PART_OWNER.replace("{1}", p.name)]),
+    "All time", "By person", "By lead source", "All approved quotes", "No seller recorded", "Unnamed member", "unknown: no approved quote", "Ad", "Word of mouth", "Storm opportunity",
+    "Phone call, 3 leads. Open the jobs from this source", "Referral, 1 lead. Open the jobs from this source",
+    "Leads and jobs by source ·", "Leads received per source", "All sources", "Quotes accepted of quotes approved ·", "Who or source", "Share accepted", "Retired jobs by reason ·", "All reasons",
+    "Quotes accepted out of quotes approved, per person and per lead source", "Jobs retired to Lost and Dead, per reason on the Retire sheet",
+    "A quote counts once, from its first approved version. Rows follow the team list and the source list; a source with no approved quote in the period is left out.",
+    ...Object.values(LEAD_SOURCES), ...Object.values(RETIREMENT_REASONS).filter((r) => r !== "Completed"),
     "unknown", "unknown: no events yet", "none", "1 invoice", "2 invoices", "All jobs", "Direct cost $3,800.00 · Margin unknown: excise factor not set",
     "Agreement", "Payments", "Quote", "Speed to lead", "Median inquiry to first contact", "median of the jobs with both times stored", "red over 30", "shown, not graded",
     "Arrival on site to approved document", "“Mark arrived” to approval", "at or below the baseline", "16 min (2 leads)", "12 min (1 lead)", "90 min (1 quote)", "90 min (3 quotes)", "2 of 3 jobs",

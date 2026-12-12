@@ -1697,7 +1697,7 @@
    "pictureHeight": 2139,
    "sha256": "c4b80c3fdf270ae1b0f09517678e93e8732952b569d6cf761498f5dc1363de25",
    "bytes": 362297,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-390x844": {
    "file": "pricebook-390x844.png",
@@ -1707,7 +1707,7 @@
    "pictureHeight": 2694,
    "sha256": "ada695800e47a3239177e46409082961f3f051b4eee728334ee09f48a4526ae9",
    "bytes": 144259,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "maps-storm-day": {
    "file": "maps-storm-day.png",
@@ -2007,7 +2007,7 @@
    "pictureHeight": 844,
    "sha256": "794dd3b1ddb3529c0ec4b9315ecfc4783c06f436ff6c7ae54bfa30cdc5ee8642",
    "bytes": 73193,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-tab-rates": {
    "file": "pricebook-tab-rates.png",
@@ -2017,7 +2017,7 @@
    "pictureHeight": 844,
    "sha256": "8b32f1571a67e746e1f92686f5f8146faf1230eee7f79ed9d476e987471c8473",
    "bytes": 71372,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-tab-recipe": {
    "file": "pricebook-tab-recipe.png",
@@ -2027,7 +2027,7 @@
    "pictureHeight": 844,
    "sha256": "ba71b1309333c9bedb46ae71fc33037dac67429e76702abac1e2046178ba8af1",
    "bytes": 72319,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-tab-hidden": {
    "file": "pricebook-tab-hidden.png",
@@ -2037,7 +2037,7 @@
    "pictureHeight": 844,
    "sha256": "6e0c63124ee605fda6e1b763a17cfece07de1d40ac52749294725997e8d3796c",
    "bytes": 70519,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-tab-suppliers": {
    "file": "pricebook-tab-suppliers.png",
@@ -2047,7 +2047,7 @@
    "pictureHeight": 844,
    "sha256": "b2d13474e90e94b35a308bc9ea11796f1783b66f584604193b7a03a2114708b5",
    "bytes": 68850,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-import": {
    "file": "pricebook-import.png",
@@ -2057,7 +2057,7 @@
    "pictureHeight": 844,
    "sha256": "229e5d2647e1eb91c9aea604cba4a3f81ddb9c02c0f9a44e65c91f2becc9dd08",
    "bytes": 14307,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-rate": {
    "file": "pricebook-rate.png",
@@ -2067,7 +2067,7 @@
    "pictureHeight": 844,
    "sha256": "643b7502d51621ed864a9dff1e576b08d882364e9c7a0425817378e2950c6267",
    "bytes": 17083,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-history": {
    "file": "pricebook-history.png",
@@ -2077,7 +2077,7 @@
    "pictureHeight": 844,
    "sha256": "45e6c92e0743aa0cc7b9373c33ac432d7acf79a71cf9ef64ba0ebb4ddcdd2d9c",
    "bytes": 25467,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-gabe": {
    "file": "pricebook-gabe.png",
@@ -2087,7 +2087,7 @@
    "pictureHeight": 844,
    "sha256": "5191fd98bad38716ce21119421c6394ce1417b41a7878b81c75b5d5ab85d43c2",
    "bytes": 65318,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-gc": {
    "file": "pricebook-gc.png",
@@ -2097,7 +2097,7 @@
    "pictureHeight": 844,
    "sha256": "bf4c7b98f5c6a166545692e327d8d71a6022e9924ab6e5667c8e76fc1cdf8a39",
    "bytes": 71391,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-eli": {
    "file": "pricebook-eli.png",
@@ -2107,7 +2107,7 @@
    "pictureHeight": 844,
    "sha256": "b2525a1ffdbda37569d7a9bf53fd2a2825f4230926bd0cd494161eb3681cbcff",
    "bytes": 64976,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-pm": {
    "file": "pricebook-pm.png",
@@ -2117,7 +2117,7 @@
    "pictureHeight": 844,
    "sha256": "f831c9d337ccac3c211bcb38a4ab5cdbacfa0ebd9c54d28766a9d964f58b5daf",
    "bytes": 65704,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-first-use": {
    "file": "pricebook-first-use.png",
@@ -2127,7 +2127,7 @@
    "pictureHeight": 844,
    "sha256": "478266fa1862492c2d1cd51eb759c980d12041f55e81610652dc16b91ab00026",
    "bytes": 73017,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-loading": {
    "file": "pricebook-loading.png",
@@ -2137,7 +2137,7 @@
    "pictureHeight": 844,
    "sha256": "c954711c04f3058044ebea0c2c84da5889a08a87a5fb7a65182bd0a056b109ca",
    "bytes": 53629,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-unavailable": {
    "file": "pricebook-unavailable.png",
@@ -2147,7 +2147,7 @@
    "pictureHeight": 844,
    "sha256": "618056d41d90d0a74407a427304d993a15e3d04194bfa3a6499e2818afde5691",
    "bytes": 66560,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "pricebook-offline": {
    "file": "pricebook-offline.png",
@@ -2157,7 +2157,7 @@
    "pictureHeight": 844,
    "sha256": "1409099a6044beba594c80211a1e01a50e144c656c7f0b3f94454f21636c5657",
    "bytes": 72415,
-   "design": "f8e3f255c39bfe2dfa00d2f779e5dca207056c3bb6664dc980b5b2e88767da93"
+   "design": "77bf8a383c90af337573c264c431d04eac6179b8a510c6c6c9784cdc281396a2"
   },
   "signin-390x844": {
    "file": "signin-390x844.png",

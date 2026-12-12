@@ -118,8 +118,7 @@ test("the shell holds at 1440, 390 and 320 px: no sideways scroll, every control
   try {
     for (const [name, path, scope] of [
       ["map", "/map", "#sidebar, #topbar, .app-head"],
-      ["pricebook", "/pricebook", "#sidebar, #topbar, .app-head, main"], // A27a: /pipeline moved to the office shell (its own check is below the loop)
-      ["planned-dashboard", "/planned/dashboard", "#sidebar, #topbar, .app-head, main"],
+      ["planned-aerial", "/planned/aerial", "#sidebar, #topbar, .app-head, main"],
     ] as const) {
       for (const viewport of VIEWPORTS) {
         await page.setViewportSize(viewport);
@@ -169,9 +168,7 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
       [`/projects/${projectId}/payments`, "pipeline"],
-      ["/pricebook", "settings"],
-      ["/planned/dashboard", "dashboard"],
-      ["/planned/productivity", "productivity"],
+      ["/planned/aerial", "aerial"],
     ] as const) {
       await page.goto(path);
       const current = nav.locator('[aria-current="page"]');
@@ -196,15 +193,12 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     await page.goto("/map");
     await ready(page);
     // Eight items in Carson's order; no Pricebook or Crew view among them.
-    await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Tools", "Aerial Imagery", "Documents", "Productivity", "Settings"]);
+    await expect(nav.locator(".nav-items .nav-item .nav-label")).toHaveText(["Dashboard", "Pipeline", "Maps", "Tools", "Aerial Imagery", "Documents", "Reports", "Settings"]);
     await expect(nav.getByRole("link", { name: /Pricebook|Crew view/ })).toHaveCount(0);
     // "+ Project" opens the New lead sheet through /pipeline?new=lead (A29); the pricebook drops it (template 18).
     await page.goto("/map");
     await ready(page);
     await expect(page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveAttribute("href", "/pipeline?new=lead");
-    await page.goto("/pricebook");
-    await ready(page);
-    await expect(page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveCount(0);
     // While the session is checked, the page says it is loading (the server renders the panel before any request).
     const html = await (await page.request.get("/map")).text();
     expect(html).toContain("Loading your records...");
@@ -218,10 +212,8 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
   try {
     const nav = page.getByRole("navigation", { name: "Main" });
     const expected: Record<string, [string, string]> = {
-      dashboard: ["Dashboard", "Not in the plan: Carson decides"],
       aerial: ["Aerial Imagery", "Backed by T16"],
       documents: ["Documents", "Not in the plan: Carson decides"],
-      productivity: ["Productivity", "Backed by T17"],
     };
     await page.goto("/map");
     await ready(page);
@@ -244,9 +236,9 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not found");
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-      await page.goto("/planned/dashboard");
+      await page.goto("/planned/aerial");
       await ready(page);
-      await shot(page, `planned-dashboard-${width}`);
+      await shot(page, `planned-aerial-${width}`);
     }
   } finally {
     await ctx.close();
@@ -268,7 +260,7 @@ test("the collapsed rail is remembered across a reload and every item keeps its 
     await expect(page.locator(".app")).toHaveClass(/collapsed/);
     const nav = page.getByRole("navigation", { name: "Main" });
     for (const name of ["Pipeline", "Maps", "Settings"]) await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Dashboard Planned" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Aerial Imagery Planned" })).toBeVisible();
     await expect(nav.getByRole("button", { name: "Export records and photos" })).toBeVisible();
     const m = await layout(page, "#sidebar, .app-head");
     expect(m.small, "collapsed rail: controls under 48 px").toEqual([]);
@@ -309,14 +301,14 @@ test("on a phone the menu opens the sheet; Escape and a link close it", async ({
     await page.getByRole("button", { name: "Close menu" }).click();
     await expect(sidebar).toBeHidden();
     // A link closes the sheet. The Maps entry now leaves the old shell (maps-retire step 1), so the link under test is the
-    // Dashboard entry on its own planned page: the same old-shell page and the same path, so only the link's click can close the sheet.
-    await page.goto("/planned/dashboard");
+    // Aerial Imagery entry on its own planned page: the same old-shell page and the same path, so only the link's click can close the sheet.
+    await page.goto("/planned/aerial");
     await ready(page);
     await expect(sidebar).toBeHidden();
     await menu.click();
     await expect(sidebar).toBeVisible();
-    await sidebar.locator('[data-nav="dashboard"]').click();
-    await expect(page).toHaveURL(/\/planned\/dashboard$/);
+    await sidebar.locator('[data-nav="aerial"]').click();
+    await expect(page).toHaveURL(/\/planned\/aerial$/);
     await expect(sidebar).toBeHidden();
     // And the Maps entry goes to the new Maps page.
     await menu.click();

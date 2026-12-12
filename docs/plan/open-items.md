@@ -306,7 +306,7 @@ A29 (2026-12-10):
 
 A43 (2026-12-09):
 
-- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): deferred. "Screen done" needs a pixel gate on a database seed that no task has built, `app/ui` and `tests/visual` files outside this lane, and new words in the pinned design (Carson's line). Waits for A49's office pattern and the seed harness (coordinator, 2026-12-09).
+- A43b, the Pricebook screen (`app/pages/pricebook/`, the preview sheet, the word changes, removing the legacy logic, and the four Pricebook lines above marked "Fixed by A43"): built on `claude/a43-pricebook-screen` on 2026-12-12 (PR #170; see "A43 screen (2026-12-12)"). Its "screen done" is not measured on the production page and not met (item 6 there): the row stays open. Deferred on 2026-12-09 (coordinator) until then.
 - Sales and the customer base rates PRC-1 and PRC-2: two readings. A18 refuses Sales; plan 1.4c (plan:413, :1779, :2309, W23 :1946) lets Sales propose a change that the Owner or an Admin accepts. The proposal flow is parked on branch `claude/a43-sales-proposals` (Owner first, 2026-12-09); A18's refusal stands. Carson decides.
 - "Restore the default" on a supplier price: no signed default exists (plan:399), so restore clears the price to unknown and keeps its history. Carson may name a default.
 - The emergency tarp standing price (N18-9): an Owner/Admin record only, never used in pricing.
@@ -431,10 +431,22 @@ Open items (for Carson unless noted):
 6. **The General contractor's certificate and warranty show the customer's own name and the job address,** as the old route did. This is the customer's name, not an owner of record.
 7. **Local only:** `tests/integration/a28-job-files.test.ts`, "round-trips the name…", fails in this container identically on main (an en-dash file name, 400). Not caused by A32; CI is the record.
 
+## A43 screen (2026-12-12)
+
+Open items (for Carson unless noted):
+
+1. **A43b engine gap:** there is no suppliers read or write route, so the Suppliers tab is held; there is no hidden-conditions read; the General contractor's add-product and full Suppliers rights are withheld (`server/authorize.ts:201`), though plan 1.4c gives him suppliers. Engine work is needed.
+2. **A restored supplier price reads "unknown"** until Carson names defaults (plan:399).
+3. **The parked Sales proposal flow** for PRC-1 and PRC-2 (`claude/a43-sales-proposals`), as in the A43 list above.
+4. **LAB-5 is refused by the import** (the engine throws on a custom LAB-5; see the A43 list above).
+5. **`GET /pricebook/costs` checks `purchase.read` only** (existing item, A43 list above).
+6. **Screen done is not measured and not met.** The pixel gate renders the sample build (`tests/visual/playwright.config.ts` starts `scripts/sample.mjs`), so its Pricebook cases prove only that the re-pin kept the sample board; the production page is checked by the parity test against the legacy logic. Suppliers and hidden conditions are held, the pack words read "pieces" (the design says "10 ft pieces") and the Recipe "Ordered" column is blank on the price book. The A43 plan row stays open.
+7. **Rate set, rate restore and the standing price take no server key:** a retry after a lost reply there can append a second row (the product writes are keyed and recorded once).
+
 ## A48b (screen, 2026-12-12)
 
 - **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
-- **Sections off:** the W8 counts (engine routes on `claude/a48a-w8-counts`, PR 167; the board does not draw them yet) and door counts (A42), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
 - **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
 - **Records export in parts:** only part 1 downloads from this page, as from Settings.
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
@@ -448,9 +460,11 @@ Open items (for Carson unless noted):
 - **Ended members' names (Carson):** a member who has left but sold a counted job is listed by name to the Owner and an Admin; no rule settles it.
 - **Seller at approval (Carson):** the by-person row is the job's seller now; no history of `sold_by` is kept.
 - **Door counts per person (A42):** the fourth W8 count stays with the maps lane.
-- **The Reports board (screen):** its quotes, retired and sources sections stay off until a screen change draws these routes; in the sources row `leads` is every lead received and `jobs` the sold ones among them.
+- **The Reports board (screen):** its quotes, retired and sources parts draw these routes since PR 171; in the sources row `leads` is every lead received (jobs among them are not drawn).
+- **Reports W8 parts (A48b follow-up, 2026-12-12):** a source link opens the Index jobs tab, which lists open jobs only, so it can show fewer rows than the source's lead count (every lead received); the per-part failure lines draw below the board, not under their part; the counts read all time until the board has a period control.
 
 ## A33b (A33b1, notices from the templates, 2026-12-12)
 
 - **Company phone required (Carson):** preparing an agreement now needs the company phone (`company_phone` is "Never unknown" in the drafts; the old notice did not need it). Without it the Prepare screen warns "Company phone: not set" and the server refuses with `required_fields`. Carson confirms the refusal.
 - **Counsel (A33b1):** the departures from the old notice are listed in `docs/tasks/A33b.md` ("For counsel"): blank dates at signing, bold at 11 pt, a copy pair per signer, values the template wording no longer prints, no property address, the email sentences, and the quote version in the PDF footer only.
+- **Licence numbers (Carson):** an unset city or excise licence prints "not set" on the notice cover and footer (as the old notice did; the agreement is a practice copy then). Should they block preparation like the phone?

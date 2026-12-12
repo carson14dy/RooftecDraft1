@@ -5985,5 +5985,10 @@
  "app.this-hand-over-has-no-link-to-revoke": "This hand-over has no link to revoke.",
  "app.handed-over-by-x-x": "Handed over by {1}, {2}",
  "app.that-time-does-not-exist-on-this-day-clocks-spring-forward-enter-the-actual-time": "That time does not exist on this day (clocks spring forward); enter the actual time.",
- "app.that-time-happens-twice-on-this-day-clocks-fall-back-and-the-record-cannot-tell-which-ente": "That time happens twice on this day (clocks fall back), and the record cannot tell which; enter a time outside the repeated hour."
+ "app.that-time-happens-twice-on-this-day-clocks-fall-back-and-the-record-cannot-tell-which-ente": "That time happens twice on this day (clocks fall back), and the record cannot tell which; enter a time outside the repeated hour.",
+ "app.sent-to-the-customer-x": "Sent to the customer, {1}",
+ "app.sent-to-the-customer-x-confirmed-by-x": "Sent to the customer, {1}, confirmed by {2}",
+ "app.awaiting-your-confirmation": "Awaiting your confirmation",
+ "app.failed-to-send-x": "Failed to send: {1}",
+ "app.use-send-by-email-or-send-by-text-on-the-paper-to-hand-this-over": "Use Send by email or Send by text on the paper to hand this over."
 }

@@ -92,7 +92,7 @@ describe("hand-over follow-ups on an electronic hand-over (was DeliveriesLog's M
     expect(unreadable).toMatchObject({ done: false, msg: expect.stringContaining("may or may not have been saved"), reload: true });
   });
 
-  it("the row's line says Handed (with who and when) for an electronic hand-over and Handed in person only for an in-person one; Approve and Mark handed stay as they were", () => {
+  it("the row's line says Handed (with who and when) for an electronic hand-over and Handed in person only for an in-person one; Approve stays, and Mark handed stays for an in-person row only (round 2)", () => {
     const [mail, person, draft, queued] = handRows([del(1), del(2, { channel: "in_person", link: null, sentAt: "2026-12-05T18:00:00Z" }), del(3, { status: "draft", handed: null }), del(4, { status: "queued", handed: null })]);
     expect(mail!.line).toMatch(/^Handed over by Wren Tester, \S/);
     expect(mail!.line).not.toContain("in person");
@@ -100,7 +100,25 @@ describe("hand-over follow-ups on an electronic hand-over (was DeliveriesLog's M
     expect([mail!.state, person!.state]).toEqual(["Handed", "Handed"]);
     expect(mail!.acts).toEqual([]);
     expect(draft!.acts.map((a) => a.label)).toEqual(["Approve"]);
-    expect(queued!.acts.map((a) => a.label)).toEqual(["Mark handed"]);
+    expect(queued!.acts).toEqual([]);
+  });
+
+  it("round 2: a sent electronic row reads Sent <time> (and who confirmed), a handed one awaits confirmation, a failed one gives its reason, and a queued electronic one points to Send by email or text instead of Mark handed", () => {
+    const [sent, confirmed, handed, failed, failedNone, qMail, qPerson] = handRows([
+      del(1, { status: "sent", sentAt: "2026-12-06T18:00:00Z" }), del(2, { status: "sent", sentAt: "2026-12-06T18:00:00Z", outcome: { userId: "u2", name: "Sam Admin", at: "2026-12-06T19:00:00Z" } }), del(3),
+      del(4, { status: "failed", failedReason: "mailbox full" }), del(5, { status: "failed" }),
+      del(6, { status: "queued", handed: null }), del(7, { status: "queued", handed: null, channel: "in_person", link: null }),
+    ]);
+    expect(sent!.line).toMatch(/^Sent to the customer, \S/);
+    expect(sent!.line).not.toContain("confirmed by");
+    expect(confirmed!.line).toMatch(/^Sent to the customer, .+, confirmed by Sam Admin$/);
+    expect(handed!.line).toMatch(/^Handed over by Wren Tester, .+\. Awaiting your confirmation$/);
+    expect(failed!.line).toBe("Failed to send: mailbox full");
+    expect(failedNone!.line).toBe("Failed to send: unknown");
+    expect(qMail!.acts).toEqual([]);
+    expect(qMail!.line).toMatch(/^Approved by Wren Tester, .+ Use Send by email or Send by text on the paper to hand this over\.$/);
+    expect(qPerson!.acts.map((a) => a.label)).toEqual(["Mark handed"]);
+    expect(qPerson!.line).not.toContain("Send by email");
   });
 
   it("the page draws them (page-owned) for the Owner or an Admin on a handed email hand-over, and none for a hand-over in person, a manager who cannot manage or a sent one with no live link", () => {

@@ -631,13 +631,22 @@ function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: 
   const who = (p: { name: string | null } | null) => p?.name ?? t("a former member");
   const line = d.status === "draft" ? tp("Draft saved by {1}, {2}", who(d.created), momentText(d.created?.at, zone))
     : d.status === "queued" ? tp("Approved by {1}, {2}", who(d.approved), momentText(d.approved?.at, zone))
-    // Carson's phone or mailbox (an electronic channel) is "Handed", at the hand-off time; only an in-person hand-over is "Handed in person".
-    : done && d.channel !== "in_person" ? tp("Handed over by {1}, {2}", who(d.handed ?? d.created), momentText(d.handed?.at ?? d.created?.at, zone))
+    // An electronic hand-over (Carson's phone or mailbox) is "Sent <time>" once confirmed sent (with who confirmed), and until then "Handed" and awaiting his confirmation
+    // (the old delivery log's "Sent <time>, confirmed by …"); only an in-person hand-over is "Handed in person". A failed one gives its reason.
+    : d.status === "sent" && d.channel !== "in_person" ? (d.outcome
+        ? tp("Sent to the customer, {1}, confirmed by {2}", momentText(d.sentAt ?? d.handed?.at, zone), who(d.outcome))
+        : tp("Sent to the customer, {1}", momentText(d.sentAt ?? d.handed?.at, zone)))
+    : d.status === "handed" && d.channel !== "in_person" ? tp("Handed over by {1}, {2}", who(d.handed ?? d.created), momentText(d.handed?.at ?? d.created?.at, zone)) + ". " + t("Awaiting your confirmation")
+    : d.status === "failed" ? tp("Failed to send: {1}", d.failedReason ?? t("unknown"))
     : done ? tp("Handed in person by {1}, {2}", who(d.handed ?? d.created), momentText(d.sentAt ?? d.handed?.at ?? d.created?.at, zone))
     : statusText(d);
+  // An electronic hand-over still queued has its one-time message and link held by the server's send: "Mark handed" would discard them, so it is not offered; "Send by email" or
+  // "Send by text" on the paper replays and hands it off, and shows the link. Only an in-person hand-over is marked handed here.
+  const queuedElectronic = d.status === "queued" && d.channel !== "in_person";
   const acts = !manage ? [] : d.status === "draft" ? [{ label: t("Approve"), aria: t("Approve the hand-over"), popup: "false", x: "false", go: () => act.approve(d.id) }]
-    : d.status === "queued" ? [{ label: t("Mark handed"), aria: t("Mark the hand-over handed"), popup: "false", x: "false", go: () => act.handed(d.id) }] : [];
-  return { what, to: d.contactName, state, pill: done ? "kit-pill is-sent" : d.status === "draft" ? "kit-pill is-draft" : d.status === "queued" ? "kit-pill is-draft" : "kit-pill", line, acts, hasActs: acts.length > 0 };
+    : d.status === "queued" && !queuedElectronic ? [{ label: t("Mark handed"), aria: t("Mark the hand-over handed"), popup: "false", x: "false", go: () => act.handed(d.id) }] : [];
+  const pointer = queuedElectronic && manage ? " " + t("Use Send by email or Send by text on the paper to hand this over.") : "";
+  return { what, to: d.contactName, state, pill: done ? "kit-pill is-sent" : d.status === "draft" ? "kit-pill is-draft" : d.status === "queued" ? "kit-pill is-draft" : "kit-pill", line: line + pointer, acts, hasActs: acts.length > 0 };
 }
 
 /** The schedule sheet's starting values: the current schedule's, or the design's usual "due upon" words for the first one. */

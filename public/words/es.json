@@ -5985,5 +5985,10 @@
  "app.this-hand-over-has-no-link-to-revoke": "Esta entrega no tiene un enlace que revocar.",
  "app.handed-over-by-x-x": "Entregada por {1}, {2}",
  "app.that-time-does-not-exist-on-this-day-clocks-spring-forward-enter-the-actual-time": "Esa hora no existe en este día (los relojes se adelantan); escriba la hora real.",
- "app.that-time-happens-twice-on-this-day-clocks-fall-back-and-the-record-cannot-tell-which-ente": "Esa hora ocurre dos veces en este día (los relojes se atrasan) y el registro no puede saber cuál; escriba una hora fuera de la hora repetida."
+ "app.that-time-happens-twice-on-this-day-clocks-fall-back-and-the-record-cannot-tell-which-ente": "Esa hora ocurre dos veces en este día (los relojes se atrasan) y el registro no puede saber cuál; escriba una hora fuera de la hora repetida.",
+ "app.sent-to-the-customer-x": "Enviado al cliente, {1}",
+ "app.sent-to-the-customer-x-confirmed-by-x": "Enviado al cliente, {1}, confirmado por {2}",
+ "app.awaiting-your-confirmation": "Esperando su confirmación",
+ "app.failed-to-send-x": "No se pudo enviar: {1}",
+ "app.use-send-by-email-or-send-by-text-on-the-paper-to-hand-this-over": "Use «Enviar por correo» o «Enviar por mensaje de texto» en el documento para entregarlo."
 }

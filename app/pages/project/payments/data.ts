@@ -36,6 +36,10 @@ export interface DeliveryView {
   approved: Step;
   handed: Step;
   sentAt: string | null;
+  /** Who confirmed the hand-over sent or failed, and when (the server's `outcome`); absent or null when nobody has. */
+  outcome?: Step;
+  /** Why a failed hand-over failed (the server's `failedReason`); absent or null when none was recorded. */
+  failedReason?: string | null;
   /** The row's version, which a follow-up (Mark sent, Mark failed) sends back so the server refuses a row that changed since it was read. */
   revision: number;
   /** The customer's link: revoked or live, until the end of `expiresOn`; null for a hand-over with no link. */

@@ -10,13 +10,13 @@
 // Wired as the office frame was in A4: the sample test build draws each project design page inside it
 // (app/sample/office.tsx). A28: the Overview (app/pages/project/overview/) draws it on a real job: `frameValues` below builds the
 // frame's `kitFr…` values from the job's own data, and `RetireDialog` is the K6 reason dialog the More menu's "Retire job…" opens.
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createElement, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { t, tp } from "../pages/project/overview/words";
 import { reloadLatest } from "../kit/StaleEdit";
 import { trapTab, syncModal } from "../kit/Sheet";
 import { ProjectFrame as Block } from "../ui/generated/_shell/ProjectFrame";
-import type { Bag } from "../ui/runtime";
+import { type Bag, typedText } from "../ui/runtime";
 
 /** One step of the 12-step track: its id, name and colour (the design's STEPS). */
 export interface Step {
@@ -212,15 +212,15 @@ export function frameValues(i: FrameInput): Bag {
   const acts = nextTab === "overview" || !i.mayOpen(nextTab) ? [] : frameActions([{ label: OPEN[nextTab] ?? "", href: projectTabHref(nextTab, i.jobId) }]);
   return {
     kitFrOn: true, kitFrEmpty: false, kitFrFull: true, kitFrModeText: "", kitFrFirst: { title: "", text: "" },
-    kitFrCrumb: t("Pipeline"), kitFrCrumbJob: i.jobNumber + " " + (i.address ?? t("no address yet")), kitFrCrumbHref: projectTabHref("overview", i.jobId), kitFrCrumbTab: t("Overview"),
-    kitFrTitle: i.address ?? t("Property without an address"), kitFrSub: i.sub.filter(Boolean).join(" · "),
+    kitFrCrumb: t("Pipeline"), kitFrCrumbJob: i.address ? createElement(Fragment, null, i.jobNumber + " ", typedText(i.address)) : i.jobNumber + " " + t("no address yet"), kitFrCrumbHref: projectTabHref("overview", i.jobId), kitFrCrumbTab: t("Overview"),
+    kitFrTitle: i.address ? typedText(i.address) : t("Property without an address"), kitFrSub: i.sub.filter(Boolean).join(" · "),
     kitFrActs: acts, kitFrHasActs: acts.length > 0,
     kitFrTabsList: JOB_TABS.filter(([k]) => i.mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, i.jobId) }, "overview", [])),
     kitFrTrack: track, kitFrStepName: i.step.label,
     kitFrMore: i.moreItems.map((m) => ({ label: m.label, popup: "dialog", pick: m.pick })), kitFrHasMore: i.moreItems.length > 0,
     kitFrMoreX: i.moreOpen ? "true" : "false", kitFrMoreOpen: i.moreToggle, kitOn: { FRMORE: i.moreOpen }, kitJobId: i.jobNumber, shMenuKey: i.menuKey,
-    kitFrWho: who.who, kitFrWhoInit: who.init, kitFrWhoAv: PLAIN_AVATAR,
-    kitFrNextText: i.next?.trim() ? i.next : t("No next action yet"),
+    kitFrWho: i.accountable ? typedText(who.who) : who.who, kitFrWhoInit: who.init, kitFrWhoAv: PLAIN_AVATAR,
+    kitFrNextText: i.next?.trim() ? typedText(i.next) : t("No next action yet"),
     kitFrDue: due ? "Due " + due : t("unknown"),
     kitFrDueCls: "kit-due" + (overdue ? " is-ov" : due ? "" : " is-unk"),
     // Done, Change and Reassign open the next-action sheet (P-26), which no live page has yet: the strip draws none of them.

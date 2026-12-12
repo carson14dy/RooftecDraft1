@@ -17,6 +17,7 @@ import en from "../../public/words/en.json";
 import es from "../../public/words/es.json";
 // @ts-expect-error: plain JavaScript module without type declarations
 import { sampleSentinels } from "../../scripts/words-check.mjs";
+import { plain } from "../support/typed-text";
 
 // A35a P1: the Materials page's bag. The keys come from the generated page itself (PageBody and PageAfter, and the project frame it draws first),
 // so a key the page adds is caught here. Synthetic data only: nothing below is a design sample or a real job.
@@ -119,7 +120,7 @@ describe("the Materials bag's keys", () => {
     const tabs = b.kitFrTabsList as Array<{ label: string; href: string; cur: string | null }>;
     expect(tabs.find((x) => x.cur === "page")).toMatchObject({ label: "Materials", href: `/projects/${JOB}/materials` });
     expect(tabs.filter((x) => x.cur === "page")).toHaveLength(1);
-    expect(b).toMatchObject({ kitFrCrumbTab: "Materials", kitFrTitle: "700 Dash Test Ave", kitFrStepName: "Materials", pgP: "P-2001" });
+    expect(plain(b)).toMatchObject({ kitFrCrumbTab: "Materials", kitFrTitle: "700 Dash Test Ave", kitFrStepName: "Materials", pgP: "P-2001" });
     // A reader's frame holds the two downloads; a person who records deliveries has Record delivery first (the table link moves to the page).
     const links = [["Pick list (PDF)", `/api/material-orders/${id(10)}/pick-list.pdf`], ["Pick list (table)", `/api/material-orders/${id(10)}/pick-list.csv`]];
     expect((bagOf(data(body([boughtJob(false)])), { role: "estimator" }).kitFrActs as Array<{ href: string; label: string }>).map((a) => [a.label, a.href])).toEqual(links);

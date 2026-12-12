@@ -42,6 +42,8 @@ export interface NoticePaperInput {
   readonly hash: (text: string) => string;
   /** True when these lines (one form page) lay out on a single PDF page; the server passes its PDF layout. Omitted: not checked. */
   readonly fitsOnePage?: (lines: readonly AgreementLine[]) => boolean;
+  /** True when this licence footer line, with the agreement's footer and the page number, fits one PDF footer line. Omitted: not checked. */
+  readonly fitsFooter?: (licenceFooter: string) => boolean;
 }
 
 /** A value the paper cannot be prepared without; `fields` names it as the settings call it. */
@@ -54,15 +56,24 @@ export class NoticeMissingValueError extends RangeError {
   }
 }
 
-/** A form page would run past one PDF page; `fields` names the longest entry on it. */
+/** The forms by the name a person knows them by. */
+export const NOTICE_FORM_NAME: Readonly<Record<NoticeKind, string>> = { door_to_door_notice: "door-to-door", storm_notice: "storm" };
+
+/**
+ * A form page would run past one PDF page, or the licence footer past one line; `fields` names the longest entry on it
+ * and `form` the form (null: the footer, which every form's pages share).
+ */
 export class NoticeLayoutError extends RangeError {
   readonly fields: readonly string[];
   readonly page: number;
-  constructor(fields: readonly string[], page: number) {
-    super(`Page ${page} of a notice form does not fit on one page; shorten ${fields.join(", ")}.`);
+  readonly form: NoticeKind | null;
+  constructor(fields: readonly string[], page: number, form: NoticeKind | null = null) {
+    const where = form === null ? "The licence footer of the notice" : `Page ${page} of the ${NOTICE_FORM_NAME[form]} notice form`;
+    super(`${where} does not fit on one ${form === null ? "line" : "page"}; shorten ${fields.join(", ")}.`);
     this.name = "NoticeLayoutError";
     this.fields = fields;
     this.page = page;
+    this.form = form;
   }
 }
 
@@ -167,6 +178,9 @@ export function noticePaper(i: NoticePaperInput): NoticePaper {
     issued_with_emergency_authorization: false,
     storm_notice_required: stormRequired,
   } satisfies TemplateData;
+  // The licence numbers as one footer line, for the PDF footer of every page (the copy pages carry none of their own).
+  const licenceFooter = `City license ${common.city_licence_number} - State excise license ${common.state_excise_licence_number}`;
+  if (i.fitsFooter && !i.fitsFooter(licenceFooter)) throw new NoticeLayoutError(["cityLicenseNo", "exciseLicenseNo"], 0, null);
   const names = i.signers.map((s) => enteredText("signer", s));
   const pagesPerForm = 3 * names.length;
   // The entries that can be long, by the name the caller knows them by, for a layout refusal.
@@ -210,13 +224,12 @@ export function noticePaper(i: NoticePaperInput): NoticePaper {
     printed.push({ kind, fingerprint: made.fingerprint, text: made.text });
     made.text.split("\f").forEach((page, n) => {
       const laid = pageLines(page, lines.length > 0 || n > 0);
-      if (i.fitsOnePage && !i.fitsOnePage(laid)) throw new NoticeLayoutError(longestOn(page, entries), n + 1);
+      if (i.fitsOnePage && !i.fitsOnePage(laid)) throw new NoticeLayoutError(longestOn(page, entries), n + 1, kind);
       lines.push(...laid);
     });
     const row = DOCUMENT_WORDING_MANIFEST.find((r) => r.kind === kind && r.language === "en");
     if (!row) throw new Error(`No English wording version of ${kind}.`);
     wording.push({ kind, docId: row.docId, language: "en", version: row.version, fingerprint: row.fingerprint });
   }
-  const licenceFooter = `City license ${common.city_licence_number} - State excise license ${common.state_excise_licence_number}`;
   return { lines, pages: pagesPerForm * i.kinds.length, wording, printed, licenceFooter };
 }

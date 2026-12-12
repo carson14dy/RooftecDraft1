@@ -24,7 +24,7 @@ import {
 } from "@rooftec/domain/server";
 
 import { renderNoticePaperPdf } from "../../server/agreement-pdf";
-import { type PdfLine, textPdf } from "../../server/pdf";
+import { type PdfLine, footerFits, textPdf } from "../../server/pdf";
 import { flat, pdfText } from "../pdf-text";
 
 // A33b1: the cancellation notices printed from the drafted notice templates. Synthetic inputs only.
@@ -353,9 +353,68 @@ describe("A33b1: the notice paper", () => {
     }
     expect(caught).toBeInstanceOf(NoticeLayoutError);
     expect((caught as NoticeLayoutError).fields).toEqual(["legalAddress"]);
+    // the message names the form and the field
+    expect((caught as NoticeLayoutError).form).toBe("door_to_door_notice");
+    expect((caught as NoticeLayoutError).message).toMatch(/door-to-door notice form does not fit on one page; shorten legalAddress\./);
     // a long signer name is named by its position
     const name = entered("Pat ".repeat(400).trim(), "project contact", AT);
-    expect(() => noticePaper(input({ fitsOnePage: fits, signers: [PAT, name] }))).toThrow(/signers\[1\]|legalAddress|name/);
+    let signerError: unknown;
+    try {
+      noticePaper(input({ fitsOnePage: fits, signers: [PAT, name] }));
+    } catch (e) {
+      signerError = e;
+    }
+    expect(signerError).toBeInstanceOf(NoticeLayoutError);
+    expect((signerError as NoticeLayoutError).fields).toEqual(["signers[1]"]);
+  });
+
+  it("measured limits (ordinary words, the other entries at their defaults): legal name 165 characters, address 180, signer name 154; unbroken capitals 58, 79 and 45", () => {
+    const fits = (lines: readonly PdfLine[]) => pagesOf(lines).length === 1;
+    const text = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
+    const ok = (over: { name?: string; addr?: string; signer?: string }) => {
+      try {
+        noticePaper(
+          input({
+            fitsOnePage: fits,
+            kinds: ["door_to_door_notice", "storm_notice"],
+            contractor: {
+              ...S49,
+              legalName: entered(over.name ?? "Synthetic Roofing LLC", "company record", AT),
+              address: entered(over.addr ?? "200 Example St, Sioux Falls, SD 57104", "company record", AT),
+            },
+            signers: [entered(over.signer ?? "Pat Example", "project contact", AT)],
+          }),
+        );
+        return true;
+      } catch (e) {
+        if (e instanceof NoticeLayoutError) return false;
+        throw e;
+      }
+    };
+    const words = { name: "Synthetic Roofing and Exteriors ", addr: "200 Example Street, Sioux Falls, SD 57104 ", signer: "Pat Example " };
+    const limits = { name: [165, 58], addr: [180, 79], signer: [154, 45] } as const;
+    for (const key of ["name", "addr", "signer"] as const) {
+      for (const [unit, limit] of [[words[key], limits[key][0]], ["W", limits[key][1]]] as const) {
+        expect(ok({ [key]: text(unit, limit) }), `${key} at ${limit}`).toBe(true);
+        expect(ok({ [key]: text(unit, limit + 1) }), `${key} at ${limit + 1}`).toBe(false);
+      }
+    }
+  });
+
+  it("refuses a licence footer that would not fit one PDF footer line, naming both licence numbers and keeping the footer in the paper", () => {
+    const fitsFooter = (licence: string) => footerFits(`Agreement 3f2a9c1b - quote v1 - 5be0c4a1f2d3 - ${licence} - page 99 of 99`);
+    const paper = noticePaper(input({ fitsFooter }));
+    expect(paper.licenceFooter).toBe("City license CL-1234 - State excise license EX-5678");
+    let caught: unknown;
+    try {
+      noticePaper(input({ fitsFooter, contractor: { ...S49, cityLicense: entered("CL-".repeat(60), "company record", AT) } }));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(NoticeLayoutError);
+    expect((caught as NoticeLayoutError).fields).toEqual(["cityLicenseNo", "exciseLicenseNo"]);
+    expect((caught as NoticeLayoutError).form).toBeNull();
+    expect((caught as NoticeLayoutError).message).toMatch(/licence footer/);
   });
 
   it("refuses no signer and no form", () => {

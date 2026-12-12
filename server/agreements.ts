@@ -64,7 +64,7 @@ import type pg from "pg";
 
 import { storedLegal } from "./settings";
 import { renderContractPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "./agreement-pdf";
-import { textPdf } from "./pdf";
+import { footerFits, textPdf } from "./pdf";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { jobScopeFor, SALES_NOT_YOURS } from "./job-scope";
@@ -253,9 +253,11 @@ export function s49Block(co: CompanyIdentity): S49Block {
   };
 }
 
-export function s49View(co: CompanyIdentity) {
+export function s49View(co: CompanyIdentity, companyPhone: string | null) {
   const shown = (v: string | null) => v ?? "not set";
+  const phoneSet = companyPhone !== null && companyPhone.trim() !== "";
   return {
+    companyPhone: phoneSet ? companyPhone : "not set",
     legalName: shown(co.legal_name),
     legalAddress: shown(co.legal_address),
     cityLicenseNo: shown(co.city_license_no),
@@ -265,6 +267,8 @@ export function s49View(co: CompanyIdentity) {
       ...(co.legal_address === null ? ["legalAddress"] : []),
       ...(co.city_license_no === null ? ["cityLicenseNo"] : []),
       ...(co.excise_license_no === null ? ["exciseLicenseNo"] : []),
+      // The notice of cancellation never prints "not set" for the phone (A33b1): preparing needs it.
+      ...(phoneSet ? [] : ["companyPhone"]),
     ],
   };
 }
@@ -350,9 +354,11 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
         rulesPack: pack,
         hash: sha256Hex,
         fitsOnePage: (lines) => pdfPageCount(textPdf("fit", lines.map((l) => ({ ...l })))) === 1,
+        // The PDF footer: the agreement's footer, the licence numbers and the widest page number ("page 99 of 99").
+        fitsFooter: (licence) => footerFits(`${notice.footer} - ${licence} - page 99 of 99`),
       });
     } catch (e) {
-      if (e instanceof NoticeLayoutError) throw new HttpError(409, "notice_too_long", `A page of the notice of cancellation does not fit on one page; shorten ${e.fields.join(", ")}.`, { fields: e.fields });
+      if (e instanceof NoticeLayoutError) throw new HttpError(409, "notice_too_long", e.message, { fields: e.fields, form: e.form });
       throw e;
     }
     if (noticePrinted.lines.some((l) => unprintableCharacters(l.text).length > 0)) unprintable.push("notice.paper");
@@ -370,6 +376,7 @@ function noticePaperToCanonical(built: Awaited<ReturnType<typeof buildDocuments>
     schema: NOTICE_TEMPLATE_SCHEMA,
     agreementId: n.agreementId,
     footer: n.footer,
+    licenceFooter: printed.licenceFooter,
     signers: built.names,
     pages: printed.pages,
     wording: printed.wording,
@@ -892,7 +899,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },
         can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), payment: can(actor, "payment.read") },
         rulesPack: { version: pack.version, counsel: pack.counsel, line: rulesPackLine(pack), sha256: resolved.sha256 },
-        company: { ...s49View(co), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },
+        company: { ...s49View(co, (await c.query<{ value: string | null }>("select value from company_legal_value where field = 'company_phone' order by seq desc limit 1")).rows[0]?.value ?? null), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },
         eligibleVersions: versions
           .filter((v) => !v.superseded)
           .map((v) => ({ id: v.id, number: v.number, state: v.state, documentSha256: v.document_sha256, validUntil: v.valid_until === null ? { known: false, reason: "unset (CLK-10)" } : { known: true, value: v.valid_until } })),

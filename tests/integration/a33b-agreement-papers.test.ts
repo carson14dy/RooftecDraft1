@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { DOCUMENT_WORDING_MANIFEST, fingerprintMatches } from "@rooftec/domain/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { approvedProject, execute, prepareAgreement, readyToExecute, seedContact, setS49 } from "./agreement-helpers";
+import { agreementOf, approvedProject, execute, prepareAgreement, readyToExecute, seedContact, setS49 } from "./agreement-helpers";
 import { createWorld, hasDatabase, type World } from "./helpers";
 import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
 
@@ -69,6 +69,9 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     // The stored company email is set here, so its sentences print; the licence numbers sit in the footer of every page.
     expect(stored.printed[1].text).toContain("We also accept an email to office@example.test.");
     expect(notice.pdf.toString("latin1")).toContain("City license");
+    // The licence footer the PDF carries is in the stored JSON too, so the stored JSON is the whole paper.
+    expect(stored.licenceFooter).toMatch(/^City license .+ - State excise license .+$/);
+    expect(notice.pdf.toString("latin1")).toContain(stored.licenceFooter);
   });
 
   it("the migration's checks: a /2 notice needs a non-empty record, a /1 row has none", async () => {
@@ -76,7 +79,7 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
     // The paper is rendered once, in the transaction that prepares it (a trigger refuses a second one), so the forged rows go in with
     // triggers off (session_replication_role = replica) inside a transaction that is rolled back; check constraints still run.
-    const forge = async (schema: string, record: string | null) => {
+    const forge = async (schema: string, record: string | null, kind = "notice") => {
       const c = await w.pool.connect();
       try {
         await c.query("begin");
@@ -84,8 +87,8 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
         await c.query(
           `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256, wording_record, created_by, created_xact)
            select company_id, agreement_id, kind, $2, document_json, document_json_sha256, pdf, byte_size, sha256, $3::jsonb, created_by, created_xact
-             from agreement_document where agreement_id = $1 and kind = 'notice'`,
-          [ag.id, schema, record],
+             from agreement_document where agreement_id = $1 and kind = $4`,
+          [ag.id, schema, record, kind],
         );
       } finally {
         await c.query("rollback");
@@ -95,7 +98,8 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     await expect(forge("rooftec.cancellation-notice/2", null)).rejects.toThrow(/notice_2_wording/);
     await expect(forge("rooftec.cancellation-notice/2", "[]")).rejects.toThrow(/notice_2_wording/);
     await expect(forge("rooftec.cancellation-notice/1", '[{"kind":"door_to_door_notice"}]')).rejects.toThrow(/notice_1_no_wording/);
-    await expect(forge("rooftec.cancellation-notice/2", '{"a":1}')).rejects.toThrow();
+    // A record that is not a list: `wording_record_shape` (on a contract row, whose schema checks do not look at the record, so this one fires).
+    await expect(forge("rooftec.contract/1", '{"a":1}', "contract")).rejects.toThrow(/wording_record_shape/);
   });
 
   it("the wording record cannot be changed or removed, and the execution record has none", async () => {
@@ -116,6 +120,15 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     const put = (body: Record<string, unknown>) => w.request(w.ownerA, "PUT", "/api/company/legal", body);
     expect((await put({ companyPhone: null })).status).toBe(201);
     try {
+      // The screen warns before submit: the page's company block lists the phone as not set, and the preview names it in `missing`.
+      const before = await agreementOf(w, p.projectId);
+      expect(before.company.companyPhone).toBe("not set");
+      expect(before.company.notSet).toContain("companyPhone");
+      const preview = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements/preview`, {
+        signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }],
+        paperOfRecord: "rooftec_pdf",
+      });
+      expect([preview.status, preview.body.missing, preview.body.notice.lines]).toEqual([200, ["company_phone"], []]);
       const res = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, {
         idempotencyKey: `a33b-phone-${Math.random()}`,
         signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }],
@@ -124,6 +137,9 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
       expect([res.status, res.body.error, res.body.fields]).toEqual([409, "required_fields", ["company_phone"]]);
       // A missing email does not refuse: the sentences that need it are left out.
       expect((await put({ companyPhone: "605-555-0100", companyEmail: null })).status).toBe(201);
+      const after = (await agreementOf(w, p.projectId)).company;
+      expect(after.companyPhone).toBe("605-555-0100");
+      expect(after.notSet).not.toContain("companyPhone");
       const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
       const stored = JSON.parse((await w.pool.query<{ document_json: string }>("select document_json from agreement_document where agreement_id = $1 and kind = 'notice'", [ag.id])).rows[0]!.document_json);
       expect(JSON.stringify(stored)).not.toMatch(/We also accept an email|An electronic notice may be sent/);

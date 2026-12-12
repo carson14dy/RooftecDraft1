@@ -222,8 +222,8 @@ test("the Planned page's back link leads to the role's home (final check, 2026-1
   ] as const) {
     const { ctx, page } = await signedIn(browser, who, n);
     try {
-      await page.goto("/planned/dashboard");
-      await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+      await page.goto("/planned/aerial");
+      await expect(page.getByRole("heading", { level: 1, name: "Aerial Imagery" })).toBeVisible();
       const back = page.getByTestId("planned-back");
       await expect(back).toHaveAttribute("href", href);
       await expect(back).toHaveText(name);

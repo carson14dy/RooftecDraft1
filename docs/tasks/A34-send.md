@@ -30,6 +30,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - `npm run secrets:check`: 2,296 files checked, no credentials found.
 - `npm run words:check`: ok.
 - Database tests named in the brief, before the review fixes (main merged): `a34a-payments-rules`, `a38a*`, `t14*`, `t13-public-link`, `a15-sweeps`: 38 files, 303 tests passed. After the fixes, the round-3 reviewer ran `t14-ledger-api`, `t14-permissions`, `t14-delivery-sql` and `a15-sweeps`: 4 files, 57 tests passed.
+- The whole database suite (`npm run test:integration`) on b552027, after the address rule began to guard every electronic hand-over: 175 files, 2,407 tests passed.
 - Local database: PostgreSQL 16 with PostGIS 3.4; CI runs PostgreSQL 18. The Node 24 run is main-only (CI).
 
 ## Review rounds

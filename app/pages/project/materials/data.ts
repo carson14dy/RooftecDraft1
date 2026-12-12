@@ -78,6 +78,26 @@ export interface SupplierCostRow {
   jobDocumentId: string | null;
 }
 
+/** A store receipt's totals (A35b, migration 123): the three amounts are always known; the rebate is an expected figure (null: none), never counted. Cents as text. */
+export interface ReceiptView {
+  id: string;
+  orderId: string;
+  subtotal: string;
+  tax: string;
+  total: string;
+  rebate: string | null;
+  occurredOn: string;
+  jobDocumentId: string | null;
+  costEntryId: string;
+}
+
+/** A receipt photo on the job (a job document of kind `receipt`), as GET /api/projects/:id/job-documents lists it. */
+export interface ReceiptDoc {
+  id: string;
+  fileName: string;
+  createdAt: string;
+}
+
 export interface OrderView {
   id: string;
   agreementId: string;
@@ -104,6 +124,8 @@ export interface OrderView {
   /** Present only for a reader of prices. */
   total?: Money;
   supplierCosts?: SupplierCostRow[];
+  /** The order's receipts, oldest first (the last counts). Only for a reader of prices (purchase.read). */
+  receipts?: ReceiptView[];
   supplierCost?: { known: true; invoiced: string; credited: string; net: string; paid: string } | { known: false; reason: string };
 }
 
@@ -165,6 +187,8 @@ export interface MaterialsData {
   levels: Record<string, string> | null;
   /** The General contractor's job: whether it is assigned to him (GET /api/projects/:id/gc-assignment); null while unread, and for any other role. */
   assignedToMe: boolean | null;
+  /** The job's receipt photos (Owner and Admin only, the one role that files them); null or absent: not read, which is not "none". */
+  receiptDocs?: ReceiptDoc[] | null;
 }
 
 export const LOADING: MaterialsData = { head: "loading", overview: "loading", materials: "loading", schedule: "loading", levels: null, assignedToMe: null };
@@ -197,6 +221,12 @@ export function useMaterialsData(jobId: string, role: string = ""): { data: Mate
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));
+    if (role === "owner_admin") {
+      // The receipt photos: the job's own documents of kind receipt. A failed read leaves them unread (null), never "none".
+      void api<{ documents: Array<{ id: string; kind: string; fileName: string; createdAt: string }> }>("GET", `/api/projects/${jobId}/job-documents`, undefined, ctl.signal)
+        .then((r) => set({ receiptDocs: r.documents.filter((d) => d.kind === "receipt").map((d) => ({ id: d.id, fileName: d.fileName, createdAt: d.createdAt })) }))
+        .catch(() => set({ receiptDocs: null }));
+    }
     if (role === "general_contractor") {
       // Whose job it is: the assignment names a user, and /api/me says which user this is.
       void Promise.all([

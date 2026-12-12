@@ -6,7 +6,8 @@ import type { Bag } from "../../../ui/runtime";
 import type { MemberRole } from "../../../lib/viewer";
 import { parseDay, placeTotal, priceText } from "./actions";
 import type { Model, Row } from "./bag";
-import type { MaterialsBody, OrderView, ScheduleEntry, SupplierView } from "./data";
+import type { MaterialsBody, OrderView, ReceiptDoc, ScheduleEntry, SupplierView } from "./data";
+import { costSheets, tabKeys } from "./costs";
 import type { Actions, UiState } from "./ui";
 import { t, tp } from "./words";
 
@@ -17,12 +18,17 @@ export interface Gates {
   sched: boolean;
   /** Move delivery: the Owner, or the General contractor on a job assigned to him (the design's rule; the route has no assignment check, A36a's). */
   move: boolean;
+  /**
+   * Files the job's photos of a delivery, a return and a receipt, and so records a return and the receipt photo (A35b): the Owner or an Admin, with
+   * Materials at Full. The General contractor may not file those kinds (job-documents, 403), so he gets neither control; his return waits for Carson.
+   */
+  file: boolean;
 }
 export function gatesOf(role: MemberRole, levels: Record<string, string> | null, assigned: boolean | null): Gates {
   const doer = role === "owner_admin" || role === "general_contractor";
   const full = (area: string) => (levels ? levels[area] === "full" : true);
   const sched = doer && full("production");
-  return { place: doer && full("materials"), sched, move: sched && (role === "owner_admin" || assigned === true) };
+  return { place: doer && full("materials"), sched, move: sched && (role === "owner_admin" || assigned === true), file: role === "owner_admin" && full("materials") };
 }
 
 export interface SheetCtx {
@@ -42,6 +48,12 @@ export interface SheetCtx {
   day: (d: string) => string;
   /** The line's name for the sheets' titles. */
   rowOf: (id: string) => Row | undefined;
+  /** The person's role (the Costs controls and the margin line follow it). */
+  role: MemberRole;
+  /** The Costs tab is open to this person (a reader of prices or of cost). */
+  showCosts: boolean;
+  /** The job's receipt photos; null or absent: not read. */
+  receiptDocs?: readonly ReceiptDoc[] | null;
 }
 
 const WHAT = [t("Color"), t("Product"), t("Damaged"), t("Other")];
@@ -65,7 +77,7 @@ export function sheetKeys(c: SheetCtx): Bag {
   const opts = (list: ReadonlyArray<readonly [string, string]>, key: string) => list.map(([v, label]) => ({ label, pressed: f[key] === v ? "true" : "false", pick: () => act.field(key, v) }));
   const bad = (k: string) => (ui.err[k] ? "true" : "false");
   const open = ui.sheet;
-  const pg = open === "act" || open === "place" || open === "conf" || open === "sup";
+  const pg = open === "act" || open === "place" || open === "conf" || open === "sup" || open === "rcpt" || open === "cost";
 
   // ---- the Order card and the Supplier card
   const held = m.held;
@@ -99,6 +111,9 @@ export function sheetKeys(c: SheetCtx): Bag {
           mk(t("Reorder") + "…", fg.reorderable === 0n, t("Nothing short or cancelled to reorder. Delivered units are never reordered."), () => act.open("act", { mode: "reorder", row: row.id, f: { units: fg.reorderable.toString() } })),
         ]
       : [];
+    // A return needs its photo, which only the Owner and an Admin file (A35b): the General contractor's line sheet has no return control. It stands
+    // beside the others, not under them: a line delivered in full has nothing open and can still be returned.
+    if (gates.file && row.bought && fg !== null) acts.push(mk(t("Record a return…"), fg.returnable === 0n, t("Nothing delivered on this line to return."), () => act.open("act", { mode: "return", row: row.id })));
     const decs = can && fg && fg.pending > 0n ? [{ t: tp("{1} units substituted, waiting for a decision", fg.pending.toString()), ok: () => act.quick({ kind: "accept", row: row.id }), no: () => act.open("act", { mode: "refuse", row: row.id, f: { units: fg.pending.toString() } }) }] : [];
     const readT = !gates.place ? t("You can read this line. The Owner and the General contractor record what happens to it.")
       : fg === null ? t("The quantity is unknown, so nothing can be recorded on this line yet.")
@@ -108,20 +123,23 @@ export function sheetKeys(c: SheetCtx): Bag {
   }
 
   // ---- the small line sheet (PG-ACT)
-  const ar = open === "act" ? c.rowOf(ui.actRow) : undefined;
-  if (open === "act" && ar && ui.mode) {
+  // A return opened from the Returns tab with several lines to choose from has no row yet: the person picks the line (f.line) first.
+  const ar = open === "act" ? c.rowOf(ui.actRow || f.line || "") : undefined;
+  if (open === "act" && ui.mode && (ar || ui.mode === "return")) {
     const mode = ui.mode;
-    const fg = ar.figs;
-    const cap = fg ? (mode === "reorder" ? fg.reorderable : mode === "refuse" ? fg.pending : fg.open) : 0n;
+    const fg = ar?.figs ?? null;
+    const cap = fg ? (mode === "reorder" ? fg.reorderable : mode === "refuse" ? fg.pending : mode === "return" ? fg.returnable : fg.open) : 0n;
     const u = /^\d+$/.test(f.units ?? "") ? Number(f.units) : 0;
-    const title = { wrong: t("Delivered wrong"), short: t("Mark short"), cancel: t("Cancelled by the store"), reorder: t("Reorder"), refuse: t("Refuse the substitution") }[mode];
+    const title = { wrong: t("Delivered wrong"), short: t("Mark short"), cancel: t("Cancelled by the store"), reorder: t("Reorder"), refuse: t("Refuse the substitution"), return: t("Record a return") }[mode];
+    const pick = mode === "return" && !ui.actRow;
     Object.assign(out, {
-      pgActTitle: `${title} · ${ar.label}`, pgActPick: false, pgActLines: [],
-      pgActHint: mode === "reorder" ? tp("You can reorder up to {1}.", cap.toString()) : mode === "refuse" ? tp("{1} substituted units wait for a decision. Say why in the note.", cap.toString()) : tp("{1} open on this line.", cap.toString()),
-      pgActWhat: mode === "wrong", pgWhats: opts(WHAT.map((w) => [w, w] as const), "what"), pgActOffer: false, pgActPhoto: mode === "wrong",
+      pgActTitle: ar ? `${title} · ${ar.label}` : title, pgActPick: pick,
+      pgActLines: pick ? m.rows.filter((r) => r.figs !== null && r.figs.returnable > 0n).map((r) => ({ label: tp("{1} · {2} can be returned", r.label, r.figs!.returnable.toString()), pressed: f.line === r.id ? "true" : "false", pick: () => { act.field("line", r.id); act.field("units", ""); } })) : [],
+      pgActHint: !ar ? t("Choose the line first.") : mode === "reorder" ? tp("You can reorder up to {1}.", cap.toString()) : mode === "refuse" ? tp("{1} substituted units wait for a decision. Say why in the note.", cap.toString()) : mode === "return" ? tp("{1} delivered on this line can be returned.", cap.toString()) : tp("{1} open on this line.", cap.toString()),
+      pgActWhat: mode === "wrong", pgWhats: opts(WHAT.map((w) => [w, w] as const), "what"), pgActOffer: false, pgActPhoto: mode === "wrong" || mode === "return",
       pgPhotoLabel: ui.files.photo ? t("Choose another photo") : t("Add the photo"), pgPhotoOn: !!ui.files.photo, pgPhotoGo: () => act.pickFile("photo"),
       pgUnitsDown: () => act.field("units", String(Math.max(0, u - 1))), pgUnitsUp: () => act.field("units", String(u + 1)),
-      pgActLabel: ui.busy ? t("Saving…") : { wrong: t("Record"), short: t("Mark short"), cancel: t("Record"), reorder: t("Reorder"), refuse: t("Refuse") }[mode], pgActSub: "", pgActSubOn: false, pgActSave: act.save,
+      pgActLabel: ui.busy ? t("Saving…") : { wrong: t("Record"), short: t("Mark short"), cancel: t("Record"), reorder: t("Reorder"), refuse: t("Refuse"), return: t("Record the return") }[mode], pgActSub: "", pgActSubOn: false, pgActSave: act.save,
     });
   }
 
@@ -169,7 +187,7 @@ export function sheetKeys(c: SheetCtx): Bag {
   Object.assign(out, {
     pgF: { units: "", note: "", offer: "", date: "", ref: "", sub: "", tax: "", total: "", rebate: "", amount: "", day: "", ...f }, pgErr: ui.err,
     pgBadA: Object.fromEntries(PG_FIELDS.map((k) => [k, bad(k)])), pgMsg: pg ? ui.msg : "", pgIn: Object.fromEntries(["units", "note", "offer", "date", "ref", "sub", "tax", "total", "rebate", "amount", "day"].map((k) => [k, inF(k)])),
-    pgSaveOff: ui.busy, pgOffLine: "", kitStale: pg && ui.stale, pgStaleLine: STALE(), pgStaleOrder: STALE(), pgStaleDel: STALE(), pgStaleSup: STALE(), pgStaleReload: act.reload, kitStaleKeep: act.keep,
+    pgSaveOff: ui.busy, pgOffLine: "", kitStale: pg && ui.stale, pgStaleLine: STALE(), pgStaleOrder: STALE(), pgStaleDel: STALE(), pgStaleSup: STALE(), pgStaleCosts: STALE(), pgStaleReload: act.reload, kitStaleKeep: act.keep,
   });
 
   // ---- the kit sheets (_shell/Sheets.tsx): Record delivery P-73, Add a supplier P-75, Move delivery P-76
@@ -202,6 +220,8 @@ export function sheetKeys(c: SheetCtx): Bag {
       kitIn: { date: inF("date"), ddate: inF("ddate"), note: inF("note") }, kitMsg: ui.msg, kitRsSave: act.save, kitOffHold: ui.busy, kitOffLine: "",
     });
   }
+  // ---- A35b: the receipt photo, the Returns control and the Costs tab (./costs.ts)
+  Object.assign(out, tabKeys(c), costSheets(c, (x) => c.usd(x)));
   return out;
 }
 

@@ -317,7 +317,9 @@ test("Sent history: a text hand-over waits for the outcome, and \"It was sent ea
     await earlier.getByRole("button", { name: "Mark sent", exact: true }).click();
     await expect(earlier.getByRole("alert")).toBeVisible();
     await page.waitForTimeout(2500); // the time must fall between the handoff and now
-    const when = new Date(Date.now() - 1000).toLocaleString("sv-SE", { timeZone: "America/Chicago" }).replace(" ", "T");
+    // Chromium stores a datetime-local value whose seconds are 00 as HH:MM, so Playwright's fill would read back a different
+    // string and fail with "Malformed value" about one run in sixty. Drop a trailing ":00" to match what the input keeps.
+    const when = new Date(Date.now() - 1000).toLocaleString("sv-SE", { timeZone: "America/Chicago" }).replace(" ", "T").replace(/:00$/, "");
     await earlier.locator("#kit-f-sent-at").fill(when);
     await earlier.getByRole("button", { name: "Mark sent", exact: true }).click();
     await expect(earlier).toHaveCount(0);

@@ -80,7 +80,7 @@ test("the Owner's /projects/:id is the frame and the Overview on the job's data,
   try {
     await signIn(page, 3);
     const job = jobs[0]!;
-    await page.goto(`/projects/${job.id}`);
+    await page.goto(`/projects/${job.id}?tab=summary`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(job.address);
 
     // The frame: the crumb names the job, the eight tabs, the track with its step now, the accountable strip with the due day.
@@ -163,7 +163,7 @@ test("Retire job… asks for a reason, focuses the first one when none is chosen
   try {
     await signIn(page, 4);
     const job = jobs[1]!;
-    await page.goto(`/projects/${job.id}`);
+    await page.goto(`/projects/${job.id}?tab=summary`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(job.address);
     await page.getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "Retire job…" }).click();
@@ -193,7 +193,7 @@ test("a retire with an old revision gets the stale-edit alert naming who changed
   try {
     await signIn(page, 5);
     const job = jobs[2]!;
-    await page.goto(`/projects/${job.id}`);
+    await page.goto(`/projects/${job.id}?tab=summary`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(job.address);
     // Someone else (the same Owner in another session) retires the job after the page has read it.
     expect((await other.post("/api/auth/sign-in/email", { data: owner })).ok()).toBe(true);

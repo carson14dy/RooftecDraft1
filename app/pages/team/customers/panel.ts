@@ -296,7 +296,7 @@ export function panelValues(input: PanelInput): Bag {
   const cp: Bag = {
     show: ready, id: d?.id ?? "", name: d?.name ?? "", full: d?.name ?? "", ini: initials(d?.name ?? ""),
     sub: d ? "Customer · " + jobsWord : "",
-    job: first ? jobLabel(first) : "", sw: "background:" + NEUTRAL, jobHref: first ? jobHref(first.projectId) : "", jobAria: first ? "Open " + jobLabel(first) : "",
+    job: first ? jobLabel(first) : "", sw: "background:" + NEUTRAL, jobHref: first ? jobHref(first.projectId) : undefined, jobAria: first ? "Open " + jobLabel(first) : "",
     // Calls and texts are off: no call, no video, no Add teammate (single user), nothing that dials.
     canCall: false, noCall: false, callWhy: "", callAria: "", videoAria: "", call: noop, video: noop,
     talk, ro: !talk, canTeam: false, add: noop,

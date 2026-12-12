@@ -111,6 +111,16 @@ describe("New lead: create", () => {
     expect(pin.property).toEqual({ lat: 43.55, lng: -96.7, locationSource: "manual_pin", buildingId: "b1" });
   });
 
+  // Bug 4: the Due field takes the days the other sheets show (the quote sheet's "Nov 30, 2026", Payments' 2026-12-12), and still refuses what is not a day.
+  it("reads Due as the other sheets write a day", () => {
+    const read = (d: string) => parseDue(d, TODAY);
+    expect(["Dec 18, 2026", "dec 18, 2026", "Thu Dec 18, 2026", "Jan 15, 2027", "Dec 18", "dec 18", "Dec. 18", "2026-12-18", "12/11", "12/11/2026", "today", "tomorrow"].map(read))
+      .toEqual(["2026-12-18", "2026-12-18", "2026-12-18", "2027-01-15", "2026-12-18", "2026-12-18", "2026-12-18", "2026-12-18", "2026-12-11", "2026-12-11", "2026-12-10", "2026-12-11"]);
+    expect(["Dec 32, 2026", "Feb 30, 2026", "Feb 30", "Foo 18", "Dec", "Dec 18, 26", "mon 18", "soon", ""].map(read)).toEqual([null, null, null, null, null, null, null, null, null]);
+    expect(errorsOf(form({ due: "Dec 18, 2026" }), typed, TODAY, null).due).toBeUndefined();
+    expect(errorsOf(form({ due: "Feb 30" }), typed, TODAY, null).due).toBe("Enter the due date as today, tomorrow or a date like 12/11.");
+  });
+
   it("reads Due, and names what is wrong before anything is sent", () => {
     expect(["today", "Tomorrow", "2026-12-31", "12/11", "1/2/27", "soon", "2/30"].map((d) => parseDue(d, TODAY))).toEqual(["2026-12-10", "2026-12-11", "2026-12-31", "2026-12-11", "2027-01-02", null, null]);
     expect(Object.keys(errorsOf(form({ source: "", next: "", due: "" }), null, TODAY, null)).sort()).toEqual(["addr", "due", "next", "source"]);

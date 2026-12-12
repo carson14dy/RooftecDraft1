@@ -27,7 +27,8 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 const JOB = "11111111-1111-1111-1111-111111111111";
 
 async function requests(role: string): Promise<string[]> {
-  get.mockImplementation((async (_method: string, path: string) => (path === "/api/me/access" ? { areas: [] } : { ok: true })) as never);
+  get.mockImplementation((async (_method: string, path: string) =>
+    path === "/api/me/access" ? { areas: [] } : { ok: true }) as never);
   const h = mountHook(() => usePaymentsData(JOB, role));
   await flush();
   h.unmount();
@@ -51,6 +52,14 @@ describe("the Payments page's reads, by role", () => {
     const sent = await requests(role);
     expect(sent).toEqual([...COMMON, BALANCE, ...(role === "estimator" ? [COMMISSION] : [])].sort());
     for (const l of LEDGER) expect(sent).not.toContain(l);
+  });
+
+  // The seller on their own job with no commission line yet still reads the job's commission (the card's empty state); the client has no own-job signal, so Sales always send it.
+  it("Sales send the job's commission read, with no read of their own lines first", async () => {
+    const sent = await requests("estimator");
+    expect(sent).toContain(COMMISSION);
+    expect(sent).not.toContain("GET /api/commission");
+    expect(sent).toContain(BALANCE);
   });
 
   it("the Crew role sends no read", async () => {

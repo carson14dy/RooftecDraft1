@@ -20,11 +20,10 @@ Skill stack: Feature build, screen port
 
 ## Pull requests (one bounded task each)
 1. **A36a engine** (`claude/a36a-production`, from main): the server gaps below, with integration tests. Migrations from this lane's block, 104 to 109, only if needed.
-2. **A36a re-pin** (P0): `design/canvas/v1/Project-Production.dc.html`, with PR 95's rules in full.
-   - The date and time literals become whole-text-node holes. They are on the generated board at :60, :1147, :1235, :1318, :1391, :1585, :1589, :1593, :1680, :1684, :1688, :1860, :1864, :2122, :2186 and :2527.
-   - The design logic returns the old strings, and only this pin's hash changes.
-   - Same-Chromium before/after on every Production case. A hole audit for page-CSS `X span` and `X *` rules that reach a hole's wrapper.
-   - This step may ride with PR 1 if it stays page-free.
+2. **A36a re-pin** (P0, its own pull request): `design/canvas/v1/Project-Production.dc.html`, with PR 95's rules in full. The holes are listed under "Re-pin" below.
+   - Only this pin's hash changes.
+   - Same-Chromium before/after on every Production case.
+   - A hole audit for page-CSS `X span` and `X *` rules that reach a hole's wrapper.
 3. **A36a-1 screen**, then **A36a-2 screen**: `app/pages/project/production/`, `app/routes/project-production.tsx`, one line each in `app/routes.ts` and `app/shell/links.ts` (`Project-Production` into REPLACED; today it maps to `/planned/production`, :67 and :121), and words in both languages.
    - They follow the A35 Materials and A34 Payments pattern (`app/pages/project/materials/`, `app/pages/project/payments/`: bag, data, words, ui, save, repin-keys).
 
@@ -33,7 +32,7 @@ Skill stack: Feature build, screen port
 |---|---|---|---|
 | Sign readiness, PG-82 `pgSignSave` | Owner, PM, a person with the grant, GC on his assigned job | `POST /projects/:id/readiness-signoffs` (`server/readiness.ts:280`), with `expectedFactsSha256` | A36a-1 |
 | Add, confirm, cancel and move a schedule entry, PG-78 `pgEntSave`, P-76 | Owner, GC | `POST /projects/:id/schedule-entries` (`server/production.ts:213`); a move needs `rescheduleReason` (:259) | A36a-1 |
-| Work-day proposal, PG-WD | GC asks, Owner accepts on Payments | **missing**: this is the plan's "ask to move" (engine item 1) | engine, then A36a-1 |
+| Work-day proposal, PG-WD | GC proposes, Owner accepts | **missing** for the General contractor: the plan's "ask to move" (engine item 1); the accept is `server/payments.ts:458` | engine, then A36a-1 |
 | Publish work order, PG-80 `pgWoSave` | Owner, GC | `POST /projects/:id/work-orders` (`server/work-orders.ts:128`) | A36a-1 |
 | Record a decision, PG-81 `pgDecSave`; GC accept, P-96 | Owner; GC on an assigned job | `POST /work-orders/:id/decisions` (:239). Whether the GC holds `workorder.decide` is checked in the engine | A36a-1 |
 | Assign crew, PG-87; end assignment | Owner, GC | crew sits on `schedule_entry.crew_member_id` through schedule-entries; checked in the engine | A36a-1 |
@@ -44,22 +43,42 @@ Skill stack: Feature build, screen port
 | Site review, P-79 | Owner, GC, Sales with the grant | `POST /projects/:id/site-reviews` (:418) | A36a-2 |
 | Change orders, hidden condition | per design | A36b | out |
 
-## Engine items (PR 1)
-1. **"Ask to move": the General contractor's work-day proposal** (plan :1708, design logic :563-569).
-   - The General contractor proposes a work day and a note on a job assigned to him. The proposal is stored and a notice goes to the Owner.
-   - The Owner (or an Admin) accepts or declines it. Accepting writes the schedule entry through the existing route's rules: reason "crew", same `moveGroup` rules.
-   - The design accepts on Payments. Here the accept route is server side with its test. The Payments control is listed for the Payments screen's owner.
-2. **The schedule route's assignment check** (A35a open item, `docs/briefs/a35a-materials-screen.md`, "The schedule route"). `POST /projects/:id/schedule-entries` refuses the General contractor on a job not assigned to him, as the plan's Tests line and `job-scope.ts:177` hold for his other writes.
-3. **Notices.** `work_order_published` (to the assigned General contractor) and `readiness_signed` (to the Owner and the job's Project manager) join the registry (`server/notifications.ts:79-213`). The design's `notice.workday.*` becomes the proposal's notice (item 1). Each notice carries no amount.
-4. **The pre-start payment line** (plan :1709: "shows a word to anyone but the Owner"). Today `factsForRole` (`packages/domain/src/readiness.ts:247-252`) gives the amount to `owner_admin` or anyone with `paymentRead`. The amount goes to the Owner and Admins only, and everyone else reads the word. This is a money-by-role change and is proved in a test per role.
+## Engine items (PR 1), after the plan-gate reads (2026-12-12)
+1. **"Ask to move": the General contractor's work-day proposal.** Dated reading, 2026-12-12. Plan :1708 names "a small route addition for 'ask to move'". The phrase appears nowhere in the design, the logic or the board. The design's only asking flow is PG-WD (`Project-Production.logic.ts:568`, `pgWdSave`): "Jaran proposed a work day for <job>: <day>. It counts once Carson accepts it" (board :889, :2539).
+   - The work day is the Payments one (C11), a payment-trigger day, not a schedule date. Its route is `server/payments.ts:458-462`, which needs `agreement.manage` and `payment.read`, and the General contractor holds neither.
+   - The route addition: the General contractor proposes a work day and a note on a job he may write (the count rule below). The Owner or an Admin accepts it, through the existing work-day route, or declines it.
+   - Stored as a proposal row (migration 104 if a table is needed) with its idempotency key. The proposal shows no amount.
+   - The Payments screen's accept control is an open item for that screen's owner.
+2. **The General contractor's writes follow the count rule as they stand.** Production is "Full" for him (`docs/spec/permissions.md:288`). His writes use `gcMayWriteJob` (`packages/domain/src/access.ts:238-240`): allowed while the company has fewer than two General contractors, or on a job assigned to him. Readiness sign-off alone is assigned-only (`server/job-scope.ts:177`).
+   - No new refusal is built.
+   - A test proves the schedule, permit, work order and site review writes follow the count rule (two General contractors, an unassigned job refused). If one does not, it is reported, not changed.
+3. **Notices** (in-app bell only, `server/notifications.ts`; no email or text):
+   - `workday_proposed`: to the Owner and Admin members, never the actor (A34a's rule, `docs/changes/2026-12-10-A34a.md`);
+   - `work_order_published`: to the General contractor the work order is for;
+   - `readiness_signed`: to the Owner and Admin members, never the actor.
+
+   None carries an amount. Recipients are a dated reading, 2026-12-12, from the design's `notice.workday.*` and A34a's recipients. The design draws no work-order or readiness notice.
+4. **The pre-start payment line: no change.** `factsForRole` shows the amount to `owner_admin` or `payment.read` (`server/readiness.ts:193`), and `payment.read` is Owner and Admin only (`server/authorize.ts:72`). That matches plan :1709, "a word to anyone but the Owner".
+   - `docs/spec/permissions.md:50` and `schedule.read` (`authorize.ts:106`) give the deposit amount to the Project manager, and to Sales on their own jobs. That conflicts with the plan line and is an open item for Carson.
+   - A test per role proves today's answer.
 5. **Proof of the sign-off rules**, as tests where none exist:
    - the General contractor is refused on an unassigned job;
-   - ending his assignment ends his right and keeps a sign-off he already gave (no test found);
-   - an unknown line blocks sign-off (`signoffAllowed`, domain `readiness.ts:216-222`, tested at `packages/domain/test/readiness.test.ts:100,118`);
-   - Applied blocks, Pulled clears, "No permit needed" needs the Owner or an Admin and a reason;
-   - a status saved from the lookup moves the line the same way a typed one does;
-   - FX11's 13 cases are unchanged (`fixtures/golden/fx11-readiness.json`).
-6. **Crew assignment and its end.** Confirm the route and fields that assign and end a crew on the schedule (`schedule_entry.crew_member_id`), and whether the General contractor holds `workorder.decide`. Build the smallest addition if one is missing.
+   - ending his assignment ends his right and keeps a sign-off he already gave (append-only rows, migration 029; no test found);
+   - an unknown line blocks sign-off (`packages/domain/test/readiness.test.ts:100,118`);
+   - Applied blocks, Pulled clears, "No permit needed" needs the Owner or an Admin and a reason (`server/production.ts:366-369`);
+   - a status saved from the lookup moves the line the same way;
+   - FX11's 13 cases are unchanged.
+6. **Crew assignment and its end, and P-96.** Confirm the fields that assign and end a crew (`schedule_entry.crew_member_id` through schedule-entries), and whether the General contractor holds `workorder.decide` for accepting his own work order (permissions.md:288 says he may). Build the smallest addition only where a written rule needs it.
+
+## Re-pin (P0, its own pull request, before A36a-1)
+- **Date and time literals** (18 lines on the generated board):
+  - :60 "As of 10:12 am";
+  - :1147, :1235, :1318, :1391, :2122, :2186, :2399, :2508 "Carson DeYoung edited it at 10:09 am.";
+  - the placeholders at :1585, :1589, :1593, :1680, :1684, :1688, :1860, :1864, :2527.
+- **Text naming a person** (18 lines with "Jaran" or "Carson", among them :730, :755, :889, :1200, :1224, :1257, :1522, :2083, :2087, :2539). "Record a decision for Jaran" and "What Jaran answered" must read the real General contractor's name.
+- `sampleSentinels` (`scripts/words-check.mjs`) is run over the board's literals to settle the full hole list.
+- Each hole is a whole text node, and the design logic returns the old strings.
+- Measure each screen part's bytes against 40,960 when the split is cut.
 
 ## Constraints
 - **No real values.** Synthetic data only. Carson's own studio measurement numbers are the only real figures allowed in fixtures.
@@ -90,6 +109,9 @@ Skill stack: Feature build, screen port
 - [ ] `npm run typecheck`, `npm test`, `words:check`, `port:check`, `secrets:check`, `constants:check` and `licenses:check` exit 0. The full database suite passes locally before each push.
 
 ## Open questions (answered with the recommended option, dated; Carson items listed)
-- 2026-12-12: the work-day proposal's accept lives in a server route with its test; the Payments screen's control is an open item for that screen's owner. Recommended because A34's screen is already merged.
-- 2026-12-12: the pre-start amount goes to the Owner and Admins, as plan :1709 says "anyone but the Owner" and A15 treats an Admin as the Owner's seat.
-- For Carson: none yet.
+- 2026-12-12: "ask to move" is read as the General contractor's work-day proposal (engine item 1). It is the only asking flow in the design.
+- 2026-12-12: the notice recipients in engine item 3.
+- 2026-12-12: no new refusal for the General contractor's writes. The count rule stands (engine item 2).
+- **For Carson:**
+  - **The pre-start amount.** Plan :1709 and the code show it to the Owner and Admins only. `permissions.md:50` (A15) also shows the deposit amount to the Project manager, and to Sales on their own jobs. Which holds on Production?
+  - **The ask-to-move reading.** If Carson meant a different flow (for example the Project manager asking the Owner to move a date), engine item 1 changes.

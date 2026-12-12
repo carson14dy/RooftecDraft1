@@ -607,3 +607,33 @@ describe("an edge typed from a report that includes waste keeps that when it is 
     expect(calls[0]!.body.items[1]).not.toHaveProperty("includesWaste");
   });
 });
+
+describe("the section sheet shows what stops Save (debug 2026-12-12)", () => {
+  const sheetIn = (F: Record<string, string>, setField: (k: string, v: string) => void = () => {}) => ({
+    s: { ...NO_SHEET, pop: "PG-SEC" as const, F }, body: body(), jobNumber: "P-1001", offline: false, zone: "America/Chicago", setField, close: () => {}, save: () => {}, reload: () => {}, keep: () => {},
+    menu: { edit: () => {}, correct: () => {}, retract: () => {}, out: () => {}, back: () => {}, key: () => {} },
+  });
+  const WORDS = "Write asphalt shingle, low slope, metal or other.";
+  it("sends a Roof system the list does not know to the sheet's message line, which the page draws", () => {
+    const F = { ...secFields(body(), null, "st1"), name: "Rear", system: "asph" };
+    const plan = planSection(F, body());
+    expect(plan).toMatchObject({ E: { system: WORDS }, msg: WORDS });
+    const b = sheetBag({ ...sheetIn(F), s: { ...NO_SHEET, pop: "PG-SEC", F, E: plan.E ?? {}, msg: "msg" in plan ? (plan.msg ?? "") : "" } });
+    const html = renderToStaticMarkup(createElement(Fragment, null, PageAfter({ ...b, pgP: "P-1001", kitStale: false })));
+    expect(html).toContain(WORDS.replace(/,/g, ","));
+  });
+  it("keeps the count sentence when more than one field is bad, and the system sentence only when it is the only error", async () => {
+    const bad = { ...secFields(body(), null, "st1"), name: "", system: "asph" };
+    const many = planSection(bad, body());
+    expect(Object.keys(many.E ?? {}).length).toBeGreaterThan(1);
+    expect(many.E).toHaveProperty("system", WORDS);
+    expect(many).not.toHaveProperty("msg");
+    const one = planSection({ ...bad, name: "Rear" }, body());
+    expect(one).toMatchObject({ E: { system: WORDS }, msg: WORDS });
+    // What the page shows: the count when several fields are bad, the Roof system sentence when it is alone.
+    const f = vi.fn();
+    expect(await saveSheet({ ...NO_SHEET, pop: "PG-SEC", F: bad }, body(), f, "job1", W.newTicket())).toMatchObject({ kind: "errors", msg: expect.stringMatching(/^Fix the \d+ marked fields/) });
+    expect(await saveSheet({ ...NO_SHEET, pop: "PG-SEC", F: { ...bad, name: "Rear" } }, body(), f, "job1", W.newTicket())).toMatchObject({ kind: "errors", msg: WORDS });
+    expect(f).not.toHaveBeenCalled();
+  });
+});

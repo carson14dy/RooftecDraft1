@@ -1,7 +1,7 @@
 // The Payments page (A34c, the first part): the generated screen's Page (the project frame, then PageBody) and PageAfter (app/ui/generated/_pages/Project-Payments.tsx)
 // drawn from the page bag (./bag.ts) on the job's payments (./data.ts). The sheets' Save calls the real routes (./save.ts) and reads the page again after a write.
 // Not routed as the job's Payments tab yet: A34d switches `projects/:id/payments` to it and removes the test address `projects/:id/payments-next`.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
@@ -14,11 +14,25 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { moveDelivery, type Outcome, planSheet, runSheet } from "./save";
-import { t } from "./words";
+import { handedTo, moveDelivery, type Outcome, planAsk, planSheet, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND } from "./save";
+import { t, tp } from "./words";
+
+// The kit sheet of the work day (P-68) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
+// other sheets, so it loads on demand, when the work-day sheet opens, and not with the route (client-bundle.test.ts reads static imports only).
+const KitSheets = lazy(() =>
+  import("../../../ui/generated/_shell/Sheets").then((m) => ({
+    default: function KitSheets({ v }: { v: Bag }) {
+      useEffect(() => {
+        syncModal(false);
+        document.getElementById("kit-sheet-s-h")?.focus();
+      }, []);
+      return <>{m.Sheets(v)}</>;
+    },
+  })),
+);
 
 /** The heading each sheet puts focus on when it opens. */
-const FOCUS: Record<string, string> = { sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h" };
+const FOCUS: Record<string, string> = { sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h", fol: "pg-63-h", ref: "pg-64-h", wd: "kit-sheet-s-h" };
 
 export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
@@ -38,6 +52,15 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const uiRef = useRef(ui);
   uiRef.current = ui;
   const key = useRef(newKey());
+  // A send's links, shown for the person to click (the app opens nothing by itself); one idempotency key per paper and channel until it is handed over.
+  const [links, setLinks] = useState<{ doc: string; items: SendLink[] } | null>(null);
+  const sendKeys = useRef<Record<string, string>>({});
+  const sending = useRef(false);
+  // The day the link stops is entered by the person (the server has no default lifetime), so "Send by email" first asks for it, then runs the send.
+  // `again` holds the people the person ticked "Hand again" for (by project contact): who was already handed comes from the deliveries read, not from this page's memory.
+  const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean> } | null>(null);
+  // Who this page handed since the deliveries were last read (until the new read replaces that one): a second click cannot hand the paper to the same person before the read catches up.
+  const justHanded = useRef<{ at: unknown; ids: Set<string> } | null>(null);
   const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
   const toastRef = useRef(toastOf);
   toastRef.current = toastOf;
@@ -49,6 +72,10 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     if (lastJob.current === jobId) return;
     lastJob.current = jobId;
     key.current = newKey();
+    sendKeys.current = {};
+    justHanded.current = null;
+    setLinks(null);
+    setAsk(null);
     setUi(NO_UI);
   }, [jobId]);
 
@@ -75,7 +102,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
       menuKey: () => {},
       open: (sheet, init) => {
         key.current = newKey();
-        setUi((u) => ({ ...NO_UI, filter: u.filter, sheet, f: init?.f ?? {}, creditFor: init?.creditFor ?? "" }));
+        setUi((u) => ({ ...NO_UI, filter: u.filter, sheet, f: init?.f ?? {}, creditFor: init?.creditFor ?? "", followFor: init?.follow?.id ?? "", followKind: init?.follow?.kind ?? "", workFor: init?.workFix ?? "" }));
       },
       close: () => setUi((u) => ({ ...NO_UI, filter: u.filter })),
       field: (k, v) => {
@@ -101,11 +128,70 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
         setUi((u) => ({ ...u, busy: true, msg: "" }));
         void runSheet((...x) => fetch(...x), plan).then(finish);
       },
+      send: (documentId, channel) => {
+        // The links of an earlier send stay until the person dismisses them (or the job changes): asking for another does not take them away.
+        setAsk({ doc: documentId, channel, day: "", err: "", again: {} });
+      },
+      notice: say,
       approve: (id) => void moveDelivery((...x) => fetch(...x), id, "approve").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
       handed: (id) => void moveDelivery((...x) => fetch(...x), id, "handoff").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
     }),
     [navigate, reload, data.payments, data.agreement, data.deliveries, today, finish, say],
   );
+  // The paper and the people the server offers for the channel now.
+  const paperOf = (docId: string, channel: SendChannel) => {
+    const doc = typeof data.payments === "string" || !("documents" in data.payments) ? undefined : data.payments.documents.find((d) => d.id === docId);
+    return { doc, entry: (doc as ({ send?: PaperSend } & object) | undefined)?.send?.[channel] };
+  };
+  // Who among the offered people was already handed this paper on this channel: the deliveries read, and anyone this page handed since it was read. Null while that read is not here.
+  const handedOf = (doc: { id: string; kind: string }, channel: SendChannel, offered: readonly SendRecipient[]): Set<string> | null => {
+    if (typeof data.deliveries === "string") return null;
+    const handed = handedTo(data.deliveries.deliveries, doc, channel);
+    const mine = justHanded.current;
+    if (mine && mine.at === data.deliveries) for (const r of offered) if (mine.ids.has(`${doc.id}:${channel}:${r.projectContactId}`)) handed.add(r.projectContactId);
+    return handed;
+  };
+  // The asked-for day is typed; the request goes to the people not yet handed this paper by this channel (and those ticked "Hand again"), and its key is built from
+  // that set, so a changed set is a different request with a new idempotency key. Nothing is sent until "Make the link".
+  const runAsk = () => {
+    if (!ask || sending.current || !today) return;
+    const { doc, entry } = paperOf(ask.doc, ask.channel);
+    if (!doc || !entry?.recipients.length) {
+      say(t("Send is no longer offered for this paper."));
+      return setAsk(null);
+    }
+    const plan = planAsk({ docId: ask.doc, channel: ask.channel, offered: entry.recipients, handed: handedOf(doc, ask.channel, entry.recipients), again: ask.again, dayText: ask.day, today });
+    if (!plan.go) {
+      // Nothing is sent: the form says why (everyone already handed, the hand-overs not read, or the day), and a toast repeats it unless it is only the day.
+      if (!plan.dayOnly) say(plan.err);
+      return setAsk({ ...ask, err: plan.err });
+    }
+    const { send, day, key: k } = plan;
+    sending.current = true;
+    sendKeys.current[k] ??= newKey();
+    const read = data.deliveries;
+    void runSend((...x) => fetch(...x), doc, ask.channel, send, sendKeys.current[k]!, day)
+      .then((o) => {
+        // New links join the ones still shown for the same paper (a retry hands over only the rows not yet handed); a send with none leaves them alone.
+        if (o.links.length) setLinks((cur) => ({ doc: ask.doc, items: [...(cur && cur.doc === ask.doc ? cur.items.filter((x) => !o.links.some((n) => n.uri === x.uri)) : []), ...o.links] }));
+        if (o.handedIds?.length) {
+          const ids = justHanded.current && justHanded.current.at === read ? justHanded.current.ids : new Set<string>();
+          for (const id of o.handedIds) ids.add(`${ask.doc}:${ask.channel}:${id}`);
+          justHanded.current = { at: read, ids };
+        }
+        // The key is kept only for a lost reply (the server may have kept the request, and a retry must find it). Any other answer ends the intent: who was handed is read
+        // from the deliveries, so the next send goes only to the people not yet handed, which is a different set and a new key. A row left queued by a refused approve
+        // or hand-off stays in the hand-overs list for the person to approve or cancel there.
+        if (!o.lost) delete sendKeys.current[k];
+        if (o.done) setAsk(null);
+        else setAsk((a) => (a ? { ...a, err: o.msg } : a));
+        say(o.msg);
+        if (o.done || o.reload) reload();
+      })
+      .finally(() => (sending.current = false));
+  };
+  const askPaper = ask ? paperOf(ask.doc, ask.channel) : null;
+  const askHanded = ask && askPaper?.doc && askPaper.entry ? handedOf(askPaper.doc, ask.channel, askPaper.entry.recipients) : null;
   const v = useMemo(() => paymentsBag({ jobId, role, timeZone, data, now, ui, act, online, office }), [jobId, role, timeZone, data, now, ui, act, online, office]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
@@ -150,7 +236,70 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
           </button>
         </div>
       ) : null}
-      {host ? createPortal(<div data-sh-words style={{ display: "contents" }}>{PageAfter(v)}</div>, host) : null}
+      {ask ? (
+        <form className="kit-panel" data-testid="send-ask" onSubmit={(e) => (e.preventDefault(), runAsk())}>
+          <label className="kit-p" htmlFor="pg-send-day">
+            {t("The link works until the end of")}
+          </label>
+          <input id="pg-send-day" className="kit-input" type="text" value={ask.day} placeholder={t("Thu Nov 12")} onChange={(e) => setAsk({ ...ask, day: e.target.value, err: "" })} />
+          {ask && askPaper?.entry && !askHanded && data.deliveries !== "loading" ? (
+            <p className="kit-p" role="alert">
+              {UNREAD_SEND}
+            </p>
+          ) : null}
+          {askPaper?.entry && askHanded
+            ? askPaper.entry.recipients
+                .filter((r) => askHanded.has(r.projectContactId))
+                .map((r) => (
+                  <div key={r.projectContactId} role="group" aria-label={tp("Already handed to {1}", r.name)}>
+                    <p className="kit-p">{tp("Already handed to {1}", r.name)}</p>
+                    <label className="kit-p">
+                      <input type="checkbox" checked={!!ask.again[r.projectContactId]} onChange={(e) => setAsk({ ...ask, again: { ...ask.again, [r.projectContactId]: e.target.checked }, err: "" })} /> {t("Hand again")}
+                    </label>
+                  </div>
+                ))
+            : null}
+          {ask.err ? (
+            <p className="kit-p" role="alert">
+              {ask.err}
+            </p>
+          ) : null}
+          <button type="submit" className="kit-act sv-f">
+            {t("Make the link")}
+          </button>
+          <button type="button" className="kit-act sv-f" onClick={() => setAsk(null)}>
+            {t("Cancel")}
+          </button>
+        </form>
+      ) : null}
+      {links ? (
+        <div className="kit-panel" role="status" data-testid="send-links">
+          <p className="kit-p">{t("Nothing has been sent. Open each link to send it from your own app. It is shown only once.")}</p>
+          {links.items.map((l) => (
+            <p key={l.uri} className="kit-p">
+              <a className="kit-act sv-f" href={l.uri} data-testid="send-link">
+                {`${l.label} · ${l.name}`}
+              </a>
+            </p>
+          ))}
+          <button type="button" className="kit-act sv-f" onClick={() => setLinks(null)}>
+            {t("Dismiss")}
+          </button>
+        </div>
+      ) : null}
+      {host
+        ? createPortal(
+            <div data-sh-words style={{ display: "contents" }}>
+              {PageAfter(v)}
+              {v.shp?.P68 ? (
+                <Suspense fallback={null}>
+                  <KitSheets v={v} />
+                </Suspense>
+              ) : null}
+            </div>,
+            host,
+          )
+        : null}
     </div>
   );
 }

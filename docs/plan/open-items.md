@@ -377,3 +377,12 @@ Questions for Carson:
    **Answered by Carson, 2026-12-10: "2.no, he can read it if he wants but cant change some stuff".** So the General contractor keeps reading call notes and typed text; his lead writes stay refused. No code change. Closed.
 
 Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads the office outlet context as a `Bag` (`useOutletContext<Bag>()`), while `app/routes/_office.tsx` passes `{ bag, m, ...openers }`. The Pipeline therefore reads the context object, not the frame bag, for its shell values.
+
+## A48a (engine, 2026-12-12)
+
+- **Part 2 waits for a migration number (coordinator):** the fix log, the baseline and the review results tables, their routes, the export and `t9-export-restore` table lists, the A47 purge classification. The lane's 050–059 block is full.
+- **Review results (Carson):** the plan names them ("small event tables", plan :731) without a definition. A reading for part 2: one row per exit-review measure the app cannot stamp (field use rating, teach-back, restore drill), typed by the Owner or an Admin.
+- **Accrual CPA export (Carson and the CPA):** invoices as receivables and the deposit liability are not built; the export is a cash ledger.
+- **Receivable per installment (Carson):** the report shows each invoiced installment's own unpaid balance. `ledgerSummary.receivable` is cumulative, so the two differ when a later installment is paid before an earlier invoiced one (final paid, deposit unpaid: the report shows the deposit owed, the ledger 0).
+- **A34b:** if A34b changes what marks an installment invoiced (a `payment_document` of kind `invoice` today), R1 is revisited.
+- **Margin's excise line (CPA):** MNY-4 says profit is reported net of the excise; COM-6 says the excise does not come off before the commission's profit. The margin report follows MNY-4.

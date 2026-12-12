@@ -1165,9 +1165,9 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="sv-hdr"><h2 id="pg-com-h2" class="sv-h2">Commission</h2></div>
 <p class="kit-p"><b>{{pgCom.title}}</b></p>
 <p class="pg-line"><span>{{pgCom.lead}}</span><a class="pg-a sv-f" href="{{pgCom.leadHref}}">Change on the Lead tab</a></p>
-<p class="pg-line"><span>Profit on the approved estimate: unknown. This job’s costs are not complete.</span><a class="pg-a sv-f" href="{{pgCom.costHref}}">Open Costs</a></p>
+<sc-if value="{{pgCom.profit}}" hint-placeholder-val="{{true}}"><p class="pg-line"><span>Profit on the approved estimate: unknown. This job’s costs are not complete.</span><a class="pg-a sv-f" href="{{pgCom.costHref}}">Open Costs</a></p></sc-if>
 <sc-if value="{{pgCom.has}}" hint-placeholder-val="{{true}}"><ul class="pg-list pg-com" aria-label="Commission lines"><sc-for list="{{pgCom.rows}}" as="r" hint-placeholder-count="1"><li>{{r.t}}</li></sc-for></ul>
-<div class="kit-row pg-acts"><button type="button" class="kit-act sv-f" disabled aria-describedby="pg-com-why2">Approve</button><span id="pg-com-why2" class="pg-meta">The amount is unknown.</span></div></sc-if>
+<div class="kit-row pg-acts"><button type="button" class="kit-act sv-f" disabled aria-describedby="pg-com-why2">Approve</button><span id="pg-com-why2" class="pg-meta">{{pgCom.why}}</span></div></sc-if>
 <sc-if value="{{pgCom.none}}" hint-placeholder-val="{{false}}"><p class="pg-line">No payment has cleared yet. A line is added each time a payment on this job clears.</p></sc-if>
 </section>
 </div></div></sc-if>
@@ -1254,7 +1254,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <p class="pg-line pg-num-l"><span>Number: not assigned</span><button type="button" class="{{kitChips.NUM1.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.NUM1.aria}}" onClick="{{kitChips.NUM1.open}}">{{kitChips.NUM1.label}}</button><span class="pg-meta">{{d.fp}}</span></p>
 <sc-if value="{{d.asks}}" hint-placeholder-val="{{false}}"><p class="pg-meta">{{d.asks}}</p></sc-if>
 <sc-if value="{{d.hasRec}}" hint-placeholder-val="{{false}}"><p class="pg-meta">{{d.rec}}</p></sc-if>
-<div class="kit-row"><sc-if value="{{d.send}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{d.sendMail}}" onClick="{{d.email}}">Send by email</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{d.sendText}}" onClick="{{d.text}}">Send by text</button></sc-if>
+<div class="kit-row"><sc-if value="{{d.sendE}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{d.sendMail}}" onClick="{{d.email}}">Send by email</button></sc-if><sc-if value="{{d.sendT}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{d.sendText}}" onClick="{{d.text}}">Send by text</button></sc-if>
 <sc-if value="{{d.credit}}" hint-placeholder-val="{{false}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-expanded="{{d.creditX}}" aria-label="{{d.creditAria}}" onClick="{{d.creditGo}}">Credit memo…</button></sc-if></div>
 </li></sc-for></ul>
 <p class="kit-p kit-muted">{{pgHowPay}}</p>
@@ -1267,11 +1267,11 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="sv-hdr"><h2 id="pg-com-h" class="sv-h2">Commission</h2></div>
 <p class="kit-p"><b>{{pgCom.title}}</b></p>
 <p class="pg-line"><span>{{pgCom.lead}}</span><a class="pg-a sv-f" href="{{pgCom.leadHref}}">Change on the Lead tab</a></p>
-<p class="pg-line"><span>Profit on the approved estimate: unknown. This job’s costs are not complete.</span><a class="pg-a sv-f" href="{{pgCom.costHref}}">Open Costs</a></p>
+<sc-if value="{{pgCom.profit}}" hint-placeholder-val="{{true}}"><p class="pg-line"><span>Profit on the approved estimate: unknown. This job’s costs are not complete.</span><a class="pg-a sv-f" href="{{pgCom.costHref}}">Open Costs</a></p></sc-if>
 <sc-if value="{{pgCom.has}}" hint-placeholder-val="{{true}}"><ul class="pg-list pg-com" aria-label="Commission lines"><sc-for list="{{pgCom.rows}}" as="r" hint-placeholder-count="1"><li>{{r.t}}</li></sc-for></ul></sc-if>
 <sc-if value="{{pgCom.hasHeld}}" hint-placeholder-val="{{false}}"><ul class="pg-list pg-com" aria-label="Payments not cleared"><sc-for list="{{pgCom.held}}" as="r" hint-placeholder-count="1"><li class="kit-muted">{{r.t}}</li></sc-for></ul></sc-if>
 <sc-if value="{{pgCom.none}}" hint-placeholder-val="{{false}}"><p class="pg-line">No payment has cleared yet. A line is added each time a payment on this job clears.</p></sc-if>
-<sc-if value="{{pgCom.has}}" hint-placeholder-val="{{true}}"><div class="kit-row pg-acts"><button type="button" class="kit-act sv-f" disabled aria-describedby="pg-com-why">Approve</button><span id="pg-com-why" class="pg-meta">The amount is unknown.</span></div></sc-if>
+<sc-if value="{{pgCom.has}}" hint-placeholder-val="{{true}}"><div class="kit-row pg-acts"><button type="button" class="kit-act sv-f" disabled aria-describedby="pg-com-why">Approve</button><span id="pg-com-why" class="pg-meta">{{pgCom.why}}</span></div></sc-if>
 </section></sc-if>
 <section class="sv-card sv-sf" aria-labelledby="pg-wait-h" data-s="waiting">
 <div class="sv-hdr"><h2 id="pg-wait-h" class="sv-h2">Waiting entries</h2></div>
@@ -2094,8 +2094,8 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 </sc-if>
 <sc-if value="{{pgFx.reverse}}" hint-placeholder-val="{{false}}">
 <div class="kit-fixed"><span>Reverses</span><b>{{pgFx.revLine}}</b></div>
-<label class="sv-lab">Reason<input id="pg-f-why" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Recorded against the wrong job" value="{{pgF.why}}" aria-invalid="{{pgBad.why}}" onChange="{{pgIn.why}}"></label>
-<sc-if value="{{pgErr.why}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.why}}</p></sc-if>
+<sc-if value="{{pgFx.why}}" hint-placeholder-val="{{true}}"><label class="sv-lab">Reason<input id="pg-f-why" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Recorded against the wrong job" value="{{pgF.why}}" aria-invalid="{{pgBad.why}}" onChange="{{pgIn.why}}"></label>
+<sc-if value="{{pgErr.why}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.why}}</p></sc-if></sc-if>
 </sc-if>
 <label class="sv-lab">Date<input id="pg-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Sat Nov 14" value="{{pgF.date}}" aria-invalid="{{pgBad.date}}" onChange="{{pgIn.date}}"></label>
 <sc-if value="{{pgErr.date}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.date}}</p></sc-if>
@@ -9235,7 +9235,7 @@ title: { settle: 'Settled: ', fail: 'Failed: ', release: 'Released: ', refund: '
 dateLabel: { settle: 'Date the money was received', fail: 'Date it failed', release: 'Date the mortgage company released it' }[fmode] || 'Date',
 note: { settle: 'Adds a Settled row linked to this payment.', fail: 'Adds a Failed row linked to this payment. Nothing is collected.', release: 'Adds a Released row linked to this payment. It counts as collected once it is settled.' }[fmode] || '',
 btn: busy ? 'Recording…' : { settle: 'Record settled', fail: 'Record failed', release: 'Record released', refund: 'Record refund', reverse: 'Record reversal' }[fmode] || 'Record',
-closeAria: 'Close this follow-up', fail: fmode === 'fail', refund: fmode === 'refund', reverse: fmode === 'reverse', left: usd(fc.left), revLine: usd(fc.left) + ', the full amount still settled', most: 'At most ' + usd(fc.left) } : { closeAria: 'Close this follow-up', line: '', title: 'Payment', dateLabel: 'Date', note: '', btn: 'Record', fail: false, refund: false, reverse: false, left: '', revLine: '', most: '' };
+closeAria: 'Close this follow-up', fail: fmode === 'fail', refund: fmode === 'refund', reverse: fmode === 'reverse', why: true, left: usd(fc.left), revLine: usd(fc.left) + ', the full amount still settled', most: 'At most ' + usd(fc.left) } : { closeAria: 'Close this follow-up', line: '', title: 'Payment', dateLabel: 'Date', note: '', btn: 'Record', fail: false, refund: false, reverse: false, why: true, left: '', revLine: '', most: '' };
 const act = { 'PG-61': 'Saving the schedule', 'PG-62': 'Recording a payment', 'PG-63': 'Recording this entry', 'PG-64': fmode === 'reverse' ? 'Recording a reversal' : 'Recording a refund', 'PG-65': 'Creating an invoice', 'PG-66': 'Creating a credit memo',
 'PG-67': 'Saving a hand-over', 'PG-69': 'Handing over a reminder', 'PG-PAY': 'Sending a pay link', 'PG-CLAIM': 'Saving the claim details' }[open];
 const instHint = F.inst && I[F.inst] ? F.inst + ' is scheduled at ' + usd(I[F.inst].amount) + '; ' + usd(I[F.inst].got) + ' collected on it so far.' : '';
@@ -9248,7 +9248,7 @@ x: open === 'PG-65' ? 'true' : 'false', can: full && !!m.sched && gate.invoice, 
 // The documents card (rail): invoices, receipts and credit memos.
 const pgDocRows = docs.map((d) => { const rec = this.kitDocRec(d.id), isInv = d.kind === 'Invoice', i = I[d.inst] || {};
 return { title: this.pgDocLabel(d, id).replace(/, P-\d+$/, ''), line: d.kind + ' · ' + d.inst + (d.on ? ' · ' + d.on : '') + (d.amount ? ' · ' + usd(d.amount) : ''), href: this.pgDocHref(d.id), aria: 'Open the ' + this.pgDocLabel(d, id).replace(/, P-\d+$/, '').toLowerCase(),
-fp: 'Fingerprint ' + this.pgFp(d.id), rec, hasRec: !!rec, send: true, email: (e) => this.kitOpen('P-31', e, {}, { kitSend: { doc: d.id } }), text: (e) => this.kitOpen('P-31', e, {}, { kitSend: { doc: d.id } }),
+fp: 'Fingerprint ' + this.pgFp(d.id), rec, hasRec: !!rec, sendE: true, sendT: true, email: (e) => this.kitOpen('P-31', e, {}, { kitSend: { doc: d.id } }), text: (e) => this.kitOpen('P-31', e, {}, { kitSend: { doc: d.id } }),
 sendMail: 'Send the ' + this.pgDocLabel(d, id).replace(/, P-\d+$/, '').toLowerCase() + ' by email', sendText: 'Send the ' + this.pgDocLabel(d, id).replace(/, P-\d+$/, '').toLowerCase() + ' by text', credit: isInv, creditAria: 'Credit memo on the ' + d.inst.toLowerCase() + ' invoice', creditX: open === 'PG-66' && st.pgDocFor === d.inst ? 'true' : 'false',
 creditGo: (e) => this.pgOpenSheet('PG-66', e, { amt: '', why: '' }, { pgDocFor: d.inst }), asks: isInv ? (i.asks === null || i.asks === undefined ? '' : 'Still asks for ' + usd(i.asks)) : '' }; });
 const ci = I[st.pgDocFor] || null;
@@ -9310,7 +9310,7 @@ return { t: [inst, pay, l.rate + '%', l.words, stt].filter(Boolean).join(' · ')
 const heldRows = owner && comOn ? Object.keys(C).map((k) => C[k]).filter((c) => c.status === 'held' || c.status === 'released').map((c) => ({ t: c.inst + ', ' + usd(c.amount) + ': held by the mortgage company. No line until it clears.' })) : [];
 const pgCom = { on: comOn, title: !comOn ? '' : owner ? seller.name + '’s commission on this job' : 'Your commission on this job',
 lead: (isSeller ? (lf.value === 'rep' ? 'Lead you found' : 'Company lead') : lf.words) + ' · ' + rate + '% of this job’s profit', owner, seller: isSeller,
-leadHref: 'Project-Lead.dc.html#job=' + id, costHref: 'Project-Materials.dc.html#job=' + id + '&tab=costs', rows: comRows, has: comRows.length > 0, none: !comRows.length, held: heldRows, hasHeld: heldRows.length > 0 };
+leadHref: 'Project-Lead.dc.html#job=' + id, costHref: 'Project-Materials.dc.html#job=' + id + '&tab=costs', rows: comRows, has: comRows.length > 0, none: !comRows.length, held: heldRows, hasHeld: heldRows.length > 0, profit: true, why: 'The amount is unknown.' };
 // Work days and the lien line (P-68, P-70); a day the General contractor proposed (D65) waits for the Owner.
 const wds = this.kitWorkDays(id), ln = this.kitLien(id), prop0 = m.f[n + '.workDayProposed'], wdm = (st.pgWdM || {})[id];
 const prop = prop0 && typeof prop0 === 'object' && prop0.day && !wdm ? prop0 : null;

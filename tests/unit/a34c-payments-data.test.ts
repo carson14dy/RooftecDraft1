@@ -40,14 +40,16 @@ describe("the Payments page's reads, by role", () => {
   const COMMON = [`GET /api/projects/${JOB}`, `GET /api/projects/${JOB}/overview`, "GET /api/me/access"];
   const LEDGER = [`GET /api/projects/${JOB}/payments`, `GET /api/projects/${JOB}/agreement`, `GET /api/projects/${JOB}/deliveries`];
   const BALANCE = `GET /api/projects/${JOB}/balance`;
+  // A34d1: the commission read goes to the Owner or an Admin and to Sales (the server refuses a job that is not theirs), never to the Project manager, the General contractor or the Crew.
+  const COMMISSION = `GET /api/projects/${JOB}/commission`;
 
   it("the Owner and an Admin read the payments, the agreement page and the deliveries, and not the balance", async () => {
-    expect(await requests("owner_admin")).toEqual([...COMMON, ...LEDGER].sort());
+    expect(await requests("owner_admin")).toEqual([...COMMON, ...LEDGER, COMMISSION].sort());
   });
 
   it.each(["estimator", "project_manager", "general_contractor"])("%s reads the balance and nothing of the ledger", async (role) => {
     const sent = await requests(role);
-    expect(sent).toEqual([...COMMON, BALANCE].sort());
+    expect(sent).toEqual([...COMMON, BALANCE, ...(role === "estimator" ? [COMMISSION] : [])].sort());
     for (const l of LEDGER) expect(sent).not.toContain(l);
   });
 

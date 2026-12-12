@@ -6,21 +6,20 @@
 // job and the Project manager read the schedule's amounts and the balance word; the General contractor reads the word and no amount; the Crew role has no page.
 //   * Unknown is not zero: a figure the server sent as unknown reads "unknown", and a figure a role was not sent is not drawn.
 //   * No money arithmetic but the schedule's own: the contract shown to Sales is the sum of the installments the server sent (they add up to it by the server's rule).
-//   * The cards of A34d (refund and follow-up, commission, the pay link, the lien card's controls, the send controls) show the design's first-use or hidden
-//     state: `pgCom.on`, `pgRf.on` and the pay link are off, a ledger row has no follow-up control, and a document row has no send control (key `send`).
+//   * The cards of A34d (refund and follow-up, the pay link, the lien card's controls, the send controls) show the design's first-use or hidden
+//     state: `pgCom.on`, `pgRf.on` and the pay link are off, a ledger row has no follow-up control, and a document row shows a send button only for a channel the server offered (keys `sendE`, `sendT`).
 //   * `pgCanPay` stays false: in the generated page it gates the in-card "Record payment…" buttons, and the payment service is off. Record payment and Create
 //     invoice are the frame's two buttons instead.
 import { dollars, formatDollars } from "@rooftec/domain";
 
-import { statusText } from "../../../components/agreement/view";
-import { INSTALLMENTS, payerContacts, waitLine, type EventView, type InstallmentKind, type PaymentDocumentView, type PaymentEventKind } from "../../../components/payments/payments-view";
+import { INSTALLMENTS, payerContacts, rowActions, waitLine, type EventView, type InstallmentKind, type PaymentDocumentView, type PaymentEventKind } from "../../../components/payments/payments-view";
 import type { MemberRole } from "../../../lib/viewer";
 import { settingChip } from "../../../kit/SettingChip";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
-import { opensPage, readsLedger, type BalanceBody, type DeliveryView, type PageData, type PaymentsBody } from "./data";
-import { dollarText, INST_WORD, typedAmount } from "./save";
+import { opensPage, readsLedger, type BalanceBody, type CommissionBody, type CommissionLine, type DeliveryView, type PageData, type PaymentsBody } from "./data";
+import { dollarText, followAction, INST_WORD, isWorkDay, type PaperSend, statusText, typedAmount } from "./save";
 import { repinKeys } from "./repin-keys";
 import { type Actions, type UiState } from "./ui";
 import { t, tp } from "./words";
@@ -94,6 +93,50 @@ export function chainsOf(events: readonly EventView[]): Map<string, Chain> {
 }
 const chainOf = (chains: Map<string, Chain>, e: EventView): Chain | undefined => chains.get(e.relatesTo ?? e.id);
 
+// ---------- the Commission card (A34d1): read-only ----------
+
+const LEAD: Record<CommissionLine["leadType"], string> = { company: t("Company lead"), found: t("Found by the rep") };
+const STATE: Record<CommissionLine["state"], string> = { earned: t("Earned"), approved: t("Approved"), paid_out: t("Paid out") };
+
+/**
+ * The card's keys from the commission read (GET /api/projects/:id/commission), or null while it is not drawn: a read that is loading, failed, denied or missing hides the
+ * card and never says "none". Nothing is worked out here: an amount is the server's dollars, or its own words when unknown. The seller's answer holds no working, so
+ * the seller's rows hold the installment, lead type and rate, amount and state, and nothing else (no profit, cost, received amount or clearing day is read).
+ */
+function commissionCard(read: PageData["commission"], jobId: string, who: "owner" | "seller"): Bag | null {
+  if (!read || typeof read === "string") return null;
+  const c = (read as CommissionBody).commission;
+  if (!c || !Array.isArray(c.lines)) return null;
+  const owner = who === "owner";
+  const seller = owner ? c.seller ?? null : null;
+  // The generated card draws "Profit on the approved estimate: unknown. This job's costs are not complete." (key `profit`) and Approve's reason "The amount is unknown."
+  // (hole `why`). Both are true only while a line's amount is unknown; the seller's read holds no profit, so the seller's card never draws the profit line.
+  // No seller and no line: there is no commission to show.
+  if (owner && !seller && c.lines.length === 0) return null;
+  const someUnknown = c.lines.some((l) => l.amount.known === false);
+  // The profit line says the job's costs are not complete, so it keys on the profit itself being unknown (the Owner's working), not on any unknown amount:
+  // an amount is also unknown when a rate is not set (packages/domain/src/commission.ts), and then the costs may well be complete.
+  const profitUnknown = owner && c.lines.some((l) => l.working?.profit?.known === false);
+  const rows = c.lines.map((l) => {
+    const inst = l.installment ? INST_WORD[l.installment] : "";
+    const name = l.kind === "closeout_adjustment" ? t("Closeout adjustment") : l.kind === "reversal" ? tp("Reversal of {1}", low(inst)) : inst;
+    // The server writes dollars as plain text ("144.00", "-120.00"): the page adds the dollar sign, as it does for every other amount.
+    const amount = l.amount.known && l.amount.dollars ? dollarText(l.amount.dollars) : l.amount.text ?? t("unknown");
+    const rate = l.rate ? `${l.rate}%` : "";
+    const w = owner ? l.working : undefined;
+    const paid = w && w.payment ? `${dollarText(w.payment)} ${w.clearedOn ? tp("· cleared {1}", dayText(w.clearedOn)) : t("date not entered")}` : "";
+    return { t: owner ? [name, paid, rate, amount, STATE[l.state]].filter(Boolean).join(" · ") : [name, LEAD[l.leadType], rate, amount, STATE[l.state]].filter(Boolean).join(" · ") };
+  });
+  const href = `/projects/${encodeURIComponent(jobId)}`;
+  return {
+    on: true, owner, seller: !owner,
+    title: !owner ? t("Your commission on this job") : seller?.name ? tp("{1}’s commission on this job", seller.name) : t("Commission on this job"),
+    lead: LEAD[c.leadType], leadHref: href + "/lead", costHref: href + "/materials",
+    rows, has: rows.length > 0, none: rows.length === 0, held: [], hasHeld: false,
+    profit: profitUnknown, why: someUnknown ? t("The amount is unknown.") : "",
+  };
+}
+
 // ---------- the bag ----------
 
 /** Every key of the page with its quiet value: off, empty or a no-op. A state overrides what it draws. */
@@ -106,7 +149,7 @@ function quiet(): Bag {
     pgGc: false, pgGcWord: "", pgGcIns: false, pgGcFund: "", pgSales: false, pgSalesFund: false, pgSalesAmt: "", pgSalesYours: false, pgSalesSch: { show: false, rows: [], contract: "", head: "" },
     pgWord: "", pgOverHref: "", pgAgrHref: "", pgOwnerOn: false, pgPre: false, pgPreLine: "", pgFull: false, pgFunding: "", pgCl: { on: false, sum: "", x: "false", fields: [], payers: [], view: [], papers: [], noPapers: true, paperOn: false, ask: false, payer: "" },
     pgClaimOpen: noop, pgClaimPayerIn: noop, pgClaimSave: noop, pgPaperAskGo: noop, pgPaperAdd: noop, pgClTitle: "",
-    pgComAlone: false, pgCom: { on: false, title: "", lead: "", owner: false, seller: false, leadHref: "", costHref: "", rows: [], has: false, none: true, held: [], hasHeld: false },
+    pgComAlone: false, pgCom: { on: false, title: "", lead: "", owner: false, seller: false, leadHref: "", costHref: "", rows: [], has: false, none: true, held: [], hasHeld: false, profit: false, why: "" },
     pgSch: { rows: [], none: true, lock: false, canEdit: false, btn: "", title: "", x: "false", head: "", co: "", intro: "" }, pgSchF: [], pgSumLine: "", pgSchOpen: noop, pgSchSave: noop, pgCapOpen: noop,
     pgWaiver: { label: "", cls: "kit-chip sv-f", aria: "", open: noop },
     // The ledger
@@ -114,7 +157,7 @@ function quiet(): Bag {
     pgFiltered: false, pgFiltLabel: "", pgFiltCount: "", pgFiltClear: noop, pgHasRows: false, pgEmpty: false, pgFiltNone: false, pgFiltNoneText: "", pgFiltNoneGen: false, pgRowsList: [], pgStats: [],
     pgF: {}, pgIn: {}, pgErr: {}, pgBad: {}, pgMsg: "", pgOptWhat: [], pgOptInst: [], pgOptPayer: [], pgInstHint: "", pgHold: false, pgOffLine: "", pgSaveLabel: "", pgStaleReload: noop,
     // The follow-up sheets (A34d): never open
-    pgFx: { closeAria: "", line: "", title: "", dateLabel: "", note: "", btn: "", fail: false, refund: false, reverse: false, left: "", revLine: "", most: "" }, pgFollowSave: noop, pgRefundSave: noop,
+    pgFx: { closeAria: "", line: "", title: "", dateLabel: "", note: "", btn: "", fail: false, refund: false, reverse: false, why: false, left: "", revLine: "", most: "" }, pgFollowSave: noop, pgRefundSave: noop,
     // Documents
     pgIv: { opts: [], pick: false, again: false, fresh: true, againText: "", againHref: "", againAria: "", lines: [], x: "false", can: false, no: false, cut: false, label: "" }, pgIvTitle: "", pgInvOpen: noop, pgInvSave: noop,
     pgDocRows: [], pgDocNone: true, pgCr: { title: "", asks: "", label: "" }, pgCredSave: noop, pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
@@ -122,7 +165,7 @@ function quiet(): Bag {
     pgHandRows: [], pgHandNone: true, pgHo: { what: [], none: true, to: [], x: "false", label: "" }, pgHandOpen: noop, pgHandSave: noop, pgHoX: "false", pgHoTitle: "",
     pgRm: { title: "" }, pgRemHand: noop, pgRemSkip: noop, pgRemLabel: "", pgPl: { title: "", how: [], code: false, cells: [], codeAria: "", noCode: true, label: "", last: "" }, pgLinkSend: noop, pgLinkDone: noop,
     // The rail
-    pgWait: [], pgWaitNone: true, pgWaitSome: false, pgWd: { rows: [], none: true, add: false, unknown: false, line: "", used: "", howGo: noop, howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false },
+    pgWait: [], pgWaitNone: true, pgWaitSome: false, pgWd: { rows: [], none: true, add: false, addGo: noop, unknown: false, line: "", used: "", howGo: noop, howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false },
     pgRf: { on: false, owed: "", due: "", restock: noop },
     // The project frame's own keys.
     kitFrOn: false, kitFrCrumb: "", kitFrCrumbHref: "", kitFrCrumbJob: "", kitFrCrumbTab: "", kitFrTitle: "", kitFrSub: "", kitFrActs: [], kitFrHasMore: false, kitFrMoreX: "false", kitFrMoreOpen: noop,
@@ -199,7 +242,9 @@ function otherRole(i: PaymentsInput, overview: { funding: string } | null, jobNu
   const sent = !!b.schedule;
   const sch = b.schedule && b.schedule.known ? b.schedule.installments : null;
   const rows = sch ? sch.map((x) => ({ name: INST_WORD[x.kind], amount: dollarText(x.amount), upon: x.dueUpon + (x.dueOn ? " · " + tp("due {1}", dayText(x.dueOn)) : "") })) : [];
+  const pgCom = i.role === "estimator" ? commissionCard(i.data.commission, i.jobId, "seller") : null;
   return {
+    ...(pgCom ? { pgCom } : {}),
     pgSales: true, pgWord: word,
     pgSalesFund: !!sch && !!overview,
     // The design's "Contract {amount} · your job" line (pgSalesAmt) draws only for Sales on their own job when the schedule card does not (the design's
@@ -246,7 +291,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const pgIn: Record<string, (e: { target?: { value?: string } } | string) => void> = {};
   const pgErr: Record<string, string> = {};
   const pgBad: Record<string, string> = {};
-  for (const k of ["a0", "a1", "a2", "u0", "u1", "u2", "o0", "o1", "o2", "amt", "date", "tender", "ref", "why", "what", "inst", "payer", "how", "to", "text"]) {
+  for (const k of ["a0", "a1", "a2", "u0", "u1", "u2", "o0", "o1", "o2", "amt", "date", "tender", "ref", "why", "what", "inst", "payer", "how", "to", "text", "day", "note"]) {
     pgIn[k] = (e) => setF(k, typeof e === "string" ? e : e?.target?.value ?? "");
     pgErr[k] = ui.err[k] ?? "";
     pgBad[k] = ui.err[k] ? "true" : "false";
@@ -332,13 +377,25 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const rowsList = shown.map((e) => {
     const root = e.relatesTo ? byId.get(e.relatesTo) : undefined;
     const payer = PAYER[e.payerType] ? tp("Received from the {1}", PAYER[e.payerType]!) : "";
+    // Follow-ups only for the Owner or an Admin (p.can.manage), by the rules the old screen used (rowActions): the entry that can still be settled, failed, released, refunded or reversed.
+    const inst = low(INST_WORD[e.installment]);
+    const amt = dollarText(e.amount);
+    const ARIA: Record<string, string> = {
+      settled: tp("Record that the {1} payment of {2} settled", inst, amt), failed: tp("Record that the {1} payment of {2} failed", inst, amt),
+      released_by_mortgagee: tp("Record that the mortgage company released the {1} payment of {2}", inst, amt),
+      refund: tp("Refund part or all of the {1} payment of {2}", inst, amt), reversal: tp("Reverse the {1} payment of {2}", inst, amt),
+    };
+    const LABEL: Record<string, string> = { settled: t("Settled…"), failed: t("Failed…"), released_by_mortgagee: t("Released…"), refund: t("Refund…"), reversal: t("Reverse…") };
+    const acts = p.can.manage
+      ? rowActions(e, p.events).map((a) => ({ label: LABEL[a.kind]!, aria: ARIA[a.kind]!, go: () => act.open(a.kind === "refund" || a.kind === "reversal" ? "ref" : "fol", { f: { date: today ?? "" }, follow: { id: e.id, kind: a.kind } }) }))
+      : [];
     const meta = e.kind === "released_by_mortgagee" ? tp("Released by the mortgage company · {1}", payer) : e.kind === "refund" ? tp("Refunded to the {1}", PAYER[e.payerType] ?? "") + (e.tender ? ` · ${e.tender}` : "") : [payer, e.tender ?? "", e.reference ? tp("ref {1}", e.reference) : ""].filter(Boolean).join(" · ");
     return {
       kind: KIND[e.kind], pill: PILL[e.kind], amount: dollarText(e.amount), inst: INST_WORD[e.installment], on: dayText(e.occurredOn), meta: cap(meta), hasMeta: !!meta,
       by: tp("Recorded {1} by {2}", momentText(e.recorded.at, zone), e.recorded.name ?? t("a former member")),
       fee: false, feeLabel: "", feeGo: noop,
       linked: root ? tp("Follows the {1} entry: {2} · {3} · {4}", dayText(root.occurredOn), low(KIND[root.kind]), dollarText(root.amount), low(INST_WORD[root.installment])) : "",
-      acts: [] as Array<{ label: string; aria: string; go: () => void }>, hasActs: false,
+      acts, hasActs: acts.length > 0,
     };
   });
 
@@ -347,10 +404,17 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const docs = p.documents.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   // `amount` is null only on an invoice, by the table's rule (db/migrations/018_payment_documents.sql: an invoice has paid-to-date and due-now, a
   // receipt and a credit memo always an amount), so an invoice line carries no amount rather than "unknown".
+  // The server's `send` entry decides (consent, stop, opt-out, do-not-contact, the Spanish hold, a settled invoice): a channel it did not offer has no button (keys
+  // `sendE` and `sendT`), and no entry means no controls.
+  const sendKeys = (d: PaymentDocumentView) => {
+    const s = (d as PaymentDocumentView & { send?: PaperSend }).send;
+    const has = { email: p.can.manage && Boolean(s?.email?.recipients.length), text: p.can.manage && Boolean(s?.text?.recipients.length) };
+    return { sendE: has.email, sendT: has.text, email: () => act.send(d.id, "email"), text: () => act.send(d.id, "text"), sendMail: tp("Send the {1} by email", low(docTitle(d))), sendText: tp("Send the {1} by text", low(docTitle(d))) };
+  };
   const docRows = docs.map((d) => ({
     title: docTitle(d), line: [DOC_KIND[d.kind], INST_WORD[d.installment], d.issuedOn ? dayText(d.issuedOn) : "", d.amount ? dollarText(d.amount) : ""].filter(Boolean).join(" · "),
     href: d.pdfUrl, aria: tp("Open the {1}", low(docTitle(d))), fp: tp("Fingerprint {1}…{2}", d.sha256.slice(0, 4), d.sha256.slice(-4)),
-    rec: "", hasRec: false, send: false, email: noop, text: noop, sendMail: "", sendText: "",
+    rec: "", hasRec: false, ...sendKeys(d),
     credit: d.kind === "invoice" && p.can.manage, creditAria: tp("Credit memo on the {1} invoice", low(INST_WORD[d.installment])), creditX: open === "cred" && ui.creditFor === d.id ? "true" : "false",
     creditGo: () => act.open("cred", { creditFor: d.id }), asks: "",
   }));
@@ -372,6 +436,23 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   // When the deliveries or the agreement page could not be read, the list is not drawn as "none" and Save is held with the reason (unknown is not none).
   const readsOk = !!agreementRead && !!deliveries;
   const handRows = (deliveries ?? []).filter((d) => MONEY_PURPOSE.has(d.purpose)).map((d) => handRow(d, docOf(d.paymentDocumentId), manage, act, zone));
+  // Payment reminders (PG-69, Question 57): a draft hand-over for the Owner or an Admin to review, never sent by itself. The next reminder day is the server's own word
+  // ("not set" while Carson has signed no cadence): no 7, 21 or 45 days, no cap and no skip are drawn or worked out here.
+  const next = (p as Executed & { reminder?: { nextDay?: { known: boolean; value?: string } } }).reminder?.nextDay;
+  const nextText = !next ? t("unknown") : next.known && next.value ? dayText(next.value) : t("not set");
+  // One reminder is one row per recipient (server/deliveries.ts, moneyDelivery), all inserted in one transaction: they share the invoice, the maker and the creation
+  // moment. "Handed over so far" counts those batches, not the rows, so a reminder handed to two people counts once.
+  const handedOf = (docId: string): number => new Set((deliveries ?? []).filter((x) => x.purpose === "payment_reminder" && x.paymentDocumentId === docId && (x.status === "sent" || x.status === "handed")).map((x) => (x.created ? `${x.created.userId}|${x.created.at}` : x.id))).size;
+  // The next reminder day is the job's, not the invoice's: it is said once, on the first outstanding row, and says so.
+  const remRows = !manage || !readsOk ? [] : p.documents.filter((d) => d.kind === "invoice" && !paid(d.installment)).map((d, n) => {
+    const handed = handedOf(d.id);
+    const inst = INST_WORD[d.installment];
+    return {
+      what: tp("Payment reminder · {1}", inst), to: "", state: t("Outstanding"), pill: "kit-pill", hasActs: true,
+      line: n === 0 ? tp("Next reminder day for this job: {1}. Handed over so far: {2}.", nextText, handed) : tp("Handed over so far: {1}.", handed),
+      acts: [{ label: t("Draft a reminder…"), aria: tp("Draft the {1} payment reminder", low(inst)), popup: "dialog", x: open === "hand" && F.what === `rem:${d.id}` ? "true" : "false", go: () => act.open("hand", { f: { what: `rem:${d.id}` } }) }],
+    };
+  });
   const hOpts: Array<[string, string]> = [
     ...p.documents.map((d): [string, string] => [`doc:${d.id}`, docTitle(d)]),
     ...p.documents.filter((d) => d.kind === "invoice").map((d): [string, string] => [`rem:${d.id}`, tp("Payment reminder, {1}", low(INST_WORD[d.installment]))]),
@@ -389,7 +470,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   });
   const L = p.lien;
   const lienUnknown = !L.lienDeadline.known;
-  const actName = ({ sch: t("Saving the schedule"), pay: t("Recording a payment"), inv: t("Creating an invoice"), cred: t("Creating a credit memo"), hand: t("Saving a hand-over") } as Record<string, string>)[open] ?? "";
+  const actName = ({ fol: t("Recording this entry"), ref: ui.followKind === "reversal" ? t("Recording a reversal") : t("Recording a refund"), sch: t("Saving the schedule"), pay: t("Recording a payment"), inv: t("Creating an invoice"), cred: t("Creating a credit memo"), wd: t("Recording a work day"), hand: t("Saving a hand-over") } as Record<string, string>)[open] ?? "";
   const online = i.online !== false;
   const first = !sched && events.length === 0;
   // The two buttons on the frame (the design's pgFrameActs): Create invoice first while nothing is recorded and an installment has none, then Record payment. A cancelled agreement has neither.
@@ -404,7 +485,22 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   );
   const instHint = instChosen && sched ? tp("{1} is scheduled at {2}; {3} collected on it so far.", INST_WORD[instChosen], dollarText(sched.installments[INSTALLMENTS.indexOf(instChosen)]!.amount), dollarText(per(instChosen).paid)) : "";
 
+  // ---- the follow-up sheets (PG-63, PG-64) and the Refund card
+  const follow = followSheet(p, ui, busy, today);
+  const owed = p.refund?.owed;
+  const dueBy = p.refund?.dueBy;
+  // Unknown is not $0.00: an owed amount or a due day the server did not know reads "unknown".
+  const refundCard = {
+    on: p.agreement.state === "cancelled" && !!p.refund,
+    owed: owed?.known ? dollarText(owed.value) : t("unknown"),
+    due: dueBy?.known ? dayText(dueBy.value) : t("unknown"),
+    // The design's behaviour: a notice that no approved rule exists. Nothing is written.
+    restock: () => act.notice(t("Restocking and emergency-repair amounts kept from a refund have no approved rule yet. Counsel sets it.")),
+  };
+
+  const pgCom = commissionCard(data.commission, jobId, "owner");
   return {
+    ...(pgCom ? { pgCom } : {}),
     pgOwnerOn: true, pgFull: true, pgPre: false,
     kitFrActs: frameBtns, kitFrHasActs: frameBtns.length > 0,
     kitChips: { MNY7: chip("MNY-7", t("Deposit cap"), owners), NUM1: chip("NUM-1", t("Document numbers"), owners), CLK9: chip("CLK-9", t("Lien deadline"), t("counsel"), "Provisional") },
@@ -425,14 +521,63 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     pgDocRows: docRows, pgDocNone: !docRows.length, pgCr, pgCredSave: act.save,
     // The payment service is off: no sentence offers a pay link or a card (A34a, A38b).
     pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
-    pgHandRows: handRows, pgHandNone: readsOk && !handRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: () => act.open("hand", { f: {} }), pgHandSave: act.save,
+    pgHandRows: [...remRows, ...handRows], pgHandNone: readsOk && !handRows.length && !remRows.length, pgHo, pgHoX: open === "hand" ? "true" : "false", pgHoTitle: tp("Hand over in person · {1}", jobNumber), pgHandOpen: () => act.open("hand", { f: {} }), pgHandSave: act.save,
+    pgFx: follow.fx, pgFollowSave: act.save, pgRefundSave: act.save, pgRf: refundCard,
     pgWait: waits, pgWaitNone: !waits.length, pgWaitSome: waits.length > 0,
     pgWd: {
-      rows: L.workDays.map((w) => ({ day: dayText(w.day), note: w.note ?? "", hasNote: !!w.note, struck: w.superseded, live: !w.superseded, fix: false, fixAria: "", fixGo: noop })), none: !L.workDays.length, add: false,
+      rows: L.workDays.map((w) => {
+        const day = dayText(w.day);
+        const fix = manage && !w.superseded && isWorkDay(w);
+        return { day, note: w.note ?? "", hasNote: !!w.note, struck: w.superseded, live: !w.superseded, fix, fixAria: fix ? tp("Correct the work day {1}", day) : "", fixGo: fix ? () => act.open("wd", { f: { day }, workFix: w.id }) : noop };
+      }), none: !L.workDays.length, add: manage, addGo: () => act.open("wd", { f: {} }),
       unknown: lienUnknown, line: L.lienDeadline.known ? tp("Last day of work {1} · Lien deadline {2}", L.lastWorkDay.known ? dayText(L.lastWorkDay.value) : t("not recorded"), dayText(L.lienDeadline.value)) : "", used: L.lienDeadline.known ? L.lienDeadlineLabel : "",
       howGo: () => act.go("/settings"), howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false,
     },
-    shp: { PG61: open === "sch", PG62: open === "pay", PG65: open === "inv", PG66: open === "cred", PG67: open === "hand", PG63: false, PG64: false, PG69: false, PGPAY: false, PGCLAIM: false }, shCloseBtn: act.close, shScrim: act.close,
+    ...workSheet(i, L, ui, pgIn, pgErr, pgBad, F, busy, online, readsOk, actName),
+    shp: { P68: open === "wd", PG61: open === "sch", PG62: open === "pay", PG65: open === "inv", PG66: open === "cred", PG67: open === "hand", PG63: open === "fol", PG64: open === "ref", PG69: false, PGPAY: false, PGCLAIM: false }, shCloseBtn: act.close, shScrim: act.close,
+  };
+}
+
+/** The work-day sheet (P-68, the shell's own sheet): the keys it reads, drawn only while it is open. The server's sentence for a refusal shows under the day. */
+function workSheet(i: PaymentsInput, L: Executed["lien"], ui: UiState, pgIn: Record<string, (e: { target?: { value?: string } } | string) => void>, pgErr: Record<string, string>, pgBad: Record<string, string>, F: Record<string, string>, busy: boolean, online: boolean, readsOk: boolean, actName: string): Bag {
+  const on = ui.sheet === "wd";
+  if (!on) return { kitOn: { P68: false } };
+  const row = ui.workFor ? L.workDays.find((w) => w.id === ui.workFor && !w.superseded && isWorkDay(w)) : undefined;
+  const fix = !!ui.workFor;
+  return {
+    kitOn: { P68: true }, kitSheetS: true, kitSheetId: "P-68", kitSheetTitle: fix ? t("Correct a work day") : t("Add a work day"), kitSheetW: "width:420px", kitCloseAria: t("Close the work day"),
+    kitWd: { fix, old: row ? dayText(row.day) : "", now: tp("Lien deadline now: {1}", L.lienDeadline.known ? dayText(L.lienDeadline.value) : t("unknown")), label: busy ? t("Saving…") : fix ? t("Correct") : t("Add") },
+    kitF: F, kitIn: { day: pgIn.day!, note: pgIn.note! }, kitBad: { day: pgBad.day! }, kitErr: { day: pgErr.day || ui.msg },
+    kitWdSave: i.act.save, kitOffHold: busy || !online || !readsOk,
+    kitOffLine: !online ? tp("{1} needs a connection. Nothing was saved.", actName) : !readsOk ? UNREAD_LINE : "",
+  };
+}
+
+const FX_WORDS = (): Record<string, { title: string; date: string; note: string; btn: string }> => ({
+  settled: { title: t("Settled: {1} payment, {2}"), date: t("Date the money was received"), note: t("Adds a Settled row linked to this payment."), btn: t("Record settled") },
+  failed: { title: t("Failed: {1} payment, {2}"), date: t("Date it failed"), note: t("Adds a Failed row linked to this payment. Nothing is collected. No reason is kept with the entry."), btn: t("Record failed") },
+  released_by_mortgagee: { title: t("Released: {1} payment, {2}"), date: t("Date the mortgage company released it"), note: t("Adds a Released row linked to this payment. It counts as collected once it is settled."), btn: t("Record released") },
+  refund: { title: t("Refund: {1} payment, {2}"), date: t("Date"), note: "", btn: t("Record refund") },
+  reversal: { title: t("Reverse: {1} payment, {2}"), date: t("Date"), note: "", btn: t("Record reversal") },
+});
+
+/** The key `pgFx` of the two follow-up sheets, from the entry the person chose and the rules the old screen used (`rowActions`). */
+function followSheet(p: Executed, ui: UiState, busy: boolean, _today: string | null): { fx: Bag } {
+  const hit = ui.sheet === "fol" || ui.sheet === "ref" ? followAction(p.events, ui.followFor, ui.followKind) : undefined;
+  const closeAria = t("Close this follow-up");
+  if (!hit) return { fx: { closeAria, line: "", title: t("Payment"), dateLabel: t("Date"), note: "", btn: t("Record"), fail: false, refund: false, reverse: false, why: false, left: "", revLine: "", most: "" } };
+  const { e, a } = hit;
+  const w = FX_WORDS()[a.kind]!;
+  const inst = low(INST_WORD[e.installment]);
+  const left = a.max ?? a.amount;
+  const line = [dayText(e.occurredOn), low(KIND[e.kind]), dollarText(e.amount), inst, PAYER[e.payerType] ?? "", e.tender ?? "", e.reference ? tp("ref {1}", e.reference) : ""].filter(Boolean).join(" · ");
+  return {
+    fx: {
+      line, title: tp(w.title, inst, dollarText(e.amount)), dateLabel: w.date, note: w.note, btn: busy ? t("Recording…") : w.btn, closeAria,
+      // The fail sheet's "What happened" input sends nothing (the server keeps no reason), so it is hidden; the sheet's note says so.
+      fail: false, refund: a.kind === "refund", reverse: a.kind === "reversal", why: false, left: dollarText(left),
+      revLine: dollarText(left) + t(", the full amount still settled. No reason is kept with the entry."), most: tp("At most {1}", dollarText(left)),
+    },
   };
 }
 

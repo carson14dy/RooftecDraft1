@@ -105,6 +105,8 @@ export interface PaymentDocumentView {
 export interface WorkDayView {
   id: string;
   day: string;
+  /** The server sends it on every row (server/lien.ts). A callback or a warranty visit is kept for the record and never moves the lien deadline; absent reads as a work day. */
+  kind?: "work" | "callback" | "warranty_visit";
   correctsId: string | null;
   note: string | null;
   superseded: boolean;

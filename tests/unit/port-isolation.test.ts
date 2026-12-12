@@ -41,6 +41,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
 const LET_IN_SETTINGS: Record<string, readonly string[]> = {
   "app/pages/settings/SettingsPage.tsx": ["app/ui/generated/_pages/Settings", "app/ui/generated/_shell/Sheets"],
   "app/pages/project/materials/Materials.tsx": ["app/ui/generated/_shell/Sheets"], // A35a: the kit sheets P-73, P-75 and P-76
+  "app/pages/project/payments/Payments.tsx": ["app/ui/generated/_shell/Sheets"], // A34d1: the kit work-day sheet P-68
 };
 /**
  * A27b: the Pipeline's sheets, by exact file: the shell's sheet block (P-23 Move to a step) and the kit block (K6, the reason dialog for Retire and Restore),

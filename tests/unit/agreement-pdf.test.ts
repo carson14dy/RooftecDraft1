@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
@@ -23,14 +24,15 @@ import {
   ftcWindow,
   known,
   noticeDocument,
-  noticeToCanonical,
+  noticePaper,
+  noticesRequired,
   quoteFromSnapshot,
   settingsFromConstants,
   unknown,
 } from "@rooftec/domain/server";
 
 import { MAIN, ZEROS, choices, freeze, typed } from "../../packages/domain/test/quote-input";
-import { renderContractPdf, renderExecutionRecordPdf, renderNoticePdf } from "../../server/agreement-pdf";
+import { renderContractPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "../../server/agreement-pdf";
 import { type PdfLine, textPdf } from "../../server/pdf";
 import { renderQuotePdf, sha256Hex } from "../../server/quote-pdf";
 import { flat, pdfText } from "../pdf-text";
@@ -83,6 +85,19 @@ const contractArgs = (): ContractInput => ({
 });
 const contract = (): ContractDocument => contractDocument(contractArgs());
 const notice = () => noticeDocument({ contractor: S49, agreementId: AGREEMENT, versionNumber: 1n, quoteSha256: QUOTE_SHA, rulesPack: RULES_PACK });
+const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+// A33b1: the notice prints from the notice templates, a copy pair per signer for each form the job needs.
+const noticeArgs = (signers: number, storm: boolean | null = null) => ({
+  kinds: noticesRequired({ storm, insurance: storm === null ? null : false }).kinds,
+  contractor: S49,
+  companyDisplayName: "Synthetic Roofing",
+  companyPhone: "605-555-0100",
+  companyEmail: "office@example.test",
+  agreementId: AGREEMENT,
+  signers: [entered("Pat Example", "project contact", AT), entered("Sam Tenant", "project contact", AT)].slice(0, signers),
+  rulesPack: { version: RULES_PACK.version },
+});
+const noticePdf = (signers = 2, storm: boolean | null = null) => renderNoticePaperPdf(noticePaper({ ...noticeArgs(signers, storm), hash: sha }), AGREEMENT, notice().footer);
 const record = () =>
   executionRecord({
     contractor: S49,
@@ -127,6 +142,7 @@ function pages(bytes: Uint8Array): string[][] {
 /** The documents rendered in another Node process, at another time zone and locale, from their canonical text. */
 function renderElsewhere(env: Record<string, string>): { contract: Buffer; notice: Buffer; record: Buffer } {
   const script = `
+    import { createHash } from "node:crypto";
     import { registerHooks } from "node:module";
     registerHooks({
       resolve(specifier, context, next) {
@@ -138,7 +154,7 @@ function renderElsewhere(env: Record<string, string>): { contract: Buffer; notic
         }
       },
     });
-    const { contractFromCanonical, noticeFromCanonical, executionRecordFromCanonical } = await import("@rooftec/domain/server");
+    const { contractFromCanonical, noticePaper, executionRecordFromCanonical } = await import("@rooftec/domain/server");
     const pdf = await import("./server/agreement-pdf.ts");
     let input = "";
     process.stdin.on("data", (c) => (input += c));
@@ -147,13 +163,13 @@ function renderElsewhere(env: Record<string, string>): { contract: Buffer; notic
       const b64 = (u) => Buffer.from(u).toString("base64");
       process.stdout.write(JSON.stringify({
         contract: b64(pdf.renderContractPdf(contractFromCanonical(d.contract))),
-        notice: b64(pdf.renderNoticePdf(noticeFromCanonical(d.notice))),
+        notice: b64(pdf.renderNoticePaperPdf(noticePaper({ ...d.notice, hash: (t) => createHash("sha256").update(t).digest("hex") }), d.notice.agreementId, d.footer)),
         record: b64(pdf.renderExecutionRecordPdf(executionRecordFromCanonical(d.record))),
       }));
     });`;
   const run = spawnSync(process.execPath, ["--input-type=module", "--no-warnings", "-e", script], {
     cwd: process.cwd(),
-    input: JSON.stringify({ contract: contractToCanonical(contract()), notice: noticeToCanonical(notice()), record: executionRecordToCanonical(record()) }),
+    input: JSON.stringify({ contract: contractToCanonical(contract()), notice: noticeArgs(2), footer: notice().footer, record: executionRecordToCanonical(record()) }),
     env: { ...process.env, ...env },
     encoding: "utf8",
   });
@@ -164,7 +180,7 @@ function renderElsewhere(env: Record<string, string>): { contract: Buffer; notic
 
 describe("the agreement's PDFs (T13)", () => {
   it("give identical bytes here and in a process at TZ=Pacific/Kiritimati, LANG=tr_TR.UTF-8, with no date in them", () => {
-    const here = { contract: Buffer.from(renderContractPdf(contract())), notice: Buffer.from(renderNoticePdf(notice())), record: Buffer.from(renderExecutionRecordPdf(record())) };
+    const here = { contract: Buffer.from(renderContractPdf(contract())), notice: Buffer.from(noticePdf()), record: Buffer.from(renderExecutionRecordPdf(record())) };
     for (const env of [{ TZ: "Pacific/Kiritimati", LANG: "tr_TR.UTF-8", LC_ALL: "tr_TR.UTF-8" }, { TZ: "America/Chicago", LANG: "C", LC_ALL: "C" }] as Record<string, string>[]) {
       const there = renderElsewhere(env);
       expect(there.contract.equals(here.contract), `contract ${env.TZ}`).toBe(true);
@@ -175,15 +191,20 @@ describe("the agreement's PDFs (T13)", () => {
     expect(here.contract.toString("latin1")).toContain("/Title (Agreement 3f2a9c1b contract) /Producer (Rooftec)");
   });
 
-  it("prints the notice as exactly two pages, each one labelled copy, with the 10 pt bold statutory line", () => {
-    const bytes = renderNoticePdf(notice());
-    const p = pages(bytes);
-    expect(p).toHaveLength(2);
-    expect(p[0]![0]).toBe("NOTICE OF CANCELLATION - copy 1 of 2 (keep)");
-    expect(p[1]![0]).toBe("NOTICE OF CANCELLATION - copy 2 of 2 (to cancel, sign and send)");
-    const raw = Buffer.from(bytes).toString("latin1");
-    expect(raw.match(/BT \/F2 10 Tf [\d.]+ [\d.]+ Td \(Statutory statement/g)).toHaveLength(2);
-    for (const page of p) expect(flat(page)).toContain(`wording not yet written - ${PENDING_COUNSEL}`);
+  it("prints each required notice form as a copy pair per signer, three pages a signer, every page marked pending counsel", () => {
+    for (const [signers, storm, forms] of [[1, false, 1], [2, false, 1], [1, null, 2], [2, true, 2]] as const) {
+      const p = pages(noticePdf(signers, storm));
+      expect(p, `${signers} signers, storm ${String(storm)}`).toHaveLength(3 * signers * forms);
+      const all = p.map((page) => flat(page));
+      for (const name of ["Pat Example", "Sam Tenant"].slice(0, signers)) {
+        // Each signer gets both copies of each form: "copy 1 of 2" to keep, "copy 2 of 2" to cancel with.
+        expect(all.filter((t) => t.toLowerCase().includes(`copy 1 of 2 for ${name.toLowerCase()}. keep`))).toHaveLength(forms);
+        expect(all.filter((t) => t.toLowerCase().includes(`copy 2 of 2 for ${name.toLowerCase()}. use`))).toHaveLength(forms);
+      }
+      for (const page of all) expect(page).toContain("pending counsel");
+      // The agreement's footer and page number print on every page.
+      p.forEach((page, i) => expect(page.at(-1)).toBe(`${notice().footer} - City license not set - State excise license not set - page ${i + 1} of ${p.length}`));
+    }
   });
 
   it("carries the agreement's footer, with its page number, on every page of the contract", () => {

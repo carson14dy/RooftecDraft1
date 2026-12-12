@@ -475,3 +475,9 @@ Open items (for Carson unless noted):
 - **Typed results (Carson):** the spec says the report is "never typed" (`docs/spec/c-asphalt.md:206`); the review results are typed by the Owner or an Admin, the restore drill and export among them, although the app stores those events (backup runs, exports).
 - **A withdrawn fix line still blocks the purge (Carson):** a job whose only fix line was withdrawn still cannot be deleted for good.
 - **Board parts with no route (coordinator):** coverage, draft against measured and the other W1 speed measures (sections entered, PDF approved, sent, signed, photo capture to durable) have no engine route; A48a's "every report number from a tested route" waits for them.
+
+## A33b (A33b1, notices from the templates, 2026-12-12)
+
+- **Company phone required (Carson):** preparing an agreement now needs the company phone (`company_phone` is "Never unknown" in the drafts; the old notice did not need it). Without it the Prepare screen warns "Company phone: not set" and the server refuses with `required_fields`. Carson confirms the refusal.
+- **Counsel (A33b1):** the departures from the old notice are listed in `docs/tasks/A33b.md` ("For counsel"): blank dates at signing, bold at 11 pt, a copy pair per signer, values the template wording no longer prints, no property address, the email sentences, and the quote version in the PDF footer only.
+- **Licence numbers (Carson):** an unset city or excise licence prints "not set" on the notice cover and footer (as the old notice did; the agreement is a practice copy then). Should they block preparation like the phone?

@@ -3,11 +3,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { PrepareForm, previewMissingText } from "../../app/components/agreement/PrepareForm";
 import { CancellationForm } from "../../app/components/agreement/CancellationForm";
 import { ClockPanel } from "../../app/components/agreement/ClockPanel";
 import { HoldActions } from "../../app/components/agreement/HoldActions";
 import { SignersPanel } from "../../app/components/agreement/SignersPanel";
 import {
+  type AgreementPageData,
   type AgreementView,
   agreementFinding,
   EXECUTE_TEXT,
@@ -271,5 +273,42 @@ describe("a cancelled agreement", () => {
     expect(t).not.toMatch(/\$0\.00/);
     const hold = text(renderToStaticMarkup(createElement(HoldActions, { agreement: a, gateReasons: [], canManage: true, onDone: () => {}, onConflict: () => {} })));
     expect(hold).toContain("Cancelled by the customer");
+  });
+});
+
+// A33b1: the prepare form warns before submit when the notice's required company phone is not set, and names what a preview found missing.
+describe("PrepareForm: the company phone", () => {
+  const page = (notSet: string[]): AgreementPageData => ({
+    project: { id: "p", addressLine: null, unit: null, city: null },
+    can: { manage: true, send: false, payment: false },
+    rulesPack: { version: "0.1", counsel: "pending counsel", line: "Rules pack v0.1 - pending counsel", sha256: "0".repeat(64) },
+    company: {
+      companyPhone: notSet.includes("companyPhone") ? "not set" : "605-555-0100",
+      legalName: "Synthetic Roofing LLC",
+      legalAddress: "200 Example St, Sioux Falls, SD 57104",
+      cityLicenseNo: "CL-1234",
+      exciseLicenseNo: "EX-5678",
+      notSet,
+      timeZone: "America/Chicago",
+      timeZoneMatches: true,
+    },
+    eligibleVersions: [{ id: "v", number: 1, state: "approved", documentSha256: "a".repeat(64), validUntil: { state: "unknown" } as never }],
+    contacts: [{ projectContactId: "c", contactId: "k", role: "owner", name: "Pat Example", points: [], eRecords: { sms: null, email: null } }],
+    members: [],
+    today: "2026-12-12",
+    agreement: null,
+    history: [],
+    orderGate: { allowed: false, releaseAt: "no executed agreement", reasons: ["no_executed_agreement"] },
+    payments: null,
+  });
+  const html = (notSet: string[]) => renderToStaticMarkup(createElement(PrepareForm, { page: page(notSet), onDone: () => {} }));
+
+  it("blocks with 'Company phone: not set' when the phone is missing, and not otherwise", () => {
+    expect(html(["companyPhone"])).toContain("Company phone: not set");
+    expect(html([])).not.toContain("Company phone: not set");
+  });
+
+  it("names each value a preview found missing", () => {
+    expect(previewMissingText(["company_phone"])).toBe("Not set, so the notice cannot be prepared yet: Company phone.");
   });
 });

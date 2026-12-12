@@ -5796,5 +5796,15 @@
  "app.part-of-this-page-could-not-be-read-so-save-is-held-nothing-was-saved-retry-the-page": "Part of this page could not be read, so Save is held. Nothing was saved. Retry the page.",
  "app.the-connection-dropped-so-it-may-or-may-not-have-been-saved-try-again-it-will-not-be-recor": "The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice.",
  "app.the-server-did-not-give-a-readable-answer-so-it-may-or-may-not-have-been-saved-try-again-i": "The server did not give a readable answer, so it may or may not have been saved. Try again: it will not be recorded twice.",
- "app.the-connection-dropped-so-the-hand-over-may-or-may-not-have-moved-the-page-reloads-to-show": "The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands."
+ "app.the-connection-dropped-so-the-hand-over-may-or-may-not-have-moved-the-page-reloads-to-show": "The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands.",
+ "app.restocking-and-emergency-repair-amounts-kept-from-a-refund-have-no-approved-rule-yet-couns": "Restocking and emergency-repair amounts kept from a refund have no approved rule yet. Counsel sets it.",
+ "app.adds-a-failed-row-linked-to-this-payment-nothing-is-collected-no-reason-is-kept-with-the-e": "Adds a Failed row linked to this payment. Nothing is collected. No reason is kept with the entry.",
+ "app.payment": "Payment",
+ "app.the-full-amount-still-settled-no-reason-is-kept-with-the-entry": ", the full amount still settled. No reason is kept with the entry.",
+ "app.this-entry-has-changed-since-the-page-was-read-so-nothing-was-recorded-close-this-and-look": "This entry has changed since the page was read, so nothing was recorded. Close this and look at the list again.",
+ "app.enter-the-refund-in-dollars-like-500-00-it-must-be-above-0-00": "Enter the refund in dollars, like 500.00. It must be above $0.00.",
+ "app.released-by-the-mortgage-company-x-x": "Released by the mortgage company · {1} · {2}",
+ "app.refund-recorded-x-x": "Refund recorded · {1} · {2}",
+ "app.reversal-recorded-x-x": "Reversal recorded · {1} · {2}",
+ "app.payment-settled-x-x": "Payment settled · {1} · {2}"
 }

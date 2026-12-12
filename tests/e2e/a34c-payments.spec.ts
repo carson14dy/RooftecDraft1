@@ -244,6 +244,37 @@ test("the Owner enters the schedule, records a payment, makes an invoice and a c
   }
 });
 
+test("the Owner refunds part of the settled deposit from its ledger row, and the server holds a refund that follows it", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 8);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const before = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    const first = before.events.find((e: { kind: string; installment: string }) => e.kind === "settled" && e.installment === "deposit") as { id: string; amount: string };
+    await page.goto(`/projects/${projectId}/payments-next`);
+    const row = page.getByRole("list", { name: "Ledger rows" }).locator("li", { hasText: "Settled" }).first();
+    await row.getByRole("button", { name: /^Refund part or all of the deposit payment/ }).click();
+    await expect(page.locator("#pg-64")).toBeVisible();
+    // Typed above what is settled: held on the page, nothing sent.
+    await page.locator("#pg-f-amt").fill("999999.00");
+    await page.locator("#pg-f-tender").fill("check");
+    await page.getByRole("button", { name: "Record refund" }).click();
+    await expect(page.locator("#pg-64")).toContainText("A refund cannot be more than");
+    expect(((await call("GET", `/api/projects/${projectId}/payments`)).body.events as unknown[]).length).toBe(before.events.length);
+    await page.locator("#pg-f-amt").fill("1.00");
+    await page.getByRole("button", { name: "Record refund" }).click();
+    await expect(page.locator("#pg-64")).toHaveCount(0);
+    const after = (await call("GET", `/api/projects/${projectId}/payments`)).body;
+    expect(after.events).toHaveLength(before.events.length + 1);
+    expect(after.events.at(-1)).toMatchObject({ kind: "refund", relatesTo: first.id, amount: "1.00", tender: "check" });
+    expect(after.summary.refunded).toBe("1.00");
+    await expect(page.getByRole("list", { name: "Ledger rows" })).toContainText("Refund");
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("the General contractor reads the line and no amount; Sales read the word", async ({ browser }) => {
   const g = await signedIn(browser, gc, 4);
   try {

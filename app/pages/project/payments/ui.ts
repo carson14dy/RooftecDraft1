@@ -2,7 +2,9 @@
 // Nothing here is a value from the server.
 
 /** The sheet drawn over the page: the schedule (PG-61), Record payment (PG-62), Create invoice (PG-65), the credit memo (PG-66), Hand over in person (PG-67). */
-export type Sheet = "" | "sch" | "pay" | "inv" | "cred" | "hand";
+export type Sheet = "" | "sch" | "pay" | "inv" | "cred" | "hand" | "fol" | "ref";
+/** The follow-ups a ledger row offers (the old screen's row actions): settle, fail and release open PG-63 ("fol"); refund and reverse open PG-64 ("ref"). */
+export type FollowKind = "settled" | "failed" | "released_by_mortgagee" | "refund" | "reversal";
 
 export interface UiState {
   sheet: Sheet;
@@ -15,17 +17,20 @@ export interface UiState {
   busy: boolean;
   /** The installment whose invoice the credit memo is on (its document id), while PG-66 is open. */
   creditFor: string;
+  /** The ledger entry (its id) and the kind of follow-up on it, while PG-63 or PG-64 is open. */
+  followFor: string;
+  followKind: FollowKind | "";
   /** The money figure or installment whose ledger rows are shown ("" for all): "inst:Deposit" or a figure key. */
   filter: string;
 }
-export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, creditFor: "", filter: "" };
+export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, creditFor: "", followFor: "", followKind: "", filter: "" };
 
 /** What the page's controls do (Payments.tsx wires them; the tests pass no-ops). */
 export interface Actions {
   go: (href: string) => void;
   retry: () => void;
   menuKey: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => void;
-  open: (sheet: Exclude<Sheet, "">, init?: { f?: Record<string, string>; creditFor?: string }) => void;
+  open: (sheet: Exclude<Sheet, "">, init?: { f?: Record<string, string>; creditFor?: string; follow?: { id: string; kind: FollowKind } }) => void;
   close: () => void;
   field: (k: string, v: string) => void;
   setFilter: (f: string) => void;
@@ -33,6 +38,8 @@ export interface Actions {
   /** Approve a draft hand-over (a delivery id), or mark an approved one handed. */
   approve: (deliveryId: string) => void;
   handed: (deliveryId: string) => void;
+  /** Say a fixed notice (a toast); it writes nothing. */
+  notice: (text: string) => void;
 }
 const noop = () => {};
-export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, setFilter: noop, save: noop, approve: noop, handed: noop };
+export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, setFilter: noop, save: noop, approve: noop, handed: noop, notice: noop };

@@ -2,10 +2,12 @@
 // engine already has (server/payments.ts, server/deliveries.ts). `planSheet` is pure (a sheet's typed values become one request, or the problems in words);
 // `runSheet` sends it with an injected `fetch`, so the tests run it without a network. A day is typed as the design draws it ("Sat Nov 14") or as an ISO day;
 // money is the dollar text the server reads, never a float. One idempotency key per intent: the page keeps it until the typed values change or the write is done.
-import { INSTALLMENTS, amountText, newPaymentBody, recordOutcome, scheduleRequest, scheduleSum } from "../../../components/payments/payments-view";
-import type { InstallmentKind, PayerType, PaymentsData as PaymentsBody } from "../../../components/payments/payments-view";
+import { dollars } from "@rooftec/domain";
+
+import { INSTALLMENTS, amountText, newPaymentBody, recordOutcome, relatedPaymentBody, rowActions, scheduleRequest, scheduleSum } from "../../../components/payments/payments-view";
+import type { EventView, InstallmentKind, PayerType, PaymentsData as PaymentsBody, RowAction } from "../../../components/payments/payments-view";
 import type { AgreementPageData, DeliveryView } from "./data";
-import type { Sheet } from "./ui";
+import type { FollowKind, Sheet } from "./ui";
 import { t, tp } from "./words";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -51,8 +53,15 @@ export function typedAmount(serverText: string): string {
   return frac === undefined ? grouped : `${grouped}.${frac}`;
 }
 
+/** The follow-up the old screen's rules allow on an entry (`rowActions`, mirroring packages/domain/src/payment-events.ts), or undefined when the entry has moved on. */
+export function followAction(events: readonly EventView[], id: string, kind: string): { e: EventView; a: RowAction } | undefined {
+  const e = events.find((x) => x.id === id);
+  const a = e ? rowActions(e, events).find((x) => x.kind === kind) : undefined;
+  return e && a ? { e, a } : undefined;
+}
+
 export interface Env {
-  ui: { sheet: Sheet; f: Record<string, string>; creditFor: string };
+  ui: { sheet: Sheet; f: Record<string, string>; creditFor: string; followFor?: string; followKind?: FollowKind | "" };
   /** The Owner's or an Admin's read, with an executed or cancelled agreement. */
   p: Extract<PaymentsBody, { agreement: { id: string } }>;
   a: AgreementPageData;
@@ -63,7 +72,7 @@ export interface Env {
 }
 
 export type Plan =
-  | { ok: true; method: "POST"; path: string; body: Record<string, unknown>; kind: Sheet; inst?: string; amount?: string }
+  | { ok: true; method: "POST"; path: string; body: Record<string, unknown>; kind: Sheet; inst?: string; amount?: string; follow?: FollowKind }
   | { ok: false; err: Record<string, string>; msg: string };
 
 const bad = (err: Record<string, string>, msg = ""): Plan => {
@@ -161,6 +170,31 @@ export function planSheet(e: Env): Plan {
         kind: "hand",
       };
     }
+    case "fol":
+    case "ref": {
+      const hit = followAction(e.p.events, e.ui.followFor ?? "", e.ui.followKind ?? "");
+      if (!hit) return bad({}, t("This entry has changed since the page was read, so nothing was recorded. Close this and look at the list again."));
+      const { e: entry, a } = hit;
+      const err: Record<string, string> = {};
+      const day = parseDay(f.date ?? "", e.today);
+      if (!(f.date ?? "").trim()) err.date = t("Enter the date, like Sat Nov 14.");
+      else if (!day) err.date = t("Enter a date like Sat Nov 14.");
+      else if (day > e.today) err.date = t("The date is in the future.");
+      // A refund is typed, the most being what is still settled on the payment; every other follow-up is for the entry's own amount (the old screen's fixed amounts).
+      let amount = a.amount;
+      let tender: string | null = null;
+      if (a.kind === "refund") {
+        const typed = amountText(f.amt ?? "");
+        if (typed === null) err.amt = t("Enter the refund in dollars, like 500.00. It must be above $0.00.");
+        else if (a.max !== null && dollars(typed) > dollars(a.max)) err.amt = tp("A refund cannot be more than {1}, the amount still settled on this payment.", dollarText(a.max));
+        else amount = typed;
+        tender = (f.tender ?? "").trim();
+        if (!tender) err.tender = t("Enter how it was paid back, like check.");
+      }
+      if (Object.values(err).some(Boolean)) return bad(err);
+      const body = { idempotencyKey: e.key, ...relatedPaymentBody(entry, a.kind, { amount, occurredOn: day!, tender: tender || null, reference: null }) };
+      return { ok: true, method: "POST", path: `/api/agreements/${agreementId}/payments`, body, kind: e.ui.sheet, inst: INST_WORD[entry.installment], amount, follow: a.kind };
+    }
     default:
       return bad({}, "");
   }
@@ -224,6 +258,15 @@ export async function runSheet(f: Fetch, plan: Extract<Plan, { ok: true }>): Pro
     case "pay": {
       const waited = recordOutcome(r.body);
       return waited ? { done: true, notice: waited } : { done: true, notice: t("Payment recorded") };
+    }
+    case "fol":
+    case "ref": {
+      const waited = recordOutcome(r.body);
+      if (waited) return { done: true, notice: waited };
+      const what = plan.amount ? dollarText(plan.amount) : "";
+      const inst = (plan.inst ?? "").toLowerCase();
+      const n = plan.follow === "failed" ? t("Payment failed · {1} · {2}") : plan.follow === "released_by_mortgagee" ? t("Released by the mortgage company · {1} · {2}") : plan.follow === "refund" ? t("Refund recorded · {1} · {2}") : plan.follow === "reversal" ? t("Reversal recorded · {1} · {2}") : t("Payment settled · {1} · {2}");
+      return { done: true, notice: tp(n, what, inst) };
     }
     case "inv":
       return { done: true, notice: t("Invoice created") };

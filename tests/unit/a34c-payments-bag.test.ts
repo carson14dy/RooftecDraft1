@@ -176,7 +176,7 @@ describe("the Owner's page on the job's own payments", () => {
     expect(sch.canEdit).toBe(false);
     const rows = b.pgRowsList as Array<{ kind: string; amount: string; inst: string; meta: string; by: string; acts: unknown[] }>;
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: "Settled", amount: "$3,000.00", inst: "Deposit", meta: "Received from the homeowner · check · ref 4502", acts: [] });
+    expect(rows[0]).toMatchObject({ kind: "Settled", amount: "$3,000.00", inst: "Deposit", meta: "Received from the homeowner · check · ref 4502" });
     expect(rows[0]!.by).toMatch(/^Recorded Dec 2, 2026, 12:00 pm by Wren Tester$/);
     const stats = b.pgStats as Array<{ label: string; value: string; note: string }>;
     expect(Object.fromEntries(stats.map((s) => [s.label, s.value]))).toMatchObject({ Contract: "$9,250.00", Collected: "$3,000.00", Outstanding: "$6,250.00", "Remaining not invoiced": "$6,250.00", Payout: "unknown" });
@@ -204,8 +204,8 @@ describe("the Owner's page on the job's own payments", () => {
     expect(b.pgCl).toMatchObject({ on: false });
     const h = html(b);
     for (const bad of ["card number", "Card number", "Pay now", "pay link", "Refund after cancellation", "Commission"]) expect(h, bad).not.toContain(bad);
-    // A pending payment has no follow-up control here (A34d).
-    expect((b.pgRowsList as Array<{ acts: unknown[] }>)[0]!.acts).toEqual([]);
+    // The follow-up controls are A34d1's (tests/unit/a34d-payments-followups.test.ts).
+    expect((b.pgRowsList as Array<{ acts: unknown[] }>)[0]!.acts).toHaveLength(2);
   });
 
   it("Record payment and Create invoice are the frame's buttons, since the in-card button is behind pgCanPay", () => {

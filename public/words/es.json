@@ -5796,5 +5796,15 @@
  "app.part-of-this-page-could-not-be-read-so-save-is-held-nothing-was-saved-retry-the-page": "Una parte de esta página no se pudo leer, así que Guardar está en pausa. No se guardó nada. Vuelva a intentar la página.",
  "app.the-connection-dropped-so-it-may-or-may-not-have-been-saved-try-again-it-will-not-be-recor": "Se perdió la conexión, así que puede que se haya guardado o no. Intente de nuevo: no se registrará dos veces.",
  "app.the-server-did-not-give-a-readable-answer-so-it-may-or-may-not-have-been-saved-try-again-i": "El servidor no dio una respuesta legible, así que puede que se haya guardado o no. Intente de nuevo: no se registrará dos veces.",
- "app.the-connection-dropped-so-the-hand-over-may-or-may-not-have-moved-the-page-reloads-to-show": "Se perdió la conexión, así que puede que la entrega haya avanzado o no. La página se recarga para mostrar en qué estado está."
+ "app.the-connection-dropped-so-the-hand-over-may-or-may-not-have-moved-the-page-reloads-to-show": "Se perdió la conexión, así que puede que la entrega haya avanzado o no. La página se recarga para mostrar en qué estado está.",
+ "app.restocking-and-emergency-repair-amounts-kept-from-a-refund-have-no-approved-rule-yet-couns": "Los montos de reposición y de reparación de emergencia que se retienen de un reembolso aún no tienen una regla aprobada. Los fija el asesor legal.",
+ "app.adds-a-failed-row-linked-to-this-payment-nothing-is-collected-no-reason-is-kept-with-the-e": "Agrega una fila de Fallido vinculada a este pago. No se cobra nada. La entrada no guarda ningún motivo.",
+ "app.payment": "Pago",
+ "app.the-full-amount-still-settled-no-reason-is-kept-with-the-entry": ", el monto completo que sigue liquidado. La entrada no guarda ningún motivo.",
+ "app.this-entry-has-changed-since-the-page-was-read-so-nothing-was-recorded-close-this-and-look": "Esta entrada cambió desde que se leyó la página, así que no se registró nada. Cierre esto y vuelva a mirar la lista.",
+ "app.enter-the-refund-in-dollars-like-500-00-it-must-be-above-0-00": "Escriba el reembolso en dólares, como 500.00. Debe ser mayor que $0.00.",
+ "app.released-by-the-mortgage-company-x-x": "Liberado por la compañía hipotecaria · {1} · {2}",
+ "app.refund-recorded-x-x": "Reembolso registrado · {1} · {2}",
+ "app.reversal-recorded-x-x": "Reversión registrada · {1} · {2}",
+ "app.payment-settled-x-x": "Pago liquidado · {1} · {2}"
 }

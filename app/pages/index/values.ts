@@ -9,6 +9,7 @@
 import { RETIREMENT_REASONS, STEP_LABELS } from "@rooftec/domain";
 
 import type { Viewer } from "../../lib/viewer";
+import { money } from "../../components/measurements/view";
 import type { Bag } from "../../ui/runtime";
 import { reasonView } from "../../kit/ReasonDialog";
 import { dateLine } from "../dashboard/bag";
@@ -315,7 +316,7 @@ export function indexValues(input: IndexInput): Bag {
     return {
       n: jobNo(str(r.jobNumber)), id: str(r.jobNumber), href: hrefOf(idOf(r)), addr: orWord(r.address, NO_ADDRESS), where: "", customer: str(r.customer),
       sid, sym: !!sid, step: orWord(step, UNKNOWN), who: orWord(r.accountable), last: whenOf(str(r.lastWorked), now, tz), lastK: str(r.lastWorked),
-      source: orWord(r.source), year: yearOf(str(r.lastWorked), tz), contract: hasContract ? str(r.contract) : "none yet", cCls: hasContract ? "sv-r sv-num" : "sv-r",
+      source: orWord(r.source), year: yearOf(str(r.lastWorked), tz), contract: hasContract ? (/^-?\d+\.\d\d$/.test(str(r.contract)) ? money(str(r.contract)) : str(r.contract)) : "none yet", cCls: hasContract ? "sv-r sv-num" : "sv-r",
       bal: b.bal, balCls: b.cls, stepIx: Object.keys(STEP_LABELS).indexOf(sid),
     };
   });

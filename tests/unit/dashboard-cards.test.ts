@@ -22,6 +22,6 @@ describe("dashboard cards", () => {
 
   it("a job with no contract is unknown, never zero; a known one keeps its cents and a word", () => {
     expect(contractFigure(null)).toEqual({ contractCents: null, contractWord: "unknown" });
-    expect(contractFigure(1000000n)).toEqual({ contractCents: 1000000, contractWord: "$10000.00 contract" });
+    expect(contractFigure(1000000n)).toEqual({ contractCents: 1000000, contractWord: "$10,000.00 contract" });
   });
 });

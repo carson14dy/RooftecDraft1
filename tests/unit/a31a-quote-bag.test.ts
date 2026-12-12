@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { NO_ACTIONS, NO_PREP, NO_UI, quoteBag, type QuoteInput, type UiState } from "../../app/pages/project/quote/bag";
+import { modeCellText, NO_ACTIONS, NO_PREP, NO_UI, quoteBag, type QuoteInput, type UiState } from "../../app/pages/project/quote/bag";
 import {
   acceptMethod, acceptVersion, approveVersion, LOADING, prepareVersion, type JobHead, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, type DeliveryView,
   typedDay, typedDollars, typedFinalPrice, headTypedLines, notInclLines, prepLinesFrom, prepLinesGate, typedPriceFromHead, uploadSignedCopy, withdrawVersion, returnVersion, voidVersion, declineVersion,
@@ -181,6 +181,22 @@ describe("the version being read", () => {
     expect(b).toMatchObject({ pgFold: true, shp: expect.objectContaining({ PGTP: true }), pgTpLabel: "Approve" });
     expect(b.pgTpOk).toMatchObject({ vText: "Quote version 2 · P-1001", priceT: "$8,950.00", costT: "$3,100.00" });
     expect(b.pgTp).toEqual({ price: "8,950.00", until: "Dec 30, 2026", why: "Customer asked" });
+  });
+});
+
+describe("the compare view's pricing mode", () => {
+  it("says the mode in the words the page uses, never the stored code", () => {
+    expect(modeCellText("direct-rate (cash)")).toBe("Direct rate, cash");
+    expect(modeCellText("direct-rate (insurance)")).toBe("Direct rate, insurance");
+    expect(modeCellText("cost-derived")).toBe("Cost-derived");
+    expect(modeCellText("final-entered")).toBe("Typed final price");
+    expect(modeCellText("unknown (not set)")).toBe("unknown (not set)");
+    const compare = { a: { number: 1, state: "approved", withdrawn: false }, b: { number: 2, state: "approved", withdrawn: false }, changedRows: 1, rows: [
+      { group: "pricing", key: "pricing", label: "Pricing mode", diff: "changed", a: { known: true, text: "direct-rate (cash)" }, b: { known: true, text: "final-entered" } },
+    ] };
+    const b = bag({ data: data({ compare } as never) });
+    expect((b.pgCmp as { rows: Array<{ a: string; b: string }> }).rows).toMatchObject([{ a: "Direct rate, cash", b: "Typed final price" }]);
+    expect(JSON.stringify((b.pgCmp as { what: unknown }).what)).not.toMatch(/direct-rate|final-entered/);
   });
 });
 

@@ -1,4 +1,4 @@
-import { formatDollars, formatJobNumber, isOwnJob, mayReadJobAmounts, STEP_GROUPS, STEPS, type Step } from "@rooftec/domain";
+import { formatDollarsGrouped, formatJobNumber, isOwnJob, mayReadJobAmounts, STEP_GROUPS, STEPS, type Step } from "@rooftec/domain";
 import type express from "express";
 
 import { type Action, type Actor, can } from "./authorize";
@@ -68,7 +68,7 @@ export function countSteps(steps: Iterable<Step>): Record<Step, number> {
 
 /** A job's own figure: the contract in force as dollars with a word, or null and "unknown" (invariant 6). Never summed. */
 export function contractFigure(cents: bigint | null): { contractCents: number | null; contractWord: string } {
-  return cents === null ? { contractCents: null, contractWord: "unknown" } : { contractCents: Number(cents), contractWord: `$${formatDollars(cents)} contract` };
+  return cents === null ? { contractCents: null, contractWord: "unknown" } : { contractCents: Number(cents), contractWord: `${formatDollarsGrouped(cents)} contract` };
 }
 
 const OPEN_STORM = "source_kind = 'storm_opportunity' and filed_project_id is null and dismissed_at is null";

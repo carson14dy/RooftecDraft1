@@ -160,6 +160,12 @@ const PILL = (word: string): string =>
 const MODE_WORD = (h: Pick<QuoteVersionHead, "pricing">): string =>
   h.pricing.mode === "direct-rate" ? (h.pricing.basis === "insurance" ? t("Direct rate, insurance") : t("Direct rate, cash")) : h.pricing.mode === "cost-derived" ? t("Cost-derived") : t("Typed final price");
 
+/** The compare view's pricing-mode cell, which the server writes as the stored code ("direct-rate (cash)", "final-entered"), in the words MODE_WORD uses. */
+export const modeCellText = (code: string): string => {
+  const m = /^(direct-rate|cost-derived|final-entered)(?: \((cash|insurance)\))?$/.exec(code);
+  return m ? MODE_WORD({ pricing: m[1] === "direct-rate" ? { mode: "direct-rate", basis: m[2] === "insurance" ? "insurance" : "cash" } : m[1] === "cost-derived" ? { mode: "cost-derived", basis: null } : { mode: "final-entered", basis: null } } as Pick<QuoteVersionHead, "pricing">) : code;
+};
+
 const DELIVERY_WORD: Record<string, string> = { draft: "Draft", queued: "Approved", handed: "Handed off", sent: "Sent", failed: "Failed", suppressed: "Held back" };
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
@@ -436,6 +442,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   const cmpRows = (cmpData?.rows ?? []).map((r) => {
     const a = "amountA" in r && r.amountA !== undefined ? amountText(r.amountA) : cellText(r.a);
     const b = "amountB" in r && r.amountB !== undefined ? amountText(r.amountB) : cellText(r.b);
+    if (r.key === "pricing") return { label: r.label, a: modeCellText(a), b: modeCellText(b), chg: r.diff !== "same", cls: r.diff !== "same" ? "is-chg" : "" };
     return { label: r.label, a, b, chg: r.diff !== "same", cls: r.diff !== "same" ? "is-chg" : "" };
   });
   const cmpWhat = cmpRows.filter((r) => r.chg).map((r) => ({ t: `${r.label}: ${r.a} → ${r.b}` }));

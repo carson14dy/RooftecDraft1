@@ -25,6 +25,7 @@ let owner: Login;
 const who: Record<"sales" | "pm" | "gc" | "crew" | "salesRead", Login> = {} as never;
 let ownerApi: APIRequestContext;
 let ownerUserId = "";
+const memberId: Record<string, string> = {};
 let db: pg.Pool;
 let projectId = "";
 let agreementId = "";
@@ -124,7 +125,8 @@ test.beforeAll(async ({ baseURL: base }) => {
     const invited = await res.json();
     expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
     who[key] = login;
-    return invited.member.id as string;
+    memberId[key] = invited.member.id as string;
+    return memberId[key]!;
   };
   await invite("sales", "estimator");
   await invite("pm", "project_manager");
@@ -278,54 +280,90 @@ test("with the revenue switch on, the receivables total row draws and the CPA CS
   }
 });
 
-test("Sales, the Project manager and the General contractor with no Reports level see the permission panel; Crew are sent to their phone", async ({ browser }) => {
+/** The revenue-switch role each office login is counted under (Crew have no switch). */
+const SWITCH_ROLE = { sales: "estimator", pm: "project_manager", gc: "general_contractor", salesRead: "estimator" } as const;
+/** Runs the body with the company totals switch off, then on for the one role, and restores it off after. */
+async function withSwitch(role: string | null, body: (on: boolean) => Promise<void>) {
+  for (const on of [false, true]) {
+    if (on && role) await ok("POST", "/api/company/revenue-switch", { role, on: true, confirmed: true }, 200);
+    try {
+      await body(on);
+    } finally {
+      if (on && role) await ok("POST", "/api/company/revenue-switch", { role, on: false }, 200);
+    }
+  }
+}
+const CPA = "/api/reports/cpa-export.csv?from=2026-01-01&to=2026-12-31";
+
+test("Sales, the Project manager and the General contractor with no Reports level see the permission panel, with the revenue switch off and on; Crew are sent to their phone", async ({ browser }) => {
   for (const [i, key] of (["sales", "pm", "gc"] as const).entries()) {
-    const { ctx, page } = await signedIn(browser, who[key], 10 + i);
+    await withSwitch(SWITCH_ROLE[key], async (on) => {
+      const { ctx, page } = await signedIn(browser, who[key], 10 + i);
+      const label = `${key}, switch ${on ? "on" : "off"}`;
+      try {
+        await page.goto("/reports");
+        await expect(page.getByRole("heading", { name: "Reports are for the Owner." })).toBeVisible();
+        await expect(page.locator(".kit-perm")).toContainText("Your own work is on the Dashboard.");
+        await expect(page.locator('[data-s]')).toHaveCount(0);
+        await expect(page.locator("tfoot")).toHaveCount(0);
+        expect((await page.request.get("/api/receivables/by-job")).status(), label).toBe(403);
+        expect((await page.request.get("/api/receivables/unpaid-by-age")).status(), label).toBe(403);
+        expect((await page.request.get("/api/margin/by-job")).status(), label).toBe(403);
+        expect((await page.request.get(CPA)).status(), label).toBe(403);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+  await withSwitch(null, async (on) => {
+    const { ctx, page } = await signedIn(browser, who.crew, 14);
     try {
       await page.goto("/reports");
-      await expect(page.getByRole("heading", { name: "Reports are for the Owner." })).toBeVisible();
-      await expect(page.locator(".kit-perm")).toContainText("Your own work is on the Dashboard.");
-      await expect(page.locator('[data-s]')).toHaveCount(0);
-      expect((await page.request.get("/api/receivables/by-job")).status(), key).toBe(403);
-      expect((await page.request.get("/api/margin/by-job")).status(), key).toBe(403);
+      await expect(page).toHaveURL(/\/crew/);
+      expect((await page.request.get("/api/receivables/by-job")).status(), `crew, switch ${on}`).toBe(403);
+      expect((await page.request.get(CPA)).status(), `crew, switch ${on}`).toBe(403);
     } finally {
       await ctx.close();
     }
-  }
-  const { ctx, page } = await signedIn(browser, who.crew, 14);
-  try {
-    await page.goto("/reports");
-    await expect(page).toHaveURL(/\/crew/);
-    expect((await page.request.get("/api/receivables/by-job")).status()).toBe(403);
-    expect((await page.request.get("/api/reports/cpa-export.csv?from=2026-01-01&to=2026-12-31")).status()).toBe(403);
-  } finally {
-    await ctx.close();
-  }
+  });
 });
 
-test("a member with a stored Reports Read sees the Sales board: the dates, and Owner only on every other section", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, who.salesRead, 15);
+test("a member with a stored Reports Read sees the Sales board, with the revenue switch off and on, as Sales, the Project manager and the General contractor: the dates, and Owner only on every other section", async ({ browser }) => {
+  // The Project manager and the General contractor get the same stored Read the Sales person has (set here, taken away after).
+  const granted: { key: "salesRead" | "pm" | "gc"; n: number }[] = [{ key: "salesRead", n: 15 }, { key: "pm", n: 17 }, { key: "gc", n: 18 }];
   try {
-    await page.goto("/reports");
-    const dates = main(page).locator('[data-s="dates"]');
-    await expect(dates.locator("tbody tr", { hasText: "SD signing window ends" })).toContainText(jobNumber);
-    // No amount anywhere on the Sales board.
-    await expect(main(page)).not.toContainText("$");
-    for (const name of ["Receivables by job", "Margin by job", "Exports"]) {
-      await tab(page, name).click();
-      await expect(main(page).getByRole("heading", { name: "Owner only." })).toBeVisible();
-      await expect(main(page).locator("table")).toHaveCount(0);
+    for (const g of granted) if (g.key !== "salesRead") await ok("POST", "/api/permissions/members", { membershipId: memberId[g.key], area: "reports", level: "read" });
+    for (const { key, n } of granted) {
+      await withSwitch(SWITCH_ROLE[key], async (on) => {
+        const { ctx, page } = await signedIn(browser, who[key], n);
+        const label = `${key}, switch ${on ? "on" : "off"}`;
+        try {
+          await page.goto("/reports");
+          const dates = main(page).locator('[data-s="dates"]');
+          await expect(dates.locator("tbody tr", { hasText: "SD signing window ends" }), label).toContainText(jobNumber);
+          // No amount anywhere on the Sales board, and no totals row.
+          await expect(main(page), label).not.toContainText("$");
+          await expect(main(page).locator("tfoot"), label).toHaveCount(0);
+          for (const name of ["Receivables by job", "Margin by job", "Exports", "Speed and quality"]) {
+            await tab(page, name).click();
+            await expect(main(page).getByRole("heading", { name: "Owner only." }), `${label}, ${name}`).toBeVisible();
+            await expect(main(page).locator("table"), `${label}, ${name}`).toHaveCount(0);
+          }
+          await expect(main(page)).not.toContainText("Median inquiry to first contact");
+          await noSample(page);
+          // The reads behind the Owner's sections refuse this person, the CPA export too.
+          expect((await page.request.get("/api/receivables/by-job")).status(), label).toBe(403);
+          expect((await page.request.get("/api/receivables/unpaid-by-age")).status(), label).toBe(403);
+          expect((await page.request.get("/api/margin/by-job")).status(), label).toBe(403);
+          expect((await page.request.get(CPA)).status(), label).toBe(403);
+        } finally {
+          await ctx.close();
+        }
+      });
     }
-    await tab(page, "Speed and quality").click();
-    await expect(main(page).getByRole("heading", { name: "Owner only." })).toBeVisible();
-    await expect(main(page).locator("table")).toHaveCount(0);
-    await expect(main(page)).not.toContainText("Median inquiry to first contact");
-    await noSample(page);
-    // The reads behind the Owner's sections refuse this person.
-    expect((await page.request.get("/api/receivables/by-job")).status()).toBe(403);
-    expect((await page.request.get("/api/margin/by-job")).status()).toBe(403);
   } finally {
-    await ctx.close();
+    // Back to no stored level for the two who were given one here: a later test must not see a Read.
+    for (const g of granted) if (g.key !== "salesRead") await ok("POST", "/api/permissions/members", { membershipId: memberId[g.key], area: "reports", level: "removed" });
   }
 });
 

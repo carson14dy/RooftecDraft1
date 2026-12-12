@@ -145,6 +145,9 @@ describe("the section by level", () => {
     expect(statusOf(input({ sec: "dates", paperwork: { state: "denied" } }))).toEqual({ kind: "denied", text: OWNER_ONLY, retry: false });
     expect(statusOf(input({ sec: "exports" }))).toBeNull();
     expect(statusOf(input({ sec: "receivables", ages: { state: "unavailable" } }))).toEqual({ kind: "unavailable", text: AGES_DOWN_LINE, retry: true });
+    // The age read refused (403) while by-job answered: said the same way, and no age block draws.
+    expect(statusOf(input({ sec: "receivables", ages: { state: "denied" } }))).toEqual({ kind: "unavailable", text: AGES_DOWN_LINE, retry: true });
+    expect(build({ sec: "receivables", ages: { state: "denied" } })).toMatchObject({ pgAgeAny: false, pgAgeNone: false, pgAgeTot: [] });
     expect(statusOf(input({ sec: "dates" }))).toBeNull();
     // A Sales board on a non-dates section has no status: the section says Owner only in its own place.
     expect(statusOf(input({ level: "read", sec: "margin" }))).toBeNull();

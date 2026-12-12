@@ -217,7 +217,8 @@ export function statusOf(i: ReportsInput): Status {
   if (r.state === "unavailable") return { kind: "unavailable", text: DOWN_LINE, retry: true };
   if (r.state === "denied") return i.sec === "dates" ? { kind: "denied", text: OWNER_ONLY, retry: false } : null;
   if (i.sec === "receivables") {
-    if (i.ages.state === "unavailable") return { kind: "unavailable", text: AGES_DOWN_LINE, retry: true };
+    // A second read that failed or was refused (403) while by-job answered is said in words, never drawn as no unpaid invoices.
+    if (i.ages.state === "unavailable" || i.ages.state === "denied") return { kind: "unavailable", text: AGES_DOWN_LINE, retry: true };
     if (i.ages.state === "loading") return { kind: "loading", text: LOADING_LINE, retry: false };
   }
   return null;

@@ -22,6 +22,13 @@ describe.skipIf(!hasDatabase)("A48b: may.reports on /api/me/access", () => {
     for (const m of [w.estimatorA, pm, gc]) expect(await level(m), m.email).toBe("none");
   });
 
+  it("Crew have no office: /api/me/access answers them 200 with reports none", async () => {
+    const r = await w.request(w.crewA, "GET", "/api/me/access");
+    expect(r.status).toBe(200);
+    expect(r.body.may).toEqual({ logCall: false, reports: "none" });
+    expect(r.body.areas.find((a: { area: string }) => a.area === "reports").level).toBe("none");
+  });
+
   it("is read for a member whose stored Reports Read is on, and the same answer sits in areas[]", async () => {
     for (const m of [w.estimatorA, pm, gc]) {
       const set = await w.request(w.ownerA, "POST", "/api/permissions/members", { membershipId: m.membershipId, area: "reports", level: "read" });

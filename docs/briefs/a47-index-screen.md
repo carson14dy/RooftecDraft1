@@ -37,7 +37,7 @@ Skill stack: Feature build, screen port
   - Words in both languages.
   3. **W5, the merge refusal** (plan row W5, `docs/plan/rooftec-app-plan.md:1927`, Must, A45 and A47 tests): a customer merge that would leave two open jobs of one kind on one property is refused, 409 with a plain reason, in A45's merge route (`server/customers.ts`). The Index's Merge is that same customer merge, Owner or Admin only (`Index.logic.ts:20-22`, the design's P-126 compare sheet). A merge still never changes a signed or sent document, and undo restores exactly.
   4. **Every listed row opens for the person it is listed to** (A28's lesson). A row a role cannot open is not listed for that role, or is shown flat with no open link. This covers:
-     - **Certificates and warranties for the General contractor:** downloads are `closeout.read`, Owner and Admin only, `server/closeout-documents.ts:338`. Not listed for him: dated reading, it departs from the design's `gcKinds`.
+     - **Certificates and warranties for the General contractor:** downloads are `closeout.read` (`server/closeout-documents.ts:340`), which the access table gives him. Listed for him as the design's `gcKinds` has it (reversed 2026-12-12, see "Decided" below).
      - **Photos for the Project manager and Sales:** they hold no `photo.read`. Tiles are flat, with a `canOpenPhotos` flag as on A28.
      - **Customers:** read through A45's own scope, so merged-away contacts fold into the survivor (`server/customers.ts:212`).
 - Out: Reports and anything outside the Index.
@@ -109,3 +109,14 @@ The reads were done on 2026-12-10. They settled W5, the merge, the deleted-jobs 
 **Decide first:**
 - **Certificates and warranties.** The brief's premise was wrong: the access table gives `closeout.read` to the Project manager, Sales and the General contractor too, and the comments in `authorize.ts` are stale. S lists these documents to the Owner and Admins only, which hides them from roles that may open them. Recommended: follow A32's `heldBack` rule, a one-line change in `server/index-lists.ts`.
 - **The General contractor's Customers tab.** It lists every customer name, while his Jobs tab hides names on unassigned jobs (D112.2). Recommended: follow D112.2.
+
+**Decided 2026-12-12 (coordinator lane, the recommended options):**
+- Certificates and warranties follow A32's `heldBack` (`server/document-rows.ts:64`). The access table (`packages/domain/src/access.ts:121`) gives `closeout.read` to the Owner, Admins, the Project manager, Sales and the General contractor; the list holds the documents back from Sales, the Project manager and Crew, so the Owner, Admins and the General contractor see them when `canOpen`. This reverses the 2026-12-10 coordinator choice (Owner and Admins only) and scope item 4's "Not listed for him". The stale `authorize.ts:87` and `:100` comments are corrected.
+- The notice of cancellation follows the same `heldBack` rule (A32 holds `cancellation_notice` back from Sales, the Project manager and Crew), so the Index no longer lists it to Sales and the Project manager. Its own test.
+- The General contractor's Customers tab lists only customers on his assigned jobs, and each row's jobs only his assigned ones (D112.2). Every listed row opens for him through `/api/customers/:id`.
+
+**Open items (2026-12-12, not built here):**
+- A45's own `GET /customers` still returns every customer name to the General contractor; the Index filter hides them on this page only. For Carson: should A45 follow D112.2 too?
+- The Warranties tab (warranty records, `closeout.read`) opens for Sales and the Project manager, while the Documents tab holds the warranty document back from them (A32's open item).
+
+**Ticket S2** (builder, before P): those changes in `server/index-lists.ts` (and the comments in `server/authorize.ts`), proved in `tests/integration/a47-index-screen.test.ts`.

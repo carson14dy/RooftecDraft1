@@ -232,6 +232,7 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
   let docAKind = "";
   let docALabel = "";
   let docOther = "";
+  let signedOther = "";
   let fileA = "";
   let workOrderA = "";
   const get = (m: Member | null, path: string) => w.request(m, "GET", `/api/pilot/${path}`);
@@ -258,6 +259,9 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     jobOther = (await newProject(w, w.ownerA, "11 Pilot Routes Rd")).projectId;
     fileA = await fileDoc(jobA);
     docOther = await fileDoc(jobOther);
+    // another job with a signed agreement of its own: only the project filter keeps its document from jobA's fix line
+    const jobSigned = (await executedAt(w, "8000.00")).projectId;
+    signedOther = ((await w.request(w.ownerA, "GET", `/api/projects/${jobSigned}/documents`)).body.documents as Array<{ id: string; kind: string }>).find((d) => d.kind === "agreement")!.id;
     expect((await w.request(w.ownerA, "POST", `/api/projects/${jobA}/work-orders`, { idempotencyKey: key("wo"), expectedHeadWorkOrderId: null, notes: ["Tarp the porch."] })).status).toBe(201);
     // a richer list: a change order, and the payment papers (a deposit's receipt, an invoice and a credit memo), as the document list test seeds them
     const agreementId = (await w.pool.query<{ id: string }>("select id from agreement where project_id = $1", [jobA])).rows[0]!.id;
@@ -346,6 +350,8 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     const before = await counts();
     const other = await post(w.ownerA, "fixes", fixBody({ documentId: docOther }));
     expect([other.status, other.body.error, other.body.field]).toEqual([400, "invalid", "documentId"]);
+    const signed = await post(w.ownerA, "fixes", fixBody({ documentId: signedOther }));
+    expect([signed.status, signed.body.error, signed.body.field], JSON.stringify(signed.body)).toEqual([400, "invalid", "documentId"]);
     expect((await post(w.ownerA, "fixes", fixBody({ documentId: randomUUID() }))).status).toBe(400);
     expect((await post(w.ownerA, "fixes", fixBody({ documentId: "nope" }))).status).toBe(400);
     expect((await post(w.ownerA, "fixes", fixBody({ projectId: randomUUID() }))).status).toBe(404);

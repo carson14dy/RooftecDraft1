@@ -17,8 +17,24 @@ export const mayRecord = (role: string | undefined): boolean => role === "owner_
 /** lead.create is held by the same three roles. */
 export const mayLead = mayRecord;
 
-/** Where Start a lead goes until the A29 sheet is on main: the old map page, with this building open. */
-export const leadTarget = (buildingId: string): string => `/map?building=${encodeURIComponent(buildingId)}`;
+/** The page the person is on: its path and its own hash (#building=…, #territory=…), which a hand-off keeps. */
+export interface PageHere { pathname: string; hash: string }
+
+/**
+ * Where Start a lead goes (A29): the same page with `?new=lead`, which the office layout reads on any office page (routes/_office.tsx) to open New lead (P-15).
+ * It carries only the building id, its point and the City site address the drawer already shows (never an owner field), and keeps the page's hash.
+ */
+export function leadTarget(here: PageHere, buildingId: string | null, point: { lat: number; lng: number } | null, address?: string | null): string {
+  const q = new URLSearchParams({ new: "lead" });
+  if (buildingId) q.set("building", buildingId);
+  if (buildingId && point && Number.isFinite(point.lat) && Number.isFinite(point.lng)) { q.set("lat", String(point.lat)); q.set("lng", String(point.lng)); }
+  const a = (address ?? "").trim();
+  if (buildingId && a) q.set("address", a);
+  return `${here.pathname}?${q.toString()}${here.hash}`;
+}
+
+/** The City parcel's site address the drawer shows ("" when the answer has none: the key is absent for a role that may not read it). */
+export const parcelSite = (dr: { parcel?: { address: string | null } } | null | undefined): string => (typeof dr?.parcel?.address === "string" ? dr.parcel.address.trim() : "");
 
 /** The link that opens the person's own maps app: Apple's on an Apple device, else Google's. Only the building's coordinates are in either. */
 export function directionsUrl(links: { apple: string; google: string }, userAgent: string): string {
@@ -79,7 +95,7 @@ export interface DrawerActions {
   noteError(message: string): void;
   /** "" clears (Nobody). */
   assign(membershipId: string | null): void;
-  /** Start a lead here: the page navigates to leadTarget(). */
+  /** Start a lead here: the page navigates to leadTarget(): New lead opens on the same page. */
   lead(): void;
   /** Open this link in the person's maps app. */
   directions(links: { apple: string; google: string }): void;

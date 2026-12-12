@@ -55,7 +55,7 @@ export const NAV: readonly NavEntry[] = [
     ownerOnly: true,
     current: (p) => p === "/pipeline" || p.startsWith("/projects/") || p === "/projects" || PROJECT_PLANNED.has(p),
   },
-  { key: "maps", to: "/map", label: "Maps", icon: "map", planned: false, current: (p) => p === "/map" || p.startsWith("/properties/") },
+  { key: "maps", to: "/maps", label: "Maps", icon: "map", planned: false, current: (p) => p === "/maps" || p === "/map" || p.startsWith("/properties/") },
   // A23: Calendar and Planner are the live Tools page (Calendar, Notes, Tasks, Activity, Website).
   { key: "tools", to: "/tools", label: "Tools", icon: "calendar", planned: false, current: (p) => p === "/tools" || p.startsWith("/tools/") },
   plannedEntry("aerial"),
@@ -187,7 +187,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     <div className={`app${collapsed ? " collapsed" : ""}`} data-sh-words>
       <nav className={`sidebar${open ? " open" : ""}`} id="sidebar" aria-label="Main">
         <div className="side-top">
-          <Link className="brand" to={me && !isOwner ? "/map" : "/pipeline"} aria-label="Rooftec home" onClick={() => closeSheet(false)}>
+          <Link className="brand" to={me && !isOwner ? "/maps" : "/pipeline"} aria-label="Rooftec home" onClick={() => closeSheet(false)}>
             <img className="brand-full" src="/brand/rooftec-logo.png" alt="Rooftec" width={108} height={44} />
             <img className="brand-mark" src="/brand/icon-192.png" alt="Rooftec" width={40} height={40} />
           </Link>

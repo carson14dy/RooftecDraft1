@@ -173,7 +173,7 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
     ] as const) {
       await page.goto(path);
       const current = nav.locator('[aria-current="page"]');
-      if (path.endsWith("/quote")) {
+      if (path.endsWith("/quote") || path.endsWith("/payments")) {
         // A31a: the Quote page is in the new office shell. Old: `#sidebar [data-nav=pipeline]` attached and `data-nav` on the current item; new: the "Main" nav's Pipeline link is the one current item.
         await expect(nav.getByRole("link", { name: "Pipeline" })).toBeAttached();
         await expect(current, `${path}: one current item`).toHaveCount(1);
@@ -301,12 +301,23 @@ test("on a phone the menu opens the sheet; Escape and a link close it", async ({
     await expect(sidebar).toBeHidden();
     await expect(menu).toBeFocused();
     await menu.click();
-    await sidebar.getByRole("link", { name: "Maps", exact: true }).click();
-    await expect(page).toHaveURL(/\/map$/);
-    await expect(sidebar).toBeHidden();
-    await menu.click();
     await page.getByRole("button", { name: "Close menu" }).click();
     await expect(sidebar).toBeHidden();
+    // A link closes the sheet. The Maps entry now leaves the old shell (maps-retire step 1), so the link under test is the
+    // Dashboard entry on its own planned page: the same old-shell page and the same path, so only the link's click can close the sheet.
+    await page.goto("/planned/dashboard");
+    await ready(page);
+    await expect(sidebar).toBeHidden();
+    await menu.click();
+    await expect(sidebar).toBeVisible();
+    await sidebar.locator('[data-nav="dashboard"]').click();
+    await expect(page).toHaveURL(/\/planned\/dashboard$/);
+    await expect(sidebar).toBeHidden();
+    // And the Maps entry goes to the new Maps page.
+    await menu.click();
+    await expect(sidebar).toBeVisible();
+    await sidebar.getByRole("link", { name: "Maps", exact: true }).click();
+    await expect(page).toHaveURL(/\/maps$/);
   } finally {
     await ctx.close();
   }

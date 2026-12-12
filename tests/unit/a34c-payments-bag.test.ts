@@ -328,7 +328,9 @@ describe("the sheets' bodies", () => {
     });
     expect(planSheet(env("pay", { ...f, what: "held" }))).toMatchObject({ ok: true, body: { kind: "held_by_mortgagee" } });
     const none = planSheet(env("pay", {}));
-    expect(none).toMatchObject({ ok: false, err: { what: "Choose what happened.", inst: "Choose the installment.", payer: "Choose who paid.", tender: "Enter how it was paid, like check or cash." } });
+    expect(none).toMatchObject({ ok: false, err: { what: "Choose what happened.", inst: "Choose the installment.", payer: "Choose who paid." } });
+    expect(none.ok || "tender" in none.err).toBe(false);
+    expect(planSheet(env("pay", { ...f, tender: "" }))).toMatchObject({ ok: true });
     expect(planSheet(env("pay", { ...f, date: "Dec 11" }))).toMatchObject({ ok: false, err: { date: "The date is in the future." } });
     expect(planSheet(env("pay", { ...f, amt: "0" }))).toMatchObject({ ok: false, err: { amt: expect.any(String) } });
     expect(planSheet(env("pay", { ...f, ref: "123456789012" }))).toMatchObject({ ok: false, err: { ref: "Enter only the last four digits of a reference." } });

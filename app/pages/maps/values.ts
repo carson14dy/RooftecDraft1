@@ -5,13 +5,14 @@
 //
 // A part with no server source sets its has-flag false and draws no sample rows. Unknown is never zero or blank: it reads "unknown".
 // Stop watching is wired only for a viewer who holds lead.create (Owner/Admin, Project manager, Sales); the General contractor and Crew get none.
-// New lead (and the board's "Place a pin", under the same switch) shows for lead.create and hands off to the old /map page, or /map?building=<id> with a
-// building's drawer open (2026-12-10: the A29 New lead sheet is not on main). Nothing is filed or pinned here; pgPin stays off. Nothing here calls, texts or mails: no phone, text or mail link is ever built.
+// New lead (and the board's "Place a pin", under the same switch) shows for lead.create and opens the A29 New lead sheet on this page (?new=lead, with the
+// open building, its point and its City site address; 2026-12-12). Nothing is filed or pinned here; pgPin stays off. Nothing here calls, texts or mails: no phone, text or mail link is ever built.
 import { STEP_LABELS, type Step } from "@rooftec/domain";
 import { createElement, isValidElement, type ReactNode } from "react";
 
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
+import { leadTarget, parcelSite, type PageHere } from "../shared/building-drawer";
 import type { DrawerBody, DrawerPermit, MapsActions, MapsData, MapsLoad, MapsProperty, MapsState, PipelineRowLite, StormDayRow, StormReportRow, WatchedRing } from "./types";
 
 const UNKNOWN = "unknown";
@@ -67,9 +68,9 @@ function checkedText(iso: string | null, now: Date | null, zone?: string): strin
 
 // ---------- the viewer's rights ----------
 
-/** Where New lead goes: the old map page, with the building's own panel (its "New lead at this building") when a building's drawer is open. */
-export function newLeadTarget(buildingId: string | null): string {
-  return buildingId ? `/map?building=${encodeURIComponent(buildingId)}` : "/map";
+/** Where New lead goes (A29): the same page with `?new=lead`, which opens New lead (P-15). With a building's drawer open it carries the building, its point and the City site address the drawer shows; with none it carries nothing. The page's hash stays. */
+export function newLeadTarget(here: PageHere, buildingId: string | null, drawer: Pick<DrawerBody, "building" | "parcel"> | null): string {
+  return leadTarget(here, buildingId, drawer && buildingId ? { lat: drawer.building.lat, lng: drawer.building.lng } : null, parcelSite(drawer));
 }
 
 /** lead.create (server/authorize.ts): the Owner or an Admin, the Project manager and Sales. The General contractor and Crew hold none. */

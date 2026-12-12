@@ -1,6 +1,6 @@
 // The Payments page (A34c, the first part): the generated screen's Page (the project frame, then PageBody) and PageAfter (app/ui/generated/_pages/Project-Payments.tsx)
 // drawn from the page bag (./bag.ts) on the job's payments (./data.ts). The sheets' Save calls the real routes (./save.ts) and reads the page again after a write.
-// Not routed as the job's Payments tab yet: A34d switches `projects/:id/payments` to it and removes the test address `projects/:id/payments-next`.
+// The job's Payments tab at `projects/:id/payments` (A34d2).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
@@ -12,9 +12,9 @@ import { useOnline } from "../../../shell/hooks";
 import { todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
-import { type Actions, NO_UI, paymentsBag, UNREAD_LINE, type UiState } from "./bag";
+import { type Actions, followUps, handWhat, NO_UI, paymentsBag, UNREAD_LINE, type UiState, waitWhat } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { handedTo, moveDelivery, type Outcome, planAsk, planSheet, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND } from "./save";
+import { handedTo, type FollowStep, handOffQueued, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, SEND_CHANNEL, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
 import { t, tp } from "./words";
 
 // The kit sheet of the work day (P-68) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
@@ -56,6 +56,14 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const [links, setLinks] = useState<{ doc: string; items: SendLink[] } | null>(null);
   const sendKeys = useRef<Record<string, string>>({});
   const sending = useRef(false);
+  const handing = useRef(false);
+  // One number per request that can come back after the person moved on (Hand off, Try again, a follow-up): an answer whose number is not the latest is ignored, so a job A, B, A walk never takes B's or an older A's answer for this one.
+  const reqNo = useRef({ hand: 0, resume: 0, fu: 0 });
+  // The waiting entries' Resume (page-owned: the generated Waiting card has no control): what the server said per entry, shown until dismissed.
+  const [resumed, setResumed] = useState<{ busy: boolean; lines: string[] }>({ busy: false, lines: [] });
+  // The follow-ups of a handed electronic hand-over (page-owned: the generated hand-over row has no such control): which row is working, and the server's words per row.
+  const [fu, setFu] = useState<{ busy: string; msg: Record<string, string> }>({ busy: "", msg: {} });
+  const fuBusy = useRef(false);
   // The day the link stops is entered by the person (the server has no default lifetime), so "Send by email" first asks for it, then runs the send.
   // `again` holds the people the person ticked "Hand again" for (by project contact): who was already handed comes from the deliveries read, not from this page's memory.
   const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean> } | null>(null);
@@ -76,6 +84,11 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     justHanded.current = null;
     setLinks(null);
     setAsk(null);
+    setResumed({ busy: false, lines: [] });
+    setFu({ busy: "", msg: {} });
+    fuBusy.current = false;
+    handing.current = false;
+    reqNo.current = { hand: reqNo.current.hand + 1, resume: reqNo.current.resume + 1, fu: reqNo.current.fu + 1 };
     setUi(NO_UI);
   }, [jobId]);
 
@@ -135,6 +148,37 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
       notice: say,
       approve: (id) => void moveDelivery((...x) => fetch(...x), id, "approve").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
       handed: (id) => void moveDelivery((...x) => fetch(...x), id, "handoff").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
+      // "Hand off" on an approved electronic hand-over: the address the server returns goes to the links panel, shown once, for the person to click. A suppression says the server's reason.
+      handOff: (id) => {
+        const row = typeof data.deliveries === "string" ? undefined : data.deliveries.deliveries.find((d) => d.id === id);
+        if (!row || handing.current) return;
+        handing.current = true;
+        setUi((u) => ({ ...u, handId: id }));
+        const mine = ++reqNo.current.hand;
+        const read = data.deliveries;
+        void handOffQueued((...x) => fetch(...x), row)
+          .then((o) => {
+            if (o.link) {
+              const link = o.link;
+              const doc = row.paymentDocumentId ?? "";
+              setLinks((cur) => ({ doc, items: [...(cur && cur.doc === doc ? cur.items.filter((x) => x.uri !== link.uri) : []), link] }));
+              const channel = (Object.keys(SEND_CHANNEL) as SendChannel[]).find((c) => SEND_CHANNEL[c] === row.channel);
+              if (channel) {
+                const ids = justHanded.current && justHanded.current.at === read ? justHanded.current.ids : new Set<string>();
+                ids.add(`${doc}:${channel}:${row.projectContactId}`);
+                justHanded.current = { at: read, ids };
+              }
+            }
+            say(o.done ? o.notice : (o.msg ?? ""));
+            if (o.done || o.reload) reload();
+          })
+          .finally(() => {
+            // A job switch reset the flag and the number; this answer's clean-up must not clear a newer request's.
+            if (reqNo.current.hand !== mine) return;
+            handing.current = false;
+            setUi((u) => (u.handId === id ? { ...u, handId: "" } : u));
+          });
+      },
     }),
     [navigate, reload, data.payments, data.agreement, data.deliveries, today, finish, say],
   );
@@ -190,6 +234,44 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
       })
       .finally(() => (sending.current = false));
   };
+  // Owner/Admin only (can.manage), and only when a waiting row can still move (a refused entry and a conflict never apply).
+  const pay = typeof data.payments === "string" ? null : data.payments;
+  const canTry = resumable(pay && "waiting" in pay && pay.can.manage ? pay.waiting : []);
+  const tryAgain = () => {
+    if (resumed.busy || !canTry.length) return;
+    setResumed({ busy: true, lines: [] });
+    const mine = ++reqNo.current.resume;
+    void runResume((...x) => fetch(...x), canTry.map((w) => ({ inboundId: w.inboundId, label: waitWhat(w) }))).then((lines) => {
+      if (reqNo.current.resume !== mine) return;
+      setResumed({ busy: false, lines });
+      reload();
+    });
+  };
+  const deliveriesRead = typeof data.deliveries === "string" ? null : data.deliveries.deliveries;
+  const follow = pay && "documents" in pay && deliveriesRead ? followUps(deliveriesRead, pay.can.manage) : [];
+  const followUp = (d: (typeof follow)[number]["d"], step: () => FollowStep) => {
+    if (fuBusy.current) return;
+    let s: FollowStep;
+    try {
+      s = step();
+    } catch (e) {
+      return setFu((x) => ({ ...x, msg: { ...x.msg, [d.id]: e instanceof Error ? e.message : t("Enter the day and time.") } }));
+    }
+    fuBusy.current = true;
+    setFu({ busy: d.id, msg: {} });
+    const mine = ++reqNo.current.fu;
+    void runFollowStep((...x) => fetch(...x), d, s)
+      .then((o) => {
+        // The person moved to another job meanwhile: this answer is for the last one and shows nothing here.
+        if (reqNo.current.fu !== mine) return;
+        setFu({ busy: "", msg: o.done ? {} : { [d.id]: o.msg ?? "" } });
+        if (o.done) say(o.notice);
+        if (o.done || o.reload) reload();
+      })
+      .finally(() => {
+        if (reqNo.current.fu === mine) fuBusy.current = false;
+      });
+  };
   const askPaper = ask ? paperOf(ask.doc, ask.channel) : null;
   const askHanded = ask && askPaper?.doc && askPaper.entry ? handedOf(askPaper.doc, ask.channel, askPaper.entry.recipients) : null;
   const v = useMemo(() => paymentsBag({ jobId, role, timeZone, data, now, ui, act, online, office }), [jobId, role, timeZone, data, now, ui, act, online, office]);
@@ -234,6 +316,94 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
           <button type="button" className="kit-act sv-f" onClick={reload}>
             {t("Retry")}
           </button>
+        </div>
+      ) : null}
+      {canTry.length || resumed.lines.length ? (
+        <div className="kit-panel" data-testid="resume-panel">
+          {canTry.length ? (
+            <button type="button" className="kit-act sv-f" disabled={resumed.busy || !online} onClick={tryAgain}>
+              {resumed.busy ? t("Trying…") : t("Try the waiting entries again")}
+            </button>
+          ) : null}
+          {resumed.lines.length ? (
+            <div role="status" data-testid="resume-lines">
+              {resumed.lines.map((l, n) => (
+                <p key={n} className="kit-p">
+                  {l}
+                </p>
+              ))}
+              <button type="button" className="kit-act sv-f" onClick={() => setResumed({ busy: false, lines: [] })}>
+                {t("Dismiss")}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {follow.length && pay && "documents" in pay ? (
+        <div className="kit-panel" data-testid="delivery-followups" role="group" aria-label={t("Hand-overs to confirm")}>
+          <p className="kit-p">{t("Once you have sent it from your own app, record what happened here.")}</p>
+          {follow.map(({ d, outcome, revoke }) => {
+            const hold = fu.busy !== "" || !online;
+            const text = (f: HTMLFormElement, name: string) => (f.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement).value.trim();
+            return (
+              <div key={d.id} role="group" aria-label={`${handWhat(d, pay.documents.find((x) => x.id === d.paymentDocumentId))} · ${d.contactName}`} data-testid="delivery-followup">
+                <p className="kit-p">{`${handWhat(d, pay.documents.find((x) => x.id === d.paymentDocumentId))} · ${d.contactName} · ${d.channelText}`}</p>
+                {outcome ? (
+                  <>
+                    <button type="button" className="kit-act sv-f" disabled={hold} onClick={() => followUp(d, () => ({ step: "sent" }))}>
+                      {t("Mark sent now")}
+                    </button>
+                    <details>
+                      <summary>{t("It was sent earlier")}</summary>
+                      <form onSubmit={(e) => (e.preventDefault(), followUp(d, () => ({ step: "sent", sentAt: zonedToIso(text(e.currentTarget, "sent-at") || "-", timeZone ?? "America/Chicago") })))}>
+                        <label className="kit-p" htmlFor={`pg-sent-${d.id}`}>
+                          {t("Sent at (Central time)")}
+                        </label>
+                        <input id={`pg-sent-${d.id}`} name="sent-at" className="kit-input" type="datetime-local" step="1" required />
+                        <p className="kit-p">{t("Between the handoff and now.")}</p>
+                        <button type="submit" className="kit-act sv-f" disabled={hold}>
+                          {t("Mark sent")}
+                        </button>
+                      </form>
+                    </details>
+                    <details>
+                      <summary>{t("Mark failed")}</summary>
+                      <form onSubmit={(e) => (e.preventDefault(), followUp(d, () => ({ step: "failed", reason: text(e.currentTarget, "fail-reason") })))}>
+                        <label className="kit-p" htmlFor={`pg-fail-${d.id}`}>
+                          {t("What happened")}
+                        </label>
+                        <textarea id={`pg-fail-${d.id}`} name="fail-reason" className="kit-input" required maxLength={500} rows={2} />
+                        <button type="submit" className="kit-act sv-f" disabled={hold}>
+                          {t("Mark failed")}
+                        </button>
+                      </form>
+                    </details>
+                  </>
+                ) : null}
+                {revoke ? (
+                  <details>
+                    <summary>{t("Revoke the link")}</summary>
+                    <form onSubmit={(e) => (e.preventDefault(), followUp(d, () => ({ step: "revoke", reason: text(e.currentTarget, "revoke-reason") })))}>
+                      <label className="kit-p" htmlFor={`pg-revoke-${d.id}`}>
+                        {t("Why")}
+                      </label>
+                      <textarea id={`pg-revoke-${d.id}`} name="revoke-reason" className="kit-input" required maxLength={500} rows={2} />
+                      <p className="kit-p">{t("The customer's link stops working at once and shows that it was withdrawn.")}</p>
+                      <button type="submit" className="kit-act sv-f" disabled={hold}>
+                        {t("Revoke the link")}
+                      </button>
+                    </form>
+                  </details>
+                ) : null}
+                {fu.busy === d.id ? <p className="kit-p" role="status">{t("Saving…")}</p> : null}
+                {fu.msg[d.id] ? (
+                  <p className="kit-p" role="alert">
+                    {fu.msg[d.id]}
+                  </p>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {ask ? (

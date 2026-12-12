@@ -13,7 +13,16 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Exit lines | T17 pilot records on the board: passed (`reports-values`, `reports-parity`, `a48b-reports.spec.ts`). W3 (a Reports Read makes no pilot request): passed. "Screen done": not met (door counts, coverage, draft against measured remain) |
 
 ## Checks
-See the builder's report and the pull request; results are filled in at the done gate.
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Passed |
+| `npm test` | Passed, 5,426 passed, 5 skipped, 1 todo (builder's run) |
+| `words:check`, `port:check`, `secrets:check` | Passed (6,640 word keys with twins after the fix round; 131 files match) |
+| `reports-values`, `reports-parity`, words unit tests | Passed, 134 (after the fix round) |
+| `npx playwright test tests/e2e/a48b-reports.spec.ts` | Passed, 11 (after the fix round, fresh build) |
+| `npx playwright test tests/e2e/a50-settings.spec.ts` | Passed, 2 (after its query was made precise) |
+| CI on PR 187 | The first run (`a3b46aa4`) failed in `a50-settings.spec.ts:197`; fixed (below); the final head: see the PR |
 
 ## Defects
-None recorded yet (the review round has not run).
+- Review round (2026-12-12): the composite "Nothing was saved. Choose …" lines stayed English in Español (fixed: one word row each); the idempotency key rules and a failed write were untested (fixed: pure `attemptFor`/`attemptAfter` with unit tests, and an e2e with a 500 that keeps the key on a retry and makes a new one after an edit); a save finishing after its sheet was closed could close the next sheet (fixed: a sheet epoch; an e2e fails without it). Nits kept: server messages show in English; the document picker reads the capped list; the default day is fixed at mount; an empty log has no empty line.
+- CI (2026-12-12): `a50-settings.spec.ts:197` searched the Words pane for "paper" and expected a paperwork row among the first 25 matches sorted by key; this PR's word rows that mention paperwork sort ahead of the `paper.*` rows and crowded it out. The test now searches by a `paper.*` row's own wording (same assertions, same refusal check).

@@ -3,6 +3,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { memberNames } from "./agreements";
+import { documentsOfJob } from "./documents";
 import { type Action, type Actor, can, HttpError, mayListPhotos } from "./authorize";
 import { type Handler, idParam } from "./http";
 import { mayOpenProjectFile } from "./job-documents";
@@ -187,20 +188,27 @@ export async function overviewOf(c: pg.PoolClient, actor: Actor, projectId: stri
     const nm = await memberNames(c, rows.map((r) => r.created_by));
     for (const r of rows) if (await mayOpenProjectFile(c, actor, projectId, r.kind, r.created_by)) files.push({ id: r.id, kind: r.kind, fileName: r.file_name, by: nm.get(r.created_by) ?? null, at: r.created_at.toISOString() });
   }
-  const docs: Array<{ id: string; kind: string; label: string; state: string; href: string }> = [];
+  // A32: a row carries `documentId` (the stored document's id, as GET /api/documents/:id opens it) when the viewer would open it for this person; a row it would not open keeps its old PDF href only.
+  const openable = new Set((await documentsOfJob(c, actor, projectId)).map((d) => d.id));
+  const docs: Array<{ id: string; kind: string; label: string; state: string; href: string; documentId?: string }> = [];
+  const add = (d: { id: string; kind: string; label: string; state: string; href: string }, documentId: string | null) => docs.push(documentId && openable.has(documentId) ? { ...d, documentId } : d);
   if (!gc && f.own) {
     if (seeAmounts) {
-      for (const r of (await c.query<{ id: string; number: number; state: string }>("select v.id, v.number, v.state::text from estimate_version v where v.project_id = $1 and exists (select 1 from estimate_document d where d.version_id = v.id) order by v.number", [projectId])).rows)
-        docs.push({ id: r.id, kind: "Quote", label: `Quote v${r.number}`, state: r.state, href: `/api/quote-versions/${r.id}/document.pdf` });
-      for (const r of (await c.query<{ id: string; kind: string; state: string }>("select a.id, d.kind, a.state::text from agreement_document d join agreement a on a.id = d.agreement_id where a.project_id = $1 order by d.created_at, d.id", [projectId])).rows)
-        docs.push({ id: r.id, kind: r.kind === "contract" ? "Contract" : r.kind === "notice" ? "Notice of cancellation" : "Execution record", label: r.kind, state: r.state, href: `/api/agreements/${r.id}` });
+      for (const r of (await c.query<{ id: string; number: number; state: string; document_id: string | null }>(
+        `select v.id, v.number, v.state::text, (select d.id from estimate_document d where d.version_id = v.id order by d.created_at desc, d.id limit 1) as document_id
+           from estimate_version v where v.project_id = $1 and exists (select 1 from estimate_document d where d.version_id = v.id) order by v.number`,
+        [projectId],
+      )).rows)
+        add({ id: r.id, kind: "Quote", label: `Quote v${r.number}`, state: r.state, href: `/api/quote-versions/${r.id}/document.pdf` }, r.document_id);
+      for (const r of (await c.query<{ id: string; kind: string; state: string; document_id: string }>("select a.id, d.kind, a.state::text, d.id as document_id from agreement_document d join agreement a on a.id = d.agreement_id where a.project_id = $1 order by d.created_at, d.id", [projectId])).rows)
+        add({ id: r.id, kind: r.kind === "contract" ? "Contract" : r.kind === "notice" ? "Notice of cancellation" : "Execution record", label: r.kind, state: r.state, href: `/api/agreements/${r.id}` }, r.document_id);
     }
     for (const r of (await c.query<{ id: string; kind: string }>("select id, kind from closeout_document where project_id = $1 order by created_at, id", [projectId])).rows)
-      docs.push({ id: r.id, kind: r.kind === "warranty" ? "Warranty" : "Completion certificate", label: r.kind, state: "stored", href: `/api/closeout-documents/${r.id}/document.pdf` });
+      add({ id: r.id, kind: r.kind === "warranty" ? "Warranty" : "Completion certificate", label: r.kind, state: "stored", href: `/api/closeout-documents/${r.id}/document.pdf` }, r.id);
   }
   if (owner) {
     for (const r of (await c.query<{ id: string; kind: string }>("select id, kind from payment_document where project_id = $1 order by created_at, id", [projectId])).rows)
-      docs.push({ id: r.id, kind: r.kind, label: r.kind, state: "stored", href: `/api/payment-documents/${r.id}/pdf` });
+      add({ id: r.id, kind: r.kind, label: r.kind, state: "stored", href: `/api/payment-documents/${r.id}/pdf` }, r.id);
   }
 
   // the live model record

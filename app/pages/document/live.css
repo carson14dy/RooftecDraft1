@@ -1,0 +1,2 @@
+/* A32: the chip is drawn only for a stored document (a printed-on-request kind has none). The board's own sheet (styles/pages/Document.css) is generated and has no empty chip. */
+.pg-chip.is-none{display:none}

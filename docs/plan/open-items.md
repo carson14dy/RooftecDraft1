@@ -377,3 +377,15 @@ Questions for Carson:
    **Answered by Carson, 2026-12-10: "2.no, he can read it if he wants but cant change some stuff".** So the General contractor keeps reading call notes and typed text; his lead writes stay refused. No code change. Closed.
 
 Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads the office outlet context as a `Bag` (`useOutletContext<Bag>()`), while `app/routes/_office.tsx` passes `{ bag, m, ...openers }`. The Pipeline therefore reads the context object, not the frame bag, for its shell values.
+
+## A32 screen (2026-12-12)
+
+Open items (for Carson unless noted):
+
+1. **Constant IDs on stored agreements and execution records:** their terms lines print constant IDs, e.g. "(CLK-11)", against the "no constant ID on a customer document" rule. Fixing it needs a template change that moves stored fingerprints, and golden values need Carson's sign-off. The A32 test names those two kinds and fails if another kind gains an ID.
+2. **Certificates and warranties for Sales, the Project manager and Crew:** the engine holds them back (`heldBack`), while the design lets Sales and the Project manager open them. The screen followed the engine.
+3. **The viewer is narrower than the old per-kind routes for the Project manager and Sales** on permit, insurance-paper and "other" job files (the W34 rule, asked on top of the photo right). The cells are named in `OLD_ROUTE_DIFFERS`.
+4. **Send by email and Send by text:** drawn, held until the send sheet (P-31) exists.
+5. **The paper region does not match the design's drawn blocks** (headings, tables, totals). The paper shows the stored file's own lines (coordinator decision a, 2026-12-12). "Screen done for every document kind" is not met.
+6. **The General contractor's certificate and warranty show the customer's own name and the job address,** as the old route did. This is the customer's name, not an owner of record.
+7. **Local only:** `tests/integration/a28-job-files.test.ts`, "round-trips the name…", fails in this container identically on main (an en-dash file name, 400). Not caused by A32; CI is the record.

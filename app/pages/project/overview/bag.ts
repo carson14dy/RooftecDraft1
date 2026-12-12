@@ -270,9 +270,17 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     const name = f.fileName || kindWord;
     return { name, line: `${kindWord} · added by ${f.by ?? t("not recorded")}, ${momentText(f.at, zone)}`, note: "" };
   });
+  // A32: a document the app stores opens on its own page, /documents/<document id>?from=…. The closeout and payment rows carry the document's own id; a quote's and an
+  // agreement's row carries the version's or the agreement's id, so they open there only when the server names the document (`documentId`), and otherwise keep their old link.
+  const OWN_ID = new Set(["Warranty", "Completion certificate", "invoice", "receipt", "credit_memo"]);
+  const docHref = (d: { id: string; kind: string; href: string }) => {
+    const named = (d as { documentId?: string }).documentId;
+    const id = named ?? (OWN_ID.has(d.kind) ? d.id : "");
+    return id ? `/documents/${encodeURIComponent(id)}?from=${encodeURIComponent("Survey2-Project")}` : "";
+  };
   const docs = o.docs.map((d) => ({
     label: d.kind === "Quote" ? d.label : d.kind,
-    href: ["Contract", "Notice of cancellation", "Execution record"].includes(d.kind) ? tabHref("agreement") : d.href,
+    href: docHref(d) || (["Contract", "Notice of cancellation", "Execution record"].includes(d.kind) ? tabHref("agreement") : d.href),
     state: d.state, rec: "", hasRec: false, send: false, sendAria: "", go: noop,
   }));
   const ff = ui.fileForm;

@@ -430,6 +430,17 @@ async function loadOrders(c: pg.PoolClient, where: string, params: unknown[]): P
   return { orders, lines, events, costs, receipts, suppliers };
 }
 
+/** The yard's pick list of one order, from its stored lines (A32: the pick-list route and the document viewer read it here). */
+export async function pickListOfOrder(c: pg.PoolClient, id: string) {
+  const data = await loadOrders(c, "o.id = $1", [id]);
+  const order = data.orders[0];
+  if (!order) throw new HttpError(404, "not_found", "Not found.");
+  return pickListFromLines(
+    data.lines.map((l) => ({ key: l.line_key, label: l.label, sku: l.sku, unit: l.unit, units: l.ordered_n === null ? unknown(l.quantity_unknown_reason ?? "the quantity is not known") : known(l.ordered_n) })),
+    order.warnings,
+  );
+}
+
 /**
  * What was paid on a line, beside its pricebook price (which this never changes). paid: the purchases' units times the price paid,
  * unknown while any purchase has no price paid (never zero), "not purchased" with no purchase. pricePaidDiffers: some entered price
@@ -1435,16 +1446,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       }
     };
 
-  async function pickListOf(req: Request, c: pg.PoolClient) {
-    const id = idParam(req);
-    const data = await loadOrders(c, "o.id = $1", [id]);
-    const order = data.orders[0];
-    if (!order) throw new HttpError(404, "not_found", "Not found.");
-    return pickListFromLines(
-      data.lines.map((l) => ({ key: l.line_key, label: l.label, sku: l.sku, unit: l.unit, units: l.ordered_n === null ? unknown(l.quantity_unknown_reason ?? "the quantity is not known") : known(l.ordered_n) })),
-      order.warnings,
-    );
-  }
+  const pickListOf = (req: Request, c: pg.PoolClient) => pickListOfOrder(c, idParam(req));
 
   api.get("/material-orders/:id/pick-list.pdf", bytesRoute("material.read", async (req, c) => ({ bytes: renderPickListPdf(await pickListOf(req, c)), type: "application/pdf", name: "pick-list.pdf" })));
   api.get("/material-orders/:id/pick-list.csv", bytesRoute("material.read", async (req, c) => ({

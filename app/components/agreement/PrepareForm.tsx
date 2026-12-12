@@ -72,7 +72,7 @@ export function PrepareForm({ page, onDone }: Props) {
   const blocked = [
     ...(versions.length === 0 ? ["No approved, issued or accepted quote version: approve a version on the Quote page first."] : []),
     ...(missing.length > 0 ? ["Set the company's legal name and address first (S49): the notice of cancellation must give them."] : []),
-    ...(phoneMissing ? ["Company phone: not set. Set it first (S49): the notice of cancellation must give it."] : []),
+    ...(phoneMissing ? ["Company phone: not set. Set it in Settings, Company (S49): the notice of cancellation must give it."] : []),
     ...(page.company.timeZoneMatches ? [] : [`The company's time zone (${page.company.timeZone}) is not the rules pack's (CLK-1).`]),
     ...(page.contacts.length === 0 ? ["No owner or signer contact on this project."] : []),
   ];

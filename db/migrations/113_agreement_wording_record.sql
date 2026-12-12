@@ -17,7 +17,8 @@ alter table agreement_document add constraint kind_schema check (
   or (kind = 'notice' and schema in ('rooftec.cancellation-notice/1', 'rooftec.cancellation-notice/2'))
   or (kind = 'execution_record' and schema = 'rooftec.execution-record/1'));
 alter table agreement_document add constraint notice_2_wording check (
-  schema <> 'rooftec.cancellation-notice/2' or (wording_record is not null and jsonb_array_length(wording_record) > 0));
+  schema <> 'rooftec.cancellation-notice/2'
+  or (case when jsonb_typeof(wording_record) = 'array' then jsonb_array_length(wording_record) > 0 else false end));
 alter table agreement_document add constraint notice_1_no_wording check (
   schema <> 'rooftec.cancellation-notice/1' or wording_record is null);
 -- The contract and the execution record are still printed by the line renderer (until A33b2 and A33b3): no wording record.

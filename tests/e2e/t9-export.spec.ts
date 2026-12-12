@@ -68,3 +68,21 @@ test("the Owner sees the backup notice and downloads the records with the photo 
     await ctx.close();
   }
 });
+
+// A48b: the same export from the Reports page's Exports section ("Export records and photos…"): one part downloads at once, as the zip that opens without Rooftec.
+test("the Owner runs the records export from Reports", async ({ browser }) => {
+  const ctx = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.89.0.2" }, acceptDownloads: true });
+  try {
+    const page = await ctx.newPage();
+    await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+    expect((await ctx.request.post("/api/auth/sign-in/email", { data: { email, password }, headers: { origin: new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:3100").origin } })).ok()).toBe(true);
+    await page.goto("/reports#exports");
+    await expect(page.getByRole("heading", { name: "Exports", level: 2 })).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export records and photos…" }).click()]);
+    expect(download.suggestedFilename()).toMatch(/^rooftec-export-e2e-export-roofing-\d{4}-\d{2}-\d{2}\.zip$/);
+    const files = unzipSync(new Uint8Array(readFileSync((await download.path())!)));
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(["manifest.json", "records-summary.pdf", "SHA256SUMS", "README.txt"]));
+  } finally {
+    await ctx.close();
+  }
+});

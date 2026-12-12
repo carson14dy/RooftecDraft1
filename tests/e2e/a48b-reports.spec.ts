@@ -1,0 +1,348 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+import { type APIRequestContext, type Browser, type Page, expect, request as apiRequest, test } from "@playwright/test";
+import pg from "pg";
+
+// A48b: /reports on the live app, on a seeded job: an executed agreement (its signing windows running), a payment schedule and an invoice nobody has paid.
+// The Owner opens /reports; the paperwork dates, the receivables, the unpaid invoices by age (counts), the margin
+// (unknown, with its reason) and the two timers draw from the server's answers, with none of the design's sample. With the revenue switch off there is no
+// receivables total row and the CPA export says totals are off; with it on, the total row draws and the CSV downloads. Sales, the Project manager and the
+// General contractor with no Reports level see the permission panel; a member with a stored Reports Read sees the Sales board (the dates, every other
+// section "Owner only."); Crew are sent to their phone. Synthetic data only. Needs DATABASE_URL.
+test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
+test.describe.configure({ mode: "serial", timeout: 240_000 });
+test.use({ actionTimeout: 15_000 });
+
+const RUN = 1 + Math.floor(Math.random() * 250);
+const client = (n: number) => ({ "x-forwarded-for": `10.99.${n}.${RUN}` });
+const stamp = Date.now();
+
+interface Login { email: string; password: string }
+let baseURL = "";
+let owner: Login;
+const who: Record<"sales" | "pm" | "gc" | "crew" | "salesRead", Login> = {} as never;
+let ownerApi: APIRequestContext;
+let ownerUserId = "";
+let db: pg.Pool;
+let projectId = "";
+let agreementId = "";
+let jobNumber = "";
+const DEPOSIT = "3000.00";
+
+async function call(method: "GET" | "POST" | "PATCH", path: string, data?: unknown) {
+  const res = await ownerApi.fetch(path, { method, data });
+  return { status: res.status(), body: await res.json() };
+}
+async function ok(method: "GET" | "POST" | "PATCH", path: string, data?: unknown, expected = 201) {
+  const r = await call(method, path, data);
+  expect(r.status, `${method} ${path}: ${JSON.stringify(r.body)}`).toBe(expected);
+  return r.body;
+}
+const centralDay = (days = 0): string => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(Date.now() + days * 86_400_000)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+};
+
+/** In the test database only: the triggers set aside for one transaction, as tests/integration does. */
+async function inTestDb(sql: string, params: unknown[] = []) {
+  const c = await db.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local session_replication_role = replica");
+    await c.query(sql, params);
+    await c.query("commit");
+  } catch (error) {
+    await c.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
+/** A Project with one synthetic owner contact, a measured roof and an approved typed price. */
+async function approvedProject() {
+  const n = (stamp % 1000) * 10 + 480;
+  const created = await ok("POST", "/api/projects", {
+    idempotencyKey: randomUUID(), workType: "replacement", leadSource: "referral", nextAction: "Agreement", nextActionDue: "2026-12-20",
+    contact: { name: "Reports Example", phone: "605-555-0481", consentText: true, email: `reports.${n}@example.test`, consentEmail: true },
+    property: { addressLine: `${n} Ledger Ave`, city: "Sioux Falls", lat: 43.55, lng: -96.74, locationSource: "manual_pin" },
+  });
+  const id = created.project.id as string;
+  const m = await ok("GET", `/api/projects/${id}/measurements`, undefined, 200);
+  const house = (await ok("POST", `/api/properties/${m.property.id}/structures`, { name: "House", kind: "house" })).id as string;
+  const sec = (await ok("POST", `/api/structures/${house}/sections`, { name: "A main", pitch: "6.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", stories: 1, layers: 1, system: "asphalt_shingle" })).id as string;
+  await ok("POST", `/api/projects/${id}/measurements`, { kind: "roof_area", sectionId: sec, value: "2500", method: "sloped_area_on_roof", source: "synthetic tape" });
+  const v = (await ok("POST", `/api/projects/${id}/quote-versions`, { idempotencyKey: randomUUID(), expectedHeadVersionId: null, pricing: { mode: "final-entered", total: "9250.00" } })).version as { id: string };
+  const d = await ok("GET", `/api/quote-versions/${v.id}`, undefined, 200);
+  await ok("POST", `/api/quote-versions/${v.id}/approve`, { revision: d.version.revision, snapshotSha256: d.hashes.snapshotSha256 }, 200);
+  return id;
+}
+
+/** An executed agreement (signed paper, oral notice): its signing windows are running. */
+async function executedAgreement(): Promise<{ projectId: string; agreementId: string }> {
+  const id = await approvedProject();
+  const page0 = await ok("GET", `/api/projects/${id}/agreement`, undefined, 200);
+  const contact = page0.contacts[0] as { projectContactId: string; contactId: string; points: { id: string; kind: string }[] };
+  const versionId = page0.eligibleVersions[0].id as string;
+  const prepared = await ok("POST", `/api/quote-versions/${versionId}/agreements`, { idempotencyKey: randomUUID(), signers: [{ projectContactId: contact.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf", ownerCheck: { source: "county_record", on: "2026-11-02" } });
+  const agreement = prepared.agreement as { id: string; versionId: string; hashes: { contract: string; notice: string } };
+  await ok("POST", `/api/contacts/${contact.contactId}/erecords-consent`, { idempotencyKey: randomUUID(), projectId: id, channel: "sms", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" });
+  const phone = contact.points.find((p) => p.kind === "phone")!;
+  const queued = await ok("POST", "/api/deliveries", { idempotencyKey: randomUUID(), mode: "manual", purpose: "agreement", versionId, agreementId: agreement.id, recipients: [{ projectContactId: contact.projectContactId, channel: "sms_carson_phone", contactPointId: phone.id }], linkExpiresOn: centralDay(7) });
+  const d = queued.deliveries[0] as { id: string };
+  const handed = await ok("POST", `/api/deliveries/${d.id}/handoff`, {}, 200);
+  await ok("POST", `/api/deliveries/${d.id}/outcome`, { outcome: "sent", sentAt: new Date().toISOString(), revision: handed.delivery.revision }, 200);
+  const bytes = Buffer.from(`%PDF-1.4\n% synthetic signed paper ${randomBytes(6).toString("hex")}\n%%EOF\n`, "latin1");
+  const up = await ownerApi.fetch(`/api/agreements/${agreement.id}/returns?purpose=signature`, { method: "POST", data: bytes, headers: { "content-type": "application/pdf", "x-rooftec-sha256": createHash("sha256").update(bytes).digest("hex") } });
+  expect([200, 201], `upload ${up.status()}`).toContain(up.status());
+  const now = new Date().toISOString();
+  const sig = await ok("POST", `/api/agreements/${agreement.id}/signatures`, { idempotencyKey: randomUUID(), projectContactId: contact.projectContactId, method: "pdf_returned", returnedFileId: (await up.json()).file.id, signedAtStated: now, noticeAcknowledgedAt: now, contractSha256: agreement.hashes.contract, noticeSha256: agreement.hashes.notice });
+  const noticed = await ok("POST", `/api/agreements/${agreement.id}/oral-notice`, { givenAt: new Date(Date.now() - 1000).toISOString(), givenBy: ownerUserId, revision: sig.agreement.revision }, 200);
+  await inTestDb("update estimate_version set hold_days = 30, valid_until = (now() at time zone 'America/Chicago')::date + 30 where id = $1", [agreement.versionId]);
+  await ok("POST", `/api/agreements/${agreement.id}/execute`, { idempotencyKey: randomUUID(), revision: noticed.agreement.revision, executedCopyTo: [{ projectContactId: contact.projectContactId, channel: "in_person" }] }, 200);
+  return { projectId: id, agreementId: agreement.id };
+}
+
+test.beforeAll(async ({ baseURL: base }) => {
+  baseURL = base!;
+  db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  owner = { email: `a48b-owner-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-pass` };
+  const out = execFileSync("node", ["server/cli.js", "bootstrap", "--company", "E2E A48b Roofing", "--email", owner.email, "--name", "A48b Owner"], { env: { ...process.env, NODE_ENV: "production" }, encoding: "utf8" });
+  const anon = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(1) } });
+  expect((await anon.post("/api/auth/reset-password", { data: { token: out.trim().split("\n").at(-1)!, newPassword: owner.password } })).ok()).toBe(true);
+  ownerApi = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL, ...client(2) } });
+  expect((await ownerApi.post("/api/auth/sign-in/email", { data: owner })).ok()).toBe(true);
+  ownerUserId = (await ok("GET", "/api/me", undefined, 200)).userId as string;
+  const company = await ok("GET", "/api/company", undefined, 200);
+  await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
+  const invite = async (key: keyof typeof who, role: "general_contractor" | "estimator" | "project_manager" | "crew"): Promise<string> => {
+    const login = { email: `a48b-${key}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${key}` };
+    const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A48b ${key}`, role } });
+    expect(res.status()).toBe(201);
+    const invited = await res.json();
+    expect((await anon.post("/api/auth/reset-password", { data: { token: invited.setPasswordToken, newPassword: login.password } })).ok()).toBe(true);
+    who[key] = login;
+    return invited.member.id as string;
+  };
+  await invite("sales", "estimator");
+  await invite("pm", "project_manager");
+  await invite("gc", "general_contractor");
+  await invite("crew", "crew");
+  // A second Sales person with a stored Reports Read: the Sales board.
+  const readId = await invite("salesRead", "estimator");
+  await ok("POST", "/api/permissions/members", { membershipId: readId, area: "reports", level: "read" });
+  await anon.dispose();
+
+  ({ projectId, agreementId } = await executedAgreement());
+  jobNumber = `P-${(await db.query<{ job_number: number }>("select job_number from project where id = $1", [projectId])).rows[0]!.job_number}`;
+  // A payment schedule of three, and the deposit invoiced: 3,000.00 is unpaid.
+  await ok("POST", `/api/agreements/${agreementId}/payment-schedules`, { idempotencyKey: randomUUID(), deposit: DEPOSIT, progress: "3000.00", final: "3250.00", dueUpon: { deposit: "At signing", progress: "At material delivery", final: "At completion" } });
+  await ok("POST", `/api/agreements/${agreementId}/invoices`, { idempotencyKey: randomUUID(), installment: "deposit" });
+  // The first contact on the job was stored two hours after the inquiry (the timers read stored events only).
+  await inTestDb("update project set inquiry_received_at = now() - interval '2 days', first_contact_at = now() - interval '2 days' + interval '9 minutes' where id = $1", [projectId]);
+});
+
+test.afterAll(async () => {
+  await ownerApi?.dispose();
+  await db?.end();
+});
+
+async function signedIn(browser: Browser, login: Login, n: number) {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, extraHTTPHeaders: client(n), timezoneId: "America/Chicago", acceptDownloads: true });
+  const res = await ctx.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL } });
+  expect(res.ok(), `sign-in ${res.status()}`).toBe(true);
+  const page = await ctx.newPage();
+  await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+  return { ctx, page };
+}
+
+const main = (page: Page) => page.locator("main");
+const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Report sections" }).getByRole("link", { name, exact: true });
+
+/** The design's sample strings for this board: none may reach the live page. */
+const SAMPLE = ["Carson DeYoung", "Saturday, November 14", "As of 10:12 am", "P-1039", "P-1036", "P-1032", "P-1041", "Lindgren", "skylight flashing kits", "Nightly count", "Since Oct 20", "$23,400", "incomplete: a cost is unknown"];
+async function noSample(page: Page) {
+  const text = await page.evaluate(() => (document.querySelector("main") as HTMLElement).innerText);
+  for (const s of SAMPLE) expect(text, s).not.toContain(s);
+}
+
+test("the Owner opens Reports and reads the seeded job's dates, receivables, ages, margin and timers; totals off", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 3);
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  try {
+    // The pinned shell has no Reports item in its sidebar, and the Dashboard's own links to Reports stay off (pgReportsOn, app/pages/dashboard/bag.ts):
+    // the page is reached by its address until a task turns one of them on. The shell's own link resolves to it (tests/unit/shell-links.test.ts).
+    await page.goto("/reports");
+    await expect(page).toHaveURL(/\/reports$/);
+    await expect(page).toHaveTitle("Reports and exports · Rooftec");
+    await expect(page.getByRole("heading", { name: "Reports and exports" })).toBeVisible();
+
+    // Paperwork dates: the executed agreement's two signing windows, with the job and its source. No design header line, no sample row.
+    const dates = main(page).locator('[data-s="dates"]');
+    await expect(dates.locator("tbody tr", { hasText: "SD signing window ends" })).toContainText(jobNumber);
+    await expect(dates.locator("tbody tr", { hasText: "FTC cancellation window ends" })).toContainText(jobNumber);
+    await expect(dates.locator("tbody tr", { hasText: "SD signing window ends" }).getByRole("link", { name: "Agreement" })).toHaveAttribute("href", `/projects/${projectId}/agreement`);
+    await expect(main(page).locator(".pg-hd .pg-hdt > p")).toBeHidden();
+    await noSample(page);
+
+    // Receivables: the job's unpaid deposit, no total row while the switch is off, and the off line.
+    await tab(page, "Receivables by job").click();
+    await expect(page).toHaveURL(/#receivables$/);
+    const rec = main(page).locator('[data-s="receivables"]');
+    const row = rec.locator("> .pg-tw tbody tr", { hasText: jobNumber });
+    await expect(row).toContainText("$3,000.00");
+    await expect(row.getByRole("link", { name: jobNumber })).toHaveAttribute("href", `/projects/${projectId}/payments`);
+    await expect(rec.locator("> .pg-tw tfoot")).toHaveCount(0);
+    await expect(rec).toContainText("Company totals are off for your role.");
+    // The columns with no source are not drawn; only the job and Outstanding are.
+    await expect(rec.locator("> .pg-tw thead th:visible")).toHaveText(["Job", "Outstanding"]);
+    // Unpaid invoices by age: counts, one total row of counts, no dollars.
+    const ages = rec.locator('[data-s="aging"]');
+    await expect(ages.locator("tfoot")).toContainText("1 invoice");
+    await expect(ages.locator("tfoot")).not.toContainText("$");
+    await noSample(page);
+
+    // Margin: unknown with its reason, never $0.
+    await tab(page, "Margin by job").click();
+    const mar = main(page).locator('[data-s="margin"]');
+    const mrow = mar.locator("tbody tr", { hasText: jobNumber });
+    await expect(mrow).toContainText("Margin unknown:");
+    await expect(mrow).toContainText("$9,250.00");
+    await expect(mar.locator("tfoot")).toHaveCount(0);
+    await expect(mar).not.toContainText("$0.00");
+    await noSample(page);
+
+    // Speed and quality: the two timers, from stored events.
+    await tab(page, "Speed and quality").click();
+    const q = main(page).locator('[data-s="quality"]');
+    await expect(q.locator("tr", { hasText: "Median inquiry to first contact" })).toContainText(/\d+(\.\d)? min \(1 lead\)/);
+    await expect(q.locator("tr", { hasText: "Arrival on site to approved document" })).toContainText("unknown: no events yet");
+    await expect(q.locator(".pg-sub2:visible")).toHaveCount(0);
+    await q.locator("tr", { hasText: "Median inquiry to first contact" }).getByRole("button", { name: /Open how it is counted/ }).click();
+    await expect(page.locator('[data-sh-pop="PG-FIG"]')).toContainText("Median inquiry to first contact");
+    await page.keyboard.press("Escape");
+    await noSample(page);
+
+    // Exports with the switch off: the CPA export says totals are off, and nothing downloads.
+    await tab(page, "Exports").click();
+    await expect(main(page).locator('[data-s="exports"] .pg-exl > li:visible')).toHaveCount(2);
+    await main(page).getByRole("button", { name: "Export CSV", exact: true }).first().click();
+    await expect(main(page).getByRole("alert").filter({ hasText: "Company totals are off for your role." })).toBeVisible();
+    await noSample(page);
+    // Door counts have no source: no Canvass tab, and the address #canvass lands on the dates.
+    await expect(tab(page, "Canvass")).toHaveCount(0);
+    expect(problems).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("with the revenue switch on, the receivables total row draws and the CPA CSV downloads", async ({ browser }) => {
+  await ok("POST", "/api/company/revenue-switch", { role: "owner_admin", on: true, confirmed: true }, 200);
+  const { ctx, page } = await signedIn(browser, owner, 4);
+  try {
+    await page.goto("/reports#receivables");
+    const rec = main(page).locator('[data-s="receivables"]');
+    await expect(rec.locator("> .pg-tw tfoot")).toHaveCount(1);
+    await expect(rec.locator("> .pg-tw tfoot")).toContainText("All jobs");
+    // The total is the server's company sum (this company's one receivable); unknown stays unknown, never $0.
+    await expect(rec.locator("> .pg-tw tfoot")).toContainText(/\$[\d,]+\.\d\d|unknown/);
+    await expect(rec).not.toContainText("Company totals are off for your role.");
+    await expect(rec.locator("> .pg-tw tfoot td:visible")).toHaveCount(1);
+    await noSample(page);
+
+    // The CPA export: From and To, fetched, downloaded as the server names it.
+    await tab(page, "Exports").click();
+    const ledger = main(page).locator("section", { hasText: "Lists as CSV" });
+    await ledger.locator("#pg-own-from").fill(centralDay(-30));
+    await ledger.locator("#pg-own-to").fill(centralDay(1));
+    const [csv] = await Promise.all([page.waitForEvent("download"), ledger.getByRole("button", { name: "Export CSV", exact: true }).first().click()]);
+    expect(csv.suggestedFilename()).toBe(`cpa-export-${centralDay(-30)}-to-${centralDay(1)}.csv`);
+    const text = readFileSync((await csv.path())!, "utf8");
+    expect(text.split("\r\n")[0]).toContain("job");
+    await expect(ledger.getByRole("alert")).toContainText("The CPA export was downloaded.");
+    // From after To is said and nothing is fetched.
+    await ledger.locator("#pg-own-from").fill(centralDay(2));
+    await ledger.getByRole("button", { name: "Export CSV", exact: true }).first().click();
+    await expect(ledger.getByRole("alert")).toContainText("From is on or before To.");
+    // A list as CSV.
+    const [list] = await Promise.all([page.waitForEvent("download"), ledger.getByRole("button", { name: "Export the Jobs list as CSV" }).click()]);
+    expect(list.suggestedFilename()).toBe("index-jobs.csv");
+    expect(readFileSync((await list.path())!, "utf8")).toContain(jobNumber);
+  } finally {
+    await ctx.close();
+    await ok("POST", "/api/company/revenue-switch", { role: "owner_admin", on: false }, 200);
+  }
+});
+
+test("Sales, the Project manager and the General contractor with no Reports level see the permission panel; Crew are sent to their phone", async ({ browser }) => {
+  for (const [i, key] of (["sales", "pm", "gc"] as const).entries()) {
+    const { ctx, page } = await signedIn(browser, who[key], 10 + i);
+    try {
+      await page.goto("/reports");
+      await expect(page.getByRole("heading", { name: "Reports are for the Owner." })).toBeVisible();
+      await expect(page.locator(".kit-perm")).toContainText("Your own work is on the Dashboard.");
+      await expect(page.locator('[data-s]')).toHaveCount(0);
+      expect((await page.request.get("/api/receivables/by-job")).status(), key).toBe(403);
+      expect((await page.request.get("/api/margin/by-job")).status(), key).toBe(403);
+    } finally {
+      await ctx.close();
+    }
+  }
+  const { ctx, page } = await signedIn(browser, who.crew, 14);
+  try {
+    await page.goto("/reports");
+    await expect(page).toHaveURL(/\/crew/);
+    expect((await page.request.get("/api/receivables/by-job")).status()).toBe(403);
+    expect((await page.request.get("/api/reports/cpa-export.csv?from=2026-01-01&to=2026-12-31")).status()).toBe(403);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("a member with a stored Reports Read sees the Sales board: the dates, and Owner only on every other section", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, who.salesRead, 15);
+  try {
+    await page.goto("/reports");
+    const dates = main(page).locator('[data-s="dates"]');
+    await expect(dates.locator("tbody tr", { hasText: "SD signing window ends" })).toContainText(jobNumber);
+    // No amount anywhere on the Sales board.
+    await expect(main(page)).not.toContainText("$");
+    for (const name of ["Receivables by job", "Margin by job", "Exports"]) {
+      await tab(page, name).click();
+      await expect(main(page).getByRole("heading", { name: "Owner only." })).toBeVisible();
+      await expect(main(page).locator("table")).toHaveCount(0);
+    }
+    await tab(page, "Speed and quality").click();
+    await expect(main(page).getByRole("heading", { name: "Owner only." })).toBeVisible();
+    await expect(main(page).locator("table")).toHaveCount(0);
+    await expect(main(page)).not.toContainText("Median inquiry to first contact");
+    await noSample(page);
+    // The reads behind the Owner's sections refuse this person.
+    expect((await page.request.get("/api/receivables/by-job")).status()).toBe(403);
+    expect((await page.request.get("/api/margin/by-job")).status()).toBe(403);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("in Español the labels read in Spanish, the undrawn parts stay undrawn and a job number is left as it is", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 16);
+  try {
+    expect((await ctx.request.put("/api/me/language", { data: { language: "es" }, headers: { origin: baseURL } })).ok()).toBe(true);
+    await page.goto("/reports#receivables");
+    await expect(page.locator("html")).toHaveAttribute("lang", "es");
+    const rec = main(page).locator('[data-s="receivables"]');
+    await expect(rec.locator("> .pg-tw tbody tr", { hasText: jobNumber })).toContainText("$3,000.00");
+    await expect(rec.locator("> .pg-tw thead th:visible")).toHaveCount(2);
+    await expect(rec.locator('[data-s="aging"] tfoot')).toContainText("1 factura");
+    await expect(main(page).locator(".pg-hd .pg-hdt > p")).toBeHidden();
+    await expect(tab(page, "Cuentas por cobrar por trabajo")).toBeVisible();
+    expect((await ctx.request.put("/api/me/language", { data: { language: "en" }, headers: { origin: baseURL } })).ok()).toBe(true);
+  } finally {
+    await ctx.close();
+  }
+});

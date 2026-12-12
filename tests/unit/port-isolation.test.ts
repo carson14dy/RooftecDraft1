@@ -66,6 +66,10 @@ const LET_IN_MAPS: Record<string, readonly string[]> = {
 const LET_IN_CUSTOMERS: Record<string, readonly string[]> = {
   "app/pages/team/customers/CustomersPage.tsx": ["app/ui/generated/_pages/TeamHub-Customers", "app/ui/generated/_pages/CustomerDrawer"],
 };
+/** A48b: the Reports page draws the generated Reports board's page and popups, by exact file and only from the one file that draws them. */
+const LET_IN_REPORTS: Record<string, readonly string[]> = {
+  "app/pages/reports/ReportsPage.tsx": ["app/ui/generated/_pages/Reports"],
+};
 /** A32: the Document page draws the whole generated Document board (a bare board has no page/after split), by exact file and only from the one file that draws it. */
 const LET_IN_DOCUMENT: Record<string, readonly string[]> = {
   "app/pages/document/Document.tsx": ["app/ui/generated/Document"],
@@ -129,6 +133,7 @@ describe("production code does not import the ported design", () => {
         if (LET_IN_CANVASS[f]?.includes(r)) continue;
         if (LET_IN_CUSTOMERS[f]?.includes(r)) continue;
         if (LET_IN_DOCUMENT[f]?.includes(r)) continue;
+        if (LET_IN_REPORTS[f]?.includes(r)) continue;
         if (FORBIDDEN.some((re) => re.test(r))) hits.push(`${f}: ${s}`);
       }
     }

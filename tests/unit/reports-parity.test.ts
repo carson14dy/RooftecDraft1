@@ -1,0 +1,117 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it, vi } from "vitest";
+
+import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
+import { reportsValues, type Maybe, type ReportsInput } from "../../app/pages/reports/values";
+import { withInstance } from "../../app/sample/office";
+import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
+import type { Bag } from "../../app/ui/runtime";
+
+// A48b T1: the Reports values builder gives the same keys, with the same item field names, as the design's own logic (Reports.logic.ts, the Owner).
+// The sample render stays on the design logic; this test keeps the two from drifting.
+type ScreenModule = { default: Screen; meta: BoardMeta };
+const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Reports.tsx");
+const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Reports.logic.ts");
+
+async function design(viewAs: string): Promise<Bag> {
+  vi.resetModules();
+  const s = await screens["../../app/ui/generated/Reports.tsx"]!();
+  const l = await logics["../../app/ui/legacy/Reports.logic.ts"]!();
+  const host = new DcHost({ file: "Reports", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs }) });
+  const { bag, error } = host.bag();
+  expect(error, "renderVals").toBeNull();
+  return bag as Bag;
+}
+
+const record: ViewerRecord = {
+  userId: "u1", id: "m1", name: "Test Owner", role: "owner_admin", isOwner: true, language: "en", companyId: "c1", companyName: "Example Roofing", companyRevision: 1,
+  teamId: "t1", teamName: "Team 1", companies: [], teams: [], revenueTotals: true,
+};
+const viewer = viewerFrom(record);
+const known = (cents: string): Maybe => ({ known: true, cents });
+const ready = <T,>(data: T) => ({ state: "ready", data }) as const;
+const base: ReportsInput = {
+  viewer, level: "full", sec: "dates", today: "2026-12-12",
+  paperwork: ready({ rows: [{ kind: "sd_signing", jobId: "j1", jobNumber: "P-1061", label: "SD signing window ends", dueAt: "2026-12-14T20:47:00.000Z", dueDay: "2026-12-14", href: "/projects/j1/agreement" }] }),
+  receivables: ready({ jobs: [{ jobId: "j1", jobNumber: "P-1061", receivable: known("300000") }], outstandingTotal: known("300000") }),
+  ages: ready({ buckets: [{ key: "0-30", label: "0 to 30 days", count: 1 }, { key: "31-60", label: "31 to 60 days", count: 0 }, { key: "61-90", label: "61 to 90 days", count: 0 }, { key: "91+", label: "91 days or more", count: 0 }] }),
+  margin: ready({ jobs: [{ jobId: "j1", jobNumber: "P-1061", contract: known("1000000"), direct: known("380000"), excise: { known: false, cents: null, reason: "x" }, overhead: { known: false, cents: null, reason: "y" }, margin: { known: false, cents: null, reason: "z" } }] }),
+  timers: ready({ rows: [{ jobId: "j1", jobNumber: "P-1061", firstContact: { recorded: true, minutes: 12 }, arrivalToApproval: { recorded: true, minutes: 90 } }] }),
+  ui: { fig: "first-contact" },
+};
+const mine = (sec: ReportsInput["sec"]) => reportsValues({ ...base, sec });
+
+const src = readFileSync("app/ui/generated/_pages/Reports.tsx", "utf8");
+const reads = (s: string, re: RegExp) => new Set((s.match(re) ?? []).map((m) => m.slice(2)));
+/** The field names of an item list: every field any item has. */
+const fields = (xs: Bag[]) => [...new Set(xs.flatMap((x) => Object.keys(x)))].sort();
+
+/** The keys the markup reads for the parts this page draws are in the design's bag and in this one; the Canvass section's (door counts, no source) are not drawn live. */
+const OFF = new Set(["pgDoors", "pgDoorLine", "pgDoorPer"]);
+
+describe("the Reports values builder matches the design logic's keys (A48b)", () => {
+  it("every pg key the board reads is a key the design gives and a key here", async () => {
+    const read = reads(src, /\bv\.(pg\w+)/g);
+    for (const k of OFF) read.delete(k);
+    expect(read.size).toBeGreaterThan(60);
+    const want = await design("owner");
+    const got = mine("dates");
+    expect([...read].filter((k) => !(k in want)), "read but not in the design").toEqual([]);
+    expect([...read].filter((k) => !(k in got)), "read but missing here").toEqual([]);
+  }, 30_000);
+
+  it("every sh and kit key the page reads that this builder sets is the design's name for it", async () => {
+    const want = await design("owner");
+    const got = mine("dates");
+    for (const k of ["shPageOk", "shPageDenied", "shPermTitle", "shPermText", "shPermLink", "shPermHref", "shp", "shCloseBtn", "shScrim", "kitChips"]) {
+      expect(k in want, "design " + k).toBe(true);
+      expect(k in got, k).toBe(true);
+    }
+  }, 30_000);
+
+  it("the item shapes carry the field names the markup reads", async () => {
+    const d = await design("owner");
+    const m = mine("receivables");
+    const s = mine("margin");
+    const q = mine("quality");
+    expect(fields(m.pgRec)).toEqual(expect.arrayContaining(fields(d.pgRec)));
+    // The design draws the two total rows only with Show revenue totals on (its sample has it off): their fields are the ones its logic builds (label and the money or age cells).
+    expect(fields(m.pgRecTot)).toEqual(["collected", "contract", "held", "invoiced", "label", "left", "outstanding", "pending"]);
+    expect(fields(m.pgAgeTot)).toEqual(["b1", "b2", "b3", "b4", "label"]);
+    expect(fields(m.pgRecTot)).toEqual(fields(m.pgRec).filter((k) => k !== "id" && k !== "addr" && k !== "href").concat("label").sort());
+    for (const k of [...fields(m.pgRecTot), ...fields(m.pgAgeTot)]) expect(src, k).toContain(`$t?.${k}`);
+    expect(fields(s.pgMar)).toEqual(expect.arrayContaining(["addr", "contract", "href", "id", "labor", "laborNote", "mat", "matChip", "matKnown", "matNote"]));
+    expect(fields(s.pgMar)).toEqual(fields(d.pgMar));
+    expect(fields(q.pgFigGroups[0].rows)).toEqual(fields(d.pgFigGroups[0].rows).filter((k) => k !== "popValue" && k !== "ev"));
+    expect(fields(q.pgFigGroups)).toEqual(fields(d.pgFigGroups));
+    expect(fields(mine("dates").pgTabs)).toEqual(fields(d.pgTabs));
+    const dd = d.pgDates as Bag[];
+    const md = mine("dates").pgDates as Bag[];
+    for (const k of ["job", "what", "when", "soon", "src", "srcLabel", "isBtn", "isText", "hasChip", "chip", "open"]) {
+      expect(dd.some((r) => k in r), "design pgDates." + k).toBe(true);
+      expect(md.every((r) => k in r), "pgDates." + k).toBe(true);
+    }
+    // The how-it-is-counted popup: every field the markup reads of pgFd is there when a figure is open, and the design's own pgFd (none open) has its four.
+    const fdRead = [...new Set([...src.matchAll(/v\.pgFd\?\.(\w+)/g)].map((x) => x[1]!))];
+    expect(fdRead.filter((k) => !(k in q.pgFd))).toEqual([]);
+    expect(Object.keys(d.pgFd).filter((k) => !(k in q.pgFd))).toEqual([]);
+  }, 30_000);
+
+  it("the design's words kept: the section names, the figure names and the permission line", async () => {
+    const d = await design("owner");
+    const m = mine("dates");
+    expect(m.pgTabs.map((t: Bag) => t.label)).toEqual(d.pgTabs.map((t: Bag) => t.label).filter((l: string) => l !== "Canvass"));
+    expect(m.pgTabs.map((t: Bag) => t.href)).toEqual(d.pgTabs.map((t: Bag) => t.href).filter((h: string) => h !== "#canvass"));
+    const figs = new Map<string, Bag>(d.pgFigGroups.flatMap((g: Bag) => g.rows as Bag[]).map((r: Bag) => [r.id as string, r]));
+    for (const g of mine("quality").pgFigGroups) {
+      for (const r of g.rows as Bag[]) {
+        const f = figs.get(r.id)!;
+        expect([r.group, r.figure, r.pass], r.id).toEqual([f.group, f.figure, f.pass]);
+        expect(r.how === f.how || r.id === "first-contact", r.id + " how").toBe(true);
+      }
+    }
+    const denied = reportsValues({ ...base, level: "none" });
+    expect(denied.shPermTitle).toBe("Reports are for the Owner.");
+  }, 30_000);
+});

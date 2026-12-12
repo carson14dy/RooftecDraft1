@@ -401,6 +401,7 @@ Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads
 - **Overhead in margin (Carson):** the report takes overhead (PRC-5 % of direct cost) off the margin as the brief reads it; `realizedMargin` (`packages/domain/src/costs.ts:151`) and the plan's test name only the excise. With MNY-4 set and PRC-5 unset the report stays unknown where `realizedMargin` would give a figure.
 - **Excise base (CPA):** the margin's excise is the MNY-4 rate times the contract; the setting's `includeInBase` is not read yet.
 - **A16a whole-route sweep time (coordinator):** `tests/integration/a15-sweeps.test.ts:681` ran 13.1 s in CI on this branch (integration shard, head `ec3c9577`), well under its 30 s limit; in this sandbox it timed out at 30 s on this branch and ran 30,009 ms on main. It grows with every route; a slow runner would trip it first.
+- **W8 count reports are not built (coordinator):** the plan register maps W8 (quotes accepted of quotes approved per person and per source, retired jobs by reason, unpaid invoices by age, door counts per person; counts only, no dollars by a name, no ranking, no location) to A48a, A48b and A42. A48a part 1 built only unpaid invoices by age. The other count routes need no migration and could be a separate engine PR; until then the Reports board keeps their sections off.
 - **Bad-ledger catch is wide (engine lane):** `receivableOf` (`server/reports.ts`) turns a RangeError or TypeError from one agreement's ledger into "ledger cannot be read" for that row; a code bug that throws a TypeError would read the same way rather than failing loudly.
 
 ## A32 screen (2026-12-12)
@@ -414,3 +415,14 @@ Open items (for Carson unless noted):
 5. **The paper region does not match the design's drawn blocks** (headings, tables, totals). The paper shows the stored file's own lines (coordinator decision a, 2026-12-12). "Screen done for every document kind" is not met.
 6. **The General contractor's certificate and warranty show the customer's own name and the job address,** as the old route did. This is the customer's name, not an owner of record.
 7. **Local only:** `tests/integration/a28-job-files.test.ts`, "round-trips the name…", fails in this container identically on main (an en-dash file name, 400). Not caused by A32; CI is the record.
+
+## A48b (screen, 2026-12-12)
+
+- **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
+- **Sections off:** the W8 counts and door counts (no engine route; see A48a's W8 item), the paperwork fix log, the baseline and the review results (A48a part 2), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
+- **Records export in parts:** only part 1 downloads from this page, as from Settings.
+- **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
+- **Sales on Reports (Carson):** the design draws a Sales board, plan :302 says the permission panel; a stored Reports Read gives the design's Sales board, no level gives the panel.
+- **Sample header line before hydration:** the board's sample date line is in the server HTML until hydration hides it, as on Tools and Customers.
+- **Reports Read and the timers:** the design's Sales board draws the person's own first replies; there is no per-person timer answer, so the section reads "Owner only" on a Reports Read.

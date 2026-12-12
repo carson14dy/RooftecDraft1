@@ -79,7 +79,7 @@ export const ACTIONS = [
   "schedule.manage", // schedule entries and work orders: Owner/Admin
   "readiness.read", // readiness facts: Owner/Admin, or an Estimator with the readiness grant (the authorized PM)
   "readiness.sign", // site reviews: the same people as readiness.read (A11 adds the sign-off)
-  "workorder.decide", // Crew accepts or declines its own work order; Owner/Admin on its behalf
+  "workorder.decide", // Crew accepts or declines its own work order; Owner/Admin on its behalf; the General contractor decides his own on a job the count rule lets him write (A36a E2, permissions.md:288)
   "permit.read", // the permit record on a job (1.4g): Owner/Admin and the Estimator role (the Project manager and Sales); the fee still needs cost.read
   "permit.record", // writing the permit record (1.4g): Owner/Admin now; the General contractor joins with A14. "No permit needed" is Owner/Admin only, always
   "material.read", // material orders, pick lists and receipts (A11): Owner/Admin, or an Estimator with the internal-cost grant; prices still need cost.read
@@ -188,7 +188,7 @@ const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
   // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
   estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "customer.read", "customer.stop", "index.read", "calendar.office", "booking.decide"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
-  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price", "hidden.report" /* A30: plan row :283, 2026-12-10; the route and the database hold it to a job assigned to him */],
+  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price", "hidden.report" /* A30: plan row :283, 2026-12-10; the route and the database hold it to a job assigned to him */, "workorder.decide" /* A36a E2: permissions.md:288; the route holds it to the count rule */],
   owner_admin: [],
   crew: [],
 };

@@ -411,22 +411,124 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       for (const m of [w.crewA, w.estimatorA, pm]) expect((await addEntry(m, pid, { crewMemberId: crew1, rescheduleReason: "crew" })).status).toBe(403);
     });
 
-    it("whether the General contractor may decide his own work order (POST /work-orders/:id/decisions): recorded as it stands today", async () => {
+    it("the General contractor decides his own work order (POST /work-orders/:id/decisions): E2 gives him workorder.decide, held to the count rule", async () => {
       const wo = await headWo(jobA.projectId);
       expect(wo).not.toBeNull();
-      const decide = (m: Member, over: Record<string, unknown> = {}) =>
-        w.request(m, "POST", `/api/work-orders/${wo}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Decider", ...over });
-      const res = await decide(gcA);
-      // Today: workorder.decide is held by Crew and the Owner/Admin only, so the General contractor is refused.
-      expect([res.status, res.body.error]).toEqual([403, "forbidden"]);
-      expect(await count("select count(*) as n from work_order_acceptance where work_order_version_id = $1", [wo])).toBe(0);
-      // the Owner decides on behalf of a crew member, and Admin too
-      const onBehalf = await decide(w.ownerA, { crewMemberId: crew2 });
+      const decide = (m: Member, over: Record<string, unknown> = {}, id: string = wo) =>
+        w.request(m, "POST", `/api/work-orders/${id}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Decider", ...over });
+      const accepted = (id: string) => count("select count(*) as n from work_order_acceptance where work_order_version_id = $1", [id]);
+      // without a crew record there is nothing to decide for: 404, as before E2 for any member without one
+      const noRecord = await decide(gcA);
+      expect([noRecord.status, noRecord.body.error]).toEqual([404, "not_found"]);
+      expect(await accepted(wo)).toBe(0);
+      // with a crew record linked to his user, on a job assigned to him: accepted, then (on a second version) rejected with a reason
+      const gcCrew = await crewMember("Synthetic GC Crew A", gcA.userId);
+      const ok = await decide(gcA);
+      expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+      expect(ok.body.decision).toMatchObject({ decision: "accepted", onBehalf: false, crewMemberId: gcCrew });
+      const v2 = await woWrite(w.ownerA, jobA.projectId);
+      expect(v2.status, JSON.stringify(v2.body)).toBe(201);
+      expect((await decide(gcA, { decision: "rejected" }, v2.body.workOrder.id)).status).toBe(400); // a declined work order needs a reason
+      const no = await decide(gcA, { decision: "rejected", reason: "Synthetic: the date does not work" }, v2.body.workOrder.id);
+      expect(no.status, JSON.stringify(no.body)).toBe(201);
+      expect(no.body.decision).toMatchObject({ decision: "rejected", reason: "Synthetic: the date does not work", onBehalf: false });
+      // two General contractors: the one with a crew record but no assignment to the job is refused, and nothing is written
+      await crewMember("Synthetic GC Crew B", gcB.userId);
+      const head = v2.body.workOrder.id as string;
+      const unassigned = await decide(gcB, {}, head);
+      expect([unassigned.status, unassigned.body.error]).toEqual([403, "not_assigned"]);
+      expect(await accepted(head)).toBe(1);
+      // the Owner on behalf, unchanged
+      const onBehalf = await decide(w.ownerA, { crewMemberId: crew2 }, head);
       expect(onBehalf.status, JSON.stringify(onBehalf.body)).toBe(201);
       expect(onBehalf.body.decision).toMatchObject({ onBehalf: true });
-      // the Project manager and Sales are refused too
-      for (const m of [pm, w.estimatorA]) expect((await decide(m)).status).toBe(403);
+      // the Project manager and Sales are refused; Crew is as before (its own record, 201 on an assigned job)
+      for (const m of [pm, w.estimatorA]) expect((await decide(m, {}, head)).status).toBe(403);
+      expect((await decide(pm, {}, head)).body.error).toBe("forbidden");
     });
+
+    it("Crew is unchanged by E2: on its assigned job it reaches the handler (already_decided from buildReady, not 403)", async () => {
+      const e = ready; // crew1 (crewA) is assigned to the ready job
+      const wo = await headWo(e.projectId);
+      const r = await w.request(w.crewA, "POST", `/api/work-orders/${wo}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Crew One" });
+      expect([r.status, r.body.error]).toEqual([409, "already_decided"]); // buildReady already accepted it: the same refusal as before
+    });
+  });
+
+  // ---------- E2: the notices ----------
+
+  describe("E2 notices: work_order_published and readiness_signed (in-app bell only, no amount)", () => {
+    const noticesOf = async (kind: string, subject: string) =>
+      (await w.pool.query<{ user_id: string; payload: Record<string, unknown>; company_id: string }>(
+        "select m.user_id, n.payload, n.company_id from notification n join membership m on m.id = n.membership_id where n.kind = $1 and n.subject_id = $2 order by m.user_id", [kind, subject])).rows;
+    const kindCount = async (kind: string) => count("select count(*) as n from notification where kind = $1", [kind]);
+    const moneyLike = /[$]|\d+\.\d{2}|\bcents?\b|\bamount\b|\bprice\b/i;
+
+    it("a published work order tells the General contractor assigned to the job, once; the Owner who wrote it is told nothing; replay writes no second notice", async () => {
+      const k = key("wo");
+      const before = await kindCount("work_order_published");
+      const head = await headWo(jobA.projectId);
+      const r = await w.request(w.ownerA, "POST", url(jobA.projectId, "work-orders"), { idempotencyKey: k, expectedHeadWorkOrderId: head, notes: ["Synthetic note."] });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      const rows = await noticesOf("work_order_published", r.body.workOrder.id);
+      expect(rows.map((x) => x.user_id)).toEqual([gcA.userId]);
+      expect(JSON.stringify(rows[0]!.payload)).not.toMatch(moneyLike);
+      expect(rows[0]!.payload).toMatchObject({ projectId: jobA.projectId });
+      expect(await kindCount("work_order_published")).toBe(before + 1);
+      // the notice reads on the GC's bell, and nobody else's
+      const bell = await w.request(gcA, "GET", "/api/notifications");
+      expect(bell.status).toBe(200);
+      const item = bell.body.items.find((i: { kind: string }) => i.kind === "work_order_published");
+      expect(item.text).toBe(`A new work order was published for ${item.where}.`);
+      expect(item.text).not.toMatch(moneyLike);
+      // replay by key: the same work order, no second notice
+      const again = await w.request(w.ownerA, "POST", url(jobA.projectId, "work-orders"), { idempotencyKey: k, expectedHeadWorkOrderId: head, notes: ["Synthetic note."] });
+      expect([again.status, again.body.workOrder.id]).toEqual([200, r.body.workOrder.id]);
+      expect(await kindCount("work_order_published")).toBe(before + 1);
+    });
+
+    it("no notice when no General contractor is assigned, and none to another company", async () => {
+      const before = await kindCount("work_order_published");
+      const r = await woWrite(w.ownerA, jobFree.projectId);
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      expect(await kindCount("work_order_published")).toBe(before);
+      expect(await count("select count(*) as n from notification n join membership m on m.id = n.membership_id where n.kind = 'work_order_published' and m.user_id = $1", [w.ownerB.userId])).toBe(0);
+    });
+
+    it("a General contractor who publishes his own work order is told nothing about it (never the actor)", async () => {
+      const before = await kindCount("work_order_published");
+      const r = await woWrite(gcA, jobA.projectId);
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      expect(await kindCount("work_order_published")).toBe(before);
+    });
+
+    it("a readiness sign-off tells each Owner and Admin once, never the person who signed, and no one in another company", async () => {
+      const e = await buildReady();
+      const pid = e.projectId;
+      const g = await readiness(w.ownerA, pid);
+      const k = key("sign");
+      const body = { idempotencyKey: k, expectedFactsSha256: g.body.factsSha256 };
+      const bOwnerBefore = await count("select count(*) as n from notification where company_id = (select company_id from membership where user_id = $1 limit 1)", [w.ownerB.userId]);
+      const before = await kindCount("readiness_signed");
+      const r = await w.request(pm, "POST", url(pid, "readiness-signoffs"), body);
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      const rows = await noticesOf("readiness_signed", r.body.signoff.id);
+      expect(rows.map((x) => x.user_id).sort()).toEqual([w.ownerA.userId, admin.userId].sort());
+      expect(rows.map((x) => x.user_id)).not.toContain(pm.userId);
+      for (const x of rows) expect(JSON.stringify(x.payload)).not.toMatch(moneyLike);
+      expect(await kindCount("readiness_signed")).toBe(before + 2);
+      expect(await count("select count(*) as n from notification where company_id = (select company_id from membership where user_id = $1 limit 1)", [w.ownerB.userId])).toBe(bOwnerBefore);
+      // replay: same row, no more notices
+      const again = await w.request(pm, "POST", url(pid, "readiness-signoffs"), body);
+      expect(again.status).toBe(200);
+      expect(await kindCount("readiness_signed")).toBe(before + 2);
+      // the Owner or an Admin who signs is not told of his own sign-off, but the other is
+      const e2 = await buildReady();
+      const g2 = await readiness(w.ownerA, e2.projectId);
+      const s2 = await w.request(admin, "POST", url(e2.projectId, "readiness-signoffs"), { idempotencyKey: key("sign"), expectedFactsSha256: g2.body.factsSha256 });
+      expect(s2.status, JSON.stringify(s2.body)).toBe(201);
+      expect((await noticesOf("readiness_signed", s2.body.signoff.id)).map((x) => x.user_id)).toEqual([w.ownerA.userId]);
+    }, 300_000);
   });
 
   // ---------- another company's job ----------

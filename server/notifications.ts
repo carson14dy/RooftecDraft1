@@ -144,6 +144,25 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     href: (p) => (p.projectId ? `/projects/${p.projectId}/materials` : null),
   },
   {
+    // A36a E2: a work order version was published on a job: to the General contractor assigned to it. The payload holds the job number and
+    // the version number; never an amount (a work order holds no money).
+    key: "work_order_published",
+    label: "Work orders published on your jobs",
+    receive: ["workorder.decide"],
+    needsYou: true,
+    text: (p, w, l) => wordOr(w, "app.notice-work-order-published", l, `A new work order was published for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`),
+    href: () => null, // no crew-side screen is linked yet
+  },
+  {
+    // A36a E2: the readiness sign-off was given on a job, by someone else: to the Owner and Admins (agreement.manage). Job number only.
+    key: "readiness_signed",
+    label: "Readiness signed on a job",
+    receive: ["agreement.manage"],
+    needsYou: false,
+    text: (p, w, l) => wordOr(w, "app.notice-readiness-signed", l, `Readiness was signed for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`),
+    href: () => null,
+  },
+  {
     // A34a: a payment was recorded on a job, by someone else. Owner/Admin only (payment.manage). The payload holds the job number and the
     // installment's name; never an amount, for any role: the Owner reads the amount on the Payments tab (Carson, 2026-12-10).
     key: "payment_recorded",

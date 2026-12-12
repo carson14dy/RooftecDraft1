@@ -2,6 +2,7 @@ import {
   canonicalJson,
   factsCanonical,
   factsForRole,
+  formatJobNumber,
   type PermitState,
   readinessFacts,
   type ReadinessFact,
@@ -18,6 +19,7 @@ import { type Handler, idParam } from "./http";
 import { keyReused } from "./job-documents";
 import { loadLedger, lockPayments, type LedgerFacts } from "./payment-ledger";
 import { ENTRY_COLS, ENTRY_HEAD, entryView, type EntryRow, headPermit, permitNames, permitView, REVIEW_COLS, type ReviewRow, reviewView } from "./production";
+import { notify, recipientsOf } from "./notifications";
 import { idempotency, withOptionLock, withProjectLock } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 
@@ -323,6 +325,18 @@ export function registerReadinessRoutes(api: express.Router, route: Route): void
        values (app_company_id(), $1, $2, $3, $4, $5, 'rooftec.readiness/1', $6, $7, $8, $9) returning id`,
       [projectId, loaded.executed.id, loaded.contractVersionId, loaded.workOrderVersionId, loaded.scheduleEntryId, text, factsSha256, key, requestSha256],
     );
+    // A36a E2: the Owner and Admins are told, never the person who signed. The payload holds the job number only; no amount.
+    const recipients = await recipientsOf(c, actor.companyId, "readiness_signed", { except: actor.userId });
+    if (recipients.length > 0) {
+      const { rows: pj } = await c.query<{ job_number: number }>("select job_number from project where id = $1", [projectId]);
+      await notify(c, {
+        companyId: actor.companyId,
+        kind: "readiness_signed",
+        recipients,
+        subject: { table: "readiness_signoff", id: rows[0]!.id },
+        payload: { projectId, jobNumber: pj[0] ? formatJobNumber(pj[0].job_number) : undefined },
+      });
+    }
     const stored = (await loadSignoffs(c, projectId)).find((s) => s.id === rows[0]!.id)!;
     return { status: 201, body: { signoff: { ...signoffView(stored, await memberNames(c, [stored.signed_by])), factsSha256 } } };
   }));

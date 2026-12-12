@@ -1,4 +1,4 @@
--- 104: A36a E2. The General contractor decides his own work order (permissions.md:288, "accept or decline his own").
+-- 104: A36a E2. The General contractor decides his own work order (docs/plan/rooftec-app-plan.md:288, "accept or decline his own").
 --
 -- The two database guards that stood behind the route were written for Crew alone:
 --   * crew_member_guard (028, 037): a crew record links only to an active Crew login. It now links to an active Crew or General contractor login.

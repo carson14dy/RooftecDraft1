@@ -76,6 +76,7 @@ const WORDS: Record<string, readonly [string, Kind]> = {
   material_order_line: ["Material order line", "Field"],
   material_event: ["Material delivery", "Field"],
   work_day: ["Work day", "Field"],
+  work_day_proposal: ["Work day proposal", "Field"],
   material_day: ["Material day", "Field"],
   payment_schedule: ["Payment schedule", "Money"],
   installment: ["Installment", "Money"],

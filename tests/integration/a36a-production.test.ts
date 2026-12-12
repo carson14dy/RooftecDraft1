@@ -753,13 +753,18 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       };
       const otherDay = await seed((await w.pool.query<{ d: string }>("select to_char($1::date - 1, 'YYYY-MM-DD') as d", [day])).rows[0]!.d, "work");
       const otherKind = await seed(day, "callback");
+      // this test makes its own accepted proposal (the one whose work day the unique index holds), so it passes when run alone
+      const first = await propose(gcA, e.projectId, { day, note: "Synthetic: the proposal that holds a work day." });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const accepted = await decide(w.ownerA, first.body.proposal.id);
+      expect([accepted.status, accepted.body.proposal?.status], JSON.stringify(accepted.body)).toEqual([200, "accepted"]);
       const p = await propose(gcA, e.projectId, { day, note: "Synthetic: a day to link." });
       expect(p.status, JSON.stringify(p.body)).toBe(201);
       const id = p.body.proposal.id as string;
       expect(await link(id, otherDay)).toMatch(/^23503: an accepted proposal names a work day of its own job, its proposed day and the work kind/);
       expect(await link(id, otherKind)).toMatch(/^23503: an accepted proposal names a work day of its own job, its proposed day and the work kind/);
       // a work day another proposal already holds is refused by the unique index, not by the guard
-      const held = (await w.pool.query<{ work_day_id: string }>("select work_day_id from work_day_proposal where project_id = $1 and status = 'accepted' limit 1", [e.projectId])).rows[0]!.work_day_id;
+      const held = accepted.body.proposal.workDayId as string;
       expect((await w.pool.query("select to_char(work_day, 'YYYY-MM-DD') as d, kind from work_day where id = $1", [held])).rows[0]).toEqual({ d: day, kind: "work" });
       expect(await link(id, held)).toMatch(/^23505: duplicate key value violates unique constraint "work_day_proposal_one_work_day"/);
       expect((await w.pool.query("select status, work_day_id from work_day_proposal where id = $1", [id])).rows[0]).toEqual({ status: "open", work_day_id: null });
@@ -794,6 +799,14 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       const again = await propose(gcA, e.projectId, { idempotencyKey: k });
       expect([again.status, again.body.proposal.id]).toEqual([200, first.body.proposal.id]);
       expect((await withdraw(gcA, first.body.proposal.id)).status).toBe(200);
+    });
+
+    it("a propose key used on two jobs at once: one is stored, the other is 409 key_reused (never 500, never the company's key index error)", async () => {
+      const k = key("wdp");
+      const [a, b] = await Promise.all([propose(gcA, jobA.projectId, { idempotencyKey: k }), propose(gcB, jobB.projectId, { idempotencyKey: k })]);
+      const got = [a, b].map((r) => [r.status, r.body.error]).sort((x, y) => Number(x[0]) - Number(y[0]));
+      expect(got, JSON.stringify([a.body, b.body])).toEqual([[201, undefined], [409, "key_reused"]]);
+      for (const [m, r] of [[gcA, a], [gcB, b]] as const) if (r.status === 201) expect((await withdraw(m, r.body.proposal.id)).status).toBe(200);
     });
 
     it("the day window: a future day and a day before the agreement was executed are refused at proposal time (400, plain reason), a day in the window is accepted (201)", async () => {
@@ -856,6 +869,39 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       expect((await w.request(null, "GET", wdp(pid))).status).toBe(401);
     });
 
+    it("a proposal shows in the job's history by its own word: for the Owner, and for the proposer as his own act (never as \"Record\")", async () => {
+      const p = await propose(gcA, jobA.projectId, { note: "Synthetic: a history entry." });
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      expect((await withdraw(gcA, p.body.proposal.id)).status).toBe(200);
+      for (const [name, m] of [["Owner", w.ownerA], ["proposer", gcA]] as const) {
+        const h = await w.request(m, "GET", url(jobA.projectId, "history"));
+        expect(h.status, name).toBe(200);
+        const mine = (h.body.history as { record: string; kind: string; action: string }[]).filter((r) => r.record === "Work day proposal");
+        expect(mine.map((r) => [r.kind, r.action]), name).toEqual(expect.arrayContaining([["Field", "added"], ["Field", "changed"]]));
+        expect((h.body.history as { record: string }[]).filter((r) => r.record === "Record"), name).toEqual([]);
+      }
+    });
+
+    it("the read follows project.read: when the Owner stores Pipeline none for Sales they read no proposals (403), as they read no job; the defaults stay 200", async () => {
+      const pid = jobA.projectId;
+      const sales = [salesOther, salesGrant];
+      for (const m of [pm, gcA, w.ownerA, ...sales]) expect((await w.request(m, "GET", wdp(pid))).status).toBe(200);
+      // the Owner stores a role level (the store has "none", "read" and "full" for a role; a person's own entry can only add or remove)
+      // Sales hold project.read as a role default; the stored "read" afterwards gives back exactly that (Sales' own Pipeline cell reads None, so no stored level can be removed)
+      const store = async (l: string) => expect((await w.request(w.ownerA, "POST", "/api/permissions/roles", { role: "estimator", area: "pipeline", level: l })).status).toBe(201);
+      await store("none");
+      try {
+        for (const m of sales) {
+          const r = await w.request(m, "GET", wdp(pid));
+          expect([r.status, r.body.error]).toEqual([403, "forbidden"]);
+        }
+        for (const m of [pm, gcA, w.ownerA]) expect((await w.request(m, "GET", wdp(pid))).status).toBe(200);
+      } finally {
+        await store("read");
+      }
+      for (const m of sales) expect((await w.request(m, "GET", wdp(pid))).status).toBe(200);
+    });
+
     it("a notice goes to each Owner and Admin, never the proposer, with the job number and no amount; a replay adds none", async () => {
       const kindCount = async () => count("select count(*) as n from notification where kind = 'workday_proposed'");
       const before = await kindCount();
@@ -883,24 +929,32 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       expect((await withdraw(gcA, p.body.proposal.id)).status).toBe(200);
     });
 
-    it("another company's Owner gets 404 on every route and nothing is written", async () => {
+    it("another company's Owner and General contractor reach nothing: 404 where the job or proposal is looked up, 403 where the role answers first, and nothing is written", async () => {
       const p = await propose(gcA, jobA.projectId);
       const id = p.body.proposal.id as string;
       const before = await proposals(jobA.projectId);
-      const b = w.ownerB;
-      const results = {
-        "GET list": await w.request(b, "GET", wdp(jobA.projectId)),
-        "POST propose": await propose(b, jobA.projectId),
-        "POST withdraw": await withdraw(b, id),
-        "POST decision": await decide(b, id),
-      };
-      for (const [name, r] of Object.entries(results)) {
-        expect([r.status, JSON.stringify(r.body)], name).toEqual([name === "POST propose" || name === "POST withdraw" ? 403 : 404, expect.stringMatching(/forbidden|not_found/)]); // propose and withdraw are the General contractor's: the role answers first
+      const gcOther = await w.addMember(w.companyB, "general_contractor", "gc-company-b@company-b.test");
+      // [who, route, status]: the Owner's role answers first on propose and withdraw (the General contractor's), the General contractor's on the decision (the Owner's)
+      const cases: [string, Member, (m: Member) => ReturnType<typeof propose>, number][] = [
+        ["Owner B: GET list", w.ownerB, (m) => w.request(m, "GET", wdp(jobA.projectId)), 404],
+        ["Owner B: POST propose", w.ownerB, (m) => propose(m, jobA.projectId), 403],
+        ["Owner B: POST withdraw", w.ownerB, (m) => withdraw(m, id), 403],
+        ["Owner B: POST decision", w.ownerB, (m) => decide(m, id), 404],
+        ["GC B: GET list", gcOther, (m) => w.request(m, "GET", wdp(jobA.projectId)), 404],
+        ["GC B: POST propose on company A's job", gcOther, (m) => propose(m, jobA.projectId), 404],
+        ["GC B: POST withdraw", gcOther, (m) => withdraw(m, id), 404],
+        ["GC B: POST decision", gcOther, (m) => decide(m, id), 403],
+      ];
+      for (const [name, m, run, status] of cases) {
+        const r = await run(m);
+        expect([name, r.status, r.body.error], name).toEqual([name, status, status === 404 ? "not_found" : "forbidden"]);
         expect(JSON.stringify(r.body), name).not.toContain(jobA.projectId);
       }
       expect(await proposals(jobA.projectId)).toBe(before);
       expect((await w.pool.query("select status from work_day_proposal where id = $1", [id])).rows[0].status).toBe("open");
       expect((await withdraw(gcA, id)).status).toBe(200);
+      // company B keeps one General contractor for the count-rule test below: this one's membership ends
+      await w.pool.query("update membership set revoked_at = now() where id = $1", [gcOther.membershipId]);
     });
   });
 

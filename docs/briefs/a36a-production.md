@@ -49,7 +49,7 @@ Skill stack: Feature build, screen port
    - The route addition: the General contractor proposes a work day and a note on a job he may write (the count rule below). The Owner or an Admin accepts it, through the existing work-day route, or declines it.
    - Stored as a proposal row (migration 105, `work_day_proposal`) with its idempotency key. The proposal shows no amount.
    - The Payments screen's accept control is an open item for that screen's owner.
-2. **The General contractor's writes follow the count rule as they stand.** Production is "Full" for him (`docs/spec/permissions.md:288`). His writes use `gcMayWriteJob` (`packages/domain/src/access.ts:238-240`): allowed while the company has fewer than two General contractors, or on a job assigned to him. Readiness sign-off alone is assigned-only (`server/job-scope.ts:177`).
+2. **The General contractor's writes follow the count rule as they stand.** Production is "Full" for him (`docs/plan/rooftec-app-plan.md:288`). His writes use `gcMayWriteJob` (`packages/domain/src/access.ts:238-240`): allowed while the company has fewer than two General contractors, or on a job assigned to him. Readiness sign-off alone is assigned-only (`server/job-scope.ts:177`).
    - No new refusal is built.
    - A test proves the schedule, permit, work order and site review writes follow the count rule (two General contractors, an unassigned job refused). If one does not, it is reported, not changed.
 3. **Notices** (in-app bell only, `server/notifications.ts`; no email or text):
@@ -68,7 +68,7 @@ Skill stack: Feature build, screen port
    - Applied blocks, Pulled clears, "No permit needed" needs the Owner or an Admin and a reason (`server/production.ts:366-369`);
    - a status saved from the lookup moves the line the same way;
    - FX11's 13 cases are unchanged.
-6. **Crew assignment and its end, and P-96.** Confirm the fields that assign and end a crew (`schedule_entry.crew_member_id` through schedule-entries), and whether the General contractor holds `workorder.decide` for accepting his own work order (permissions.md:288 says he may). Build the smallest addition only where a written rule needs it.
+6. **Crew assignment and its end, and P-96.** Confirm the fields that assign and end a crew (`schedule_entry.crew_member_id` through schedule-entries), and whether the General contractor holds `workorder.decide` for accepting his own work order (docs/plan/rooftec-app-plan.md:288 says he may). Build the smallest addition only where a written rule needs it.
 
 ## Proof results (2026-12-12, `tests/integration/a36a-production.test.ts`, 17 tests)
 - **The count rule holds** on schedule (add, move), permits, work orders and site reviews. With two General contractors he gets 403 `not_assigned` on an unassigned job; with one, he is allowed.
@@ -82,7 +82,7 @@ Skill stack: Feature build, screen port
   - The A15 conflict stays an open item.
 - **Crew** is set and ended on `schedule_entry.crew_member_id` through schedule-entries, with a `rescheduleReason`.
 - **Another company's job:** 404 on all nine routes.
-- **Does not hold: the General contractor and his own work order.** `permissions.md:288` gives him "accept or decline his own", but `workorder.decide` is Crew's and the Owner's only (`server/authorize.ts:82`, :210). The handler already decides for a member with a crew record on an assigned job.
+- **Does not hold: the General contractor and his own work order.** `docs/plan/rooftec-app-plan.md:288` gives him "accept or decline his own", but `workorder.decide` is Crew's and the Owner's only (`server/authorize.ts:82`, :210). The handler already decides for a member with a crew record on an assigned job.
   - Decision, 2026-12-12 (recommended, it follows the written rule): the General contractor gets `workorder.decide`, so he decides a work order addressed to his own crew record on a job assigned to him. Built in ticket E2.
 
 ## Engine tickets after the proof

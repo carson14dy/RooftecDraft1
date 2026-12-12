@@ -100,11 +100,19 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
     if ((await c.query("select 1 from work_day_proposal where project_id = $1 and status = 'open'", [projectId])).rows[0]) {
       throw new HttpError(409, "open_proposal", "A work day is already proposed for this job. Withdraw it, or wait for the answer.");
     }
-    const ins = await c.query<{ id: string }>(
-      `insert into work_day_proposal (company_id, project_id, proposed_day, note, idempotency_key, request_sha256, proposed_by)
-       values (app_company_id(), $1, $2, $3, $4, $5, app_user_id()) returning id`,
-      [projectId, day, note, key, requestSha256],
-    );
+    let ins;
+    try {
+      ins = await c.query<{ id: string }>(
+        `insert into work_day_proposal (company_id, project_id, proposed_day, note, idempotency_key, request_sha256, proposed_by)
+         values (app_company_id(), $1, $2, $3, $4, $5, app_user_id()) returning id`,
+        [projectId, day, note, key, requestSha256],
+      );
+    } catch (error) {
+      // The job's lock does not hold another job's request with the same key: the company's key index answers instead, and it is the same refusal as above.
+      const e = error as { code?: string; constraint?: string };
+      if (e.code === "23505" && e.constraint === "work_day_proposal_company_id_idempotency_key_key") throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      throw error;
+    }
     const stored = (await c.query<Row>(`select ${COLS} from work_day_proposal where id = $1`, [ins.rows[0]!.id])).rows[0]!;
     // The Owner and Admins are told, never the proposer; the notice holds the job number and the day, never an amount.
     const recipients = await recipientsOf(c, actor.companyId, "workday_proposed", { except: actor.userId });
@@ -122,7 +130,8 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
   }));
 
   // The proposals of a job, newest first. The count-rule General contractor, the Owner or an Admin, the Project manager and Sales read; Crew do not.
-  api.get("/projects/:id/work-day-proposals", route("company.read", async (req, actor, c) => {
+  // The route asks project.read (the Pipeline area), so a stored Pipeline "none" closes it as it closes the job; the role list stays beside it.
+  api.get("/projects/:id/work-day-proposals", route("project.read", async (req, actor, c) => {
     if (!READ_ROLES.has(actor.role)) throw forbidden();
     const projectId = idParam(req);
     if (!(await c.query("select 1 from project where id = $1", [projectId])).rows[0]) throw notFound();

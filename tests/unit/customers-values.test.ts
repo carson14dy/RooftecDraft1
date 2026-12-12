@@ -191,7 +191,7 @@ describe("the panel by role", () => {
   it("contact points that are not on file read so; no job reads no address", () => {
     const c = cp(owner, detail({ contactPoints: [], jobs: [] }));
     expect(c.facts.map((f: Bag) => f.v)).toEqual(["not on file", "not on file", "no address yet"]);
-    expect(c).toMatchObject({ sub: "Customer · 0 jobs", job: "", jobHref: "", links: [] });
+    expect(c).toMatchObject({ sub: "Customer · 0 jobs", job: "", jobHref: undefined, links: [] });
   });
   it("the details toggle and the merged note", () => {
     const toggle = vi.fn();

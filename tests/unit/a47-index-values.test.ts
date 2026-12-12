@@ -117,6 +117,14 @@ describe("the Index values builder (A47)", () => {
     expect(build({ viewer: sales, tabs: { ...TABS_DATA(), jobs: ready([], { amountsWithheld: true }) } }).pgAmtCol).toBe(false);
   });
 
+  it("writes a contract the server sent as plain dollars with $ and separators; a contract word already written stays", () => {
+    const row = (contract: string | null) => ({ jobNumber: "P-2043", address: "1 Example St", customer: "Robin Example", step: "Quote", accountable: "Sam Sample", lastWorked: "2026-12-09T18:00:00.000000Z", source: "referral", contract, balance: "Outstanding" });
+    const rows = (contract: string | null) => (build({ tabs: { ...TABS_DATA(), jobs: ready([row(contract)]) } }).pgJRows as Array<Record<string, string>>)[0]!;
+    expect(rows("9250.00").contract).toBe("$9,250.00");
+    expect(rows("1234567.00").contract).toBe("$1,234,567.00");
+    expect(rows("$12,000.00").contract).toBe("$12,000.00");
+  });
+
   it("unknown stays unknown: no contract is 'none yet', no balance is Unknown, no address is the design's words, never 0", () => {
     const rows = build().pgJRows as Array<Record<string, string>>;
     const second = rows.find((r) => r.id === "P-2041")!;

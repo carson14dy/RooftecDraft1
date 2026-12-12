@@ -5,7 +5,7 @@ import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { StaticRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { NO_ACTIONS, NO_UI, overviewBag, type OverviewInput } from "../../app/pages/project/overview/bag";
+import { daysInText, fileValueText, NO_ACTIONS, NO_UI, overviewBag, roleWord, type OverviewInput } from "../../app/pages/project/overview/bag";
 import { addJobFile, attachModel, type HistoryRow, type JobHead, LOADING, type OverviewBody, type OverviewData, retireJob } from "../../app/pages/project/overview/data";
 import { Overview } from "../../app/pages/project/overview/Overview";
 import { wordKey } from "../../app/pages/project/overview/words";
@@ -120,6 +120,19 @@ describe("where the job stands, by role", () => {
       expect(t[2]!.href).toBe(`/projects/${JOB}/payments`); // every tab is drawn and linked for every role (the page's own refusal answers a role with no access)
     }
     expect(trioFor("estimator", "Unknown")[2]!.cls).toContain("is-unk");
+  });
+
+  it("writes the job file's amounts with $ and separators, and a role as its name, and the cancellation days as the page writes days", () => {
+    const b = bag({ data: data({}, { file: [{ k: "Contract", v: "9100.00" }, { k: "Collected", v: "3000.00" }, { k: "Change order", v: "v2 approved, 1250.50" }, { k: "Collected", v: "no payment schedule yet" }], clocks: { line: "Cancellation windows end 2026-12-16 and 2026-12-15. Order hold in place.", items: [] }, rail: [{ id: "agreement", text: "Agreement", word: "Not ready", block: true, who: "owner_admin" }, { id: "materials", text: "Materials", word: "Not ready", block: true, who: "estimator" }], railCount: 2 }) });
+    expect((b.pgFile as Array<{ v: string }>).map((r) => r.v)).toEqual(["$9,100.00", "$3,000.00", "v2 approved, $1,250.50", "no payment schedule yet"]);
+    expect((b.pgRail as Array<{ whoLine: string; who: string }>).map((r) => r.whoLine)).toEqual([", for Owner/Admin", ", for Estimator"]);
+    expect((b.pgRail as Array<{ who: string }>).map((r) => r.who)).toEqual(["Owner/Admin", "Estimator"]);
+    expect(b.pgClkLine).toBe("Cancellation windows end Dec 16, 2026 and Dec 15, 2026. Order hold in place.");
+    expect(fileValueText("$12,400.00")).toBe("$12,400.00");
+    expect(fileValueText("executed Dec 1, 2026")).toBe("executed Dec 1, 2026");
+    expect(roleWord("general_contractor")).toBe("General contractor");
+    expect(roleWord("Sam Sample")).toBe("Sam Sample");
+    expect(daysInText("No clock")).toBe("No clock");
   });
 
   it("says the balance is unknown only when the word is Unknown, and says there is no schedule only where the Owner's file says it", () => {

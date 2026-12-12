@@ -5,6 +5,11 @@ export type Cents = bigint;
 /** "3000.00" or "3000" becomes 300000n. More than two decimals is rejected. */
 export const dollars = (text: string): Cents => parseScaled(text, 2);
 export const formatDollars = (value: Cents): string => formatScaled(value, 2);
+/** Display only: "$9,250.00" (a leading "-" kept). Exports, CSV and JSON number fields keep formatDollars. */
+export const formatDollarsGrouped = (value: Cents): string => {
+  const [whole = "0", fraction = "00"] = formatDollars(value < 0n ? -value : value).split(".");
+  return `${value < 0n ? "-" : ""}$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction}`;
+};
 
 /** A percentage held exactly to 4 decimals (numeric(7,4), S27): "2.041" becomes 20410n. */
 export type Percent = bigint;

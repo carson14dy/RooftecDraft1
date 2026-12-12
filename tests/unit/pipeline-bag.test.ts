@@ -16,7 +16,7 @@ const KEYS = [...new Set([...body.matchAll(/\bv\.([A-Za-z0-9_]+)/g)].map((m) => 
 const row = (n: number, o: Partial<PipelineRowIn> = {}): PipelineRowIn => ({
   id: `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`, jobNumber: `P-10${String(n).padStart(2, "0")}`, address: `${n} Test St`, unit: null, city: "Sioux Falls", customer: `Customer ${n}`,
   workType: "re_roof", step: "quote", nextAction: "Call back", nextActionDue: "2026-12-20", accountableUserId: "u-1", lastActivityAt: "2026-12-10T15:30:00Z",
-  flags: { mine: false, wait: false, overdue: false, held: false }, contractCents: 1000000, contractWord: "$10000.00 contract", ...o,
+  flags: { mine: false, wait: false, overdue: false, held: false }, contractCents: 1000000, contractWord: "$10,000.00 contract", ...o,
 });
 const groups: PipelineListBody["steps"]["groups"] = [
   { key: "leads", label: "Leads", now: 6, steps: [{ step: "opportunity-leads", jobs: 3 }, { step: "leads", jobs: 2 }, { step: "inspection", jobs: 1 }] },
@@ -85,7 +85,7 @@ describe("pipelineBag", () => {
   it("the rows: unknown stays unknown, a withheld amount shows nothing, dates come from the data", () => {
     const b = pipelineBag({ ...base, data });
     const [a, o, w] = b.pgRows;
-    expect(a).toMatchObject({ id: "P-1001", addr: "1 Test St", addrT: "1 Test St · Customer 1", noAddr: false, sid: "quote", stage: "Quote", money: "$10000.00 contract", hasMoney: true, next: "Call back", due: "Dec 20", when: "Today", go: `/projects/${data.rows[0]!.id}` });
+    expect(a).toMatchObject({ id: "P-1001", addr: "1 Test St", addrT: "1 Test St · Customer 1", noAddr: false, sid: "quote", stage: "Quote", money: "$10,000.00 contract", hasMoney: true, next: "Call back", due: "Dec 20", when: "Today", go: `/projects/${data.rows[0]!.id}` });
     expect(o).toMatchObject({ noAddr: true, where: "no address yet", money: "unknown", hasMoney: true, next: "No next action set", due: "unknown", dueCls: "pg-due is-none", accWho: "Needs a person", blk: true, blkT: "Held" });
     expect(w).toMatchObject({ hasMoney: false, money: "", due: "Overdue Dec 1", dueCls: "pg-due is-ov", blkT: "Next action overdue" });
     expect(w.aria).not.toMatch(/\$|unknown/);

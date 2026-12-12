@@ -145,3 +145,49 @@ export function jobMargin(i: { readonly contract: Maybe<Cents>; readonly direct:
   if (!i.contract.known || !i.direct.known || !excise.known || !overhead.known) return { contract: i.contract, direct: i.direct, excise, overhead, margin: unknown(reasons.join("; ")) };
   return { contract: i.contract, direct: i.direct, excise, overhead, margin: known(i.contract.value - excise.value - i.direct.value - overhead.value) };
 }
+
+// ---------- A48a W8: the count reports (counts only: no money, no location, no ranking) ----------
+
+/** What a share reads when nothing was approved: unknown, never 0%. */
+export const NO_APPROVED_QUOTE = "unknown: no approved quote";
+
+/** Accepted of approved as a whole percent, half up ("67%"); "unknown: no approved quote" when nothing was approved. */
+export function acceptShare(approved: number, accepted: number): string {
+  if (!Number.isInteger(approved) || !Number.isInteger(accepted) || approved < 0 || accepted < 0 || accepted > approved) throw new RangeError("accepted is a whole number from 0 to approved");
+  if (approved === 0) return NO_APPROVED_QUOTE;
+  return `${Math.floor((200 * accepted + approved) / (2 * approved))}%`;
+}
+
+export interface CountGroup { readonly id: string; readonly name: string }
+/** A job with an approved quote: the group it counts under (its seller, or its lead source) and whether any of its quote versions was accepted. */
+export interface ApprovedJob { readonly group: string; readonly accepted: boolean }
+export interface QuoteCountRow { readonly id: string; readonly name: string; readonly approved: number; readonly accepted: number; readonly share: string }
+
+/** One row per group, in the order given (never sorted by a count), and the All row, which is the sum of the rows. A job under an unlisted group is a RangeError. */
+export function quoteCounts(groups: readonly CountGroup[], jobs: readonly ApprovedJob[]): { rows: QuoteCountRow[]; all: { approved: number; accepted: number; share: string } } {
+  const ids = new Set(groups.map((g) => g.id));
+  for (const j of jobs) if (!ids.has(j.group)) throw new RangeError(`no row for group ${j.group}`);
+  const rows = groups.map((g) => {
+    const mine = jobs.filter((j) => j.group === g.id);
+    const accepted = mine.filter((j) => j.accepted).length;
+    return { id: g.id, name: g.name, approved: mine.length, accepted, share: acceptShare(mine.length, accepted) };
+  });
+  const accepted = jobs.filter((j) => j.accepted).length;
+  return { rows, all: { approved: jobs.length, accepted, share: acceptShare(jobs.length, accepted) } };
+}
+
+/** Jobs per reason, every reason listed in the order given (0 when none) and their count. A reason not listed is not counted. */
+export function reasonCounts<R extends string>(order: readonly R[], reasons: readonly R[]): { rows: { reason: R; count: number }[]; all: { count: number } } {
+  const rows = order.map((reason) => ({ reason, count: reasons.filter((r) => r === reason).length }));
+  return { rows, all: { count: rows.reduce((n, r) => n + r.count, 0) } };
+}
+
+/** Projects received per source, in the order given: leads counts every project received (the design's "leads received"), jobs counts those among them with an executed agreement; jobs is a subset of leads (final review: the board draws leads as all received). */
+export function sourceCounts<S extends string>(order: readonly S[], projects: readonly { source: S; isJob: boolean }[]): { rows: { source: S; leads: number; jobs: number }[]; all: { leads: number; jobs: number } } {
+  const rows = order.map((source) => {
+    const mine = projects.filter((p) => p.source === source);
+    const jobs = mine.filter((p) => p.isJob).length;
+    return { source, leads: mine.length, jobs };
+  });
+  return { rows, all: { leads: rows.reduce((n, r) => n + r.leads, 0), jobs: rows.reduce((n, r) => n + r.jobs, 0) } };
+}

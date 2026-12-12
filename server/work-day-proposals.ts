@@ -1,0 +1,181 @@
+import { canonicalJson, formatJobNumber, type IsoDay } from "@rooftec/domain";
+import type express from "express";
+import type pg from "pg";
+
+import { dayField, obj } from "./agreements";
+import { type Action, type Actor, HttpError } from "./authorize";
+import { type Handler, idParam } from "./http";
+import { assertGcScope } from "./job-scope";
+import { recordWorkDay } from "./lien";
+import { notify, recipientsOf } from "./notifications";
+import { idempotency, printable } from "./quotes";
+import { sha256Hex } from "./quote-pdf";
+
+/**
+ * The General contractor's work-day proposal (A36a engine E3; the plan's "ask to move", dated reading 2026-12-12; migration 105).
+ * He proposes one work day and a note on a job the count rule lets him write; it counts for nothing until the Owner or an Admin accepts it,
+ * and accepting it records the work day through recordWorkDay, the code the work-day route runs (C11), so its rules are written once.
+ * One open proposal per job. A proposal holds a day and a note: no amount, and no notice or answer carries one.
+ */
+
+type LienInput = Parameters<typeof recordWorkDay>[3];
+type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+interface Row {
+  id: string;
+  project_id: string;
+  day: string;
+  note: string | null;
+  status: "open" | "accepted" | "returned" | "withdrawn";
+  proposed_by: string;
+  created_at: Date;
+  decided_by: string | null;
+  decided_at: Date | null;
+  decision_reason: string | null;
+  decision_key: string | null;
+  work_day_id: string | null;
+  revision: number;
+}
+const COLS = `id, project_id, to_char(proposed_day, 'YYYY-MM-DD') as day, note, status, proposed_by, created_at, decided_by, decided_at, decision_reason, decision_key, work_day_id, revision`;
+
+const view = (r: Row) => ({
+  id: r.id,
+  projectId: r.project_id,
+  day: r.day,
+  note: r.note,
+  status: r.status,
+  proposedBy: r.proposed_by,
+  proposedAt: r.created_at.toISOString(),
+  decidedBy: r.decided_by,
+  decidedAt: r.decided_at?.toISOString() ?? null,
+  reason: r.decision_reason,
+  workDayId: r.work_day_id,
+  revision: r.revision,
+});
+
+const PROPOSE_FIELDS = new Set(["idempotencyKey", "day", "note"]);
+const WITHDRAW_FIELDS = new Set<string>([]);
+const DECISION_FIELDS = new Set(["idempotencyKey", "decision", "reason"]);
+const only = (b: Record<string, unknown>, allowed: Set<string>) => {
+  for (const k of Object.keys(b)) if (!allowed.has(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
+};
+const notFound = () => new HttpError(404, "not_found", "Not found.");
+const forbidden = () => new HttpError(403, "forbidden", "Your role does not allow this.");
+
+const READ_ROLES: ReadonlySet<string> = new Set(["owner_admin", "project_manager", "estimator", "general_contractor"]);
+
+export function registerWorkDayProposalRoutes(api: express.Router, route: Route, deps: { lienInput: LienInput }): void {
+  const executedAgreement = async (c: pg.PoolClient, projectId: string): Promise<string | null> =>
+    (await c.query<{ id: string }>("select id from agreement where project_id = $1 and state = 'executed' order by executed_at desc nulls last, created_at desc limit 1", [projectId])).rows[0]?.id ?? null;
+
+  // The General contractor proposes one work day. The count rule is asked by jobScopeFor (a write by path) and again by the database (042).
+  api.post("/projects/:id/work-day-proposals", route("workorder.decide", async (req, actor, c) => {
+    if (actor.role !== "general_contractor") throw forbidden();
+    const projectId = idParam(req);
+    const b = obj(req.body);
+    only(b, PROPOSE_FIELDS);
+    const key = idempotency(b);
+    const day = dayField(b, "day")!;
+    if (b.note !== undefined && b.note !== null && typeof b.note !== "string") throw new HttpError(400, "invalid", "note is 1 to 500 characters.");
+    let note: string | null = null;
+    if (typeof b.note === "string") {
+      note = b.note.trim();
+      if (note.length < 1 || note.length > 500) throw new HttpError(400, "invalid", "note is 1 to 500 characters.");
+      note = printable(note, "note");
+    }
+    const requestSha256 = sha256Hex(canonicalJson({ projectId, day, note }));
+    if (!(await c.query("select 1 from project where id = $1", [projectId])).rows[0]) throw notFound();
+    await assertGcScope(c, actor, projectId);
+    await c.query("select pg_advisory_xact_lock(hashtextextended('wdp:' || $1::text, 0))", [projectId]);
+    const prior = (await c.query<Row & { request_sha256: string }>(`select ${COLS}, request_sha256 from work_day_proposal where idempotency_key = $1`, [key])).rows[0];
+    if (prior) {
+      if (prior.request_sha256 !== requestSha256 || prior.project_id !== projectId) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
+      return { status: 200, body: { proposal: view(prior) } };
+    }
+    if (!(await executedAgreement(c, projectId))) throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
+    if ((await c.query("select 1 from work_day_proposal where project_id = $1 and status = 'open'", [projectId])).rows[0]) {
+      throw new HttpError(409, "open_proposal", "A work day is already proposed for this job. Withdraw it, or wait for the answer.");
+    }
+    const ins = await c.query<{ id: string }>(
+      `insert into work_day_proposal (company_id, project_id, proposed_day, note, idempotency_key, request_sha256, proposed_by)
+       values (app_company_id(), $1, $2, $3, $4, $5, app_user_id()) returning id`,
+      [projectId, day, note, key, requestSha256],
+    );
+    const stored = (await c.query<Row>(`select ${COLS} from work_day_proposal where id = $1`, [ins.rows[0]!.id])).rows[0]!;
+    // The Owner and Admins are told, never the proposer; the notice holds the job number and the day, never an amount.
+    const recipients = await recipientsOf(c, actor.companyId, "workday_proposed", { except: actor.userId });
+    if (recipients.length > 0) {
+      const { rows: pj } = await c.query<{ job_number: number }>("select job_number from project where id = $1", [projectId]);
+      await notify(c, {
+        companyId: actor.companyId,
+        kind: "workday_proposed",
+        recipients,
+        subject: { table: "work_day_proposal", id: stored.id },
+        payload: { projectId, jobNumber: pj[0] ? formatJobNumber(pj[0].job_number) : undefined, day },
+      });
+    }
+    return { status: 201, body: { proposal: view(stored) } };
+  }));
+
+  // The proposals of a job, newest first. The count-rule General contractor, the Owner or an Admin, the Project manager and Sales read; Crew do not.
+  api.get("/projects/:id/work-day-proposals", route("company.read", async (req, actor, c) => {
+    if (!READ_ROLES.has(actor.role)) throw forbidden();
+    const projectId = idParam(req);
+    if (!(await c.query("select 1 from project where id = $1", [projectId])).rows[0]) throw notFound();
+    await assertGcScope(c, actor, projectId);
+    const { rows } = await c.query<Row>(`select ${COLS} from work_day_proposal where project_id = $1 order by created_at desc, id desc`, [projectId]);
+    return { body: { proposals: rows.map(view) } };
+  }));
+
+  const lockedProposal = async (c: pg.PoolClient, id: string): Promise<Row> => {
+    const row = (await c.query<Row>(`select ${COLS} from work_day_proposal where id = $1 for update`, [id])).rows[0];
+    if (!row) throw notFound();
+    return row;
+  };
+
+  // The proposer takes it back while it is open.
+  api.post("/work-day-proposals/:id/withdraw", route("workorder.decide", async (req, actor, c) => {
+    if (actor.role !== "general_contractor") throw forbidden();
+    const b = obj(req.body ?? {});
+    only(b, WITHDRAW_FIELDS);
+    const p = await lockedProposal(c, idParam(req));
+    if (p.proposed_by !== actor.userId) throw forbidden();
+    if (p.status !== "open") throw new HttpError(409, "already_decided", `This proposal is ${p.status}.`);
+    await assertGcScope(c, actor, p.project_id);
+    await c.query("update work_day_proposal set status = 'withdrawn' where id = $1", [p.id]);
+    return { body: { proposal: view((await c.query<Row>(`select ${COLS} from work_day_proposal where id = $1`, [p.id])).rows[0]!) } };
+  }));
+
+  // The Owner or an Admin accepts (the work day is recorded by the work-day route's own function) or returns it with a reason.
+  api.post("/work-day-proposals/:id/decision", route("agreement.manage", async (req, actor: Actor, c) => {
+    if (actor.role !== "owner_admin") throw forbidden();
+    const b = obj(req.body);
+    only(b, DECISION_FIELDS);
+    const key = idempotency(b);
+    const decision = b.decision;
+    if (decision !== "accepted" && decision !== "returned") throw new HttpError(400, "invalid", "decision is accepted or returned.", { field: "decision" });
+    let reason: string | null = null;
+    if (decision === "returned") {
+      if (typeof b.reason !== "string" || b.reason.trim().length < 1 || b.reason.trim().length > 500) throw new HttpError(400, "invalid", "reason is 1 to 500 characters.", { field: "reason" });
+      reason = printable(b.reason.trim(), "reason");
+    } else if (b.reason !== undefined && b.reason !== null) {
+      throw new HttpError(400, "invalid", "An accepted proposal takes no reason.", { field: "reason" });
+    }
+    const p = await lockedProposal(c, idParam(req));
+    if (p.status !== "open") {
+      // The same decision with the same key is a replay; any other attempt on a decided or withdrawn proposal is refused.
+      if (p.status === decision && p.decision_key === key) return { status: 200, body: { proposal: view(p), replayed: true } };
+      throw new HttpError(409, "already_decided", `This proposal is ${p.status}.`);
+    }
+    let workDayId: string | null = null;
+    if (decision === "accepted") {
+      const agreementId = await executedAgreement(c, p.project_id);
+      if (!agreementId) throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
+      const requestSha256 = sha256Hex(canonicalJson({ agreementId, day: p.day, correctsId: null, note: p.note }));
+      const out = await recordWorkDay(c, agreementId, { day: p.day as IsoDay, kind: "work", correctsId: null, note: p.note, key, requestSha256 }, deps.lienInput);
+      workDayId = out.workDay.id;
+    }
+    await c.query("update work_day_proposal set status = $2, decision_reason = $3, decision_key = $4, work_day_id = $5 where id = $1", [p.id, decision, reason, key, workDayId]);
+    return { body: { proposal: view((await c.query<Row>(`select ${COLS} from work_day_proposal where id = $1`, [p.id])).rows[0]!), replayed: false } };
+  }));
+}

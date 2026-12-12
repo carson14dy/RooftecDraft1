@@ -62,9 +62,9 @@ export interface NoticeKind {
 }
 
 /** A word, or the English line until the word file holds it. */
-const wordOr = (w: Words, key: string, l: Language, fallback: string): string => {
+const wordOr = (w: Words, key: string, l: Language, fallback: string, args?: readonly unknown[]): string => {
   try {
-    return w.wordFor(key, l);
+    return args ? w.wordFor(key, l, args) : w.wordFor(key, l);
   } catch (e) {
     if (e instanceof MissingWordError) return fallback;
     throw e;
@@ -150,7 +150,7 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     label: "Work orders published on your jobs",
     receive: ["workorder.decide"],
     needsYou: true,
-    text: (p, w, l) => wordOr(w, "app.notice-work-order-published", l, `A new work order was published for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`),
+    text: (p, w, l) => wordOr(w, "app.notice-work-order-published", l, `A new work order was published for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`, [p.jobNumber]),
     href: () => null, // no crew-side screen is linked yet
   },
   {
@@ -159,7 +159,17 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     label: "Readiness signed on a job",
     receive: ["agreement.manage"],
     needsYou: false,
-    text: (p, w, l) => wordOr(w, "app.notice-readiness-signed", l, `Readiness was signed for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`),
+    text: (p, w, l) => wordOr(w, "app.notice-readiness-signed", l, `Readiness was signed for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`, [p.jobNumber]),
+    href: () => null,
+  },
+  {
+    // A36a E3: the General contractor proposed a work day on a job: to the Owner and Admins (agreement.manage), never the proposer. The payload holds
+    // the job number and the proposed day; never an amount.
+    key: "workday_proposed",
+    label: "Work days proposed on a job",
+    receive: ["agreement.manage"],
+    needsYou: true,
+    text: (p, w, l) => wordOr(w, "app.notice-workday-proposed", l, `A work day was proposed for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`, [p.jobNumber]),
     href: () => null,
   },
   {

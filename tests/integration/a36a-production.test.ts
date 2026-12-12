@@ -531,6 +531,264 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
     }, 300_000);
   });
 
+  // ---------- E3: the General contractor's work-day proposal ("ask to move") ----------
+
+  describe("E3: the work-day proposal (propose, withdraw, accept or return)", () => {
+    const wdp = (pid: string) => `/api/projects/${pid}/work-day-proposals`;
+    const propose = (m: Member | null, pid: string, over: Record<string, unknown> = {}) => w.request(m, "POST", wdp(pid), { idempotencyKey: key("wdp"), day: "2027-01-05", note: "Weather pushed the tear-off.", ...over });
+    const withdraw = (m: Member, id: string) => w.request(m, "POST", `/api/work-day-proposals/${id}/withdraw`, {});
+    const decide = (m: Member, id: string, over: Record<string, unknown> = {}) => w.request(m, "POST", `/api/work-day-proposals/${id}/decision`, { idempotencyKey: key("wdd"), decision: "accepted", ...over });
+    const workDays = (agreementId: string) => count("select count(*) as n from work_day where agreement_id = $1", [agreementId]);
+    const proposals = (pid: string) => rowsOf("work_day_proposal", pid);
+    const keysOf = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(keysOf) : v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...keysOf(x)]) : []);
+    const noMoney = (body: unknown) => {
+      expect(keysOf(body).filter((k) => /amount|price|cents|cost|total|balance|paid|rate/i.test(k))).toEqual([]);
+      expect(JSON.stringify(body)).not.toContain("$");
+    };
+
+    it("every role on the propose route: only the General contractor with the job in his count, and nothing is written for the others", async () => {
+      const pid = jobA.projectId;
+      const before = await proposals(pid);
+      for (const [name, m] of [["Owner", w.ownerA], ["Admin", admin], ["Project manager", pm], ["Sales", salesOther], ["Crew", w.crewA]] as const) {
+        const r = await propose(m, pid);
+        expect([name, r.status, r.body.error], name).toEqual([name, 403, "forbidden"]);
+      }
+      // two General contractors: each writes only the job assigned to him
+      for (const [name, m, p] of [["gcB on gcA's job", gcB, jobA.projectId], ["gcPay (assigned nothing)", gcPay, jobA.projectId], ["gcA on a free job", gcA, jobFree.projectId], ["gcA on gcB's job", gcA, jobB.projectId]] as const) {
+        const r = await propose(m, p);
+        expect([name, r.status, r.body.error, r.body.message], name).toEqual([name, 403, "not_assigned", "This job is not assigned to you."]);
+      }
+      expect((await propose(null, pid)).status).toBe(401);
+      expect(await proposals(pid)).toBe(before);
+    });
+
+    it("validation: the key, the day and the note", async () => {
+      const pid = jobA.projectId;
+      const cases: [string, Record<string, unknown>][] = [
+        ["no key", { idempotencyKey: undefined }],
+        ["short key", { idempotencyKey: "short" }],
+        ["no day", { day: undefined }],
+        ["bad day", { day: "2027-02-30" }],
+        ["note of 501 characters", { note: "x".repeat(501) }],
+        ["empty note", { note: "  " }],
+        ["note a number", { note: 5 }],
+        ["an unknown field", { amount: "10.00" }],
+      ];
+      for (const [name, over] of cases) {
+        const r = await propose(gcA, pid, over);
+        expect([name, r.status, r.body.error], name).toEqual([name, 400, "invalid"]);
+      }
+      expect(await proposals(pid)).toBe(0);
+    });
+
+    it("a job with no executed agreement answers 409 not_executed", async () => {
+      const p = await newProject(w, w.ownerA, "9 Synthetic Unsigned Way");
+      expect((await assign(p.projectId, gcA)).status).toBe(201);
+      const r = await propose(gcA, p.projectId);
+      expect([r.status, r.body.error]).toEqual([409, "not_executed"]);
+    });
+
+    it("one open proposal per job: a second answers 409; a replay by key is the same row; the key reused for another day is refused", async () => {
+      const pid = jobA.projectId;
+      const k = key("wdp");
+      const first = await propose(gcA, pid, { idempotencyKey: k });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      expect(first.body.proposal).toMatchObject({ projectId: pid, day: "2027-01-05", note: "Weather pushed the tear-off.", status: "open", proposedBy: gcA.userId, workDayId: null, reason: null });
+      noMoney(first.body);
+      const second = await propose(gcA, pid, { day: "2027-01-06" });
+      expect([second.status, second.body.error]).toEqual([409, "open_proposal"]);
+      const again = await propose(gcA, pid, { idempotencyKey: k });
+      expect([again.status, again.body.proposal.id]).toEqual([200, first.body.proposal.id]);
+      const reused = await propose(gcA, pid, { idempotencyKey: k, day: "2027-01-07" });
+      expect([reused.status, reused.body.error]).toEqual([409, "key_reused"]);
+      expect(await proposals(pid)).toBe(1);
+      // the other job is not held by this one's open proposal
+      expect((await propose(gcB, jobB.projectId)).status).toBe(201);
+      // clean up for the next tests
+      expect((await withdraw(gcA, first.body.proposal.id)).status).toBe(200);
+      expect((await withdraw(gcB, (await w.request(gcB, "GET", wdp(jobB.projectId))).body.proposals[0].id)).status).toBe(200);
+    });
+
+    it("withdraw: the proposer only, while open; then nothing can decide it", async () => {
+      const pid = jobA.projectId;
+      const p = await propose(gcA, pid);
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      const id = p.body.proposal.id as string;
+      for (const [name, m] of [["gcB", gcB], ["gcPay", gcPay], ["Owner", w.ownerA], ["Admin", admin], ["Project manager", pm], ["Sales", salesOther], ["Crew", w.crewA]] as const) {
+        const r = await withdraw(m, id);
+        expect([name, r.status], name).toEqual([name, 403]);
+      }
+      expect((await w.pool.query("select status from work_day_proposal where id = $1", [id])).rows[0].status).toBe("open");
+      const ok = await withdraw(gcA, id);
+      expect([ok.status, ok.body.proposal.status, ok.body.proposal.decidedBy]).toEqual([200, "withdrawn", gcA.userId]);
+      expect((await withdraw(gcA, id)).status).toBe(409);
+      const dec = await decide(w.ownerA, id);
+      expect([dec.status, dec.body.error]).toEqual([409, "already_decided"]);
+      const ret = await decide(w.ownerA, id, { decision: "returned", reason: "Too late." });
+      expect(ret.status).toBe(409);
+      // the job is free for a new proposal
+      const next = await propose(gcA, pid, { day: "2027-01-08" });
+      expect(next.status).toBe(201);
+      expect((await withdraw(gcA, next.body.proposal.id)).status).toBe(200);
+    });
+
+    it("the database keeps its guards: a decided row never changes and a row is never deleted", async () => {
+      const p = await propose(gcA, jobA.projectId);
+      const id = p.body.proposal.id as string;
+      expect((await w.pool.query("select count(*) as n from pg_trigger where tgrelid = 'work_day_proposal'::regclass and tgname in ('work_day_proposal_guard', 'a15_gc_job_scope', 'work_day_proposal_no_delete')")).rows[0].n).toBe("3");
+      expect((await withdraw(gcA, id)).status).toBe(200);
+      await expect(w.pool.query("delete from work_day_proposal where id = $1", [id])).rejects.toThrow(/append-only/);
+      await expect(w.pool.query("update work_day_proposal set status = 'open', decided_by = null, decided_at = null where id = $1", [id])).rejects.toThrow(/work_day_proposal_decided/);
+    });
+
+    it("accept: Owner or Admin only; it records the work day through the work-day route's own code, once, and the lien deadline reads it", async () => {
+      const e = jobA;
+      const day = await today(w);
+      const note = "Tear-off done on the south slope.";
+      const p = await propose(gcA, e.projectId, { day, note });
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      const id = p.body.proposal.id as string;
+      const before = await workDays(e.agreementId);
+      // who may decide
+      for (const [name, m] of [["gcA (the proposer)", gcA], ["gcB", gcB], ["Project manager", pm], ["Sales", salesOther], ["Crew", w.crewA]] as const) {
+        const r = await decide(m, id);
+        expect([name, r.status], name).toEqual([name, 403]);
+      }
+      expect((await decide(w.ownerA, id, { idempotencyKey: undefined })).status).toBe(400);
+      expect((await decide(w.ownerA, id, { decision: "maybe" })).status).toBe(400);
+      expect((await decide(w.ownerA, id, { reason: "not for an acceptance" })).status).toBe(400);
+      expect(await workDays(e.agreementId)).toBe(before);
+
+      const k = key("wdd");
+      const acc = await decide(admin, id, { idempotencyKey: k });
+      expect(acc.status, JSON.stringify(acc.body)).toBe(200);
+      expect(acc.body.proposal).toMatchObject({ status: "accepted", decidedBy: admin.userId, reason: null });
+      noMoney(acc.body);
+      expect(await workDays(e.agreementId)).toBe(before + 1);
+      // exactly the row the work-day route writes for the same day and note
+      const direct = await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/work-days`, { idempotencyKey: key("wd"), day, note });
+      expect(direct.status, JSON.stringify(direct.body)).toBe(201);
+      const cols = "agreement_id, party, kind, to_char(work_day, 'YYYY-MM-DD') as day, corrects_id, note, crew_member_id";
+      const viaProposal = (await w.pool.query(`select ${cols}, entered_by from work_day where id = $1`, [acc.body.proposal.workDayId])).rows[0];
+      const viaRoute = (await w.pool.query(`select ${cols}, entered_by from work_day where id = $1`, [direct.body.workDay.id])).rows[0];
+      expect(viaProposal).toEqual({ ...viaRoute, entered_by: admin.userId });
+      expect(viaProposal).toMatchObject({ party: "contractor", kind: "work", day, note, corrects_id: null });
+      // the Payments page lists it through the same lien view
+      const page = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/payments`);
+      expect(page.status).toBe(200);
+      expect(JSON.stringify(page.body.lien.workDays)).toContain(acc.body.proposal.workDayId);
+      // replay by key: 200, the same proposal, no second work day; another key or another answer is refused
+      const rep = await decide(admin, id, { idempotencyKey: k });
+      expect([rep.status, rep.body.replayed, rep.body.proposal.workDayId]).toEqual([200, true, acc.body.proposal.workDayId]);
+      expect(await workDays(e.agreementId)).toBe(before + 2); // the direct route's day is the second
+      expect((await decide(w.ownerA, id)).status).toBe(409);
+      expect((await decide(w.ownerA, id, { decision: "returned", reason: "Changed my mind." })).status).toBe(409);
+      expect((await withdraw(gcA, id)).status).toBe(409);
+      // the GC reads it; no amount
+      const list = await w.request(gcA, "GET", wdp(e.projectId));
+      expect(list.status).toBe(200);
+      expect(list.body.proposals[0]).toMatchObject({ id, status: "accepted" });
+      noMoney(list.body);
+    });
+
+    it("accept refuses a day the work-day rules refuse (a future day), writes nothing, and leaves the proposal open to return", async () => {
+      const e = jobA;
+      const future = (await w.pool.query<{ d: string }>("select to_char((now() at time zone 'America/Chicago')::date + 5, 'YYYY-MM-DD') as d")).rows[0]!.d;
+      const p = await propose(gcA, e.projectId, { day: future, note: undefined });
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      expect(p.body.proposal.note).toBeNull();
+      const before = await workDays(e.agreementId);
+      const acc = await decide(w.ownerA, p.body.proposal.id);
+      expect([acc.status, acc.body.error]).toEqual([400, "invalid"]);
+      expect(await workDays(e.agreementId)).toBe(before);
+      expect((await w.pool.query("select status from work_day_proposal where id = $1", [p.body.proposal.id])).rows[0].status).toBe("open");
+      const ret = await decide(w.ownerA, p.body.proposal.id, { decision: "returned", reason: "Not on a future day." });
+      expect(ret.status).toBe(200);
+    });
+
+    it("return: it needs a reason of 1 to 500 characters, records no work day, and frees the job", async () => {
+      const e = jobB;
+      const p = await propose(gcB, e.projectId, { day: await today(w) });
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      const id = p.body.proposal.id as string;
+      const before = await workDays(e.agreementId);
+      for (const over of [{ reason: undefined }, { reason: "   " }, { reason: "x".repeat(501) }, { reason: 5 }]) {
+        const r = await decide(w.ownerA, id, { decision: "returned", ...over });
+        expect([r.status, r.body.error], JSON.stringify(over)).toEqual([400, "invalid"]);
+      }
+      const k = key("wdd");
+      const ok = await decide(w.ownerA, id, { idempotencyKey: k, decision: "returned", reason: "Not the day we agreed." });
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      expect(ok.body.proposal).toMatchObject({ status: "returned", reason: "Not the day we agreed.", workDayId: null, decidedBy: w.ownerA.userId });
+      expect(await workDays(e.agreementId)).toBe(before);
+      const rep = await decide(w.ownerA, id, { idempotencyKey: k, decision: "returned", reason: "Not the day we agreed." });
+      expect([rep.status, rep.body.replayed]).toEqual([200, true]);
+      expect((await decide(w.ownerA, id, { decision: "returned", reason: "Again." })).status).toBe(409);
+      expect((await decide(w.ownerA, id)).status).toBe(409);
+      expect((await withdraw(gcB, id)).status).toBe(409);
+      const next = await propose(gcB, e.projectId);
+      expect(next.status).toBe(201);
+      expect((await withdraw(gcB, next.body.proposal.id)).status).toBe(200);
+    });
+
+    it("who reads a job's proposals: the count-rule General contractor, Owner, Admin, Project manager and Sales; not Crew, not another General contractor", async () => {
+      const pid = jobA.projectId;
+      for (const [name, m, status] of [["gcA", gcA, 200], ["Owner", w.ownerA, 200], ["Admin", admin, 200], ["Project manager", pm, 200], ["Sales", salesOther, 200], ["Sales with a grant", salesGrant, 200], ["Crew", w.crewA, 403], ["gcB on gcA's job", gcB, 403], ["gcPay", gcPay, 403]] as const) {
+        const r = await w.request(m, "GET", wdp(pid));
+        expect([name, r.status], name).toEqual([name, status]);
+        if (status === 200) noMoney(r.body);
+      }
+      expect((await w.request(null, "GET", wdp(pid))).status).toBe(401);
+    });
+
+    it("a notice goes to each Owner and Admin, never the proposer, with the job number and no amount; a replay adds none", async () => {
+      const kindCount = async () => count("select count(*) as n from notification where kind = 'workday_proposed'");
+      const before = await kindCount();
+      const k = key("wdp");
+      const p = await propose(gcA, jobA.projectId, { idempotencyKey: k });
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      const rows = (await w.pool.query<{ user_id: string; payload: Record<string, unknown> }>(
+        "select m.user_id, n.payload from notification n join membership m on m.id = n.membership_id where n.kind = 'workday_proposed' and n.subject_id = $1 order by m.user_id", [p.body.proposal.id])).rows;
+      expect(rows.map((r) => r.user_id).sort()).toEqual([w.ownerA.userId, admin.userId].sort());
+      for (const r of rows) {
+        expect(r.payload).toMatchObject({ projectId: jobA.projectId, day: "2027-01-05" });
+        noMoney(r.payload);
+      }
+      expect(await kindCount()).toBe(before + 2);
+      expect((await propose(gcA, jobA.projectId, { idempotencyKey: k })).status).toBe(200);
+      expect((await propose(gcA, jobA.projectId, { day: "2027-01-09" })).status).toBe(409);
+      expect(await kindCount()).toBe(before + 2);
+      const bell = await w.request(w.ownerA, "GET", "/api/notifications");
+      const item = bell.body.items.find((i: { kind: string }) => i.kind === "workday_proposed");
+      expect(item.text).toBe(`A work day was proposed for ${item.where}.`);
+      for (const m of [pm, salesOther, gcA, w.crewA]) {
+        const b = await w.request(m, "GET", "/api/notifications");
+        expect(b.body.items.filter((i: { kind: string }) => i.kind === "workday_proposed")).toEqual([]);
+      }
+      expect((await withdraw(gcA, p.body.proposal.id)).status).toBe(200);
+    });
+
+    it("another company's Owner gets 404 on every route and nothing is written", async () => {
+      const p = await propose(gcA, jobA.projectId);
+      const id = p.body.proposal.id as string;
+      const before = await proposals(jobA.projectId);
+      const b = w.ownerB;
+      const results = {
+        "GET list": await w.request(b, "GET", wdp(jobA.projectId)),
+        "POST propose": await propose(b, jobA.projectId),
+        "POST withdraw": await withdraw(b, id),
+        "POST decision": await decide(b, id),
+      };
+      for (const [name, r] of Object.entries(results)) {
+        expect([r.status, JSON.stringify(r.body)], name).toEqual([name === "POST propose" || name === "POST withdraw" ? 403 : 404, expect.stringMatching(/forbidden|not_found/)]); // propose and withdraw are the General contractor's: the role answers first
+        expect(JSON.stringify(r.body), name).not.toContain(jobA.projectId);
+      }
+      expect(await proposals(jobA.projectId)).toBe(before);
+      expect((await w.pool.query("select status from work_day_proposal where id = $1", [id])).rows[0].status).toBe("open");
+      expect((await withdraw(gcA, id)).status).toBe(200);
+    });
+  });
+
   // ---------- another company's job ----------
 
   describe("another company's job is never readable or writable", () => {

@@ -416,6 +416,19 @@ export async function moveDelivery(f: Fetch, id: string, step: "approve" | "hand
   return { done: true, notice: step === "approve" ? t("Hand-over approved. Mark it handed once it is in the customer’s hands.") : t("Marked handed") };
 }
 
+/**
+ * "Hand off" on an approved (queued) electronic hand-over: the server re-checks the facts and either suppresses the row, with its reason, or hands it over and returns the
+ * sms: or mailto: address once. The address goes to the links panel for the person to click (the page opens nothing). A lost or unreadable reply says A34c's sentence and the page reloads.
+ */
+export async function handOffQueued(f: Fetch, d: { id: string; contactName: string }): Promise<Outcome & { link?: SendLink }> {
+  const r = await call(f, "POST", `/api/deliveries/${encodeURIComponent(d.id)}/handoff`, {});
+  if (r.status === 0 || r.body?.unreadable) return { done: false, notice: "", msg: t("The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands."), reload: true };
+  if (r.status < 200 || r.status >= 300) return { ...refusal(r), reload: true };
+  if (r.body?.status === "suppressed") return { done: false, notice: "", msg: tp("Not handed over to {1}: {2}.", d.contactName, suppressWhy(r.body?.reason)), reload: true };
+  if (typeof r.body?.uri !== "string" || !r.body.uri) return { done: false, notice: "", msg: tp("Not handed over to {1}: the send failed. Open the hand-over to see why.", d.contactName), reload: true };
+  return { done: true, notice: tp("Handed over to {1}. Open the link to send it from your own app.", d.contactName), link: { name: d.contactName, uri: r.body.uri, label: handoffLabel(r.body.uri) } };
+}
+
 // ---- "Send by email" and "Send by text" (A34d1 ticket 5)
 
 export type SendChannel = "email" | "text";

@@ -14,7 +14,7 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, followUps, handWhat, NO_UI, paymentsBag, UNREAD_LINE, type UiState, waitWhat } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { handedTo, type FollowStep, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
+import { handedTo, type FollowStep, handOffQueued, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, SEND_CHANNEL, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
 import { t, tp } from "./words";
 
 // The kit sheet of the work day (P-68) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
@@ -56,6 +56,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const [links, setLinks] = useState<{ doc: string; items: SendLink[] } | null>(null);
   const sendKeys = useRef<Record<string, string>>({});
   const sending = useRef(false);
+  const handing = useRef(false);
   // The waiting entries' Resume (page-owned: the generated Waiting card has no control): what the server said per entry, shown until dismissed.
   const [resumed, setResumed] = useState<{ busy: boolean; lines: string[] }>({ busy: false, lines: [] });
   // The follow-ups of a handed electronic hand-over (page-owned: the generated hand-over row has no such control): which row is working, and the server's words per row.
@@ -146,6 +147,30 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
       notice: say,
       approve: (id) => void moveDelivery((...x) => fetch(...x), id, "approve").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
       handed: (id) => void moveDelivery((...x) => fetch(...x), id, "handoff").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
+      // "Hand off" on an approved electronic hand-over: the address the server returns goes to the links panel, shown once, for the person to click. A suppression says the server's reason.
+      handOff: (id) => {
+        const row = typeof data.deliveries === "string" ? undefined : data.deliveries.deliveries.find((d) => d.id === id);
+        if (!row || handing.current) return;
+        handing.current = true;
+        const read = data.deliveries;
+        void handOffQueued((...x) => fetch(...x), row)
+          .then((o) => {
+            if (o.link) {
+              const link = o.link;
+              const doc = row.paymentDocumentId ?? "";
+              setLinks((cur) => ({ doc, items: [...(cur && cur.doc === doc ? cur.items.filter((x) => x.uri !== link.uri) : []), link] }));
+              const channel = (Object.keys(SEND_CHANNEL) as SendChannel[]).find((c) => SEND_CHANNEL[c] === row.channel);
+              if (channel) {
+                const ids = justHanded.current && justHanded.current.at === read ? justHanded.current.ids : new Set<string>();
+                ids.add(`${doc}:${channel}:${row.projectContactId}`);
+                justHanded.current = { at: read, ids };
+              }
+            }
+            say(o.done ? o.notice : (o.msg ?? ""));
+            if (o.done || o.reload) reload();
+          })
+          .finally(() => (handing.current = false));
+      },
     }),
     [navigate, reload, data.payments, data.agreement, data.deliveries, today, finish, say],
   );

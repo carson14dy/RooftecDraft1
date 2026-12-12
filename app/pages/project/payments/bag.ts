@@ -165,7 +165,7 @@ function quiet(): Bag {
     pgIv: { opts: [], pick: false, again: false, fresh: true, againText: "", againHref: "", againAria: "", lines: [], x: "false", can: false, no: false, cut: false, label: "" }, pgIvTitle: "", pgInvOpen: noop, pgInvSave: noop,
     pgDocRows: [], pgDocNone: true, pgCr: { title: "", asks: "", label: "" }, pgCredSave: noop, pgHowPay: "", pgHowHeldOn: false, pgHowHeld: "",
     // Hand-overs, the reminder sheet and the pay link (A34d): the sheets are never open
-    pgHandRows: [], pgHandNone: true, pgHo: { what: [], none: true, to: [], x: "false", label: "" }, pgHandOpen: noop, pgHandSave: noop, pgHoX: "false", pgHoTitle: "",
+    pgHandRows: [], pgHandNone: true, pgHo: { what: [], none: true, to: [], x: "false", on: false, label: "" }, pgHandOpen: noop, pgHandSave: noop, pgHoX: "false", pgHoTitle: "",
     pgRm: { title: "" }, pgRemHand: noop, pgRemSkip: noop, pgRemLabel: "", pgPl: { title: "", how: [], code: false, cells: [], codeAria: "", noCode: true, label: "", last: "" }, pgLinkSend: noop, pgLinkDone: noop,
     // The rail
     pgWait: [], pgWaitNone: true, pgWaitSome: false, pgWd: { rows: [], none: true, add: false, addGo: noop, unknown: false, line: "", used: "", howGo: noop, howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false },
@@ -481,7 +481,8 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
   const pgHo = {
     what: hOpts.map(([v, label]) => ({ label, pressed: F.what === v ? "true" : "false", pick: () => setF("what", v) })), none: !hOpts.length,
     to: contacts.map((c) => ({ label: c.name, checked: F["to:" + c.projectContactId] === "true" ? "true" : "false", pick: () => setF("to:" + c.projectContactId, F["to:" + c.projectContactId] === "true" ? "false" : "true") })),
-    x: open === "hand" ? "true" : "false", label: busy ? t("Saving…") : t("Save draft"),
+    // The re-pin key (A34d2): "Hand over in person…" is drawn unless the agreement is cancelled, where no hand-over can be made (a click that gets through still says so, and Save refuses).
+    x: open === "hand" ? "true" : "false", on: !cancelled, label: busy ? t("Saving…") : t("Save draft"),
   };
 
   // ---- the rail: waiting entries and the lien card, drawn from the read with no control (A34d)
@@ -642,15 +643,15 @@ function handRow(d: DeliveryView, doc: PaymentDocumentView | undefined, manage: 
     : d.status === "failed" ? tp("Failed to send: {1}", d.failedReason ?? t("unknown"))
     : done ? tp("Handed in person by {1}, {2}", who(d.handed ?? d.created), momentText(d.sentAt ?? d.handed?.at ?? d.created?.at, zone))
     : statusText(d);
-  // An electronic hand-over still queued has its one-time message and link held by the server's send: "Mark handed" would discard them, so it is not offered; "Send by email" or
-  // "Send by text" on the paper replays and hands it off, and shows the link. Only an in-person hand-over is marked handed here.
+  // An electronic hand-over still queued has its one-time message and link held by the server's send: "Mark handed" would discard them, so it is not offered; "Hand off" asks the
+  // server to re-check the facts and hand it over (or say why not), and shows the link. Only an in-person hand-over is marked handed here.
   const queuedElectronic = d.status === "queued" && d.channel !== "in_person";
   const acts = !manage ? [] : d.status === "draft" ? [{ label: t("Approve"), aria: t("Approve the hand-over"), popup: "false", x: "false", go: () => act.approve(d.id) }]
-    : d.status === "queued" && !queuedElectronic ? [{ label: t("Mark handed"), aria: t("Mark the hand-over handed"), popup: "false", x: "false", go: () => act.handed(d.id) }] : [];
+    : d.status === "queued" && !queuedElectronic ? [{ label: t("Mark handed"), aria: t("Mark the hand-over handed"), popup: "false", x: "false", go: () => act.handed(d.id) }]
+    : queuedElectronic ? [{ label: t("Hand off"), aria: tp("Hand off the hand-over to {1}", d.contactName), popup: "false", x: "false", go: () => act.handOff(d.id) }] : [];
   // The customer link's state, on every hand-over that has a link (the old delivery log's "Link works until the end of <day>" and "Link revoked").
   const linkLine = d.link?.revoked ? t("Link revoked") : d.link?.linkId && d.link.expiresOn ? tp("Link works until the end of {1}", dayText(d.link.expiresOn)) : "";
-  const pointer = queuedElectronic && manage ? (linkLine ? ". " : " ") + t("Use Send by email or Send by text on the paper to hand this over.") : "";
-  return { what, to: d.contactName, state, pill: done ? "kit-pill is-sent" : d.status === "draft" ? "kit-pill is-draft" : d.status === "queued" ? "kit-pill is-draft" : "kit-pill", line: line + (linkLine ? ". " + linkLine : "") + pointer, acts, hasActs: acts.length > 0 };
+  return { what, to: d.contactName, state, pill: done ? "kit-pill is-sent" : d.status === "draft" ? "kit-pill is-draft" : d.status === "queued" ? "kit-pill is-draft" : "kit-pill", line: line + (linkLine ? ". " + linkLine : ""), acts, hasActs: acts.length > 0 };
 }
 
 /** The schedule sheet's starting values: the current schedule's, or the design's usual "due upon" words for the first one. */

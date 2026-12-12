@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaymentsData as Body } from "../../app/components/payments/payments-view";
 import { followUps, NO_ACTIONS, NO_UI, paymentsBag } from "../../app/pages/project/payments/bag";
 import { LOADING, type DeliveryView, type PageData } from "../../app/pages/project/payments/data";
-import { planSheet, runFollowStep, runResume, zonedToIso, type Env } from "../../app/pages/project/payments/save";
+import { handOffQueued, planSheet, runFollowStep, runResume, zonedToIso, type Env } from "../../app/pages/project/payments/save";
 
 // A34d2 review round 1: the hand-over follow-ups the old Payments page offered (Mark sent now, It was sent earlier, Mark failed, Revoke the link), the optional
 // tender, the page's loading and unavailable states, the Resume panel, and Resume's unreadable 2xx. Synthetic data only.
@@ -100,7 +100,7 @@ describe("hand-over follow-ups on an electronic hand-over (was DeliveriesLog's M
     expect([mail!.state, person!.state]).toEqual(["Handed", "Handed"]);
     expect(mail!.acts).toEqual([]);
     expect(draft!.acts.map((a) => a.label)).toEqual(["Approve"]);
-    expect(queued!.acts).toEqual([]);
+    expect(queued!.acts.map((a) => a.label)).toEqual(["Hand off"]);
   });
 
   it("round 2: a sent electronic row reads Sent <time> (and who confirmed), a handed one awaits confirmation, a failed one gives its reason, and a queued electronic one points to Send by email or text instead of Mark handed", () => {
@@ -115,8 +115,9 @@ describe("hand-over follow-ups on an electronic hand-over (was DeliveriesLog's M
     expect(handed!.line).toMatch(/^Handed over by Wren Tester, .+\. Awaiting your confirmation\. Link works until the end of Dec 30, 2026$/);
     expect(failed!.line).toBe("Failed to send: mailbox full. Link works until the end of Dec 30, 2026");
     expect(failedNone!.line).toBe("Failed to send: unknown. Link works until the end of Dec 30, 2026");
-    expect(qMail!.acts).toEqual([]);
-    expect(qMail!.line).toMatch(/^Approved by Wren Tester, .+\. Link works until the end of Dec 30, 2026\. Use Send by email or Send by text on the paper to hand this over\.$/);
+    expect(qMail!.acts.map((a) => a.label)).toEqual(["Hand off"]);
+    expect(qMail!.line).toMatch(/^Approved by Wren Tester, .+\. Link works until the end of Dec 30, 2026$/);
+    expect(qMail!.line).not.toContain("Send by email");
     expect(qPerson!.acts.map((a) => a.label)).toEqual(["Mark handed"]);
     expect(qPerson!.line).not.toContain("Send by email");
   });
@@ -137,7 +138,8 @@ describe("hand-over follow-ups on an electronic hand-over (was DeliveriesLog's M
     expect(noTime!.line).toBe("Sent to the customer, time not recorded. Link works until the end of Dec 30, 2026");
     expect(noTimeBy!.line).toBe("Sent to the customer, time not recorded, confirmed by Sam Admin. Link works until the end of Dec 30, 2026");
     expect([noTime!.line, noTimeBy!.line].join("|")).not.toContain(", ,");
-    expect(queuedNoLink!.line).toMatch(/^Approved by Wren Tester, [^.]+ Use Send by email/);
+    expect(queuedNoLink!.line).toMatch(/^Approved by Wren Tester, [^.]+$/);
+    expect(queuedNoLink!.line).not.toContain("Send by email");
   });
 
   it("the page draws them (page-owned) for the Owner or an Admin on a handed email hand-over, and none for a hand-over in person, a manager who cannot manage or a sent one with no live link", () => {
@@ -218,5 +220,56 @@ describe("the Resume panel", () => {
       expect(lines, body).toEqual(["Payment · $3,000.00 · The server did not give a readable answer, so it may or may not have been saved. Try again: it will not be recorded twice."]);
     }
     expect(await runResume((async () => res(200, { status: "applied" })) as unknown as typeof fetch, rows)).toEqual(["Payment · $3,000.00 · Applied"]);
+  });
+});
+
+describe("Hand off on a queued electronic hand-over (A34d2 done gate: the stuck row)", () => {
+  const calls: string[] = [];
+  const f = (r: Response | Error) => async (u: string, init?: RequestInit) => {
+    calls.push(`${init?.method} ${u}`);
+    if (r instanceof Error) throw r;
+    return r.clone();
+  };
+  const row = { id: id(1), contactName: "Pat Example" };
+
+  it("a queued electronic row offers Hand off to the person who can manage, and no one else; an in-person queued row keeps Mark handed", () => {
+    const rows = handRows([del(1, { status: "queued", handed: null, link: null }), del(2, { status: "queued", channel: "sms_carson_phone", handed: null, link: null }), del(3, { status: "queued", channel: "in_person", handed: null, link: null })]).filter((r) => r.state === "Approved");
+    expect(rows.map((r) => r.acts.map((a) => a.label))).toEqual([["Hand off"], ["Hand off"], ["Mark handed"]]);
+    for (const r of rows) expect(r.line).not.toContain("Send by email");
+    const calls2: string[] = [];
+    const bag = paymentsBag({ jobId: JOB, role: "owner_admin", data: pageData(full(), [del(1, { status: "queued", handed: null, link: null })]), now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: { ...NO_ACTIONS, handOff: (d) => calls2.push(d) } }) as { pgHandRows: Array<{ state: string; acts: Array<{ go: () => void }> }> };
+    bag.pgHandRows.find((r) => r.state === "Approved")!.acts[0]!.go();
+    expect(calls2).toEqual([id(1)]);
+    const none = paymentsBag({ jobId: JOB, role: "owner_admin", data: { ...pageData(full(), [del(1, { status: "queued", handed: null, link: null })]), payments: full({ can: { manage: false } }) }, now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: NO_ACTIONS }) as { pgHandRows: Array<{ state: string; acts: unknown[] }> };
+    expect(none.pgHandRows.filter((r) => r.state === "Approved").map((r) => r.acts)).toEqual([[]]);
+  });
+
+  it("a handed row returns its address once, for the links panel; the call is the one handoff route", async () => {
+    calls.length = 0;
+    const o = await handOffQueued(f(res(200, { status: "handed", uri: "mailto:pat@example.test?subject=x", message: "m" })), row);
+    expect(calls).toEqual([`POST /api/deliveries/${id(1)}/handoff`]);
+    expect(o.done).toBe(true);
+    expect(o.link).toMatchObject({ name: "Pat Example", uri: "mailto:pat@example.test?subject=x" });
+    expect(o.notice).toBe("Handed over to Pat Example. Open the link to send it from your own app.");
+  });
+
+  it("a suppressed row says the server's reason in the page's words, and a reason it has no words for reads as the check stopping it, never the code", async () => {
+    const a = await handOffQueued(f(res(200, { status: "suppressed", reason: "opted_out" })), row);
+    expect(a).toMatchObject({ done: false, reload: true, msg: "Not handed over to Pat Example: the customer opted out." });
+    expect(a.link).toBeUndefined();
+    const b = await handOffQueued(f(res(200, { status: "suppressed", reason: "brand_new_code" })), row);
+    expect(b.msg).toBe("Not handed over to Pat Example: the pre-send check stopped it.");
+    expect(b.msg).not.toContain("brand_new_code");
+  });
+
+  it("a lost or unreadable reply says A34c's sentence and reloads; a refusal shows the server's sentence; a 2xx with no address is a failed send", async () => {
+    const lost = "The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands.";
+    expect(await handOffQueued(f(new Error("offline")), row)).toMatchObject({ done: false, reload: true, msg: lost });
+    expect(await handOffQueued(f(new Response("<html>", { status: 502 })), row)).toMatchObject({ done: false, reload: true, msg: lost });
+    expect(await handOffQueued(f(res(409, { message: "Revision moved." })), row)).toMatchObject({ done: false, reload: true, msg: "Revision moved." });
+    const none = await handOffQueued(f(res(200, { status: "handed" })), row);
+    expect(none).toMatchObject({ done: false, reload: true });
+    expect(none.link).toBeUndefined();
+    expect(none.msg).toBe("Not handed over to Pat Example: the send failed. Open the hand-over to see why.");
   });
 });

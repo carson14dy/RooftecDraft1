@@ -371,11 +371,15 @@ For Carson, from the Payments page (`app/pages/project/payments/`):
 
 ## A34d2 Payments switch (2026-12-12)
 
-Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The Waiting card's Resume and the hand-over follow-ups above are built as page-owned controls.
+Design keys the Payments page lacks (docs/tasks/A34d2.md): the payer contact on the Record-payment sheet (sent null; receipt drafts go to the signers), the refund reference (sent null), the old "Manual ledger: no card or bank provider ($0)" note, and quote and measurement links on the pre-agreement card. The ledger row has no link key (the receipt is named in the row's text and opened from the Documents card); a design key for it lets the page draw the link.
 
-After ticket 2b: the ledger row has no link key (the receipt is named in the row's text and opened from the Documents card); "Hand over in person…" has no gate key, so on a cancelled agreement it still draws, says a hand-over cannot be made there, and opens nothing. A design key for each lets the page draw the link and hide the button.
-
-A queued electronic hand-over whose Send by email and Send by text buttons are gone (consent withdrawn, recipient gone) is stuck: its row says to use those buttons, and `server/deliveries.ts` has no cancel route for a queued delivery (approve, handoff and outcome only; the old screen offered none), so the person cannot cancel it. Needs a server route (Carson's call), then a page-owned "Cancel this hand-over" for the Owner or an Admin (A34d2 review round 3, 2026-12-12).
+Page-owned controls the design does not draw (each needs a design key or region to move into the generated page; Fixed by A34d2's follow-up design task):
+- The send link-day form ("Send by email" and "Send by text" first ask the day the link stops): needs a design key/region; Fixed by a design task for the Payments send form.
+- The links panel (the sms: and mailto: links, shown once): needs a design key/region; Fixed by the same task.
+- The "Hand again" boxes on the send form: needs a design key/region; Fixed by the same task.
+- Resume ("Try the waiting entries again") on the Waiting card: needs a design key/region; Fixed by a design task for the Waiting row.
+- The delivery follow-ups panel (Mark sent now, It was sent earlier, Mark failed, Revoke the link): needs a design key/region; Fixed by a design task for the hand-over row.
+- "Hand off" on a queued electronic hand-over: needs a design key/region on the hand-over row; Fixed by the same task as the follow-ups.
 
 ## A29 screen (2026-12-10)
 

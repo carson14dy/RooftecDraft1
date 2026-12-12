@@ -266,9 +266,10 @@ describe("ticket 2b: the gaps closed", () => {
     expect(stat(e, "Remaining not invoiced").note).toBe("not a receivable until invoiced");
   });
 
-  it("GAP-8: on a cancelled agreement Hand over in person opens no sheet and says why, and a hand-over is never saved (the generated button cannot be hidden: open item)", () => {
+  it("GAP-8: on a cancelled agreement the Hand over in person button is not drawn (the design key pgHo.on), a click that gets through opens no sheet and says why, and a hand-over is never saved", () => {
     const { calls, act } = spies();
     const b = paymentsBag({ jobId: JOB, role: "owner_admin", data: data(full({ agreement: cancelled, documents: [doc(10, "invoice")] })), now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act } satisfies PaymentsInput) as Record<string, () => void>;
+    expect((b as unknown as { pgHo: { on: boolean } }).pgHo.on).toBe(false);
     b.pgHandOpen!();
     expect(calls).toEqual(["notice:A hand-over cannot be made on a cancelled agreement."]);
     const p = full({ agreement: cancelled, documents: [doc(10, "invoice")] });
@@ -276,5 +277,6 @@ describe("ticket 2b: the gaps closed", () => {
     const open = spies();
     (paymentsBag({ jobId: JOB, role: "owner_admin", data: data(full({ documents: [doc(10, "invoice")] })), now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: open.act } satisfies PaymentsInput) as Record<string, () => void>).pgHandOpen!();
     expect(open.calls).toEqual(["open:hand"]);
+    expect((paymentsBag({ jobId: JOB, role: "owner_admin", data: data(full({ documents: [doc(10, "invoice")] })), now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: open.act } satisfies PaymentsInput) as unknown as { pgHo: { on: boolean } }).pgHo.on).toBe(true);
   });
 });

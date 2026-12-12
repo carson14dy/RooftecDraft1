@@ -224,6 +224,8 @@ test("Sales: no licence means no tile; with one, Come back is recorded and Do no
     const drawer = page.locator("#kit-p101");
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("group", { name: "Door result" })).toBeVisible();
+    // The way into the canvass phone (A42c follow-up): a link in the Door results header for every role that records.
+    await expect(page.getByRole("link", { name: "Open the canvass phone" })).toHaveAttribute("href", "/canvass/phone");
     // The licence refusal is shown: the tiles are off and the drawer says why.
     await expect(drawer).toContainText("A door result needs your peddler license on file.");
     await expect(drawer.getByRole("button", { name: "Come back", exact: true })).toBeDisabled();
@@ -287,6 +289,7 @@ test("the General contractor reads the drawer: no tile, no note box, no assign, 
     await expect(drawer).not.toContainText("Do not knock");
     await expect(page.locator("#pg-own-h")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Download the canvass CSV" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Open the canvass phone" })).toHaveCount(0); // the phone is not offered to him
     const html = await page.content();
     expect(html).not.toMatch(NO_CONTACT_ACTIONS);
     expect(errors).toEqual([]);

@@ -9,6 +9,8 @@ The cards A34c left in their first-use or hidden state work on live data at `/pr
 Plan A34 (grep "**A34 · " in docs/plan/rooftec-app-plan.md, lines ~1686-1698: Questions 49 and 57, the Commission card W51-W55, the sixth round's role rules). Binding dated lines: docs/changes/2026-12-10-A34-screen.md (the A34c/A34d split and its "Left for A34d" line) and the A34d1 lines below it. Pattern: A34c itself (`app/pages/project/payments/`, `docs/briefs/a34c-payments-screen.md`).
 
 ## Scope
+The plan gate (2026-12-12, dated lines in the change note) narrows this: claim details, the lien proposed day and reminder skip stay hidden (no route); the Commission card is read-only; restock opens the design's notice only; build in five tickets in the order the change note gives.
+
 - In:
   1. `bag.ts`: set the A34d keys now held off (`pgFx`, `pgFollowSave`, `pgRefundSave`, `pgRf`, `pgCom*`, `pgComAlone`, `pgClaim*`, the lien card's work-day and proposed-day keys, `pgRm`, `pgRemHand`, `pgRemSkip`, `pgRemLabel`, each document row's `send`, `sendMail`, `sendText`, `email`, `text`) from the reads. The pay link (`pgPl`, `pgLinkSend`, `pgCanPay`) stays off (A38b).
   2. `save.ts`: the follow-ups through `POST /agreements/:id/payments` with the related-event body the old screen uses (`relatedPaymentBody`, `app/components/payments/EventsCard.tsx:67`); work days through `POST /agreements/:id/work-days` (`LienCard.tsx:36,68`); a reminder as a `payment_reminder` draft on `POST /deliveries`; a send as the existing delivery path (A34 send controls: it builds the mailto or sms link from the server's answer, opens the sender's own app, records the hand-over, sends nothing by itself). Every write carries an idempotency key; a lost reply says what it does not know (A34c's sentences).

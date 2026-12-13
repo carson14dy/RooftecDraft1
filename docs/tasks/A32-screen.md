@@ -56,3 +56,17 @@ Local only, not caused by A32: `tests/integration/a28-job-files.test.ts`, "round
 | Plan test "no internal figure, constant ID or draft value on any customer document" | Failed for the stored agreement and execution record (constant IDs such as `(CLK-11)` in their terms lines, written by the engine's templates); passed for every other kind. Open item for Carson |
 | Plan "Done when: `Document` meets screen done for every document kind" | Not met: the paper region shows the stored file's lines, not the drawn blocks, and the Owner, Gabe, Eli and Jaran pixel match of the rest of the page was not measured. The A32 plan row stays open |
 | Other rev 17 exit lines | Not run |
+
+## Screen-done verification (2026-12-13, lane "screens 5")
+
+Re-checked against the plan's "screen done" (`docs/plan/rooftec-app-plan.md:1124`) on main `41471d7b`. Nothing in the A32 files has changed since 2026-12-12. The row stays open: three clauses fail or are unmeasured, and what closes them is a Carson decision or a task of its own.
+
+| Clause | Result | Evidence | Who closes it |
+|---|---|---|---|
+| Owner, full seed, both sizes, 0 px | Pass on the sample build; production page not measured | `document-1440x900`, `document-390x844` and one case per document kind (`tests/visual/cases-a8a.ts:86-113`) green in CI, on the sample build. The live paper region is the stored file's lines, not the drawn blocks (decision a), so it cannot match the design | Carson (open item 5, `docs/plan/open-items.md:432`) |
+| First-use state on an empty company | Not measured | No first-use case; `document-not-on-file` (`cases-a8a.ts:117`) is the nearest state | A new case, if the design draws one |
+| Gabe, Eli, Jaran, Allen | Partly measured on the sample build | The refusals as Jaran (`document-contract-1039-gc`), Allen (`document-invoice-1032-deposit-pm`) and Eli (`document-contract-1039-sales`), `cases-a8a.ts:114-116`. No Gabe case, and the page has no "Viewing as" bar | Carson's open items 2 and 3 (`open-items.md:429-430`) decide which papers those roles see |
+| Ten canvas checks | 8 of 10 run and pass | `tests/e2e/canvas-gate/pages.ts:25`, depth top; checks 1 and 2 (the design detector) need the outside tool | `CANVAS_DETECTOR` (outside tool) |
+| No sample data in the production build | Pass | `npm run build`, then `tests/unit/client-bundle.test.ts` (`routes/document` chunks and sources, `:271`, `:290`, `:478-486`) and `node draft/check-static.mjs --prod` (256 files, 11 sentinels), 2026-12-13 | — |
+| No design logic in `app/ui/legacy/` | **Fail** | `app/ui/legacy/Document.logic.ts` (8,087 bytes), imported by `app/pages/document/bag.ts` and the parity test; the shared paper logic `_docs.logic.ts` also serves Customer-Link and Field-Sales | A rewrite task of its own, as A24, A50b and A36b did (`REWRITTEN`, `tools/port/port.mjs:344`) |
+| No line in the open-items list | **Fail** | `docs/plan/open-items.md:320, 428-434` | Carson for items 1, 2, 3, 5 and 6 (item 1: constant IDs such as `(CLK-11)` in stored agreements, which moves stored fingerprints); item 4 waits on the send sheet P-31 |

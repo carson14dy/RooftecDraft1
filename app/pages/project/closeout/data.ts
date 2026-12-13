@@ -45,6 +45,8 @@ export interface DocumentView {
   contractVersionId: string;
   sha256: string;
   createdAt: string;
+  /** The older stored versions of this document, newest first (absent from an older server). */
+  old?: Array<{ id: string; sha256: string; createdAt: string }>;
 }
 
 export interface WarrantyView {
@@ -95,6 +97,26 @@ export interface ContactRead {
   pointId: string | null;
 }
 
+/** GET /api/projects/:id/review-request (delivery.handover): the job's one review request, as the server sends it; the page never reads its body or the customer's number. */
+export interface ReviewRequestView {
+  id: string;
+  handedToName: string | null;
+  handedByName: string | null;
+  handedAt: string;
+  result: { kind: string; other: string | null; by: string; at: string } | null;
+  revision: number;
+}
+export interface ReviewRead {
+  request: ReviewRequestView | null;
+}
+/** GET /api/projects/:id/watch (lead.create): whether the job's property is watched for storms. */
+export interface StormRead {
+  propertyId: string;
+  watching: boolean;
+  id: string | null;
+  since: string | null;
+}
+
 export interface PageData {
   head: Load<JobHead>;
   overview: Load<OverviewBody>;
@@ -105,9 +127,13 @@ export interface PageData {
   assignedToMe: boolean | null;
   /** The Owner's or an Admin's read of the customer for the review request; "skipped" for every other role. */
   contact: ContactRead | null | "skipped";
+  /** The review request read (delivery.handover); "skipped" when the role's access has no such key, null when the read failed or is not back yet ("not read"). */
+  review: ReviewRead | null | "skipped";
+  /** The storm watch read (lead.create), on the same terms as `review`. */
+  storm: StormRead | null | "skipped";
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", closeout: "loading", levels: null, assignedToMe: null, contact: "skipped" };
+export const LOADING: PageData = { head: "loading", overview: "loading", closeout: "loading", levels: null, assignedToMe: null, contact: "skipped", review: null, storm: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -146,15 +172,26 @@ export function useCloseoutData(jobId: string, role: string): { data: PageData; 
       setData(LOADING);
     }
     if (!opensPage(role)) {
-      set({ head: "denied", overview: "denied", closeout: "denied", contact: "skipped" });
+      set({ head: "denied", overview: "denied", closeout: "denied", contact: "skipped", review: "skipped", storm: "skipped" });
       return () => ctl.abort();
     }
     void read(api<JobHead>("GET", `/api/projects/${jobId}`, undefined, ctl.signal)).then((head) => set({ head }));
     void read(api<OverviewBody>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal)).then((overview) => set({ overview }));
     void read(api<CloseoutBody>("GET", `/api/projects/${jobId}/closeout`, undefined, ctl.signal)).then((closeout) => set({ closeout }));
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
-      .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
-      .catch(() => set({ levels: null }));
+      .then((a) => {
+        const levels = Object.fromEntries(a.areas.map((x) => [x.area, x.level]));
+        set({ levels });
+        // The review request (delivery.handover: the quote area; the Project manager has it at Read, so the server's own answer decides) and the storm watch (lead.create: the leads area, full) are read only for a role whose access has the key.
+        // A refusal (Sales on a job they did not sell) or a failure leaves that part "not read".
+        if (levels.quote === "full" || levels.quote === "read") {
+          void api<ReviewRead>("GET", `/api/projects/${jobId}/review-request`, undefined, ctl.signal).then((r) => set({ review: r && typeof r === "object" ? r : null })).catch(() => set({ review: null }));
+        } else set({ review: "skipped" });
+        if (levels.leads === "full") {
+          void api<StormRead>("GET", `/api/projects/${jobId}/watch`, undefined, ctl.signal).then((r) => set({ storm: r && typeof r === "object" ? r : null })).catch(() => set({ storm: null }));
+        } else set({ storm: "skipped" });
+      })
+      .catch(() => set({ levels: null, review: "skipped", storm: "skipped" }));
     if (role === "owner_admin") {
       void api<AgreementContacts>("GET", `/api/projects/${jobId}/agreement`, undefined, ctl.signal)
         .then((a) => set({ contact: contactOf(a) }))

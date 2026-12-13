@@ -34,6 +34,8 @@ export interface CloseoutInput {
   act: Actions;
   /** The shell's own values (sh* keys). */
   office?: Bag;
+  /** The storm-watch switch: start (true) or stop (false) the watch; the page saves it and reads again. Absent in tests that only draw. */
+  onStorm?: (start: boolean) => void;
 }
 
 /** "10000.00" as "$10,000.00". Text in, text out: no float. */
@@ -290,10 +292,12 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
         : isW && w && (w.laborYears === null || !w.startsOn) && labor && physical ? t("Save the product again so the warranty record takes the labor years and the start day.")
         : isW && !ready ? t("Enter the product and the color in the warranty pack first. The warranty prints them.") : "")
       : "";
+    // The older stored versions, newest first. The board's row is text only (no link hole), so each reads as a Superseded line with its stored day.
+    const oldRows = (d?.old ?? []).map((x) => ({ t: tp("Superseded · stored {1}", dayOf(x.createdAt)) }));
     return {
       name: isW ? t("Warranty") : t("Completion certificate"), word: d ? tp("Stored in the app on {1}", dayOf(d.createdAt)) : t("Not generated yet"), pill: d ? PILL_OK : "kit-pill is-draft", icon: d ? "kitg-tick" : "kitg-stop", icls: "pg-ic" + (d ? " is-ok" : ""),
       prints: isW ? t("Property, completion date, color and squares, labor warranty, how to make a claim, registration number.") : t("Property, agreement and contract version, completion date, scope, the company signature. “Completion is not payment.”"),
-      warranty: isW, meta: "", sent: "", old: [], hasOld: false,
+      warranty: isW, meta: "", sent: "", old: oldRows, hasOld: oldRows.length > 0,
       canGen: owner && !d, genOff: !physical || noYears || (isW && !ready), why: genWhy,
       gen: () => { if (physical && !noYears && (!isW || ready)) act.open("doc", { doc: k, rep: false }); },
       canSend: false, email: noop, text: noop, sendMail: "", sendText: "",
@@ -330,6 +334,20 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const chip = (id: string, name: string, who: string, status = "Unset") => settingChip({ id, name, who, status }, false, () => act.go("/settings"));
   const owners = t("the Owner or an Admin");
   const addr = address(head);
+
+  // ---- the review request and the storm watch: each reads only for a role whose access has the key (data.ts); a read that failed stays "not read".
+  const review = i.data.review !== "skipped" ? i.data.review : null;
+  const reviewKey = !gc && i.data.review !== "skipped"; // the role has the key (delivery.handover): the page asked for it
+  const REV_RESULT: Record<string, () => string> = { left_a_review: () => t("left a review"), said_not_now: () => t("said not now"), no_answer: () => t("did not answer"), other: () => t("other") };
+  const rq = review?.request ?? null;
+  const resLine = rq?.result ? (rq.result.kind === "other" && rq.result.other ? tp("Result logged {1}: {2}", dayOf(rq.result.at), rq.result.other) : tp("Result logged {1}: {2}", dayOf(rq.result.at), (REV_RESULT[rq.result.kind] ?? (() => t("unknown")))())) : "";
+  const revLine = !reviewKey ? "" : review === null ? t("Not read") : !rq ? t("Not handed over yet.") : [tp("Handed over to {1} by {2} on {3}.", rq.handedToName ?? t("unknown"), rq.handedByName ?? t("unknown"), dayOf(rq.handedAt)), resLine].filter(Boolean).join(" ");
+  const resWhy = !reviewKey ? t("The Owner, an Admin, the Project manager or Sales log the review request’s result.") : review === null ? t("The review request was not read, so its result cannot be logged.") : !rq ? t("Hand the request over first. The result is logged after it is sent.") : rq.result ? t("The result is logged.") : t("The result is logged by the person who sent the request. It is not logged on this page yet.");
+  const storm = i.data.storm !== "skipped" ? i.data.storm : null;
+  const stormKey = !gc && i.data.storm !== "skipped";
+  const stormOn = storm ? String(storm.watching) : "false";
+  const stormLine = !stormKey ? t("The Owner, an Admin, the Project manager and Sales watch an address for storms.") : storm === null ? t("Not read") : storm.watching ? (storm.since ? tp("Watching since {1}", dayOf(storm.since)) : t("Watching")) : t("Not watched");
+  const stormWhy = !stormKey ? t("The Owner, an Admin, the Project manager and Sales watch an address for storms. Nothing was changed.") : t("The storm watch was not read, so it was not changed.");
 
   // ---- the sheets
   const F = ui.f;
@@ -392,9 +410,10 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     pgRegGo: () => act.open("reg", { regWhat: "num", f: { num: "" } }), pgRegNo: notice(t("“Not required” is not recorded yet. Nothing was saved.")),
     pgFuOn: !gc, pgFuDeny: gc, pgFuNote: t("The Owner, an Admin, the Project manager and Sales run the customer follow-up."),
     pgCallTitle: t("Call the customer one week after the walk"), pgCallLine: "", pgCallGo: notice(t("A call is not logged on this page yet. Nothing was saved.")),
-    pgRevLine: "", pgRevGo: () => (owner ? act.open("rev", { f: { text: t("Hi, thank you for having us on your roof. If you have a minute, a short review of the work would help us a lot.") } }) : act.notice(t("The Owner or an Admin hands over the review request."))),
-    pgResOff: true, pgResWhy: t("The review request’s result is not logged on this page yet."), pgResGo: noop,
-    pgStormOn: "false", pgStormLine: t("Not read"), pgStormGo: notice(t("The storm watch is not switched on this page yet. Nothing was changed.")),
+    pgRevLine: revLine, pgRevGo: () => (owner ? act.open("rev", { f: { text: t("Hi, thank you for having us on your roof. If you have a minute, a short review of the work would help us a lot.") } }) : act.notice(t("The Owner or an Admin hands over the review request."))),
+    pgResOff: !(review && review.request && !review.request.result), pgResWhy: resWhy, pgResGo: notice(t("Logging the result is not on this page yet. Nothing was saved.")),
+    pgStormOn: stormOn, pgStormLine: stormLine,
+    pgStormGo: storm ? () => i.onStorm?.(!storm.watching) : notice(stormWhy),
     pgWatchLabel: addr ? tp("Watch {1} for storms", addr) : t("Watch this address for storms"),
     pgCbRule: cbRule, pgCbLabel: writes ? t("Create a callback…") : t("Ask for a callback…"), pgCbOff: !physical, pgCbWhy: cbWhy,
     pgCbGo: () => { if (!physical) return; if (writes) act.open("cb"); else act.notice(t("Ask the Owner or an Admin to create the callback. Nothing was sent.")); },

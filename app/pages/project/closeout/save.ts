@@ -3,7 +3,7 @@
 // sentence shows under the sheet, and a refusal that says the record moved asks for a new read. The page adds nothing the server did not send, and sends the day only where the
 // route asks for one (physical completion's day is today in the company's zone, which the sheet lists).
 import { api, ApiError, noAnswer } from "../../../lib/api";
-import type { CloseoutBody, ContactRead } from "./data";
+import type { CloseoutBody, ContactRead, StormRead } from "./data";
 import type { UiState } from "./ui";
 import { t, tp } from "./words";
 
@@ -145,6 +145,21 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
       default:
         return { done: false };
     }
+  } catch (e) {
+    return failed(e);
+  }
+}
+
+/** The storm-watch switch: start a watch on the job's property (POST /api/maps/watched) or stop the one running (POST /api/maps/watched/:id/stop). The page reads the watch again after. */
+export async function runWatch(storm: StormRead, start: boolean): Promise<Outcome> {
+  try {
+    if (start) {
+      await api("POST", "/api/maps/watched", { propertyId: storm.propertyId });
+      return { done: true, notice: t("Storm watch started for this address.") };
+    }
+    if (!storm.id) return { done: false, msg: t("This address is not watched."), reload: true };
+    await api("POST", `/api/maps/watched/${encodeURIComponent(storm.id)}/stop`, {});
+    return { done: true, notice: t("Storm watch stopped for this address.") };
   } catch (e) {
     return failed(e);
   }

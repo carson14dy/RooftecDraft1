@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NO_UI, type UiState } from "../../app/pages/project/closeout/bag";
 import type { CloseoutBody } from "../../app/pages/project/closeout/data";
-import { runSave, type SaveEnv, walkNote } from "../../app/pages/project/closeout/save";
+import { runSave, runWatch, type SaveEnv, walkNote } from "../../app/pages/project/closeout/save";
 
 // A37 screen: what each sheet's Save sends. Synthetic data only. fetch is replaced, so no network is used.
 const JOB = "11111111-1111-1111-1111-111111111111";
@@ -104,5 +104,25 @@ describe("what a sheet's Save sends", () => {
     expect(await runSave(env({ sheet: "rev", f: { text: "Thank you." } }))).toMatchObject({ done: false });
     expect(await runSave({ ...withContact, ui: { ...withContact.ui, f: { text: "Take $20 off" } } })).toMatchObject({ done: false, err: { text: expect.stringContaining("amount") } });
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("the storm-watch switch", () => {
+  it("starts a watch on the job's property, and stops the running one by its id", async () => {
+    answer(201, {});
+    expect(await runWatch({ propertyId: "pr1", watching: false, id: null, since: null }, true)).toMatchObject({ done: true });
+    expect(await runWatch({ propertyId: "pr1", watching: true, id: "w 1", since: "2026-12-01T12:00:00.000Z" }, false)).toMatchObject({ done: true });
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/maps/watched", body: { propertyId: "pr1" } },
+      { method: "POST", path: "/api/maps/watched/w%201/stop", body: {} },
+    ]);
+  });
+
+  it("says the server's refusal and sends nothing to stop a watch it has no id for", async () => {
+    answer(403, { error: { code: "forbidden", message: "Your role does not allow this." } });
+    expect(await runWatch({ propertyId: "pr1", watching: false, id: null, since: null }, true)).toMatchObject({ done: false });
+    calls.length = 0;
+    expect(await runWatch({ propertyId: "pr1", watching: true, id: null, since: null }, false)).toMatchObject({ done: false, reload: true });
+    expect(calls).toEqual([]);
   });
 });

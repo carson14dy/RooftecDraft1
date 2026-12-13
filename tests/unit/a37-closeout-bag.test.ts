@@ -238,6 +238,75 @@ describe("what each role sees", () => {
     expect(live("owner_admin", body(), { contact: null }).pgRvTo).toBe("unknown");
     for (const r of ["project_manager", "estimator", "general_contractor"]) expect(live(r, body()).pgRvTo, r).toBe("");
   });
+
+  it("lists the older certificate and warranty versions for the Owner, Admins and the General contractor, and builds none for Sales and the Project manager", () => {
+    const old = [{ id: "00000000-0000-0000-0000-0000000000a1", sha256: "cd", createdAt: "2026-12-05T18:00:00.000Z" }];
+    const withOld = body({ documents: [{ ...DOC("completion_certificate", 1), old }, DOC("warranty", 2)], warranty: WARRANTY, laborWarranty: { years: 5, display: "5 years" } });
+    for (const r of ["owner_admin", "general_contractor"]) {
+      const docs = live(r, withOld).pgDocs as Array<{ hasOld: boolean; old: Array<{ t: string }> }>;
+      expect(docs[0]!.hasOld, r).toBe(true);
+      expect(docs[0]!.old.map((x) => x.t), r).toEqual(["Superseded · stored Dec 5, 2026"]);
+      expect(docs[1]!.hasOld, r).toBe(false);
+    }
+    for (const r of ["project_manager", "estimator"]) {
+      const v = live(r, withOld);
+      expect(v.pgDocs, r).toEqual([]);
+      expect(textOf(v), r).not.toContain("0000000000a1");
+    }
+  });
+
+  const REQ = { id: "rq1", handedToName: "Gabe Tester", handedByName: "Wren Tester", handedAt: "2026-12-10T18:00:00.000Z", result: null, revision: 1 };
+  it("shows the handed-over line and the logged result for the roles that read the review request, and never the customer's contact", () => {
+    for (const r of ["owner_admin", "project_manager", "estimator"]) {
+      const none = live(r, body(), { review: { request: null } });
+      expect(none.pgRevLine, r).toBe("Not handed over yet.");
+      expect(none.pgResOff, r).toBe(true);
+      const sent = live(r, body(), { review: { request: REQ } });
+      expect(sent.pgRevLine, r).toBe("Handed over to Gabe Tester by Wren Tester on Dec 10, 2026.");
+      expect(sent.pgResOff, r).toBe(false);
+      const done = live(r, body(), { review: { request: { ...REQ, result: { kind: "left_a_review", other: null, by: "m1", at: "2026-12-11T18:00:00.000Z" } } } });
+      expect(done.pgRevLine, r).toBe("Handed over to Gabe Tester by Wren Tester on Dec 10, 2026. Result logged Dec 11, 2026: left a review");
+      expect(done.pgResOff, r).toBe(true);
+      expect(textOf(done), r).not.toMatch(/\*\*\*|\(605\)/);
+    }
+    const other = live("owner_admin", body(), { review: { request: { ...REQ, result: { kind: "other", other: "Will do it Friday", by: "m1", at: "2026-12-11T18:00:00.000Z" } } } });
+    expect(String(other.pgRevLine)).toContain("Will do it Friday");
+  });
+
+  it("leaves the review request 'not read' when its read failed, and a plain notice for the General contractor", () => {
+    for (const r of ["owner_admin", "project_manager", "estimator"]) {
+      const v = live(r, body(), { review: null });
+      expect(v.pgRevLine, r).toBe("Not read");
+      expect(v.pgResOff, r).toBe(true);
+    }
+    const gc = live("general_contractor", body(), { review: "skipped" });
+    expect(gc.pgRevLine).toBe("");
+    expect(gc.pgResOff).toBe(true);
+    expect(String(gc.pgResWhy)).toContain("Project manager or Sales log");
+  });
+
+  it("shows the storm watch's real state, and the switch starts or stops it for the roles with lead.create", () => {
+    const calls: boolean[] = [];
+    for (const r of ["owner_admin", "project_manager", "estimator"]) {
+      const on = live(r, body(), { storm: { propertyId: "pr1", watching: true, id: "w1", since: "2026-12-01T12:00:00.000Z" } }, NO_UI, { onStorm: (s) => calls.push(s) });
+      expect(on.pgStormOn, r).toBe("true");
+      expect(on.pgStormLine, r).toBe("Watching since Dec 1, 2026");
+      (on.pgStormGo as () => void)();
+      const off = live(r, body(), { storm: { propertyId: "pr1", watching: false, id: null, since: null } }, NO_UI, { onStorm: (s) => calls.push(s) });
+      expect(off.pgStormOn, r).toBe("false");
+      expect(off.pgStormLine, r).toBe("Not watched");
+      (off.pgStormGo as () => void)();
+      const unread = live(r, body(), { storm: null }, NO_UI, { onStorm: (s) => calls.push(s) });
+      expect(unread.pgStormLine, r).toBe("Not read");
+      (unread.pgStormGo as () => void)();
+    }
+    expect(calls).toEqual([false, true, false, true, false, true]);
+    const gc = live("general_contractor", body(), { storm: "skipped" }, NO_UI, { onStorm: (s) => calls.push(s) });
+    expect(gc.pgStormOn).toBe("false");
+    expect(String(gc.pgStormLine)).toContain("Owner, an Admin");
+    (gc.pgStormGo as () => void)();
+    expect(calls).toHaveLength(6);
+  });
 });
 
 describe("the lien dates", () => {

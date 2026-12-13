@@ -10,8 +10,8 @@ import { PageAfter } from "../../app/ui/generated/_pages/Pricebook";
 import type { Bag } from "../../app/ui/runtime";
 
 // A43b: the PG-IMP sheet's own rules (app/pages/pricebook/import.ts). The preview's rows are the server's shape (server/pricebook-import.ts); every name, file and price is synthetic.
-const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true };
-const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false };
+const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true, suppliers: true, suppliersRead: true };
+const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false, suppliers: false, suppliersRead: false };
 const book = (may: BookMay): BookV => ({ showsCosts: true, may, store: { label: "Test store", ref: "0000", notices: [] }, lines: [] });
 const data = (may: BookMay): PricebookData => ({ book: book(may), rates: { lines: [] }, history: {} });
 

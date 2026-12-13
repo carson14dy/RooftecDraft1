@@ -23,9 +23,9 @@ const page = read("app/ui/generated/_pages/Pricebook.tsx");
 const KEYS = [...new Set([...page.matchAll(/\bv\.([A-Za-z0-9_$]+)/g)].map((m) => m[1]!))].sort();
 const text = (b: Record<string, unknown>) => JSON.stringify(b, (_k, v) => (typeof v === "function" ? undefined : v));
 
-const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true };
-const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false };
-const GCM: BookMay = { ...NONE, setPrice: true, restore: true, flag: true, import: true };
+const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true, suppliers: true, suppliersRead: true };
+const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false, suppliers: false, suppliersRead: false };
+const GCM: BookMay = { ...NONE, suppliers: true, suppliersRead: true, setPrice: true, restore: true, flag: true, import: true };
 
 const product = (over: Partial<ProductV> & { recipeLine: string }, may: BookMay = ALL): ProductV => ({
   id: `p-${over.recipeLine}`, sku: null, name: `Test ${over.recipeLine}`, packageUnit: "bundle", coverage: null, coverageSource: null, active: true, revision: 1, state: "missing", may, ...over,

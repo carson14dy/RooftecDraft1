@@ -42,7 +42,7 @@ describe.skipIf(!hasDatabase)("A43b: the Pricebook screen's flags, by role", () 
       }
       expect(book.status, name).toBe(200);
       const may = book.body.may as Record<string, boolean>;
-      expect(Object.keys(may).sort(), name).toEqual(["add", "edit", "flag", "import", "restore", "setPrice", "standing"]);
+      expect(Object.keys(may).sort(), name).toEqual(["add", "edit", "flag", "import", "restore", "setPrice", "standing", "suppliers", "suppliersRead"]);
       const lines = book.body.lines as Array<{ key: string; products: Array<Record<string, any>> }>;
       expect(lines.flatMap((l) => l.products).length, name).toBe(9);
       for (const l of lines) {

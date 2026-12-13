@@ -29,14 +29,14 @@ async function design(who: Who, panelState = "ready", tab = ""): Promise<Bag> {
 
 const KEY: Record<string, string> = { shingle: "shingles", starter: "starter", ridge: "hip_ridge", underlayment: "underlayment", icewater: "ice_water", dripedge: "drip_edge", vent: "vents", nails: "fasteners", pipeboot: "pipe_boots" };
 type Role = { who: Who; role: "owner_admin" | "project_manager" | "estimator" | "general_contractor"; costs: boolean; may: BookMay };
-const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true };
-const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false };
+const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true, suppliers: true, suppliersRead: true };
+const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false, suppliers: false, suppliersRead: false };
 const ROLES: Role[] = [
   { who: "owner", role: "owner_admin", costs: true, may: ALL },
   { who: "pm", role: "project_manager", costs: false, may: NONE },
   { who: "sales-gabe", role: "estimator", costs: false, may: NONE },
   { who: "sales-eli", role: "estimator", costs: false, may: NONE },
-  { who: "gc", role: "general_contractor", costs: true, may: { ...NONE, setPrice: true, restore: true, flag: true, import: true } },
+  { who: "gc", role: "general_contractor", costs: true, may: { ...NONE, suppliers: true, suppliersRead: true, setPrice: true, restore: true, flag: true, import: true } },
 ];
 
 /** The sample's nine recipe products, as GET /api/pricebook answers them for this role. */

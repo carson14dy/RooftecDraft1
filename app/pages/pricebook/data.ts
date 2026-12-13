@@ -17,6 +17,10 @@ export interface BookMay {
   add: boolean;
   import: boolean;
   standing: boolean;
+  /** May add and edit suppliers (POST and PATCH /api/suppliers). */
+  suppliers: boolean;
+  /** May list suppliers (GET /api/suppliers). */
+  suppliersRead: boolean;
 }
 export interface ProductEvent {
   id: string;

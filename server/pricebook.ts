@@ -133,7 +133,18 @@ export function mayWritePrices(actor: Actor): boolean {
 export function pricebookMay(actor: Actor) {
   const price = can(actor, "pricebook.price") && mayWritePrices(actor);
   const product = can(actor, "pricebook.manage") && mayWriteProducts(actor);
-  return { setPrice: price, restore: price, flag: price, edit: product, add: product, import: price, standing: can(actor, "company.configure") && actor.role === "owner_admin" };
+  // `suppliers` is POST and PATCH /suppliers (route "material.manage"), `suppliersRead` is GET /suppliers (route "purchase.read"): the same `can` the route gate's authorize() answers by.
+  return {
+    setPrice: price,
+    restore: price,
+    flag: price,
+    edit: product,
+    add: product,
+    import: price,
+    standing: can(actor, "company.configure") && actor.role === "owner_admin",
+    suppliers: can(actor, "material.manage"),
+    suppliersRead: can(actor, "purchase.read"),
+  };
 }
 export function requireWritesPrices(actor: Actor): void {
   if (!mayWritePrices(actor)) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");

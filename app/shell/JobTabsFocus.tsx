@@ -7,8 +7,8 @@ export function JobTabsFocus(): null {
   useEffect(() => {
     const onFocus = (e: FocusEvent) => {
       const el = e.target instanceof Element ? e.target : null;
-      const row = el?.closest("nav.kit-tabs");
-      const tab = el?.closest("nav.kit-tabs a");
+      const row = el?.closest('nav.kit-tabs[aria-label="Job tabs"]');
+      const tab = el?.closest('nav.kit-tabs[aria-label="Job tabs"] a');
       if (!(row instanceof HTMLElement) || !(tab instanceof HTMLElement)) return;
       const r = row.getBoundingClientRect();
       const t = tab.getBoundingClientRect();

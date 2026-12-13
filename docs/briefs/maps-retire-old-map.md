@@ -20,7 +20,7 @@ The plan's A41 row retires `map.tsx`, `property.tsx` and the old map panels; A42
   - Comments that say "until A29" or "until the A29 sheet" are corrected.
   - Tests: unit tests for the two targets; the e2e specs that assert the old hand-off (`tests/e2e/a41-maps.spec.ts`, `a42-canvass.spec.ts`, `mx4-canvass.spec.ts`, `a29-lead.spec.ts`) assert the new one. The old-map specs (`mx2-map.spec.ts`, `t6-property.spec.ts`) keep passing, since `/map` and `/properties/:id` stay.
 - Out (step 2, open items):
-  - Territory rename and reassign on `/canvass`. The board draws no such control, so it needs a design change (Carson). Until then "Rename or reassign a territory" keeps going to `/map?tab=canvass`.
+  - Territory rename and reassign on `/canvass`. The board draws no such control, so it needs a design change (Carson). Until then "Rename or reassign a territory" keeps going to `/map?tab=canvass`. **Update 2026-12-13 (A42 follow-up):** the old tab never had the control either (it saves and retires only), so the link was removed; the control itself still waits for Carson's design.
   - The property page (`app/routes/property.tsx`): its history, sources and structures are only partly covered by the lead page (`app/pages/project/lead/writes.ts:215-232`). Where the rest lives is a design question.
   - Deleting `map.tsx`, `property.tsx`, `CanvassPanel.tsx`, `CanvassSection.tsx`, `BuildingPanel.tsx` and `NewLeadForm.tsx` and their tests. MapLibre code (`app/map/*`) stays.
 

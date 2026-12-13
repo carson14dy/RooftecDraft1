@@ -113,7 +113,7 @@ export function projectTabHref(tab: string, id: string): string {
     case "agreement": return `/projects/${seg}/agreement`;
     case "payments": return `/projects/${seg}/payments`;
     case "materials": return `/projects/${seg}/materials`;
-    case "production": return "/planned/production";
+    case "production": return `/projects/${seg}/production`;
     case "closeout": return `/projects/${seg}/closeout`;
     default: return `/projects/${seg}`;
   }

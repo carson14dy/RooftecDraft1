@@ -375,7 +375,7 @@ describe("the re-pin's holes and gates", () => {
   it("fills the links with the job's own address, never the sample job's", () => {
     const b = bag();
     expect(b).toMatchObject({
-      pgHrefAgr: `/projects/${JOB}/agreement`, pgHrefCo: "/planned/production", pgHrefGar: `/projects/${JOB}/measure`, pgHrefMeas: `/projects/${JOB}/measure`, pgHrefChk: `/projects/${JOB}/measure`,
+      pgHrefAgr: `/projects/${JOB}/agreement`, pgHrefCo: `/projects/${JOB}/production`, pgHrefGar: `/projects/${JOB}/measure`, pgHrefMeas: `/projects/${JOB}/measure`, pgHrefChk: `/projects/${JOB}/measure`,
       pgHrefTotal: "#pg-tot-h",
     });
     const viaOffice = bag({ office: { $link: (file: string, hash: string) => `/x/${file}${hash}` } as never });

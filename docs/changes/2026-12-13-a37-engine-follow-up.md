@@ -30,12 +30,12 @@ Brief: [docs/briefs/a37-closeout-screen.md](../briefs/a37-closeout-screen.md) ("
 - The hand-over step of the follow-up chain (A46).
 
 ### Checks
-Measured 2026-12-13 on `68b9efc4` (main merged in), local PostgreSQL 16 with PostGIS:
+Measured 2026-12-13, before the rework of migration 106 (below), on `68b9efc4` (main merged in), local PostgreSQL 16 with PostGIS:
 - typecheck; `npm test` (5,530 tests); `words:check`, `port:check`, `secrets:check`, `constants:check` and `licenses:check`; build plus `client-bundle`: pass.
 - `npm run test:e2e` on a fresh database: 239 passed, 1 skipped.
 - `npm run test:integration`: 188 of 189 files and 2,618 tests passed; the 5 failures were all in `t9-backups` ("the database has migration 106, which this build does not include").
   - Run alone on the same head, `t9-backups` passes 13 of 13.
-  - The full run overlapped tests and a build in a second worktree that shares this checkout's `node_modules` and has no migration 106.
+  - Cause, from `git reflog`: a review agent checked out the re-pin branch in this checkout from 00:22:05 to 00:22:47 UTC, during the full run, so for that window the tree had no migration 106. That local run mixed two trees and is not evidence. CI on `a6549bd` passed every job, the database shards included. Read-only agents are now told never to check out, switch or stash in this checkout.
   - The suite is run again in CI on PostgreSQL 18.
 - **The touched files:** `a37-closeout-proof`, `table-guard`, `a37-closeout-engine`, `t15-closeout-api`, `t15-closeout-sql`, `a14-roles` and `a15-sweeps` pass, 166 tests (after review round 1).
 - **After the callback-scope rewrite (migration 106, the guard instead of an assignment), local PostgreSQL 16:** the touched files plus `a36a-production` pass, 8 files and 214 tests; typecheck passes. The callback test fails without the guard's added exit (403 `not_assigned`) and passes with it. Not run on PostgreSQL 18 here; the `xmin` and `pg_current_xact_id()::xid` cast are the same since 13, and CI runs 18.

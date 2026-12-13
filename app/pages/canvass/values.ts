@@ -6,7 +6,8 @@
 // A part with no server source sets its has-flag false and draws no sample rows. Unknown is never zero or blank: it reads "unknown".
 // Roles: the Owner or an Admin manages (assign up to 500, save the map view as a territory, retire a territory, licences, the CSV); the Project manager and
 // Sales record door results and notes and manage nothing; the General contractor only reads (no Do not knock tile or status); Crew never reach the page.
-// A control the server lacks is not drawn: saving a territory is "This map view" only (the server stores a box), and renaming or re-assigning one stays on /map?tab=canvass.
+// A control the server lacks is not drawn: saving a territory is "This map view" only (the server stores a box). Renaming or re-assigning one has no control
+// anywhere (the server's PATCH /territories/:id takes a name and assignedTo, but no board or old screen offers them); the board's design waits for Carson.
 // Every sentence the page builds goes through `S(text, ...values)`: one row in public/words/en.json and es.json (a literal, so the tests can find it).
 // Nothing here calls, texts or mails anyone: no phone, text or mail link value is ever built.
 import type { Viewer } from "../../lib/viewer";

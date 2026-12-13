@@ -37,6 +37,8 @@ The 12-step track on a cancelled job (row C3):
 
 Spanish (row C5; the shell and shared sheets are full Spanish by D100, so English here is a gap):
 
+- Re-check, 2026-12-13 (A39a is merged: pull requests 63 and 66). These lines describe states of the design's sample. On real code they are drawn by live code that has Spanish rows: for example "Handed - awaiting confirmation" is `app.handed-awaiting-confirmation`, the Close labels read "Cerrar configuración" through the `Close {1}` row, and "It was sent earlier", "Consent:", "Hand-overs on record", "Mark sent now" and "Record the time" have rows. The English left is in the design's sample logic (`app/ui/legacy/_shell.logic.ts` and three other `*.logic.ts` files), which only the sample build loads (`app/sample/screen.tsx`): "Do not contact: … Nothing goes to this customer.", "Handed <time>, awaiting confirmation", "It was handed over earlier" (a design page, `Survey2-Quote`) and "File the website request…". A screen task that puts one of these states on real data writes its sentence whole as an `app.` row. Not every line below was traced one by one ([note](../changes/2026-12-13-A39a-2-recheck.md)).
+
 - `_Shell.dc.html`, paper hand-over record line: English in Español. Fixed by A39a.
 - `_Shell.dc.html`, Send sheet consent line: English in Español. Fixed by A39a.
 - `_Shell.dc.html`, New lead sheet next action for a website request: English in Español. Fixed by A39a.

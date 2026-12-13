@@ -156,6 +156,9 @@ describe.skipIf(!hasDatabase)("A15: own jobs, assigned jobs and money by role", 
       expect((await post(allen, `/api/projects/${jarans.projectId}/gc-assignment`, body)).body).toEqual({ assigned: true, changed: false });
       const one = await get(jaran, `/api/projects/${jarans.projectId}/gc-assignment`);
       expect(one.body.current.generalContractor.userId).toBe(jaran.userId);
+      // The count the page needs for the General contractor's write rule (gcMayWriteJob), the same one jobFacts counts; nothing else about the others.
+      expect(one.body.generalContractors).toBe(1);
+      expect((await get(w.ownerA, `/api/projects/${jarans.projectId}/gc-assignment`)).body.generalContractors).toBe(1);
       expect(one.body.current.assignedBy.userId).toBe(allen.userId);
       expect(one.body.current.assignedAt).toBeTruthy();
       expect((await post(admin, `/api/projects/${jarans.projectId}/gc-assignment`, { membershipId: null })).body).toEqual({ assigned: false, changed: true });

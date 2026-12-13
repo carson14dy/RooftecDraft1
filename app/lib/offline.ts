@@ -7,6 +7,8 @@
  *   * A persistent-storage request asks the browser not to clear Rooftec's storage under pressure (A10/A11).
  */
 
+import { HOME_MARKER } from "./launch";
+
 /** Must match SHELL in public/sw.js. */
 export const SHELL_CACHE = "rooftec-shell-v3";
 
@@ -16,6 +18,21 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
     return await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   } catch {
     return null; // the page still works online; offline opening waits for a browser that allows it
+  }
+}
+
+/**
+ * Tells the service worker (public/sw.js) whether this phone belongs to a crew member, so an offline launch at "/"
+ * can open the crew page. Crew: marker present. Anyone else: marker removed.
+ */
+export async function setLaunchHome(role: string | undefined): Promise<void> {
+  if (typeof caches === "undefined") return;
+  try {
+    const cache = await caches.open(SHELL_CACHE);
+    if (role === "crew") await cache.put(HOME_MARKER, new Response("crew", { headers: { "content-type": "text/plain" } }));
+    else await cache.delete(HOME_MARKER);
+  } catch {
+    /* no cache to write: the launch simply is not remembered */
   }
 }
 

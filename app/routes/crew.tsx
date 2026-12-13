@@ -4,7 +4,8 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Icon } from "../components/Icon";
 import { api, ApiError } from "../lib/api";
-import { registerServiceWorker, saveShell, type StorageState, storageState } from "../lib/offline";
+import { coldLaunchHome, isColdCrewLaunch, readLaunch } from "../lib/launch";
+import { registerServiceWorker, saveShell, setLaunchHome, type StorageState, storageState } from "../lib/offline";
 import { getMeta, type LocalPhoto, listPhotos, savePhoto, setMeta } from "../lib/photo-store";
 import { forgetWho } from "../shell/old-words";
 import { forgetChangedWords } from "../shell/words";
@@ -85,6 +86,13 @@ export default function CrewPage() {
       try {
         const fresh = await api<Me>("GET", "/api/me");
         if (!live) return;
+        // PWA landing fix: an old home-screen icon still opens /crew; a non-crew member goes to the front door.
+        const home = coldLaunchHome({ ...readLaunch(), role: fresh.role });
+        if (home) {
+          window.location.replace(home);
+          return;
+        }
+        void setLaunchHome(fresh.role);
         setMe(fresh);
         await setMeta("me", fresh);
         // The morning pre-sync: today's jobs onto the phone.
@@ -95,7 +103,8 @@ export default function CrewPage() {
       } catch (e) {
         if (!live) return;
         if (e instanceof ApiError && e.status === 401) {
-          navigate(`/sign-in?next=${encodeURIComponent("/crew")}`, {
+          // Cold icon launch while signed out: plain sign-in, which lands by role (landingFor) once signed in.
+          navigate(isColdCrewLaunch(readLaunch()) ? "/sign-in" : `/sign-in?next=${encodeURIComponent("/crew")}`, {
             replace: true,
           });
           return;

@@ -30,6 +30,13 @@ Brief: [docs/briefs/a37-closeout-screen.md](../briefs/a37-closeout-screen.md) ("
 - The hand-over step of the follow-up chain (A46).
 
 ### Checks
+**Final, after the rework of migration 106:** measured 2026-12-13 on `912756e`, with main merged in and nothing else running in the checkout (the reflog shows no checkout during the run):
+- typecheck; `npm test`, 5,530 tests; `words:check`, `port:check`, `secrets:check`, `constants:check` and `licenses:check`; build plus `client-bundle`;
+- `npm run test:integration`, 189 files and 2,623 tests;
+- `npm run test:e2e` on a fresh database, 239 passed, 1 skipped.
+- All pass. CI on `912756e` passed all 16 jobs.
+
+Earlier measure:
 Measured 2026-12-13, before the rework of migration 106 (below), on `68b9efc4` (main merged in), local PostgreSQL 16 with PostGIS:
 - typecheck; `npm test` (5,530 tests); `words:check`, `port:check`, `secrets:check`, `constants:check` and `licenses:check`; build plus `client-bundle`: pass.
 - `npm run test:e2e` on a fresh database: 239 passed, 1 skipped.

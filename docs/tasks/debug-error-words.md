@@ -21,7 +21,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npx playwright test tests/e2e/debug-error-words.spec.ts` | 1 passed |
 | `a4-office-links`, `a21-tools` e2e | 2 passed |
 | `npm run words:check` | 6802 keys in each language |
-| `npm run typecheck`, `npm test`, `npm run secrets:check` | see the final report of the branch |
+| `npm run typecheck`; `npm test` (coordinator, branch with main merged, 2026-12-13) | exit 0; 296 files passed, 1 skipped; 5,534 tests passed, 1 expected fail, 5 skipped, 1 todo |
+| On screen, production build (coordinator) | Español General contractor and Owner: "Inicie sesión primero." on a refused Tools task; "404 No encontrado" on /nope |
 
 Local runs used a local PostgreSQL with PostGIS, not the pinned versions, so CI is the evidence of record.
-| On screen, production build (coordinator) | Español General contractor and Owner: "Inicie sesión primero." on a refused Tools task; "404 No encontrado" on /nope |

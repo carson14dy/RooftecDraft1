@@ -133,6 +133,8 @@ export const ACTIONS = [
   "hidden.report", // a hidden condition found under the roof (plan row :283): Owner/Admin, and the General contractor on a job assigned to him (the "assigned" rule)
   // Roof Layer Studio intake, draft 1 (2026-12-10, docs/briefs/studio-intake-draft1.md):
   "studio.import", // previewing and saving a Roof Layer Studio project file on a job: Owner/Admin only. In no area and no extra, so no stored permission opens it (confirming a line is measurement.write)
+  // A36b (docs/briefs/a36b-change-orders.md): the change request, the General contractor's scope, quantities and costs of a change, with no price.
+  "change.request", // submitting a change request on a job with an executed agreement: Owner/Admin and the General contractor (the route holds him to the count rule). In no area and no extra for anyone else, so no stored permission opens it for Sales, the Project manager or Crew
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -188,7 +190,7 @@ const EXTRAS: Readonly<Record<Role, readonly Action[]>> = {
   // A15: Sales read every open job (2026-11-16: "without amounts on a job that is not their own") and every office role reads a job's balance word (job.balance); the amounts of a job that is not theirs are left out by the server (job-scope.ts).
   estimator: ["company.read", "source.read", "evidence.read", "evidence.append", "project.read", "job.balance", "schedule.read", "customer.read", "customer.stop", "index.read", "calendar.office", "booking.decide"],
   // A15: photos and the readiness sign-off follow his assignment; the route and the database refuse them on any other job.
-  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price", "hidden.report" /* A30: plan row :283, 2026-12-10; the route and the database hold it to a job assigned to him */, "workorder.decide" /* A36a E2: docs/plan/rooftec-app-plan.md:288; the route holds it to the count rule */],
+  general_contractor: ["company.read", "source.read", "evidence.read", "photo.read", "photo.upload", "readiness.read", "readiness.sign", "crew.assign", "crew.rate", "permit.fee", "job.balance", "pricebook.price", "hidden.report" /* A30: plan row :283, 2026-12-10; the route and the database hold it to a job assigned to him */, "workorder.decide" /* A36a E2: docs/plan/rooftec-app-plan.md:288; the route holds it to the count rule */, "change.request" /* A36b: the route holds it to the count rule, as workorder.decide */],
   owner_admin: [],
   crew: [],
 };

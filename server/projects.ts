@@ -24,6 +24,7 @@ import { isUuid } from "./db";
 import { assertStageWrite, jobFacts, SALES_NOT_YOURS } from "./job-scope";
 import { recordStep, stepsOf } from "./steps";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
+import { registerChangeRequestRoutes } from "./change-requests";
 import { registerProductionRoutes } from "./production";
 import { registerSummaryRoutes } from "./project-summary";
 import { registerReadinessRoutes } from "./readiness";
@@ -719,6 +720,8 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
 
   // Production records: the schedule, the permit and site reviews (A10).
   registerProductionRoutes(api, route);
+  // The change request: the General contractor's scope, quantities and costs of a change, with no price (A36b).
+  registerChangeRequestRoutes(api, route);
   registerReadinessRoutes(api, route);
   // The project summary (A12a).
   registerSummaryRoutes(api, route);

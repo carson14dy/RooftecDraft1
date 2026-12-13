@@ -92,6 +92,9 @@ const NOT_MONEY: Array<{ route: RegExp; path: RegExp; why: string; only?: string
   // The route already leaves out the value of any line the role may not see; the sweeps below name which lines carry one.
   { route: /^GET \/index\/:tab$/, path: /^\.rows\[\d+\]\.contract$/, why: "A47: the Jobs tab's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); null for the General contractor and for Crew (refused), so the exemption never covers him. tests/integration/a47-lists.test.ts holds the matrix", except: "gc" },
   { route: /^GET \/pipeline$/, path: /^\.rows\[\d+\]\.contract(Cents|Word)$/, why: "A27a: the Pipeline row's contract on a job the role may read amounts of (Sales: their own jobs only; the Project manager and the Owner: every job); withheld for the General contractor, so the exemption never covers him. tests/integration/a27a-pipeline.test.ts holds the matrix", except: "gc" },
+  // A36b (docs/briefs/a36b-change-orders.md): a change request's price reads the word "unknown" until the Owner or an Admin prices it, then names the version and its state; it never carries an amount.
+  // The line costs (costCents) are the company's own, sent only to a reader with cost.read or purchase.read and withheld (absent) for any other (tests/integration/a36b-change-requests.test.ts).
+  { route: /^(GET|POST) \/(projects\/:id\/change-requests|change-requests\/:id\/(return|withdraw))$/, path: /^\.(changeRequests\[\d+\]|changeRequest)\.price$/, why: "A36b: the word unknown, or the priced version's id and state; never an amount" },
   { route: /^GET \/settings$/, path: /^\.settings\[\d+\]\.value$/, why: "a price line's value, only for a role that sees that kind of price (server/settings.ts maySee)" },
 ];
 /** Routes that answer bytes or text, each with the reason it holds no customer money for the roles that can open it. */
@@ -132,7 +135,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     pipeline: "project", appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import", "work-day-proposals": "work_day_proposal",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import", "work-day-proposals": "work_day_proposal", "change-requests": "change_request",
     watched: "watched_address", // A41: its own line, so other lanes' edits to the lines above do not conflict with it
   };
   const hasProject = new Set<string>();
@@ -288,6 +291,9 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     // A36a: the General contractor proposes a work day on his assigned job, so the sweep fills the work-day proposal routes (no amount anywhere).
     const wdp = await w.request(jaran, "POST", `/api/projects/${gabes.projectId}/work-day-proposals`, { idempotencyKey: key("wdp"), day, note: "Synthetic sweep day" });
     expect(wdp.status, JSON.stringify(wdp.body)).toBe(201);
+    // A36b: the General contractor submits one change request on his assigned job (scope, quantities and costs; no price), so the sweep fills the change-request routes.
+    const cr = await w.request(jaran, "POST", `/api/projects/${gabes.projectId}/change-requests`, { idempotencyKey: key("cr"), kind: "scope", reason: "Synthetic sweep change.", lines: [{ text: "Synthetic sweep line", quantity: 2, unit: "sheets", costCents: 4200 }] });
+    expect(cr.status, JSON.stringify(cr.body)).toBe(201);
     // Four synced photos (one per stage, the Crew member took them), physical completion and a completion certificate.
     for (const stage of ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"]) {
       const id = randomUUID();

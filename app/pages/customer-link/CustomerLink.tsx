@@ -4,7 +4,7 @@
 // and the page's own notices. Every sentence of them is the old page's, kept word for word.
 import { useShellWords, BROWSER_SOURCES, type WordSources } from "../../shell/words";
 import Board from "../../ui/generated/Customer-Link";
-import { linkBag } from "./bag";
+import { isLocked, linkBag, noteOf } from "./bag";
 import { useLinkData } from "./data";
 import { t, tp } from "./words";
 
@@ -14,13 +14,13 @@ const PUBLIC_WORDS: WordSources = { files: BROWSER_SOURCES.files, changes: async
 export function CustomerLinkPage() {
   const s = useLinkData();
   useShellWords("en", "", PUBLIC_WORDS);
-  const bag = linkBag({ data: s.data, act: { agree: s.agree, view: s.view } });
+  const bag = linkBag({ data: s.data, act: { agree: s.agree, view: s.view }, busy: s.busy });
   const link = typeof s.data === "object" && "link" in s.data ? s.data.link : null;
   const review = link?.purpose === "review_and_sign";
-  const executed = link?.purpose === "documents" && link.files.some((f) => f.kind === "execution_record");
-  const quote = link?.purpose === "documents" && !executed && link.files.some((f) => f.kind === "customer_quote");
+  const note = link ? noteOf(link) : null;
+  const held = link !== null && s.busy && !isLocked(link);
   return (
-    <div data-sh-words style={{ display: "contents" }} className={link && !review ? "cl-docs" : undefined}>
+    <div data-sh-words style={{ display: "contents" }} className={[link && !review ? "cl-docs" : "", held ? "cl-held" : ""].filter(Boolean).join(" ") || undefined}>
       {Board(bag)}
       {link ? (
         <div className="cl-extra">
@@ -56,8 +56,8 @@ export function CustomerLinkPage() {
               ) : null}
             </>
           ) : null}
-          {executed ? <p className="pg-note">{tp("Your copy of the signed agreement. Keep it for your records - {1}.", link.wording)}</p> : null}
-          {quote ? <p className="pg-note">{tp("Print, sign and return as your contractor asks - {1}.", link.wording)}</p> : null}
+          {note === "executed" ? <p className="pg-note">{tp("Your copy of the signed agreement. Keep it for your records - {1}.", link.wording)}</p> : null}
+          {note === "print" ? <p className="pg-note">{tp("Print, sign and return as your contractor asks - {1}.", link.wording)}</p> : null}
           {s.notice ? <p className="pg-note">{s.notice}</p> : null}
           {s.actionError ? (
             <p className="pg-note cl-error" role="alert">

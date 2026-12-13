@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { FAIL_TEXT, headingOf, linkBag, NO_ACTIONS } from "../../app/pages/customer-link/bag";
+import { FAIL_TEXT, headingOf, isLocked, linkBag, noteOf, NO_ACTIONS } from "../../app/pages/customer-link/bag";
 import { CustomerLinkPage } from "../../app/pages/customer-link/CustomerLink";
 import { dataOf, FAILS, type LinkBody, type LinkData, tokenOf } from "../../app/pages/customer-link/data";
 import { dollarsOf } from "../../app/pages/customer-link/bag";
@@ -128,6 +128,30 @@ describe("each link kind", () => {
   it("the headings fall back to Your documents", () => {
     expect(headingOf({ purpose: "documents", files: [] })).toBe("Your documents");
     expect(headingOf({ purpose: "documents", files: [{ kind: "notice", title: "N", sha256: SHA("a") }] })).toBe("Your documents");
+  });
+});
+
+describe("the line under the documents, and the busy state", () => {
+  it("every documents link that is not an executed copy says print, sign and return (a change order too); the executed copy has its own line; an agreement to review has none", () => {
+    for (const [name, over] of KINDS) {
+      const l = link(over);
+      const want = l.purpose === "review_and_sign" ? null : name === "executed" ? "executed" : "print";
+      expect([name, noteOf(l)]).toEqual([name, want]);
+    }
+    expect(noteOf(link({ files: [{ kind: "change_order", title: "Change order", sha256: SHA("e") }] }))).toBe("print");
+    expect(noteOf(link({ files: [] }))).toBe("print");
+  });
+  it("View is disabled while a call is in flight (the board's one flag), and only then without the consent hint's id", () => {
+    const doc = link({ files: [{ kind: "change_order", title: "Change order", sha256: SHA("e") }] });
+    const idle = bag({ link: doc });
+    const busy = linkBag({ data: { link: doc }, act: NO_ACTIONS, busy: true });
+    expect([idle.pgLocked, busy.pgLocked, busy.pgLockId]).toEqual([false, true, ""]);
+    expect(renderToStaticMarkup(Board(idle))).not.toMatch(/<button[^>]*pg-btn[^>]*disabled/);
+    expect(renderToStaticMarkup(Board(busy))).toMatch(/<button[^>]*pg-btn[^>]*disabled/);
+    const review = link(KINDS[1]![1]);
+    expect([isLocked(review), linkBag({ data: { link: { ...review, consented: true } }, act: NO_ACTIONS, busy: true }).pgLocked, linkBag({ data: { link: { ...review, consented: true } }, act: NO_ACTIONS }).pgLocked]).toEqual([true, true, false]);
+    expect(linkBag({ data: { link: link({ files: [] }) }, act: NO_ACTIONS, busy: true }).pgLocked).toBe(false);
+    expect(linkBag({ data: "loading", act: NO_ACTIONS, busy: true }).pgLocked).toBe(false);
   });
 });
 

@@ -22,6 +22,19 @@ export const NO_ACTIONS: Actions = { agree: () => {}, view: () => {} };
 export interface LinkInput {
   data: LinkData;
   act: Actions;
+  /** A call is in flight (the page's `busy`): the View buttons are disabled meanwhile, as the old page did. */
+  busy?: boolean;
+}
+
+/** An agreement to review whose consent is not yet given, with documents to open: View stays shut until the customer agrees. */
+export function isLocked(link: Pick<LinkBody, "purpose" | "consented" | "files">): boolean {
+  return link.purpose === "review_and_sign" && !link.consented && link.files.length > 0;
+}
+
+/** The old page's one line under the documents of a documents link: the executed copy's, or (every other documents link) the print, sign and return line. */
+export function noteOf(link: Pick<LinkBody, "purpose" | "files">): "executed" | "print" | null {
+  if (link.purpose !== "documents") return null;
+  return link.files.some((f) => f.kind === "execution_record") ? "executed" : "print";
 }
 
 /** The heading and the line under it, for each way the link can fail (the old page's sentences, split as the design splits them). */
@@ -84,7 +97,7 @@ export function linkBag(i: LinkInput): Bag {
 
   const c = link.contractor;
   const review = link.purpose === "review_and_sign";
-  const locked = review && !link.consented && link.files.length > 0;
+  const locked = isLocked(link);
   const inv = link.invoice;
   const amount = inv ? dollarsOf(inv.dueNowCents) : null;
   return {
@@ -94,7 +107,8 @@ export function linkBag(i: LinkInput): Bag {
     pgFacts: [{ t: c.address }, { t: tp("City contractor licence no. {1} · SD excise tax licence no. {2}", c.cityLicenseNo, c.exciseLicenseNo) }],
     // consent: asked only on an agreement to review; the sentence it was given is not written by any draft, so no "you agreed" line is drawn
     pgErNo: review && !link.consented, pgErYes: review && link.consented, pgErText: "", pgAgree: i.act.agree,
-    pgLocked: locked, pgLockId: locked ? "pg-lock" : "",
+    // busy disables the same buttons (the board reads one flag), without the consent hint: the hint and its id belong to the lock alone (live.css hides the hint while only busy)
+    pgLocked: locked || (i.busy === true && link.files.length > 0), pgLockId: locked ? "pg-lock" : "",
     pgDocs: link.files.map((f) => ({
       title: f.title, subOn: false, sub: "", btnId: `pg-v-${f.sha256.slice(0, 12)}`,
       fpLine: tp("Fingerprint {1}…{2}: it matches the copy your contractor keeps.", f.sha256.slice(0, 4), f.sha256.slice(-4)),

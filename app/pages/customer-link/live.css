@@ -10,3 +10,7 @@
 .cl-field{display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:20px}
 .cl-field input{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;box-sizing:border-box;width:100%}
 .cl-error{color:var(--bad,#b3261e)}
+/* A call in flight disables View (the board's one lock flag) without the consent hint, which belongs to the lock alone. */
+.cl-held #pg-lock{display:none}
+/* 48 px touch targets (b1-slice.md; docs/design/cream tokens --touch): the board's own 44 px controls and the typed-name field are raised on this page only. */
+.pg-btn,.pg-a,.cl-field input{min-height:48px}

@@ -153,7 +153,7 @@ test("link: consent comes before the documents, the locked buttons are secondary
     await expect(buttons).toHaveCount(2);
     for (let i = 0; i < 2; i++) {
       const b = buttons.nth(i);
-      await expect(b).toHaveAttribute("aria-disabled", "true");
+      await expect(b).toBeDisabled();
       expect(await b.evaluate((el) => el.classList.contains("sv-pri"))).toBe(false);
       const id = await b.getAttribute("aria-describedby");
       expect(id).toBeTruthy();

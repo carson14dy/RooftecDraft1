@@ -160,7 +160,6 @@ test("an executed copy's documents link says it is for keeping; a quote's says p
   // View stays enabled without consent (a documents link asks for none).
   const view = page.locator(".pg-row", { hasText: "Roof replacement agreement" }).getByRole("button", { name: /^View/ });
   await expect(view).toBeEnabled();
-  await expect(view).not.toHaveAttribute("aria-disabled", "true");
   const [file] = await Promise.all([page.waitForResponse((r) => r.url().includes("/api/public/link/files/")), view.click()]);
   expect(file.status()).toBe(200);
   expect(file.url()).not.toContain("TOKEN");
@@ -174,5 +173,4 @@ test("a quote's documents link keeps the print, sign and return line", async ({ 
   await expect(page.locator("main")).not.toContainText("Your copy of the signed agreement");
   const view = page.locator(".pg-row", { hasText: "Your quote" }).getByRole("button", { name: /^View/ });
   await expect(view).toBeEnabled();
-  await expect(view).not.toHaveAttribute("aria-disabled", "true");
 });

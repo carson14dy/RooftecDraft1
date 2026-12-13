@@ -399,17 +399,15 @@ describe("the work days card", () => {
 });
 
 describe("the cards that are not on this page yet", () => {
-  it("draws the change-order card in its own empty state, with a notice for its control and no claim that nothing changed (the permit and site cards are A36a-2's)", () => {
-    const said: string[] = [];
-    const v = live("owner_admin", {}, { act: { ...NO_ACTIONS, notice: (x) => said.push(x) } });
+  it("draws the change-order card quiet until its reads are back (A36b's tests are in a36b-change-orders-bag), with no claim that nothing changed", () => {
+    const v = live("owner_admin");
     expect(v.pgFull).toBe(true);
     expect(v.pgTilesNone).toBe(false);
     expect(v.pgTilesOn).toBe(false);
     expect(v.pgHcElse).toBe(false);
     expect(v.pgCoCards).toEqual([]);
     expect(v.pgSiteFor).toBe("Install dates: Dec 16, 2026 to Dec 17, 2026, tentative");
-    (v.pgCoPrepGo as () => void)();
-    expect(said).toEqual(["Change orders are not on this page yet. Nothing was prepared."]);
+    expect(v.pgCoPrep).toBe(false);
   });
 
   it("keeps the frame's buttons off in part 1 and sets the tab to Production", () => {

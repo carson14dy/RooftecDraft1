@@ -1970,11 +1970,6 @@
  "payments.recording-this-entry": "Recording this entry",
  "payments.recording-a-refund": "Recording a refund",
  "payments.recording-a-reversal": "Recording a reversal",
- "app.close-the-work-day": "Close the work day",
- "app.this-work-day-has-changed-since-the-page-was-read-so-nothing-was-recorded-close-this-and-l": "This work day has changed since the page was read, so nothing was recorded. Close this and look at the list again.",
- "app.enter-the-day-like-thu-nov-12": "Enter the day, like Thu Nov 12.",
- "app.the-note-is-at-most-500-characters": "The note is at most 500 characters.",
- "app.work-day-x-recorded-lien-deadline-unknown": "Work day {1} recorded. Lien deadline unknown.",
  "payments.x-needs-a-connection-nothing-was-saved": "{1} needs a connection. Nothing was saved.",
  "payments.this-is-recorded-and-cannot-be-edited-later": "This is recorded and cannot be edited later. A correction is a new entry.",
  "paper.credit-memo": "Credit memo",
@@ -3129,6 +3124,11 @@
  "pages.a-separate-roof-not-measured-neither-in-nor-out": "a separate roof, not measured, neither in nor out of scope yet",
  "pages.x-the-time-opens-again-the-entry-stays-struck": "{1}. The time opens again; the entry stays, struck through.",
  "pages.no-messages-yet": "No messages yet",
+ "app.close-the-work-day": "Close the work day",
+ "app.this-work-day-has-changed-since-the-page-was-read-so-nothing-was-recorded-close-this-and-l": "This work day has changed since the page was read, so nothing was recorded. Close this and look at the list again.",
+ "app.enter-the-day-like-thu-nov-12": "Enter the day, like Thu Nov 12.",
+ "app.the-note-is-at-most-500-characters": "The note is at most 500 characters.",
+ "app.work-day-x-recorded-lien-deadline-unknown": "Work day {1} recorded. Lien deadline unknown.",
  "app.owner-approvals-and-returns-on-your-quotes": "The Owner’s approvals and returns on your quotes",
  "app.change-orders-waiting-on-the-owner": "Change orders waiting on the Owner",
  "app.settings-held-at-unknown": "Settings held at unknown",
@@ -7291,5 +7291,8 @@
  "app.install-entry-x": "Install entry: {1}",
  "app.publish-work-order-vx": "Publish work order v{1}",
  "app.install-dates-on-x": "Install dates on {1}",
- "app.accepting-a-proposed-day-is-not-on-these-pages-yet": "Accepting a proposed day is not on these pages yet."
+ "app.accepting-a-proposed-day-is-not-on-these-pages-yet": "Accepting a proposed day is not on these pages yet.",
+ "app.each-hand-over-starts-as-a-draft-the-owner-or-an-admin-approves-then-is-marked-handed-remi": "Each hand-over starts as a draft the Owner or an Admin approves, then is marked handed. Reminders never go out by themselves.",
+ "app.it-is-saved-as-a-draft-the-owner-or-an-admin-approves-it-then-marks-it-handed-once-it-is-i": "It is saved as a draft. The Owner or an Admin approves it, then marks it handed once it is in the customer’s hands.",
+ "app.a-proposed-day-does-not-move-the-lien-deadline-until-the-owner-or-an-admin-accepts-it": "A proposed day does not move the lien deadline until the Owner or an Admin accepts it."
 }

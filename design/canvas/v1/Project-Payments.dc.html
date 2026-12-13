@@ -1209,7 +1209,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgHasRows}}" hint-placeholder-val="{{true}}"><ul class="pg-list" aria-label="Ledger rows"><sc-for list="{{pgRowsList}}" as="r" hint-placeholder-count="2"><li class="pg-lr">
 <div class="pg-lh"><span class="{{r.pill}}">{{r.kind}}</span><b class="pg-num">{{r.amount}}</b><span>{{r.inst}}</span><span class="kit-muted">{{r.on}}</span></div>
 <sc-if value="{{r.hasMeta}}" hint-placeholder-val="{{true}}"><p class="pg-meta">{{r.meta}}</p></sc-if>
-<sc-if value="{{r.fee}}" hint-placeholder-val="{{false}}"><p class="pg-line pg-fee"><span>Processing fee</span><button type="button" class="kit-chip sv-f" aria-haspopup="dialog" aria-label="Processing fee, unknown. Carson reads it from the payment account’s pricing screen. Open the setting" onClick="{{r.feeGo}}">{{r.feeLabel}}</button></p></sc-if>
+<sc-if value="{{r.fee}}" hint-placeholder-val="{{false}}"><p class="pg-line pg-fee"><span>Processing fee</span><button type="button" class="kit-chip sv-f" aria-haspopup="dialog" aria-label="{{r.feeAria}}" onClick="{{r.feeGo}}">{{r.feeLabel}}</button></p></sc-if>
 <sc-if value="{{r.linked}}" hint-placeholder-val="{{false}}"><p class="pg-meta">{{r.linked}}</p></sc-if>
 <p class="pg-meta">{{r.by}}</p>
 <sc-if value="{{r.hasActs}}" hint-placeholder-val="{{false}}"><div class="kit-row"><sc-for list="{{r.acts}}" as="a" hint-placeholder-count="1"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{a.aria}}" onClick="{{a.go}}">{{a.label}}</button></sc-for></div></sc-if>
@@ -1234,7 +1234,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="pg-main">
 <section class="sv-card sv-sf" aria-labelledby="pg-ho-h" data-s="handovers">
 <div class="sv-hdr"><h2 id="pg-ho-h" class="sv-h2">Hand-overs</h2><sc-if value="{{pgHo.on}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-expanded="{{pgHoX}}" onClick="{{pgHandOpen}}">Hand over in person…</button></sc-if></div>
-<p class="kit-p kit-muted">Each hand-over starts as a draft Carson approves, then is marked handed. Reminders never go out by themselves.</p>
+<p class="kit-p kit-muted">{{pgHandNote}}</p>
 <sc-if value="{{pgHandNone}}" hint-placeholder-val="{{false}}"><p class="pg-line">Nothing to hand over yet.</p></sc-if>
 <ul class="pg-list" aria-label="Hand-overs"><sc-for list="{{pgHandRows}}" as="r" hint-placeholder-count="1"><li class="pg-lr">
 <div class="pg-lh"><span class="{{r.pill}}">{{r.state}}</span><b>{{r.what}}</b><span class="kit-muted">{{r.to}}</span></div>
@@ -1287,7 +1287,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{w.fix}}" hint-placeholder-val="{{false}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-label="{{w.fixAria}}" onClick="{{w.fixGo}}">Correct day…</button></sc-if>
 </li></sc-for></ul>
 <sc-if value="{{pgWd.prop}}" hint-placeholder-val="{{false}}"><div class="pg-prop"><p class="kit-p"><b>{{pgWd.propLine}}</b></p><sc-if value="{{pgWd.propHasNote}}" hint-placeholder-val="{{false}}"><p class="pg-meta">{{pgWd.propNote}}</p></sc-if>
-<p class="pg-meta">A proposed day does not move the lien deadline until Carson accepts it.</p>
+<p class="pg-meta">{{pgWdPropRule}}</p>
 <sc-if value="{{pgWd.propOwner}}" hint-placeholder-val="{{false}}"><div class="kit-row"><button type="button" class="kit-act sv-f" disabled="{{pgWd.off}}" onClick="{{pgWd.accept}}">Accept</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgWd.ret}}">Return…</button></div></sc-if></div></sc-if>
 <sc-if value="{{pgWd.unknown}}" hint-placeholder-val="{{false}}"><p class="pg-line">Lien deadline: unknown. No work day and no material delivery is recorded yet.</p></sc-if>
 <sc-if value="{{pgWd.line}}" hint-placeholder-val="{{true}}"><p class="pg-line"><b>{{pgWd.line}}</b></p><p class="pg-meta">{{pgWd.used}}</p></sc-if>
@@ -2139,7 +2139,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgErr.what}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.what}}</p></sc-if>
 <fieldset id="pg-f-to" class="kit-fs" tabindex="-1"><legend>To whom</legend><div class="kit-opts"><sc-for list="{{pgHo.to}}" as="o" hint-placeholder-count="1"><button type="button" class="kit-opt sv-f" role="checkbox" aria-checked="{{o.checked}}" onClick="{{o.pick}}"><span class="kit-ind pg-box" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.to}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.to}}</p></sc-if>
-<p class="kit-p kit-muted">It is saved as a draft. Carson approves it, then marks it handed once it is in the customer’s hands.</p>
+<p class="kit-p kit-muted">{{pgHoNote}}</p>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Cancel</button><button type="button" class="sv-btn sv-pri sv-f" disabled="{{pgHold}}" onClick="{{pgHandSave}}">{{pgHo.label}}</button><sc-if value="{{pgOffLine}}" hint-placeholder-val="{{false}}"><p class="sh-off kit-offl" role="status">{{pgOffLine}}</p></sc-if></div>
 </div></div></sc-if>
 
@@ -9225,7 +9225,7 @@ const meta = r.pp ? (r.kind === 'Pending' ? 'Pay page · by ' + r.how + ' · not
 : r.kind === 'Refund' ? 'Refunded to the ' + String(r.payer || '').toLowerCase() + (r.tender ? ' · ' + r.tender : '')
 : [r.payer ? 'from the ' + r.payer.toLowerCase() : '', r.tender, r.ref ? 'ref ' + r.ref : '', r.why ? '“' + r.why + '”' : ''].filter(Boolean).join(' · ');
 return { kind: r.kind, pill: PILL[r.kind] || 'kit-pill', amount: usd(r.amount), inst: r.inst, on: r.on, meta: this.pgCap(meta), hasMeta: !!meta, by: r.pp ? 'Arrived from the pay page, ' + r.at : r.at === 'date not entered' ? 'Recorded by ' + (!r.by || r.by === 'Carson' ? PEOPLE.carson.name : r.by) + ', date not entered' : 'Recorded ' + r.at + ' by ' + (!r.by || r.by === 'Carson' ? PEOPLE.carson.name : r.by),
-fee: !!r.pp && r.kind !== 'Pending', feeLabel: 'unknown · Processing fee · MNY-8 · Carson', feeGo: fee,
+fee: !!r.pp && r.kind !== 'Pending', feeLabel: 'unknown · Processing fee · MNY-8 · Carson', feeAria: 'Processing fee, unknown. Carson reads it from the payment account’s pricing screen. Open the setting', feeGo: fee,
 linked: r.of ? 'Follows the ' + root.on + ' entry: ' + root.kind.toLowerCase() + ' · ' + usd(root.amount) + ' · ' + String(root.inst).toLowerCase() : '', acts, hasActs: acts.length > 0 };
 });
 // The follow-up sheets
@@ -9368,7 +9368,7 @@ pgOptPayer: opts('payer', [['Homeowner', 'Homeowner'], ['Insurance company', 'In
 pgFx, pgFollowSave: () => this.pgFollowSave(), pgRefundSave: () => this.pgRefundSave(), pgPaySave: () => this.pgPaySave(), pgSchSave: () => this.pgSchSave(),
 pgHold: offline || busy, pgOffLine: offline && act ? act + ' needs a connection. Nothing was saved.' : '',
 pgSaveLabel: busy ? 'Saving…' : 'Save schedule', pgRecLabel: busy ? 'Recording…' : 'Record',
-pgStaleLine: 'This changed since you opened it. Carson DeYoung edited it at 10:09 am.', pgStaleReload: () => this.setState({ kitStale: false, kitStaleOk: true, pgF: Object.assign({}, this._pgF0 || {}), pgE: {}, pgMsg: '', shDirty: false }),
+pgStaleLine: 'This changed since you opened it. Carson DeYoung edited it at 10:09 am.', pgHandNote: 'Each hand-over starts as a draft Carson approves, then is marked handed. Reminders never go out by themselves.', pgHoNote: 'It is saved as a draft. Carson approves it, then marks it handed once it is in the customer’s hands.', pgWdPropRule: 'A proposed day does not move the lien deadline until Carson accepts it.', pgStaleReload: () => this.setState({ kitStale: false, kitStaleOk: true, pgF: Object.assign({}, this._pgF0 || {}), pgE: {}, pgMsg: '', shDirty: false }),
 pgIv, pgInvOpen: (e) => this.pgInvOpen(e, ''), pgInvSave: () => this.pgInvSave(),
 pgDocRows, pgDocNone: !pgDocRows.length, pgCr, pgCredSave: () => this.pgCredSave(),
 pgHandRows: allHand, pgHandNone: !allHand.length, pgHo, pgHandOpen: (e) => this.pgOpenSheet('PG-67', e, { what: '' }), pgHandSave: () => this.pgHandSave(), pgHoX: open === 'PG-67' ? 'true' : 'false',

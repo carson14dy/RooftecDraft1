@@ -407,7 +407,7 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
     return {
       kind: KIND[e.kind], pill: PILL[e.kind], amount: dollarText(e.amount), inst: INST_WORD[e.installment], on: dayText(e.occurredOn), meta: metaLine, hasMeta: !!metaLine,
       by: tp("Recorded {1} by {2}", momentText(e.recorded.at, zone), e.recorded.name ?? t("a former member")),
-      fee: false, feeLabel: "", feeGo: noop,
+      fee: false, feeLabel: "", feeAria: "", feeGo: noop,
       linked: root ? tp("Follows the {1} entry: {2} · {3} · {4}", dayText(root.occurredOn), low(KIND[root.kind]), dollarText(root.amount), low(INST_WORD[root.installment])) : "",
       acts, hasActs: acts.length > 0,
     };

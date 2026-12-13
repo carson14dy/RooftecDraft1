@@ -8,7 +8,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Approved | Carson DeYoung: working through the plan's tasks in order (2026-11-06); the coordinator ordered A37's screen next (2026-12-12). |
 | Goal | Every closeout rule the page shows is proved by a test, and the server answers what the page needs: the General contractor's callback, and the seller fact for W52. |
 | Branch | `claude/a37-closeout-screen`, from main |
-| Files | `server/closeout.ts`, `db/migrations/106_callback_gc_assignment.sql`, `tests/integration/a37-closeout-proof.test.ts`, `tests/integration/t15-closeout-api.test.ts`, `docs/briefs/a37-closeout-screen.md` |
+| Files | `server/closeout.ts`, `db/migrations/106_callback_gc_scope.sql`, `tests/integration/a37-closeout-proof.test.ts`, `tests/integration/t15-closeout-api.test.ts`, `docs/briefs/a37-closeout-screen.md` |
 | Migration | **106** (this lane's block is 100 to 109; 104 and 105 are A36a's) |
 | Effort, wall clock, provider wait, user wait | Not measured |
 | Cost | $0 |

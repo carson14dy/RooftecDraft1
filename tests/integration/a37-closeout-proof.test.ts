@@ -304,30 +304,52 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
       expect([refusedCallback.status, refusedCallback.body.error]).toEqual([403, "not_assigned"]);
     });
 
-    it("with two General contractors the assigned one creates a callback (201) and it is assigned to him; the other is refused; the Owner's callback is unassigned", async () => {
+    it("with two General contractors the assigned one creates a callback (201) that stays unassigned; his later writes on it are refused until the Owner assigns him; the other is refused creating", async () => {
       await physicalJob();
-      const cb = await post(jaran, "/callbacks", { idempotencyKey: key("cb"), nextAction: "Check the ridge flashing" });
+      const body = { idempotencyKey: key("cb"), nextAction: "Check the ridge flashing" };
+      const cb = await post(jaran, "/callbacks", body);
       expect(cb.status, JSON.stringify(cb.body)).toBe(201);
       const id = cb.body.callback.id as string;
-      expect(await count("select count(*) as n from project_gc_assignment a join membership m on m.id = a.membership_id where a.project_id = $1 and a.ended_at is null and m.user_id = $2", [id, jaran.userId])).toBe(1);
-      expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [id])).toBe(1);
+      // Carson's rule (2026-11-16): only the Owner, an Admin or a Project manager assigns. Creating the callback assigns nobody.
+      expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [id])).toBe(0);
+      expect(await count("select count(*) as n from project_stage_status where project_id = $1", [id])).toBeGreaterThan(0);
       expect((await get(jaran, at(e.projectId, "/closeout"))).body.callbacks.map((k: { id: string }) => k.id)).toEqual([id]);
-      expect((await post(kai, "/callbacks", { idempotencyKey: key("cb2"), nextAction: "x" })).body.error).toBe("not_assigned");
+      // The same request again is the same callback, 200, and still nobody is assigned.
+      const replay = await post(jaran, "/callbacks", body);
+      expect([replay.status, replay.body.callback?.id, replay.body.replayed]).toEqual([200, id, true]);
+      expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(1);
+      expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [id])).toBe(0);
+      // After the creating transaction his writes on the callback are refused, like any job not assigned to him.
+      const punch = { idempotencyKey: key("cb-punch"), text: "Synthetic callback punch item", status: "done" };
+      const cbPost = (m: Member, path: string, b: Record<string, unknown>) => w.request(m, "POST", at(id, path), b);
+      const refusedPunch = await cbPost(jaran, "/punch-items", punch);
+      expect([refusedPunch.status, refusedPunch.body.error]).toEqual([403, "not_assigned"]);
+      const refusedDone = await complete(id, "physical", jaran);
+      expect([refusedDone.status, refusedDone.body.error]).toEqual([403, "not_assigned"]);
+      expect(await count("select count(*) as n from punch_item where project_id = $1", [id])).toBe(0);
+      // The Owner assigns him; then he works it.
+      await assign(id, jaran);
+      expect((await cbPost(jaran, "/punch-items", punch)).status).toBe(201);
+      // The other General contractor never made it and is refused creating on the original.
+      const refusedCreate = await post(kai, "/callbacks", { idempotencyKey: key("cb2"), nextAction: "x" });
+      expect([refusedCreate.status, refusedCreate.body.error]).toEqual([403, "not_assigned"]);
       expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(1);
       const owners = await post(w.ownerA, "/callbacks", { idempotencyKey: key("cb3"), nextAction: "Owner's callback" });
       expect(owners.status, JSON.stringify(owners.body)).toBe(201);
       expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [owners.body.callback.id])).toBe(0);
     });
 
-    it("with one General contractor in the company, his callback on a job he holds is assigned to him; the Owner's callback stays unassigned", async () => {
+    it("with one General contractor in the company, the callback is unassigned and his writes on it are allowed (the count rule)", async () => {
       await physicalJob();
       // The company has one General contractor while Kai is removed; restored at the end so the later tests see two.
       await w.pool.query("update membership set revoked_at = now() where id = $1", [kai.membershipId]);
       try {
         const cb = await post(jaran, "/callbacks", { idempotencyKey: key("cb-one"), nextAction: "One-GC callback" });
         expect(cb.status, JSON.stringify(cb.body)).toBe(201);
-        expect(await count("select count(*) as n from project_gc_assignment a join membership m on m.id = a.membership_id where a.project_id = $1 and a.ended_at is null and m.user_id = $2", [cb.body.callback.id, jaran.userId])).toBe(1);
-        expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [cb.body.callback.id])).toBe(1);
+        const id = cb.body.callback.id as string;
+        expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [id])).toBe(0);
+        const punch = await w.request(jaran, "POST", at(id, "/punch-items"), { idempotencyKey: key("cb-one-punch"), text: "Synthetic callback punch item", status: "done" });
+        expect(punch.status, JSON.stringify(punch.body)).toBe(201);
         const owners = await post(w.ownerA, "/callbacks", { idempotencyKey: key("cb-one-owner"), nextAction: "Owner's callback, one GC" });
         expect(owners.status, JSON.stringify(owners.body)).toBe(201);
         expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [owners.body.callback.id])).toBe(0);

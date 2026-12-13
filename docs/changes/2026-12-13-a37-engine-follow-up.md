@@ -10,13 +10,13 @@ Brief: [docs/briefs/a37-closeout-screen.md](../briefs/a37-closeout-screen.md) ("
   - the two-General-contractor writes;
   - the read per role (reasons, money, contact data).
 - **The assigned General contractor creates a callback** when the company has two or more General contractors. Before, the callback's first status rows were refused (`gc_job_scope_guard`, migration 042), because nobody was assigned to the new job and the General contractor may not assign one.
-  - Migration 106 (`106_callback_gc_assignment.sql`) assigns a callback to the General contractor who holds the source job's open assignment, when he is the one making it.
-  - The same holds in a company with one General contractor: his callback on a job he holds is now assigned to him (before, it stayed unassigned there). A change of behaviour, tested in `a37-closeout-proof.test.ts`.
-  - Owner, Admin and Project manager callbacks, and a General contractor without the source job's assignment, are unchanged: no assignment row.
+  - Migration 106 (`106_callback_gc_scope.sql`) redefines `gc_job_scope_guard` with one added exit: a General contractor's write on a callback passes when the callback's row was written by the current transaction and he holds the open assignment on its source job in the same company. Nothing is assigned: Carson's rule (2026-11-16) that only the Owner, an Admin or a Project manager assigns a job to a General contractor stands, and no SECURITY DEFINER function is added.
+  - The callback stays unassigned. After the creating transaction, with two or more General contractors, the General contractor's writes on it are refused (`not_assigned`) until the Owner, an Admin or the Project manager assigns him; then they are allowed. Tested in `a37-closeout-proof.test.ts`.
+  - A company with one General contractor is unchanged: the callback is unassigned and his writes are allowed (the count rule). Owner, Admin and Project manager callbacks, and a General contractor without the source job's assignment (refused, 403), are unchanged.
 - **The closeout read tells the Owner and Admins whether the job has a seller** (`commission.hasSeller`), so the page shows the W52 line only on a job with a seller. It carries no name or amount, and every other role still gets `commission: null`.
 
 ### Decisions (coordinator lane, 2026-12-12 and 2026-12-13)
-- The callback carries its maker's assignment from the source job, since plan :1726 has the General contractor create callbacks.
+- The callback is created by the assigned General contractor (plan :1726) without assigning anyone: the guard passes his first writes in the creating transaction only (an earlier design that assigned him was dropped, because it changed Carson's assignment rule).
 - **Lien dates on the Closeout page** come from `GET /projects/:id/overview`; the closeout read has none.
 - **Not changed:**
   - reads are not scoped per job, as elsewhere;
@@ -28,7 +28,6 @@ Brief: [docs/briefs/a37-closeout-screen.md](../briefs/a37-closeout-screen.md) ("
 - The certificate and warranty PDFs open for every reader of the closeout page (`closeout.read`). The page holds them back from Sales and the Project manager; the route is open item `docs/plan/open-items.md:318`.
 - The A36a Production screens (A36a-1, A36a-2) are unbuilt and come before A36b.
 - The hand-over step of the follow-up chain (A46).
-- For Carson: accept the callback-assignment exception in permissions.md (migration 106).
 
 ### Checks
 Measured 2026-12-13 on `68b9efc4` (main merged in), local PostgreSQL 16 with PostGIS:
@@ -39,4 +38,5 @@ Measured 2026-12-13 on `68b9efc4` (main merged in), local PostgreSQL 16 with Pos
   - The full run overlapped tests and a build in a second worktree that shares this checkout's `node_modules` and has no migration 106.
   - The suite is run again in CI on PostgreSQL 18.
 - **The touched files:** `a37-closeout-proof`, `table-guard`, `a37-closeout-engine`, `t15-closeout-api`, `t15-closeout-sql`, `a14-roles` and `a15-sweeps` pass, 166 tests (after review round 1).
+- **After the callback-scope rewrite (migration 106, the guard instead of an assignment), local PostgreSQL 16:** the touched files plus `a36a-production` pass, 8 files and 214 tests; typecheck passes. The callback test fails without the guard's added exit (403 `not_assigned`) and passes with it. Not run on PostgreSQL 18 here; the `xmin` and `pg_current_xact_id()::xid` cast are the same since 13, and CI runs 18.
 - **Reviews:** three rounds. The last one passed.

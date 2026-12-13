@@ -83,5 +83,5 @@ The permit and site cards are A36a-2. Change orders and the hidden condition are
 
 ## Plan gate for the reads PR (2026-12-13)
 - **Gate key:** both reads use `permit.read`, the Production area's read action (`server/authorize.ts:155`). Its holders by default are the Owner, Admins, Sales, the Project manager and the General contractor (Production "do" or "read", `packages/domain/src/access.generated.ts`); Crew hold none. A person's Production cell decides, so the page can gate on it like A37's reads. No new action, no migration.
-- **Scope:** reads follow what the readiness and work-day-proposal reads do. The General contractor's count rule binds writes only. Sales read another seller's job's schedule and work orders, as they read the job (A15, "without amounts"). Neither body carries an amount.
+- **Scope:** reads follow the readiness read: the General contractor's count rule binds writes only. (The work-day-proposals read differs: it refuses an unassigned General contractor in a company with two or more, so the screen's Work days card shows "not read" for him.) Sales read another seller's job's schedule and work orders, as they read the job (A15, "without amounts"). Neither body carries an amount.
 - **Body:** built from `entryView` and `versionView`, not from `loadReadiness`, which carries the deposit.

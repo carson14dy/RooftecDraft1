@@ -594,8 +594,9 @@ async function localizer(c: pg.PoolClient, timeZone: string, instants: readonly 
 
 
 /**
- * A33a (rows W40, W59): until A33b prints Spanish papers, the only agreement renderer prints English, so a job whose sales language is
- * Spanish is refused when its agreement is prepared or sent (and its receipt handed over). The reason's words are in both word files.
+ * A33a (rows W40, W59), A33b3: the money papers (an invoice, a payment reminder, a receipt, a credit memo) print in English until A34b, so a
+ * job whose sales language is Spanish is refused their link and, for a receipt, any hand-over. The agreement is no longer refused with this
+ * reason: it prepares in Spanish and answers refuseSpanishAgreement's lawyer reason when sent or executed. The words are in both word files.
  */
 export const SPANISH_PAPERS_NOT_BUILT = { code: "spanish_papers_not_built", wordKey: "app.agreement-spanish-papers-not-built", text: "The Spanish papers are not built yet." } as const;
 export async function refuseSpanishPapers(c: pg.PoolClient, projectId: string): Promise<void> {

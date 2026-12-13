@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -28,7 +29,7 @@ import {
 
 import { MAIN, ZEROS, choices, freeze, typed } from "../../packages/domain/test/quote-input";
 import { renderContractPaperPdf, renderNoticePaperPdf } from "../../server/agreement-pdf";
-import { byteOf, textPdf } from "../../server/pdf";
+import { byteOf, pdfLines, textPdf } from "../../server/pdf";
 import { pdfText } from "../pdf-text";
 
 // A33b3: the agreement and both notices print in Spanish from the Spanish templates (practice copies). Synthetic inputs only.
@@ -317,5 +318,77 @@ describe("A33b3: the PDF font holds every Spanish character", () => {
     expect(pages).toHaveLength(6);
     pages.forEach((page, i) => expect(page.at(-1)).toBe(`Contrato 3f2a9c1b · Versión 1 de la cotización · 5be0c4a1f2d3 · Página ${i + 1} de 6`));
     expect(renderTemplate("{{a}}", { a: "x" })).toBe("x");
+  });
+});
+
+describe("A33b3: no notice text prints below 10 pt", () => {
+  for (const language of ["en", "es"] as const) {
+    it(`${language}: every notice line is 10 pt or more; only the page footer (8 pt, one per page) is smaller; English bold stays 11 pt`, () => {
+      const paper = noticeOf(language);
+      // The lines as laid out before the PDF: a line with no size prints at the PDF's default of 10 pt.
+      for (const l of paper.lines) expect(l.size ?? 10, l.text).toBeGreaterThanOrEqual(10);
+      // The lines as printed, read back from the PDF bytes.
+      const w = paperWords(language);
+      const printed = pdfLines(renderNoticePaperPdf(paper, AGREEMENT, w.agreementFooter(AGREEMENT, "1", QUOTE_SHA), language));
+      const small = printed.filter((l) => (l.size ?? 10) < 10);
+      expect(small.length, "one page footer per page").toBe(paper.pages);
+      for (const l of small) expect([l.size, l.bold ?? false, l.text.startsWith(language === "es" ? "Contrato " : "Agreement ")], l.text).toEqual([8, false, true]);
+      const body = printed.filter((l) => (l.size ?? 10) >= 10);
+      expect(body.length).toBeGreaterThan(paper.pages);
+      const bodySizes = new Set(body.map((l) => l.size ?? 10));
+      expect([...bodySizes].every((n) => n === 10 || n === (language === "es" ? 10 : 11) || n === 12), [...bodySizes].join()).toBe(true);
+      expect(body.filter((l) => l.bold && l.size !== 12).every((l) => (l.size ?? 10) === (language === "en" ? 11 : 10))).toBe(true);
+    });
+  }
+});
+
+describe("A33b3: every Spanish word the builders hold has a Spanish source", () => {
+  // The Spanish templates and the Spanish word file: the only places a Spanish word in agreement-words.ts may come from (no new translation).
+  const templateDir = "packages/domain/src/document-templates/es";
+  const templates = readdirSync(templateDir).filter((f) => f.endsWith(".md")).map((f) => readFileSync(`${templateDir}/${f}`, "utf8"));
+  const wordFile = Object.values(JSON.parse(readFileSync("public/words/es.json", "utf8")) as Record<string, string>);
+  const corpus = [...templates, ...Object.values(DOCUMENT_TEMPLATES_ES), ...wordFile].join("\n");
+  const corpusLower = corpus.toLowerCase();
+  const es = paperWords("es");
+
+  /** The literal pieces of a word: a function's output split at its arguments, a pattern's source split at its wildcards. */
+  const literals = (): Array<[string, string]> => {
+    const out: Array<[string, string]> = [];
+    const plain = ["join", "notSet", "notRecorded", "unknown", "noneListed", "squares", "areaNotMeasured", "pitchWord", "year", "years", "excludedLead", "termsHeading", "signaturesHeading", "pageTail", "ownerUnrecorded", "ownerUnrecordedPrinted", "pendingNote"] as const;
+    for (const k of plain) out.push([k, es[k]]);
+    for (const [k, v] of Object.entries(es.ownerCheck)) out.push([`ownerCheck.${k}`, v]);
+    for (const k of ["emailPart", "noticeEmailLine", "noticeEmailSentence", "cancelStatement"] as const) {
+      const pieces = es[k].source.replace(/\.\*\?/g, "\0").replace(/[()]/g, "").replace(/\\s\*/g, "\0").replace(/\\\./g, ".").replace(/[\^$]/g, "").split("\0");
+      for (const piece of pieces) if (piece.trim() !== "") out.push([k, piece.trim()]);
+    }
+    const mark = (text: string, args: string[]) => args.reduce((acc, a) => acc.split(a).join("\0"), text).split("\0");
+    out.push(...mark(es.agreementFooter("AAAAAAAA", "7", "SSSSSSSSSSSS"), ["AAAAAAAA", "7", "SSSSSSSSSSSS"]).map((t): [string, string] => ["agreementFooter", t]));
+    out.push(...mark(es.pageFooter(3, 9), ["3", "9"]).map((t): [string, string] => ["pageFooter", t]));
+    out.push(...mark(es.contractTitle("AAAAAAAA"), ["AAAAAAAA"]).map((t): [string, string] => ["contractTitle", t]));
+    out.push(...mark(es.noticeTitle("AAAAAAAA"), ["AAAAAAAA"]).map((t): [string, string] => ["noticeTitle", t]));
+    return out.map(([k, t]): [string, string] => [k, t.replace(/^[\s·]+|[\s·]+$/g, "")]).filter(([, t]) => t !== "");
+  };
+
+  // Not verbatim, and listed here exactly. CASE_FOLDED: the es.json word with its first letter's case changed for mid-sentence use (the
+  // code comment says "lower case"). COMPOSED: template words joined with the paper's own "not set" / "not recorded" words, or a
+  // template line shortened. A change to either list is a decision for the dated line, not a fix-up.
+  const CASE_FOLDED: ReadonlyArray<readonly [string, string]> = [
+    ["areaNotMeasured", "área sin medir"], // es.json "Área sin medir"
+    ["ownerCheck.county_record", "registro del condado"], // es.json "Registro del condado"
+    ["ownerCheck.deed", "escritura"], // es.json "Escritura"
+    ["ownerCheck.owner_statement", "declaración del propietario"], // es.json "Declaración del propietario"
+  ];
+  const COMPOSED: ReadonlyArray<readonly [string, string]> = [
+    ["pageTail", "Página n de N"], // the template footer's "Página {{page}} de {{pages}}" with the two fields as letters (the string the PDF footer replaces)
+    ["ownerUnrecorded", "- Titularidad verificada: no registrado el no registrado"], // template section 2 line with both fields set to the "not recorded" word
+    ["ownerUnrecordedPrinted", "- Titularidad verificada: no registrado"], // the same line after the unrecorded date part is dropped
+    ["emailPart", "Correo electrónico sin definir"], // template header "Correo electrónico {{company_email}}" with the "not set" word
+    ["noticeEmailSentence", "También aceptamos un correo electrónico a sin definir."], // storm cover sentence with {{company_email}} set to the "not set" word
+  ];
+
+  it("each Spanish string appears verbatim in an es template or public/words/es.json, or is listed as case-folded or composed", () => {
+    const missing = literals().filter(([, t]) => !corpus.includes(t));
+    expect(missing.filter(([, t]) => corpusLower.includes(t.toLowerCase()))).toEqual(CASE_FOLDED);
+    expect(missing.filter(([, t]) => !corpusLower.includes(t.toLowerCase()))).toEqual(COMPOSED);
   });
 });

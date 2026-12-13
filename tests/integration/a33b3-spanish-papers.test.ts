@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { approvedProject, erecordsConsent, execute, localDay, oralNotice, prepareAgreement, publicLink, queue, readyToExecute, recordSignature, seedContact, sendAgreementSms, setS49, uploadReturn } from "./agreement-helpers";
 import { createWorld, hasDatabase, type World } from "./helpers";
-import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
+import { executedAt, invoice, paymentApiWorld, postSchedule } from "./payment-api-helpers";
+import { ODD_PRICES, addPrices, key, syntheticFull } from "./quote-helpers";
 
 // A33b3 (docs/changes/2026-12-13-A33b3.md): a Spanish sale prepares its agreement and both notices in Spanish, as practice copies; only
 // prepare and preview open. Execution and every send are refused for a Spanish paper (the stored wording record) and for any paper once
@@ -254,4 +255,36 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       expect(readFileSync("server/paper-send.ts", "utf8")).toContain("refuseSpanishPapers(c, a.project_id)");
     });
   });
+});
+
+// A33b3 and A34b: "reminder" is the agreement reminder (a quote version and an agreement, guarded by the lawyer-approval reason); a payment
+// reminder is a money paper that carries the invoice (purpose "payment_reminder"), which never reaches that guard: its Spanish refusal is
+// A33a's and A34b's, spanish_papers_not_built, by link; in person stays.
+describe.skipIf(!hasDatabase)("A33b3: a payment reminder keeps the money papers' Spanish reason", () => {
+  let w: World;
+  beforeAll(async () => {
+    w = await paymentApiWorld("a33b3-money");
+  }, 180_000);
+  afterAll(async () => w?.close());
+
+  it("a Spanish sale's payment reminder by link is refused with spanish_papers_not_built, not the lawyer reason; in person stays", async () => {
+    const e = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "3000.00", final: "4000.00" })).status).toBe(201);
+    const inv = await invoice(w, e.agreementId, "deposit");
+    expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+    await w.pool.query("update project set sales_language = 'es' where id = $1", [e.projectId]);
+    const remind = async (recipients: Record<string, unknown>[], extra: Record<string, unknown> = {}) =>
+      w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: key("dlv"), mode: "manual", purpose: "payment_reminder", paymentDocumentId: inv.body.document.id, recipients, ...extra });
+    const sms = [{ projectContactId: e.owner.projectContactId, channel: "sms_carson_phone", contactPointId: e.owner.phonePointId }];
+    const refused = await remind(sms, { linkExpiresOn: await localDay(w, 7) });
+    expect([refused.status, refused.body.error, refused.body.wordKey]).toEqual([409, "spanish_papers_not_built", "app.agreement-spanish-papers-not-built"]);
+    // The agreement reminder on the same sale answers the other reason.
+    const agreementReminder = await w.request(w.ownerA, "POST", "/api/deliveries", {
+      idempotencyKey: key("dlv"), mode: "manual", purpose: "reminder", versionId: e.versionId, agreementId: e.agreementId,
+      recipients: [{ projectContactId: e.owner.projectContactId, channel: "in_person" }],
+    });
+    expect([agreementReminder.status, agreementReminder.body.error]).toEqual([409, "spanish_wording_not_lawyer_approved"]);
+    const inPerson = await remind([{ projectContactId: e.owner.projectContactId, channel: "in_person" }]);
+    expect(inPerson.status, JSON.stringify(inPerson.body)).toBe(201);
+  }, 180_000);
 });

@@ -7292,7 +7292,7 @@
  "app.publish-work-order-vx": "Publicar orden de trabajo v{1}",
  "app.install-dates-on-x": "Fechas de instalación: {1}",
  "app.accepting-a-proposed-day-is-not-on-these-pages-yet": "Aceptar un día propuesto todavía no está en estas páginas.",
- "app.each-hand-over-starts-as-a-draft-the-owner-or-an-admin-approves-then-is-marked-handed-remi": "Cada entrega empieza como un borrador que el Propietario o un administrador aprueba y luego se marca como entregada. Los recordatorios nunca salen solos.",
- "app.it-is-saved-as-a-draft-the-owner-or-an-admin-approves-it-then-marks-it-handed-once-it-is-i": "Se guarda como borrador. El Propietario o un administrador lo aprueba y luego lo marca entregado cuando está en manos del cliente.",
- "app.a-proposed-day-does-not-move-the-lien-deadline-until-the-owner-or-an-admin-accepts-it": "Un día propuesto no mueve el plazo del gravamen hasta que el Propietario o un administrador lo acepta."
+ "app.each-hand-over-starts-as-a-draft-the-owner-or-an-admin-approves-then-is-marked-handed-remi": "Cada entrega empieza como un borrador que el Propietario o un Administrador aprueba y luego se marca como entregada. Los recordatorios nunca salen solos.",
+ "app.it-is-saved-as-a-draft-the-owner-or-an-admin-approves-it-then-marks-it-handed-once-it-is-i": "Se guarda como borrador. El Propietario o un Administrador lo aprueba y luego lo marca entregado cuando está en manos del cliente.",
+ "app.a-proposed-day-does-not-move-the-lien-deadline-until-the-owner-or-an-admin-accepts-it": "Un día propuesto no mueve el plazo del gravamen hasta que el Propietario o un Administrador lo acepta."
 }

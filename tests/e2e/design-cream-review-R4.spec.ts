@@ -141,70 +141,63 @@ test("link: consent comes before the documents, the locked buttons are secondary
     const page = await ctx.newPage();
     await mock(page);
     await page.goto(`/l#t=${TOKEN}`);
-    await expect(page.getByTestId("consent")).toBeVisible();
+    await expect(page.getByRole("button", { name: "I agree" })).toBeVisible();
     // source order: the consent heading precedes the documents heading
     const order = await page.evaluate(() => {
-      const a = document.getElementById("consent-h")!;
-      const b = document.getElementById("files-h")!;
+      const a = document.getElementById("pg-er-h")!;
+      const b = document.getElementById("pg-docs-h")!;
       return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
     expect(order, "consent before documents in the markup").toBe(true);
-    const buttons = page.getByRole("button", { name: "View PDF" });
+    const buttons = page.getByRole("button", { name: /^View/ });
     await expect(buttons).toHaveCount(2);
     for (let i = 0; i < 2; i++) {
       const b = buttons.nth(i);
-      await expect(b).toHaveAttribute("aria-disabled", "true");
-      expect(await b.evaluate((el) => el.classList.contains("primary"))).toBe(false);
+      await expect(b).toBeDisabled();
+      expect(await b.evaluate((el) => el.classList.contains("sv-pri"))).toBe(false);
       const id = await b.getAttribute("aria-describedby");
       expect(id).toBeTruthy();
       await expect(page.locator(`#${id}`)).toBeVisible();
       await expect(page.locator(`#${id}`)).toHaveText("Agree to electronic records above to open the documents.");
     }
-    // F16: two columns from 861 px, the documents on the left, consent on the right
+    // A38: the board is one phone-width column at every width (the old page's two columns from 861 px are the old design's): the consent card sits above the documents card
     const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
-    const docs = await box('section[aria-labelledby="files-h"]');
-    const cons = await box('section[aria-labelledby="consent-h"]');
-    expect(cons.x, "consent card right of the documents card").toBeGreaterThan(docs.x + docs.width - 2);
+    const docs = await box('section[aria-labelledby="pg-docs-h"]');
+    const cons = await box('section[aria-labelledby="pg-er-h"]');
+    expect(cons.y, "consent card above the documents card").toBeLessThan(docs.y);
     await shot(page, "R4-link-before-consent-1440");
-    await page.getByTestId("consent").click();
+    await page.getByRole("button", { name: "I agree" }).click();
     await expect(page.getByRole("form", { name: "Type your name" })).toBeVisible();
     await expect(page.getByText("Agree to electronic records above to open the documents.")).toHaveCount(0);
-    const b0 = page.getByRole("button", { name: "View PDF" }).first();
-    expect(await b0.evaluate((el) => el.classList.contains("primary"))).toBe(true);
+    await expect(page.getByRole("button", { name: /^View/ }).first()).toBeEnabled();
     const form = await box('form[aria-label="Type your name"]');
-    const docs2 = await box('section[aria-labelledby="files-h"]');
-    expect(form.x).toBeGreaterThan(docs2.x + docs2.width - 2);
+    const docs2 = await box('section[aria-labelledby="pg-docs-h"]');
+    expect(form.y, "the typed-name form is under the documents card").toBeGreaterThan(docs2.y);
     await shot(page, "R4-link-typed-name-1440");
-    // below 861 px: one column
-    await page.setViewportSize({ width: 860, height: 900 });
-    const d3 = await box('section[aria-labelledby="files-h"]');
-    const f3 = await box('form[aria-label="Type your name"]');
-    expect(Math.abs(f3.x - d3.x)).toBeLessThan(2);
   } finally {
     await ctx.close();
   }
 });
 
-test("link: the failure state has one h1; the loading state is a StatePanel", async ({ browser }) => {
+test("link: the failure state has one h1; the loading state is the busy heading", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL });
   try {
     let page = await ctx.newPage();
     await mock(page, { fail: { status: 410, error: "link_expired" } });
     await page.goto(`/l#t=${TOKEN}`);
-    await expect(page.getByTestId("link-failure")).toBeVisible();
+    await expect(page.locator("main h1")).toHaveText("This link has expired.");
     await expect(page.locator("main h1")).toHaveCount(1);
-    await expect(page.locator("main h1")).toHaveText("Your documents");
     await shot(page, "R4-link-failure-390");
     page = await ctx.newPage();
     await page.goto("/l");
-    await expect(page.getByTestId("link-failure")).toBeVisible();
+    await expect(page.locator("h1")).toHaveText("This page opens from the link in your contractor's message.");
     await expect(page.locator("h1")).toHaveCount(1);
     page = await ctx.newPage();
     await mock(page, { delayMs: 1500 });
     await page.goto(`/l#t=${TOKEN}`);
-    await expect(page.locator('main .state-panel[data-state="loading"]')).toContainText("Opening your documents.");
+    await expect(page.locator("main h1")).toHaveText("Opening your documents.");
     await shot(page, "R4-link-loading-390");
-    await expect(page.getByTestId("consent")).toBeVisible();
+    await expect(page.getByRole("button", { name: "I agree" })).toBeVisible();
   } finally {
     await ctx.close();
   }

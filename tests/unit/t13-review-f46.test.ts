@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Review F46 (plan section 0 and F-C): the customer's link token is never in a path, because a proxy's access log
-// (Caddy's) records paths and masks only the header. This reads the link page's source and holds every JSON or file
+// (Caddy's) records paths and masks only the header. This reads the link page's data source (A38: app/pages/customer-link/data.ts, where every call is) and holds every JSON or file
 // call to a fixed /api/public/link URL with the token only in the x-rooftec-link header and no referrer sent. The live
 // request check in a browser is the Playwright same-tab test.
 
-const raw = readFileSync(join(process.cwd(), "app", "routes", "link.tsx"), "utf8");
+const raw = readFileSync(join(process.cwd(), "app", "pages", "customer-link", "data.ts"), "utf8");
 // Comments may name fetch( or a token; only code counts.
 const SRC = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 

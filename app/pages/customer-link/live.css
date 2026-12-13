@@ -1,0 +1,16 @@
+/* A38: the design's Questions card needs a company phone and email, which the public answer does not carry: it stays off. */
+[aria-labelledby="pg-q-h"]{display:none}
+/* The consent line is empty until a draft holds the sentence (none does); an empty status line draws nothing. */
+.pg-done:empty{display:none}
+/* A documents link never asks for consent (only an agreement to review does): the card is not drawn there. */
+.cl-docs [aria-labelledby="pg-er-h"]{display:none}
+/* The simulated signing card under the board (the old page's own form and words). */
+.cl-extra{max-width:480px;margin:0 auto;padding:0 16px 28px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+.cl-extra .pg-card form{display:flex;flex-direction:column;gap:8px}
+.cl-field{display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:20px}
+.cl-field input{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;box-sizing:border-box;width:100%}
+.cl-error{color:var(--bad,#b3261e)}
+/* A call in flight disables View (the board's one lock flag) without the consent hint, which belongs to the lock alone. */
+.cl-held #pg-lock{display:none}
+/* 48 px touch targets (b1-slice.md; docs/design/cream tokens --touch): the board's own 44 px controls and the typed-name field are raised on this page only. */
+.pg-btn,.pg-a,.cl-field input{min-height:48px}

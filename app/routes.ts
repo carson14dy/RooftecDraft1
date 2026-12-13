@@ -12,6 +12,8 @@ export default [
   layout("routes/_office.tsx", [index("routes/dashboard.tsx"), route("settings/:pane?", "routes/settings.tsx"), route("pipeline", "routes/pipeline.tsx"), route("maps", "routes/maps.tsx"), route("maps/credits", "routes/maps-credits.tsx"), route("canvass", "routes/canvass.tsx"), route("tools/:tool?", "routes/tools.tsx"), route("team/customers", "routes/team-customers.tsx"), route("index", "routes/index-page.tsx"), route("reports", "routes/reports.tsx"), route("team", "routes/team.tsx"), route("projects/:id", "routes/project-overview.tsx"), route("projects/:id/measure", "routes/project-measure.tsx"), route("projects/:id/lead", "routes/project-lead.tsx"), route("projects/:id/quote", "routes/project-quote.tsx"), route("projects/:id/materials", "routes/project-materials.tsx"), route("projects/:id/payments", "routes/project-payments.tsx"), route("pricebook", "routes/pricebook.tsx")]),
   // The job's stored document (A32, routes/document.tsx) at /documents/:id: the design's bare Document board. Its own route module, outside every layout: no office frame, and the viewer is read by its own loader.
   route("documents/:id", "routes/document.tsx"),
+  // The customer's link (A38, routes/customer-link.tsx) at /l: the design's bare Customer-Link board, outside every layout. The token rides in the fragment, never the path.
+  route("l", "routes/customer-link.tsx"),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
     route("planned/:item", "routes/planned.tsx"),
@@ -27,10 +29,9 @@ export default [
   layout("routes/_old-screens.tsx", { id: "old-screens-phone" }, [route("crew", "routes/crew.tsx")]),
   // 3. Public and paper: no shell. The paper layout (A8a, routes/_paper.tsx) draws no shell, loads no shell or kit sheet
   // and reads no viewer. The front door, sign in and set password (A24) are its first pages; each loads its own sheets. The customer's
-  // link (T13: standalone; the token rides in the fragment, never the path) is an old screen until A34. Every other address: 404, with the old styles (A2).
+  // link is no longer an old screen (A38). Every other address: 404, with the old styles (A2).
   layout("routes/_paper.tsx", [route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")]),
   layout("routes/_old-screens.tsx", { id: "old-screens-public" }, [
-    route("l", "routes/link.tsx"),
     route("*", "routes/not-found.tsx"),
   ]),
 ] satisfies RouteConfig;

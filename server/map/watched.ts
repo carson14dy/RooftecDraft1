@@ -5,6 +5,7 @@ import type pg from "pg";
 
 import { type Action, HttpError } from "../authorize";
 import { type Handler, idParam } from "../http";
+import { jobFacts } from "../job-scope";
 import { getProjectRef } from "../measurements";
 import { notify, recipientsOf } from "../notifications";
 import { storedValues } from "../settings";
@@ -179,8 +180,9 @@ export function registerWatchedRoutes(api: express.Router, route: Route): void {
   }));
 
   // A37: whether the job's property is watched now (the Closeout page's storm-watch line). The same gate as starting and stopping a watch.
-  api.get("/projects/:id/watch", route("lead.create", async (req, _a, c) => {
+  api.get("/projects/:id/watch", route("lead.create", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
+    await jobFacts(c, actor, project.id); // A47: 404 for a deleted job the role may not open, as the job's other reads answer (jobScopeFor asks the same by path)
     const { watching, id, since } = await watchOf(c, project.property_id);
     return { body: { propertyId: project.property_id, watching, id, since } };
   }));

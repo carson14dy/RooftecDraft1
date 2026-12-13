@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { mayDoAction } from "../../app/pages/project/closeout/data";
 import { sha256 } from "./agreement-helpers";
-import { hasDatabase, type Member, type World } from "./helpers";
+import { hasDatabase, type Member, newProject, type World } from "./helpers";
 import { executedAt, paymentApiWorld, today, type ExecutedAt } from "./payment-api-helpers";
 import { key } from "./quote-helpers";
 
@@ -184,6 +184,24 @@ describe.skipIf(!hasDatabase)("A37 T2: the closeout page's three reads", () => {
       for (const m of [jaran, w.crewA]) expect((await get(m, at(e.projectId, "/watch"))).status, m.email).toBe(403);
       expect((await get(w.ownerB, at(e.projectId, "/watch"))).status).toBe(404);
       expect((await get(w.ownerA, at(randomUUID(), "/watch"))).status).toBe(404);
+    });
+  });
+
+  describe("a deleted job (A47): the three new reads answer 404 for everyone but the Owner or an Admin", () => {
+    it("watch, review-request and gc-assignment: Project manager and Sales get 404; the Owner and an Admin still read", async () => {
+      const p = await newProject(w, w.ownerA, "480 Deleted Reads Ln");
+      const revision = (await w.pool.query("select revision from project where id = $1", [p.projectId])).rows[0].revision;
+      expect((await w.request(w.ownerA, "POST", at(p.projectId, "/retire"), { reason: "no_response", revision })).status).toBe(200);
+      await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, gabe.userId]);
+      for (const tail of ["/watch", "/review-request", "/gc-assignment"]) {
+        for (const m of [allen, gabe]) expect((await get(m, at(p.projectId, tail))).status, `${m.email} before ${tail}`).toBe(200);
+      }
+      const del = await w.request(w.ownerA, "POST", `/api/index/jobs/${p.projectId}/delete`, { idempotencyKey: key("del"), note: "Duplicate" });
+      expect(del.status, JSON.stringify(del.body)).toBe(201);
+      for (const tail of ["/watch", "/review-request", "/gc-assignment"]) {
+        for (const m of [allen, gabe]) expect((await get(m, at(p.projectId, tail))).status, `${m.email} ${tail}`).toBe(404);
+        for (const m of [w.ownerA, admin]) expect((await get(m, at(p.projectId, tail))).status, `${m.email} ${tail}`).toBe(200);
+      }
     });
   });
 });

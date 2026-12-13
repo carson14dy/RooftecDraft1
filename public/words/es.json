@@ -7116,5 +7116,6 @@
  "app.not-watched": "Sin vigilancia",
  "app.the-owner-an-admin-the-project-manager-and-sales-watch-an-address-for-storms": "El Propietario, un Administrador, el Gerente de proyecto y Ventas vigilan una dirección por tormentas.",
  "app.the-owner-an-admin-the-project-manager-and-sales-watch-an-address-for-storms-nothing-was-c": "El Propietario, un Administrador, el Gerente de proyecto y Ventas vigilan una dirección por tormentas. No se cambió nada.",
- "app.the-storm-watch-was-not-read-so-it-was-not-changed": "No se leyó la vigilancia de tormentas, así que no se cambió."
+ "app.the-storm-watch-was-not-read-so-it-was-not-changed": "No se leyó la vigilancia de tormentas, así que no se cambió.",
+ "app.changing-the-storm-watch": "Cambiar la vigilancia de tormentas"
 }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NO_UI, type UiState } from "../../app/pages/project/closeout/bag";
 import type { CloseoutBody } from "../../app/pages/project/closeout/data";
-import { runSave, runWatch, type SaveEnv, walkNote } from "../../app/pages/project/closeout/save";
+import { pressStorm, runSave, runWatch, type SaveEnv, type StormPress, walkNote } from "../../app/pages/project/closeout/save";
 
 // A37 screen: what each sheet's Save sends. Synthetic data only. fetch is replaced, so no network is used.
 const JOB = "11111111-1111-1111-1111-111111111111";
@@ -124,5 +124,49 @@ describe("the storm-watch switch", () => {
     calls.length = 0;
     expect(await runWatch({ propertyId: "pr1", watching: true, id: null, since: null }, false)).toMatchObject({ done: false, reload: true });
     expect(calls).toEqual([]);
+  });
+
+  const stormEnv = (over: Partial<StormPress> = {}): StormPress & { said: string[]; reloads: number } => {
+    const out = { said: [] as string[], reloads: 0 };
+    return Object.assign(out, {
+      storm: { propertyId: "pr1", watching: true, id: "w1", since: "2026-12-01T12:00:00.000Z" }, start: false, online: true, busy: { current: false },
+      say: (x: string) => out.said.push(x), reload: () => { out.reloads += 1; }, ...over,
+    });
+  };
+
+  it("offline sends nothing and says it needs a connection", async () => {
+    answer(200, {});
+    const e = stormEnv({ online: false });
+    await pressStorm(e);
+    expect(calls).toEqual([]);
+    expect(e.said).toEqual(["Changing the storm watch needs a connection. Nothing was saved."]);
+    expect(e.reloads).toBe(0);
+    expect(e.busy.current).toBe(false);
+  });
+
+  it("two quick presses send one request: the second, made while the first is running, does nothing", async () => {
+    answer(200, {});
+    const e = stormEnv();
+    await Promise.all([pressStorm(e), pressStorm(e)]);
+    expect(calls).toEqual([{ method: "POST", path: "/api/maps/watched/w1/stop", body: {} }]);
+    expect(e.said).toEqual(["Storm watch stopped for this address."]);
+    expect(e.reloads).toBe(1);
+    expect(e.busy.current).toBe(false);
+    await pressStorm(e); // once the first is done, a press is a new press
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe("an unexpected error", () => {
+  it("ends the press with the generic sentence instead of throwing, so the page is never left busy", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new RangeError("boom");
+    });
+    expect(await runSave(env({ sheet: "close" }))).toEqual({ done: false, msg: "That could not be saved. Try again." });
+    const e = { busy: { current: false }, said: [] as string[], reloads: 0 };
+    await pressStorm({ storm: { propertyId: "pr1", watching: false, id: null, since: null }, start: true, online: true, busy: e.busy, say: (x) => e.said.push(x), reload: () => { e.reloads += 1; } });
+    expect(e.said).toEqual(["That could not be saved. Try again."]);
+    expect(e.busy.current).toBe(false);
+    expect(e.reloads).toBe(0);
   });
 });

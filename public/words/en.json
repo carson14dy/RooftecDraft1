@@ -7116,5 +7116,6 @@
  "app.not-watched": "Not watched",
  "app.the-owner-an-admin-the-project-manager-and-sales-watch-an-address-for-storms": "The Owner, an Admin, the Project manager and Sales watch an address for storms.",
  "app.the-owner-an-admin-the-project-manager-and-sales-watch-an-address-for-storms-nothing-was-c": "The Owner, an Admin, the Project manager and Sales watch an address for storms. Nothing was changed.",
- "app.the-storm-watch-was-not-read-so-it-was-not-changed": "The storm watch was not read, so it was not changed."
+ "app.the-storm-watch-was-not-read-so-it-was-not-changed": "The storm watch was not read, so it was not changed.",
+ "app.changing-the-storm-watch": "Changing the storm watch"
 }

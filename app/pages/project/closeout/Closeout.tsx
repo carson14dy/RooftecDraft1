@@ -14,7 +14,7 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Closeout";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, closeoutBag, NO_UI, type UiState } from "./bag";
 import { useCloseoutData } from "./data";
-import { runSave, runWatch } from "./save";
+import { pressStorm, runSave } from "./save";
 
 // The kit sheets (P-89, P-90, P-94) are the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for other sheets, so it loads on
 // demand, when one of the three opens, and not with the route (client-bundle.test.ts reads static imports only).
@@ -112,15 +112,13 @@ export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId
   );
   // The storm-watch switch has no sheet: it saves at once, says the answer, and reads again.
   const stormRead = typeof data.storm === "object" && data.storm ? data.storm : null;
+  const stormBusy = useRef(false);
   const onStorm = useCallback(
     (start: boolean) => {
       if (!stormRead) return;
-      void runWatch(stormRead, start).then((o) => {
-        say(o.done ? o.notice : (o.msg ?? ""));
-        if (o.done || o.reload) reload();
-      });
+      void pressStorm({ storm: stormRead, start, online, busy: stormBusy, say, reload });
     },
-    [stormRead, say, reload],
+    [stormRead, online, say, reload],
   );
   const v = useMemo(() => closeoutBag({ jobId, role, timeZone, data, now, online, ui, act, office, onStorm }), [jobId, role, timeZone, data, now, online, ui, act, office, onStorm]);
 

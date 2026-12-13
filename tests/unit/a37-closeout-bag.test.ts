@@ -317,6 +317,19 @@ describe("what each role sees", () => {
   });
 });
 
+describe("offline", () => {
+  it("turns the page's offline flag on, turns every Save off, and says an open sheet's action needs a connection", () => {
+    for (const r of ROLES) {
+      const online = live(r, body());
+      expect(online.pgOffline, r).toBe(false);
+      const v = live(r, body(), {}, { ...NO_UI, sheet: "md", line: "cleanup", lineName: "Cleanup" }, { online: false });
+      expect(v.pgOffline, r).toBe(true);
+      expect(v.pgSaveOff, r).toBe(true);
+      expect(v.pgOffLine, r).toBe("Marking a line done needs a connection. Nothing was saved.");
+    }
+  });
+});
+
 describe("the lien dates", () => {
   it("come from the Overview's lien and read 'unknown' while there is none, for every role", () => {
     for (const r of ROLES) {

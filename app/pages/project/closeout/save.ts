@@ -29,7 +29,8 @@ const MOVED = new Set(["warranty_moved", "document_moved", "completion_moved", "
 function failed(e: unknown): Outcome {
   if (e instanceof ApiError) return { done: false, msg: e.message, reload: MOVED.has(e.code) || e.status === 409 };
   if (noAnswer(e)) return { done: false, msg: t("There was no answer from the server. Nothing was saved.") };
-  throw e;
+  // Anything else is unexpected: it still ends the press (the page's busy flag clears) and says the generic sentence, so no press can leave the page busy for good.
+  return { done: false, msg: t("That could not be saved. Try again.") };
 }
 
 const clean = (s: string | undefined): string => String(s ?? "").trim();
@@ -162,5 +163,36 @@ export async function runWatch(storm: StormRead, start: boolean): Promise<Outcom
     return { done: true, notice: t("Storm watch stopped for this address.") };
   } catch (e) {
     return failed(e);
+  }
+}
+
+export interface StormPress {
+  storm: StormRead;
+  /** True to start the watch, false to stop the running one. */
+  start: boolean;
+  online: boolean;
+  /** The page's one-press-at-a-time flag: a press while one is running sends nothing. */
+  busy: { current: boolean };
+  say: (text: string) => void;
+  reload: () => void;
+}
+
+/**
+ * One press of the storm-watch switch. Offline it sends nothing and says so (every sheet's Save is off offline too); while an earlier press is still running it sends nothing
+ * (two quick presses would send two stops, and the second answer, "not watching", would replace the first one's); otherwise it saves, says the answer, and reads again.
+ */
+export async function pressStorm(p: StormPress): Promise<void> {
+  if (p.busy.current) return;
+  if (!p.online) {
+    p.say(tp("{1} needs a connection. Nothing was saved.", t("Changing the storm watch")));
+    return;
+  }
+  p.busy.current = true;
+  try {
+    const o = await runWatch(p.storm, p.start);
+    p.say(o.done ? o.notice : (o.msg ?? ""));
+    if (o.done || o.reload) p.reload();
+  } finally {
+    p.busy.current = false;
   }
 }

@@ -34,7 +34,7 @@ Measured before review rounds 1-3:
   - `a36a-2-permit-site`: 8/8.
 - Pixel gate, local Chromium: `page-production-1440x900` and `page-production-390x844`, 0 different pixels each.
 - Canvas checks for Production: 8 passed; 2 design-detector checks skipped.
-- CI: pending on PR 216. Not measured on this record.
+- CI on 1c031058 (round 1 code): 16 passed, 2 skipped, with the pixel gate, canvas checks, end-to-end and the full database suite. CI on a4391baf (final code): Checks (Node 26), end-to-end and the sample build smoke passed; CI's changed-files rule skipped the pixel gate, canvas checks and database suite on that push, and the pixel gate and canvas checks passed locally on the final code (above).
 
 Checks after review round 3 (measured on the final code): `npm run typecheck` clean; `npm test` 317 files, 5,988 passed; `words:check` ok, 7,468 keys in each language; unit a36b-change-orders-bag, a36a-1-production-bag and words-screens 82/82; e2e on a private PostgreSQL 16 (`BETTER_AUTH_URL=http://127.0.0.1:3100`, pinned `ROOFTEC_DB_LOGIN_SECRET`, `--workers=1`, `--trace off`) a36b-change-orders 5/5, a36a-1-production 9/9, a36a-2-permit-site 8/8; pixel gate page-production-1440x900 and 390x844 0 different pixels; Project-Production canvas checks 8 passed, 2 skipped (design-detector checks need an outside tool).
 

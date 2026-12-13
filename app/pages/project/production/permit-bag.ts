@@ -15,7 +15,6 @@ import { changeLine, feeShown, headPermitOf, INSPECTION_NAME, RESULTS, STATES } 
 import type { Actions, LookResult, UiState } from "./ui";
 import { t, tp } from "./words";
 
-const noop = () => {};
 
 export interface PermitCtx {
   role: MemberRole;
@@ -63,7 +62,7 @@ function inspectionLine(i: InspectionView): string {
 
 /** A note this page stored ("requested 2026-12-09; window 8 to 12") is worded in the viewer's language on read; any other note is a person's own text and prints as it is. */
 function noteText(note: string): string {
-  const m = /^requested (\d{4}-\d\d-\d\d)(?:; window (.+))?$/.exec(note);
+  const m = /^requested (\d{4}-\d\d-\d\d)(?:; window ([\s\S]+))?$/.exec(note);
   if (!m) return note;
   return [tp("Inspection requested on {1}", dayText(m[1]!)), m[2] ? tp("Time window: {1}", m[2]) : ""].filter(Boolean).join(" · ");
 }

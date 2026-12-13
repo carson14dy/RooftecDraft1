@@ -54,7 +54,6 @@ function inputs(): [string, string][] {
 const SAME_ADDRESS = new Map([
   ["Maps", "the old address /maps is the live page"],
   ["SignIn", "the old address /sign-in is the live page"],
-  ["Project-Payments", "a link with a job leads to /projects/:id/payments, the live page"],
 ]);
 
 /** Findings the guard made on main that this task does not fix: reported to the coordinator, each with its reason. */
@@ -111,7 +110,7 @@ describe("(a) to (c): every office link leads to the live page, and never to a 4
 });
 
 describe("(d) the guard bites", () => {
-  for (const file of ["Pricebook", "Canvass"]) {
+  for (const file of ["Pricebook", "Canvass", "Project-Payments"]) {
     it(`finds ${file} missing from REPLACED`, () => {
       const without = new Set([...REPLACED].filter((f) => f !== file));
       const bad = violations(without);

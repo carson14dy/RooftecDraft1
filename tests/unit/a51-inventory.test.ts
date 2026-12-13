@@ -7,6 +7,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import routes from "../../app/routes";
+import { MOVED } from "../../app/routes/planned";
 
 const ROOT = path.resolve(__dirname, "../..");
 const OLD_LAYOUT = "routes/_old-screens.tsx";
@@ -40,7 +41,27 @@ function inventoryPaths(): Set<string> {
   return out;
 }
 
+/** The item table under "### `/planned/:item`, item by item": each item and its "Today" cell. */
+function plannedItems(): Map<string, string> {
+  const md = readFileSync(path.join(ROOT, "docs/plan/a51-inventory.md"), "utf8");
+  const start = md.indexOf("### `/planned/:item`, item by item");
+  const section = md.slice(start, md.indexOf("\n## ", start + 1));
+  const out = new Map<string, string>();
+  for (const m of section.matchAll(/^\| `\/planned\/([a-z-]+)` \| ([^|]+) \|/gm)) out.set(m[1]!, m[2]!.trim());
+  return out;
+}
+
 describe("the A51 inventory", () => {
+  it("lists as redirects exactly the planned items that redirect, each to its MOVED address (A51 step 1)", () => {
+    const items = plannedItems();
+    expect(items.size).toBe(11);
+    const listed = [...items].filter(([, today]) => today.startsWith("Redirect")).map(([item]) => item).sort();
+    expect(listed).toEqual(Object.keys(MOVED).sort());
+    for (const [item, to] of Object.entries(MOVED)) expect(items.get(item), item).toContain(`\`${to}\``);
+    // What stays a Planned page: Aerial (no live page) and Team (A46 and A44b, parked).
+    expect([...items.keys()].filter((i) => !(i in MOVED)).sort()).toEqual(["aerial", "team"]);
+  });
+
   it("finds the old routes in app/routes.ts", () => {
     // One route from each old-screens instance whose replacement is parked or not planned (office, phone, public).
     expect(oldRoutes(routes as Node[])).toEqual(expect.arrayContaining(["/projects/:id/studio-import", "/crew", "/*"]));

@@ -95,18 +95,17 @@ test("F11: Planned pages reached from Settings and the project hub mark their se
   const own = await signedIn(browser, owner, 5);
   try {
     const nav = own.page.getByRole("navigation", { name: "Main" });
-    for (const [path, item] of [
-      ["/planned/team", "settings"],
-      ["/planned/inspection", "pipeline"],
-      ["/planned/materials", "pipeline"],
-      ["/planned/production", "pipeline"],
-      ["/planned/closeout", "pipeline"],
-    ] as const) {
+    for (const [path, item] of [["/planned/team", "settings"]] as const) {
       await own.page.goto(path);
       await ready(own.page);
       const current = nav.locator('[aria-current="page"]');
       await expect(current, `${path}: one current item`).toHaveCount(1);
       await expect(current, path).toHaveAttribute("data-nav", item);
+    }
+    // A51 step 1: the project hub's Planned pages are live job tabs now; with no job named, their old addresses go to the Pipeline.
+    for (const path of ["/planned/inspection", "/planned/materials", "/planned/production", "/planned/closeout"]) {
+      await own.page.goto(path);
+      await expect(own.page, path).toHaveURL(/\/pipeline$/);
     }
   } finally {
     await own.ctx.close();

@@ -7,7 +7,20 @@ import { type Me, Shell } from "../components/Shell";
 import { StatePanel } from "../components/StatePanel";
 
 // A23: the old Calendar and Planner pages are the live Tools page now; A25a/A48b: Dashboard is / and Productivity is Reports.
-export const MOVED: Record<string, string> = { calendar: "/tools/cal", planner: "/tools/tasks", dashboard: "/", productivity: "/reports" };
+// A51 step 1: the job tabs (A30 Measure and inspect, A35a Materials, A36a-1 Production, A37 Closeout) are live but need a job, so these
+// addresses, which name none, go to the Pipeline (the rule newAddress keeps for a project link without a job); Documents is the Index's
+// Documents tab (A47). Aerial (no live page) and Team (A46, A44b, parked) stay Planned pages.
+export const MOVED: Record<string, string> = {
+  calendar: "/tools/cal",
+  planner: "/tools/tasks",
+  dashboard: "/",
+  productivity: "/reports",
+  inspection: "/pipeline",
+  materials: "/pipeline",
+  production: "/pipeline",
+  closeout: "/pipeline",
+  documents: "/index#tab=documents",
+};
 
 export function loader({ params }: LoaderFunctionArgs) {
   const to = params.item ? MOVED[params.item] : undefined;

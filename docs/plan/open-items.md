@@ -518,3 +518,4 @@ Open items (for Carson unless noted):
 7. **Words without word-file rows (coordinator):** "Close edit supplier", "Supplier saved: ..." and "Saving a supplier".
 8. **The General contractor's add-product stays parked** (`server/authorize.ts:201`, Owner first).
 9. **The A43 row stays open** on "screen done" (not measured on the production page).
+10. **The General contractor's Suppliers tab is read-only (Carson):** `docs/spec/permissions.md:107` holds back his full Suppliers tab until Carson decides, so the book's `suppliers` verb needs `pricebook.manage` as well as `material.manage`, and he gets the list with no Add or Edit. The `/suppliers` routes and Project Materials' P-75 still let him add a supplier there, as before (unchanged by A43b). Carson decides whether he works the Pricebook's Suppliers tab in full.

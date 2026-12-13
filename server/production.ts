@@ -18,6 +18,7 @@ import { dayField, memberNames, obj, uuidField } from "./agreements";
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf } from "./http";
+import { jobFacts } from "./job-scope";
 import { keyReused } from "./job-documents";
 import { type MaybeView, maybeView } from "./measurements";
 import { idempotency, printable } from "./quotes";
@@ -209,6 +210,22 @@ export async function headPermit(c: pg.PoolClient, projectId: string): Promise<P
 }
 
 export function registerProductionRoutes(api: express.Router, route: Route): void {
+  // ---------- schedule entries: the whole chain of the job, newest first (permit.read, the Production area's read) ----------
+  // Read as the readiness read is: the General contractor's count rule binds writes only, and Sales read another seller's job (A15, without amounts).
+  // jobFacts answers 404 for another company's job and for a deleted job to everyone but the Owner or an Admin. The body carries no amount and no contact.
+  api.get("/projects/:id/schedule-entries", route("permit.read", async (req, actor, c) => {
+    const projectId = idParam(req);
+    await jobFacts(c, actor, projectId);
+    const { rows } = await c.query<EntryRow & { is_head: boolean }>(
+      `select ${ENTRY_COLS}, (${ENTRY_HEAD}) as is_head from schedule_entry e where e.project_id = $1 order by e.created_at desc, e.created_xact desc, e.id desc`,
+      [projectId],
+    );
+    const names = await memberNames(c, rows.map((e) => e.created_by));
+    const entries = rows.map((e) => ({ ...entryView(e), isHead: e.is_head, createdByName: names.get(e.created_by) ?? null }));
+    const head = (kind: string) => entries.find((e) => e.isHead && e.kind === kind)?.id ?? null;
+    return { body: { entries, heads: { install: head("install"), delivery: head("delivery") } } };
+  }));
+
   // ---------- schedule entries: a new row supersedes the head of its kind (Owner/Admin) ----------
   api.post("/projects/:id/schedule-entries", route("schedule.manage", async (req, _actor, c) => {
     const projectId = idParam(req);

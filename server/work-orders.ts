@@ -23,7 +23,7 @@ import type { BlobStore } from "./blob";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf } from "./http";
 import { keyReused } from "./job-documents";
-import { assertGcScope } from "./job-scope";
+import { assertGcScope, jobFacts } from "./job-scope";
 import { notify, recipientsOf } from "./notifications";
 import { customerContext, idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
@@ -125,6 +125,29 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
     );
     return rows[0] ?? null;
   }
+
+  // ---------- every version of the job with its decisions, newest first (permit.read, the Production area's read) ----------
+  // Read as the readiness read is: the General contractor's count rule binds writes only. jobFacts answers 404 for another company's job and for a
+  // deleted job to everyone but the Owner or an Admin. The content holds no money (WorkOrderMoneyError) and no contact; the body adds no amount.
+  api.get("/projects/:id/work-orders", route("permit.read", async (req, actor, c) => {
+    const projectId = idParam(req);
+    await jobFacts(c, actor, projectId);
+    const { rows: versions } = await c.query<VersionRow>(
+      "select id, number, content_json, request_sha256, created_at from work_order_version where project_id = $1 order by number desc, id desc",
+      [projectId],
+    );
+    const { rows: decisions } = await c.query<AcceptanceRow>(
+      `select ${ACCEPTANCE_COLS} from work_order_acceptance where work_order_version_id = any($1) order by created_at, id`,
+      [versions.map((v) => v.id)],
+    );
+    const head = await headOf(c, projectId);
+    return {
+      body: {
+        headId: head?.id ?? null,
+        workOrders: versions.map((v) => ({ ...versionView(v), isHead: v.id === head?.id, decisions: decisions.filter((d) => d.work_order_version_id === v.id).map(decisionView) })),
+      },
+    };
+  }));
 
   // ---------- a new version (Owner/Admin) ----------
   api.post("/projects/:id/work-orders", route("schedule.manage", async (req, actor, c) => {

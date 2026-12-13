@@ -476,7 +476,8 @@ Open items (for Carson unless noted):
 - **Both systems (Carson):** the spec keeps the fix log "in both systems" (`docs/spec/c-asphalt.md:199`); the table holds fixes to Rooftec-signed documents only, and the paper system's fixes are the baseline's count.
 - **Typed results (Carson):** the spec says the report is "never typed" (`docs/spec/c-asphalt.md:206`); the review results are typed by the Owner or an Admin, the restore drill and export among them, although the app stores those events (backup runs, exports).
 - **A withdrawn fix line still blocks the purge (Carson):** a job whose only fix line was withdrawn still cannot be deleted for good.
-- **Board parts with no route (coordinator):** coverage, draft against measured and the other W1 speed measures (sections entered, PDF approved, sent, signed, photo capture to durable) have no engine route; A48a's "every report number from a tested route" waits for them.
+- **Board parts with no route (coordinator):** the W1 speed measures and draft against measured now have routes (PR 197). Still open: coverage (definition needed, Carson), on-roof minutes (no stamp, Carson), and the board's wiring of the new fields. A48a's "every report number from a tested route" waits for these.
+- **Sections entered (Carson):** read as the last roof section created at or before the first approval; Carson can change it.
 
 ## A33b (A33b1, notices from the templates, 2026-12-12)
 

@@ -26,7 +26,7 @@ export interface SaveEnv {
 
 const at = (jobId: string, tail: string) => `/api/projects/${encodeURIComponent(jobId)}${tail}`;
 
-function failed(e: unknown): Outcome {
+export function failed(e: unknown): Outcome {
   if (e instanceof ApiError) return { done: false, msg: e.message, reload: e.status === 409 };
   if (noAnswer(e)) return { done: false, msg: t("There was no answer from the server. Nothing was saved.") };
   // Anything else is unexpected: it still ends the press (the page's busy flag clears) and says the generic sentence, so no press can leave the page busy for good.

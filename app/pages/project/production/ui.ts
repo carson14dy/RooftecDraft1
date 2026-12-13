@@ -3,9 +3,10 @@
 
 /**
  * The sheet drawn over the page: the readiness sign-off (PG-82, "sign"), a schedule entry added or confirmed (PG-78, "ent"), the install's move (the kit sheet P-76, "move"),
- * a work order published (PG-80, "wo"), a work-order decision recorded (PG-81, "dec"), a crew phone assigned (PG-87, "crew") and a work day proposed (PG-WD, "wd"), a permit recorded (PG-77, "permit"), the open permits checked (PG-CA, "check") and a site review recorded (the kit sheet P-79, "site").
+ * a work order published (PG-80, "wo"), a work-order decision recorded (PG-81, "dec"), a crew phone assigned (PG-87, "crew") and a work day proposed (PG-WD, "wd"), a permit recorded (PG-77, "permit"), the open permits checked (PG-CA, "check") and a site review recorded (the kit sheet P-79, "site"),
+ * a change request submitted (PG-83, "co"), its customer price set (PG-PR, "price"), a change-order version approved (the kit sheet P-84, "appr") and one returned (P-41, "ret").
  */
-export type Sheet = "" | "sign" | "ent" | "move" | "wo" | "dec" | "crew" | "wd" | "permit" | "check" | "site";
+export type Sheet = "" | "sign" | "ent" | "move" | "wo" | "dec" | "crew" | "wd" | "permit" | "check" | "site" | "co" | "price" | "appr" | "ret";
 
 /** One result of the City lookup (POST /permit-lookup), only the fields the sheet prints. `token` is the server's sealed result; the page never builds one. */
 export interface LookResult {
@@ -48,6 +49,28 @@ export interface CheckState {
   credit: string | null;
 }
 
+/** P-84: what the Approve sheet read when it opened: the version's revision and snapshot hash (the approval names them), its valid-until state and the changed-price list. */
+export interface ApprState {
+  state: "loading" | "ready" | "failed";
+  message: string;
+  revision: number;
+  snapshotSha256: string;
+  /** True when the company's price-hold days are not set (CLK-10): the date is then required. */
+  holdUnset: boolean;
+  /** Every price on the version that differs from its default (GET /quote-versions/:id/changed-prices); empty when none differs. */
+  changed: ChangedRow[];
+}
+/** One changed price as the server sends it: the default's id, what it is, the default and the price used (both absent for a cost the viewer may not read), who changed it and when. */
+export interface ChangedRow {
+  id: string;
+  what: string;
+  default?: { known: true; value: string } | { known: false; reason: string };
+  value?: string;
+  by: string | null;
+  at: string | null;
+  amountHidden: boolean;
+}
+
 export interface UiState {
   sheet: Sheet;
   /** Typed and chosen values by field: kind, day, time, stat, note, reason, notes, state, pick, date. */
@@ -68,8 +91,10 @@ export interface UiState {
   /** PG-77: the City lookup's answer; PG-CA: the check's answer. Null until a person presses. */
   look: LookState | null;
   check: CheckState | null;
+  /** P-84: the approval's reads; null unless the Approve sheet is open. */
+  appr: ApprState | null;
 }
-export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, mode: "add", entId: "", sha: "", permitId: null, look: null, check: null };
+export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, mode: "add", entId: "", sha: "", permitId: null, look: null, check: null, appr: null };
 
 /** What the page's controls do (Production.tsx wires them; the tests pass no-ops). */
 export interface Actions {
@@ -89,6 +114,10 @@ export interface Actions {
   withdraw: (id: string) => void;
   /** A control with no sheet: end the crew phone's assignment (its user id). */
   endCrew: (userId: string) => void;
+  /** P-84: open the Approve sheet on a change-order version (its id); the sheet reads the version and its changed prices. */
+  apprOpen: (versionId: string) => void;
+  /** A control with no sheet: the author takes back an open change request (its id). */
+  withdrawRequest: (id: string) => void;
   /** PG-77: look the permit up (the stored copy, then the City); a person's press, saves nothing. */
   lookup: () => void;
   /** PG-77: save the one usable result of the lookup ("Use these"). */
@@ -99,4 +128,4 @@ export interface Actions {
   useCheck: (row: number | null) => void;
 }
 const noop = () => {};
-export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, warn: noop, save: noop, notice: noop, withdraw: noop, endCrew: noop, lookup: noop, useLook: noop, check: noop, useCheck: noop };
+export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, warn: noop, save: noop, notice: noop, withdraw: noop, endCrew: noop, apprOpen: noop, withdrawRequest: noop, lookup: noop, useLook: noop, check: noop, useCheck: noop };

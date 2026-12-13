@@ -14,6 +14,8 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Production
 import type { Bag } from "../../../ui/runtime";
 import { keyFor, type KeyBook } from "../materials/actions";
 import { type Actions, NO_UI, productionBag } from "./bag";
+import { CO_FOCUS, CO_WHAT, loadApproval, runCoSave, runRequestWithdraw } from "./co-save";
+import { ReturnDialog } from "./co-dialog";
 import { useProductionData } from "./data";
 import { runCheck, runCheckUse, runLookup, runLookUse, runPermitSave, runSiteSave } from "./permit-save";
 import { afterAnswer, press, pressAct, runCrewEnd, runSave, runWorkDayWithdraw } from "./save";
@@ -35,11 +37,11 @@ const KitSheets = lazy(() =>
 );
 
 /** The heading each sheet puts focus on when it opens. */
-const FOCUS: Record<string, string> = { sign: "pg-82-h", ent: "pg-78-h", wo: "pg-80-h", dec: "pg-81-h", crew: "pg-87-h", wd: "pg-wd-h2", move: "kit-sheet-s-h", permit: "pg-77-h", check: "pg-ca-h", site: "kit-sheet-s-h" };
+const FOCUS: Record<string, string> = { sign: "pg-82-h", ent: "pg-78-h", wo: "pg-80-h", dec: "pg-81-h", crew: "pg-87-h", wd: "pg-wd-h2", move: "kit-sheet-s-h", permit: "pg-77-h", check: "pg-ca-h", site: "kit-sheet-s-h", ...CO_FOCUS };
 /** What each save is called in the offline sentence. */
 const WHAT: Record<string, () => string> = {
   sign: () => t("Signing off"), ent: () => t("Saving the entry"), move: () => t("Moving the install"), wo: () => t("Publishing the work order"), dec: () => t("Recording the answer"), crew: () => t("Assigning the crew"), wd: () => t("Proposing the work day"),
-  permit: () => t("Recording the permit"), check: () => t("Using City data"), site: () => t("Recording the site review"),
+  permit: () => t("Recording the permit"), check: () => t("Using City data"), site: () => t("Recording the site review"), ...CO_WHAT,
 };
 
 export function Production({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
@@ -148,10 +150,23 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
         // The sheet this press was made on: an answer that comes back after it was closed or replaced must not touch the one open now.
         const sent = sheetId.current;
         setUi((u) => ({ ...u, busy: true, msg: "" }));
-        void press({ what: WHAT[cur.sheet]?.() ?? "", online: onlineRef.current, busy, run: () => (cur.sheet === "permit" ? runPermitSave : cur.sheet === "site" ? runSiteSave : runSave)({ jobId, ui: cur, data: dataRef.current, today, key: key.current, role, me }) }).then((o) => settle(o, sent));
+        void press({ what: WHAT[cur.sheet]?.() ?? "", online: onlineRef.current, busy, run: () => (cur.sheet === "permit" ? runPermitSave : cur.sheet === "site" ? runSiteSave : cur.sheet in CO_FOCUS ? runCoSave : runSave)({ jobId, ui: cur, data: dataRef.current, today, key: key.current, role, me }) }).then((o) => settle(o, sent));
       },
       withdraw: (id) => {
         void pressAct({ what: t("Withdrawing the proposal"), online: onlineRef.current, busy, run: () => runWorkDayWithdraw(id, keyFor(keys.current, "withdraw:" + id, {})), say, reload });
+      },
+      apprOpen: (versionId) => {
+        if (busy.current) return;
+        key.current = newKey();
+        sheetId.current += 1;
+        const sent = sheetId.current;
+        setUi({ ...NO_UI, sheet: "appr", entId: versionId, appr: { state: "loading", message: "", revision: 0, snapshotSha256: "", holdUnset: false, changed: [] } });
+        void loadApproval(versionId).then((appr) => {
+          if (sheetId.current === sent) setUi((u) => ({ ...u, appr }));
+        });
+      },
+      withdrawRequest: (id) => {
+        void pressAct({ what: t("Withdrawing the request"), online: onlineRef.current, busy, run: () => runRequestWithdraw(id, keyFor(keys.current, "withdraw-request:" + id, {})), say, reload });
       },
       endCrew: (userId) => {
         void pressAct({ what: t("Ending the assignment"), online: onlineRef.current, busy, run: () => runCrewEnd(jobId, userId), say, reload });
@@ -268,6 +283,7 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
         ? createPortal(
             <div data-sh-words style={{ display: "contents" }}>
               {PageAfter(v)}
+              <ReturnDialog v={v} />
               {v.kitSheetS ? (
                 <Suspense fallback={null}>
                   <KitSheets v={v} />

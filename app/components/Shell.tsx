@@ -9,6 +9,7 @@ import { StatePanel } from "./StatePanel";
 import type { RoleKey } from "../lib/people";
 import { forgetWho } from "../shell/old-words";
 import { forgetChangedWords } from "../shell/words";
+import { useSessionWatch } from "../shell/session-watch";
 
 export interface Me {
   userId: string;
@@ -101,6 +102,8 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
   const location = useLocation();
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  // Another tab signing in as someone else changes the cookie under this page: reload when focus returns.
+  useSessionWatch(me?.userId, me?.companyId);
 
   useEffect(() => {
     let live = true;

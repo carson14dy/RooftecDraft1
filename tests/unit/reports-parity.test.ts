@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
-import { reportsValues, type Maybe, type ReportsInput } from "../../app/pages/reports/values";
+import { REVIEW_FIGURE_LABELS, REVIEW_FIGURES } from "@rooftec/domain";
+
+import { NO_SHEET, reportsValues, type Maybe, type ReportsInput } from "../../app/pages/reports/values";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
@@ -120,6 +122,43 @@ describe("the Reports values builder matches the design logic's keys (A48b)", ()
     expect(typeof d.pgRetN).toBe("string");
     expect(v.pgSourcesN).toBe("3");
     expect(v.pgRetN).toBe("1");
+  }, 30_000);
+
+  it("the pilot records: the item fields the markup reads are the design's own, the review rows keep the design's group, how and pass mark", async () => {
+    const d = await design("owner");
+    const wipe = { id: "r1", figure: "wipe", result: "passed", checkedOn: "2026-12-09", checkedBy: "Bo", note: null, recordedBy: "Ann", recordedAt: "2026-12-09T20:00:00.000Z" };
+    const v = reportsValues({
+      ...base, sec: "quality",
+      fixes: ready({ count: 1, minutes: 12, lines: [{ id: "f1", jobId: "j1", jobNumber: 1061, document: { kind: "quote", id: "d1", label: "Quote" }, what: "w", minutes: 12, loggedBy: "Ann", loggedAt: "2026-12-10T15:30:00.000Z" }] }),
+      baseline: ready({ current: null }),
+      reviews: ready({ figures: REVIEW_FIGURES.map((figure) => ({ figure, label: REVIEW_FIGURE_LABELS[figure], current: figure === "wipe" ? wipe : null })), history: [wipe] }),
+      sheet: { ...NO_SHEET, jobs: ready([{ id: "j1", label: "P-1061" }]), docs: ready([{ id: "d1", label: "Quote" }]), F: { job: "j1" } },
+    });
+    expect(fields(v.pgFixRows)).toEqual(fields(d.pgFixRows));
+    expect(fields(v.pgFixJobs)).toEqual(fields(d.pgFixJobs));
+    // The design's document list is empty until a job is chosen: the fields are the markup's own reads.
+    expect(fields(v.pgFixDocs)).toEqual(["id", "label"]);
+    for (const k of fields(v.pgFixDocs)) expect(src, k).toContain(`$d?.${k}`);
+    expect(fields(v.pgRevFigs)).toEqual(fields(d.pgRevFigs));
+    expect(fields(v.pgResults)).toEqual(fields(d.pgResults));
+    expect(fields(v.pgBaseFields)).toEqual(fields(d.pgBaseFields));
+    for (const k of fields(v.pgFixRows)) expect(src, k).toContain(`$x?.${k}`);
+    for (const k of fields(v.pgBaseFields)) expect(src, k).toContain(`$b?.${k}`);
+    // The design's own keys for the sheets, all given here (the markup reads them with v.pg…).
+    for (const k of ["pgF", "pgIn", "pgErr", "pgBad", "pgMsg", "pgHold", "pgSaveLabel", "pgOffline", "pgFixOpen", "pgBaseOpen", "pgRevOpen", "pgFixSave", "pgBaseSave", "pgRevSave", "pgNoDocs", "pgDocPrompt", "pgBaseLine", "pgBaseLabel"]) {
+      expect(k in d, "design " + k).toBe(true);
+      expect(k in v, k).toBe(true);
+    }
+    expect(Object.keys(v.pgIn).sort()).toEqual(Object.keys(d.pgIn).sort());
+    // The review rows: the design's group, how and pass mark (its figure names are the server's labels here), and every field a row of the design has.
+    const figs = new Map<string, Bag>(d.pgFigGroups.flatMap((g: Bag) => g.rows as Bag[]).map((r: Bag) => [r.id as string, r]));
+    const group = v.pgFigGroups.find((g: Bag) => g.name === "Review results");
+    expect(group.rows.map((r: Bag) => r.id)).toEqual([...REVIEW_FIGURES]);
+    for (const r of group.rows as Bag[]) {
+      const f = figs.get(r.id)!;
+      expect([r.group, r.how, r.pass], r.id).toEqual([f.group, f.how, f.pass]);
+      expect(fields([r])).toEqual(fields([f]).filter((k) => k !== "popValue" && k !== "ev"));
+    }
   }, 30_000);
 
   it("the design's words kept: the section names, the figure names and the permission line", async () => {

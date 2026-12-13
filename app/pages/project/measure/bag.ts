@@ -16,7 +16,7 @@ import { settingChip } from "../../../kit/SettingChip";
 import { frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import type { JobHead, Load } from "../overview/data";
-import { momentText } from "../overview/bag";
+import { fileValueText, momentText } from "../overview/bag";
 import { repinKeys } from "./repin-keys";
 import { t, tp } from "./words";
 
@@ -368,10 +368,10 @@ export function measureBag(i: MeasureInput): Bag {
   return { ...base, ...frame, ...loaded(i, head, inspection) };
 }
 
-/** The cash price of a section's line: the server's text, or unknown. */
+/** The cash price of a section's line: the server's plain dollars ("8140.00") as "$8,140.00", or unknown. */
 function cashOf(cp: NonNullable<TakeoffLineV["customerPrice"]>): string {
   const c = "cash" in cp ? cp.cash : null;
-  return c && c.known ? c.value : t("unknown");
+  return c && c.known ? fileValueText(c.value) : t("unknown");
 }
 
 function frameOf(i: MeasureInput, head: JobHead): Bag {
@@ -432,7 +432,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       name: s.name,
       pitch: !s.pitch.known ? t("unknown") : s.pitch.value.includes("/") ? s.pitch.value : `${riseText(s.pitch.value)}/12`,
       sq: left(s) ? t("not in this scope") : s.squares.known ? s.squares.value : t("unknown"),
-      price: s.customerPrice === undefined ? "" : left(s) ? t("not in this scope") : "cash" in s.customerPrice && s.customerPrice.cash.known ? s.customerPrice.cash.value : t("unknown"),
+      price: s.customerPrice === undefined ? "" : left(s) ? t("not in this scope") : "cash" in s.customerPrice && s.customerPrice.cash.known ? fileValueText(s.customerPrice.cash.value) : t("unknown"),
     }));
     const inScope = locked.sections.filter((s) => !left(s));
     const hs = inScope.map((s) => (s.squares.known ? hundredths(s.squares.value) : null));
@@ -449,7 +449,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       pgLockLine: tp("Measured values behind version {1#} are locked. A change goes through a change order.", locked.versionNumber),
       pgLockRows: rows, pgLockMoney: money,
       pgLockTotal: sum === null ? t("unknown") : tp("{1#} billable squares", fromHundredths(sum)),
-      pgLockPrice: locked.total === undefined ? "" : locked.total.customerPrice.known ? locked.total.customerPrice.value : t("unknown"),
+      pgLockPrice: locked.total === undefined ? "" : locked.total.customerPrice.known ? fileValueText(locked.total.customerPrice.value) : t("unknown"),
       pgLockCo: !gc && mayOpen("production"), pgLockCoHref: projectTabHref("production", i.jobId), pgLockQHref: projectTabHref("quote", i.jobId), pgLockQT: tp("Open Quote v{1#}", locked.versionNumber),
       pgHcOn: !!hcRec, pgHcNone: !hcRec,
       pgHcWhat: hcRec ? (hcRec.what === "other" && hcRec.note ? hcRec.note : (HIDDEN_WORD[hcRec.what] ?? cap(words(hcRec.what)))) : "",
@@ -602,8 +602,8 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       qT: q.known ? q.value.units : t("unknown"),
       // The unit a product is sold in is not in the response: held.
       unit: "", ps, pc,
-      up: m.price?.unitPrice ?? (m.price?.state === "missing" ? t("unknown: price not entered") : t("unknown")),
-      ext: m.extended === undefined ? t("unknown") : m.extended.known ? m.extended.value : t("unknown"),
+      up: m.price?.unitPrice !== undefined ? fileValueText(m.price.unitPrice) : m.price?.state === "missing" ? t("unknown: price not entered") : t("unknown"),
+      ext: m.extended === undefined ? t("unknown") : m.extended.known ? fileValueText(m.extended.value) : t("unknown"),
     };
   });
 
@@ -664,7 +664,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
     pgTotSq: knownSq.length ? fromHundredths(knownSq.reduce((a, h) => a + h, 0)) : t("unknown"),
     pgTotSub: fu ? t("no sections yet") : unmeasured.length ? tp("{1} not measured", unmeasured.join(", ")) : t("every section measured"),
     pgTotDraft: draftSum.length ? fromHundredths(draftSum.reduce((a, h) => a + h, 0)) : t("none"),
-    pgTotPrice: totalPrice?.known ? totalPrice.value : t("unknown"), pgTotKnown: false, pgTotKnownT: "",
+    pgTotPrice: totalPrice?.known ? fileValueText(totalPrice.value) : t("unknown"), pgTotKnown: false, pgTotKnownT: "",
     pgOutN: allSecs.filter((s) => s.excluded || s.scope.kind === "excluded").length,
     // edges and counts, waste
     pgEdgesOn: true, pgEditOn: edit, pgEdgeGo: act.editEdges, pgEdgeCards: cards, pgEdgeMeta: edgeMeta,
@@ -672,7 +672,7 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
     // pgWasteBtn is held (false): the board's waste button opens P-72, which lives in the shell template and belongs to A35 (docs/briefs/a30-measure-screen.md). The design draws it for the Owner (`owner`).
     pgWasteChip: { cls: "kit-chip sv-f", label: "", aria: "", go: () => act.openSetting("QTY-3") }, pgWasteBtn: false, pgWasteGo: act.setWaste, pgWasteBtnT: waste ? t("Change waste for this job…") : t("Enter waste for this job…"),
     // takeoff
-    pgTkState: supplier, pgTkCost: supplier, pgTk: tk, pgTkTotal: b.takeoff.materialsTotal && b.takeoff.materialsTotal.known ? b.takeoff.materialsTotal.value : t("unknown"), pgTkKnown: false, pgTkKnownT: "",
+    pgTkState: supplier, pgTkCost: supplier, pgTk: tk, pgTkTotal: b.takeoff.materialsTotal && b.takeoff.materialsTotal.known ? fileValueText(b.takeoff.materialsTotal.value) : t("unknown"), pgTkKnown: false, pgTkKnownT: "",
     pgTkMeta: supplier ? t("Unit prices are internal costs, before rebates and tax. A quantity is unknown until its coverage and the job’s waste are entered.") : t("A quantity is unknown until its coverage and the job’s waste are entered."),
     // ready bar
     pgReadyOn: !gc, pgReadyCls: "pg-rt" + (ready && sectionReady ? " is-ok" : ""), pgReady: ready && sectionReady, pgNotReady: !(ready && sectionReady),

@@ -167,6 +167,44 @@ test("Lead from: the Owner changes it with a reason, Sales see no control", asyn
   }
 });
 
+test("a refused save on the language and Lead from sheets says why: the sheet stays open with its typing (debug-lead-sheet-refusals)", async ({ browser }) => {
+  const own = await signedIn(browser, owner, 7);
+  try {
+    const { page } = own;
+    await page.goto(`/projects/${sold.id}/lead`);
+    const refuse = (status: number, error: string, message: string) => page.route(/\/api\/projects\/[^/]+\/(sales-language|lead-type)$/, (r) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error, message }) }));
+    // Sales language: a 401 ("Sign in first.") then a 409 that is not a stale revision.
+    await page.getByRole("button", { name: "Change the sales language" }).click();
+    const lang = page.getByRole("dialog", { name: "Sales language" });
+    await lang.getByRole("button", { name: "Spanish" }).click();
+    await lang.locator("#pg-f-note").fill("Asked in Spanish");
+    await refuse(401, "unauthorized", "Sign in first.");
+    await lang.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator(".sh-toasts")).toContainText("Sign in first.");
+    await expect(lang).toBeVisible();
+    await expect(lang.locator("#pg-f-note")).toHaveValue("Asked in Spanish");
+    await page.unroute(/\/api\/projects\/[^/]+\/(sales-language|lead-type)$/);
+    await refuse(409, "conflict", "This job is closed.");
+    await lang.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator(".sh-toasts")).toContainText("This job is closed.");
+    await expect(lang).toBeVisible();
+    await page.keyboard.press("Escape");
+    // Lead from: a 403.
+    await page.unroute(/\/api\/projects\/[^/]+\/(sales-language|lead-type)$/);
+    await refuse(403, "forbidden", "You cannot change this.");
+    await page.getByRole("button", { name: "Change lead from" }).click();
+    const lf = page.getByRole("dialog", { name: "Lead from" });
+    await lf.getByRole("button", { name: /^Found by/ }).click();
+    await lf.locator("#pg-f-note").fill("A neighbour sent them");
+    await lf.getByRole("button", { name: /^Save|^Change|^Lead/ }).last().click();
+    await expect(page.locator(".sh-toasts")).toContainText("You cannot change this.");
+    await expect(lf).toBeVisible();
+    await expect(lf.locator("#pg-f-note")).toHaveValue("A neighbour sent them");
+  } finally {
+    await own.ctx.close();
+  }
+});
+
 test("New lead (P-15): the duplicate warning shows while typing, a double Create makes one job, the same address opens the open job", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 7);
   try {

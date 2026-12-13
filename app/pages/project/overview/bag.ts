@@ -14,6 +14,7 @@ import { dayText, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from 
 import { settingChip } from "../../../kit/SettingChip";
 import type { Bag } from "../../../ui/runtime";
 import type { FileKind, HistoryRow, OverviewBody, OverviewData } from "./data";
+import { money } from "../../../components/measurements/view";
 import { t, tp } from "./words";
 import { repinKeys } from "./repin-keys";
 
@@ -116,6 +117,12 @@ export function momentText(iso: string | null | undefined, zone?: string): strin
 }
 
 const PLAIN_AVATAR = "background:#ECEEF2;color:#3B4A5A";
+/** A job-file value the server wrote as plain dollars ("9100.00", or "v2 approved, -250.00" for a change order) as "$9,100.00"; any other text stays. */
+export const fileValueText = (v: string): string => (/^-?\d+\.\d\d$/.test(v) ? money(v) : v.replace(/, (-?\d+\.\d\d)$/, (_m, d: string) => `, ${money(d)}`));
+/** A sentence with ISO days (2026-12-16) in it, the days written as the page's other lines write them (Dec 16, 2026). */
+export const daysInText = (s: string): string => s.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => dayText(d));
+/** A role code as its name (Overview rail: who acts next); a word that is not a role code stays as it is. */
+export const roleWord = (code: string): string => (({ owner_admin: t("Owner/Admin"), project_manager: t("Project manager"), estimator: t("Estimator"), general_contractor: t("General contractor"), crew: t("Crew") }) as Record<string, string>)[code] ?? code;
 const initialsOf = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
@@ -229,9 +236,9 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   const rail = o.rail.map((r) => {
     const tabKey = RAIL_TAB[r.id] ?? "overview";
     return {
-      id: r.id, word: r.word, block: r.block, pre: cap(r.text), post: "", chip: false, p: null, hasP: !!r.who, noP: !r.who, init: r.who ? initialsOf(r.who) : "", av: PLAIN_AVATAR, who: r.who ?? "",
+      id: r.id, word: r.word, block: r.block, pre: cap(r.text), post: "", chip: false, p: null, hasP: !!r.who, noP: !r.who, init: r.who ? initialsOf(roleWord(r.who)) : "", av: PLAIN_AVATAR, who: r.who ? roleWord(r.who) : "",
       cls: "pg-rail-r" + (r.block ? " is-block" : ""), wcls: "pg-rw" + (r.block ? " is-block" : ""), link: tabKey !== "overview" && mayOpen(tabKey), read: false, readLabel: "",
-      chipBtn: false, chipTxt: false, whoLine: r.who ? `, for ${r.who}` : ", no one needs to act", href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
+      chipBtn: false, chipTxt: false, whoLine: r.who ? `, for ${roleWord(r.who)}` : ", no one needs to act", href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
     };
   });
   const blocking = o.railCount;
@@ -263,7 +270,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   const FILE_TAB: Record<string, string> = { "Accepted version": "quote", Quote: "quote", Contract: "agreement", "Change order": "quote", Measured: "measure", Collected: "payments", Balance: "payments", Crew: "production" };
   const file = o.file.map((r) => {
     const to = gc || !FILE_TAB[r.k] || !mayOpen(FILE_TAB[r.k]!) ? "" : tabHref(FILE_TAB[r.k]!);
-    return { k: r.k, v: r.v, href: to, plain: !to };
+    return { k: r.k, v: daysInText(fileValueText(r.v)), href: to, plain: !to };
   });
   const files = o.files.map((f) => {
     const kindWord = KIND_WORD[f.kind] ?? cap(f.kind);
@@ -330,7 +337,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     pgRail: rail, pgRailNone: !rail.some((r) => r.block),
     pgRailNoneText: gc && o.rail.some((r) => r.block) ? t("No crew or materials item is blocking the next step.") : t("Nothing is blocking the next step."),
     pgRailCount: blocking ? (blocking === 1 ? t("1 thing blocks the next step. Unknown counts as blocking.") : tp("{1} things block the next step. Unknown counts as blocking.", blocking)) : "",
-    pgClkLine: o.clocks.line, pgLienOn: true, pgLienText: lienText, pgLien: () => act.go("/settings"), kitChips: { CLK9: clk9 },
+    pgClkLine: daysInText(o.clocks.line), pgLienOn: true, pgLienText: lienText, pgLien: () => act.go("/settings"), kitChips: { CLK9: clk9 },
     pgHouseH: t("House: model, photos and sections"), pgMNone: !model, pgMHas: !!model, pgMAria: tp("Model of the house at {1}", address ?? jobNumber),
     pgMBg: model ? `background:center/contain no-repeat url(/api/projects/${jobId}/model-file/content?v=${model.sha256.slice(0, 12)})` : "",
     pgModel: act.openModel, pgMCapOn: !!model || (o.canAttach && !model), pgCanAttach: o.canAttach && !model, pgModelAskGo: () => act.patch({ modelAsk: true }), pgModelAsk: ui.modelAsk,

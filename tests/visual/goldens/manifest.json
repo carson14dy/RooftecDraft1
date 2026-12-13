@@ -647,7 +647,7 @@
    "pictureHeight": 900,
    "sha256": "897949bee849ab4951027bd73d964084418cf518e50f800b4e962c172dd7a8bb",
    "bytes": 176481,
-   "design": "d0673312e2ec2bcc60a6824779456bc94106eccad7d4cb4d56da1043e4bb950b"
+   "design": "0e8772dccbdf5bba4eb0ffe63a04a0b07e596fcfbe48acf69327be28ed413a27"
   },
   "project-closeout-390x844": {
    "file": "project-closeout-390x844.png",
@@ -657,7 +657,7 @@
    "pictureHeight": 844,
    "sha256": "c33ae6e20ed3fa53160c8cf68cea102202c27a9fb2b887bce7178f2a6f5fa4a3",
    "bytes": 71809,
-   "design": "d0673312e2ec2bcc60a6824779456bc94106eccad7d4cb4d56da1043e4bb950b"
+   "design": "0e8772dccbdf5bba4eb0ffe63a04a0b07e596fcfbe48acf69327be28ed413a27"
   },
   "reports-1440x900": {
    "file": "reports-1440x900.png",
@@ -2757,7 +2757,7 @@
    "pictureHeight": 2143,
    "sha256": "e2013d2ca6efad5a241d435760a8d9c4763eff79aa0ccc47e046185a6f7d28e3",
    "bytes": 441281,
-   "design": "7b83212e373d599f1eced77804e2c2f260dca49a8bc9d8730e0a8a7ff9940141"
+   "design": "e2bae0aa8c34cc9da0a5ad726fb55919734b0ec12cd2aed1ecd32117d53327b8"
   },
   "page-production-390x844": {
    "file": "page-production-390x844.png",
@@ -2767,7 +2767,7 @@
    "pictureHeight": 4968,
    "sha256": "25706453d0fa37c8b2751fbb512d9828faf4207650c42a8e2f0dcfcfadf17582",
    "bytes": 374025,
-   "design": "7b83212e373d599f1eced77804e2c2f260dca49a8bc9d8730e0a8a7ff9940141"
+   "design": "e2bae0aa8c34cc9da0a5ad726fb55919734b0ec12cd2aed1ecd32117d53327b8"
   },
   "page-closeout-1440x900": {
    "file": "page-closeout-1440x900.png",
@@ -2777,7 +2777,7 @@
    "pictureHeight": 2242,
    "sha256": "177152ab6f3eb56765f6f0af28eef77ae13b7860abbe42775766349446f51997",
    "bytes": 394260,
-   "design": "d0673312e2ec2bcc60a6824779456bc94106eccad7d4cb4d56da1043e4bb950b"
+   "design": "0e8772dccbdf5bba4eb0ffe63a04a0b07e596fcfbe48acf69327be28ed413a27"
   },
   "page-closeout-390x844": {
    "file": "page-closeout-390x844.png",
@@ -2787,7 +2787,7 @@
    "pictureHeight": 4936,
    "sha256": "988a7f836e68b16027764b2f81047249cd34f16e40ae9a8a007a3fd31bca8814",
    "bytes": 332400,
-   "design": "d0673312e2ec2bcc60a6824779456bc94106eccad7d4cb4d56da1043e4bb950b"
+   "design": "0e8772dccbdf5bba4eb0ffe63a04a0b07e596fcfbe48acf69327be28ed413a27"
   },
   "role-pipeline-gabe": {
    "file": "role-pipeline-gabe.png",
@@ -2937,7 +2937,7 @@
    "pictureHeight": 900,
    "sha256": "05387a63f782b0d978a143dec15d6301e384fee21c9a686ae3dcc517d68f9ffe",
    "bytes": 194472,
-   "design": "d0673312e2ec2bcc60a6824779456bc94106eccad7d4cb4d56da1043e4bb950b"
+   "design": "0e8772dccbdf5bba4eb0ffe63a04a0b07e596fcfbe48acf69327be28ed413a27"
   },
   "materials-deliveries": {
    "file": "materials-deliveries.png",

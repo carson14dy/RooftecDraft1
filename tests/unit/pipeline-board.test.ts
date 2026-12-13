@@ -11,7 +11,7 @@ import type { PipelineListBody } from "../../server/pipeline";
 const row = (n: number, o: Partial<PipelineRowIn> = {}): PipelineRowIn => ({
   id: `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`, jobNumber: `P-10${String(n).padStart(2, "0")}`, address: `${n} Test St`, unit: null, city: "Sioux Falls", customer: `Customer ${n}`,
   workType: "re_roof", step: "quote", nextAction: "Call back", nextActionDue: "2026-12-20", accountableUserId: "u-1", lastActivityAt: "2026-12-10T15:30:00Z", moveRevision: 4,
-  flags: { mine: false, wait: false, overdue: false, held: false }, contractCents: 1000000, contractWord: "$10000.00 contract", ...o,
+  flags: { mine: false, wait: false, overdue: false, held: false }, contractCents: 1000000, contractWord: "$10,000.00 contract", ...o,
 });
 const groups: PipelineListBody["steps"]["groups"] = [
   { key: "leads", label: "Leads", now: 3, steps: [{ step: "opportunity-leads", jobs: 1 }, { step: "leads", jobs: 1 }, { step: "inspection", jobs: 1 }] },

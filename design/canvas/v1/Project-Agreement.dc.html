@@ -1165,12 +1165,12 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgXOn}}" hint-placeholder-val="{{false}}">
 <section class="sv-card sv-sf" aria-labelledby="pg-xhold-h" data-s="hold">
 <div class="sv-hdr"><h2 id="pg-xhold-h" class="sv-h2">Order hold</h2><span class="{{pgXChipCls}}">{{pgXChip}}</span></div>
-<sc-if value="{{pgXOrder}}" hint-placeholder-val="{{true}}"><div class="pg-acts"><button type="button" class="sv-btn sv-f" disabled="{{true}}" aria-describedby="pg-xhold-why">Order materials</button></div></sc-if>
+<sc-if value="{{pgXOrder}}" hint-placeholder-val="{{true}}"><div class="pg-acts"><button type="button" id="pg-xorder-b" class="sv-btn sv-f" disabled="{{pgXOrderOff}}" aria-describedby="pg-xhold-why" onClick="{{pgXOrderGo}}">Order materials</button></div></sc-if>
 <sc-if value="{{pgXHasReasons}}" hint-placeholder-val="{{true}}"><ul id="pg-xhold-why" class="pg-why" aria-label="Why orders are held"><sc-for list="{{pgXReasons}}" as="r" hint-placeholder-count="2"><li>{{r.t}}</li></sc-for></ul></sc-if>
 <sc-if value="{{pgXMail}}" hint-placeholder-val="{{false}}"><p class="pg-line"><button type="button" class="{{kitChips.CLK6.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.CLK6.aria}}" onClick="{{kitChips.CLK6.open}}">{{kitChips.CLK6.label}}</button></p></sc-if>
 <sc-if value="{{pgXSales}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted pg-line">{{pgSalesHoldText}}</p></sc-if>
 <sc-if value="{{pgXRel}}" hint-placeholder-val="{{false}}"><p class="kit-p pg-line"><b>{{pgXRelLine}}</b></p><p class="kit-p kit-muted pg-line">{{pgXRelWhy}}</p><div class="pg-acts"><a class="sv-btn sv-pri sv-f" href="{{pgXMat}}">Go to Materials</a></div></sc-if>
-<sc-if value="{{pgXOvr}}" hint-placeholder-val="{{false}}"><div class="pg-ovr"><h3 class="kit-h3">Owner override</h3><div class="pg-acts"><button type="button" class="sv-btn sv-f" disabled="{{true}}" aria-describedby="pg-xovr-why">Owner override…</button></div><p id="pg-xovr-why" class="kit-p kit-muted pg-line">{{pgXOvrText}}</p></div></sc-if>
+<sc-if value="{{pgXOvr}}" hint-placeholder-val="{{false}}"><div class="pg-ovr"><h3 class="kit-h3">Owner override</h3><div class="pg-acts"><button type="button" id="pg-xovr-b" class="sv-btn sv-f" disabled="{{pgXOvrOff}}" aria-haspopup="dialog" aria-expanded="{{pgXOvrX}}" aria-describedby="pg-xovr-why" onClick="{{pgXOvrGo}}">Owner override…</button></div><p id="pg-xovr-why" class="kit-p kit-muted pg-line">{{pgXOvrText}}</p></div></sc-if>
 </section>
 </sc-if>
 </div>
@@ -2122,9 +2122,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <div class="kit-banner" role="note"><span>The override only bridges the unset mail grace after both windows have ended. It never shortens a window.</span><button type="button" class="{{kitChips.CLK6.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.CLK6.aria}}" onClick="{{kitChips.CLK6.open}}">{{kitChips.CLK6.label}}</button></div>
 <section class="kit-check" aria-labelledby="pg-56-c"><h3 id="pg-56-c" class="kit-h3">On record</h3><ul>
-<li class="kit-cl"><svg class="kit-ok" width="16" height="16" aria-hidden="true"><use href="#kitg-tick"></use></svg><span>Both windows ended: SD Mon Nov 16, 2:10 pm; FTC Tue Nov 17, 11:59 pm</span></li>
-<li class="kit-cl"><svg class="kit-ok" width="16" height="16" aria-hidden="true"><use href="#kitg-tick"></use></svg><span>Oral notice on record: given by Gabe, Fri Nov 13, 1:50 pm, before execution</span></li>
-<li class="kit-cl"><svg class="kit-ok" width="16" height="16" aria-hidden="true"><use href="#kitg-tick"></use></svg><span>Notice acknowledgments: 2 of 2</span></li>
+<sc-for list="{{pgOvrRec}}" as="r" hint-placeholder-count="3"><li class="kit-cl"><svg class="kit-ok" width="16" height="16" aria-hidden="true"><use href="#kitg-tick"></use></svg><span>{{r.t}}</span></li></sc-for>
 </ul></section>
 <label class="sv-lab">Why release now<textarea id="pg-f-why" class="sv-fld sv-f kit-ta" maxlength="500" value="{{pgF.why}}" aria-invalid="{{pgBadA.why}}" aria-describedby="pg-e-why" onChange="{{pgIn.why}}"></textarea></label>
 <sc-if value="{{pgErr.why}}" hint-placeholder-val="{{false}}"><p id="pg-e-why" class="sv-err">{{pgErr.why}}</p></sc-if>
@@ -9252,7 +9250,7 @@ pgHows: ['Mail', 'Hand delivery', 'Email', 'Text'].map((h) => ({ label: h, press
 pgFileHint: !!F.ask, pgFileAsk: () => { if (!(S().pgF || {}).ask) this.setState({ pgF: Object.assign({}, S().pgF, { ask: true }) }); },
 pgFileName: F.file ? F.file.name + ' · ' + F.file.size : 'No file chosen', pgFileIn: (e) => this.pgFile(e),
 pgOvrSave: () => this.pgOverrideSave(), pgCanSave: () => this.pgCancelSave(),
-pgFileNote: '(not needed for paper signed in person)', pgExecLine: 'Countersigned and executed by Carson DeYoung, Fri Nov 13, 2:10 pm. The execution record is stored with the contract and notice.', pgMatHref: 'Project-Materials.dc.html#job=P-1039', pgQuoteHref: 'Survey2-Quote.dc.html#job=P-1041', pgSamLine: 'Sam Lindgren: no text consent and no e-records consent on record. Hand it over in person.', pgOvrJob: 'P-1039', pgStaleLine: 'This changed since you opened it. Carson DeYoung edited it at 10:09 am.', pgDlgJob: 'P-1041', pgRulesLabel: 'Rules pack 0.1', pgOvrLabel: busy ? 'Releasing…' : 'Release with an Owner override', pgCanLabel: busy ? 'Recording…' : 'Record cancellation',
+pgFileNote: '(not needed for paper signed in person)', pgOvrRec: [{ t: 'Both windows ended: SD Mon Nov 16, 2:10 pm; FTC Tue Nov 17, 11:59 pm' }, { t: 'Oral notice on record: given by Gabe, Fri Nov 13, 1:50 pm, before execution' }, { t: 'Notice acknowledgments: 2 of 2' }], pgXOrderOff: true, pgXOrderGo: () => {}, pgXOvrOff: true, pgXOvrGo: () => {}, pgXOvrX: 'false', pgExecLine: 'Countersigned and executed by Carson DeYoung, Fri Nov 13, 2:10 pm. The execution record is stored with the contract and notice.', pgMatHref: 'Project-Materials.dc.html#job=P-1039', pgQuoteHref: 'Survey2-Quote.dc.html#job=P-1041', pgSamLine: 'Sam Lindgren: no text consent and no e-records consent on record. Hand it over in person.', pgOvrJob: 'P-1039', pgStaleLine: 'This changed since you opened it. Carson DeYoung edited it at 10:09 am.', pgDlgJob: 'P-1041', pgRulesLabel: 'Rules pack 0.1', pgOvrLabel: busy ? 'Releasing…' : 'Release with an Owner override', pgCanLabel: busy ? 'Recording…' : 'Record cancellation',
 pgSaveOff: offline || busy, pgOffLine: offline && offAct ? offAct + ' needs a connection. Nothing was saved.' : '',
 pgStaleReload: () => this.setState({ kitStale: false, kitStaleOk: true, pgF: Object.assign({}, this._pgF0 || {}), pgE: {}, pgMsg: '', shDirty: false })
 };

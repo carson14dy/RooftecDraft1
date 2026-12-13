@@ -2,15 +2,15 @@
 // (the frame's step, person and due day) and the agreement page (GET /api/projects/:id/agreement, server/agreements.ts: agreement.read; its `can` flags say who may
 // prepare, record, execute and void). The Owner or an Admin (`can.manage`) also reads the company record (GET /api/company: the display name and the revision a change
 // sends back), which only the identity sheet needs. On the client, so the loading and unavailable states can be reached. Every shape below is what the server sends;
-// a field that is absent is absent, and the page never fills it in. The deliveries are not read here: the delivery log is A33d's.
+// a field that is absent is absent, and the page never fills it in. The job's deliveries (A33d1) are read beside it: the delivery log and its controls.
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { agreementView } from "../../../../server/agreements";
-import type { AgreementPageData as ReadBody } from "../../../components/agreement/view";
+import type { AgreementPageData as ReadBody, DeliveryView } from "../../../components/agreement/view";
 import { api, ApiError } from "../../../lib/api";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
 
-export type { JobHead, Load, OverviewBody };
+export type { DeliveryView, JobHead, Load, OverviewBody };
 
 /** One agreement as the server writes it: the view the old screen's own types leave some fields out of (the gate, the notices, the paper, the answers). */
 type FullBody = Awaited<ReturnType<typeof agreementView>>;
@@ -42,11 +42,13 @@ export interface PageData {
   agreement: Load<AgreementPage>;
   /** The Owner's or an Admin's read; "skipped" for every other role (and until the agreement page says they may manage). */
   company: Load<CompanyBody> | "skipped";
+  /** GET /api/projects/:id/deliveries (agreement.read): every delivery of the job; the page draws the agreement's own (`isAgreementDelivery`). */
+  deliveries: Load<{ deliveries: DeliveryView[] }>;
   /** The role's level on each access area (GET /api/me/access); null until read. */
   levels: Record<string, string> | null;
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", agreement: "loading", company: "loading", levels: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", agreement: "loading", company: "loading", deliveries: "loading", levels: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -74,11 +76,12 @@ export function useAgreementData(jobId: string, role: string): { data: PageData;
       setData(LOADING);
     }
     if (!opensPage(role)) {
-      set({ head: "denied", overview: "denied", agreement: "denied", company: "skipped" });
+      set({ head: "denied", overview: "denied", agreement: "denied", company: "skipped", deliveries: "denied" });
       return () => ctl.abort();
     }
     void read(api<JobHead>("GET", `/api/projects/${jobId}`, undefined, ctl.signal)).then((head) => set({ head }));
     void read(api<OverviewBody>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal)).then((overview) => set({ overview }));
+    void read(api<{ deliveries: DeliveryView[] }>("GET", `/api/projects/${jobId}/deliveries`, undefined, ctl.signal)).then((deliveries) => set({ deliveries }));
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => set({ levels: Object.fromEntries(a.areas.map((x) => [x.area, x.level])) }))
       .catch(() => set({ levels: null }));

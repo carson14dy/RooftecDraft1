@@ -2,13 +2,14 @@
 // Countersign and execute, the void and the company identity, each by the routes the old screen used (server/agreements.ts, server/api.ts) with the same bodies. `planSheet` is pure (a sheet's typed values become
 // one plan, or the problems in words); `runSheet` sends it with an injected `fetch`, so the tests run it without a network. A day or a time is typed as the design draws it ("Dec 9, 1:55 pm") or as ISO text,
 // and a time is read in the agreement's zone (CLK-1), never the browser's. One idempotency key per intent: the page keeps it until the typed values change or the write is done. Nothing is invented: a signer is
-// a contact already on the job, and a value the person did not give stays unset.
+// a contact already on the job, and a value the person did not give stays unset. A33d1 adds the executed job's writes: the hold's release and its Owner override (PG-56), a customer's cancellation
+// (PG-57, with its unreadable postmark), the delivery log's three reasons (failed, sent earlier, revoke a link), another executed copy, and the Send form's one request.
 import { PHOTO_MAX_BYTES, type SignerRelationship } from "@rooftec/domain";
 
 import { newKey } from "../../../lib/api";
-import type { AgreementPage, CompanyBody } from "./data";
-import { parseDay, zonedToIso } from "../payments/save";
-import { ANSWERS, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Sheet } from "./ui";
+import type { AgreementPage, CompanyBody, DeliveryView } from "./data";
+import { parseDay, suppressWhy, zonedToIso } from "../payments/save";
+import { ANSWERS, HOW_UNREADABLE, HOWS, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Sheet } from "./ui";
 import { t, tp } from "./words";
 
 export { newKey };
@@ -23,8 +24,10 @@ export interface FileLike {
 }
 
 export interface Env {
-  ui: { sheet: Sheet | "attach"; f: Record<string, string>; signer: string; sigId: string };
+  ui: { sheet: Sheet | "attach" | "release" | "requeue"; f: Record<string, string>; signer: string; sigId: string; target?: string };
   page: AgreementPage;
+  /** The job's deliveries as read (the delivery rows a reason or a re-queue is about); empty when they were not read. */
+  deliveries?: readonly DeliveryView[];
   /** The company record (GET /api/company), read for the Owner or an Admin; null when it was not read. */
   company: CompanyBody | null;
   file: FileLike | null;
@@ -36,11 +39,11 @@ export interface Env {
 export type Plan =
   | {
       ok: true;
-      kind: Sheet | "attach" | "preview";
+      kind: Sheet | "attach" | "preview" | "release" | "requeue" | "send";
       /** The request to send; null for an attach, which only stores the file. */
       request: { method: "POST" | "PATCH"; path: string; body: Record<string, unknown> } | null;
       /** A file to store first (the returns route); its id goes into the request body as `returnedFileId`. */
-      upload?: { agreementId: string; purpose: "signature" | "acknowledgment"; file: FileLike; optional: boolean };
+      upload?: { agreementId: string; purpose: "signature" | "acknowledgment" | "cancellation"; file: FileLike; optional: boolean };
       /** The signer (their project contact id) the sheet was about, when it was about one. */
       signer?: string;
     }
@@ -239,6 +242,66 @@ export function planSheet(e: Env, as: "save" | "preview" = "save"): Plan {
       if (Object.keys(err).length) return bad(err);
       return { ok: true, kind: "p55", request: { method: "POST", path: `/api/agreements/${a.id}/execute`, body: { idempotencyKey: e.key, revision: a.revision, executedCopyTo: copies, ...(last ? { linkExpiresOn: last } : {}) } } };
     }
+    case "release": {
+      if (!a) return noAgreement();
+      // The server decides again; the page only does not send what it knows is refused (the computed release time has not come).
+      if (a.hold.status !== "releasable") return bad({}, t("The hold cannot be released yet: orders stay held until the computed release time, or an Owner override after both windows end."));
+      return { ok: true, kind: "release", request: { method: "POST", path: `/api/agreements/${a.id}/release-hold`, body: { revision: a.revision } } };
+    }
+    case "ovr": {
+      if (!a) return noAgreement();
+      // Offered only when the server says it may be (both windows ended, the oral notice and every acknowledgment on record): never worked out here.
+      if (!(a.hold.status === "held" && a.hold.canOverride)) return bad({ why: t("The override is not offered now: it waits until both cancellation windows have ended, with the oral notice and every acknowledgment on record.") });
+      const reason = norm(f.why);
+      if (!reason) err.why = t("Enter why the hold is released now.");
+      else if (reason.length > 500) err.why = t("A reason is 500 characters or fewer.");
+      if (Object.keys(err).length) return bad(err);
+      return { ok: true, kind: "ovr", request: { method: "POST", path: `/api/agreements/${a.id}/release-hold`, body: { revision: a.revision, override: { reason } } } };
+    }
+    case "can": {
+      if (!a) return noAgreement();
+      if (a.state !== "executed") return bad({}, t("Only an executed agreement is cancelled."));
+      const how = norm(f.how);
+      // A mailed cancellation whose postmark cannot be read is honoured as on time (question 57): its sent time is then optional and, when left out, stays unknown.
+      const unreadable = how === HOW_UNREADABLE;
+      const method = unreadable ? "mail" : keyOfLabel(HOWS, how);
+      if (!method) err.how = t("Choose how it came.");
+      const sent = unreadable && !norm(f.sent) ? null : when(f, "sent", e, err);
+      const arrived = when(f, "arrived", e, err);
+      if (sent && arrived && sent > arrived) err.arrived = t("It cannot have arrived before the customer sent it.");
+      checkFile(e.file, err, false);
+      if (Object.keys(err).length) return bad(err);
+      const note = norm(f.note);
+      if (note.length > 500) return bad({ note: t("A note is 500 characters or fewer.") });
+      return {
+        ok: true, kind: "can",
+        ...(e.file ? { upload: { agreementId: a.id, purpose: "cancellation" as const, file: e.file, optional: true } } : {}),
+        request: { method: "POST", path: `/api/agreements/${a.id}/cancellation`, body: { customerSentAt: sent, receivedAt: arrived, method, note: note || null, revision: a.revision, ...(unreadable ? { postmark: "unreadable" } : {}) } },
+      };
+    }
+    case "fail":
+    case "earlier":
+    case "revoke": {
+      const d = (e.deliveries ?? []).find((x) => x.id === e.ui.target);
+      if (!d) return bad({}, t("That delivery is not in the log. Nothing was saved."));
+      const text = norm(f.text);
+      if (sheet === "earlier") {
+        const at = when(f, "text", e, err);
+        if (Object.keys(err).length) return bad(err);
+        return { ok: true, kind: "earlier", request: { method: "POST", path: `/api/deliveries/${d.id}/outcome`, body: { outcome: "sent", sentAt: at, revision: d.revision } } };
+      }
+      if (!text) return bad({ text: sheet === "fail" ? t("Say what happened.") : t("Enter a reason.") });
+      if (text.length > 500) return bad({ text: t("A reason is 500 characters or fewer.") });
+      if (sheet === "fail") return { ok: true, kind: "fail", request: { method: "POST", path: `/api/deliveries/${d.id}/outcome`, body: { outcome: "failed", reason: text, revision: d.revision } } };
+      if (!d.link?.linkId || d.link.revoked) return bad({}, t("This delivery has no live link to revoke."));
+      return { ok: true, kind: "revoke", request: { method: "POST", path: `/api/links/${d.link.linkId}/revoke`, body: { reason: text } } };
+    }
+    case "requeue": {
+      const d = (e.deliveries ?? []).find((x) => x.id === e.ui.target);
+      if (!d || !d.agreementId) return bad({}, t("That delivery is not in the log. Nothing was saved."));
+      // Another executed copy to the same signer, to hand over in person (the old log's one re-queue).
+      return { ok: true, kind: "requeue", request: { method: "POST", path: `/api/agreements/${d.agreementId}/executed-copies`, body: { idempotencyKey: e.key, projectContactId: d.projectContactId, channel: "in_person" } } };
+    }
     case "void": {
       if (!a) return noAgreement();
       const reason = norm(f.text);
@@ -305,13 +368,14 @@ async function call(f: Fetch, method: string, path: string, body?: unknown): Pro
   }
 }
 
-const FIELD: Record<string, string> = { signedAtStated: "when", noticeAcknowledgedAt: "when", acknowledgedAt: "when", consentedAt: "when", givenAt: "when", givenBy: "by", reason: "text", linkExpiresOn: "last", legalName: "legal", legalAddress: "laddr", cityLicenseNo: "lic1", exciseLicenseNo: "lic2" };
+const FIELD: Record<string, string> = { customerSentAt: "sent", receivedAt: "arrived", method: "how", sentAt: "text", signedAtStated: "when", noticeAcknowledgedAt: "when", acknowledgedAt: "when", consentedAt: "when", givenAt: "when", givenBy: "by", reason: "text", linkExpiresOn: "last", legalName: "legal", legalAddress: "laddr", cityLicenseNo: "lic1", exciseLicenseNo: "lic2" };
 
 /** What the server refused with, in the server's own sentence (a practice or Spanish refusal reads as the server wrote it). A dropped connection does not know whether the write arrived, and says so. */
-function refusal(r: { status: number; body: any }): Outcome {
+function refusal(r: { status: number; body: any }, kind?: string): Outcome {
   if (r.status === 0) return { done: false, notice: "", msg: t("The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice.") };
   const message = String(r.body?.message ?? t("The server refused it."));
-  const field = r.body?.field ? FIELD[String(r.body.field)] : undefined;
+  // The override sheet (PG-56) has no message line: every refusal of it is said under its one field.
+  const field = kind === "ovr" ? "why" : r.body?.field ? FIELD[String(r.body.field)] : undefined;
   return { done: false, notice: "", msg: message, ...(field ? { err: { [field]: message } } : {}), reload: r.status === 409 };
 }
 
@@ -340,6 +404,8 @@ async function upload(f: Fetch, u: NonNullable<Extract<Plan, { ok: true }>["uplo
 const DONE: Record<string, () => string> = {
   p50: () => t("Agreement prepared and approved"), p51: () => t("Signed return recorded"), p52: () => t("Notice acknowledgment recorded"), attach: () => t("Signed copy attached. The Owner records it."),
   p53: () => t("E-records consent recorded"), p54: () => t("Oral notice recorded"), p55: () => t("Agreement executed. The cancellation windows have started."), void: () => t("Agreement voided"), co: () => t("Company identity saved"),
+  release: () => t("Hold released; work commenced recorded. Material orders arrive with T15."), ovr: () => t("Hold released by an Owner override; work commenced recorded."), can: () => t("Cancellation recorded. Orders are blocked for good."),
+  fail: () => t("Marked failed."), earlier: () => t("Marked sent."), revoke: () => t("Link revoked"), requeue: () => t("Another executed copy queued."), send: () => t("Queued for sending. Nothing is sent by the app."),
 };
 
 /** Send a sheet's request (storing its file first) and say what happened. */
@@ -353,7 +419,7 @@ export async function runSheet(f: Fetch, plan: Extract<Plan, { ok: true }>): Pro
   if (!plan.request) return { done: true, notice: DONE[plan.kind]!(), reload: true };
   const body = plan.upload ? { ...plan.request.body, returnedFileId: fileId } : plan.request.body;
   const r = await call(f, plan.request.method, plan.request.path, body);
-  if (r.status < 200 || r.status >= 300) return refusal(r);
+  if (r.status < 200 || r.status >= 300) return refusal(r, plan.kind);
   // A 2xx whose body cannot be read says nothing about what was applied: never "saved". The key stays, so a retry is not recorded twice.
   if (r.body?.unreadable) return { done: false, notice: "", msg: String(r.body.message) };
   return { done: true, notice: DONE[plan.kind]!(), reload: true };
@@ -368,4 +434,100 @@ export async function runPreview(f: Fetch, plan: Extract<Plan, { ok: true }>): P
   const lines = (x: any) => (Array.isArray(x?.lines) ? x.lines.length : 0);
   const missing = Array.isArray(b.missing) && b.missing.length > 0 ? " " + tp("Not set, so the notice cannot be prepared yet: {1}.", b.missing.join(", ")) : "";
   return { done: false, notice: "", msg: tp("Preview: the contract prints {1} lines and the notice of cancellation {2} lines. Nothing was saved.", lines(b.contract), lines(b.notice)) + missing };
+}
+
+// ---------- the delivery log (A33d1): the Send form and the hand-off ----------
+
+/** How one contact is reached by a send: nobody, an SMS from Carson's phone, an email from his mailbox, or paper in person (the old SendForm's four). */
+export type SendChannelChoice = "none" | "sms_carson_phone" | "email_carson_mailbox" | "in_person";
+export interface SendForm {
+  /** "agreement" (the agreement and notice, for signing) or "reminder" (a reminder to sign, reviewed first). */
+  purpose: "agreement" | "reminder";
+  /** By signer (their project contact id): the way they are reached. */
+  channels: Record<string, SendChannelChoice>;
+  /** By signer: the contact point chosen for an electronic send; the first of its kind when absent. */
+  points: Record<string, string>;
+  mode: "manual" | "simulated";
+  /** The last day the link works, typed. */
+  day: string;
+}
+
+/** Whether a send goes out by Carson's phone or mailbox with a link (the day the link works is asked for). */
+export const isElectronic = (form: Pick<SendForm, "channels" | "mode">): boolean => form.mode === "manual" && Object.values(form.channels).some((c) => c === "sms_carson_phone" || c === "email_carson_mailbox");
+
+/** The one request the Send form makes (POST /api/deliveries): one row per recipient. Nothing leaves the app; the log hands each to Carson's phone or mailbox later. */
+export function planSend(i: { form: SendForm; page: AgreementPage; today: string; key: string }): Plan {
+  const a = i.page.agreement;
+  if (!a || a.state !== "approved") return bad({}, t("Only an approved agreement is sent for signing. Nothing was sent."));
+  const signerIds = new Set(a.signers.map((s) => s.projectContactId));
+  const recipients: Array<{ projectContactId: string; channel: Exclude<SendChannelChoice, "none">; contactPointId?: string }> = [];
+  for (const c of i.page.contacts.filter((x) => signerIds.has(x.projectContactId))) {
+    const channel = i.form.channels[c.projectContactId] ?? "none";
+    if (channel === "none") continue;
+    if (channel === "in_person") {
+      recipients.push({ projectContactId: c.projectContactId, channel });
+      continue;
+    }
+    const kind = channel === "sms_carson_phone" ? "phone" : "email";
+    const own = c.points.filter((p) => p.kind === kind);
+    const point = own.find((p) => p.id === i.form.points[c.projectContactId]) ?? own[0];
+    if (!point) return bad({}, tp("{1} has no {2} on file.", c.name, kind === "phone" ? t("phone") : t("email")));
+    recipients.push({ projectContactId: c.projectContactId, channel, contactPointId: point.id });
+  }
+  if (recipients.length === 0) return bad({}, t("Choose who it goes to."));
+  const validUntil = a.version.validUntil;
+  let linkExpiresOn: string | null = null;
+  if (isElectronic(i.form)) {
+    const typed = norm(i.form.day);
+    if (typed) {
+      linkExpiresOn = parseDay(typed, i.today);
+      if (!linkExpiresOn) return bad({ day: t("Enter the day, like Dec 20.") });
+      if (linkExpiresOn < i.today) return bad({ day: t("The link’s last day cannot be in the past.") });
+      if (validUntil.known && linkExpiresOn > validUntil.value) return bad({ day: t("The link cannot work past the price’s valid-until day.") });
+    } else if (!validUntil.known) {
+      return bad({ day: t("Price-hold days are unset (CLK-10), so the link has no valid-until day: enter the last day it works. There is no default lifetime.") });
+    }
+  }
+  return {
+    ok: true, kind: "send",
+    request: {
+      method: "POST", path: "/api/deliveries",
+      body: { idempotencyKey: i.key, purpose: i.form.purpose, versionId: a.versionId, agreementId: a.id, recipients, mode: i.form.mode, ...(linkExpiresOn ? { linkExpiresOn } : {}) },
+    },
+  };
+}
+
+export interface HandoffOutcome extends Outcome {
+  /** The composed message and its address, shown once (the server stores only the redacted text). */
+  shown?: { message: string; uri: string | null };
+}
+
+/**
+ * Hand a queued delivery off (POST /api/deliveries/:id/handoff): the server re-checks the facts and either suppresses it, with its reason, or hands it over and returns the composed
+ * message and the sms: or mailto: address once. A lost or unreadable reply says so and the page reads again (a hand-off carries no key: it is a step of one row's state).
+ */
+export async function runHandoff(f: Fetch, id: string): Promise<HandoffOutcome> {
+  const r = await call(f, "POST", `/api/deliveries/${encodeURIComponent(id)}/handoff`, {});
+  if (r.status === 0 || r.body?.unreadable) return { done: false, notice: "", msg: t("The connection dropped, so the hand-over may or may not have moved. The page reads again to show where it stands."), reload: true };
+  if (r.status < 200 || r.status >= 300) return { ...refusal(r), reload: true };
+  if (r.body?.status === "suppressed") return { done: false, notice: "", msg: tp("Not handed off: {1}.", suppressWhy(r.body?.reason)), reload: true };
+  const uri = typeof r.body?.uri === "string" && r.body.uri ? r.body.uri : null;
+  const message = typeof r.body?.message === "string" ? r.body.message : "";
+  return { done: true, notice: uri ? t("Handed off. Open the message from your own app: it is shown only once.") : t("Hand-over recorded."), reload: true, ...(uri || message ? { shown: { message, uri } } : {}) };
+}
+
+/** Approve a draft delivery (a reminder is reviewed first, then approved). */
+export async function runApprove(f: Fetch, id: string): Promise<Outcome> {
+  const r = await call(f, "POST", `/api/deliveries/${encodeURIComponent(id)}/approve`, {});
+  if (r.status === 0 || r.body?.unreadable) return { done: false, notice: "", msg: t("The connection dropped, so the approval may or may not have been saved. The page reads again to show where it stands."), reload: true };
+  if (r.status < 200 || r.status >= 300) return { ...refusal(r), reload: true };
+  return { done: true, notice: t("Approved. Hand it off when you are ready."), reload: true };
+}
+
+/** Mark a handed delivery sent now (the server's own clock, never this device's). */
+export async function runMarkSent(f: Fetch, d: { id: string; revision: number }): Promise<Outcome> {
+  const r = await call(f, "POST", `/api/deliveries/${encodeURIComponent(d.id)}/outcome`, { outcome: "sent", revision: d.revision });
+  if (r.status === 0 || r.body?.unreadable) return { done: false, notice: "", msg: t("The connection dropped, so it may or may not have been marked sent. The page reads again to show where it stands."), reload: true };
+  if (r.status < 200 || r.status >= 300) return { ...refusal(r), reload: true };
+  return { done: true, notice: t("Marked sent."), reload: true };
 }

@@ -129,8 +129,11 @@ export interface ExecutionRecord {
   readonly [executionBrand]: true;
 }
 
-/** A printed line; a pageBreak line starts a new page (the notice's second copy). The same shape as the server's PdfLine. */
-export type AgreementLine = DocumentLine & { readonly pageBreak?: true };
+/**
+ * A printed line; a pageBreak line starts a new page (the notice's second copy); a keepWithNext line stays on the page of the line after it
+ * (A33b2: the cancel statement and the signature line). The same shape as the server's PdfLine.
+ */
+export type AgreementLine = DocumentLine & { readonly pageBreak?: true; readonly keepWithNext?: true };
 
 // ---------- shared helpers
 

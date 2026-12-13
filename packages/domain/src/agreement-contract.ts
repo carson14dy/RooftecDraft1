@@ -97,12 +97,15 @@ function splitExcluded(line: string): { item: string; reason: string } {
 const EXCLUDED_LEAD = "The following is not part of this agreement:";
 const OWNER_UNRECORDED = "- Ownership checked: not recorded on not recorded";
 const TERMS_LINES = [/^Refund after a cancellation: /, /^Restocking charge: /];
+/** The identity line's email part as it renders when the email is not set. */
+const EMAIL_PART = /^(Phone .*?) · Email not set$/m;
 const SIGNATURES_HEADING = "## 19. Signatures";
 
 /**
  * The rendered text, adjusted line by line before the fingerprint (so the fingerprint covers what prints):
  *   - a work-not-included item with no reason prints the item only ("- Gutters"), as today's contract does, and an empty list prints
  *     "None listed." under the lead-in (the template's "- item: reason" would read "Gutters: not set" or print nothing);
+ *   - no company email on record drops " · Email ..." from the header line;
  *   - no ownership check on record prints "Ownership checked: not recorded";
  *   - the refund and restocking terms today's contract prints, which the drafted agreement does not carry yet, print under "Terms" before the
  *     signatures, word for word from the typed contract (counsel list: add them to the agreement draft).
@@ -120,6 +123,11 @@ function adjustPrinted(text: string, c: ContractDocument, data: TemplateData): s
     out = out.replace(`${EXCLUDED_LEAD}\n`, `${EXCLUDED_LEAD}\nNone listed.\n`);
   }
   out = out.replace(OWNER_UNRECORDED, "- Ownership checked: not recorded");
+  // No company email on record: the header drops the email part ("Phone ..."), as the notice drops its email sentences (A33b1).
+  if (data.company_email === NOT_SET) {
+    if (!EMAIL_PART.test(out)) throw new Error("The agreement template's identity line has no email part");
+    out = out.replace(EMAIL_PART, "$1");
+  }
   const terms = c.terms.filter((t) => TERMS_LINES.some((re) => re.test(t)));
   if (terms.length !== TERMS_LINES.length) throw new Error("The contract is missing its refund or restocking term");
   if (!out.includes(`\n${SIGNATURES_HEADING}`)) throw new Error("The agreement template's signatures heading is missing");
@@ -203,6 +211,9 @@ export function contractData(i: ContractPaperInput): TemplateData {
   };
 }
 
+/** The statutory cancel statement (SDCL 37-24-5.3(1)): it prints in immediate proximity to the customer's signature line, so it never ends a page alone. */
+const STATEMENT = /^YOU, THE BUYER, MAY CANCEL /;
+
 /** Markdown of the printed paper to the lines the PDF prints. */
 export function paperLines(text: string): AgreementLine[] {
   const out: AgreementLine[] = [];
@@ -223,7 +234,7 @@ export function paperLines(text: string): AgreementLine[] {
     const whole = /^\*\*(.+)\*\*$/.exec(line);
     if (title) out.push({ text: title[1]!, size: 16, bold: true, gap: 12 });
     else if (heading) out.push({ text: heading[1]!.replace(/\*\*/g, ""), size: 12, bold: true, gap: 12 });
-    else if (whole && !whole[1]!.includes("**")) out.push({ text: whole[1]!, size: 11, bold: true, ...g });
+    else if (whole && !whole[1]!.includes("**")) out.push({ text: whole[1]!, size: 11, bold: true, ...g, ...(STATEMENT.test(whole[1]!) ? { keepWithNext: true as const } : {}) });
     else if (line.startsWith("Lines marked pending counsel")) out.push({ text: line, size: 8, ...g });
     else out.push({ text: line.replace(/\*\*/g, ""), ...g });
     gap = 0;

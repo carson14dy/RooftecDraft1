@@ -148,7 +148,20 @@ describe("the data builder, by class", () => {
   });
   it("unset company values print \"not set\", never blank", () => {
     const q = contractPaper(paperIn(quoteWith(), { companyDisplayName: null, companyPhone: null, companyEmail: "", signerName: null, signerTitle: null, jobNumber: null, warrantyYears: null }));
-    for (const line of ["Phone not set · Email not set", "Job number: not set", "Name and role: not set, not set", "Workmanship warranty: not set."]) expect(q.text, line).toContain(line);
+    for (const line of ["Job number: not set", "Name and role: not set, not set", "Workmanship warranty: not set."]) expect(q.text, line).toContain(line);
+    expect(q.text.split("\n")).toContain("Phone not set");
+  });
+  // A33b2 done gate: an unset company email drops the email part of the header, as the notice drops its email sentences.
+  it("never prints \"Email not set\": a null or blank email leaves the header as the phone alone, inside the fingerprint", () => {
+    for (const email of [null, "", "   "]) {
+      const q = contractPaper(paperIn(quoteWith(), { companyEmail: email }));
+      expect(q.text).not.toMatch(/email:? not set/i);
+      expect(q.text).not.toContain("·  Email");
+      expect(q.text.split("\n")).toContain("Phone 605-555-0100");
+      expect(q.lines.map((l) => l.text)).toContain("Phone 605-555-0100");
+      expect(fingerprintMatches(q.text, q.fingerprint, hash)).toBe(true);
+    }
+    expect(contractPaper(paperIn()).text).toContain("Phone 605-555-0100 · Email office@example.test");
   });
 });
 
@@ -186,6 +199,34 @@ describe("extras", () => {
     expect(p.text).toContain("- Extras: $1,775.50");
     expect(p.text).toContain("- Roof replacement: $9,250.00");
     expect(p.text).toContain("Total contract price: $11,025.50");
+  });
+  // A33b2 done gate (money): the printed lines add up, in bigint cents: the roof line plus the extras total is the total contract price line.
+  it("with two extras, the Roof replacement line plus the extras total is the Total contract price line", () => {
+    const two = quoteWith({
+      extras: [
+        { description: typed("Gutter guards"), amount: typed(dollars("400.00")) },
+        { description: typed("Skylight reflash"), amount: typed(dollars("250.00")) },
+      ],
+    });
+    const p = contractPaper(paperIn(two));
+    const cents = (label: RegExp): bigint => {
+      const line = p.text.split("\n").find((l) => label.test(l));
+      expect(line, String(label)).toBeDefined();
+      const m = /\$(\d{1,3}(?:,\d{3})*|\d+)\.(\d{2})/.exec(line!);
+      expect(m, line).not.toBeNull();
+      return dollars(`${m![1]!.replace(/,/g, "")}.${m![2]!}`);
+    };
+    const roof = cents(/^- Roof replacement: /);
+    const extras = cents(/^- Extras: /);
+    const total = cents(/Total contract price: /);
+    expect(extras).toBe(65_000n);
+    expect(roof + extras).toBe(total);
+    expect(p.text).toContain("- Gutter guards: $400.00");
+    expect(p.text).toContain("- Skylight reflash: $250.00");
+    // Without extras the template's own roof line is the total, so the two lines still agree.
+    const none = contractPaper(paperIn());
+    expect(none.text).toContain("- Roof replacement: $9,250.00");
+    expect(none.text).toContain("Total contract price: $9,250.00");
   });
   it("is unknown when any amount is not an amount, or there are none", () => {
     expect(extrasTotal([{ value: "$5.00" }, { value: "not set" }]).known).toBe(false);

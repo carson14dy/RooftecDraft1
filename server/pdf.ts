@@ -15,6 +15,8 @@ export interface PdfLine {
   gap?: number;
   /** Starts a new page before this line, unless the page is still empty (T13: the notice's second copy). */
   pageBreak?: boolean;
+  /** Keeps this entry on the page of the entry after it: when the two do not fit the page together, both start the next page (A33b2: the cancel statement and the signature line). */
+  keepWithNext?: boolean;
 }
 
 const PAGE_W = 612;
@@ -172,12 +174,20 @@ export function textPdf(title: string, content: PdfLine[], options: PdfOptions =
     ops = [];
     y = PAGE_H - MARGIN;
   };
-  for (const item of content) {
-    if (item.pageBreak === true && ops.length > 0) flush();
+  /** An entry's wrapped lines, its leading and the space above it. */
+  const measure = (item: PdfLine) => {
     const size = item.size ?? 10;
-    const lead = size * 1.35;
-    const gap = item.gap ?? 0;
-    const lines = wrap(item.text, size, item.bold === true);
+    return { size, lead: size * 1.35, gap: item.gap ?? 0, lines: wrap(item.text, size, item.bold === true) };
+  };
+  for (const [at, item] of content.entries()) {
+    if (item.pageBreak === true && ops.length > 0) flush();
+    const { size, lead, gap, lines } = measure(item);
+    if (item.keepWithNext === true && ops.length > 0 && content[at + 1] !== undefined) {
+      const next = measure(content[at + 1]!);
+      const both = gap + lines.length * lead + next.gap + next.lines.length * next.lead;
+      // The pair moves to a fresh page when it does not fit below and does fit on a page of its own.
+      if (y - both < MARGIN && both <= PAGE_H - 2 * MARGIN) flush();
+    }
     // An entry that does not fit below starts the next page whole, rather than splitting across two, when it
     // fits on one page.
     if (ops.length > 0 && y - gap - lines.length * lead < MARGIN && lines.length * lead <= PAGE_H - 2 * MARGIN) flush();

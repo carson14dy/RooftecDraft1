@@ -189,7 +189,7 @@ test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, cur
         await page.setViewportSize(viewport);
         await page.goto(path);
         // The Quote page is on the A31a frame: old `#sidebar [data-nav=pipeline]` is the "Main" nav's Pipeline link, old nav "Project sections" is "Job tabs", old `.project-tabs` is `nav[aria-label="Job tabs"]`.
-        const newFrame = name === "quote";
+        const newFrame = name === "quote" || name === "agreement"; // A33d2: the Agreement page is on the new frame
         if (newFrame) await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Pipeline" })).toBeAttached();
         else await ready(page);
         const tabs = page.getByRole("navigation", { name: newFrame ? "Job tabs" : "Project sections" });

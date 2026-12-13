@@ -1,5 +1,5 @@
 // The Agreement page (A33c2): the generated screen's Page (the project frame, then PageBody) and PageAfter (app/ui/generated/_pages/Project-Agreement.tsx) drawn from the page bag (./bag.ts) on the job's agreement
-// (./data.ts). The sheets' Save calls the real routes (./save.ts) and reads the page again after a write. Drawn at `projects/:id/agreement-next` (office layout) until A33d2 switches `projects/:id/agreement`.
+// (./data.ts). The sheets' Save calls the real routes (./save.ts) and reads the page again after a write. Drawn at `projects/:id/agreement` (office layout).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";

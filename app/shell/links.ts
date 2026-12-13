@@ -85,17 +85,8 @@ export const OLD: Readonly<Record<string, string>> = {
   Index: "/settings#st-backup",
 };
 
-/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id); A30: the job's Measure tab (/projects/:id/measure); A29: the Lead page (its link leads to /projects/:id, which sends a job in a lead step to /projects/:id/lead). A31a: the job's Quote (/projects/:id/quote). A35a: the job's Materials tab (its link leads to /projects/:id/materials). A32: the stored document (its link leads to /documents/:id). A48b: Reports (its link leads to /reports). A47: the Index (its link leads to /index, which reads #tab=…&q=…&source=…). A43b: the Pricebook (/pricebook). A38: the customer's link (its link leads to /l). A37: the job's Closeout tab (its link leads to /projects/:id/closeout). A36a-1: the job's Production tab (its link leads to /projects/:id/production). A34d2: the job's Payments tab (its link leads to /projects/:id/payments; joined here in A51 step 1, it was reached before through OLD_JOB_TAB). */
-export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Lead", "Project-Measure", "Project-Materials", "Document", "Canvass", "Canvass-Phone", "Reports", "Index", "Pricebook", "Customer-Link", "Project-Production", "Project-Closeout", "Project-Payments"]);
-
-/**
- * The old screens that do a job tab's work today, kept by the job: a design link to one of these tabs that names its job (#job=…) leads to the old
- * screen of that job, not to the Pipeline (A28: the Overview is replaced, so the other tabs are reached from its frame). The Production, Materials
- * and Closeout tabs have no old screen of their own: their "Planned" pages hold no job. Removed from here as each tab's task replaces its page.
- */
-const OLD_JOB_TAB: Readonly<Record<string, string>> = {
-  "Project-Agreement": "/agreement",
-};
+/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id); A30: the job's Measure tab (/projects/:id/measure); A29: the Lead page (its link leads to /projects/:id, which sends a job in a lead step to /projects/:id/lead). A31a: the job's Quote (/projects/:id/quote). A35a: the job's Materials tab (its link leads to /projects/:id/materials). A32: the stored document (its link leads to /documents/:id). A48b: Reports (its link leads to /reports). A47: the Index (its link leads to /index, which reads #tab=…&q=…&source=…). A43b: the Pricebook (/pricebook). A38: the customer's link (its link leads to /l). A37: the job's Closeout tab (its link leads to /projects/:id/closeout). A36a-1: the job's Production tab (its link leads to /projects/:id/production). A34d2: the job's Payments tab (its link leads to /projects/:id/payments; joined here in A51 step 1, it was reached before through OLD_JOB_TAB). A33d2: the job's Agreement tab (its link leads to /projects/:id/agreement). */
+export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Lead", "Project-Measure", "Project-Materials", "Document", "Canvass", "Canvass-Phone", "Reports", "Index", "Pricebook", "Customer-Link", "Project-Production", "Project-Closeout", "Project-Payments", "Project-Agreement"]);
 
 /** The design's fragment as key=value pairs (split on &, then on the first =, as the design reads it). */
 function hashParams(hash: string): Map<string, string> {
@@ -193,8 +184,6 @@ export function shellHref(file: string, hash = "", replaced: ReadonlySet<string>
     if (to) return to + (file in PROJECT_TAB || file === "Document" || file === "CustomerDrawer" ? "" : hash);
   }
   if (file === "Maps" && hashParams(hash).has("storms")) return `/maps${hash}`;
-  const job = file in OLD_JOB_TAB ? hashParams(hash).get("job") : undefined;
-  if (job) return `/projects/${seg(job)}${OLD_JOB_TAB[file]}`;
   return OLD[file] ?? "/";
 }
 

@@ -7,7 +7,7 @@ import pg from "pg";
 
 import { clientFor } from "./addresses";
 
-// A33d1: the executed job's cards on /projects/:id/agreement-next. A job executed through the API shows its clocks and the Order hold live (the Owner override waits while a window runs, and the server
+// A33d1: the executed job's cards on /projects/:id/agreement. A job executed through the API shows its clocks and the Order hold live (the Owner override waits while a window runs, and the server
 // refuses it); the Owner records a cancellation on the page (and one whose postmark cannot be read); the General contractor reads the clocks with no amount and no button; the Owner sends an agreement and
 // hands it over from the delivery log. Nothing of the design's sample shows. Windows are not back-dated here: "both windows ended" is read in tests/unit/a33d-agreement-bag.test.ts. Synthetic data only.
 // Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS).
@@ -33,6 +33,7 @@ let jobA = "";
 let jobB = "";
 let jobC = "";
 let jobD = "";
+let crew: Login;
 
 async function call(method: "GET" | "POST" | "PATCH" | "PUT", path: string, data?: unknown) {
   const res = await ownerApi.fetch(path, { method, data });
@@ -142,7 +143,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   const company = await ok("GET", "/api/company", undefined, 200);
   await ok("PATCH", "/api/company", { name: company.name, revision: company.revision, legalName: "Synthetic Roofing LLC", legalAddress: "200 Example St, Sioux Falls, SD 57104" }, 200);
   await ok("PUT", "/api/company/legal", { companyPhone: "605-555-0100", companyEmail: "office@example.test" }, 201);
-  const invite = async (role: "general_contractor" | "estimator"): Promise<Login> => {
+  const invite = async (role: "general_contractor" | "estimator" | "crew"): Promise<Login> => {
     const login = { email: `a33d-${role}-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-${role}` };
     const res = await ownerApi.post("/api/members", { data: { email: login.email, name: `A33d ${role}`, role } });
     expect(res.status()).toBe(201);
@@ -152,6 +153,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   };
   gc = await invite("general_contractor");
   sales = await invite("estimator");
+  crew = await invite("crew");
   await anon.dispose();
   jobA = await executedProject(0);
   jobB = await executedProject(1);
@@ -179,7 +181,7 @@ test("an executed job draws its clocks and the Order hold live; the Owner overri
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    await page.goto(`/projects/${jobA}/agreement-next`);
+    await page.goto(`/projects/${jobA}/agreement`);
     await expect(page.getByRole("heading", { name: "Order hold", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Cancellation windows and order hold" })).toBeVisible();
     const read = (await ok("GET", `/api/projects/${jobA}/agreement`, undefined, 200)).agreement;
@@ -193,6 +195,12 @@ test("an executed job draws its clocks and the Order hold live; the Owner overri
     await expect(page.getByRole("button", { name: "Owner override…" })).toHaveCount(0);
     await expect(page.getByText(/Opens after both windows end, midnight ending/).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Order materials" })).toBeDisabled();
+    // A forced click on the held Order materials sends nothing (was t13-review F47).
+    const posts: string[] = [];
+    page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+    await page.getByRole("button", { name: "Order materials" }).click({ force: true });
+    await page.waitForTimeout(500);
+    expect(posts).toEqual([]);
     expect((await call("POST", `/api/agreements/${read.id}/release-hold`, { revision: read.revision, override: { reason: "Rain is coming." } })).status).toBe(409);
     // The executed job's own sentences, and nothing of the design's sample.
     const text = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
@@ -210,7 +218,7 @@ test("an executed job draws its clocks and the Order hold live; the Owner overri
 test("the Owner records a cancellation: orders are blocked for good, the refund line is provisional, the storm target is not set", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 4);
   try {
-    await page.goto(`/projects/${jobB}/agreement-next`);
+    await page.goto(`/projects/${jobB}/agreement`);
     await page.getByRole("button", { name: "Record a cancellation…" }).click();
     const dialog = page.getByRole("dialog", { name: /Record a cancellation/ });
     await expect(dialog.locator("h2")).toContainText((await ok("GET", `/api/projects/${jobB}`, undefined, 200)).jobNumber);
@@ -237,7 +245,7 @@ test("the Owner records a cancellation: orders are blocked for good, the refund 
 test("a mailed cancellation whose postmark cannot be read is recorded with no sent time, and honoured as on time", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 5);
   try {
-    await page.goto(`/projects/${jobC}/agreement-next`);
+    await page.goto(`/projects/${jobC}/agreement`);
     await page.getByRole("button", { name: "Record a cancellation…" }).click();
     const dialog = page.getByRole("dialog", { name: /Record a cancellation/ });
     await dialog.locator("#pg-f-arrived").fill(centralNow());
@@ -255,7 +263,7 @@ test("a mailed cancellation whose postmark cannot be read is recorded with no se
 test("the General contractor reads the clocks and the hold with no amount and no button; Sales read them and change nothing", async ({ browser }) => {
   const g = await signedIn(browser, gc, 6);
   try {
-    await g.page.goto(`/projects/${jobA}/agreement-next`);
+    await g.page.goto(`/projects/${jobA}/agreement`);
     await expect(g.page.getByRole("heading", { name: "Order hold", exact: true })).toBeVisible();
     await expect(g.page.getByRole("heading", { name: "Cancellation windows and order hold" })).toBeVisible();
     const text = await g.page.locator("#sv-main").innerText();
@@ -270,7 +278,7 @@ test("the General contractor reads the clocks and the hold with no amount and no
   try {
     const me = await (await s.ctx.request.get("/api/me")).json();
     await inTestDb("update project set sold_by = $2 where id = $1", [jobA, me.userId]);
-    await s.page.goto(`/projects/${jobA}/agreement-next`);
+    await s.page.goto(`/projects/${jobA}/agreement`);
     await expect(s.page.getByRole("heading", { name: "Order hold", exact: true })).toBeVisible();
     await expect(s.page.getByText("The Owner or an Admin orders materials once the hold is released.").first()).toBeVisible();
     for (const name of [/Order materials/, /Owner override/, /Record a cancellation/, /Send…/]) await expect(s.page.getByRole("button", { name })).toHaveCount(0);
@@ -285,7 +293,7 @@ test("the Owner sends the agreement and hands it over from the delivery log; the
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    await page.goto(`/projects/${jobD}/agreement-next`);
+    await page.goto(`/projects/${jobD}/agreement`);
     await expect(page.getByRole("heading", { name: "Sending and delivery log" })).toBeVisible();
     await expect(page.getByText("Nothing sent yet.")).toBeVisible();
     await page.getByRole("button", { name: "Send…" }).click();
@@ -303,5 +311,58 @@ test("the Owner sends the agreement and hands it over from the delivery log; the
     expect(errors).toEqual([]);
   } finally {
     await ctx.close();
+  }
+});
+
+/** In the test database only (the triggers set aside, as inTestDb does): the execution moved back, so both windows have ended (the t13 spec's backdateExecution, kept short). */
+async function backdateExecution(agreementId: string, days: number) {
+  const shift = `make_interval(days => ${Number(days)})`;
+  await inTestDb(
+    `update agreement set approved_at = approved_at - ${shift}, executed_at = executed_at - ${shift}, oral_notice_at = oral_notice_at - ${shift}, oral_notice_recorded_at = oral_notice_recorded_at - ${shift} where id = $1`,
+    [agreementId],
+  );
+  await inTestDb(`update agreement_signature set signed_at_stated = signed_at_stated - ${shift}, notice_acknowledged_at = notice_acknowledged_at - ${shift}, recorded_at = recorded_at - ${shift} where agreement_id = $1`, [agreementId]);
+  await inTestDb(
+    `update deadline_clock set starts_at = starts_at - ${shift}, due_at = due_at - ${shift}, start_local_day = start_local_day - ${Number(days)}, due_local_day = due_local_day - ${Number(days)},
+            rule = case when rule ? 'days' then jsonb_set(rule, '{days}', (select coalesce(jsonb_agg(jsonb_set(d, '{day}', to_jsonb(to_char((d ->> 'day')::date - ${Number(days)}, 'YYYY-MM-DD'))) order by n), '[]'::jsonb) from jsonb_array_elements(rule -> 'days') with ordinality as x (d, n))) else rule end
+      where agreement_id = $1`,
+    [agreementId],
+  );
+}
+
+// A33d2: the one end-to-end rule the old t13 spec held and no other spec does: after both windows ended (the mail grace being unset), only the Owner override releases the hold, with a reason, and orders open.
+test("after both windows have ended the Owner override is offered, releases the hold with a reason, and the order gate opens", async ({ browser }) => {
+  const job = await executedProject(5);
+  const read0 = (await ok("GET", `/api/projects/${job}/agreement`, undefined, 200)).agreement;
+  await backdateExecution(read0.id, 14);
+  const { ctx, page } = await signedIn(browser, owner, 9);
+  try {
+    await page.goto(`/projects/${job}/agreement`);
+    await expect(page.getByRole("button", { name: "Order materials" })).toBeDisabled();
+    await expect(page.getByText("Mail grace is not set (CLK-6), so the release time is unknown").first()).toBeVisible();
+    await page.getByRole("button", { name: "Owner override…" }).click();
+    const dialog = page.getByRole("dialog", { name: /Owner override of the hold/ });
+    await dialog.getByRole("button", { name: "Release with an Owner override" }).click();
+    await expect(dialog.getByText("Enter why the hold is released now.")).toBeVisible();
+    await dialog.locator("#pg-f-why").fill("Synthetic: both windows ended; the customer confirmed no cancellation");
+    await dialog.getByRole("button", { name: "Release with an Owner override" }).click();
+    await expect(page.getByText("Hold released by an Owner override; work commenced recorded.").first()).toBeVisible();
+    expect((await ok("GET", `/api/projects/${job}/order-gate`, undefined, 200)).allowed).toBe(true);
+    expect((await ok("GET", `/api/projects/${job}/agreement`, undefined, 200)).agreement.hold.status).toBe("released");
+  } finally {
+    await ctx.close();
+  }
+});
+
+// A33d2 (was t13-agreement, "Crew are sent away and refused"): the Crew role has no Agreement page; the address sends them to their own page and the API refuses.
+test("Crew are sent to their own page from the agreement address, and the API refuses them", async ({ browser }) => {
+  const c = await signedIn(browser, crew, 10);
+  try {
+    await c.page.goto(`/projects/${jobA}/agreement`);
+    await expect(c.page).toHaveURL(/\/crew$/);
+    expect((await c.ctx.request.get(`/api/projects/${jobA}/agreement`)).status()).toBe(403);
+    expect((await c.ctx.request.get(`/api/projects/${jobA}/deliveries`)).status()).toBe(403);
+  } finally {
+    await c.ctx.close();
   }
 });

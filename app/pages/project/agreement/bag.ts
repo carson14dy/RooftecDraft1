@@ -221,7 +221,13 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     : a?.hold.status === "released" ? ["ok", tp("Executed {1}. The hold is released.", executedAt || t("time not recorded"))]
     : ["warn", tp("Executed {1}. Orders are held.", executedAt || t("time not recorded"))];
   const pay = page.payments;
-  const payLine = !pay ? "" : pay.state === "cancelled" ? tp("Payments: {1} collected. The agreement was cancelled.", dollarText(pay.collected)) : tp("Payments: {1} collected, {2} outstanding", dollarText(pay.collected), dollarText(pay.outstanding));
+  // A recorded zero is worded, so the page never prints $0.00 as a payments figure (T13 page rule, kept from the old screen's PaymentsLine).
+  const zero = (v: string) => /^0+(\.0+)?$/.test(v);
+  const payLine = !pay ? ""
+    : pay.state === "cancelled" ? (zero(pay.collected) ? t("Payments: nothing collected. The agreement was cancelled.") : tp("Payments: {1} collected. The agreement was cancelled.", dollarText(pay.collected)))
+    : zero(pay.collected) ? (zero(pay.outstanding) ? t("Payments: nothing collected yet, nothing outstanding") : tp("Payments: nothing collected yet, {1} outstanding", dollarText(pay.outstanding)))
+    : zero(pay.outstanding) ? tp("Payments: {1} collected, nothing outstanding", dollarText(pay.collected))
+    : tp("Payments: {1} collected, {2} outstanding", dollarText(pay.collected), dollarText(pay.outstanding));
   // A Spanish sale: the server holds the agreement and the notice as practice copies; the sentence names its reason.
   const esLine = spanish && !executed ? tp("This sale is in Spanish. {1} The agreement and the notice of cancellation can be prepared and previewed, never sent or executed, until then.", SPANISH_REFUSAL) : "";
 

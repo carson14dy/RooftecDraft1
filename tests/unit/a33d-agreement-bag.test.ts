@@ -391,3 +391,34 @@ describe("the page's words", () => {
     expect([...found].filter((w) => (en as Record<string, string>)[wordKey(w)] === w && !(es as Record<string, string>)[wordKey(w)])).toEqual([]);
   });
 });
+
+// A33d2: rules the old screen's tests held (agreement-view, t13-review-clock-screens, t14-payments-entry, t14-review-f10), now held on the page.
+describe("A33d2: rules re-pointed from the old components", () => {
+  it("the payments line words a recorded zero, never $0.00, and says a cancelled agreement owes nothing more (was PaymentsLine, T13 page rule, F10)", () => {
+    const line = (payments: { collected: string; outstanding: string; state: "executed" | "cancelled" }) => bagOf(data(read_({ payments }, agreement()))).pgPay as string;
+    expect(line({ collected: "925.00", outstanding: "8325.00", state: "executed" })).toBe("Payments: $925.00 collected, $8,325.00 outstanding");
+    expect(line({ collected: "0.00", outstanding: "9250.00", state: "executed" })).toBe("Payments: nothing collected yet, $9,250.00 outstanding");
+    expect(line({ collected: "9250.00", outstanding: "0.00", state: "executed" })).toBe("Payments: $9,250.00 collected, nothing outstanding");
+    expect(line({ collected: "0.00", outstanding: "0.00", state: "executed" })).toBe("Payments: nothing collected yet, nothing outstanding");
+    expect(line({ collected: "925.00", outstanding: "8325.00", state: "cancelled" })).toBe("Payments: $925.00 collected. The agreement was cancelled.");
+    expect(line({ collected: "0.00", outstanding: "9250.00", state: "cancelled" })).toBe("Payments: nothing collected. The agreement was cancelled.");
+    for (const p of [line({ collected: "0.00", outstanding: "9250.00", state: "executed" }), line({ collected: "0.00", outstanding: "9250.00", state: "cancelled" })]) expect(p).not.toContain("$0.00");
+    expect(line({ collected: "925.00", outstanding: "8325.00", state: "cancelled" })).not.toContain("8,325");
+    expect(bagOf(data(read_({ payments: null }, agreement())))).toMatchObject({ pgPayOn: false });
+  });
+
+  it("a rule slice the server leaves out reads unknown with its constant, and the zone is the agreement's own (was F49)", () => {
+    const bare = { ...CLOCKS, sd: clock("sd_signing", { known: true, text: "Mon Dec 7, 2:10 pm" }, {}), ftc: clock("ftc", { known: true, text: "Tue Dec 8, 11:59 pm" }, {}) };
+    const rows = Object.fromEntries((bagOf(exec({ clocks: bare })).pgXClk as Array<{ k: string; v: string }>).map((r) => [r.k, r.v]));
+    expect(rows["SD right to cancel"]).toContain("unknown (CLK-3)");
+    expect(JSON.stringify(rows)).not.toMatch(/72 elapsed|3 business days/);
+    // The design's own "Times are Central" intro line stays as drawn (open item, A33c); the card's line names the agreement's zone.
+    expect(bagOf(exec({ timeZone: "America/Denver" })).pgXSmall).toContain("Times are local time (America/Denver)");
+  });
+
+  it("a signer with only a simulated signature reads not signed (was SignersPanel)", () => {
+    const b = bagOf(data(read_({}, agreement({ state: "approved", shown: "sent", executed: null, clocks: { started: false }, hold: hold({ status: "held", reasons: ["no_executed_agreement"] }), signers: [signer(1, { signed: false, simulatedOnly: true })] }))));
+    const rows = b.pg41Sig as Array<{ lines: Array<{ t: string; ok: boolean }> }>;
+    expect(rows[0]!.lines.find((l) => l.t === "Not signed: only a simulated signature")).toMatchObject({ ok: false });
+  });
+});

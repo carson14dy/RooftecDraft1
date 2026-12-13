@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // A38: /l is now the Customer-Link board (app/pages/customer-link/): the old page's logo and its 2 px outline colour are the old design's and are no longer asserted; the consent is the board's "I agree" button.
 // Design draft 1 (Cream), stage 6: the customer document page /l (template 23). The link API is mocked, as in
@@ -135,6 +135,23 @@ async function measure(page: Page, name: string, width: number) {
   await shot(page, `6-link-${name}-${width}`);
 }
 
+/** The board's focus rule: `.sv-f:focus-visible{outline:2px solid var(--ink)}` (app/styles/shell.css), --ink being #0F1B2A. */
+const BOARD_OUTLINE = "solid 2px rgb(15, 27, 42)";
+
+/** Presses Tab until the control holds keyboard focus, then reads the outline the board draws on it. */
+async function outlineAfterTab(page: Page, control: Locator) {
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press("Tab");
+    if (await control.evaluate((el) => el === document.activeElement)) {
+      return control.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`;
+      });
+    }
+  }
+  return "never focused by Tab";
+}
+
 async function rules(page: Page) {
   await expect(page.locator("#sidebar")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
@@ -162,9 +179,15 @@ test("the link page holds at every width in every state", async ({ browser }) =>
       expect([...urls, ...requests].filter((u) => u.includes("CREAMTOKEN"))).toEqual([]);
       await measure(page, "before-consent", viewport.width);
 
+      // the board's focus outline on "I agree", reached by keyboard
+      expect(await outlineAfterTab(page, page.getByRole("button", { name: "I agree" }))).toBe(BOARD_OUTLINE);
+
       // after consent
       await page.getByRole("button", { name: "I agree" }).click();
       await expect(page.getByRole("form", { name: "Type your name" })).toBeVisible();
+      // and on a View button, reached by keyboard
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      expect(await outlineAfterTab(page, page.getByRole("button", { name: /^View / }).first())).toBe(BOARD_OUTLINE);
       await rules(page);
       await measure(page, "typed-name", viewport.width);
       await page.getByLabel("Your full name").focus();

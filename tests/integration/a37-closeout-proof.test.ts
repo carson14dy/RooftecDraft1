@@ -222,14 +222,21 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
       expect((await get(kai, at(matrix.projectId, "/overview"))).status).toBe(200);
     });
 
-    it("GAP (W52): the closeout read says nothing of a seller; the Owner's commission block is the same on a job with a seller and one without, and nobody else gets it", async () => {
-      const withSeller = await get(w.ownerA, at(matrix.projectId, "/closeout"));
-      const without = await get(w.ownerA, at(noSeller.projectId, "/closeout"));
-      expect(without.body.commission).toMatchObject({ basis: "actual_costs" });
-      expect(Object.keys(without.body.commission).sort()).toEqual(["basis", "line", "profit"]);
-      expect(JSON.stringify(withSeller.body)).not.toMatch(/sold|seller|gabe/i);
-      expect(JSON.stringify(without.body)).not.toMatch(/sold|seller/i);
-      for (const [name, m] of everyone().filter(([n]) => n !== "Owner" && n !== "Admin")) expect((await get(m, at(noSeller.projectId, "/closeout"))).body.commission, name).toBeNull();
+    it("W52: the Owner and an Admin are told whether the job has a seller (no name, no amount); nobody else gets the commission block", async () => {
+      for (const [name, m] of [["Owner", w.ownerA], ["Admin", admin]] as const) {
+        const withSeller = await get(m, at(matrix.projectId, "/closeout"));
+        const without = await get(m, at(noSeller.projectId, "/closeout"));
+        expect(withSeller.body.commission.hasSeller, name).toBe(true);
+        expect(without.body.commission.hasSeller, name).toBe(false);
+        expect(Object.keys(without.body.commission).sort(), name).toEqual(["basis", "hasSeller", "line", "profit"]);
+        expect(JSON.stringify(withSeller.body), name).not.toMatch(/gabe|sold_by|soldBy/i);
+      }
+      for (const [name, m] of everyone().filter(([n]) => n !== "Owner" && n !== "Admin")) {
+        for (const id of [matrix.projectId, noSeller.projectId]) {
+          const r = await get(m, at(id, "/closeout"));
+          expect([name, r.body.commission], name).toEqual([name, null]);
+        }
+      }
     });
   });
 
@@ -258,13 +265,18 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
       expect([refusedCallback.status, refusedCallback.body.error]).toEqual([403, "not_assigned"]);
     });
 
-    it("GAP: with two General contractors the assigned one cannot create a callback: the callback is a new, unassigned job, and migration 042's count rule refuses its first row (not_assigned); the whole write rolls back", async () => {
+    it("with two General contractors the assigned one creates a callback (201) and it is assigned to him; the other is refused; the Owner's callback is unassigned", async () => {
       const cb = await post(jaran, "/callbacks", { idempotencyKey: key("cb"), nextAction: "Check the ridge flashing" });
-      expect([cb.status, cb.body.error], JSON.stringify(cb.body)).toEqual([403, "not_assigned"]);
-      expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(0);
-      // The Owner makes it, so the screen has a callback to read.
-      expect((await post(w.ownerA, "/callbacks", { idempotencyKey: key("cb"), nextAction: "Check the ridge flashing" })).status).toBe(201);
-      expect((await get(jaran, at(e.projectId, "/closeout"))).body.callbacks).toHaveLength(1);
+      expect(cb.status, JSON.stringify(cb.body)).toBe(201);
+      const id = cb.body.callback.id as string;
+      expect(await count("select count(*) as n from project_gc_assignment a join membership m on m.id = a.membership_id where a.project_id = $1 and a.ended_at is null and m.user_id = $2", [id, jaran.userId])).toBe(1);
+      expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [id])).toBe(1);
+      expect((await get(jaran, at(e.projectId, "/closeout"))).body.callbacks.map((k: { id: string }) => k.id)).toEqual([id]);
+      expect((await post(kai, "/callbacks", { idempotencyKey: key("cb2"), nextAction: "x" })).body.error).toBe("not_assigned");
+      expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(1);
+      const owners = await post(w.ownerA, "/callbacks", { idempotencyKey: key("cb3"), nextAction: "Owner's callback" });
+      expect(owners.status, JSON.stringify(owners.body)).toBe(201);
+      expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [owners.body.callback.id])).toBe(0);
     });
 
     it("neither General contractor can record paperwork, close, or make the certificate or the warranty document, assigned or not; Crew is refused every route", async () => {

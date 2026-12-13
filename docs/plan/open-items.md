@@ -501,3 +501,4 @@ Open items from the payment papers (docs/tasks/A34b.md, PR 199). Carson decides;
 - **Spanish fill words and date format (Carson):** who signs them off ("no definido", the date format).
 - **Payment reminder and credit memo Part B (Carson):** both stay out of A34b.
 - **Credit memo balance-before clamp (coordinator, NIT):** an earlier overpayment clamps to $0.00 in the balance before; `refundFollows` carries it. Left as is.
+- **Typed value matches the backstop (Carson):** a typed value that matches the backstop (the word "simulated", or a constant-ID-shaped string such as "LAB-12") prints "not set" on a paper of record in its place. The printed-text backstop in `server/payment-documents.ts` (`printWithoutInternalText`) and migration 171 keep it so; Carson decides whether a typed value should be allowed to print as typed.

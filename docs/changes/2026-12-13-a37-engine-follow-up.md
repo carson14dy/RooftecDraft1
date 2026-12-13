@@ -31,4 +31,12 @@ Brief: [docs/briefs/a37-closeout-screen.md](../briefs/a37-closeout-screen.md) ("
 - For Carson: accept the callback-assignment exception in permissions.md (migration 106).
 
 ### Checks
-CHECKS_PLACEHOLDER
+Measured 2026-12-13 on `68b9efc4` (main merged in), local PostgreSQL 16 with PostGIS:
+- typecheck; `npm test`; `words:check`, `port:check`, `secrets:check`, `constants:check` and `licenses:check`; build plus `client-bundle`: pass.
+- `npm run test:e2e` on a fresh database: 239 passed, 1 skipped.
+- `npm run test:integration`: every file passed except 5 tests in `t9-backups` ("the database has migration 106, which this build does not include").
+  - Run alone on the same head, `t9-backups` passes 13 of 13.
+  - The full run overlapped tests and a build in a second worktree that shares this checkout's `node_modules` and has no migration 106.
+  - The suite is run again in CI on PostgreSQL 18.
+- **The touched files:** `a37-closeout-proof`, `table-guard`, `a37-closeout-engine`, `t15-closeout-api`, `t15-closeout-sql`, `a14-roles` and `a15-sweeps` pass, 166 tests (after review round 1).
+- **Reviews:** three rounds. The last one passed.

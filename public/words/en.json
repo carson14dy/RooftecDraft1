@@ -7670,5 +7670,6 @@
  "app.not-set-so-the-notice-cannot-be-prepared-yet-x": "Not set, so the notice cannot be prepared yet: {1}.",
  "app.preview-the-contract-prints-x-lines-and-the-notice-of-cancellation-x-lines-nothing-was-sav": "Preview: the contract prints {1} lines and the notice of cancellation {2} lines. Nothing was saved.",
  "app.rules-pack-version-x": "Rules pack version {1}",
- "app.loading-the-agreement": "Loading the agreement…"
+ "app.loading-the-agreement": "Loading the agreement…",
+ "app.required-also-for-paper-signed-in-person": "(required, also for paper signed in person)"
 }

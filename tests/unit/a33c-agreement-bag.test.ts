@@ -385,6 +385,17 @@ describe("the rail: record, practice copy, amounts, identity and rules", () => {
     expect(html(b)).not.toMatch(/derecho a cancelar|aviso oral|guion/i);
   });
 
+  it("says nothing about the Spanish hold once the agreement is executed or cancelled", () => {
+    const es = { salesLanguage: "es", gate: { practice: true, reasons: [{ code: "spanish_wording_not_lawyer_approved", wordKey: "x" }] } };
+    expect(bagOf(approved(es))).toMatchObject({ pgEsOn: true });
+    expect(bagOf(data(read_({}, agreement({ state: "voided", shown: "voided", ...es }))))).toMatchObject({ pgEsOn: true });
+    for (const state of ["executed", "cancelled"]) {
+      const b = bagOf(data(read_({}, agreement({ state, shown: state, executed: { at: "Fri Dec 11, 2:10 pm", by: "u1", name: "Wren Tester" }, ...es }))));
+      expect(b).toMatchObject({ pgEsOn: false, pgEs: "" });
+      expect(flat(html(b))).not.toContain("never sent or executed");
+    }
+  });
+
   it("amounts: the contract amount is the server's dollars, unknown reads unknown, never $0.00", () => {
     expect(bagOf(approved()).pgAmts).toEqual([{ k: "Contract amount", v: "$9,250.00" }]);
     const unk = bagOf(approved({ version: { id: id(40), number: 2, total: { known: false, reason: "unpriced" }, validUntil: { known: true, value: "2026-12-30" } } }));

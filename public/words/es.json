@@ -7670,5 +7670,6 @@
  "app.not-set-so-the-notice-cannot-be-prepared-yet-x": "Sin definir, así que el aviso aún no se puede preparar: {1}.",
  "app.preview-the-contract-prints-x-lines-and-the-notice-of-cancellation-x-lines-nothing-was-sav": "Vista previa: el contrato imprime {1} líneas y el aviso de cancelación {2} líneas. No se guardó nada.",
  "app.rules-pack-version-x": "Paquete de reglas versión {1}",
- "app.loading-the-agreement": "Cargando el acuerdo…"
+ "app.loading-the-agreement": "Cargando el acuerdo…",
+ "app.required-also-for-paper-signed-in-person": "(obligatorio, también para el papel firmado en persona)"
 }

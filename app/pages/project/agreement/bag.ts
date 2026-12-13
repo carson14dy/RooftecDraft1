@@ -222,7 +222,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
   const pay = page.payments;
   const payLine = !pay ? "" : pay.state === "cancelled" ? tp("Payments: {1} collected. The agreement was cancelled.", dollarText(pay.collected)) : tp("Payments: {1} collected, {2} outstanding", dollarText(pay.collected), dollarText(pay.outstanding));
   // A Spanish sale: the server holds the agreement and the notice as practice copies; the sentence names its reason.
-  const esLine = spanish ? tp("This sale is in Spanish. {1} The agreement and the notice of cancellation can be prepared and previewed, never sent or executed, until then.", SPANISH_REFUSAL) : "";
+  const esLine = spanish && !executed ? tp("This sale is in Spanish. {1} The agreement and the notice of cancellation can be prepared and previewed, never sent or executed, until then.", SPANISH_REFUSAL) : "";
 
   // ---- the sheets' fields
   const pgIn: Record<string, (e: { target?: { value?: string } } | string) => void> = {};
@@ -352,7 +352,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
 
   return {
     pgTop: true, pgFind: find[1], pgFindCls: "pg-find is-" + find[0], pgPayOn: !!pay && !gc, pgPay: payLine,
-    pgEsOn: spanish, pgEs: esLine,
+    pgEsOn: spanish && !executed, pgEs: esLine,
     pgRefuseOn: !!ui.refuse, pgRefuse: ui.refuse, pgRefuseX: act.clearRefuse,
     pgGrid: true, pgGridCls: gc ? " is-gc" : "", pgAll: !gc,
     kitChips: {

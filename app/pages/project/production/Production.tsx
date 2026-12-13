@@ -156,6 +156,7 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
         void pressAct({ what: t("Withdrawing the proposal"), online: onlineRef.current, busy, run: () => runWorkDayWithdraw(id, keyFor(keys.current, "withdraw:" + id, {})), say, reload });
       },
       apprOpen: (versionId) => {
+        if (busy.current) return;
         key.current = newKey();
         sheetId.current += 1;
         const sent = sheetId.current;

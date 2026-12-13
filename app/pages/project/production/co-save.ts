@@ -31,9 +31,10 @@ export function lineCount(f: Record<string, string>): number {
 export function parseQuantity(raw: string): { ok: true; quantity: number | null; unit: string | null } | { ok: false } {
   const s = clean(raw);
   if (!s) return { ok: true, quantity: null, unit: null };
-  const m = /^(\d{1,7}(?:\.\d{1,4})?)\s*(\D.{0,19})$/.exec(s);
-  const quantity = m ? Number(m[1]) : 0;
-  const unit = m ? m[2]!.trim() : "";
+  // The number is plain digits or digits grouped in threes ("1,200"), with one optional decimal part; the unit starts with a letter, so a second "." or a stray "," is refused, never split into a unit.
+  const m = /^(\d{1,3}(?:,\d{3})+|\d{1,7})(\.\d{1,4})?\s*(\p{L}.{0,19})$/u.exec(s);
+  const quantity = m ? Number(m[1]!.replace(/,/g, "") + (m[2] ?? "")) : 0;
+  const unit = m ? m[3]!.trim() : "";
   if (!m || !(quantity > 0) || quantity > 1_000_000 || unit.length < 1 || unit.length > 20 || /[\u0000-\u001f]/.test(unit)) return { ok: false };
   return { ok: true, quantity, unit };
 }

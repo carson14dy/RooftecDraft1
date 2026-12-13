@@ -280,7 +280,7 @@ export function changeOrders(c: CoCtx): CoParts {
     },
     shp: { PG83: sheet === "co", PGPR: sheet === "price" },
     pgIn: { reason: c.inF("reason") },
-    pgBadA: { mid: ui.err.mid ? "true" : "false" },
+    pgBadA: { kind: ui.err.kind ? "true" : "false", reason: ui.err.reason ? "true" : "false", mid: ui.err.mid ? "true" : "false" },
     kit,
   };
 }

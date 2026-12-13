@@ -324,7 +324,9 @@ describe("what each save sends", () => {
     expect(parseQuantity("")).toEqual({ ok: true, quantity: null, unit: null });
     expect(parseQuantity("42 ft")).toEqual({ ok: true, quantity: 42, unit: "ft" });
     expect(parseQuantity("1.5sq")).toEqual({ ok: true, quantity: 1.5, unit: "sq" });
-    for (const bad of ["42", "0 ft", "ft", "-3 ft"]) expect(parseQuantity(bad).ok, bad).toBe(false);
+    expect(parseQuantity("1,200 sq ft")).toEqual({ ok: true, quantity: 1200, unit: "sq ft" });
+    expect(parseQuantity("1,200.5 ft")).toEqual({ ok: true, quantity: 1200.5, unit: "ft" });
+    for (const bad of ["42", "3", "0 ft", "ft", "-3 ft", "1.5.3 ft", "1,20 ft", "1,2000 ft", "42 3ft", "1,200"]) expect(parseQuantity(bad).ok, bad).toBe(false);
     expect(dollarsToCents("120.00")).toBe("12000");
     expect(dollarsToCents("1,200")).toBe("120000");
     expect(dollarsToCents("0")).toBe("0");

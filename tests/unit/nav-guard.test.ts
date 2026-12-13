@@ -158,9 +158,7 @@ describe("(f) the Cream sidebar", () => {
 });
 
 /** Hard-coded old links in pages and the shell: address, file, and the reason it stays. */
-const ALLOWED: { file: string; address: string; reason: string }[] = [
-  { file: "app/pages/canvass/CanvassPage.tsx", address: "/map?tab=canvass", reason: "Rename or reassign a territory: no new control yet (docs/briefs/maps-retire-old-map.md line 23)" },
-];
+const ALLOWED: { file: string; address: string; reason: string }[] = [];
 
 /** The text without comments (a // after a colon is part of an address, not a comment). */
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\w"'`])\/\/.*$/gm, "$1");

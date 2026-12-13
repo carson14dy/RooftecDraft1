@@ -278,7 +278,6 @@ export function CanvassPage() {
   const openRef = useRef(openSheet);
   openRef.current = openSheet;
   const onBuilding = useCallback((b: { id: string; lat: number; lng: number }) => { openRef.current(b.id, null); }, []);
-  const linkSpot = useSpot('[aria-labelledby="pg-own-h"] .pg-asgr+.kit-row', rights.manage);
   const downSpot = useSpot(".pg-cv", st.mapFailure !== null);
   // A42c follow-up: the way into the canvass phone, for every role that records a door result (the board has no link to it).
   const phoneSpot = useSpot('[aria-labelledby="pg-st-h"] > .sv-hdr', rights.record);
@@ -305,7 +304,6 @@ export function CanvassPage() {
           onView={onView}
         />
       ) : null}
-      {linkSpot ? createPortal(<a className="kit-act sv-f" href="/map?tab=canvass" data-sh-words="">{S("Rename or reassign a territory")}</a>, linkSpot) : null}
       {phoneSpot ? createPortal(<a className="kit-act sv-f" href="/canvass/phone" data-sh-words="">{S("Open the canvass phone")}</a>, phoneSpot) : null}
       {downSpot ? createPortal(<p className="kit-p" role="status" data-sh-words="">{S("The map could not start on this device. The building list holds the same buildings.")}</p>, downSpot) : null}
       {/* The board's popups and the sheets are drawn outside the page frame (.sv-app), as the sample frame draws them: the frame goes inert while a modal is open, and a

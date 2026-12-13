@@ -65,7 +65,7 @@ async function read<T>(call: Promise<T>): Promise<Load<T>> {
 /** The roles that open the Agreement page at all: every office role. The Crew role has none (and the server answers 403 to anyone without agreement.read). */
 export const opensPage = (role: string): boolean => role === "owner_admin" || role === "project_manager" || role === "estimator" || role === "general_contractor";
 
-export function useAgreementData(jobId: string, role: string): { data: PageData; reload: () => void } {
+export function useAgreementData(jobId: string, role: string): { data: PageData; reload: () => void; reloadCompany: () => void } {
   const [data, setData] = useState<PageData>(LOADING);
   const [n, setN] = useState(0);
   const shown = useRef<string | null>(null);
@@ -96,5 +96,15 @@ export function useAgreementData(jobId: string, role: string): { data: PageData;
     });
     return () => ctl.abort();
   }, [jobId, role, n]);
-  return { data, reload: useCallback(() => setN((x) => x + 1), []) };
+  // Retry on a failed company read (old rule F39): only the company record is read again; the rest of the page stays as drawn. The answer is dropped if the job or role changed meanwhile.
+  const live = useRef(`${jobId}:${role}`);
+  live.current = `${jobId}:${role}`;
+  const reloadCompany = useCallback(() => {
+    const at = `${jobId}:${role}`;
+    setData((d) => (d.company === "unavailable" ? { ...d, company: "loading" } : d));
+    void read(api<CompanyBody>("GET", "/api/company")).then((company) => {
+      if (live.current === at) setData((d) => (d.company === "skipped" ? d : { ...d, company }));
+    });
+  }, [jobId, role]);
+  return { data, reload: useCallback(() => setN((x) => x + 1), []), reloadCompany };
 }

@@ -238,9 +238,39 @@ test("F6: an ungranted Estimator has no Overview tab and no dead crumbs; the own
   }
 });
 
-// A33d2: "F10: each project tab scrolls fully into its row when focused" was the old tab bar's rule (the old tab bar component, retired). Every job page is on the new frame now, whose "Job tabs" row
-// clips its last tab at 390 px when focused (measured on the Quote page too: the Payments link's right edge 39 px past the row); that is the frame's own behaviour, listed as an open item in
-// docs/tasks/A33d.md "A33d2" and not changed here (the frame is generated from the design).
+// F10 (A33d2 retired it with the old tab bar; the frame's "Job tabs" row clipped Payments 39 px past the row at 390 px): a focused job tab lies wholly inside the row and the window,
+// on the Agreement and the Quote page, and the page does not scroll sideways. app/shell/JobTabsFocus.tsx scrolls the focused tab in.
+for (const path of ["agreement", "quote"]) {
+  test(`F10: each job tab is fully inside its row when focused, on ${path}, at 390 px`, async ({ browser }) => {
+    const own = await signedIn(browser, owner, 14, vp(1));
+    try {
+      await own.page.goto(`/projects/${quoteProject}/${path}`);
+      const tabs = own.page.getByRole("navigation", { name: "Job tabs" }).getByRole("link");
+      await expect(tabs.first()).toBeVisible();
+      const count = await tabs.count();
+      expect(count).toBeGreaterThanOrEqual(5);
+      for (let i = 0; i < count; i++) {
+        await tabs.nth(i).focus();
+        await own.page.waitForTimeout(250);
+        const r = await own.page.evaluate((i) => {
+          const n = document.querySelector('nav[aria-label="Job tabs"]')!;
+          const a = n.querySelectorAll("a")[i]!;
+          const t = a.getBoundingClientRect();
+          const b = n.getBoundingClientRect();
+          const de = document.documentElement;
+          return { left: t.left - b.left, right: b.right - t.right, vleft: t.left, vright: innerWidth - t.right, label: a.textContent, scroll: de.scrollWidth, client: de.clientWidth };
+        }, i);
+        expect(r.left, `${r.label} left in row`).toBeGreaterThanOrEqual(-0.5);
+        expect(r.right, `${r.label} right in row`).toBeGreaterThanOrEqual(-0.5);
+        expect(r.vleft, `${r.label} left in window`).toBeGreaterThanOrEqual(-0.5);
+        expect(r.vright, `${r.label} right in window`).toBeGreaterThanOrEqual(-0.5);
+        expect(r.scroll, `${r.label}: page scrolls sideways`).toBeLessThanOrEqual(r.client);
+      }
+    } finally {
+      await own.ctx.close();
+    }
+  });
+}
 
 test("F20: Quote lines name the internal fold only when the viewer has it", async ({ browser }) => {
   const est = await signedIn(browser, estimator, 6);

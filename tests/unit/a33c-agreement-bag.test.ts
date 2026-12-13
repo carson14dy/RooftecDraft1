@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { agreementBag, type AgreementInput, NO_ACTIONS, NO_UI, sheetDefaults, stateOf, type UiState } from "../../app/pages/project/agreement/bag";
+import { agreementBag, agreementWaiting, companyReadFailed, type AgreementInput, NO_ACTIONS, NO_UI, sheetDefaults, stateOf, type UiState } from "../../app/pages/project/agreement/bag";
 import { type AgreementPage, LOADING, opensPage, type PageData } from "../../app/pages/project/agreement/data";
 import { wordKey } from "../../app/pages/project/agreement/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Agreement";
@@ -66,6 +66,34 @@ const flat = (s: string) => s.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").r
 const approved = (over: Record<string, unknown> = {}) => data(read_({}, agreement(over)));
 const executed = (over: Record<string, unknown> = {}) =>
   data(read_({}, agreement({ state: "executed", shown: "executed", signers: [signer(1, { signed: true, acknowledged: true }), signer(2, { signed: true, acknowledged: true })], signatures: [signature(1, { acknowledgedAt: "x" }), signature(2, { acknowledgedAt: "x" })], oralNotice: { at: "Wed Dec 9, 1:50 pm", by: "u1", name: "Wren Tester", script: "pending counsel" }, executed: { at: "Fri Dec 11, 2:10 pm", by: "u1", name: "Wren Tester" }, executeCheck: { ok: true }, ...over })));
+
+describe("A33d3: the loading line, the re-pinned sentences and the failed company read", () => {
+  it("the loading line shows while the job head or the agreement is read, and not after either answers", () => {
+    expect(agreementWaiting(LOADING)).toBe(true);
+    expect(agreementWaiting({ head: "loading", agreement: read_({}, null) })).toBe(true);
+    expect(agreementWaiting({ head: head as never, agreement: "loading" })).toBe(true);
+    expect(agreementWaiting({ head: head as never, agreement: read_({}, null) })).toBe(false);
+    expect(agreementWaiting({ head: "unavailable", agreement: "unavailable" })).toBe(false);
+  });
+
+  it("the status pill names the zone (the agreement's, else the company's) and the Prepare sentence names the quote version", () => {
+    const bare = bagOf(data(read_({}, null)));
+    expect(bare.pgZoneLine).toBe("Times are local time (America/Chicago)");
+    expect(bare.pgPrepText).toContain("prepared from quote version 2, the accepted one: who signs");
+    expect(html(bare)).toContain("Times are local time (America/Chicago)");
+    expect(flat(html(bare))).toContain("prepared from quote version 2, the accepted one: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.");
+    expect(bagOf(approved({ timeZone: "America/Denver" })).pgZoneLine).toBe("Times are local time (America/Denver)");
+    // No approved version: the sentence keeps the drawn words and names no number.
+    const none = bagOf(data({ ...read_({}, null), eligibleVersions: [] } as never));
+    expect(none.pgPrepText).toBe("The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.");
+  });
+
+  it("only a company read that failed offers the retry", () => {
+    const ok = { name: "A", legal_name: null, legal_address: null, city_license_no: null, excise_license_no: null, revision: 1 };
+    expect(companyReadFailed({ company: "unavailable" })).toBe(true);
+    for (const c of ["loading", "skipped", "denied", "missing", ok] as const) expect(companyReadFailed({ company: c })).toBe(false);
+  });
+});
 
 describe("the Agreement bag's keys", () => {
   it("holds every key PageBody, PageAfter and the project frame read, each defined, in every state", () => {

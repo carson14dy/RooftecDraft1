@@ -133,7 +133,9 @@ export function mayWritePrices(actor: Actor): boolean {
 export function pricebookMay(actor: Actor) {
   const price = can(actor, "pricebook.price") && mayWritePrices(actor);
   const product = can(actor, "pricebook.manage") && mayWriteProducts(actor);
-  // `suppliers` is POST and PATCH /suppliers (route "material.manage"), `suppliersRead` is GET /suppliers (route "purchase.read"): the same `can` the route gate's authorize() answers by.
+  // `suppliers` is POST and PATCH /suppliers (route "material.manage") AND the Pricebook's own right (pricebook.manage): the General contractor holds the first but not the second,
+  // because docs/spec/permissions.md holds his full Suppliers tab back until A43b (an open item for Carson), so his tab lists and does not add or edit.
+  // Project Materials still lets him add a supplier (P-75); this is only the Pricebook's tab. `suppliersRead` is GET /suppliers (route "purchase.read"). Both use the same `can` the route gate answers by.
   return {
     setPrice: price,
     restore: price,
@@ -142,7 +144,7 @@ export function pricebookMay(actor: Actor) {
     add: product,
     import: price,
     standing: can(actor, "company.configure") && actor.role === "owner_admin",
-    suppliers: can(actor, "material.manage"),
+    suppliers: can(actor, "material.manage") && can(actor, "pricebook.manage"),
     suppliersRead: can(actor, "purchase.read"),
   };
 }

@@ -36,7 +36,7 @@ const ROLES: Role[] = [
   { who: "pm", role: "project_manager", costs: false, may: NONE },
   { who: "sales-gabe", role: "estimator", costs: false, may: NONE },
   { who: "sales-eli", role: "estimator", costs: false, may: NONE },
-  { who: "gc", role: "general_contractor", costs: true, may: { ...NONE, suppliers: true, suppliersRead: true, setPrice: true, restore: true, flag: true, import: true } },
+  { who: "gc", role: "general_contractor", costs: true, may: { ...NONE, suppliers: false, suppliersRead: true, setPrice: true, restore: true, flag: true, import: true } },
 ];
 
 /** The sample's nine recipe products, as GET /api/pricebook answers them for this role. */
@@ -151,8 +151,15 @@ describe.each(ROLES.filter((r) => r.who === "owner" || r.who === "gc"))("A43b pa
     const sups = suppliersOf(d);
     expect(sups.suppliers.length).toBeGreaterThan(0);
     const l = pricebookBag({ role: r.role, timeZone: "America/Chicago", data: { book: bookOf(d, r), rates: { lines: ratesOf(d, r) }, history: {}, suppliers: sups } as PricebookData, ui: { ...NO_UI, tab: "suppliers" }, sheet: NO_SHEET, act: NO_ACTIONS, office: {} });
-    expect(pick(l, ["pgIs", "pgMayPrice", "pgSales"])).toEqual(pick(d, ["pgIs", "pgMayPrice", "pgSales"]));
-    const row = (x: Record<string, any>) => pick(x, ["name", "kind", "more", "hasMore"]);
+    // DIFFERENCES.gcSuppliers: the design draws Add and Edit for Jaran (General contractor); permissions.md:107 holds them back until A43b (an open item for Carson),
+    // so the book says `suppliers: false` for him and the tab lists the suppliers with no Add or Edit. The page draws both only under pgMayPrice.
+    expect(pick(l, ["pgIs", "pgSales"])).toEqual(pick(d, ["pgIs", "pgSales"]));
+    expect(l.pgMayPrice).toBe(r.may.suppliers ? d.pgMayPrice : false);
+    if (r.who === "gc") {
+      expect(d.pgMayPrice).toBe(true);
+      expect(l.pgMayPrice).toBe(false);
+    }
+    const row =(x: Record<string, any>) => pick(x, ["name", "kind", "more", "hasMore"]);
     expect((l.pgSups as Array<Record<string, any>>).map(row)).toEqual((d.pgSups as Array<Record<string, any>>).map(row));
     // DIFFERENCES.west: the design's West store carries the MAT-4 chip; Project Materials has no such rule, so none is drawn.
     expect((d.pgSups as Array<Record<string, any>>).some((x) => x.west)).toBe(true);

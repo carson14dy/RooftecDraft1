@@ -212,20 +212,25 @@ describe.skipIf(!hasDatabase)("A43: the Pricebook for every role", () => {
     }
   });
 
-  // A43b T1: the book's `may.suppliers` and `may.suppliersRead` equal what POST and GET /api/suppliers actually do, database trigger included.
+  // A43b T1: the book's `may.suppliers` equals what POST /api/suppliers actually does (database trigger included) AND the Pricebook's own right (pricebook.manage, the route
+  // gate of POST /api/pricebook/products); `may.suppliersRead` equals GET /api/suppliers. The General contractor writes a supplier through the route (material.manage, Project
+  // Materials P-75) but the Pricebook's Suppliers tab is held back from him by permissions.md:107 (A43b, an open item for Carson).
   describe("the Suppliers verbs equal the /suppliers routes", () => {
     const outcome = async (m: Member) => {
       const read = (await get(m, "suppliers")).status === 200;
       const write = await post(m, "suppliers", { idempotencyKey: key("sup-matrix"), name: "Synthetic Matrix Yard", kind: "other" });
       expect([201, 403], JSON.stringify(write.body)).toContain(write.status);
-      return { read, write: write.status === 201 };
+      // The Pricebook's own right, from a real outcome: the product route's gate answers 403 before it reads a body, and an empty body is refused (400) after it.
+      const gate = await post(m, "pricebook/products", {});
+      expect([400, 403], JSON.stringify(gate.body)).toContain(gate.status);
+      return { read, write: write.status === 201 && gate.status !== 403, route: write.status === 201 };
     };
     const expectMatches = async (label: string, m: Member) => {
       const book = await get(m, "pricebook");
       const got = await outcome(m);
       if (book.status === 403) {
         // No book to carry the answer (Crew): the routes refuse too.
-        expect(got, `${label}: no book, no supplier rights`).toEqual({ read: false, write: false });
+        expect(got, `${label}: no book, no supplier rights`).toEqual({ read: false, write: false, route: false });
         return got;
       }
       expect(book.status, label).toBe(200);
@@ -239,7 +244,7 @@ describe.skipIf(!hasDatabase)("A43: the Pricebook for every role", () => {
 
     it("every role", async () => {
       const admin = await w.addMember(w.companyA, "owner_admin", "admin-a43s@company-a.test");
-      const seen: Record<string, { read: boolean; write: boolean }> = {};
+      const seen: Record<string, { read: boolean; write: boolean; route: boolean }> = {};
       for (const [label, m] of [["Owner", w.ownerA], ["Admin", admin], ["Project manager", pm], ["Sales", w.estimatorA], ["Sales with Sees internal costs", salesGrant], ["General contractor", gc], ["Crew", w.crewA]] as const) {
         seen[label] = await expectMatches(label, m);
       }
@@ -247,14 +252,17 @@ describe.skipIf(!hasDatabase)("A43: the Pricebook for every role", () => {
       const all = Object.values(seen);
       expect(all.some((s) => s.write) && all.some((s) => !s.write)).toBe(true);
       expect(all.some((s) => s.read) && all.some((s) => !s.read)).toBe(true);
+      // The General contractor: POST /suppliers answers 201, yet the Pricebook's tab offers him no Add or Edit (permissions.md:107, A43b, open for Carson).
+      expect(seen["General contractor"], "General contractor").toEqual({ read: true, write: false, route: true });
+      expect(seen.Owner, "Owner").toEqual({ read: true, write: true, route: true });
     });
 
     it("a stored level lowers or grants the right and the book follows the routes", async () => {
       const person = await w.addMember(w.companyA, "general_contractor", "gc-person-a43s@company-a.test");
       const roleLevel = (area: string, level: string) => post(w.ownerA, "permissions/roles", { role: "general_contractor", area, level });
-      expect((await expectMatches("General contractor before", person)).write).toBe(true);
+      expect(await expectMatches("General contractor before", person)).toEqual({ read: true, write: false, route: true });
       // A stored role level below the default removes the right from the General contractor; a stored per-person level adds it back.
-      for (const [area, verb] of [["materials", "write"], ["cost", "read"]] as const) {
+      for (const [area, verb] of [["materials", "route"], ["cost", "read"]] as const) {
         const defaultLevel = (await roleLevel(area, "none")).body.defaultLevel as string;
         try {
           const lowered = await expectMatches(`General contractor, ${area} none`, person);
@@ -268,7 +276,7 @@ describe.skipIf(!hasDatabase)("A43: the Pricebook for every role", () => {
           await roleLevel(area, defaultLevel);
         }
       }
-      expect(await expectMatches("General contractor after", person)).toEqual({ read: true, write: true });
+      expect(await expectMatches("General contractor after", person)).toEqual({ read: true, write: false, route: true });
       // A stored per-person Cost read on a Project manager and on Sales: the store accepts it (a Materials grant is refused for both), and the book still equals the routes.
       for (const m of [pm, w.estimatorA]) {
         const set = await memberLevel(m, "cost", "read");

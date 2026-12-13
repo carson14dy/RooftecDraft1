@@ -25,7 +25,7 @@ const text = (b: Record<string, unknown>) => JSON.stringify(b, (_k, v) => (typeo
 
 const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true, suppliers: true, suppliersRead: true };
 const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false, suppliers: false, suppliersRead: false };
-const GCM: BookMay = { ...NONE, suppliers: true, suppliersRead: true, setPrice: true, restore: true, flag: true, import: true };
+const GCM: BookMay = { ...NONE, suppliers: false, suppliersRead: true, setPrice: true, restore: true, flag: true, import: true };
 
 const product = (over: Partial<ProductV> & { recipeLine: string }, may: BookMay = ALL): ProductV => ({
   id: `p-${over.recipeLine}`, sku: null, name: `Test ${over.recipeLine}`, packageUnit: "bundle", coverage: null, coverageSource: null, active: true, revision: 1, state: "missing", may, ...over,
@@ -252,13 +252,18 @@ describe("Products and prices, by role", () => {
     const t3 = bag({ role: "project_manager", act: act3, ui: { tab: "hidden" }, data: data({ book: book({}, NONE), standing: "denied" }) });
     (t3.pgTarpOpen as () => void)();
     expect(act3.held.mock.calls.map((c) => c[0])).toEqual(["role"]);
-    // An engine gap (adding a product for the General contractor) is "not built yet": no reason. Adding a supplier is live: it opens the sheet (A43b T2).
+    // An engine gap (adding a product for the General contractor) is "not built yet": no reason. Adding a supplier on this tab is held for him ("role": permissions.md:107, A43b, an open item for Carson) and opens no sheet.
     const act4 = spies();
     const g = bag({ role: "general_contractor", act: act4, ui: { tab: "suppliers" }, data: data({ book: book({}, GCM) }) });
     (g.pgSupAdd as () => void)();
     (g.pgAdd as () => void)();
-    expect(act4.held.mock.calls.map((c) => c[0])).toEqual([undefined]);
-    expect(act4.openSupAdd).toHaveBeenCalledTimes(1);
+    expect(act4.held.mock.calls.map((c) => c[0])).toEqual(["role", undefined]);
+    expect(act4.openSupAdd).not.toHaveBeenCalled();
+    // A person whose book says `suppliers` opens the sheet (A43b T2).
+    const act5 = spies();
+    const o = bag({ role: "owner_admin", act: act5, ui: { tab: "suppliers" }, data: data({ book: book({}, ALL) }) });
+    (o.pgSupAdd as () => void)();
+    expect(act5.openSupAdd).toHaveBeenCalledTimes(1);
   });
 
   it("a fragment that is not valid percent-encoding names nothing and does not throw", () => {

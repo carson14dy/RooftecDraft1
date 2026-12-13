@@ -6,7 +6,7 @@
 export const t = (english: string): string => english;
 
 /** A fixed sentence with values in it: `{1}`, `{2}` … are filled by `vals`, and the word files hold the sentence with the markers (the shell's pattern rows). */
-export const tp = (english: string, ...vals: Array<string | number>): string => english.replace(/\{(\d)\}/g, (_m, n) => String(vals[Number(n) - 1] ?? ""));
+export const tp = (english: string, ...vals: Array<string | number>): string => english.replace(/\{(\d)#?\}/g, (_m, n) => String(vals[Number(n) - 1] ?? ""));
 
 /** The word-file key of a fixed sentence: "app." and the text's words joined by "-" (at most 90 characters). */
 export function wordKey(english: string): string {

@@ -11,8 +11,11 @@ import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameValues, JOB_TABS, frameTab, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import { gcMayWrite, mayDoAction } from "../access";
-import { changeOrders } from "./co-bag";
+import { applySheets, impactTiles } from "./co-apply";
+import { changeOrders, money, signed } from "./co-bag";
 import type { DecisionView, EntryView, FactView, PageData, ProposalView, WorkOrderView } from "./data";
+import { hiddenCondition } from "./hc-bag";
+import { currentHidden } from "./hc-data";
 import { permitSite } from "./permit-bag";
 import { repinKeys } from "./repin-keys";
 import { type Actions, NO_UI, type UiState } from "./ui";
@@ -402,9 +405,8 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgNoNote: t("Only the Owner or an Admin records No, with a reason."),
   };
 
-  // ---- the change-order card is drawn by ./co-bag.ts (A36b, PR 3); the permit and site cards by ./permit-bag.ts. What is left here is the hidden-condition sheet's title (PR 4 fills that card).
+  // ---- the change-order card is drawn by ./co-bag.ts (A36b, PR 3) with the signed form, the apply and the impact tiles of ./co-apply.ts (PR 4); the hidden condition by ./hc-bag.ts; the permit and site cards by ./permit-bag.ts.
   const installWhen = installHead ? tp("Install dates: {1}, {2}", whenText(installHead), (ENTRY_STATUS[installHead.status]?.() ?? installHead.status).toLowerCase()) : typeof sched === "string" ? t("Not read") : t("No install entry");
-  const empty: Bag = { pgHcTitle: tp("Add what the crew found · {1}", jn) };
 
   // ---- the sheets
   const headOf = (kind: "install" | "delivery"): EntryView | null => entries.find((e) => e.isHead && e.kind === kind) ?? null;
@@ -414,7 +416,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     sign: t("Signing off"), ent: ui.mode === "confirm" ? t("Confirming the date") : t("Adding the entry"), move: t("Moving the install"), wo: t("Publishing the work order"),
     dec: t("Recording the answer"), crew: t("Assigning the crew"), wd: t("Proposing the work day"),
     permit: t("Recording the permit"), check: t("Using City data"), site: t("Recording the site review"),
-    co: t("Sending the change request"), price: t("Setting the customer price"), appr: t("Approving the change order"), ret: t("Returning it"),
+    co: t("Sending the change request"), up: t("Recording the signed form"), ap: t("Applying the change order"), hc: t("Recording what the crew found"), price: t("Setting the customer price"), appr: t("Approving the change order"), ret: t("Returning it"),
   };
   const offLine = !online && sheet && offAct[sheet] ? tp("{1} needs a connection. Nothing was saved.", offAct[sheet]!) : "";
   // PG-82, PG-81 and PG-87 have no message slot of their own: the server's sentence goes in the offline line's place, as on Closeout. The others use their message slot.
@@ -436,11 +438,14 @@ function loaded(i: ProductionInput, head: Head): Bag {
   if (!headOf("delivery")) kinds.push(["delivery", t("Delivery")]);
   const REASON_OPTS: Array<[string, string]> = [["weather", t("Weather")], ["crew", t("Crew")], ["materials", t("Materials")], ["customer", t("Customer")]];
   const ps = permitSite({ role, jn, data, me, online, act, ui, today, installHead, installWhen, stateWord, dayOf, opts, inF });
-  const co = changeOrders({ role, jobId, jn, data, me, online, act, ui, writes, dayOf, stateWord, opts, inF, tabHref });
+  const co = changeOrders({ role, jobId, jn, data, me, online, act, ui, writes, hidden: !!currentHidden(data.hidden), dayOf, stateWord, opts, inF, tabHref });
+  const hc = hiddenCondition({ role, jn, data, ui, act, mayStart: co.bag.pgCoPrep === true, opts, inF });
+  const ap = applySheets({ money, signed, data, ui, online, act, jn, dayOf, opts });
+  const tiles = impactTiles({ role, data, act, tabHref, mayOpen });
   const sheets: Bag = {
-    shp: { PG82: sheet === "sign", PG78: sheet === "ent", PG80: sheet === "wo", PG81: sheet === "dec", PG87: sheet === "crew", PGWD: sheet === "wd", ...ps.shp, ...co.shp },
+    shp: { PG82: sheet === "sign", PG78: sheet === "ent", PG80: sheet === "wo", PG81: sheet === "dec", PG87: sheet === "crew", PGWD: sheet === "wd", ...ps.shp, ...co.shp, ...hc.shp, ...ap.shp },
     shCloseBtn: act.close, shScrim: act.close,
-    pgF: { ...F, scope: "", dates: "" }, pgErr: ui.err, pgBadA: { ...pgBadA, ...co.pgBadA }, pgIn: { ...pgIn, ...ps.pgIn, ...co.pgIn }, pgSaveOff: sheet === "sign" ? saveOff || !signLoaded || !signLoaded.allowed.ok || ui.sha !== signLoaded.factsSha256 : saveOff || !!ui.look?.running || !!ui.check?.running,
+    pgF: { ...F, scope: "", dates: "" }, pgErr: ui.err, pgBadA: { ...pgBadA, ...co.pgBadA, ...hc.pgBadA, ...ap.pgBadA }, pgIn: { ...pgIn, ...ps.pgIn, ...co.pgIn, ...hc.pgIn }, pgSaveOff: sheet === "sign" ? saveOff || !signLoaded || !signLoaded.allowed.ok || ui.sha !== signLoaded.factsSha256 : saveOff || !!ui.look?.running || !!ui.check?.running,
     pgMsg: lineSheet ? "" : ui.msg, pgOffLine: lineSheet ? offLine || ui.msg : offLine,
     // PG-82
     pgSignLabel: ui.busy ? t("Signing") : t("Sign off"),
@@ -470,6 +475,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
       kitF: { date: F.date ?? "", note: F.note ?? "", together: false }, kitTog: {}, kitBad: { date: ui.err.date ? "true" : "false", ddate: "false" }, kitErr: { date: ui.err.date ?? "", ddate: "", reason: ui.err.reason ?? "" },
       kitIn: { date: inF("date"), ddate: inF("ddate"), note: inF("note") }, kitMsg: ui.msg, kitRsSave: act.save, kitOffHold: saveOff, kitOffLine: offLine,
     } : co.kit ?? ps.kit ?? { kitSheetS: false }),
+    ...ap.bag,
   };
 
   return {
@@ -478,7 +484,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgAsOf: !online, pgAsOfText: !online ? asOf : "",
     pgSignTitle: tp("Sign off: ready to start · {1}", jn),
     pgDecGoText: tp("Record a decision for {1}…", crewWord), pgDecTitle: tp("Record {1}'s decision", crewWord), pgDecLegend: tp("What {1} answered", crewWord),
-    ...readiness, pgEnts: ents, ...workOrder, ...crewState, ...workDays, ...empty, ...ps.bag, ...co.bag,
+    ...readiness, pgEnts: ents, ...workOrder, ...crewState, ...workDays, ...ps.bag, ...co.bag, ...hc.bag, ...tiles,
     pgEntAdd: schedules && typeof sched !== "string" && (!headOf("install") || !headOf("delivery")), pgAddGo: () => act.open("ent", { mode: "add", f: { stat: "tentative" } }),
     ...sheets,
   };

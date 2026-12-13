@@ -7,6 +7,7 @@
 import { api, ApiError } from "../../../lib/api";
 import { amountText, parseDay } from "../materials/actions";
 import type { ChangeRequestView, ChangeOrdersBody } from "./co-data";
+import { currentHidden } from "./hc-data";
 import { failed, type Outcome, type SaveEnv } from "./save";
 import type { ApprState, ChangedRow } from "./ui";
 import { t, tp } from "./words";
@@ -82,7 +83,9 @@ export async function runCoSave(env: SaveEnv): Promise<Outcome> {
     switch (ui.sheet) {
       case "co": {
         const err: Record<string, string> = {};
-        const kind = F.kind === "scope" || F.kind === "credit" ? F.kind : null;
+        // The hidden_condition kind goes only with the job's current hidden condition (A36b PR 4); the request names it.
+        const hidden = currentHidden(data.hidden);
+        const kind = F.kind === "scope" || F.kind === "credit" || (F.kind === "hidden_condition" && hidden) ? F.kind : null;
         const reason = clean(F.reason);
         if (!kind) err.kind = t("Choose the kind.");
         if (!reason) err.reason = t("Say why the job changes.");
@@ -106,7 +109,7 @@ export async function runCoSave(env: SaveEnv): Promise<Outcome> {
         if (!lineErr && lines.length === 0) lineErr = t("Enter at least one change line.");
         if (lineErr) err.lines = lineErr;
         if (Object.keys(err).length) return { done: false, err, msg: Object.keys(err).length > 1 ? tp("Fix the {1} marked fields. Nothing was recorded.", Object.keys(err).length) : "" };
-        await api("POST", `/api/projects/${encodeURIComponent(env.jobId)}/change-requests`, { idempotencyKey: key, kind, reason, midInstall: F.mid === "yes", lines });
+        await api("POST", `/api/projects/${encodeURIComponent(env.jobId)}/change-requests`, { idempotencyKey: key, kind, reason, midInstall: F.mid === "yes", lines, ...(kind === "hidden_condition" && hidden ? { hiddenConditionId: hidden.id } : {}) });
         return { done: true, notice: t("Change request sent for pricing and approval.") };
       }
       case "price": {

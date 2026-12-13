@@ -21,6 +21,8 @@ export interface ChangeRequestView {
   kind: RequestKind;
   reason: string;
   midInstall: boolean;
+  /** The hidden condition a hidden_condition request came from; absent on an older read. */
+  hiddenConditionId?: string | null;
   status: RequestStatus;
   /** "unknown" until priced; then the version and its state, never an amount. */
   price: "unknown" | { versionId: string | null; state: string | null };
@@ -48,6 +50,15 @@ export interface ChangeOrderRow {
   newTotal: string;
   lines: Array<{ text: string; cents: string }>;
   acceptedAt: string | null;
+  /** The hash of the change order's document (set when approved) and the signed files returned for it, oldest first (A36b PR 4). */
+  documentSha256?: string | null;
+  returnFiles?: Array<{ id: string; method: string; createdAt: string }>;
+}
+/** One line of what the newest unaccepted change would touch, as the server words its code (the page words it again from `code`). */
+export interface ImpactItemView {
+  area: string;
+  code: string;
+  subject: string;
 }
 /** GET /api/projects/:id/change-orders: `root` is null while the job has no executed agreement. Only the parts this page reads are typed. */
 export interface ChangeOrdersBody {
@@ -55,6 +66,7 @@ export interface ChangeOrdersBody {
   contractVersionId: string | null;
   contractTotal: string | null;
   changes: ChangeOrderRow[];
+  impact?: ImpactItemView[];
 }
 
 /** Which reads the viewer holds the server's key for: the requests with the Production read, the amounts with the Owner's and Admins' payment read. */

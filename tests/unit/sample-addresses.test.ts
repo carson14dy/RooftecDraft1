@@ -91,7 +91,7 @@ describe("sample test build addresses", () => {
 
   it("keeps the defaults the design logic uses", () => {
     for (const [file, job] of Object.entries(DEFAULT_JOB)) {
-      const page = /const PAGE = \{[^}]*defaultJob: '([^']*)'/.exec(read(`app/ui/legacy/${file}.logic.ts`))?.[1];
+      const page = /const PAGE = \{[^}]*defaultJob: '([^']*)'/.exec(read(file === "Project-Production" ? "app/sample/production-design.ts" : `app/ui/legacy/${file}.logic.ts`))?.[1];
       expect(page, file).toBe(job);
     }
     expect(Object.keys(DEFAULT_JOB).sort()).toEqual(Object.keys(PROJECT_TAB).sort());

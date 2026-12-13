@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../../lib/api";
 import { type AccessArea } from "../access";
 import { type ChangeOrdersBody, type ChangeRequestsBody, loadChanges } from "./co-data";
+import { type HiddenBody, loadHidden } from "./hc-data";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
 
 export type { JobHead, Load, OverviewBody };
@@ -208,6 +209,8 @@ export interface PageData {
   /** The job's change requests (the Production read) and, for the Owner and Admins only, its change-order lineage with amounts (A36b). */
   changes: Load<ChangeRequestsBody>;
   changeOrders: Load<ChangeOrdersBody>;
+  /** The job's hidden condition and whether the viewer may report one (the inspection read, A36b PR 4). */
+  hidden: Load<HiddenBody>;
   /** The role's level on each access area (GET /api/me/access); null until read. */
   levels: Record<string, string> | null;
   /** The same answer with each area's partial rights (the Full actions held while the area is not Full); null until read or when it failed. The write controls ask it. */
@@ -224,7 +227,7 @@ export interface PageData {
   readAt: Date | null;
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", readiness: "loading", schedule: "loading", workOrders: "loading", workDays: "loading", crew: "loading", permit: "loading", changes: "loading", changeOrders: "loading", levels: null, access: null, assignedToMe: null, generalContractors: null, readinessGrant: null, crewRecords: null, readAt: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", readiness: "loading", schedule: "loading", workOrders: "loading", workDays: "loading", crew: "loading", permit: "loading", changes: "loading", changeOrders: "loading", hidden: "loading", levels: null, access: null, assignedToMe: null, generalContractors: null, readinessGrant: null, crewRecords: null, readAt: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -287,7 +290,7 @@ export function useProductionData(jobId: string, role: string): { data: PageData
       setData(LOADING);
     }
     if (!opensPage(role)) {
-      set({ head: "denied", overview: "denied", readiness: "denied", schedule: "denied", workOrders: "denied", workDays: "denied", crew: "denied", permit: "denied", changes: "denied", changeOrders: "denied" });
+      set({ head: "denied", overview: "denied", readiness: "denied", schedule: "denied", workOrders: "denied", workDays: "denied", crew: "denied", permit: "denied", changes: "denied", changeOrders: "denied", hidden: "denied" });
       return () => ctl.abort();
     }
     const get = <T,>(path: string) => read(api<T>("GET", `/api/projects/${jobId}${path}`, undefined, ctl.signal));
@@ -314,6 +317,7 @@ export function useProductionData(jobId: string, role: string): { data: PageData
         if (want.permit) void get<PermitBody>("/permit").then((permit) => set({ permit }));
         else set({ permit: "denied" });
         loadChanges(jobId, role, want.permit, ctl.signal, set);
+        loadHidden(jobId, ctl.signal, set);
       });
     if (role === "estimator") {
       void api<{ readinessGrant?: boolean }>("GET", "/api/me", undefined, ctl.signal)

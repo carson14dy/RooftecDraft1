@@ -11,6 +11,7 @@ import type { MemberRole } from "../../../lib/viewer";
 import { centsText } from "../materials/actions";
 import type { Bag } from "../../../ui/runtime";
 import type { ChangeOrderRow, ChangeOrdersBody, ChangeRequestView } from "./co-data";
+import { applyCard } from "./co-apply";
 import { lineCount, requestOf } from "./co-save";
 import type { PageData } from "./data";
 import type { Actions, ApprState, UiState } from "./ui";
@@ -27,6 +28,8 @@ export interface CoCtx {
   ui: UiState;
   /** The Owner, an Admin, or the General contractor on a job the count rule lets him write. */
   writes: boolean;
+  /** A hidden condition is recorded on the job, so PG-83 offers its kind (A36b PR 4). */
+  hidden?: boolean;
   dayOf: (iso: string) => string;
   stateWord: (l: "loading" | "unavailable" | "denied" | "missing", what: string) => string;
   opts: (list: ReadonlyArray<readonly [string, string]>, key: string) => Array<{ label: string; pressed: string; pick: () => void }>;
@@ -61,7 +64,7 @@ export function money(c: string | null | undefined): string {
   const m = c === null || c === undefined ? null : /^(-?)(\d+)$/.exec(c);
   return m ? (m[1] ? "-" : "") + centsText(BigInt(m[2]!)) : t("unknown");
 }
-const signed = (c: string): string => (/^\d+$/.test(c) && c !== "0" ? "+" : "") + money(c);
+export const signed = (c: string): string => (/^\d+$/.test(c) && c !== "0" ? "+" : "") + money(c);
 
 interface Item {
   key: string;
@@ -158,7 +161,7 @@ export function changeOrders(c: CoCtx): CoParts {
       priceLine: owner && open ? tp("{1} sent the scope, quantities and costs. The Owner sets the customer price before approving it.", author ?? t("the preparer")) : "", hasPriceLine: owner && open,
       sentLine: mine && open && req ? tp("Sent for pricing and approval · {1}", c.dayOf(req.createdAt)) : "", hasSent: mine && open,
       gcScope: t("Scope change. No amounts are shown here."), hasGcScope: !owner,
-      approved: "", hasApproved: false, signed: "", hasSigned: false, sendRec: "", hasSendRec: false,
+      approved: "", hasApproved: false, sendRec: "", hasSendRec: false,
       applied, hasApplied: applied !== "", returned, hasReturned: returned !== "", superseded: it.by ? tp("Superseded by change order v{1}.", it.by) : "", hasSuperseded: !live, stale: "", hasStale: false,
       own: canPrice || canApprove || canReturn,
       canPrice, price: () => req && act.open("price", { entId: req.id, f: {} }),
@@ -169,8 +172,10 @@ export function changeOrders(c: CoCtx): CoParts {
         else if (canReturnReq && req) act.open("ret", { entId: req.id, f: { rk: "request" } });
         else if (ver) act.open("ret", { entId: ver.versionId, f: { rk: "version" } });
       },
-      canOpen: false, openHref: "", openLabel: "", canUpload: false, upOff: true, upload: () => {}, canApply: false, applyOff: true, apply: () => {}, canAgain: false, again: () => {},
-      noSend: owner && !!ver && live && (ver.state === "approved" || ver.state === "issued"), hasApplyWhy: false, upWhy: "", applyWhy: [],
+      canOpen: false, openHref: "", openLabel: "", canAgain: false, again: () => {},
+      noSend: owner && !!ver && live && (ver.state === "approved" || ver.state === "issued"),
+      // The signed form and the apply (A36b PR 4): the Owner's and Admins', on an approved or issued change order that is not superseded.
+      ...applyCard({ owner, online, superseded: !live, ver, why: "pg-co-why-" + it.key, act, dayOf: c.dayOf }),
     };
   });
 
@@ -274,7 +279,7 @@ export function changeOrders(c: CoCtx): CoParts {
       pgCoPrep: mayStart, pgCoPrepGo: () => act.open("co", { f: { n: "1" } }), pgCoX: sheet === "co" ? "true" : "false", pgCoContract: contract, pgLin: lin, pgCoCards: cards,
       pgCoPrepNote: note, pgCoPriceNote: t("The Owner sets the customer price before approving it."), pgCoAmendNote: t("It amends the contract and never changes it. The Owner approves every change order before it goes anywhere."),
       // PG-83: a request holds quantities and costs for the Owner's page and the General contractor's alike, and no price.
-      pgCoH: tp("Prepare a change order · {1}", jn), pgCoAmends: amends, pgCoKinds: c.opts([["scope", t("Scope")], ["credit", t("Credit")]], "kind"), pgCoMids: c.opts([["yes", t("Yes")], ["no", t("No")]], "mid"),
+      pgCoH: tp("Prepare a change order · {1}", jn), pgCoAmends: amends, pgCoKinds: c.opts([["scope", t("Scope")], ["credit", t("Credit")], ...(c.hidden ? [["hidden_condition", t("Hidden condition")] as const] : [])], "kind"), pgCoMids: c.opts([["yes", t("Yes")], ["no", t("No")]], "mid"),
       pgCoLines: rows, pgCoGc: true, pgCoAmt: false, pgCoLiveOn: false, pgCoMore: n < 50, pgCoAdd: () => act.field("n", String(n + 1)), pgCoMeasure: c.tabHref("measure"),
       pgCoErrLines: ui.err.lines ?? "", pgCoSave: act.save, pgCoLabel: busy ? t("Sending…") : gc ? t("Send for pricing and approval") : t("Submit the request"),
       // PG-PR

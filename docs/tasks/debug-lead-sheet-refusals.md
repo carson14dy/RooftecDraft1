@@ -18,7 +18,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 |---|---|
 | `npx vitest run tests/unit/a29-lead-writes.test.ts`, before the fix | 14 failed |
 | Same, after the fix | 43 passed |
-| Other checks | See the change note and the session report |
+| `npm run typecheck`; `npm test`; `npm run port:check` (coordinator, branch with main merged, 2026-12-13) | exit 0; 295 files passed, 1 skipped, 5,548 tests passed, 1 expected fail; 131 generated files match the pinned design |
+| `tests/e2e/a29-lead.spec.ts` | not run locally by the coordinator; CI's end-to-end job is the evidence |
 
 ## Exit lines
 None touched.

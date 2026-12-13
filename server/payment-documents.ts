@@ -149,17 +149,42 @@ const payLock = async (c: pg.PoolClient, agreementId: string) => {
   await c.query("select pg_advisory_xact_lock(hashtextextended('pay:' || $1::uuid::text, 0))", [agreementId]);
 };
 
-/** Why a text cannot print on a customer document (the database backstop's two text rules), or null when it can. */
-function backstopProblem(text: string): string | null {
-  if (/simulated/i.test(text)) return 'the word "simulated"';
-  if (/(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/.test(text)) return "a constant ID such as MNY-7";
+/**
+ * The database's text backstop, rule by rule: 018/027's payment_document_guard on document_json and 171's printed_text_internal
+ * CHECK on printed_text apply the same three patterns (copied here from 171; keep them identical). In document_json a free
+ * text's quotes are escaped, so only the last two can fire there; printed_text holds raw text, so all three can.
+ */
+const INTERNAL_KEY =
+  /"(labor|unitPrice|extended|materials|directCost|overhead|margin|floor|impliedMargin|impliedMarginNetOfExcise|excise|overheadOverride|overheadPct|marginPct|laborOverrides|steepAddOns|floorCheck|priceEventIds|reference|capabilityMode|capability_mode|mode)"\s*:/;
+const SIMULATED = /simulated/i;
+const CONSTANT_ID = /(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/;
+
+/**
+ * Why a text cannot print on a customer document, or null when it can. By default every rule of the printed_text CHECK; with
+ * `jsonOnly` the two a document_json can trip (the quoted-key rule cannot fire on escaped JSON text).
+ */
+function backstopProblem(text: string, jsonOnly = false): string | null {
+  if (SIMULATED.test(text)) return 'the word "simulated"';
+  if (CONSTANT_ID.test(text)) return "a constant ID such as MNY-7";
+  if (!jsonOnly && INTERNAL_KEY.test(text)) return 'a quoted internal key such as "margin":';
   return null;
+}
+
+/** The text with every string that would trip the printed_text CHECK replaced by `notSet`; every other value is unchanged. */
+function withoutBackstopText<T>(value: T, notSet: string): T {
+  if (typeof value === "string") return (backstopProblem(value) === null ? value : notSet) as T;
+  if (Array.isArray(value)) return value.map((v) => withoutBackstopText(v, notSet)) as T;
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutBackstopText(v, notSet)])) as T;
+  }
+  return value;
 }
 
 /** Owner-entered text that would print on a payment document: a 409 naming the field, never the database's bare 403. */
 function assertPrintableText(value: string | null | undefined, subject: string, field: string): void {
   if (value === null || value === undefined) return;
-  const problem = backstopProblem(value);
+  // The document_json rules only: a name that trips just the printed-text rule must not stop a payment's receipt (insertDocument prints "not set" for it).
+  const problem = backstopProblem(value, true);
   if (problem === null) return;
   throw new HttpError(409, "required_fields", `${subject} cannot contain ${problem}: it would print on a customer document. Change it there, then try again.`, { missing: [field] });
 }
@@ -325,7 +350,17 @@ async function paperContext(c: pg.PoolClient, a: AgreementRow, contract: bigint,
 async function insertDocument(c: pg.PoolClient, i: InsertDoc): Promise<string> {
   const json = paymentDocumentToCanonical(i.doc);
   const ctx = await paperContext(c, i.agreement, i.contract, i.payerContactId ?? null);
-  const { paper, pdf: bytes } = printPaymentPaper(i.doc, ctx.language, { ...ctx.facts, ...i.extraFacts });
+  const facts: PaymentPaperFacts = { ...ctx.facts, ...i.extraFacts, propertyAddress: printableOrNull(i.extraFacts?.propertyAddress) };
+  let printed = printPaymentPaper(i.doc, ctx.language, facts);
+  // Last line: the paper must never fail the payment. Text that is not a fact (the customer's name, the work address, the tender,
+  // a credit reason, an S49 field) can still trip printed_text_internal; the paper then prints "not set" for exactly that text.
+  // The stored document_json keeps what was entered (its quotes are escaped, so it passes), and the printed text, its
+  // fingerprint and the PDF all come from the same re-render.
+  if (backstopProblem(printed.paper.printedText) !== null) {
+    const notSet = ctx.language === "es" ? "no definido" : "not set";
+    printed = printPaymentPaper(withoutBackstopText(i.doc, notSet), ctx.language, withoutBackstopText(facts, notSet));
+  }
+  const { paper, pdf: bytes } = printed;
   const pdf = Buffer.from(bytes);
   const text = (v: bigint | null) => (v === null ? null : v.toString());
   const { rows } = await c.query<{ id: string }>(

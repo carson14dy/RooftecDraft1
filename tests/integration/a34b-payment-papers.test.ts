@@ -4,7 +4,7 @@ import { buildInvoice, entered, paymentDocumentToCanonical } from "@rooftec/doma
 import { DOCUMENT_WORDING_MANIFEST, fingerprintMatches } from "@rooftec/domain/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { localDay } from "./agreement-helpers";
+import { localDay, seedContact } from "./agreement-helpers";
 import { hasDatabase, type World } from "./helpers";
 import { executedAt, invoice, paymentApiWorld, pay, postSchedule, settled } from "./payment-api-helpers";
 import { asMember, rawSchedule, splitThree } from "./payment-sql-helpers";
@@ -119,6 +119,60 @@ describe.skipIf(!hasDatabase)("A34b: payment papers from the templates", () => {
     const served = await w.fetchBytes(w.ownerA, `/api/payment-documents/${id}/pdf`);
     expect(served.status).toBe(200);
     expect(Buffer.from(served.bytes).equals(PDF)).toBe(true);
+  });
+
+  // A text that trips only printed_text_internal (an internal-looking quoted key; document_json escapes its quotes) must not fail a payment.
+  const TRIP = 'Acme "mode": x';
+  for (const language of ["en", "es"] as const) {
+    it(`${language}: a company, payer or customer name that reads as an internal key prints "not set" and the payment still records`, async () => {
+      const e = await job(language);
+      const was = (await w.pool.query<{ name: string }>("select name from company where id = $1", [w.companyA])).rows[0]!.name;
+      const payer = await seedContact(w, w.companyA, e.projectId, TRIP, "payer");
+      await w.pool.query("update company set name = $2 where id = $1", [w.companyA, TRIP]);
+      // The signer's name is the contact's name when the agreement was prepared; set it as it would read had the contact carried the text then.
+      // (The table is append-only; the owner's pool lifts its triggers for this one backdated seed.)
+      await w.pool.query("alter table agreement_signer disable trigger user");
+      try {
+        await w.pool.query("update agreement_signer set display_name = $2 where agreement_id = $1", [e.agreementId, TRIP]);
+        await w.pool.query("alter table agreement_signer enable trigger user");
+        const p = await pay(w, e.agreementId, settled("3000.00", "deposit", await localDay(w), { payerContactId: payer.projectContactId }));
+        expect(p.status, JSON.stringify(p.body)).toBe(201);
+        const printed = (await row(p.body.receipt.id)).printed_text!;
+        const notSet = language === "es" ? "no definido" : "not set";
+        expect(printed).not.toMatch(/"mode"/);
+        expect(printed).toContain(notSet);
+        expect(printed).toContain("$3,000.00");
+        expect(await textOf(p.body.receipt.pdfUrl)).not.toContain('"mode"');
+        const fp = printed.match(/[0-9a-f]{64}/)![0];
+        expect(fingerprintMatches(printed, fp, sha)).toBe(true);
+        expect((await w.pool.query("select 1 from payment_event where id = $1", [p.body.payment.id])).rowCount).toBe(1);
+        // The same texts reach an invoice's printed text only as "not set" too.
+        const inv = await invoice(w, e.agreementId, "progress");
+        expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+        expect((await row(inv.body.document.id)).printed_text).not.toMatch(/"mode"/);
+      } finally {
+        await w.pool.query("alter table agreement_signer enable trigger user");
+        await w.pool.query("update company set name = $2 where id = $1", [w.companyA, was]);
+      }
+    });
+  }
+
+  it("a tender or credit reason that reads as an internal key still records and prints \"not set\" in its place", async () => {
+    const e = await job("en");
+    const inv = await invoice(w, e.agreementId, "deposit");
+    expect(inv.status).toBe(201);
+    const p = await pay(w, e.agreementId, settled("3000.00", "deposit", await localDay(w), { tender: 'Check "mode": x' }));
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
+    const receipt = (await row(p.body.receipt.id)).printed_text!;
+    expect(receipt).not.toMatch(/"mode"/);
+    expect(receipt).toMatch(/not set/);
+    expect(fingerprintMatches(receipt, receipt.match(/[0-9a-f]{64}/)![0], sha)).toBe(true);
+    const memo = await w.request(w.ownerA, "POST", `/api/payment-documents/${inv.body.document.id}/credit-memos`, { idempotencyKey: key("credit"), amount: "100.00", reason: 'Fix "mode": x' });
+    expect(memo.status, JSON.stringify(memo.body)).toBe(201);
+    const memoText = (await row(memo.body.document.id)).printed_text!;
+    expect(memoText).not.toMatch(/"mode"/);
+    expect(memoText).toMatch(/not set/);
+    expect(fingerprintMatches(memoText, memoText.match(/[0-9a-f]{64}/)![0], sha)).toBe(true);
   });
 
   it("the Spanish money-paper link refusal is unchanged", async () => {

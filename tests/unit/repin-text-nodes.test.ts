@@ -138,6 +138,16 @@ const BOARDS: Board[] = [
     holes: ["pgAsOfText", "pgDecGoText", "pgVersionNote", "pgLienNote", "pgStaleLine", "pgWoPublishLine", "pgDecTitle", "pgDecLegend", "pgNoNote", "pgCoPriceNote", "pgCoAmendNote", "pgWdCountNote", "pgSignTitle", "pgHcTitle"],
     lone: ["Only a day Carson accepts counts toward the lien date."],
   },
+  {
+    // A37 re-pin (coordinator, 2026-12-13): the "As of 10:12 am" stamp (offline only), the stale-edit line in the seven sheets, the follow-up's due date and the close
+    // sheet's "Mon Dec 14" sentence (each holds the follow-up person's name too), the sample job P-1032 in five headings, the review request's sample contact
+    // ("Lee Novak · (605) 555-0132", which the page fills with "unknown" or nothing for a role that must not see it), and the sentences that name the Owner
+    // ("Carson", "Carson, Allen and Sales") or the customer ("Lee"). The two job links are attributes (no wrapper). The stamp and the sheets are not drawn in
+    // the sample, so only the source and the CSS guards see them.
+    file: "Project-Closeout",
+    holes: ["pgAsOfText", "pgStaleLine", "pgFuDue", "pgCloseNote", "pgTrioTitle", "pgWkTitle", "pgRvTitle", "pgClTitle", "pgRvTo", "pgCertNote", "pgFuNote", "pgCallTitle"],
+    lone: [],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {

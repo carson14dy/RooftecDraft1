@@ -248,6 +248,10 @@ async function commissionBasis(c: pg.PoolClient, projectId: string) {
   return { basis: b.source, profit: maybeView(b.profit, (v) => v.toString()), line: b.line };
 }
 
+async function jobHasSeller(c: pg.PoolClient, projectId: string): Promise<boolean> {
+  return (await c.query("select 1 from project where id = $1 and sold_by is not null", [projectId])).rowCount === 1;
+}
+
 export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?: unknown): void {
   api.get("/projects/:id/closeout", route("closeout.read", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
@@ -292,7 +296,8 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
           : null,
         callbacks: callbacks.map((k) => ({ id: k.id, status: k.status, nextAction: k.next_action, createdAt: k.created_at.toISOString() })),
         closeAllowed: close.ok ? { ok: true } : { ok: false, reasons: reasons(close.codes) },
-        commission: canSeeCommission(actor) ? await commissionBasis(c, project.id) : null,
+        // W52: Owner/Admin only. Whether the job has a seller, so the page can say closing trues up his commission. No name, no amount.
+        commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), hasSeller: await jobHasSeller(c, project.id) } : null,
         money: s === null || !can(actor, "payment.read") ? null : { contract: formatDollars(s.contract), collected: formatDollars(s.collected), outstanding: formatDollars(s.outstanding) },
         note: "Paid status is tracked separately.",
       },

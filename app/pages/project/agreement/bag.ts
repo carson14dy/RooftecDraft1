@@ -97,6 +97,12 @@ function spanishHeld(page: AgreementPage): boolean {
   return page.salesLanguage === "es" || (!!a && (a.salesLanguage === "es" || a.paper.some((p) => p.language === "es")));
 }
 
+/** The page is still reading: the job's head or the agreement (a read that has ended, whatever it answered, is not waiting). The loading line shows while this is true. */
+export const agreementWaiting = (d: Pick<PageData, "head" | "agreement">): boolean => d.head === "loading" || d.agreement === "loading";
+
+/** The Owner's or an Admin's company read failed: the identity sheet's Save is held, and the page offers Retry. Only a read that ended in a failure counts (not loading, not skipped). */
+export const companyReadFailed = (d: Pick<PageData, "company">): boolean => d.company === "unavailable";
+
 /** Every key of the page with its quiet value: off, empty or a no-op. A state overrides what it draws. */
 function quiet(): Bag {
   const s50 = { ver: "", until: "", name0: "", rel0: [], rel1: [], paper: [], own: [], warn: false, elec: false, preview: "#", label: "", storm: [], ins: [] };
@@ -180,7 +186,7 @@ function loaded(i: AgreementInput, head: Exclude<PageData["head"], string>, page
     kitFrTabsList: JOB_TABS.filter(([k]) => mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, jobId) }, "agreement", [])),
     ...(o ? {} : { kitFrTrack: [], kitFrStepName: "" }),
   };
-  const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, ...repinKeys(head.jobNumber, typeof page === "string" ? null : page.rulesPack.version) };
+  const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, ...repinKeys(head.jobNumber, typeof page === "string" ? null : page.rulesPack.version, typeof page === "string" ? null : { zone: page.agreement?.timeZone ?? page.company.timeZone, quoteNumber: page.eligibleVersions.at(-1)?.number ?? null }) };
   // The agreement page is still being read: the frame and nothing under it (unknown is not "no agreement").
   if (page === "loading" || typeof page === "string") return common;
   return { ...common, ...body(i, page, head) };

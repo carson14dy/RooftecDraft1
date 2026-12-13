@@ -13,7 +13,7 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Agreement"
 import type { Bag } from "../../../ui/runtime";
 import { retireJob, type JobHead as RetireHead } from "../overview/data";
 import { RETIRE_REASONS } from "../overview/bag";
-import { type Actions, agreementBag, NO_UI, type UiState } from "./bag";
+import { type Actions, agreementBag, agreementWaiting, companyReadFailed, NO_UI, type UiState } from "./bag";
 import { useAgreementData } from "./data";
 import { type FileLike, type HandoffOutcome, type Outcome, planSheet, runApprove, runHandoff, runMarkSent, runPreview, runSheet } from "./save";
 import { SendPanel } from "./Send";
@@ -57,7 +57,7 @@ const sizeText = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toF
 export function Agreement({ office, jobId, role }: { office: Bag; jobId: string; role: MemberRole }) {
   const navigate = useNavigate();
   const online = useOnline();
-  const { data, reload } = useAgreementData(jobId, role);
+  const { data, reload, reloadCompany } = useAgreementData(jobId, role);
   // The clock is read only after mount, so the server's render and the first client render match.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -281,7 +281,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
     send("preview");
   };
 
-  const waiting = data.agreement === "loading" && data.head !== "loading";
+  const waiting = agreementWaiting(data);
   const headRow = typeof data.head === "string" ? null : data.head;
   const agreementRead = typeof data.agreement === "string" ? null : data.agreement;
   // Move to Lost & Dead is the job's own retire (POST /api/projects/:id/retire), asked for with the shared Retire dialog.
@@ -305,6 +305,16 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
         <p className="kit-p" role="status">
           {t("Loading the agreement…")}
         </p>
+      ) : null}
+      {companyReadFailed(data) ? (
+        <div className="kit-alert" role="alert">
+          <p>{t("The company record could not be read, so the company identity cannot be saved yet.")}</p>
+          <div className="kit-row">
+            <button type="button" className="kit-act sv-f" onClick={reloadCompany}>
+              {t("Retry")}
+            </button>
+          </div>
+        </div>
       ) : null}
       {sending && agreementRead && now ? (
         <SendPanel

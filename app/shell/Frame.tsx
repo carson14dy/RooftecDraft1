@@ -10,6 +10,7 @@ import { Symbols } from "../ui/generated/_shell/Symbols";
 import { cat, type Bag } from "../ui/runtime";
 import { Foot } from "./Foot";
 import { Header } from "./Header";
+import { JobTabsFocus } from "./JobTabsFocus";
 import { Nav } from "./Nav";
 import { Popups } from "./popups/Popups";
 import { Rail } from "./Rail";
@@ -34,6 +35,7 @@ export function OfficeFrame({ bag, children, after }: { bag: Bag; children: Reac
         </div>
       </div>
       <Popups bag={bag} />
+      <JobTabsFocus />
       {after}
     </>
   );

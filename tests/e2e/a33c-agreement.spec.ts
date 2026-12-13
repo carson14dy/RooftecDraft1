@@ -258,6 +258,45 @@ test("the Owner edits the company identity and voids a prepared agreement", asyn
   }
 });
 
+test("the page says it is loading while the job head is read, and a failed company read offers Retry that reads only the company", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 9);
+  try {
+    // The job head is held back: the loading line shows with the frame (the agreement read alone no longer decides it).
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(new RegExp(`/api/projects/${firstId}$`), async (route) => {
+      await held;
+      await route.continue();
+    });
+    // The company read fails once with a 500; the Retry reads it again.
+    let companyReads = 0;
+    await page.route("**/api/company", async (route) => {
+      companyReads += 1;
+      if (companyReads === 1) await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) });
+      else await route.continue();
+    });
+    await page.goto(`/projects/${firstId}/agreement`);
+    await expect(page.getByRole("status").filter({ hasText: "Loading the agreement…" })).toBeVisible();
+    release();
+    await expect(page.getByRole("heading", { name: "Signers" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Loading the agreement…" })).toHaveCount(0);
+    const alert = page.getByRole("alert").filter({ hasText: "The company record could not be read" });
+    await expect(alert).toBeVisible();
+    // Save is held while the read is down.
+    await page.getByRole("button", { name: "Edit the company identity" }).click();
+    await expect(page.getByText("The company record could not be read, so Save is held.")).toBeVisible();
+    await page.getByRole("button", { name: "Close the company identity" }).click();
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(alert).toHaveCount(0);
+    await expect.poll(() => companyReads).toBe(2);
+    await page.getByRole("button", { name: "Edit the company identity" }).click();
+    await expect(page.getByText("The company record could not be read, so Save is held.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("the General contractor reads the agreement with no amount and no button", async ({ browser }) => {
   const g = await signedIn(browser, gc, 5);
   try {

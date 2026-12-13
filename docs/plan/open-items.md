@@ -501,4 +501,6 @@ Open items from the payment papers (docs/tasks/A34b.md, PR 199). Carson decides;
 - **Spanish fill words and date format (Carson):** who signs them off ("no definido", the date format).
 - **Payment reminder and credit memo Part B (Carson):** both stay out of A34b.
 - **Credit memo balance-before clamp (coordinator, NIT):** an earlier overpayment clamps to $0.00 in the balance before; `refundFollows` carries it. Left as is.
+- **Invoice length (Carson):** the template invoice runs to two pages (the old line paper was one); the footer counts "page n of N".
+- **Backstop case folding (coordinator, known limit):** the server's `/simulated/i` and PostgreSQL's `~*` can differ on non-ASCII case folding; an exotic spelling could still fail the database check. Not seen in practice.
 - **Typed value matches the backstop (Carson):** a typed value that matches the backstop (the word "simulated", or a constant-ID-shaped string such as "LAB-12") prints "not set" on a paper of record in its place. The printed-text backstop in `server/payment-documents.ts` (`printWithoutInternalText`) and migration 171 keep it so; Carson decides whether a typed value should be allowed to print as typed.

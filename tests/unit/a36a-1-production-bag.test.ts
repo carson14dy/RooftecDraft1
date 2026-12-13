@@ -352,6 +352,16 @@ describe("the work days card", () => {
     expect([readOnly.pgWdAsk, readOnly.pgWdDrop]).toEqual([false, false]);
   });
 
+  it("says a returned day only when the newest proposal is the returned one (the read is newest first)", () => {
+    const p = WORK_DAYS.proposals[0]!;
+    const ret = { ...p, id: "pr-a", status: "returned" as const, reason: "Not the day we worked", decidedAt: AT };
+    const acc = { ...p, id: "pr-b", status: "accepted" as const, decidedAt: AT };
+    const wdr = { ...p, id: "pr-c", status: "withdrawn" as const };
+    expect(live("owner_admin", { workDays: { proposals: [acc, ret] } }).pgWdHasBack).toBe(false);
+    expect(live("owner_admin", { workDays: { proposals: [wdr, ret] } }).pgWdHasBack).toBe(false);
+    expect(live("owner_admin", { workDays: { proposals: [ret, acc] } }).pgWdBack).toContain("Not the day we worked");
+  });
+
   it("says a returned day with the Owner's reason, and keeps the Project manager and Sales read-only", () => {
     const back = live("owner_admin", { workDays: { proposals: [{ ...WORK_DAYS.proposals[0]!, status: "returned", reason: "Not the day we worked", decidedAt: AT }] } });
     expect(back.pgWdBack).toBe("The Owner returned the proposed day Dec 11, 2026: Not the day we worked");

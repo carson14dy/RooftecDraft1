@@ -5,7 +5,7 @@
 import { api, ApiError, noAnswer } from "../../../lib/api";
 import { parseDay } from "../materials/actions";
 import type { EntryView, PageData, WorkOrderView } from "./data";
-import type { UiState } from "./ui";
+import { NO_UI, type UiState } from "./ui";
 import { t, tp } from "./words";
 
 export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean };
@@ -212,6 +212,17 @@ export async function press(p: Press): Promise<Outcome | null> {
   } finally {
     p.busy.current = false;
   }
+}
+
+/**
+ * What an answer does to the page's sheet state. `live` is true while the sheet the press was made on is still the open one: an answer for a sheet that was closed (Escape) or
+ * replaced changes nothing. A press that sent nothing (null: another press was running) only clears the busy flag, so Save is never left dead.
+ */
+export function afterAnswer(u: UiState, o: Outcome | null, live: boolean): UiState {
+  if (!live) return u;
+  if (!o) return { ...u, busy: false };
+  if (o.done) return NO_UI;
+  return { ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" };
 }
 
 export interface PressAct extends Press {

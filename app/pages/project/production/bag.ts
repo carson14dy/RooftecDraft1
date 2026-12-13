@@ -377,7 +377,8 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const wd = data.workDays;
   const proposals: ProposalView[] = typeof wd === "string" ? [] : wd.proposals;
   const open = proposals.find((p) => p.status === "open") ?? null;
-  const returned = !open ? (proposals.find((p) => p.status === "returned") ?? null) : null;
+  // The read is newest first: the line shows only while the newest proposal is the returned one (a later accepted or withdrawn one answers it).
+  const returned = !open && proposals[0]?.status === "returned" ? proposals[0] : null;
   const wdBack = typeof wd === "string" ? stateWord(wd, t("the work days")) : returned ? (returned.reason ? tp("The Owner returned the proposed day {1}: {2}", dayText(returned.day), returned.reason) : tp("The Owner returned the proposed day {1}.", dayText(returned.day))) : "";
   const canPropose = gc && gcMayWrite(data) && typeof wd !== "string";
   const workDays: Bag = {

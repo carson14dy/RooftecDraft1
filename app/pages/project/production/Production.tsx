@@ -15,7 +15,7 @@ import type { Bag } from "../../../ui/runtime";
 import { keyFor, type KeyBook } from "../materials/actions";
 import { type Actions, NO_UI, productionBag } from "./bag";
 import { useProductionData } from "./data";
-import { press, pressAct, runCrewEnd, runSave, runWorkDayWithdraw } from "./save";
+import { afterAnswer, press, pressAct, runCrewEnd, runSave, runWorkDayWithdraw } from "./save";
 import { type UiState } from "./ui";
 import { t } from "./words";
 
@@ -72,12 +72,15 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
   const keys = useRef<KeyBook>(new Map());
   // One press at a time: a second press while one runs sends nothing (the sheets' Save and the two controls with no sheet).
   const busy = useRef(false);
+  // Which sheet is open: a new number when a sheet opens or closes, so a save's late answer can tell whether its sheet is still the open one.
+  const sheetId = useRef(0);
   const lastJob = useRef(jobId);
   useEffect(() => {
     if (lastJob.current === jobId) return;
     lastJob.current = jobId;
     key.current = newKey();
     keys.current = new Map();
+    sheetId.current += 1;
     setUi(NO_UI);
   }, [jobId]);
   const zone = timeZone ?? "America/Chicago";
@@ -90,10 +93,14 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
       notice: say,
       open: (sheet, init) => {
         key.current = newKey();
+        sheetId.current += 1;
         const { f, ...rest } = init ?? {};
         setUi({ ...NO_UI, ...rest, sheet, f: f ?? {} });
       },
-      close: () => setUi(NO_UI),
+      close: () => {
+        sheetId.current += 1;
+        setUi(NO_UI);
+      },
       field: (k, v) => {
         key.current = newKey();
         setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "" }));
@@ -102,21 +109,28 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
       save: () => {
         const cur = uiRef.current;
         if (!cur.sheet || !today) return;
+        // The sheet this press was made on: an answer that comes back after it was closed or replaced must not touch the one open now.
+        const sent = sheetId.current;
         setUi((u) => ({ ...u, busy: true, msg: "" }));
         void press({ what: WHAT[cur.sheet]?.() ?? "", online: onlineRef.current, busy, run: () => runSave({ jobId, ui: cur, data: dataRef.current, today, key: key.current, role, me }) }).then((o) => {
-          if (!o) return;
+          // Read once, when the answer arrives: the updater below runs later.
+          const live = sheetId.current === sent;
+          if (!o) {
+            setUi((u) => afterAnswer(u, o, live));
+            return;
+          }
           if (o.done) {
-            key.current = newKey();
-            setUi(NO_UI);
+            if (live) key.current = newKey();
+            setUi((u) => afterAnswer(u, o, live));
             say(o.notice);
             reload();
             return;
           }
           // A refusal that says the record moved ends the intent: the next press is a new one on the new read.
-          if (o.reload) key.current = newKey();
-          setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" }));
+          if (o.reload && live) key.current = newKey();
+          setUi((u) => afterAnswer(u, o, live));
           if (o.reload) reload();
-          const first = o.err ? Object.keys(o.err).find((k) => o.err![k]) : undefined;
+          const first = o.err && live ? Object.keys(o.err).find((k) => o.err![k]) : undefined;
           if (first) setTimeout(() => document.getElementById("pg-f-" + first)?.focus(), 0);
         });
       },
@@ -139,8 +153,10 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
     syncModal(false);
     document.getElementById(FOCUS[sheetKey] ?? "pg-82-h")?.focus();
     const keydown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setUi(NO_UI);
-      else if (e.key === "Tab") trapTab(e, false);
+      if (e.key === "Escape") {
+        sheetId.current += 1;
+        setUi(NO_UI);
+      } else if (e.key === "Tab") trapTab(e, false);
     };
     document.addEventListener("keydown", keydown);
     return () => {

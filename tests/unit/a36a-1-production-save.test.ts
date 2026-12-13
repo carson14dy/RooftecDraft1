@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LOADING, type EntryView, type PageData, type WorkOrderView } from "../../app/pages/project/production/data";
 import {
-  press, pressAct, runCrewEnd, runSave, runWorkDayDecision, runWorkDayWithdraw, type SaveEnv,
+  afterAnswer, press, pressAct, runCrewEnd, runSave, runWorkDayDecision, runWorkDayWithdraw, type SaveEnv,
 } from "../../app/pages/project/production/save";
 import { NO_UI, type UiState } from "../../app/pages/project/production/ui";
 
@@ -260,5 +260,25 @@ describe("the press guards", () => {
     await pressAct(off);
     expect(calls).toEqual([]);
     expect(off.said).toEqual(["Signing off needs a connection. Nothing was saved."]);
+  });
+});
+
+describe("an answer comes back to the page (afterAnswer)", () => {
+  const sending: UiState = { ...NO_UI, sheet: "wd", busy: true, f: { day: "Dec 11" }, msg: "" };
+
+  it("a press that sent nothing because another was running clears the busy flag and keeps the sheet", () => {
+    expect(afterAnswer(sending, null, true)).toEqual({ ...sending, busy: false });
+  });
+
+  it("a saved answer closes the sheet and a refusal shows under it with the busy flag cleared", () => {
+    expect(afterAnswer(sending, { done: true, notice: "ok" }, true)).toEqual(NO_UI);
+    expect(afterAnswer(sending, { done: false, err: { day: "Enter the day." }, msg: "Nope" }, true)).toEqual({ ...sending, busy: false, err: { day: "Enter the day." }, msg: "Nope" });
+  });
+
+  it("an answer for a sheet that is no longer the open one changes nothing", () => {
+    const newer: UiState = { ...NO_UI, sheet: "crew" };
+    expect(afterAnswer(newer, { done: true, notice: "ok" }, false)).toBe(newer);
+    expect(afterAnswer(newer, { done: false, msg: "Nope" }, false)).toBe(newer);
+    expect(afterAnswer(newer, null, false)).toBe(newer);
   });
 });

@@ -16,6 +16,9 @@ export interface PaperWords {
   readonly notRecorded: string;
   /** The storm and insurance answers when nobody has answered. */
   readonly unknown: string;
+  /** A33c1: the storm and insurance answers when somebody has answered. */
+  readonly yes: string;
+  readonly no: string;
   /** An empty list's line under "work not included". */
   readonly noneListed: string;
   readonly ownerCheck: Readonly<Record<OwnerCheckSource, string>>;
@@ -66,6 +69,8 @@ const EN: PaperWords = {
   notSet: "not set",
   notRecorded: "not recorded",
   unknown: "unknown",
+  yes: "yes",
+  no: "no",
   noneListed: "None listed.",
   ownerCheck: { county_record: "county record", deed: "deed", owner_statement: "owner's statement" },
   squares: "squares",
@@ -97,6 +102,8 @@ const ES: PaperWords = {
   notSet: "sin definir", // [T] "Calendario de pagos: sin definir"; [W] "not set"
   notRecorded: "no registrado", // [W] "not recorded"
   unknown: "desconocido", // [T] section 15, 'Una respuesta de "desconocido"'; [W] "unknown"
+  yes: "sí", // [W] patterns.yes
+  no: "no", // [W] patterns.no
   noneListed: "Ninguno.", // [T] section 3, the same paper's line for an empty list ("Extras. Ninguno.") (assumption, listed)
   ownerCheck: { county_record: "registro del condado", deed: "escritura", owner_statement: "declaración del propietario" }, // [W] "County record", "Deed", "Owner's statement", lower case
   squares: "cuadros", // [T] 'Un "cuadro" son 100 pies cuadrados'; [W] "squares"

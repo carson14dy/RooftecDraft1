@@ -8,6 +8,7 @@
 export { CONSTANTS_VERSION } from "./constants.client.generated";
 export * from "./agreement";
 export * from "./agreement-gate";
+export * from "./agreement-answers";
 export * from "./agreement-document";
 export * from "./agreement-words";
 export * from "./agreement-contract";

@@ -17,10 +17,13 @@ import { type Maybe, known, unknown } from "./unknown";
 //     signer, phone, email, display name, the job number, the warranty years) are passed in; class (c) values (nothing records them
 //     yet) print "not set" (unknown is not zero, invariant 6), and the blocks that need a source nothing has do not print.
 //   - The transaction date and the cancel-by date are written at execution: a blank to be filled, as the paper always had.
-//   - The storm and insurance answers are not recorded on the job (A33c): they print "unknown". "Unknown counts as yes" for the storm
-//     notice stays as the draft words it (listed for counsel); `stormNoticeRequired` is the same noticesRequired result the notice uses.
+//   - The storm and insurance answers are the ones the agreement stored at prepare (A33c1); with no answer they print "unknown".
+//     "Unknown counts as yes" for the storm notice stays as the draft words it (listed for counsel); `stormNoticeRequired` is the same
+//     noticesRequired result the notice uses. `insurance_funded` stays false: see the note at its line.
 //   - The fingerprint is the hash of exactly the printed text. The page numbers are not in it: the PDF footer carries them.
 //   - No constant ID prints; an unset constant reads "not set".
+
+const answerWord = (a: boolean | null, w: { yes: string; no: string; unknown: string }) => (a === true ? w.yes : a === false ? w.no : w.unknown);
 
 const BLANK = "____________________";
 
@@ -47,6 +50,9 @@ export interface ContractPaperInput {
   readonly warrantyYears: number | null;
   /** noticesRequired(...).kinds includes the storm notice. */
   readonly stormNoticeRequired: boolean;
+  /** A33c1: the stored answers, true yes, false no, null unknown. Omitted: unknown. */
+  readonly stormAnswer?: boolean | null;
+  readonly insuranceAnswer?: boolean | null;
   /** SHA-256 hex of a text; the caller owns the hash so this file stays pure. */
   readonly hash: (text: string) => string;
 }
@@ -195,8 +201,10 @@ export function contractData(i: ContractPaperInput): TemplateData {
     disposal_treatment: NOT_SET,
     warranty_term: i.warrantyYears === null ? NOT_SET : `${i.warrantyYears} ${i.warrantyYears === 1 ? w.year : w.years}`,
     manufacturer_registration: NOT_SET,
-    storm_answer: w.unknown,
-    insurance_answer: w.unknown,
+    storm_answer: answerWord(i.stormAnswer ?? null, w),
+    insurance_answer: answerWord(i.insuranceAnswer ?? null, w),
+    // Left false (A33c1, open item): the template prints "the insurance-funded job addendum, signed with this agreement, is part of this
+    // agreement" under this flag, and the app stores no D03 addendum to sign. A "yes" answer is not a job marked insurance-funded.
     insurance_funded: false,
     storm_notice_required: i.stormNoticeRequired,
     selection_sheet: false,

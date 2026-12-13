@@ -21,6 +21,10 @@ import {
   entered,
   fingerprintMatches,
   noticesRequired,
+  parseAgreementAnswer,
+  answerText,
+  answerOfColumn,
+  columnOfAnswer,
   parseTemplate,
   quoteFromSnapshot,
   settingsFromConstants,
@@ -401,5 +405,44 @@ describe("round 1: carried-over terms and the work-not-included and ownership li
     const p = contractPaper(paperIn(quoteWith(), { ownerCheck: null }, { ownerCheck: null }));
     expect(p.text).toContain("- Ownership checked: not recorded\n");
     expect(p.text).not.toContain("not recorded on");
+  });
+});
+
+// A33c1: the storm and insurance answers the prepared agreement stores print on the contract; no answer prints "unknown", as before.
+describe("A33c1: the storm and insurance answers", () => {
+  const ANSWERS: Array<[boolean | null, boolean | null]> = [
+    [true, true], [true, false], [true, null], [false, true], [false, false], [false, null], [null, true], [null, false], [null, null],
+  ];
+  const word = (a: boolean | null) => (a === true ? "yes" : a === false ? "no" : "unknown");
+  it("the parser reads yes, no, unknown and absent, and refuses the rest", () => {
+    expect(parseAgreementAnswer("yes")).toEqual({ ok: true, value: true });
+    expect(parseAgreementAnswer("no")).toEqual({ ok: true, value: false });
+    expect(parseAgreementAnswer("unknown")).toEqual({ ok: true, value: null });
+    expect(parseAgreementAnswer(undefined)).toEqual({ ok: true, value: null });
+    for (const bad of ["Yes", "true", "", true, 1, {}]) expect(parseAgreementAnswer(bad), String(bad)).toEqual({ ok: false });
+    expect([true, false, null].map(answerText)).toEqual(["yes", "no", "unknown"]);
+    expect([true, false, null].map(columnOfAnswer)).toEqual(["yes", "no", null]);
+    expect(["yes", "no", null].map(answerOfColumn)).toEqual([true, false, null]);
+  });
+  it("the storm notice is needed unless both answers are no", () => {
+    for (const [storm, insurance] of ANSWERS) {
+      expect(noticesRequired({ storm, insurance }).kinds.includes("storm_notice"), `${storm} ${insurance}`).toBe(!(storm === false && insurance === false));
+    }
+  });
+  it("each combination prints on the contract, in both languages", () => {
+    for (const [storm, insurance] of ANSWERS) {
+      const en = contractPaper(paperIn(quoteWith(), { stormAnswer: storm, insuranceAnswer: insurance, stormNoticeRequired: noticesRequired({ storm, insurance }).kinds.includes("storm_notice") })).text;
+      expect(en).toContain(`Is this work to repair storm damage? ${word(storm)}\n`);
+      expect(en).toContain(`Is insurance paying for any of this work? ${word(insurance)}\n`);
+    }
+    const es = (a: boolean | null) => (a === true ? "sí" : a === false ? "no" : "desconocido");
+    const text = contractPaper(paperIn(quoteWith(), { language: "es", stormAnswer: true, insuranceAnswer: false })).text;
+    expect(text).toContain(`¿Este trabajo es para reparar daños por tormenta? ${es(true)}`);
+    expect(text).toContain(`¿El seguro paga alguna parte de este trabajo? ${es(false)}`);
+  });
+  it("no answer is the same paper as unknown, and insurance_funded stays false", () => {
+    const none = contractPaper(paperIn());
+    expect(contractPaper(paperIn(quoteWith(), { stormAnswer: null, insuranceAnswer: null })).text).toBe(none.text);
+    expect(contractPaper(paperIn(quoteWith(), { stormAnswer: true, insuranceAnswer: true })).data).toMatchObject({ insurance_funded: false });
   });
 });

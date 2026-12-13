@@ -44,6 +44,10 @@ import {
   type NoticePaper,
   noticePaper,
   noticesRequired,
+parseAgreementAnswer,
+answerOfColumn,
+answerText,
+columnOfAnswer,
   paperLanguageFor,
   paperWords,
   paymentScheduleSet,
@@ -184,6 +188,9 @@ export interface AgreementRow {
   voided_by: string | null;
   voided_at: string | null;
   revision: number;
+  /** A33c1: 'yes' or 'no'; null is unknown. Set at prepare and never changed. */
+  storm_answer: "yes" | "no" | null;
+  insurance_answer: "yes" | "no" | null;
 }
 
 export const AGREEMENT_SELECT = `
@@ -197,7 +204,8 @@ export const AGREEMENT_SELECT = `
          a.hold_override_reason, a.hold_released_by, ${ISO_US("a.cancellation_sent_at")} as cancellation_sent_at,
          ${ISO_US("a.cancellation_received_at")} as cancellation_received_at, a.cancellation_method, a.cancellation_postmark_unreadable, a.cancellation_note,
          to_char(a.refund_due_by, 'YYYY-MM-DD') as refund_due_by, a.cancelled_by, ${ISO_US("a.cancelled_at")} as cancelled_at,
-         a.void_reason, a.voided_by, ${ISO_US("a.voided_at")} as voided_at, a.revision
+         a.void_reason, a.voided_by, ${ISO_US("a.voided_at")} as voided_at, a.revision,
+         a.storm_answer, a.insurance_answer
     from agreement a`;
 
 export async function getAgreement(c: pg.PoolClient, id: string): Promise<AgreementRow> {
@@ -281,6 +289,15 @@ interface PrepareInput {
   readonly signers: readonly { readonly projectContactId: string; readonly relationship: SignerRelationship }[];
   readonly paperOfRecord: PaperOfRecord;
   readonly ownerCheck: { readonly source: OwnerCheckSource; readonly on: string } | null;
+  /** A33c1: the storm and insurance answers (true yes, false no, null unknown), kept on the agreement at prepare. */
+  readonly storm: boolean | null;
+  readonly insurance: boolean | null;
+}
+
+function answerField(b: Record<string, unknown>, name: "stormAnswer" | "insuranceAnswer"): boolean | null {
+  const r = parseAgreementAnswer(b[name]);
+  if (!r.ok) throw new HttpError(400, "invalid", `${name} is "yes", "no" or "unknown" (or left out, which is unknown).`);
+  return r.value;
 }
 
 function parsePrepare(b: Record<string, unknown>): PrepareInput {
@@ -297,7 +314,7 @@ function parsePrepare(b: Record<string, unknown>): PrepareInput {
     const o = obj(b.ownerCheck);
     ownerCheck = { source: oneOf(o, "source", OWNER_CHECK_SOURCES), on: dayField(o, "on")! };
   }
-  return { signers, paperOfRecord, ownerCheck };
+  return { signers, paperOfRecord, ownerCheck, storm: answerField(b, "stormAnswer"), insurance: answerField(b, "insuranceAnswer") };
 }
 
 /** The pages a textPdf has (its page objects). */
@@ -341,11 +358,13 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     validUntil: v.valid_until,
   });
   const notice = noticeDocument({ contractor, agreementId, versionNumber: BigInt(v.number), quoteSha256: v.document_sha256, rulesPack: pack });
-  const stormNoticeRequired = noticesRequired({ storm: null, insurance: null }).kinds.includes("storm_notice");
+  // A33c1: the answers the Owner/Admin gave at prepare (none given: unknown, which counts as yes for the storm notice, 1.4e).
+  const noticeKinds = noticesRequired({ storm: input.storm, insurance: input.insurance }).kinds;
+  const stormNoticeRequired = noticeKinds.includes("storm_notice");
   const footerText = language === "es" ? words.agreementFooter(agreementId, String(v.number), v.document_sha256) : contract.footer;
   const unprintable = [...agreementUnprintable(contract).map((f) => `contract.${f}`), ...agreementUnprintable(notice).map((f) => `notice.${f}`)];
   const names = input.signers.map((s) => byId.get(s.projectContactId)!);
-  // A33b1: the notices print from the notice templates, a copy pair per signer for each form the job needs (storm unknown: both).
+  // A33b1: the notices print from the notice templates, a copy pair per signer for each form the job needs (storm and insurance not both no: both).
   const { rows: contacts } = await c.query<{ field: string; value: string | null }>(
     "select distinct on (field) field, value from company_legal_value where field in ('company_phone', 'company_email') order by field, seq desc",
   );
@@ -374,6 +393,8 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     jobNumber: jobRows[0]?.job_number ?? null,
     warrantyYears: jobRows[0]?.years ?? null,
     stormNoticeRequired,
+    stormAnswer: input.storm,
+    insuranceAnswer: input.insurance,
     hash: sha256Hex,
   });
   if (contractPrinted.lines.some((l) => unprintableCharacters(l.text).length > 0)) unprintable.push("contract.paper");
@@ -383,7 +404,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     try {
       noticePrinted = noticePaper({
         language,
-        kinds: noticesRequired({ storm: null, insurance: null }).kinds,
+        kinds: noticeKinds,
         contractor,
         companyDisplayName: co.name,
         companyPhone: phone,
@@ -640,7 +661,8 @@ const GATE_KINDS = ["agreement", "door_to_door_notice", "storm_notice", "receipt
 
 /**
  * A33a: the practice-copy gate, the notices, the paper language and the wording version of each paper, from the stored facts.
- * Storm damage and insurance are not recorded on the job yet, so both answers are unknown and the storm notice is required (1.4e).
+ * The storm and insurance answers are the agreement's own, stored at prepare (115, A33c1); an unanswered one is unknown and the storm
+ * notice is required unless both are no (1.4e).
  */
 async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
   const co = await companyIdentity(c);
@@ -664,7 +686,7 @@ async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
     warrantyYears: f.years,
     salesLanguage: f.language,
   });
-  const notices = noticesRequired({ storm: null, insurance: null });
+  const notices = noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer) });
   const required = new Set<string>(["agreement", "receipt", ...notices.kinds]);
   return {
     gate: gate.practice ? { practice: true as const, reasons: gate.reasons.map((code) => ({ code, wordKey: practiceReasonWordKey(code) })) } : { practice: false as const },
@@ -757,7 +779,7 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
     return { window, known: true as const, withinWindow: a.cancellation_sent_at <= k.due_at, label: "pending counsel" };
   };
   const rules = await agreementRules(c, a);
-  // C2: the refund line (tenth business day, provisional) and, on a storm job, the storm target (unknown: no signed constant). The storm notice is required while the answers are unknown.
+  // C2: the refund line (tenth business day, provisional) and, on a storm job, the storm target (unknown: no signed constant). The storm notice is required unless both stored answers are no (an unanswered one is unknown, A33c1).
   const refund =
     a.state !== "cancelled" || a.cancellation_received_at === null
       ? null
@@ -793,6 +815,9 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
     revision: a.revision,
     paperOfRecord: a.paper_of_record,
     ownerCheck,
+    // A33c1: the answers stored at prepare, "yes", "no" or "unknown".
+    stormAnswer: answerText(answerOfColumn(a.storm_answer)),
+    insuranceAnswer: answerText(answerOfColumn(a.insurance_answer)),
     warnings: signerWarnings(signers, ownerCheck),
     rulesPack: {
       version: a.rules_pack_version,
@@ -1019,7 +1044,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const b = obj(req.body);
     const key = idempotency(b);
     const input = parsePrepare(b);
-    const requestSha256 = sha256Hex(canonicalJson({ versionId, signers: input.signers, paperOfRecord: input.paperOfRecord, ownerCheck: input.ownerCheck }));
+    const requestSha256 = sha256Hex(canonicalJson({ versionId, signers: input.signers, paperOfRecord: input.paperOfRecord, ownerCheck: input.ownerCheck, ...(input.storm === null ? {} : { stormAnswer: input.storm }), ...(input.insurance === null ? {} : { insuranceAnswer: input.insurance }) }));
     const v = await lockedVersion(c, versionId);
     const { rows: replay } = await c.query<{ id: string; request_sha256: string }>("select id, request_sha256 from agreement where idempotency_key = $1", [key]);
     if (replay[0]) {
@@ -1057,8 +1082,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     await c.query(
       `insert into agreement (id, company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version,
          rules_pack_sha256, rules_pack_counsel, time_zone, paper_of_record, owner_check_source, owner_checked_on, contract_sha256, notice_sha256,
-         idempotency_key, request_sha256)
-       values ($1, app_company_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::date, $14, $15, $16, $17)`,
+         idempotency_key, request_sha256, storm_answer, insurance_answer)
+       values ($1, app_company_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::date, $14, $15, $16, $17, $18, $19)`,
       [
         agreementId,
         v.project_id,
@@ -1077,6 +1102,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         sha256Hex(noticePdf),
         key,
         requestSha256,
+        columnOfAnswer(input.storm),
+        columnOfAnswer(input.insurance),
       ],
     );
     for (const [i, s] of input.signers.entries()) {

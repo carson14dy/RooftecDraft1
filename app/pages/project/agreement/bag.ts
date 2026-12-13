@@ -2,7 +2,7 @@
 // first) reads for preparing and executing an agreement: Prepare the agreement and its storm and insurance answers, the signers (signed return, notice acknowledgment, attach
 // a signed copy), e-records consent and contact consent, the oral notice and execution, Void, the company identity and the Agreement record rail, with the role states, from the
 // agreement read (GET /api/projects/:id/agreement). Pure: no I/O, no clock of its own, no design logic and no sample data. The meaning of each key follows the design's logic
-// (app/ui/legacy/Project-Agreement.logic.ts, pageVals, its second pass), read and not imported. What each role sees comes from the server's flags (`can.manage`) and the role it
+// (once app/ui/legacy/Project-Agreement.logic.ts, now the sample board's app/sample/agreement-design.ts, pageVals, its second pass), read and not imported. What each role sees comes from the server's flags (`can.manage`) and the role it
 // reports, never a guess:
 //   * Owner/Admin (`can.manage`) prepare, record, execute and void. Everyone else reads. The General contractor reads with no contract amount and no control; the Crew role has no page.
 //   * Unknown is not zero: an amount or a day the server sent as unknown reads "unknown" or "not set", and a figure a role was not sent is not drawn.

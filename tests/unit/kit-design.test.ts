@@ -15,7 +15,7 @@ type Any = Record<string, any>;
 const screens = import.meta.glob<{ meta: BoardMeta }>("../../app/ui/generated/*.tsx");
 const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.logic.ts");
 /** A board's logic: the design's, or for Settings (rewritten, A50b) the sample's class on the design's shared shell logic. */
-const logicOf = async (name: string): Promise<LogicClass> => (name === "Settings" || name === "Project-Production" ? rewrittenLogic(name, logics) : (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default);
+const logicOf = async (name: string): Promise<LogicClass> => (name === "Settings" || name === "Project-Production" || name === "Project-Agreement" ? rewrittenLogic(name, logics) : (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default);
 const T0 = new Date("2026-11-25T15:00:00-06:00");
 const VIEWERS = ["owner", "pm", "sales-gabe", "sales-eli", "gc"];
 /** Each pair of runs loads a board's modules afresh; a test with many runs gets its own limit (as in popups.test.ts). */
@@ -251,7 +251,7 @@ describe("the kit's rules do what the pinned design's logic does (A6)", () => {
   it("K15 page gate: the shell values' gate and panel words on every board, for every viewer", async () => {
     // shVals() itself, not the drawn values: a board may set the gate again after it (Reports does, for Sales'
     // replies), so neither a picture nor renderVals() holds the kit's decision on every board. 28 boards with a logic of the shell's own kind (SignIn's was rewritten in A24 and has none; Settings' stands on the shell logic, A50b), 5 viewers.
-    const names = Object.keys(screens).map((k) => k.replace(/^.*\/(.+)\.tsx$/, "$1")).filter((n) => logics[`../../app/ui/legacy/${n}.logic.ts`] || n === "Settings" || n === "Project-Production");
+    const names = Object.keys(screens).map((k) => k.replace(/^.*\/(.+)\.tsx$/, "$1")).filter((n) => logics[`../../app/ui/legacy/${n}.logic.ts`] || n === "Settings" || n === "Project-Production" || n === "Project-Agreement");
     const gate = async (name: string, kit: boolean) => {
       vi.resetModules();
       vi.setSystemTime(T0);

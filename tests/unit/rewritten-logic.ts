@@ -3,11 +3,13 @@
 import { SampleSignIn } from "../../app/sample/signin-client";
 import { sampleSettings, type ShellModule } from "../../app/sample/settings-client";
 import { sampleProduction } from "../../app/sample/production-design";
+import { sampleAgreement } from "../../app/sample/agreement-design";
 import type { LogicClass } from "../../app/ui/dc";
 
 export async function rewrittenLogic(name: string, logics: Record<string, () => Promise<unknown>>): Promise<LogicClass> {
   if (name === "SignIn") return SampleSignIn;
   if (name === "Settings") return sampleSettings((await logics["../../app/ui/legacy/_shell.logic.ts"]!()) as ShellModule);
   if (name === "Project-Production") return sampleProduction((await logics["../../app/ui/legacy/_shell.logic.ts"]!()) as ShellModule);
+  if (name === "Project-Agreement") return sampleAgreement((await logics["../../app/ui/legacy/_shell.logic.ts"]!()) as ShellModule);
   throw new Error(`no rewritten logic for ${name}`);
 }

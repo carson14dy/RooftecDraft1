@@ -341,7 +341,7 @@ export function generate({ verify = true } = {}) {
  * Boards whose design logic was rewritten as app code (plan 4.1, "Logic rewrite"): the tool writes no legacy logic
  * file for them, and --check fails if one comes back. The value names the task that did it.
  */
-export const REWRITTEN = { SignIn: "A24", Settings: "A50b", "Project-Production": "A36b" };
+export const REWRITTEN = { SignIn: "A24", Settings: "A50b", "Project-Production": "A36b", "Project-Agreement": "logic-rewrite-agreement" };
 
 // Headings the live page draws only when their text exists (A49): board name -> the heading text and the condition.
 // A18 keeps the setting's "holds" list server-only, so the live sheet leaves it empty and must not show a bare heading.

@@ -6,8 +6,8 @@ import { useViewer } from "../../lib/viewer";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Reports";
-import { cpaPath, downloadCsv, exportRecords, listPath, loadAges, loadBaseline, loadFixes, loadJobChoices, loadLevel, loadMargin, loadPaperwork, loadQuotes, loadReceivables, loadRetired, loadReviews, loadSignedDocs, loadSources, loadTimers, writePilot } from "./client";
-import { attemptAfter, attemptFor, baselineBody, COUNT_PARTS, countHidden, countStatuses, fixBody, fixNeeds, LINES, LIST_TABS, LOADING, needsLine, NO_SHEET, OWNER_ONLY, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, reportsValues, reviewBody, reviewNeeds, SAVE_LINES, secFromHash, sheetRefusal, statusOf, type AgesBody, type Attempt, type BaselineBody, type FixesBody, type Level, type Load, type MarginBody, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type ReviewsBody, type Sec, type SheetState, type SourcesBody, type TimersBody } from "./values";
+import { cpaPath, downloadCsv, exportRecords, listPath, loadAges, loadBaseline, loadDraftMeasured, loadFixes, loadJobChoices, loadLevel, loadMargin, loadPaperwork, loadQuotes, loadReceivables, loadRetired, loadReviews, loadSignedDocs, loadSources, loadTimers, writePilot } from "./client";
+import { attemptAfter, attemptFor, baselineBody, COUNT_PARTS, countHidden, countStatuses, fixBody, fixNeeds, LINES, LIST_TABS, LOADING, needsLine, NO_SHEET, OWNER_ONLY, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, reportsValues, reviewBody, reviewNeeds, SAVE_LINES, secFromHash, sheetRefusal, statusOf, type AgesBody, type Attempt, type BaselineBody, type DraftBody, type FixesBody, type Level, type Load, type MarginBody, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type ReviewsBody, type Sec, type SheetState, type SourcesBody, type TimersBody } from "./values";
 
 // Reports (A48b): the live office page on A21's pattern. It sits inside the office layout, reads the frame bag and the one popup manager through
 // useOffice(), reads through app/pages/reports/client.ts, and draws the generated `Reports` board from values.ts. The section on show is the hash's
@@ -40,6 +40,7 @@ export function ReportsPage() {
   const [ages, setAges] = useState<Load<AgesBody>>(LOADING);
   const [margin, setMargin] = useState<Load<MarginBody>>(LOADING);
   const [timers, setTimers] = useState<Load<TimersBody>>(LOADING);
+  const [draft, setDraft] = useState<Load<DraftBody>>(LOADING);
   const [sources, setSources] = useState<Load<SourcesBody>>(LOADING);
   const [quotes, setQuotes] = useState<Load<QuotesBody>>(LOADING);
   const [retired, setRetired] = useState<Load<RetiredBody>>(LOADING);
@@ -70,7 +71,7 @@ export function ReportsPage() {
     const live = <T,>(set: (l: Load<T>) => void) => (l: Load<T>) => {
       if (mine === epoch.current) set(l);
     };
-    setPaperwork(LOADING); setReceivables(LOADING); setAges(LOADING); setMargin(LOADING); setTimers(LOADING); setSources(LOADING); setQuotes(LOADING); setRetired(LOADING);
+    setPaperwork(LOADING); setReceivables(LOADING); setAges(LOADING); setMargin(LOADING); setTimers(LOADING); setDraft(LOADING); setSources(LOADING); setQuotes(LOADING); setRetired(LOADING);
     setFixes(LOADING); setBaseline(LOADING); setReviews(LOADING);
     const got = await loadLevel();
     if (mine !== epoch.current) return;
@@ -82,6 +83,7 @@ export function ReportsPage() {
       void loadAges().then(live(setAges));
       void loadMargin().then(live(setMargin));
       void loadTimers().then(live(setTimers));
+      void loadDraftMeasured().then(live(setDraft));
       // The three W8 counts are the full level's alone (the Owner and an Admin): a Reports Read keeps "Owner only." with no request.
       void loadSources().then(live(setSources));
       void loadQuotes().then(live(setQuotes));
@@ -213,7 +215,7 @@ export function ReportsPage() {
   };
 
   const input: ReportsInput = {
-    viewer, level, sec, today, paperwork, receivables, ages, margin, timers, sources, quotes, retired, fixes, baseline, reviews, sheet, ui: { soon, fig, offline: !online }, office: bag,
+    viewer, level, sec, today, paperwork, receivables, ages, margin, timers, draft, sources, quotes, retired, fixes, baseline, reviews, sheet, ui: { soon, fig, offline: !online }, office: bag,
     actions: {
       datesAll: () => setSoon(false),
       datesSoon: () => setSoon(true),

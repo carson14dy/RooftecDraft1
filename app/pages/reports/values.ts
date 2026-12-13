@@ -39,7 +39,17 @@ export interface ReceivablesBody { jobs: Array<{ jobId: string; jobNumber: strin
 export interface AgesBody { buckets: Array<{ key: string; label: string; count: number }> }
 export interface MarginBody { jobs: Array<{ jobId: string; jobNumber: string; contract: Maybe; direct: Maybe; excise: Maybe; overhead: Maybe; margin: Maybe }> }
 export type Timer = { recorded: true; minutes: number } | { recorded: false; label: string };
-export interface TimersBody { rows: Array<{ jobId: string; jobNumber: string; firstContact: Timer; arrivalToApproval: Timer }> }
+/** A median across jobs (server/reports.ts `medians`): the minutes and how many jobs fed it, or not recorded (never 0). */
+export type Median = { recorded: true; minutes: number; jobs: number } | { recorded: false; label: string };
+export interface TimersBody {
+  rows: Array<{ jobId: string; jobNumber: string; firstContact: Timer; arrivalToApproval: Timer; sectionsToApproval?: Timer; approvalToSent?: Timer; approvalToSigned?: Timer }>;
+  /** Absent on an older answer: read as not recorded. */
+  medians?: { firstContact?: Median; arrivalToApproval?: Median; sectionsToApproval?: Median; approvalToSent?: Median; approvalToSigned?: Median };
+}
+/** GET /api/quality/draft-vs-measured (measurement.read): per job, its roofs with the draft and the measured area of each (square feet, as the server writes them). */
+export interface DraftArea { roofAreaSqFt: string | null; label?: string | null }
+export interface DraftRoof { sectionId: string; name: string | null; excluded: boolean | null; draft: DraftArea & { pitch?: string | null }; measured: DraftArea; differenceSqFt: string | null; differencePercent: string | null }
+export interface DraftBody { jobs: Array<{ jobId: string; jobNumber: string; roofs: DraftRoof[] }> }
 
 /** GET /api/counts/sources: every lead source in the server's fixed order (`leads` every project received; `jobs` is not drawn: the markup has no place for it). */
 export interface SourcesBody { all: { leads: number; jobs: number }; rows: Array<{ source: string; name: string; leads: number; jobs: number }> }
@@ -111,6 +121,8 @@ export interface ReportsInput {
   ages: Load<AgesBody>;
   margin: Load<MarginBody>;
   timers: Load<TimersBody>;
+  /** The draft-against-measured read (A48a part 3; the full level only); absent is still out. */
+  draft?: Load<DraftBody>;
   /** The three W8 count reads (the full level only); absent is still out. */
   sources?: Load<SourcesBody>;
   quotes?: Load<QuotesBody>;
@@ -127,6 +139,8 @@ export interface ReportsInput {
 }
 
 const noop = () => {};
+/** The exit table's pass mark for sections to approved document (docs/spec/c-asphalt.md): 5 minutes or less. */
+const SECTIONS_PASS_MIN = 5;
 const UNKNOWN = "unknown";
 
 /** Cents as "$1,234.50" ("-$3.00"), "unknown" or "unknown: <reason>" when they are not known. Never 0 for an unknown. */
@@ -190,10 +204,9 @@ export const REPORTS_UNDRAWN = [
   '[data-s="margin"] > p.kit-p',
   ...columns("margin", [3, 4, 5, 6]),
   // Speed and quality: the three W8 parts (sources, accepted of approved, retired by reason) are the section's 4th to 6th children and draw, and so does the
-  // 7th (the paperwork fix log, with the baseline line and the three sheet buttons above the table); the two after it (coverage, draft against measured) have
-  // no source yet. The sources part's own sentence names a sample count ("12 Opportunity Leads") and is not drawn.
+  // 7th (the paperwork fix log, with the baseline line and the three sheet buttons above the table) and the 9th (draft against measured, A48b follow-up);
+  // the 8th (coverage) has no definition yet (Carson). The sources part's own sentence names a sample count ("12 Opportunity Leads") and is not drawn.
   '[data-s="quality"] > .pg-sub2:nth-child(8)',
-  '[data-s="quality"] > .pg-sub2:nth-child(9)',
   '[data-s="sources"] > p.kit-p',
   // The Sales block's own sentences (their first replies have no source): only its heading is used, to say "Owner only."
   ".pg-mine > p.kit-p",
@@ -209,6 +222,8 @@ export const COUNT_PARTS = [
   { key: "sources", name: "Leads by source", hide: ['[data-s="sources"] > .pg-tw'] },
   { key: "quotes", name: "Quotes accepted of quotes approved", hide: ['[data-s="accepted"] > .pg-tw', '[data-s="accepted"] > p.kit-p'] },
   { key: "retired", name: "Retired jobs by reason", hide: ['[data-s="retired"] > .pg-tw'] },
+  // The 9th child of the section (draft against measured): the whole part stays off while its read is out, failed or refused.
+  { key: "draft", name: "Draft against measured", hide: ['[data-s="quality"] > .pg-sub2:nth-child(9)'] },
 ] as const;
 export type CountKey = (typeof COUNT_PARTS)[number]["key"];
 
@@ -486,7 +501,18 @@ export function reportsValues(i: ReportsInput): Bag {
   const fc = mins((r) => r.firstContact), ap = mins((r) => r.arrivalToApproval);
   const fcMed = medianOf(fc), apMed = medianOf(ap);
   const NO = "unknown: no events yet";
-  const figs = [
+  // Sections to approved document (the engine's median across jobs, never recomputed here): met at 5 min or less, unknown with none recorded.
+  const sm = i.timers.state === "ready" ? i.timers.data.medians?.sectionsToApproval : undefined;
+  const smRec = sm?.recorded ? sm : null;
+  const smGrade = smRec === null ? "unknown" as const : smRec.minutes <= SECTIONS_PASS_MIN ? "met" as const : "not" as const;
+  // Draft against measured: the roofs (not set aside) with both a draft and a measured area, of those drawn; a count and no accuracy claim.
+  const dr = i.draft?.state === "ready" ? i.draft.data : null;
+  const roofs = (dr?.jobs ?? []).flatMap((j) => j.roofs.filter((r) => !r.excluded).map((r) => ({ job: j, r })));
+  const logged = roofs.filter(({ r }) => r.draft.roofAreaSqFt !== null && r.measured.roofAreaSqFt !== null).length;
+  const draftValue = i.draft?.state === "denied" ? OWNER_ONLY : dr === null ? NO : roofs.length === 0 ? NO : `${logged} of ${roofs.length} logged`;
+  const sqft = (a: string | null) => (a === null ? null : `${a} sq ft`);
+  const signed = (d: string | null) => (d === null ? null : d.startsWith("-") ? `\u2212${d.slice(1)}` : `+${d}`);
+  const figs: Array<{ id: string; group: string; figure: string; how: string; pass: string; value: string; grade: "free" | "unknown" | "met" | "not"; evText: string }> = [
     {
       id: "first-contact", group: "Speed to lead", figure: "Median inquiry to first contact", how: "median of the jobs with both times stored",
       pass: "shown, not graded; red over 30", value: fcMed === null ? NO : `${fcMed} min (${fc.length} ${fc.length === 1 ? "lead" : "leads"})${fcMed > 30 ? ", over 30" : ""}`, grade: "free" as const,
@@ -497,10 +523,21 @@ export function reportsValues(i: ReportsInput): Bag {
       value: apMed === null ? NO : `${apMed} min (${ap.length} ${ap.length === 1 ? "quote" : "quotes"})`, grade: "unknown" as const,
       evText: ap.length ? `${ap.length} of ${trows.length} jobs` : "none",
     },
+    {
+      id: "sections-pdf", group: "Quote", figure: "Median sections entered to approved document", how: "median of the quotes with both times stored", pass: "5 min or less",
+      value: smRec === null ? NO : `${smRec.minutes} min (${smRec.jobs} ${smRec.jobs === 1 ? "quote" : "quotes"}): ${smGrade === "met" ? "Met" : "Not met"}`, grade: smGrade,
+      evText: smRec ? `${smRec.jobs} of ${trows.length} jobs` : "none",
+    },
+    {
+      id: "draft-measured", group: "Field", figure: "Draft against measured", how: "draft area and measured area per roof", pass: "logged for every roof; no accuracy is claimed",
+      value: draftValue, grade: "free" as const, evText: roofs.length ? `${roofs.length} ${roofs.length === 1 ? "roof" : "roofs"}, in the table below` : "none",
+    },
   ];
   const figRow = (f: (typeof figs)[number]) => ({
-    ...f, pass: f.grade === "free" ? f.pass.replace(/^shown, not graded;?\s*/, "") : f.pass, gradeCls: "pg-grade is-" + (f.grade === "free" ? "free" : "unk"), grade: f.grade === "free" ? "shown, not graded" : "unknown",
-    isMet: false, isNot: false, isUnk: f.grade === "unknown", isFree: f.grade === "free", chip: false,
+    ...f, pass: f.grade === "free" ? f.pass.replace(/^shown, not graded;?\s*/, "") : f.pass,
+    gradeCls: "pg-grade is-" + (f.grade === "free" ? "free" : f.grade === "met" ? "met" : f.grade === "not" ? "not" : "unk"),
+    grade: f.grade === "free" ? "shown, not graded" : f.grade === "met" ? "Met" : f.grade === "not" ? "Not met" : "unknown",
+    isMet: f.grade === "met", isNot: f.grade === "not", isUnk: f.grade === "unknown", isFree: f.grade === "free", chip: false,
     aria: `${f.figure}: ${f.value}. Open how it is counted`, open: (e: unknown) => act.openFig?.(f.id, e),
   });
   const groups: Array<{ name: string; rows: ReturnType<typeof figRow>[] }> = [];
@@ -511,6 +548,10 @@ export function reportsValues(i: ReportsInput): Bag {
   }
   const fd = figs.find((f) => f.id === ui.fig);
   const fdRow = fd ? figRow(fd) : null;
+  // The draft-against-measured figure's evidence: its roofs, each with its two areas (the server's numbers, no accuracy claim).
+  const fdDraftEv = fd?.id === "draft-measured"
+    ? roofs.map(({ job, r }) => ({ t: `${job.jobNumber}${r.name ? ` ${r.name}` : ""}: draft ${sqft(r.draft.roofAreaSqFt) ?? UNKNOWN}, ${r.measured.roofAreaSqFt === null ? "not measured" : `measured ${sqft(r.measured.roofAreaSqFt)}`}`, href: `/projects/${encodeURIComponent(job.jobId)}/measure`, noHref: false }))
+    : [];
 
   // ---- the pilot records (full level, Speed and quality, each part once its own read answered)
   const pl = full && sec === "quality";
@@ -579,12 +620,16 @@ export function reportsValues(i: ReportsInput): Bag {
     // Speed and quality: the figures and the empty first-use table the design draws before any event; neither the baseline nor the sources are used
     pgQReady: drawn && sec === "quality", pgQFirst: false, pgQLoading: false, pgQUnavailable: false, pgFigGroups: groups, pgFigFirst: [],
     pgFd: fdRev ? { figure: fdRev.figure, how: fdRev.how, pass: fdRev.pass, value: fdRev.value, grade: fdRev.grade, ev: fdEv, hasEv: fdEv.length > 0, noEv: fdEv.length === 0 }
-      : fdRow ? { figure: fdRow.figure, how: fdRow.how, pass: fdRow.pass, value: fdRow.value, grade: fdRow.grade, ev: [], hasEv: false, noEv: true } : { figure: "", how: "", pass: "", value: "", grade: "", ev: [], hasEv: false, noEv: true },
+      : fdRow ? { figure: fdRow.figure, how: fdRow.how, pass: fdRow.pass, value: fdRow.value, grade: fdRow.grade, ev: fdDraftEv, hasEv: fdDraftEv.length > 0, noEv: fdDraftEv.length === 0 } : { figure: "", how: "", pass: "", value: "", grade: "", ev: [], hasEv: false, noEv: true },
     pgBaseLine: base ? baselineLine(base.current, tz) : "", pgBaseLabel: base?.current ? "Enter a new baseline…" : "Enter baseline…",
     pgFixOpen: act.fixOpen ?? noop, pgBaseOpen: act.baseOpen ?? noop, pgRevOpen: act.revOpen ?? noop, pgSources, pgSourcesN: srcs ? String(srcs.all.leads) : "0",
     pgAcc: qts ? [{ name: "By person", rows: qts.byPerson.map(accRow) }, { name: "By lead source", rows: qts.bySource.map(accRow) }] : [], pgAccAll: qts ? accRow(qts.all) : {},
     pgRet: (ret?.rows ?? []).map((r) => ({ r: r.name, n: String(r.count) })), pgRetN: ret ? String(ret.all.count) : "0",
-    pgFixRows: (fixes?.lines ?? []).map((l) => fixRow(l, tz)), pgCov: [], pgDraft: [],
+    pgFixRows: (fixes?.lines ?? []).map((l) => fixRow(l, tz)), pgCov: [],
+    pgDraft: wl ? roofs.map(({ job, r }) => ({
+      id: job.jobNumber, part: r.name ?? "", href: `/projects/${encodeURIComponent(job.jobId)}/measure`,
+      draft: sqft(r.draft.roofAreaSqFt) ?? UNKNOWN, meas: sqft(r.measured.roofAreaSqFt) ?? "not measured", diff: signed(r.differenceSqFt) ?? "not measured",
+    })) : [],
     pgMine: { title: OWNER_ONLY, rows: [] },
     // Exports
     pgCpaOpen: act.cpa ?? noop, pgRecordsOpen: act.records ?? noop, pgActHold: true, pgActLabel: "", pgActExport: noop, pgExpRows: [], pgExpAny: false, pgExpNone: false,

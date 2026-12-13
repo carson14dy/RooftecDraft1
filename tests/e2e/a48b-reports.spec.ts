@@ -241,8 +241,21 @@ test("the Owner opens Reports and reads the seeded job's dates, receivables, age
     const q = main(page).locator('[data-s="quality"]');
     await expect(q.locator("tr", { hasText: "Median inquiry to first contact" })).toContainText(/\d+(\.\d)? min \(1 lead\)/);
     await expect(q.locator("tr", { hasText: "Arrival on site to approved document" })).toContainText("unknown: no events yet");
-    // The three W8 count parts and the fix log draw (coverage and draft-against-measured stay off, by place).
-    await expect(q.locator(".pg-sub2:visible")).toHaveCount(4);
+    // Sections to PDF (A48a part 3): the engine's median over the seeded quote, against the 5 minute pass mark (the sections were entered seconds before the approval).
+    const sectionsRow = q.locator("tr", { hasText: "Median sections entered to approved document" });
+    await expect(sectionsRow).toContainText(/\d+(\.\d)? min \(1 quote\): Met/);
+    await expect(sectionsRow).toContainText("5 min or less");
+    const timers = (await ok("GET", "/api/timers/by-job", undefined, 200)) as { medians: { sectionsToApproval: { recorded: boolean; minutes?: number; jobs?: number } } };
+    expect(timers.medians.sectionsToApproval).toMatchObject({ recorded: true, jobs: 1 });
+    // Draft against measured: the seeded roof has a measured area and no draft, so it is not logged (never a 0), and no accuracy is claimed.
+    const draftRow = q.locator("tr", { hasText: "Draft against measured" }).first();
+    await expect(draftRow).toContainText("0 of 1 logged");
+    await expect(draftRow).toContainText("no accuracy is claimed");
+    await expect(q.locator("> .pg-sub2:nth-child(9) tbody tr")).toHaveCount(1);
+    await expect(q.locator("> .pg-sub2:nth-child(9) tbody tr")).toContainText("2500.00 sq ft");
+    await expect(q.locator("> .pg-sub2:nth-child(9) tbody tr")).toContainText("draft");
+    // The three W8 count parts, the fix log and draft against measured draw (coverage stays off, by place).
+    await expect(q.locator(".pg-sub2:visible")).toHaveCount(5);
     await expect(q.locator("> .pg-sub2:nth-child(7) ul.pg-log > li")).toHaveCount(0);
     await expect(q.locator(".pg-qbar > p")).toContainText("Baseline not entered.");
     const srcPart = q.locator('[data-s="sources"]');

@@ -4,7 +4,7 @@
 import { api, ApiError } from "../../lib/api";
 import { SIGNED_DOCUMENT_KINDS } from "@rooftec/domain";
 
-import type { AgesBody, BaselineBody, Choice, FixesBody, Level, Load, MarginBody, PaperworkBody, QuotesBody, ReceivablesBody, RetiredBody, ReviewsBody, SourcesBody, TimersBody } from "./values";
+import type { AgesBody, BaselineBody, Choice, DraftBody, FixesBody, Level, Load, MarginBody, PaperworkBody, QuotesBody, ReceivablesBody, RetiredBody, ReviewsBody, SourcesBody, TimersBody } from "./values";
 
 export async function load<T>(path: string): Promise<Load<T>> {
   try {
@@ -30,6 +30,8 @@ export const loadReceivables = () => load<ReceivablesBody>("/api/receivables/by-
 export const loadAges = () => load<AgesBody>("/api/receivables/unpaid-by-age");
 export const loadMargin = () => load<MarginBody>("/api/margin/by-job");
 export const loadTimers = () => load<TimersBody>("/api/timers/by-job");
+// A48a part 3: draft against measured roof area (measurement.read: a 403 reads as refused).
+export const loadDraftMeasured = () => load<DraftBody>("/api/quality/draft-vs-measured");
 // The W8 counts (server/count-reports.ts): Owner and Admin only, read for all time (the board has no period control yet).
 export const loadSources = () => load<SourcesBody>("/api/counts/sources");
 export const loadQuotes = () => load<QuotesBody>("/api/counts/quotes");

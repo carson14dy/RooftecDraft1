@@ -14,7 +14,7 @@ import {
   AGES_DOWN_LINE, attemptAfter, attemptFor, baselineBody, baselineLine, COUNT_PARTS, countHidden, countStatuses, DENIED_LINK, DENIED_TEXT, DENIED_TITLE, DOWN_LINE, fixBody, fixNeeds, fixRow, FIX_NEEDS, JOBS_DOWN, LINES, LIST_NAMES, LOADING, LOADING_LINE, medianOf, moneyText,
   needsLine, NO_JOB_DOCS, NO_SHEET, NOT_PASSED, OWNER_ONLY, PART_DOWN, PART_OWNER, PASSED, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, REV_NEEDS, reportsValues, reviewBody, reviewEvent, reviewNeeds, reviewValue, SAVE_LINES,
   secFromHash, sheetRefusal, sourceHref, statusOf, whenText,
-  type AgesBody, type BaselineBody, type FixesBody, type ReviewsBody, type SheetState, type Level, type Load, type MarginBody, type Maybe, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type Sec, type SourcesBody, type TimersBody,
+  type AgesBody, type BaselineBody, type DraftBody, type FixesBody, type ReviewsBody, type SheetState, type Level, type Load, type MarginBody, type Maybe, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type Sec, type SourcesBody, type TimersBody,
 } from "../../app/pages/reports/values";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Reports";
 import type { Bag } from "../../app/ui/runtime";
@@ -74,7 +74,7 @@ const quotesBody: QuotesBody = {
   bySource: [{ source: "phone_call", name: "Phone call", approved: 4, accepted: 3, share: "75%" }],
 };
 const retiredBody: RetiredBody = { all: { count: 3 }, rows: [{ reason: "lost_to_competitor", name: "Lost to a competitor", count: 2 }, { reason: "other", name: "Other", count: 1 }] };
-const counts = { sources: ready(sourcesBody), quotes: ready(quotesBody), retired: ready(retiredBody) };
+const counts = { sources: ready(sourcesBody), quotes: ready(quotesBody), retired: ready(retiredBody), draft: ready<DraftBody>({ jobs: [] }) };
 
 const fixesBody: FixesBody = {
   count: 1, minutes: 12,
@@ -251,20 +251,81 @@ describe("Speed and quality: the two timers", () => {
     expect(v.pgQReady).toBe(true);
     expect(v.pgFigGroups.map((g: Bag) => [g.name, g.rows.map((r: Bag) => [r.id, r.value])])).toEqual([
       ["Speed to lead", [["first-contact", "16 min (2 leads)"]]],
-      ["Quote", [["arrival-pdf", "90 min (1 quote)"]]],
+      ["Quote", [["arrival-pdf", "90 min (1 quote)"], ["sections-pdf", "unknown: no events yet"]]],
+      ["Field", [["draft-measured", "unknown: no events yet"]]],
     ]);
     const none = build({ sec: "quality", timers: ready({ rows: [timers.rows[2]!] }) });
-    expect(none.pgFigGroups.flatMap((g: Bag) => g.rows.map((r: Bag) => r.value))).toEqual(["unknown: no events yet", "unknown: no events yet"]);
-    expect(build({ sec: "quality", timers: ready({ rows: [] }) }).pgFigGroups.flatMap((g: Bag) => g.rows.map((r: Bag) => r.value))).toEqual(["unknown: no events yet", "unknown: no events yet"]);
+    expect(none.pgFigGroups.flatMap((g: Bag) => g.rows.map((r: Bag) => r.value))).toEqual(Array(4).fill("unknown: no events yet"));
+    expect(build({ sec: "quality", timers: ready({ rows: [] }) }).pgFigGroups.flatMap((g: Bag) => g.rows.map((r: Bag) => r.value))).toEqual(Array(4).fill("unknown: no events yet"));
   });
   it("the first contact is shown, not graded; the arrival is unknown against a baseline that is not entered", () => {
     const rows = build({ sec: "quality" }).pgFigGroups.flatMap((g: Bag) => g.rows);
-    expect(rows.map((r: Bag) => [r.id, r.grade, r.isFree, r.isUnk])).toEqual([["first-contact", "shown, not graded", true, false], ["arrival-pdf", "unknown", false, true]]);
+    expect(rows.map((r: Bag) => [r.id, r.grade, r.isFree, r.isUnk])).toEqual([["first-contact", "shown, not graded", true, false], ["arrival-pdf", "unknown", false, true], ["sections-pdf", "unknown", false, true], ["draft-measured", "shown, not graded", true, false]]);
   });
   it("a figure opens its own how-it-is-counted and nothing from the sample", () => {
     const v = build({ sec: "quality", ui: { fig: "arrival-pdf" } });
     expect(v.pgFd).toMatchObject({ figure: "Arrival on site to approved document", hasEv: false, noEv: true });
     expect(build({ sec: "quality" }).pgFd).toMatchObject({ figure: "", noEv: true });
+  });
+});
+
+describe("Speed and quality: sections to PDF and draft against measured (A48a part 3)", () => {
+  const med = (minutes: number, jobs: number) => ({ medians: { sectionsToApproval: { recorded: true as const, minutes, jobs } } });
+  const sec = (over: Partial<ReportsInput> = {}) => build({ sec: "quality", ...over }).pgFigGroups.flatMap((g: Bag) => g.rows).find((r: Bag) => r.id === "sections-pdf");
+  it("is met at 5 minutes or less, not met above, and unknown with no median (never 0)", () => {
+    const at = (m: number, jobs = 4) => sec({ timers: ready({ ...timers, ...med(m, jobs) }) });
+    expect(at(5)).toMatchObject({ value: "5 min (4 quotes): Met", pass: "5 min or less", grade: "Met", isMet: true, isNot: false, isUnk: false });
+    expect(at(3.5, 1)).toMatchObject({ value: "3.5 min (1 quote): Met", isMet: true });
+    expect(at(6)).toMatchObject({ value: "6 min (4 quotes): Not met", grade: "Not met", isMet: false, isNot: true });
+    const none = sec({ timers: ready({ ...timers, medians: { sectionsToApproval: { recorded: false, label: "not recorded" } } }) });
+    expect(none).toMatchObject({ value: "unknown: no events yet", grade: "unknown", isUnk: true, isMet: false, isNot: false });
+    expect(sec()).toMatchObject({ value: "unknown: no events yet", isUnk: true });
+  });
+  it("leaves the first-contact and arrival figures as they were (the board's own medians of the rows)", () => {
+    const rows = build({ sec: "quality", timers: ready({ ...timers, ...med(4, 2) }) }).pgFigGroups.flatMap((g: Bag) => g.rows);
+    expect(rows.map((r: Bag) => [r.id, r.value])).toEqual([["first-contact", "16 min (2 leads)"], ["arrival-pdf", "90 min (1 quote)"], ["sections-pdf", "4 min (2 quotes): Met"], ["draft-measured", "unknown: no events yet"]]);
+  });
+  const roof = (name: string, d: string | null, m: string | null, diff: string | null, excluded = false) => ({ sectionId: name, name, excluded, draft: { roofAreaSqFt: d, label: "draft", pitch: null }, measured: { roofAreaSqFt: m, label: "measured" }, differenceSqFt: diff, differencePercent: null });
+  const drafts: DraftBody = { jobs: [
+    { jobId: "j1", jobNumber: "P-1061", roofs: [roof("House", "2340.00", "2280.00", "-60.00"), roof("Garage", "250.00", null, null), roof("Shed", "100.00", "90.00", "-10.00", true)] },
+    { jobId: "j2", jobNumber: "P-1062", roofs: [roof("Main", "2000.00", "2010.00", "10.00")] },
+  ] };
+  const dm = (over: Partial<ReportsInput> = {}) => build({ sec: "quality", ...counts, draft: ready(drafts), ...over });
+  it("counts the roofs with both areas as N of M logged, set-aside roofs left out, and claims no accuracy", () => {
+    const row = dm().pgFigGroups.flatMap((g: Bag) => g.rows).find((r: Bag) => r.id === "draft-measured");
+    expect(row).toMatchObject({ value: "2 of 3 logged", isFree: true, grade: "shown, not graded", isMet: false, isNot: false });
+    expect(row.pass).not.toMatch(/within|accura(te|cy) of|%/);
+    expect(dm({ draft: ready({ jobs: [] }) }).pgFigGroups.flatMap((g: Bag) => g.rows).find((r: Bag) => r.id === "draft-measured").value).toBe("unknown: no events yet");
+  });
+  it("fills the table: one row per roof in scope, a roof not measured says so, never 0", () => {
+    expect(dm().pgDraft).toEqual([
+      { id: "P-1061", part: "House", href: "/projects/j1/measure", draft: "2340.00 sq ft", meas: "2280.00 sq ft", diff: "\u221260.00" },
+      { id: "P-1061", part: "Garage", href: "/projects/j1/measure", draft: "250.00 sq ft", meas: "not measured", diff: "not measured" },
+      { id: "P-1062", part: "Main", href: "/projects/j2/measure", draft: "2000.00 sq ft", meas: "2010.00 sq ft", diff: "+10.00" },
+    ]);
+    expect(build({ sec: "dates", draft: ready(drafts) }).pgDraft).toEqual([]);
+  });
+  it("its figure opens its roofs as the evidence", () => {
+    expect(dm({ ui: { fig: "draft-measured" } }).pgFd).toMatchObject({ figure: "Draft against measured", hasEv: true, noEv: false });
+    expect(dm({ ui: { fig: "draft-measured" } }).pgFd.ev[1]).toMatchObject({ t: "P-1061 Garage: draft 250.00 sq ft, not measured", href: "/projects/j1/measure" });
+  });
+  it("a refused read says so on the row and in the part's line; a failed one is never none", () => {
+    const row = (draft: Load<DraftBody>) => build({ sec: "quality", ...counts, draft }).pgFigGroups.flatMap((g: Bag) => g.rows).find((r: Bag) => r.id === "draft-measured");
+    expect(row({ state: "denied" }).value).toBe(OWNER_ONLY);
+    expect(row({ state: "unavailable" }).value).toBe("unknown: no events yet");
+    expect(build({ sec: "quality", draft: { state: "denied" } }).pgDraft).toEqual([]);
+    expect(countStatuses(input({ sec: "quality", ...counts, draft: { state: "denied" } })).map((l) => l.text)).toEqual([PART_OWNER.replace("{1}", "Draft against measured")]);
+    expect(countStatuses(input({ sec: "quality", ...counts, draft: { state: "unavailable" } })).map((l) => l.kind)).toEqual(["unavailable"]);
+    expect(countHidden(input({ sec: "quality", ...counts, draft: { state: "denied" } }))).toContain('[data-s="quality"] > .pg-sub2:nth-child(9)');
+    expect(countHidden(input({ sec: "quality", ...counts, draft: ready(drafts) }))).toEqual([]);
+  });
+  it("draws the table in the pinned markup and coverage stays undrawn", () => {
+    const h = html({ sec: "quality", ...counts, draft: ready(drafts) });
+    const rows = selectAll(parseHtml(h), '[data-s="quality"] > .pg-sub2:nth-child(9) tbody tr').map(tableText);
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toContain("Garage");
+    expect(REPORTS_UNDRAWN as readonly string[]).toContain('[data-s="quality"] > .pg-sub2:nth-child(8)');
+    expect(REPORTS_UNDRAWN as readonly string[]).not.toContain('[data-s="quality"] > .pg-sub2:nth-child(9)');
   });
 });
 
@@ -309,9 +370,10 @@ describe("the W8 counts (leads by source, quotes accepted of approved, retired j
       { part: "Leads by source", kind: "unavailable", text: PART_DOWN.replace("{1}", "Leads by source"), retry: true },
       { part: "Quotes accepted of quotes approved", kind: "denied", text: PART_OWNER.replace("{1}", "Quotes accepted of quotes approved"), retry: false },
       { part: "Retired jobs by reason", kind: "loading", text: LOADING_LINE, retry: false },
+      { part: "Draft against measured", kind: "loading", text: LOADING_LINE, retry: false },
     ]);
     expect(countHidden(input({ sec: "quality", sources: { state: "unavailable" }, quotes: { state: "denied" }, retired: LOADING }))).toEqual([
-      '[data-s="sources"] > .pg-tw', '[data-s="accepted"] > .pg-tw', '[data-s="accepted"] > p.kit-p', '[data-s="retired"] > .pg-tw',
+      '[data-s="sources"] > .pg-tw', '[data-s="accepted"] > .pg-tw', '[data-s="accepted"] > p.kit-p', '[data-s="retired"] > .pg-tw', '[data-s="quality"] > .pg-sub2:nth-child(9)',
     ]);
     expect(countStatuses(input({ sec: "quality", ...counts }))).toEqual([]);
     expect(countHidden(input({ sec: "quality", ...counts }))).toEqual([]);
@@ -319,7 +381,7 @@ describe("the W8 counts (leads by source, quotes accepted of approved, retired j
     expect(countStatuses(input({ sec: "quality", level: "read", viewer: sales }))).toEqual([]);
     expect(countStatuses(input({ sec: "margin" }))).toEqual([]);
     expect(countStatuses(input({ sec: "quality", timers: { state: "unavailable" } }))).toEqual([]);
-    expect(COUNT_PARTS.map((p) => p.key)).toEqual(["sources", "quotes", "retired"]);
+    expect(COUNT_PARTS.map((p) => p.key)).toEqual(["sources", "quotes", "retired", "draft"]);
   });
   it("a person's name is user text; the server's own words (No seller recorded, Unnamed member) are not", () => {
     expect(personRows(ready(quotesBody))).toEqual([true, true, false]);
@@ -545,7 +607,6 @@ describe("REPORTS_UNDRAWN against the pinned markup", () => {
       '[data-s="dates"] > p.kit-p': { sec: "dates" },
       '[data-s="margin"] > p.kit-p': { sec: "margin" },
       '[data-s="quality"] > .pg-sub2:nth-child(8)': { sec: "quality" },
-      '[data-s="quality"] > .pg-sub2:nth-child(9)': { sec: "quality" },
       '[data-s="sources"] > p.kit-p': { sec: "quality" },
       ".pg-mine > p.kit-p": { sec: "quality", over: { level: "read", viewer: sales } },
       ".pg-mine > ul.pg-log": { sec: "quality", over: { level: "read", viewer: sales } },

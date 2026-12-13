@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeWords } from "../../app/lib/words";
 import { NO_ACTIONS, productionBag, type ProductionInput } from "../../app/pages/project/production/bag";
 import { changeReads, type ChangeOrdersBody, type ChangeRequestView } from "../../app/pages/project/production/co-data";
 import { centsToDollars, dollarsToCents, loadApproval, parseQuantity, runCoSave, runRequestWithdraw, signedCents } from "../../app/pages/project/production/co-save";
@@ -11,6 +12,7 @@ import type { SaveEnv } from "../../app/pages/project/production/save";
 import { NO_UI, type UiState } from "../../app/pages/project/production/ui";
 import { wordKey } from "../../app/pages/project/production/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Production";
+import rules from "../../app/words/rules.json";
 import en from "../../public/words/en.json";
 import es from "../../public/words/es.json";
 // @ts-expect-error: plain JavaScript module without type declarations
@@ -430,6 +432,33 @@ describe("the words", () => {
     expect(bad).toEqual([]);
     const marks = (s: string) => [...s.matchAll(/\{(\d)#?\}/g)].map((x) => x[1]).sort().join("");
     for (const w of found) if ((en as Record<string, string>)[wordKey(w)] === w) expect(marks((es as Record<string, string>)[wordKey(w)]!), w).toBe(marks(w));
+  });
+
+  it("turns the card's rows and the Approve sheet's changed-price rows into Español, each as one whole sentence, with the thousands comma", () => {
+    const W = makeWords({ en, es }, rules as never);
+    const spanish = (x: string) => W.translate(x, "es");
+    const card = live("owner_admin", { changes: { changeRequests: [reqView({ status: "priced", price: { versionId: "v3" } as never })] }, changeOrders: ORDERS([ver()]) });
+    const rows = (rowsOf(card, "pgCoCards").flatMap((c) => c.lines as Array<{ t: string }>)).map((l) => l.t);
+    expect(rows.map(spanish)).toEqual(["Flash the skylight · cantidad 42 pies · costo $120.00 · +$900.00", "Extra underlayment · cantidad desconocida · costo sin dato · +$300.00"]);
+    for (const r of rows.map(spanish)) expect(r, r).not.toMatch(/\b(quantity|cost)\b/);
+    // A quantity with no unit, and the sheet where the price request is made, speak Español as well.
+    const bare = live("owner_admin", { changes: { changeRequests: [reqView({ lines: [{ text: "Extra", quantity: 3, unit: null, costCents: "9000" }] })] } }, { ui: { ...NO_UI, sheet: "price", entId: "r1" } });
+    expect(rowsOf(bare, "pgPrLines").map((l) => spanish(String(l.label)))).toEqual(["Extra · cantidad 3 · costo $90.00"]);
+    // The Approve sheet: the server's English parts are put together from its fields, not read out of its sentence.
+    const ready = { state: "ready" as const, message: "", revision: 4, snapshotSha256: "ab".repeat(32), holdUnset: false };
+    const sheet = live("owner_admin", { changes: { changeRequests: [] }, changeOrders: ORDERS([ver()]) }, { ui: { ...NO_UI, sheet: "appr", entId: "v3", appr: { ...ready, changed: [
+      { id: "PRC-11", what: "Typed final price", default: { known: false, reason: "calculated from the rates" }, value: "$10450.00", by: "Wren Tester", at: AT, amountHidden: false },
+      { id: "PRC-1", what: "Cash base rate per square", default: { known: true, value: "$1234.50" }, value: "$4.50", by: null, at: null, amountHidden: false },
+      { id: "LAB-1", what: "Labor per square", by: "Wren Tester", at: AT, amountHidden: true },
+    ] } } });
+    const chg = ((sheet.kitAp as Record<string, unknown>).chg as Array<{ t: string }>).map((x) => x.t);
+    expect(chg[0]).toBe("Typed final price (PRC-11): no default (calculated from the rates), used $10,450.00, changed from the default by Wren Tester, Dec 10, 2026");
+    expect(chg[1]).toContain("default $1,234.50, used $4.50");
+    const es3 = chg.map(spanish);
+    expect(es3[0]).toBe("Precio final escrito (PRC-11): sin predeterminado (calculated from the rates), usado $10,450.00, cambiado respecto al predeterminado por Wren Tester, dic 10, 2026");
+    expect(es3[1]).toContain("predeterminado $1,234.50, usado $4.50, cambiado respecto al predeterminado por desconocido, hora desconocida");
+    expect(es3[2]).toContain("precio no mostrado, cambiado respecto al predeterminado por Wren Tester");
+    for (const r of es3) expect(r, r).not.toMatch(/\b(used|default|changed)\b/);
   });
 
   it("holds none of the design's sample names, and imports nothing from the design's logic, the canvas fixtures or the sample build", () => {

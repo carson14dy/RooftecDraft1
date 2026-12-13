@@ -279,8 +279,23 @@ test("the Owner reads the request as unknown, prices it, sees the changed-price 
     // A typed final price is a changed price (PRC-11: it is not calculated from the rates), so the list is not empty here; the sentence for an empty list is the unit test's.
     expect(listed.everyPriceIsADefault).toBe(false);
     expect(listed.changedPrices.map((c) => c.id)).toEqual(["PRC-11"]);
-    await expect(ap).toContainText("Typed final price (PRC-11): no default (calculated from the rates), used $10450.00, changed from the default by A36b Owner,");
+    await expect(ap).toContainText("Typed final price (PRC-11): no default (calculated from the rates), used $10,450.00, changed from the default by A36b Owner,");
     await expect(ap).not.toContainText("Every price on this version is a default.");
+    // Español: the card rows and the changed-price row are whole sentences, so none keeps an English word (the server's own reason for "no default" is its text, as it sends it).
+    const setLanguage = async (language: "es" | "en") => expect((await ctx.request.put("/api/me/language", { data: { language }, headers: { origin: baseURL } })).ok()).toBe(true);
+    await setLanguage("es");
+    await page.goto(`/projects/${projectId}/production`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "es");
+    await expect(changes).toContainText("Flash the skylight · cantidad 42 pies · costo $120.00 · +$900.00");
+    await expect(changes).toContainText("Extra underlayment · cantidad desconocida · costo sin dato · +$300.00");
+    await changes.getByRole("button", { name: "Aprobar…" }).click();
+    const apEs = page.getByRole("dialog").filter({ hasText: "Precios cambiados del predeterminado" });
+    await expect(apEs).toContainText("Precio final escrito (PRC-11): sin predeterminado (calculated from the rates), usado $10,450.00, cambiado respecto al predeterminado por A36b Owner,");
+    expect(await apEs.innerText()).not.toMatch(/\b(quantity|cost|used|changed from)\b/);
+    expect(await changes.innerText()).not.toMatch(/\b(quantity|cost)\b/);
+    await setLanguage("en");
+    await page.goto(`/projects/${projectId}/production`);
+    await changes.getByRole("button", { name: "Approve…" }).click();
     // The seeded company's price-hold days (CLK-10) are not set on the frozen settings, so the date is required.
     expect(holdUnset).toBe(true);
     await expect(ap).toContainText("Required, because the price-hold days are not set (CLK-10).");

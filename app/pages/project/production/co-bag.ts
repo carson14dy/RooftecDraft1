@@ -96,8 +96,10 @@ function itemsOf(reqs: ChangeRequestView[], orders: ChangeOrdersBody | null): It
 }
 
 const firstName = (n: string | null): string => (n ? (n.split(" ")[0] ?? n) : t("the preparer"));
-const qtyText = (l: { quantity: number | null; unit: string | null }): string => (l.quantity === null ? t("quantity unknown") : `${t("quantity")} ${l.quantity} ${l.unit ?? ""}`.trim());
-const costText = (c: string | null): string => `${t("cost")} ${c === null ? t("not entered") : money(c)}`;
+const qtyText = (l: { quantity: number | null; unit: string | null }): string => (l.quantity === null ? t("quantity unknown") : l.unit ? tp("quantity {1} {2}", l.quantity, l.unit) : tp("quantity {1}", l.quantity));
+const costText = (c: string | null): string => tp("cost {1}", c === null ? t("not entered") : money(c));
+/** A dollar amount the server wrote ("$10450.00") with the thousands comma the rest of the card uses ("$10,450.00"); any other value (a pitch, a percent, a band) as it came. */
+const grouped = (v: string): string => v.replace(/^(-?\$?)(\d{4,})(\.\d+)?$/, (_m, a: string, d: string, f: string | undefined) => a + d.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (f ?? ""));
 
 export function changeOrders(c: CoCtx): CoParts {
   const { role, data, act, ui, online } = c;
@@ -231,10 +233,11 @@ export function changeOrders(c: CoCtx): CoParts {
   // ---- P-84: the kit's approve sheet on a change-order version
   const apVer = sheet === "appr" ? (ordBody?.changes.find((v) => v.versionId === ui.entId) ?? null) : null;
   const ap: ApprState | null = apVer ? ui.appr : null;
+  // One whole sentence per row, so the shell turns it into Español by one pattern row, its parts (the amounts, the date) by their own rows.
   const apLines = (ap?.changed ?? []).map((x) => {
-    const by = tp("changed from the default by {1}, {2}", x.by ?? t("unknown"), x.at ? c.dayOf(x.at) : t("time unknown"));
-    const amounts = x.amountHidden || x.value === undefined ? t("price not shown") : !x.default ? tp("no default, used {1}", x.value) : x.default.known ? tp("default {1}, used {2}", x.default.value, x.value) : tp("no default ({1}), used {2}", x.default.reason, x.value);
-    return { t: `${x.what} (${x.id}): ${amounts}, ${by}` };
+    const used = x.value === undefined ? "" : grouped(x.value);
+    const amounts = x.amountHidden || x.value === undefined ? t("price not shown") : !x.default ? tp("no default, used {1}", used) : x.default.known ? tp("default {1}, used {2}", grouped(x.default.value), used) : tp("no default ({1}), used {2}", x.default.reason, used);
+    return { t: tp("{1} ({2}): {3}, changed from the default by {4}, {5}", x.what, x.id, amounts, x.by ?? t("unknown"), x.at ? c.dayOf(x.at) : t("time unknown")) };
   });
   const apReady = ap?.state === "ready";
   const busy = ui.busy;

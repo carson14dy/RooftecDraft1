@@ -4,8 +4,9 @@
 -- callback's first child row (project_stage_status: the new job has no assignment) with not_assigned, and the write rolls back.
 -- The General contractor assigned to the original job records the physical completion and makes the callback (plan 1726), so the
 -- callback carries the original's assignment: a trigger on project, run as the table owner because assigning is otherwise the Owner's, an
--- Admin's or a Project manager's. It acts only for a callback made by the General contractor who holds the original's open assignment;
--- every other maker (Owner, Admin, Project manager) and every other General contractor is unchanged. Nothing else changes.
+-- Admin's or a Project manager's. The trigger assigns a callback to the General contractor who makes it whenever he holds the source job's
+-- open assignment, also in a company with one General contractor (a behaviour change: there a callback used to stay unassigned). Every other
+-- maker (Owner, Admin, Project manager) and a General contractor without that assignment are unchanged: no assignment row. Nothing else changes.
 
 create function callback_gc_assignment() returns trigger
   language plpgsql security definer set search_path = public, pg_temp
@@ -26,5 +27,4 @@ begin
 end
 $$;
 revoke all on function callback_gc_assignment() from public;
-grant execute on function callback_gc_assignment() to rooftec_app;
 create trigger a37_callback_gc_assignment after insert on project for each row execute function callback_gc_assignment();

@@ -11,7 +11,8 @@ Brief: [docs/briefs/a37-closeout-screen.md](../briefs/a37-closeout-screen.md) ("
   - the read per role (reasons, money, contact data).
 - **The assigned General contractor creates a callback** when the company has two or more General contractors. Before, the callback's first status rows were refused (`gc_job_scope_guard`, migration 042), because nobody was assigned to the new job and the General contractor may not assign one.
   - Migration 106 (`106_callback_gc_assignment.sql`) assigns a callback to the General contractor who holds the source job's open assignment, when he is the one making it.
-  - Owner, Admin and Project manager callbacks, an unassigned General contractor, and one-General-contractor companies are unchanged.
+  - The same holds in a company with one General contractor: his callback on a job he holds is now assigned to him (before, it stayed unassigned there). A change of behaviour, tested in `a37-closeout-proof.test.ts`.
+  - Owner, Admin and Project manager callbacks, and a General contractor without the source job's assignment, are unchanged: no assignment row.
 - **The closeout read tells the Owner and Admins whether the job has a seller** (`commission.hasSeller`), so the page shows the W52 line only on a job with a seller. It carries no name or amount, and every other role still gets `commission: null`.
 
 ### Decisions (coordinator lane, 2026-12-12 and 2026-12-13)

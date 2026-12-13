@@ -279,6 +279,22 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
       expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [owners.body.callback.id])).toBe(0);
     });
 
+    it("with one General contractor in the company, his callback on a job he holds is assigned to him; the Owner's callback stays unassigned", async () => {
+      // The company has one General contractor while Kai is removed; restored at the end so the later tests see two.
+      await w.pool.query("update membership set revoked_at = now() where id = $1", [kai.membershipId]);
+      try {
+        const cb = await post(jaran, "/callbacks", { idempotencyKey: key("cb-one"), nextAction: "One-GC callback" });
+        expect(cb.status, JSON.stringify(cb.body)).toBe(201);
+        expect(await count("select count(*) as n from project_gc_assignment a join membership m on m.id = a.membership_id where a.project_id = $1 and a.ended_at is null and m.user_id = $2", [cb.body.callback.id, jaran.userId])).toBe(1);
+        expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [cb.body.callback.id])).toBe(1);
+        const owners = await post(w.ownerA, "/callbacks", { idempotencyKey: key("cb-one-owner"), nextAction: "Owner's callback, one GC" });
+        expect(owners.status, JSON.stringify(owners.body)).toBe(201);
+        expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [owners.body.callback.id])).toBe(0);
+      } finally {
+        await w.pool.query("update membership set revoked_at = null where id = $1", [kai.membershipId]);
+      }
+    });
+
     it("neither General contractor can record paperwork, close, or make the certificate or the warranty document, assigned or not; Crew is refused every route", async () => {
       await bothDocs(e);
       for (const [name, m] of [["GC assigned", jaran], ["GC not assigned", kai]] as const) {

@@ -6910,6 +6910,7 @@
  "app.fingerprint-x-x-it-matches-the-copy-your-contractor-keeps": "Huella {1}…{2}: coincide con la copia que guarda su contratista.",
  "app.amount-due-now-x": "Monto a pagar ahora: {1}",
  "app.pay-by-check-to-x": "Pague con cheque a {1}.",
+ "app.this-agreement-cannot-be-signed-on-this-page-right-now-please-contact-your-contractor": "Este contrato no se puede firmar en esta página en este momento. Comuníquese con su contratista.",
  "app.that-did-not-work-try-again": "No funcionó. Inténtelo de nuevo.",
  "app.the-document-could-not-be-opened": "No se pudo abrir el documento.",
  "app.your-browser-blocked-the-new-tab-allow-pop-ups-for-this-page-then-press-view-again": "Su navegador bloqueó la pestaña nueva. Permita las ventanas emergentes en esta página y vuelva a pulsar Ver."

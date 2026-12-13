@@ -174,27 +174,23 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       expect(page.paper.map((x: { ok: boolean; language: string }) => [x.ok, x.language])).toEqual([[true, "es"], [true, "es"], [true, "es"], [true, "es"]]);
     });
 
-    it("W40/W59: until A33b, a Spanish sale's agreement is refused when preparing, previewing and sending, with a reason whose words are in both word files; an English sale is not", async () => {
+    it("W40/W59 (A33b3): a Spanish sale prepares and previews its agreement; sending it is refused with the lawyer-approval reason, whose words are in both word files; an English sale is not refused", async () => {
       const p = await approvedProject(w, false);
       await setSpanish(p.projectId);
       const body = prepareBody(p);
-      for (const path of [`/api/quote-versions/${p.versionId}/agreements`, `/api/quote-versions/${p.versionId}/agreements/preview`]) {
-        const res = await w.request(w.ownerA, "POST", path, body);
-        expect([res.status, res.body.error, res.body.wordKey, res.body.message], path).toEqual([409, "spanish_papers_not_built", "app.agreement-spanish-papers-not-built", "The Spanish papers are not built yet."]);
-      }
-      expect((await w.pool.query("select count(*)::int as n from agreement where project_id = $1", [p.projectId])).rows[0].n).toBe(0);
-      // Sending: an agreement prepared while the sale was English, then the language changed to Spanish.
-      const q = await approvedProject(w, false);
-      const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
-      await setSpanish(q.projectId);
+      const preview = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements/preview`, body);
+      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+      const prepared = await w.request(w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, body);
+      expect(prepared.status, JSON.stringify(prepared.body)).toBe(201);
+      // Sending the Spanish paper: refused (its stored wording record says es).
       const sent = await w.request(w.ownerA, "POST", "/api/deliveries", {
-        idempotencyKey: `spanish-send-${Math.random()}`, mode: "manual", purpose: "agreement", versionId: q.versionId, agreementId: ag.id,
-        recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }],
+        idempotencyKey: `spanish-send-${Math.random()}`, mode: "manual", purpose: "agreement", versionId: p.versionId, agreementId: prepared.body.agreement.id,
+        recipients: [{ projectContactId: p.owner.projectContactId, channel: "in_person" }],
       });
-      expect([sent.status, sent.body.error]).toEqual([409, "spanish_papers_not_built"]);
+      expect([sent.status, sent.body.error, sent.body.wordKey]).toEqual([409, "spanish_wording_not_lawyer_approved", "app.agreement-gate-spanish-wording-not-lawyer-approved"]);
       const words = ["en", "es"].map((l) => JSON.parse(readFileSync(`public/words/${l}.json`, "utf8")) as Record<string, string>);
-      expect(words[0]!["app.agreement-spanish-papers-not-built"]).toBe("The Spanish papers are not built yet.");
-      expect(words[1]!["app.agreement-spanish-papers-not-built"]).toMatch(/español/);
+      expect(words[0]!["app.agreement-gate-spanish-wording-not-lawyer-approved"]).toBe("A lawyer has not approved the Spanish wording yet.");
+      expect(words[1]!["app.agreement-gate-spanish-wording-not-lawyer-approved"]).toMatch(/abogado/);
       // An English sale is unaffected.
       const e = await approvedProject(w, false);
       const ok = await w.request(w.ownerA, "POST", `/api/quote-versions/${e.versionId}/agreements`, prepareBody(e));

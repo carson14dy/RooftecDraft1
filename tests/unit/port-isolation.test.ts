@@ -31,6 +31,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Project-Materials$/, "app/pages/project/materials/"], // A35a
   [/^app\/ui\/generated\/_pages\/Project-Payments$/, "app/pages/project/payments/"], // A34c
   [/^app\/ui\/generated\/_pages\/Project-Closeout$/, "app/pages/project/closeout/"], // A37
+  [/^app\/ui\/generated\/_pages\/Project-Production$/, "app/pages/project/production/"], // A36a-1
   [/^app\/ui\/generated\/_pages\/Survey2-Quote$/, "app/pages/project/quote/"], // A31a
   [/^app\/ui\/generated\/_pages\/Pricebook$/, "app/pages/pricebook/"], // A43b
   [/^app\/ui\/generated\/_shell\/Sheets$/, "app/pages/project/quote/"], // A31a: the approve sheet P-40

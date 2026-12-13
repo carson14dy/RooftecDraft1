@@ -18,6 +18,7 @@ import { CO_FOCUS, CO_WHAT, loadApproval, runCoSave, runRequestWithdraw } from "
 import { AP_FOCUS, AP_WHAT, loadApply, runApplySave } from "./co-apply-save";
 import { ReturnDialog } from "./co-dialog";
 import { useProductionData } from "./data";
+import { HcPhotos } from "./hc-photos";
 import { HC_FOCUS, HC_WHAT, runHcSave } from "./hc-save";
 import { runCheck, runCheckUse, runLookup, runLookUse, runPermitSave, runSiteSave } from "./permit-save";
 import { afterAnswer, press, pressAct, runCrewEnd, runSave, runWorkDayWithdraw } from "./save";
@@ -300,6 +301,7 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
             <div data-sh-words style={{ display: "contents" }}>
               {PageAfter(v)}
               <ReturnDialog v={v} />
+              <HcPhotos v={v} />
               {v.kitSheetS ? (
                 <Suspense fallback={null}>
                   <KitSheets v={v} />

@@ -6,18 +6,21 @@
 //   * The banner lives in the Change orders card; where the viewer's change requests are not read, the same text is the card of its own (the design's `pgHcElse`), so the text shows once.
 //   * "Start the change order" opens PG-83 with the kind hidden_condition (the current, not superseded, hidden condition goes with the request: ./co-save.ts). It is offered only to whom PG-83 is offered
 //     (`mayStart`) and only while no open or priced request came from this hidden condition.
-//   * PG-HC is offered where the server's `may.reportHidden` says so, while no hidden condition is recorded.
+//   * PG-HC is offered where the server's `may.reportHidden` says so, while no hidden condition is recorded. Its photos are chosen by the person from the job's uploaded inspection and decking photos
+//     (`hcPhotos`, drawn by ./hc-photos.tsx into the open sheet); none is chosen for him, and with none uploaded the sheet says so and Record stays off.
+import { momentText } from "../overview/bag";
 import { settingChip } from "../../../kit/SettingChip";
 import type { Bag } from "../../../ui/runtime";
 import type { Actions, UiState } from "./ui";
 import type { PageData } from "./data";
 import { currentHidden, type HiddenRow } from "./hc-data";
-import { HC_WHATS } from "./hc-save";
+import { chosenIds, eligiblePhotos, HC_WHATS } from "./hc-save";
 import { t, tp } from "./words";
 
 export interface HcCtx {
   role: string;
   jn: string;
+  zone?: string;
   data: PageData;
   act: Actions;
   ui: UiState;
@@ -44,7 +47,15 @@ export function hiddenText(row: HiddenRow, found: string, gc: boolean): string {
   return `${tp("{1} recorded {2} with {3}.", row.createdByName ?? t("A team member"), found, photos)} ${t("Hidden-condition prices are unknown (PRC-10), so this needs a change order.")}`;
 }
 
+/** One whole sentence for each stage, so that each translates as a sentence: what the photo shows and when it was taken. */
+const PHOTO_LABEL: Record<string, (when: string) => string> = {
+  inspection: (w) => tp("Inspection photo, taken {1}", w),
+  decking_repairs: (w) => tp("Decking and repairs photo, taken {1}", w),
+};
+
 export interface HcParts {
+  /** Whether the open sheet cannot be saved yet: no photo of the job is uploaded for it to be recorded with. */
+  off: boolean;
   bag: Bag;
   shp: Record<string, boolean>;
   pgIn: Bag;
@@ -77,11 +88,23 @@ export function hiddenCondition(c: HcCtx): HcParts {
 
   const sheet = ui.sheet;
   const F = ui.f;
+  const eligible = eligiblePhotos(data.overview);
+  const picked = new Set(chosenIds(F.photos));
+  const hcPhotos = sheet === "hc"
+    ? {
+        on: true, legend: t("Photos of what the crew found"), hint: t("Choose the photos that show it. Only the photos you choose are recorded with it."),
+        none: eligible.length === 0, noneText: t("Add at least one photo of it first. The crew phone takes the photos of the job."),
+        rows: eligible.map((p) => ({ id: p.id, label: (PHOTO_LABEL[p.stage] ?? PHOTO_LABEL.inspection!)(momentText(p.at, c.zone)), checked: picked.has(p.id), pick: () => act.field("photos", (picked.has(p.id) ? [...picked].filter((x) => x !== p.id) : [...picked, p.id]).join(",")) })),
+        err: ui.err.photos ?? "",
+      }
+    : { on: false };
   const chip = settingChip({ id: "PRC-10", name: t("Hidden-condition prices and cap"), who: t("the Owner or an Admin"), status: "Unset" }, false, () => act.go("/settings"));
   // Where the card is read: in the Change orders card when it is, else the card of its own.
   const inChanges = !!hc && !!reqBody;
   return {
+    off: eligible.length === 0,
     bag: {
+      hcPhotos,
       pgHcOn: inChanges, pgHcElse: !!hc && !inChanges, pgHcText: text, pgHcChip: !gc,
       pgHcStart: inChanges && !from && c.mayStart, pgHcGo: start, pgHcHasStarted: inChanges && !!from, pgHcStarted: started,
       pgHcAdd: !!hidden?.may.reportHidden && !hc, pgHcAddGo: () => act.open("hc", { f: {} }), pgQuick: owner,

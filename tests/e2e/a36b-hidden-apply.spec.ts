@@ -8,9 +8,9 @@ import pg from "pg";
 import { clientFor } from "./addresses";
 
 // A36b PR 4: the Hidden condition card, the signed form and the apply on /projects/:id/production, on a seeded executed agreement. As the General contractor on a job assigned to him he records
-// what the crew found (soft decking, sheets, where) and starts a change request from the banner; he reads "Scope change: …" and no amount. The Owner reads who recorded it and that the
-// hidden-condition prices are unknown (PRC-10), prices the request, approves it, uploads the signed form, applies it, and the impact tiles name the applied change order. The Project manager
-// and Sales read the banner and are offered no start. Synthetic data only. Needs DATABASE_URL and BETTER_AUTH_SECRET (CI's e2e job starts PostgreSQL with PostGIS).
+// what the crew found (soft decking, sheets, where, and the photos he chooses) and starts a change request from the banner; he reads "Scope change: …" and no amount. The Owner reads who recorded it and that the
+// hidden-condition prices are unknown (PRC-10), prices the request, approves it and uploads the signed form; Apply stays off with the design's practice-copy line (D113.10), so nothing is
+// accepted and the contract total does not move. The Project manager and Sales read the banner and are offered no start. Synthetic data only. Needs DATABASE_URL and BETTER_AUTH_SECRET (CI's e2e job starts PostgreSQL with PostGIS).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 test.use({ actionTimeout: 15_000 });
@@ -35,6 +35,7 @@ let gcMembershipId = "";
 let sectionId = "";
 let db: pg.Pool;
 let projectId = "";
+const photoIds: string[] = [];
 
 async function callAs(api: APIRequestContext, method: "GET" | "POST" | "PATCH" | "PUT", path: string, data?: unknown) {
   const res = await api.fetch(path, { method, data });
@@ -168,12 +169,15 @@ test.beforeAll(async ({ baseURL: base }) => {
   expect((await gcApi.post("/api/auth/sign-in/email", { data: gc })).ok()).toBe(true);
   projectId = await executedAgreement();
   await ok("POST", `/api/projects/${projectId}/gc-assignment`, { membershipId: gcMembershipId }, 201);
-  // One synced inspection photo of the job: the page does not take photos (the crew phone does), and a hidden condition is recorded with one.
-  const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, 7)]);
-  const photoId = randomUUID();
-  await ok("POST", "/api/photos", { id: photoId, projectId, stage: "inspection", capturedAt: new Date().toISOString(), mime: "image/jpeg", sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
-  const up = await ownerApi.put(`/api/photos/${photoId}/content`, { headers: { "content-type": "application/octet-stream", "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` }, data: bytes });
-  expect((await up.json()).state).toBe("synced");
+  // Two synced photos of the job (an inspection one and a decking one): the page does not take photos (the crew phone does), and a hidden condition is recorded with the ones the person chooses.
+  for (const stage of ["inspection", "decking_repairs"] as const) {
+    const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, stage === "inspection" ? 7 : 8)]);
+    const photoId = randomUUID();
+    await ok("POST", "/api/photos", { id: photoId, projectId, stage, capturedAt: new Date().toISOString(), mime: "image/jpeg", sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+    const up = await ownerApi.put(`/api/photos/${photoId}/content`, { headers: { "content-type": "application/octet-stream", "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` }, data: bytes });
+    expect((await up.json()).state).toBe("synced");
+    photoIds.push(photoId);
+  }
 });
 
 test.afterAll(async () => {
@@ -186,7 +190,6 @@ test.afterAll(async () => {
 const card = (page: import("@playwright/test").Page) => page.locator('[data-s="changes"]');
 const inspection = async () => (await callAs(gcApi, "GET", `/api/projects/${projectId}/inspection`)).body.hiddenCondition as { current: { known: boolean; value?: { id: string; what: string; sheets: number | null; photos: unknown[] } } };
 let versionId = "";
-let appliedNumber = 0;
 
 test("the General contractor records what the crew found, reads 'Scope change', and starts a change request from the banner", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, gc, 10);
@@ -207,11 +210,25 @@ test("the General contractor records what the crew found, reads 'Scope change', 
     await dlg.getByRole("button", { name: "Soft decking" }).click();
     await dlg.locator("#pg-f-n").fill("3");
     await dlg.getByRole("button", { name: "A main" }).click();
+    // The photos are his to choose: the job's two uploaded ones are listed, none is chosen, and a save without a choice says so and sends nothing.
+    const boxes = dlg.getByRole("checkbox");
+    await expect(boxes).toHaveCount(2);
+    await expect(dlg.getByRole("checkbox", { name: /^Decking and repairs photo, taken / })).not.toBeChecked();
+    await expect(dlg.getByRole("checkbox", { name: /^Inspection photo, taken / })).not.toBeChecked();
+    await dlg.getByRole("button", { name: "Record" }).click();
+    await expect(dlg).toContainText("Choose at least one photo of it.");
+    await expect(page.getByText("What the crew found is recorded.", { exact: true })).toHaveCount(0);
+    expect((await inspection()).current.known).toBe(false);
+    await dlg.getByRole("checkbox", { name: /^Inspection photo, taken / }).check();
+    await expect(dlg.getByRole("checkbox", { name: /^Inspection photo, taken / })).toBeChecked();
+    await expect(dlg.getByRole("checkbox", { name: /^Decking and repairs photo, taken / })).not.toBeChecked();
     await dlg.getByRole("button", { name: "Record" }).click();
     await expect(page.getByText("What the crew found is recorded.", { exact: true })).toBeVisible();
     const now = await inspection();
     expect(now.current).toMatchObject({ known: true, value: { what: "soft_decking", sheets: 3 } });
+    // Two photos of the job are uploaded and he chose one: one is linked, and it is the one he chose.
     expect(now.current.value!.photos).toHaveLength(1);
+    expect((now.current.value!.photos as Array<{ photoId: string }>)[0]!.photoId).toBe(photoIds[0]);
     // The banner: scope only, no price, no setting chip, and the control to start the change order.
     await expect(changes).toContainText("Scope change: 3 sheets of soft decking, A main.");
     await expect(changes).not.toContainText("PRC-10");
@@ -240,7 +257,7 @@ test("the General contractor records what the crew found, reads 'Scope change', 
   }
 });
 
-test("the Owner reads who recorded it and that the price is unknown (PRC-10), then prices, approves, uploads the signed form and applies it, and the tiles name the change order", async ({ browser }) => {
+test("the Owner reads who recorded it and that the price is unknown (PRC-10), then prices, approves and uploads the signed form, and Apply stays off with the practice-copy line: nothing is accepted", async ({ browser }) => {
   const reqs = await requestsOf();
   const { ctx, page } = await signedIn(browser, owner, 11);
   const errors: string[] = [];
@@ -271,8 +288,10 @@ test("the Owner reads who recorded it and that the price is unknown (PRC-10), th
     const article = changes.locator(`article:has(#pg-co-h-${versionId})`);
     await expect(article).toContainText("Approved");
     await expect(page.getByRole("button", { name: /Send by/ })).toHaveCount(0);
-    // Apply is offered but off: the signed form comes first, and the page says so.
+    // Apply is offered but always off (the design's D113.10): the practice-copy line stands first, and the signed form comes next.
+    const PRACTICE = "Practice copy: it changes nothing until a real change order is allowed.";
     await expect(article.getByRole("button", { name: "Apply change order…" })).toBeDisabled();
+    await expect(article).toContainText(PRACTICE);
     await expect(article).toContainText("Upload the signed form first.");
     // The upload: a file and the way it came back are both required.
     await article.getByRole("button", { name: "Upload the signed form…" }).click();
@@ -287,35 +306,22 @@ test("the Owner reads who recorded it and that the price is unknown (PRC-10), th
     await expect(page.getByText(/^Signed form recorded for change order v\d+\.$/)).toBeVisible();
     const files = ((await call("GET", `/api/projects/${projectId}/change-orders`)).body.changes as Array<{ versionId: string; number: number; returnFiles: unknown[] }>).find((v) => v.versionId === versionId)!;
     expect(files.returnFiles).toHaveLength(1);
-    appliedNumber = files.number;
     await expect(article).toContainText("Signed form recorded");
     await expect(article).toContainText("Signed PDF returned");
-    await expect(article.getByRole("button", { name: "Apply change order…" })).toBeEnabled();
-    // Apply.
-    await article.getByRole("button", { name: "Apply change order…" }).click();
-    const apply = page.getByRole("dialog").filter({ hasText: "Apply change order" });
-    await expect(apply).toContainText(`Change order v${appliedNumber}, amends v1`);
-    await expect(apply).toContainText("$9,250.00");
-    await expect(apply).toContainText("+$450.00");
-    await expect(apply).toContainText("$9,700.00");
-    await expect(apply).toContainText(`Price valid until`);
-    await apply.getByRole("button", { name: "Apply", exact: true }).click();
-    await expect(page.getByText(`Change order v${appliedNumber} applied.`, { exact: true })).toBeVisible();
+    // Even with the signed form on file Apply stays off, with the practice-copy line; the "upload first" line is gone.
+    await expect(article.getByRole("button", { name: "Apply change order…" })).toBeDisabled();
+    await expect(article).toContainText(PRACTICE);
+    await expect(article).not.toContainText("Upload the signed form first.");
+    // Nothing was accepted: the version is still approved or issued, the contract total has not moved, and no change is applied.
     const after = (await call("GET", `/api/quote-versions/${versionId}`)).body;
-    expect(after.version.state).toBe("accepted");
-    await expect(article).toContainText("Accepted, locked. Applied");
-    await expect(article).toContainText("$9,700.00");
-    await expect(changes).toContainText(`Contract in force v${appliedNumber} · $9,700.00`);
-    await expect(article.getByRole("button")).toHaveCount(0);
-    // The tiles read the applied change order: real records or the check sentence, never a design sample.
-    const tiles = page.locator(".pg-tiles");
-    await expect(tiles).toContainText(`Check the order against change order v${appliedNumber}.`);
-    await expect(tiles).toContainText(`Check the install dates against change order v${appliedNumber}.`);
-    await expect(tiles).toContainText(`Check the invoices against change order v${appliedNumber}.`);
-    await expect(tiles).toContainText("No work order is published yet.");
-    await expect(tiles).toContainText(/readiness lines are not ready|Every readiness line is ready/);
-    await expect(tiles.locator("li")).toHaveCount(5);
-    await expect(changes).not.toContainText("No changes to this job have been applied.");
+    expect(["approved", "issued"]).toContain(after.version.state);
+    const orders = (await call("GET", `/api/projects/${projectId}/change-orders`)).body as { contractTotal: string; changes: Array<{ state: string }> };
+    expect(orders.changes.filter((v) => v.state === "accepted")).toEqual([]);
+    expect(Number(orders.contractTotal)).toBe(925_000);
+    await expect(changes).toContainText(/Contract in force v\d+ · \$9,250\.00/);
+    await expect(changes).not.toContainText("$9,700.00 ·");
+    await expect(changes).toContainText("No changes to this job have been applied.");
+    await expect(page.locator(".pg-tiles")).toHaveCount(0);
     const text = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
     expect(text).not.toMatch(/ridge vent|roof vents|42 ft/);
     expect(designSample().filter((n) => text.includes(n))).toEqual([]);
@@ -325,15 +331,12 @@ test("the Owner reads who recorded it and that the price is unknown (PRC-10), th
   }
 });
 
-test("after the apply the General contractor's tiles name the applied change order without a number or an amount", async ({ browser }) => {
+test("the General contractor reads no applied change and no amount, and no tiles, since nothing was applied", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, gc, 12);
   try {
     await page.goto(`/projects/${projectId}/production`);
-    const tiles = page.locator(".pg-tiles");
-    await expect(tiles).toContainText("Check the order against the applied change order.");
-    await expect(tiles.locator("li")).toHaveCount(4);
-    await expect(tiles).not.toContainText("Invoices");
-    expect(await tiles.innerText()).not.toContain("$");
+    await expect(card(page)).toContainText("No changes to this job have been applied.");
+    await expect(page.locator(".pg-tiles")).toHaveCount(0);
     await expect(card(page)).toContainText("Scope change. No amounts are shown here.");
     expect(await card(page).innerText()).not.toContain("$");
   } finally {

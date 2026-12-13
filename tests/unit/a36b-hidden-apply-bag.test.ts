@@ -5,13 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NO_ACTIONS, productionBag, type ProductionInput } from "../../app/pages/project/production/bag";
 import { appliedChange, applyCard, impactTiles } from "../../app/pages/project/production/co-apply";
-import { loadApply, mediaTypeOf, runApplySave } from "../../app/pages/project/production/co-apply-save";
+import { loadApply, mediaTypeOf, PRACTICE_COPY, runApplySave } from "../../app/pages/project/production/co-apply-save";
 import type { ChangeOrdersBody, ChangeRequestView } from "../../app/pages/project/production/co-data";
 import { runCoSave } from "../../app/pages/project/production/co-save";
 import { LOADING, type PageData } from "../../app/pages/project/production/data";
 import { foundText, hiddenText } from "../../app/pages/project/production/hc-bag";
 import { currentHidden, type HiddenRow } from "../../app/pages/project/production/hc-data";
-import { eligiblePhotos, runHcSave } from "../../app/pages/project/production/hc-save";
+import { chosenIds, eligiblePhotos, runHcSave } from "../../app/pages/project/production/hc-save";
 import type { SaveEnv } from "../../app/pages/project/production/save";
 import { NO_UI, type UiState } from "../../app/pages/project/production/ui";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Production";
@@ -142,11 +142,48 @@ describe("the hidden condition card", () => {
     expect(v.pgHcTitle).toBe("Add what the crew found · P-2001");
   });
 
+  it("lists the job's uploaded inspection and decking photos in the PG-HC sheet, newest first, none chosen, each toggling into the sheet's field; with none uploaded it says so and Record is off", () => {
+    const fields: Array<[string, string]> = [];
+    const act = { ...NO_ACTIONS, field: (k: string, v: string) => fields.push([k, v]) };
+    const photos = [
+      { id: "p-old", stage: "inspection", state: "uploaded", by: "A", at: "2026-12-01T16:00:00Z" },
+      { id: "p-new", stage: "decking_repairs", state: "uploaded", by: "A", at: "2026-12-05T16:30:00Z" },
+      { id: "p-phone", stage: "inspection", state: "on phone", by: "A", at: "2026-12-06T10:00:00Z" },
+      { id: "p-other", stage: "finished_cleanup", state: "uploaded", by: "A", at: "2026-12-07T10:00:00Z" },
+    ];
+    const sheet = (f: Record<string, string>, ph: unknown[] = photos, more: Partial<UiState> = {}) =>
+      live("owner_admin", { hidden: hidden(null), overview: overview(ph) }, { act, ui: { ...NO_UI, sheet: "hc", f, ...more } });
+    const v = sheet({});
+    const hp = v.hcPhotos as Record<string, any>;
+    expect(hp).toMatchObject({ on: true, legend: "Photos of what the crew found", none: false, err: "" });
+    expect(hp.rows.map((r: any) => [r.id, r.label, r.checked])).toEqual([
+      ["p-new", "Decking and repairs photo, taken Dec 5, 2026, 10:30 am", false],
+      ["p-old", "Inspection photo, taken Dec 1, 2026, 10:00 am", false],
+    ]);
+    expect(v.pgSaveOff).toBe(false);
+    hp.rows[1].pick();
+    expect(fields).toEqual([["photos", "p-old"]]);
+    const two = sheet({ photos: "p-old" }).hcPhotos as Record<string, any>;
+    expect(two.rows.map((r: any) => r.checked)).toEqual([false, true]);
+    two.rows[0].pick();
+    two.rows[1].pick();
+    expect(fields.slice(1)).toEqual([["photos", "p-old,p-new"], ["photos", ""]]);
+    expect((sheet({}, photos, { err: { photos: "Choose at least one photo of it." } }).hcPhotos as Record<string, any>).err).toBe("Choose at least one photo of it.");
+    const empty = sheet({}, [photos[2], photos[3]]);
+    expect(empty.hcPhotos).toMatchObject({ on: true, none: true, noneText: "Add at least one photo of it first. The crew phone takes the photos of the job.", rows: [] });
+    expect(empty.pgSaveOff).toBe(true);
+    expect(live("owner_admin", { hidden: hidden(null) }).hcPhotos).toEqual({ on: false });
+    // Drawn into the sheet by the page, not by the generated markup: no CSS class is added and the words are whole sentences.
+    const src = read("app/pages/project/production/hc-photos.tsx");
+    expect(src).not.toMatch(/className="(?!kit-|sv-)/);
+  });
+
   it("sets every key the page reads in every state, for every role", () => {
     const states: Array<[string, (r: string) => Record<string, unknown>]> = [
       ["hidden", (r) => live(r, asRole(r))],
       ["hidden alone", (r) => live(r, { ...asRole(r), changes: "denied" })],
       ["none", (r) => live(r, { ...asRole(r), hidden: hidden(null) })],
+      ["sheet hc with photos", (r) => live(r, { ...asRole(r), hidden: hidden(null), overview: overview([{ id: "p1", stage: "inspection", state: "uploaded", by: "A", at: AT }]) }, { ui: { ...NO_UI, sheet: "hc", f: { photos: "p1" } } })],
       ["sheet hc", (r) => live(r, { ...asRole(r), hidden: hidden(null) }, { ui: { ...NO_UI, sheet: "hc", f: {} } })],
       ["sheet up", (r) => live(r, { ...asRole(r), changeOrders: ORDERS([ver()]) }, { ui: { ...NO_UI, sheet: "up", entId: "v3", f: {} } })],
       ["sheet ap", (r) => live(r, { ...asRole(r), changeOrders: ORDERS([ver()]) }, { ui: { ...NO_UI, sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: "2027-01-05" }, f: {} } })],
@@ -194,24 +231,32 @@ describe("what the hidden condition sends", () => {
     { id: "p-other", stage: "finished_cleanup", state: "uploaded", by: "A", at: "2026-12-07T10:00:00Z" },
   ];
 
-  it("sends the kind, the sheets, the section and the job's uploaded inspection photos, newest first, and no price", async () => {
+  it("sends the kind, the sheets, the section and only the photos the person chose, never one he did not, and no price", async () => {
     answer({ status: 201, json: {} });
     const d = { overview: overview(photos), hidden: hidden(null) };
-    expect(eligiblePhotos(d.overview)).toEqual(["p-new", "p-old"]);
-    const o = await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION } }, d));
+    expect(eligiblePhotos(d.overview).map((p) => p.id)).toEqual(["p-new", "p-old"]);
+    expect(chosenIds("a,,b")).toEqual(["a", "b"]);
+    expect(chosenIds(undefined)).toEqual([]);
+    // Two are eligible, one is chosen: one is sent (the job's other photo is not attached for him).
+    const o = await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION, photos: "p-old" } }, d));
     expect(o).toEqual({ done: true, notice: "What the crew found is recorded." });
-    expect(calls[0]).toMatchObject({ method: "POST", path: `/api/projects/${JOB}/inspection/hidden-condition`, body: { what: "soft_decking", sheets: 3, sectionId: SECTION, photoIds: ["p-new", "p-old"] } });
+    expect(calls[0]).toMatchObject({ method: "POST", path: `/api/projects/${JOB}/inspection/hidden-condition`, body: { what: "soft_decking", sheets: 3, sectionId: SECTION, photoIds: ["p-old"] } });
     expect(JSON.stringify(calls[0]!.body)).not.toMatch(/price|cents|amount/i);
-    await runHcSave(env({ sheet: "hc", f: { what: "other", other: " Rotted fascia ", n: "2", where: SECTION } }, d));
-    expect(calls[1]!.body).toMatchObject({ what: "other", note: "Rotted fascia", sheets: 2 });
+    // Both chosen: both, newest first. A chosen id that is on a phone, in another stage or not on the job is dropped.
+    await runHcSave(env({ sheet: "hc", f: { what: "other", other: " Rotted fascia ", n: "2", where: SECTION, photos: "p-old,p-phone,p-other,p-gone,p-new" } }, d));
+    expect(calls[1]!.body).toMatchObject({ what: "other", note: "Rotted fascia", sheets: 2, photoIds: ["p-new", "p-old"] });
   });
 
-  it("refuses a missing kind, other-text, count or place, and a job with no photo, before any request", async () => {
+  it("refuses a missing kind, other-text, count, place or photo choice, and a job with no uploaded photo, before any request", async () => {
     const d = { overview: overview(photos), hidden: hidden(null) };
     const bad = await runHcSave(env({ sheet: "hc", f: { what: "other", n: "0" } }, d));
-    expect(bad).toEqual({ done: false, err: { other: "Say what it is.", n: "Enter how many sheets, as a whole number like 2.", where: "Choose where." } });
+    expect(bad).toEqual({ done: false, err: { other: "Say what it is.", n: "Enter how many sheets, as a whole number like 2.", where: "Choose where.", photos: "Choose at least one photo of it." } });
     expect(await runHcSave(env({ sheet: "hc", f: {} }, d))).toMatchObject({ done: false, err: { what: "Choose what was found." } });
-    const none = await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION } }, { overview: overview([photos[2]!, photos[3]!]), hidden: hidden(null) }));
+    // Photos are eligible but none is chosen (or the chosen one is not eligible): nothing is attached on his behalf.
+    for (const photos of ["", "p-phone", "p-other", "p-gone"]) expect(await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION, photos } }, d))).toEqual({ done: false, err: { photos: "Choose at least one photo of it." } });
+    const many = Array.from({ length: 21 }, (_v, i) => ({ id: `q${i}`, stage: "inspection", state: "uploaded", by: "A", at: `2026-12-01T10:${String(i).padStart(2, "0")}:00Z` }));
+    expect(await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION, photos: many.map((p) => p.id).join(",") } }, { overview: overview(many), hidden: hidden(null) }))).toEqual({ done: false, err: { photos: "Choose 20 photos or fewer." } });
+    const none = await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION, photos: "p-phone,p-other" } }, { overview: overview([photos[2]!, photos[3]!]), hidden: hidden(null) }));
     expect(none).toEqual({ done: false, msg: "Add at least one photo of it first. The crew phone takes the photos of the job." });
     expect(calls).toEqual([]);
   });
@@ -249,11 +294,13 @@ describe("the signed form and the apply", () => {
   const pdf = (name = "signed.pdf", size = 2000) => ({ name, type: "application/pdf", size, arrayBuffer: async () => new TextEncoder().encode("%PDF-1.4 synthetic").buffer as ArrayBuffer });
   const owner = (changes: ChangeOrdersBody["changes"], ui: Partial<UiState> = {}) => live("owner_admin", { changeOrders: ORDERS(changes) }, { ui: { ...NO_UI, ...ui } });
 
-  it("offers the upload and the apply to the Owner on an approved change order, with Apply off until the signed form is there and the reason said", () => {
+  const PRACTICE = "Practice copy: it changes nothing until a real change order is allowed.";
+  it("offers the upload to the Owner on an approved change order, and Apply always off: the practice-copy line stands first, signed form or not (D113.10)", () => {
+    expect(PRACTICE_COPY()).toBe(PRACTICE);
     const v = owner([ver()]);
-    expect(rowsOf(v, "pgCoCards")[0]).toMatchObject({ canUpload: true, canApply: true, applyOff: true, hasApplyWhy: true, applyWhy: [{ t: "Upload the signed form first." }], hasSigned: false });
+    expect(rowsOf(v, "pgCoCards")[0]).toMatchObject({ canUpload: true, canApply: true, applyOff: true, hasApplyWhy: true, applyWhy: [{ t: PRACTICE }, { t: "Upload the signed form first." }], hasSigned: false });
     const filed = owner([ver({ returnFiles: [{ id: "f1", method: "pdf_returned", createdAt: AT }] })]);
-    expect(rowsOf(filed, "pgCoCards")[0]).toMatchObject({ canUpload: true, canApply: true, applyOff: false, hasApplyWhy: false, hasSigned: true, signed: "Signed form recorded Dec 10, 2026 · Signed PDF returned" });
+    expect(rowsOf(filed, "pgCoCards")[0]).toMatchObject({ canUpload: true, canApply: true, applyOff: true, hasApplyWhy: true, applyWhy: [{ t: PRACTICE }], hasSigned: true, signed: "Signed form recorded Dec 10, 2026 · Signed PDF returned" });
     // Not on a draft, a returned or accepted one, or one that a newer version superseded; never for anyone but the Owner.
     for (const state of ["draft", "returned", "accepted"]) expect(rowsOf(owner([ver({ state })]), "pgCoCards")[0]).toMatchObject({ canUpload: false, canApply: false });
     const old = rowsOf(owner([ver(), ver({ versionId: "v4", number: 4, state: "draft" })]), "pgCoCards").find((c) => c.head === "Change order v3");
@@ -273,15 +320,17 @@ describe("the signed form and the apply", () => {
     expect(up).toMatchObject({ pgFileName: "form.pdf · 2 KB", pgFileHint: true });
     const ap = owner([ver({ returnFiles: [{ id: "f1", method: "pdf_returned", createdAt: AT }] })], { sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: "2027-01-05" } });
     expect((ap.shp as Record<string, boolean>).PG86).toBe(true);
-    expect(ap).toMatchObject({ pgApH: "Apply change order v3 · P-2001", pgApVer: "Change order v3, amends v2", pgApOld: "$10,000.00", pgApChg: "+$1,200.00", pgApNew: "$11,200.00", pgApUntil: "Price valid until Jan 5, 2027, set when it was approved.", pgApOff: false, pgApBlocked: false, pgApLabel: "Apply" });
+    expect(ap).toMatchObject({ pgApH: "Apply change order v3 · P-2001", pgApVer: "Change order v3, amends v2", pgApOld: "$10,000.00", pgApChg: "+$1,200.00", pgApNew: "$11,200.00", pgApUntil: "Price valid until Jan 5, 2027, set when it was approved.", pgApOff: true, pgApBlocked: true, pgApBlocks: [{ t: PRACTICE }], pgApLabel: "Apply" });
     const none = owner([ver()], { sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: null } });
-    expect(none).toMatchObject({ pgApUntil: "No valid-until date on this version.", pgApOff: true, pgApBlocked: true, pgApBlocks: [{ t: "Upload the signed form first." }] });
+    expect(none).toMatchObject({ pgApUntil: "No valid-until date on this version.", pgApOff: true, pgApBlocked: true, pgApBlocks: [{ t: PRACTICE }, { t: "Upload the signed form first." }] });
+    // Offline or busy changes nothing: Apply is off whatever the read, the connection or the file.
+    for (const online of [true, false]) expect(live("owner_admin", { changeOrders: ORDERS([ver({ returnFiles: [{ id: "f1", method: "pdf_returned", createdAt: AT }] })]) }, { online, ui: { ...NO_UI, sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: "2027-01-05" } } }).pgApOff).toBe(true);
     expect(owner([ver()], { sheet: "ap", entId: "v3", apply: { state: "loading", message: "", revision: 0, until: null } }).pgApOff).toBe(true);
     const text = textOf(ap);
     expect(text).not.toMatch(/ridge vent|Jaran|Carson|\b42 ft\b/);
   });
 
-  it("uploads the signed form's own bytes with its type, hash and way, and applies on the version's revision and the newest returned file", async () => {
+  it("uploads the signed form's own bytes with its type, hash and way, and applies nothing: a press on the Apply sheet sends no request", async () => {
     answer({ status: 201, json: { file: { id: "f1" } } });
     const d = { changeOrders: ORDERS([ver()]) };
     const up = await runApplySave(env({ sheet: "up", entId: "v3", f: { how: "pdf_returned" }, file: pdf() }, d));
@@ -290,32 +339,30 @@ describe("the signed form and the apply", () => {
     expect(calls[0]!.headers).toMatchObject({ "content-type": "application/pdf", "x-rooftec-method": "pdf_returned", "x-rooftec-idempotency-key": "key-12345678" });
     expect(calls[0]!.headers!["x-rooftec-sha256"]).toMatch(/^[0-9a-f]{64}$/);
     calls.length = 0;
-    answer({ status: 200, json: { version: { state: "accepted" } } });
     const files = [{ id: "f1", method: "pdf_returned", createdAt: AT }, { id: "f2", method: "field_form_photo", createdAt: AT }];
     const ready = { state: "ready" as const, message: "", revision: 4, until: "2027-01-05" };
-    const ok = await runApplySave(env({ sheet: "ap", entId: "v3", apply: ready }, { changeOrders: ORDERS([ver({ returnFiles: files })]) }));
-    expect(ok).toEqual({ done: true, notice: "Change order v3 applied." });
-    expect(calls[0]).toMatchObject({ method: "POST", path: "/api/quote-versions/v3/accept", body: { revision: 4, idempotencyKey: "key-12345678", returnFileId: "f2", documentSha256: "ab".repeat(32) } });
+    const no = await runApplySave(env({ sheet: "ap", entId: "v3", apply: ready }, { changeOrders: ORDERS([ver({ returnFiles: files })]) }));
+    expect(no).toEqual({ done: false, msg: PRACTICE });
+    expect(calls).toEqual([]);
+    expect(read("app/pages/project/production/co-apply-save.ts")).not.toMatch(/\}\/accept/);
   });
 
-  it("refuses an upload with no file, no way, a wrong type or too large a file, and an apply with no returned file or no read, before any request", async () => {
+  it("refuses an upload with no file, no way, a wrong type or too large a file or no read, and any apply, before any request", async () => {
     const d = { changeOrders: ORDERS([ver()]) };
     expect(await runApplySave(env({ sheet: "up", entId: "v3", f: {} }, d))).toEqual({ done: false, err: { file: "Choose the signed form.", how: "Choose how it came back." } });
     expect(await runApplySave(env({ sheet: "up", entId: "v3", f: { how: "pdf_returned" }, file: { ...pdf("a.txt"), type: "text/plain" } }, d))).toEqual({ done: false, err: { file: "A PDF, JPEG or PNG." } });
     expect(await runApplySave(env({ sheet: "up", entId: "v3", f: { how: "pdf_returned" }, file: pdf("big.pdf", 50_000_001) }, d))).toEqual({ done: false, err: { file: "The file is over 50 MB. Choose a smaller one." } });
     const ready = { state: "ready" as const, message: "", revision: 4, until: null };
-    expect(await runApplySave(env({ sheet: "ap", entId: "v3", apply: ready }, d))).toEqual({ done: false, msg: "Upload the signed form first." });
-    expect(await runApplySave(env({ sheet: "ap", entId: "v3", apply: { ...ready, state: "loading" } }, { changeOrders: ORDERS([ver({ returnFiles: [{ id: "f1", method: "pdf_returned", createdAt: AT }] })]) }))).toMatchObject({ done: false, reload: true });
+    expect(await runApplySave(env({ sheet: "ap", entId: "v3", apply: ready }, d))).toEqual({ done: false, msg: PRACTICE });
     expect(await runApplySave(env({ sheet: "up", entId: "gone", f: { how: "pdf_returned" }, file: pdf() }, d))).toMatchObject({ done: false, reload: true });
     expect(calls).toEqual([]);
     expect(mediaTypeOf({ name: "photo.JPG", type: "" })).toBe("image/jpeg");
   });
 
-  it("closes the sheet with the server's sentence when the record moved, and reads the apply sheet's version", async () => {
-    answer({ status: 409, json: { code: "superseded", message: "Version 3 has a newer version; it cannot be accepted." } });
-    const files = [{ id: "f1", method: "pdf_returned", createdAt: AT }];
-    const o = await runApplySave(env({ sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: null } }, { changeOrders: ORDERS([ver({ returnFiles: files })]) }));
-    expect(o).toEqual({ done: false, msg: "Version 3 has a newer version; it cannot be accepted.", reload: true, close: true });
+  it("closes the upload sheet with the server's sentence when the record moved, and reads the apply sheet's version", async () => {
+    answer({ status: 409, json: { code: "superseded", message: "Version 3 has a newer version; it cannot take a signed form." } });
+    const o = await runApplySave(env({ sheet: "up", entId: "v3", f: { how: "pdf_returned" }, file: pdf() }, { changeOrders: ORDERS([ver()]) }));
+    expect(o).toEqual({ done: false, msg: "Version 3 has a newer version; it cannot take a signed form.", reload: true, close: true });
     calls.length = 0;
     answer({ status: 200, json: { version: { revision: 7, validUntil: { known: true, value: "2027-01-05" } } } });
     expect(await loadApply("v3")).toEqual({ state: "ready", message: "", revision: 7, until: "2027-01-05" });

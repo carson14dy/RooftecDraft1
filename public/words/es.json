@@ -7534,5 +7534,11 @@
  "app.who-acts-on-it-x": "Quién actúa: {1}",
  "app.x-reported-finding-x": "{1} informó que encontró {2}.",
  "app.replace-what-was-found-x": "Reemplazar lo encontrado: {1}",
- "app.x-sheets-of-x": "{1#} láminas de {2}"
+ "app.x-sheets-of-x": "{1#} láminas de {2}",
+ "app.photos-of-what-the-crew-found": "Fotos de lo que encontró la cuadrilla",
+ "app.choose-the-photos-that-show-it-only-the-photos-you-choose-are-recorded-with-it": "Elija las fotos que lo muestran. Solo las fotos que elija se registran con ello.",
+ "app.inspection-photo-taken-x": "Foto de inspección, tomada {1}",
+ "app.decking-and-repairs-photo-taken-x": "Foto de tablero y reparaciones, tomada {1}",
+ "app.choose-at-least-one-photo-of-it": "Elija al menos una foto de ello.",
+ "app.choose-20-photos-or-fewer": "Elija 20 fotos o menos."
 }

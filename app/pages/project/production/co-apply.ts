@@ -1,14 +1,16 @@
 // The Production page's signed form (PG-85), apply (PG-86) and impact tiles (A36b, PR 4). Pure, on the page's bag (./bag.ts and ./co-bag.ts call it): no I/O, no clock, no design logic and no
 // sample data. The meaning of each key follows the design's logic (app/ui/legacy/Project-Production.logic.ts), read and not imported.
-//   * Upload the signed form and Apply are the Owner's and the Admins' (estimate.accept) and are drawn only on an approved or issued change order that is not superseded. Apply needs the returned
-//     signed file; without one it is off and says why. The General contractor, Sales and the Project manager are offered neither, and read no amount here.
+//   * Upload the signed form and Apply are the Owner's and the Admins' (estimate.accept) and are drawn only on an approved or issued change order that is not superseded. The General contractor,
+//     Sales and the Project manager are offered neither, and read no amount here.
+//   * Apply is always off (D113.10, plan: no real change order is made until an attorney answers or Carson records a dated decision): every change order is a practice copy, so the design's
+//     first reason, "Practice copy: it changes nothing until a real change order is allowed.", always stands, on the card and on the sheet. Nothing is accepted from this page.
 //   * The tiles read the newest applied (accepted) change order: the Owner's change-order read names its number; for the others the request read says only that one was applied. Materials, Dates and
 //     Invoices have no record on this page, so they say "Check ... against change order vN"; Crew and Readiness read the work-order and readiness reads. No design sample text is in this file.
 //   * An amount is shown only to the Owner and Admins, only as the server sent it: text in, text out.
 import { dayText } from "../../../shell/ProjectFrame";
 import { sizeText } from "../materials/actions";
 import type { Bag } from "../../../ui/runtime";
-import { HOWS, HOW_WORD } from "./co-apply-save";
+import { HOWS, HOW_WORD, PRACTICE_COPY } from "./co-apply-save";
 import type { ChangeOrderRow, ChangeOrdersBody, ImpactItemView } from "./co-data";
 import type { PageData } from "./data";
 import type { Actions, UiState } from "./ui";
@@ -22,12 +24,12 @@ export function applyCard(a: { owner: boolean; online: boolean; superseded: bool
   const files = ver?.returnFiles ?? [];
   const last = files[files.length - 1];
   const open = a.owner && !!ver && !a.superseded && live(ver);
-  const blocks = [!last ? t("Upload the signed form first.") : "", a.online ? "" : t("Applying needs a connection.")].filter(Boolean);
+  const blocks = [PRACTICE_COPY(), !last ? t("Upload the signed form first.") : ""].filter(Boolean);
   return {
     signed: a.owner && last ? tp("Signed form recorded {1} · {2}", a.dayOf(last.createdAt), HOW_WORD(last.method)) : "", hasSigned: a.owner && !!last,
     canUpload: open, upOff: !a.online, upload: () => ver && act.open("up", { entId: ver.versionId, f: {} }), upWhy: open && !a.online ? t("Uploading needs a connection.") : "",
-    canApply: open, applyOff: blocks.length > 0, apply: () => ver && act.applyOpen(ver.versionId), applyWhy: open ? blocks.map((x) => ({ t: x })) : [],
-    hasApplyWhy: open && (blocks.length > 0 || !a.online),
+    canApply: open, applyOff: true, apply: () => ver && act.applyOpen(ver.versionId), applyWhy: open ? blocks.map((x) => ({ t: x })) : [],
+    hasApplyWhy: open,
   };
 }
 
@@ -52,16 +54,15 @@ export interface ApplySheets {
 }
 
 /** PG-85 and PG-86, on the version the open sheet names. */
-export function applySheets(c: { money: (c: string | null | undefined) => string; signed: (c: string) => string; data: PageData; ui: UiState; online: boolean; act: Actions; jn: string; dayOf: (iso: string) => string; opts: (list: ReadonlyArray<readonly [string, string]>, key: string) => Array<{ label: string; pressed: string; pick: () => void }> }): ApplySheets {
-  const { ui, act, online } = c;
+export function applySheets(c: { money: (c: string | null | undefined) => string; signed: (c: string) => string; data: PageData; ui: UiState; act: Actions; jn: string; dayOf: (iso: string) => string; opts: (list: ReadonlyArray<readonly [string, string]>, key: string) => Array<{ label: string; pressed: string; pick: () => void }> }): ApplySheets {
+  const { ui, act } = c;
   const orders = typeof c.data.changeOrders === "string" ? null : c.data.changeOrders;
   const sheet = ui.sheet;
   const ver = sheet === "up" || sheet === "ap" ? (orders?.changes.find((v) => v.versionId === ui.entId) ?? null) : null;
   const n = ver?.number ?? 0;
   const a = sheet === "ap" ? ui.apply : null;
-  const ready = a?.state === "ready";
   const files = ver?.returnFiles ?? [];
-  const blocks = [files.length === 0 ? t("Upload the signed form first.") : ""].filter(Boolean);
+  const blocks = [PRACTICE_COPY(), files.length === 0 ? t("Upload the signed form first.") : ""].filter(Boolean);
   const base = ver && orders ? (orders.contractVersionId === orders.root?.versionId ? (orders.root?.number ?? null) : (orders.changes.find((v) => v.versionId === orders.contractVersionId)?.number ?? null)) : null;
   const items = orders?.impact ?? [];
   const bag: Bag = {
@@ -74,7 +75,7 @@ export function applySheets(c: { money: (c: string | null | undefined) => string
     pgApSched: items.filter((i) => i.area === "invoices").map((i) => ({ t: impactLine(i) })),
     pgApUntil: !a ? "" : a.state === "loading" ? t("Reading the change order…") : a.state === "failed" ? a.message : a.until ? tp("Price valid until {1}, set when it was approved.", dayText(a.until)) : t("No valid-until date on this version."),
     pgApImpact: items.filter((i) => i.area !== "invoices").map((i) => ({ t: impactLine(i) })),
-    pgApBlocks: blocks.map((x) => ({ t: x })), pgApBlocked: sheet === "ap" && blocks.length > 0, pgApOff: !ready || !online || ui.busy || blocks.length > 0,
+    pgApBlocks: blocks.map((x) => ({ t: x })), pgApBlocked: sheet === "ap" && blocks.length > 0, pgApOff: true,
     pgApLabel: ui.busy ? t("Applying…") : t("Apply"), pgApSave: act.save,
     // The generated page's file input is shared by the sheets that take a file; PG-85's is this one.
     ...(sheet === "up" ? { pgFileAsk: () => {}, pgFileIn: fileIn(act), pgFileName: ui.file ? `${ui.file.name} · ${sizeText(ui.file.size)}` : "", pgFileHint: true } : {}),

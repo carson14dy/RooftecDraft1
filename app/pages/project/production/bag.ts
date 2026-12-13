@@ -439,13 +439,13 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const REASON_OPTS: Array<[string, string]> = [["weather", t("Weather")], ["crew", t("Crew")], ["materials", t("Materials")], ["customer", t("Customer")]];
   const ps = permitSite({ role, jn, data, me, online, act, ui, today, installHead, installWhen, stateWord, dayOf, opts, inF });
   const co = changeOrders({ role, jobId, jn, data, me, online, act, ui, writes, hidden: !!currentHidden(data.hidden), dayOf, stateWord, opts, inF, tabHref });
-  const hc = hiddenCondition({ role, jn, data, ui, act, mayStart: co.bag.pgCoPrep === true, opts, inF });
-  const ap = applySheets({ money, signed, data, ui, online, act, jn, dayOf, opts });
+  const hc = hiddenCondition({ role, jn, zone, data, ui, act, mayStart: co.bag.pgCoPrep === true, opts, inF });
+  const ap = applySheets({ money, signed, data, ui, act, jn, dayOf, opts });
   const tiles = impactTiles({ role, data, act, tabHref, mayOpen });
   const sheets: Bag = {
     shp: { PG82: sheet === "sign", PG78: sheet === "ent", PG80: sheet === "wo", PG81: sheet === "dec", PG87: sheet === "crew", PGWD: sheet === "wd", ...ps.shp, ...co.shp, ...hc.shp, ...ap.shp },
     shCloseBtn: act.close, shScrim: act.close,
-    pgF: { ...F, scope: "", dates: "" }, pgErr: ui.err, pgBadA: { ...pgBadA, ...co.pgBadA, ...hc.pgBadA, ...ap.pgBadA }, pgIn: { ...pgIn, ...ps.pgIn, ...co.pgIn, ...hc.pgIn }, pgSaveOff: sheet === "sign" ? saveOff || !signLoaded || !signLoaded.allowed.ok || ui.sha !== signLoaded.factsSha256 : saveOff || !!ui.look?.running || !!ui.check?.running,
+    pgF: { ...F, scope: "", dates: "" }, pgErr: ui.err, pgBadA: { ...pgBadA, ...co.pgBadA, ...hc.pgBadA, ...ap.pgBadA }, pgIn: { ...pgIn, ...ps.pgIn, ...co.pgIn, ...hc.pgIn }, pgSaveOff: sheet === "sign" ? saveOff || !signLoaded || !signLoaded.allowed.ok || ui.sha !== signLoaded.factsSha256 : sheet === "hc" ? saveOff || hc.off : saveOff || !!ui.look?.running || !!ui.check?.running,
     pgMsg: lineSheet ? "" : ui.msg, pgOffLine: lineSheet ? offLine || ui.msg : offLine,
     // PG-82
     pgSignLabel: ui.busy ? t("Signing") : t("Sign off"),

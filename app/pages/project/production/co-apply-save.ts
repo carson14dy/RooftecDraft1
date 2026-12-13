@@ -1,7 +1,7 @@
 // What the Production page's two last change-order sheets send (A36b, PR 4), on ./co-save.ts's pattern: one request on one idempotency key, the server's sentence is the page's, a 409 asks for a new read.
 //   * PG-85 uploads the customer's signed form for an approved or issued change order (POST /api/quote-versions/:id/change-return-files, the Owner or an Admin): the file's own bytes with its type,
 //     its SHA-256 and the way it came back. Nothing is sent without a file and a way.
-//   * PG-86 applies the change order (POST /api/quote-versions/:id/accept) on the version's revision and the newest returned file; the server refuses it without that file, so the page does too.
+//   * PG-86 applies nothing: Apply is always off (D113.10, ./co-apply.ts PRACTICE_COPY), so this page never calls /api/quote-versions/:id/accept. The sheet only reads the change order.
 import { PHOTO_MAX_BYTES } from "@rooftec/domain";
 
 import { ApiError, api } from "../../../lib/api";
@@ -9,6 +9,9 @@ import { sha256Hex } from "../overview/data";
 import { failed, type Outcome, type SaveEnv } from "./save";
 import type { ApplyState, PickedUpload } from "./ui";
 import { t, tp } from "./words";
+
+/** The design's first reason for Apply (pgCoBlocks, D113.10): it always stands, so Apply is always off and nothing is accepted from this page. */
+export const PRACTICE_COPY = (): string => t("Practice copy: it changes nothing until a real change order is allowed.");
 
 /** The heading each of these sheets puts focus on when it opens. */
 export const AP_FOCUS: Record<string, string> = { up: "pg-85-h", ap: "pg-86-h" };
@@ -56,35 +59,26 @@ export async function loadApply(versionId: string): Promise<ApplyState> {
 
 export async function runApplySave(env: SaveEnv): Promise<Outcome> {
   const { ui, data, key } = env;
+  // PG-86: a practice copy changes nothing (D113.10); its button is off, and a press that got here sends nothing.
+  if (ui.sheet !== "up") return { done: false, msg: PRACTICE_COPY() };
   const orders = typeof data.changeOrders === "string" ? null : data.changeOrders;
   const ver = orders?.changes.find((v) => v.versionId === ui.entId) ?? null;
   if (!ver) return NO_READ(t("The change order was not read, so nothing was saved."));
   try {
-    if (ui.sheet === "up") {
-      const err: Record<string, string> = {};
-      const how = HOWS.some(([k]) => k === ui.f.how) ? ui.f.how! : null;
-      const file = ui.file;
-      const type = file ? mediaTypeOf(file) : null;
-      if (!file) err.file = t("Choose the signed form.");
-      else if (!type) err.file = t("A PDF, JPEG or PNG.");
-      else if (file.size > PHOTO_MAX_BYTES) err.file = t("The file is over 50 MB. Choose a smaller one.");
-      if (!how) err.how = t("Choose how it came back.");
-      if (Object.keys(err).length || !file || !type || !how) return { done: false, err };
-      const bytes = await file.arrayBuffer();
-      await sendFile(`/api/quote-versions/${encodeURIComponent(ver.versionId)}/change-return-files`, bytes, {
-        "content-type": type, "x-rooftec-method": how, "x-rooftec-sha256": await sha256Hex(bytes), "x-rooftec-idempotency-key": key,
-      });
-      return { done: true, notice: tp("Signed form recorded for change order v{1}.", ver.number) };
-    }
-    const a = ui.apply;
-    if (!a || a.state !== "ready") return NO_READ(t("The change order was not read, so nothing was applied."));
-    const returned = ver.returnFiles ?? [];
-    const last = returned[returned.length - 1];
-    if (!last) return { done: false, msg: t("Upload the signed form first.") };
-    await api("POST", `/api/quote-versions/${encodeURIComponent(ver.versionId)}/accept`, {
-      revision: a.revision, idempotencyKey: key, returnFileId: last.id, ...(ver.documentSha256 ? { documentSha256: ver.documentSha256 } : {}),
+    const err: Record<string, string> = {};
+    const how = HOWS.some(([k]) => k === ui.f.how) ? ui.f.how! : null;
+    const file = ui.file;
+    const type = file ? mediaTypeOf(file) : null;
+    if (!file) err.file = t("Choose the signed form.");
+    else if (!type) err.file = t("A PDF, JPEG or PNG.");
+    else if (file.size > PHOTO_MAX_BYTES) err.file = t("The file is over 50 MB. Choose a smaller one.");
+    if (!how) err.how = t("Choose how it came back.");
+    if (Object.keys(err).length || !file || !type || !how) return { done: false, err };
+    const bytes = await file.arrayBuffer();
+    await sendFile(`/api/quote-versions/${encodeURIComponent(ver.versionId)}/change-return-files`, bytes, {
+      "content-type": type, "x-rooftec-method": how, "x-rooftec-sha256": await sha256Hex(bytes), "x-rooftec-idempotency-key": key,
     });
-    return { done: true, notice: tp("Change order v{1} applied.", ver.number) };
+    return { done: true, notice: tp("Signed form recorded for change order v{1}.", ver.number) };
   } catch (e) {
     return moved(e);
   }

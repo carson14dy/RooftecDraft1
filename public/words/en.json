@@ -7534,5 +7534,11 @@
  "app.who-acts-on-it-x": "Who acts on it: {1}",
  "app.x-reported-finding-x": "{1} reported finding {2}.",
  "app.replace-what-was-found-x": "Replace what was found: {1}",
- "app.x-sheets-of-x": "{1#} sheets of {2}"
+ "app.x-sheets-of-x": "{1#} sheets of {2}",
+ "app.photos-of-what-the-crew-found": "Photos of what the crew found",
+ "app.choose-the-photos-that-show-it-only-the-photos-you-choose-are-recorded-with-it": "Choose the photos that show it. Only the photos you choose are recorded with it.",
+ "app.inspection-photo-taken-x": "Inspection photo, taken {1}",
+ "app.decking-and-repairs-photo-taken-x": "Decking and repairs photo, taken {1}",
+ "app.choose-at-least-one-photo-of-it": "Choose at least one photo of it.",
+ "app.choose-20-photos-or-fewer": "Choose 20 photos or fewer."
 }

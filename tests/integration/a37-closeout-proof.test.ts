@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { lienDeadline } from "@rooftec/domain";
 
-import { backdateExecution, sha256 } from "./agreement-helpers";
+import { attemptWithMessage, backdateExecution, sha256 } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, pay, paymentApiWorld, postSchedule, settled, today, type ExecutedAt } from "./payment-api-helpers";
 import { asMember } from "./payment-sql-helpers";
@@ -356,6 +356,73 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
       } finally {
         await w.pool.query("update membership set revoked_at = null where id = $1", [kai.membershipId]);
       }
+    });
+
+    // Migration 106's exit, proved at the database. The route-level 403s above come from the route's own job-scope check (server/job-scope.ts, assertGcScope,
+    // run from authorize() before the handler), which answers first; these tests write as the General contractor in SQL, so only the trigger can refuse.
+    const GUARD = /^42501: not_assigned: This job is not assigned to you\./;
+    const stageRows = (c: pg.PoolClient, id: string) => c.query<{ n: string }>("select count(*)::text as n from project_stage_status where project_id = $1", [id]).then((r) => Number(r.rows[0]!.n));
+    const touchStage = (c: pg.PoolClient, id: string) => attemptWithMessage(c, "update project_stage_status set state = state where project_id = $1", [id]);
+    const addPunch = (c: pg.PoolClient, id: string, m: Member) =>
+      attemptWithMessage(c,
+        `insert into punch_item (company_id, project_id, text, status, idempotency_key, request_sha256, created_by, created_xact)
+         values (app_company_id(), $1, 'Synthetic callback punch item', 'open', $2, $3, $4, 0)`,
+        [id, `sql-${randomUUID()}`, sha256("synthetic-punch"), m.userId]);
+
+    it("the database: the exit closes once the callback is committed: in a second transaction as the creating General contractor, a guarded write on it raises not_assigned until he is assigned", async () => {
+      await physicalJob();
+      const cb = await post(jaran, "/callbacks", { idempotencyKey: key("cb-sql"), nextAction: "Check the ridge flashing" });
+      expect(cb.status, JSON.stringify(cb.body)).toBe(201);
+      const id = cb.body.callback.id as string;
+      expect(await count("select count(*) as n from project_gc_assignment where project_id = $1", [id])).toBe(0);
+      await asMember(w, jaran, async (c) => {
+        expect(await stageRows(c, id)).toBeGreaterThan(0);
+        expect(await touchStage(c, id)).toMatch(GUARD);
+        expect(await addPunch(c, id, jaran)).toMatch(GUARD);
+      });
+      await assign(id, jaran);
+      await asMember(w, jaran, async (c) => {
+        expect(await touchStage(c, id)).toBe("no error");
+        expect(await addPunch(c, id, jaran)).toBe("no error");
+      });
+    });
+
+    it("the database: the exit stays shut for a callback whose source job is not assigned to him, even when the callback row is written in his own transaction", async () => {
+      const own = await physicalJob(); // assigned to Jaran
+      const other = await paidJob(); // assigned to Kai only
+      await assign(other.projectId, kai);
+      expect((await complete(other.projectId, "physical", w.ownerA)).status).toBe(201);
+      // The callback row is written by the table owner in the transaction, so its xmin is that transaction's: only the source job's assignment decides.
+      const inOneTransaction = async (source: ExecutedAt, as: Member) => {
+        const c = await w.pool.connect();
+        try {
+          await c.query("begin");
+          await c.query("select set_config('app.company_id', $1, true), set_config('app.user_id', $2, true)", [w.companyA, as.userId]);
+          const ins = await c.query<{ id: string }>(
+            `insert into project (company_id, property_id, work_type, idempotency_key, lead_source, lead_source_other, accountable_user_id, next_action, next_action_due, callback_of_project_id, callback_of_version_id)
+             select p.company_id, p.property_id, p.work_type, $2, 'other', 'callback', $3, 'Synthetic callback', current_date, p.id, agreement_contract_version(p.company_id, $4)
+               from project p where p.id = $1 returning id`,
+            [source.projectId, `sql-${randomUUID()}`, as.userId, source.agreementId],
+          );
+          const id = ins.rows[0]!.id;
+          await c.query(
+            "insert into project_stage_status (company_id, project_id, stage_key, state) select company_id, $1, key, 'not_started'::stage_state from stage_definition where company_id = $2",
+            [id, w.companyA],
+          );
+          expect(await stageRows(c, id)).toBeGreaterThan(0);
+          await c.query("set local role rooftec_app");
+          return await touchStage(c, id);
+        } finally {
+          await c.query("rollback").catch(() => undefined);
+          c.release();
+        }
+      };
+      // control: the same transaction on a callback of his own job passes (the exit is open there)
+      expect(await inOneTransaction(own, jaran)).toBe("no error");
+      // the callback of Kai's job: Jaran is refused
+      expect(await inOneTransaction(other, jaran)).toMatch(GUARD);
+      // and Kai, assigned to that source job, passes
+      expect(await inOneTransaction(other, kai)).toBe("no error");
     });
 
     it("neither General contractor can record paperwork, close, or make the certificate or the warranty document, assigned or not; Crew is refused every route", async () => {

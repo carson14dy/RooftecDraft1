@@ -117,6 +117,7 @@ Skill stack: Feature build, screen port
 - [ ] `npm run typecheck`, `npm test`, `words:check`, `port:check`, `secrets:check`, `constants:check` and `licenses:check` exit 0. The full database suite and end-to-end on a fresh database pass locally before each push.
 
 ## Open items (dated 2026-12-12)
+- **With two or more General contractors, the one who creates a callback cannot work it until the Owner, an Admin or the Project manager assigns it, and nothing yet tells them to; the Closeout screen says so on the callback (carried into the screen brief).**
 - **The A36a Production screens** (A36a-1, A36a-2) are unbuilt. The coordinator ordered A37 and A36b first.
 - **The certificate and warranty rule** for Sales, the Project manager and Crew (`docs/plan/open-items.md:318`, A32's open item). The screen follows `closeout.read` and `closeout.paperwork` as the server holds them.
 - **The hand-over step** of the follow-up chain (A46).

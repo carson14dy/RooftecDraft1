@@ -560,7 +560,7 @@ test("Sales hand over an approved agreement on their own job: they queue it for 
     const form = s.page.getByTestId("send-form");
     // The agreement only: no reminder to choose, and the words say who approves it.
     await expect(form.getByLabel("What")).toHaveCount(0);
-    await expect(form.getByText("The Owner or an Admin approves this and hands it over.")).toBeVisible();
+    await expect(form.getByText("The Owner or an Admin hands it over.")).toBeVisible();
     await form.getByRole("combobox", { name: "Agreement Example" }).selectOption({ label: "Paper, in person" });
     await form.getByRole("button", { name: "Queue for sending" }).click();
     await expect(s.page.getByText("Agreement for signing to Agreement Example")).toBeVisible();

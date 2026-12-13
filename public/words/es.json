@@ -7788,5 +7788,5 @@
  "app.payments-x-collected-nothing-outstanding": "Pagos: {1} cobrados, nada pendiente",
  "app.amounts-show-only-on-a-job-you-sold-ask-the-owner-or-the-seller": "Los montos solo se muestran en un trabajo que usted vendió. Pregunte al propietario o al vendedor.",
  "app.customer-amounts-need-the-owner-s-permission": "Los montos del cliente necesitan el permiso del propietario.",
- "app.the-owner-or-an-admin-approves-this-and-hands-it-over-nothing-goes-to-the-customer-until-t": "El propietario o un administrador lo aprueba y lo entrega. Nada llega al cliente hasta que lo hagan."
+ "app.the-owner-or-an-admin-hands-it-over-nothing-goes-to-the-customer-until-they-do": "El propietario o un administrador lo entrega. Nada llega al cliente hasta que lo haga."
 }

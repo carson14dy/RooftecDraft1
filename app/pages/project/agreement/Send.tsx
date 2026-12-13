@@ -50,7 +50,7 @@ export function SendPanel({ page, today, online, handoverOnly = false, onClose, 
       <p className="kit-p">{t("At $0: an SMS or email is handed to Carson’s own phone or mailbox, paper goes in person. Nothing is sent by the app.")}</p>
       {handoverOnly ? (
         <p className="kit-p" role="note">
-          {t("The Owner or an Admin approves this and hands it over. Nothing goes to the customer until they do.")}
+          {t("The Owner or an Admin hands it over. Nothing goes to the customer until they do.")}
         </p>
       ) : (
         <>

@@ -142,6 +142,11 @@ async function logicFor(file: string): Promise<LogicModule> {
     const [shell, { sampleSettings }] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, import("./settings-client")]);
     return { default: sampleSettings(shell, { onAddress: syncPath }) };
   }
+  if (file === "Project-Production") {
+    // A36b: the design's own logic for the board, relocated to ./production-design.ts when the live page's logic was rewritten. Like Settings it stands on the shared shell logic, loaded here.
+    const [shell, { sampleProduction }] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, import("./production-design")]);
+    return { default: sampleProduction(shell) };
+  }
   return load(logics, `../ui/legacy/${file}.logic.ts`);
 }
 

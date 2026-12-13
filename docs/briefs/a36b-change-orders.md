@@ -96,7 +96,7 @@ Today the design writes to the local story (`pgPut`). The page instead calls the
 | Return, P-41 (:443) | Owner/Admin | an unpriced request: `POST /change-requests/:id/return`; a version: `POST /quote-versions/:id/return` | 3 |
 | Withdraw a request | the author or Owner/Admin | `POST /change-requests/:id/withdraw` | 3 |
 | Upload the signed form, PG-85 (:168) | Owner/Admin | `POST /quote-versions/:id/change-return-files` | 4 |
-| Apply, PG-86 (:175) | Owner/Admin | `POST /quote-versions/:id/accept` (needs the returned signed file) | 4 |
+| Apply, PG-86 (:175) | Owner/Admin | drawn and always off on a practice copy: its block list starts "Practice copy: it changes nothing until a real change order is allowed." (plan :1722, questions 35 and 47; corrected 2026-12-13 after review). A dated decision from Carson would wire it to `POST /quote-versions/:id/accept` | 4 |
 | Impact tiles (:455) | readers | the newest applied change order. Materials, crew and readiness read real records or say "Check the order against change order vN"; no hard-coded design literal | 4 |
 | Hidden condition card and quick entry, PG-HC (:184, :232-236) | Owner/Admin; the General contractor on an assigned job | `POST /projects/:id/inspection/hidden-condition` (`hidden.report`) and `GET /projects/:id/inspection` | 4 |
 

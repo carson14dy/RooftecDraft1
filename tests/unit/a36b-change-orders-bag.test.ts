@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -11,10 +12,13 @@ import { LOADING, type PageData } from "../../app/pages/project/production/data"
 import type { SaveEnv } from "../../app/pages/project/production/save";
 import { NO_UI, type UiState } from "../../app/pages/project/production/ui";
 import { wordKey } from "../../app/pages/project/production/words";
+import { walkWords } from "../../app/shell/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Production";
+import { I } from "../../app/ui/runtime";
 import rules from "../../app/words/rules.json";
 import en from "../../public/words/en.json";
 import es from "../../public/words/es.json";
+import { FDoc } from "../support/fake-dom";
 // @ts-expect-error: plain JavaScript module without type declarations
 import { sampleSentinels } from "../../scripts/words-check.mjs";
 
@@ -192,9 +196,9 @@ describe("unknown is not zero", () => {
     expect(cards[0]!.retLabel).toBe("Return change order v3…");
     expect(v.pgCoContract).toBe("Contract in force v2 · $10,000.00");
     expect(rowsOf(v, "pgLin").map((l) => l.t)).toEqual(["v2 · Accepted (contract)", "v3 · Change order · Priced, waiting for approval"]);
-    // An approved one is a practice copy: no send control, and the design's own note shows.
+    // An approved one is a practice copy: no send control, and the design's own note shows. The signed form and the apply are offered (PR 4); Apply stays off until the signed form is uploaded.
     const approved = live("owner_admin", { changes: { changeRequests: [{ ...priced, price: { versionId: "v3", state: "approved" } }] }, changeOrders: ORDERS([ver({ state: "approved" })]) });
-    expect(rowsOf(approved, "pgCoCards")[0]).toMatchObject({ canApprove: false, noSend: true, word: "Approved", canUpload: false, canApply: false });
+    expect(rowsOf(approved, "pgCoCards")[0]).toMatchObject({ canApprove: false, noSend: true, word: "Approved", canUpload: true, canApply: true, applyOff: true });
     const html = renderToStaticMarkup(Page(approved) as never);
     expect(html).toContain("Practice copy. This is not a change order and binds no one.");
     expect(html).toContain("unknown, set by counsel");
@@ -459,6 +463,21 @@ describe("the words", () => {
     expect(es3[1]).toContain("predeterminado $1,234.50, usado $4.50, cambiado respecto al predeterminado por desconocido, hora desconocida");
     expect(es3[2]).toContain("precio no mostrado, cambiado respecto al predeterminado por Wren Tester");
     for (const r of es3) expect(r, r).not.toMatch(/\b(used|default|changed)\b/);
+  });
+
+  it("reads the card's note to the General contractor in Español, each sentence by itself", () => {
+    const W = makeWords({ en, es }, rules as never);
+    const shown = (v: unknown): string[] => {
+      const doc = new FDoc(`<div data-sh-words>${renderToStaticMarkup(createElement("p", { className: "kit-p" }, I(v)))}</div>`);
+      walkWords(doc as unknown as Document, W, "es");
+      return doc.texts().filter((x) => x.trim());
+    };
+    const note = live("general_contractor", { ...gcData, changes: { changeRequests: [] } }).pgCoPrepNote;
+    expect(shown(note)).toEqual(["Todavía no hay solicitud ni orden de cambio en este trabajo.", W.translate("You enter the scope, quantities and costs. The Owner sets the customer price, approves and applies it.", "es")]);
+    for (const x of shown(note)) expect(x, x).not.toMatch(/\b(You|enter|scope|The Owner|change request|No change)\b/);
+    // One sentence alone is plain text, and none draws nothing (the card is hidden on a falsy value).
+    expect(live("project_manager", { changes: { changeRequests: [reqView()] } }).pgCoPrepNote).toBe("The General contractor, the Owner or an Admin starts a change order. You read it here.");
+    expect(live("owner_admin").pgCoPrepNote).toBe("");
   });
 
   it("holds none of the design's sample names, and imports nothing from the design's logic, the canvas fixtures or the sample build", () => {

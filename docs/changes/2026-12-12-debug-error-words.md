@@ -23,3 +23,14 @@ See the task record `docs/tasks/debug-error-words.md`.
 ## Open items
 - The old ErrorBoundary prints a stack trace for a non-response error (none was reachable in the walk).
 - English-only strings seen in Spanish mode that belong to other pages: the Reports h1 "Reports and exports"; the canvass phone's "Up to date" and "Today: N doors"; the General contractor's Settings "What you can see about…"; the document page title "Roof Replacement Quote" and its tab title.
+
+## Checked on screen (coordinator, 2026-12-13, production build of this branch with main merged)
+- The General contractor and the Owner, language Español: on Tools, Tasks, with the session cleared before Add, the page shows "Inicie sesión primero." and not "Sign in first.". `/nope` shows "404 No encontrado".
+
+## Open items from the same debug lane's customer-page walk (for Carson; not fixed, product decisions)
+- **The quote link asks the customer to sign.** A quote link (`/l`, purpose "documents") says "Print, sign and return as your contractor asks - pending counsel." (`app/routes/link.tsx:315-319`), and so will invoice and receipt links. `tests/e2e/t13-review-link.spec.ts:168` keeps this line on purpose for a quote. Does a customer sign a quote, an invoice or a receipt?
+- **The stored document's title stays English in Spanish mode.** `/documents/:id` shows the stored title ("Roof Replacement Quote") and the tab title "Document · Rooftec" in English while the page's own words are Spanish (`app/pages/document/bag.ts:147`, `server/document-rows.ts:28-40`, `app/routes/document.tsx:16`).
+- **Two company names reach the customer.** The quote paper prints the company's trade name (`server/quotes.ts:520`); the `/l` page, the text message and the agreement print the legal name.
+- **A Spanish sale gets English papers.** For a job with sales language Español, the quote paper, the text message and the `/l` page are English; rule W40 holds only the agreement, the notice and the receipt (`server/agreements.ts:494-502`), so this matches the plan as written.
+- **A short token gets the wrong message.** A link token under 20 characters says "Open that link again" instead of "This link is not available" (`app/routes/link.tsx:116`). Cosmetic.
+- Clean in that walk: only measured or entered values print on the quote (R8); the API refuses an inferred pitch; an unknown pitch or area prints "not measured"; another company's Owner gets "not on file" and 404; the `/l` page's no-token, fake-token, revoked and expired states each say so; no sideways scroll at 390 px; print shows only the paper.

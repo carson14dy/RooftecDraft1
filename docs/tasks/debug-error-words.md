@@ -24,3 +24,4 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npm run typecheck`, `npm test`, `npm run secrets:check` | see the final report of the branch |
 
 Local runs used a local PostgreSQL with PostGIS, not the pinned versions, so CI is the evidence of record.
+| On screen, production build (coordinator) | Español General contractor and Owner: "Inicie sesión primero." on a refused Tools task; "404 No encontrado" on /nope |

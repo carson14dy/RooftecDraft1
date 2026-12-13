@@ -78,8 +78,14 @@ const walked = (d: { day: string; kind: string; n: string | null }): string =>
 
 const mailGraceSet = (a: AgreementBody | null): boolean => typeof clockOf(a, "hold")?.rule.mailGraceHours === "string";
 
-/** The setting chip for the mail grace (CLK-6): unknown until the constant is signed; it opens Settings. */
-export const mailGraceChip = (a: AgreementBody | null, act: Actions) => settingChip({ id: "CLK-6", name: t("Mail grace"), who: t("counsel"), status: "Unset" }, mailGraceSet(a), () => act.go("/settings"));
+/**
+ * The setting chip for the mail grace (CLK-6): unknown until the constant is signed. It opens Settings for a role whose Settings area is not "none" (the access read's own level: Owner/Admin and
+ * the Project manager); for any other role (Sales, the General contractor) it only reads, with no link and no "Open the setting" in its label.
+ */
+export function mailGraceChip(a: AgreementBody | null, act: Actions, mayOpenSettings: boolean) {
+  const chip = settingChip({ id: "CLK-6", name: t("Mail grace"), who: t("counsel"), status: "Unset" }, mailGraceSet(a), mayOpenSettings ? () => act.go("/settings") : noop);
+  return mayOpenSettings ? chip : { ...chip, aria: chip.aria.replace(/ Open the setting$/, "") };
+}
 
 // ---------- the Order hold and the Cancellation windows ----------
 
@@ -114,12 +120,15 @@ export function holdKeys(c: Ctx): Bag {
       : live?.hold.reasons.includes("windows_open") ? (ftcEnd(ftc).known ? tp("Opens after both windows end, {1}.", ftcEnd(ftc).text) : t("An override waits until both cancellation windows have ended."))
       : live?.hold.reasons.includes("oral_notice_missing") || live?.hold.reasons.includes("acknowledgment_missing") ? t("An override needs the oral notice and every acknowledgment on record (S24).")
       : ""
-    : canOverride ? t("Both windows have ended. The override bridges the unset mail grace with your written reason.") : "";
+    // The override is offered while the release is unknown (mail grace unset) or still ahead (`held_until`): say which.
+    : canOverride ? (live?.hold.reasons.includes("held_until") ? t("Both windows have ended. The override releases the hold before its computed release time, with your written reason.") : t("Both windows have ended. The override bridges the unset mail grace with your written reason.")) : "";
+  // The server accepts the oral notice after execution, but the hold needs it before: a late one is recorded and still holds orders.
+  const oralLate = !!live && live.hold.reasons.includes("oral_notice_missing");
 
   // The walked days: one row each, from the server's clocks (never a chart with fixed bars).
   const rows: Array<{ k: string; v: string }> = !live || !executed ? [] : [
     { k: t("Agreement executed"), v: at(live.executed?.at) },
-    { k: t("Required notices"), v: live.oralNotice ? tp("Oral notice recorded; acknowledgments {1} of {2}", nAck, signers.length) : tp("Oral notice not recorded; acknowledgments {1} of {2}", nAck, signers.length) },
+    { k: t("Required notices"), v: live.oralNotice ? (oralLate ? tp("Oral notice recorded after execution; acknowledgments {1} of {2}", nAck, signers.length) : tp("Oral notice recorded; acknowledgments {1} of {2}", nAck, signers.length)) : tp("Oral notice not recorded; acknowledgments {1} of {2}", nAck, signers.length) },
     { k: t("SD right to cancel"), v: tp("the window ends {1} · {2}", endWord(sd).text, sd?.rule.elapsedHours ? tp("{1} elapsed hours", sd.rule.elapsedHours) : t("unknown (CLK-3)")) },
     {
       k: t("FTC cooling-off"),
@@ -175,7 +184,10 @@ export function cancelKeys(c: Ctx): Bag {
   const can = cancelled ? a?.cancellation ?? null : null;
   const refund = cancelled ? a?.refund ?? null : null;
   const pay = c.page.payments;
-  const zero = !!pay && /^0+(\.0+)?$/.test(pay.collected);
+  const isZero = (s: string) => /^0+(\.0+)?$/.test(s);
+  // `collected` is net of refunds and reversals: zero can mean nothing came in, or everything that came in went back.
+  const zero = !!pay && isZero(pay.collected);
+  const wentBack = !!pay && !(isZero(pay.refunded) && isZero(pay.reversed));
   const who = (p: { name: string | null } | null | undefined) => p?.name ?? t("a former member");
 
   const rows = !can ? [] : [
@@ -209,8 +221,12 @@ export function cancelKeys(c: Ctx): Bag {
     },
     pgCanX: ui.sheet === "can" ? "true" : "false", pgCanGo: () => act.open("can", { f: {} }),
     // What was collected is the Payments read's: with no payments read neither money line is drawn (unknown is not zero).
-    pgCanMoney: manage && cancelled && zero,
-    pgCanOwed: manage && cancelled && !!pay && !zero ? tp("Collected: {1}. The refund owed is on the Payments tab.", dollarText(pay.collected)) : "",
+    // The design's fixed "Nothing was collected" line is drawn only when nothing was ever refunded or reversed; a job whose money went back reads its own sentence.
+    pgCanMoney: manage && cancelled && zero && !wentBack,
+    pgCanOwed: manage && cancelled && !!pay
+      ? zero ? (wentBack ? t("Nothing is left to refund: the payments received were refunded or reversed. The rows are on the Payments tab.") : "")
+        : tp("Collected: {1}. The refund owed is on the Payments tab.", dollarText(pay.collected))
+      : "",
     pgMoveLost: cancelled && c.mayRetire && !c.retired, pgMoveGo: act.openRetire,
     // PG-57
     pgCanJob: c.jobNumber, pgHows: [...Object.values(HOWS), HOW_UNREADABLE].map((label) => ({ label, pressed: ui.f.how === label ? "true" : "false", pick: () => act.field("how", label) })),

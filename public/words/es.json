@@ -7777,5 +7777,9 @@
  "app.x-the-window-ends-at-x": "{1}; la ventana termina en {2}",
  "app.released-at-x": "liberado a las {1}",
  "app.kept-held-until-x": "retenido hasta {1}",
- "app.queued-for-sending-by-x-x": "Puesto en cola para enviar por {1}, {2}"
+ "app.queued-for-sending-by-x-x": "Puesto en cola para enviar por {1}, {2}",
+ "app.oral-notice-recorded-after-execution-acknowledgments-x-of-x": "Aviso oral registrado después de la ejecución; acuses {1} de {2}",
+ "app.both-windows-have-ended-the-override-releases-the-hold-before-its-computed-release-time-wi": "Ambas ventanas terminaron. La excepción libera la retención antes de su hora de liberación calculada, con su motivo por escrito.",
+ "app.nothing-is-left-to-refund-the-payments-received-were-refunded-or-reversed-the-rows-are-on": "No queda nada por reembolsar: los pagos recibidos fueron reembolsados o revertidos. Las filas están en la pestaña de Pagos.",
+ "app.hold-released-work-commenced-recorded-orders-can-now-be-placed-on-the-materials-tab": "Retención liberada; inicio de trabajo registrado. Ya se pueden hacer pedidos en la pestaña de Materiales."
 }

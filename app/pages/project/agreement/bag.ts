@@ -363,7 +363,7 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     pgRefuseOn: !!ui.refuse, pgRefuse: ui.refuse, pgRefuseX: act.clearRefuse,
     pgGrid: true, pgGridCls: gc ? " is-gc" : "", pgAll: !gc,
     kitChips: {
-      CLK6: mailGraceChip(a ?? null, act),
+      CLK6: mailGraceChip(a ?? null, act, (i.data.levels?.settings ?? "none") !== "none"),
       ERECORDS: chip("", t("E-records consent wording"), counsel), ORAL: chip("", t("Oral-notice script wording"), counsel),
       SIGNOFF: settingChip({ id: "", name: t("Counsel sign-off on the rules pack"), who: counsel, status: "Unset" }, !!rules && rules.counsel === "signed", () => act.notice(rules?.line ?? "")),
     },

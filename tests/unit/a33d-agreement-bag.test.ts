@@ -19,7 +19,7 @@ const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")
 const SHA = "ab12cd34" + "0".repeat(56);
 const head = { id: JOB, jobNumber: "P-2001", status: "open", revision: 3, work_type: "replacement", lead_source: "referral", address_line: "700 Dash Test Ave", unit: null, city: "Sioux Falls" };
 const overview = { step: { id: "agreement", label: "Agreement", accountable: { id: "u1", name: "Wren Tester" }, due: { text: "Collect", on: "2026-12-20" } }, sections: [], funding: "cash" } as never;
-const LEVELS: Record<string, string> = { measure: "full", quote: "full", agreement: "full", payments: "full", materials: "full", production: "full", closeout: "full", pipeline: "full" };
+const LEVELS: Record<string, string> = { measure: "full", quote: "full", agreement: "full", payments: "full", materials: "full", production: "full", closeout: "full", pipeline: "full", settings: "full" };
 const company = { companyPhone: "605-555-0100", legalName: "Dash Test Roofing LLC", legalAddress: "1 Test Way, Sioux Falls, SD", cityLicenseNo: "CL-1", exciseLicenseNo: "EX-1", notSet: [], timeZone: "America/Chicago", timeZoneMatches: true };
 const contact = (n: number, name: string) => ({ projectContactId: id(60 + n), contactId: id(70 + n), role: "owner", name, eRecords: { sms: null, email: null }, points: [{ id: id(80 + n), kind: "email", masked: "w***@dash.test", consent: true }] });
 const signer = (n: number, over: Record<string, unknown> = {}) => ({
@@ -104,6 +104,39 @@ describe("the Order hold and the walked days", () => {
     (b.pgXOvrGo as () => void)();
     expect(open).toHaveBeenCalledWith("ovr", { f: {} });
     expect(html(b)).toMatch(/id="pg-xovr-b"(?![^>]*disabled)/);
+  });
+
+  it("a late oral notice reads 'recorded after execution' beside the hold's own reason, and an on-time one reads 'recorded'", () => {
+    const late = bagOf(exec({ hold: hold({ reasons: ["oral_notice_missing"] }) }));
+    const row = (b: Record<string, unknown>) => Object.fromEntries((b.pgXClk as Array<{ k: string; v: string }>).map((r) => [r.k, r.v]))["Required notices"];
+    expect(row(late)).toBe("Oral notice recorded after execution; acknowledgments 2 of 2");
+    expect((late.pgXReasons as Array<{ t: string }>).map((r) => r.t)).toContain("Oral notice not recorded before execution (S24)");
+    expect(row(bagOf(exec()))).toBe("Oral notice recorded; acknowledgments 2 of 2");
+    expect(row(bagOf(exec({ oralNotice: null, hold: hold({ reasons: ["oral_notice_missing"] }) })))).toBe("Oral notice not recorded; acknowledgments 2 of 2");
+  });
+
+  it("the override's words are true for each status: it bridges an unset mail grace, and releases ahead of a computed time that is set", () => {
+    const ahead = bagOf(exec({ hold: hold({ reasons: ["held_until"], canOverride: true }) }));
+    expect(ahead.pgXOvrText).toBe("Both windows have ended. The override releases the hold before its computed release time, with your written reason.");
+    expect(ahead.pgXOvrText).not.toContain("unset mail grace");
+    expect(bagOf(exec({ hold: hold({ reasons: ["mail_grace_unset"], canOverride: true }) })).pgXOvrText).toContain("bridges the unset mail grace");
+  });
+
+  it("the Mail grace chip links to Settings only for a role whose Settings area opens; for the others it reads and goes nowhere", () => {
+    const go = vi.fn();
+    const act = { ...NO_ACTIONS, go };
+    const chip = (levels: Record<string, string> | null, role: AgreementInput["role"] = "owner_admin") => (bagOf(exec(), { role, act, data: exec({}, {}, { levels } as never) }).kitChips as { CLK6: { open: () => void; aria: string; label: string } }).CLK6;
+    chip(LEVELS).open();
+    expect(go).toHaveBeenCalledWith("/settings");
+    expect(chip(LEVELS).aria).toContain("Open the setting");
+    go.mockClear();
+    for (const lv of [{ ...LEVELS, settings: "none" }, null]) {
+      const c = chip(lv, "estimator");
+      c.open();
+      expect(go).not.toHaveBeenCalled();
+      expect(c.aria).not.toContain("Open the setting");
+      expect(c.label).toBe("unknown · Mail grace · CLK-6 · counsel");
+    }
   });
 
   it("the override's sheet lists what is on record, live, and none of the design's sample facts", () => {
@@ -220,8 +253,21 @@ describe("the Customer's cancellation", () => {
 
   it("what was collected: neither money line without a payments read, nothing owed on zero, the amount otherwise", () => {
     expect(bagOf(cancelled())).toMatchObject({ pgCanMoney: false, pgCanOwed: "" });
-    expect(bagOf(cancelled({}, refund(), { payments: { collected: "0.00", outstanding: "9250.00", state: "cancelled" } }))).toMatchObject({ pgCanMoney: true, pgCanOwed: "" });
-    expect(bagOf(cancelled({}, refund(), { payments: { collected: "2000.00", outstanding: "0.00", state: "cancelled" } }))).toMatchObject({ pgCanMoney: false, pgCanOwed: "Collected: $2,000.00. The refund owed is on the Payments tab." });
+    expect(bagOf(cancelled({}, refund(), { payments: { collected: "0.00", outstanding: "9250.00", refunded: "0.00", reversed: "0.00", state: "cancelled" } }))).toMatchObject({ pgCanMoney: true, pgCanOwed: "" });
+    expect(bagOf(cancelled({}, refund(), { payments: { collected: "2000.00", outstanding: "0.00", refunded: "0.00", reversed: "0.00", state: "cancelled" } }))).toMatchObject({ pgCanMoney: false, pgCanOwed: "Collected: $2,000.00. The refund owed is on the Payments tab." });
+  });
+
+  it("a fully refunded job does not read 'Nothing was collected': collected is net of refunds, so its own sentence says the money went back", () => {
+    for (const back of [{ refunded: "3000.00", reversed: "0.00" }, { refunded: "0.00", reversed: "3000.00" }]) {
+      const b = bagOf(cancelled({}, refund(), { payments: { collected: "0.00", outstanding: "9250.00", ...back, state: "cancelled" } }));
+      expect(b).toMatchObject({ pgCanMoney: false, pgCanOwed: "Nothing is left to refund: the payments received were refunded or reversed. The rows are on the Payments tab." });
+      expect(flat(html(b))).not.toContain("Nothing was collected");
+    }
+    // Partly refunded: money is still held, so the amount line reads as before.
+    expect(bagOf(cancelled({}, refund(), { payments: { collected: "500.00", outstanding: "0.00", refunded: "2500.00", reversed: "0.00", state: "cancelled" } }))).toMatchObject({ pgCanMoney: false, pgCanOwed: "Collected: $500.00. The refund owed is on the Payments tab." });
+    // Nothing ever came in: the design's own line is still drawn.
+    const never = bagOf(cancelled({}, refund(), { payments: { collected: "0.00", outstanding: "9250.00", refunded: "0.00", reversed: "0.00", state: "cancelled" } }));
+    expect(flat(html(never))).toContain("Nothing was collected, so no refund is owed.");
   });
 
   it("Move to Lost & Dead: offered after a cancellation to the roles that may retire, never on a retired job", () => {

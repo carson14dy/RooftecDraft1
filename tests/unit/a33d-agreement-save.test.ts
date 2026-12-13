@@ -36,6 +36,13 @@ describe("the hold's release and the Owner override", () => {
     for (const h of [hold(), hold({ status: "released" }), hold({ status: "cancelled" })]) expect(planSheet(env("release", {}, { page: page(agreement({ hold: h })) }))).toMatchObject({ ok: false });
   });
 
+  it("the computed release says where orders go now: the Materials tab, not a task that has long been built", async () => {
+    const p = ok(planSheet(env("release", {}, { page: page(agreement({ hold: hold({ status: "releasable", reasons: [] }) })) })));
+    const out = await runSheet(async () => json({ agreement: {} }), p);
+    expect(out).toMatchObject({ done: true, notice: "Hold released; work commenced recorded. Orders can now be placed on the Materials tab." });
+    expect((out as { notice: string }).notice).not.toMatch(/T15|arrive/);
+  });
+
   it("the override is offered only when the server allows it, and needs a reason of 1 to 500 characters", () => {
     const both = page(agreement({ hold: hold({ reasons: ["mail_grace_unset"], canOverride: true }) }));
     expect(ok(planSheet(env("ovr", { why: "  The roof is open to rain.  " }, { page: both }))).request).toEqual({

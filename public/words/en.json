@@ -7777,5 +7777,9 @@
  "app.x-the-window-ends-at-x": "{1}; the window ends at {2}",
  "app.released-at-x": "released at {1}",
  "app.kept-held-until-x": "kept held until {1}",
- "app.queued-for-sending-by-x-x": "Queued for sending by {1}, {2}"
+ "app.queued-for-sending-by-x-x": "Queued for sending by {1}, {2}",
+ "app.oral-notice-recorded-after-execution-acknowledgments-x-of-x": "Oral notice recorded after execution; acknowledgments {1} of {2}",
+ "app.both-windows-have-ended-the-override-releases-the-hold-before-its-computed-release-time-wi": "Both windows have ended. The override releases the hold before its computed release time, with your written reason.",
+ "app.nothing-is-left-to-refund-the-payments-received-were-refunded-or-reversed-the-rows-are-on": "Nothing is left to refund: the payments received were refunded or reversed. The rows are on the Payments tab.",
+ "app.hold-released-work-commenced-recorded-orders-can-now-be-placed-on-the-materials-tab": "Hold released; work commenced recorded. Orders can now be placed on the Materials tab."
 }

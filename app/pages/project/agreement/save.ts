@@ -404,7 +404,7 @@ async function upload(f: Fetch, u: NonNullable<Extract<Plan, { ok: true }>["uplo
 const DONE: Record<string, () => string> = {
   p50: () => t("Agreement prepared and approved"), p51: () => t("Signed return recorded"), p52: () => t("Notice acknowledgment recorded"), attach: () => t("Signed copy attached. The Owner records it."),
   p53: () => t("E-records consent recorded"), p54: () => t("Oral notice recorded"), p55: () => t("Agreement executed. The cancellation windows have started."), void: () => t("Agreement voided"), co: () => t("Company identity saved"),
-  release: () => t("Hold released; work commenced recorded. Material orders arrive with T15."), ovr: () => t("Hold released by an Owner override; work commenced recorded."), can: () => t("Cancellation recorded. Orders are blocked for good."),
+  release: () => t("Hold released; work commenced recorded. Orders can now be placed on the Materials tab."), ovr: () => t("Hold released by an Owner override; work commenced recorded."), can: () => t("Cancellation recorded. Orders are blocked for good."),
   fail: () => t("Marked failed."), earlier: () => t("Marked sent."), revoke: () => t("Link revoked"), requeue: () => t("Another executed copy queued."), send: () => t("Queued for sending. Nothing is sent by the app."),
 };
 

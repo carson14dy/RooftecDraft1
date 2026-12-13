@@ -13,10 +13,16 @@ import type { JobHead, Load, OverviewBody } from "../overview/data";
 export type { JobHead, Load, OverviewBody };
 
 /** One agreement as the server writes it: the view the old screen's own types leave some fields out of (the gate, the notices, the paper, the answers). */
-export type AgreementBody = Awaited<ReturnType<typeof agreementView>>;
+type FullBody = Awaited<ReturnType<typeof agreementView>>;
+/** The contract total is customer paper: a General contractor without the Customer amounts permission is sent the agreement with no `total` at all. */
+export type AgreementBody = Omit<FullBody, "version"> & { version: Omit<FullBody["version"], "total"> & { total?: FullBody["version"]["total"] } };
 
 /** GET /api/projects/:id/agreement. */
-export interface AgreementPage extends Omit<ReadBody, "agreement"> {
+export interface AgreementPage extends Omit<ReadBody, "agreement" | "can"> {
+  /** `attach`: this person may attach a signed copy (the Owner or an Admin, or Sales on a job they sold). */
+  can: ReadBody["can"] & { attach: boolean };
+  /** The job's sales language ("en" or "es"), whether or not an agreement exists. */
+  salesLanguage: string;
   agreement: AgreementBody | null;
 }
 

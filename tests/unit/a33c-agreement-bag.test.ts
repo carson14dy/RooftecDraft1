@@ -53,7 +53,7 @@ const agreement = (o: Record<string, unknown> = {}) => ({
   refund: null, cancellation: null, voided: null, ...o,
 });
 const read_ = (o: Record<string, unknown> = {}, ag: Record<string, unknown> | null = agreement()): AgreementPage =>
-  ({ project: { id: JOB, addressLine: "700 Dash Test Ave", unit: null, city: "Sioux Falls" }, can: { manage: true, send: true, payment: true }, rulesPack: { version: "synthetic-1", counsel: "pending", line: "x", sha256: SHA }, company, eligibleVersions: eligible, contacts,
+  ({ project: { id: JOB, addressLine: "700 Dash Test Ave", unit: null, city: "Sioux Falls" }, can: { manage: true, send: true, payment: true, attach: true }, salesLanguage: "en", rulesPack: { version: "synthetic-1", counsel: "pending", line: "x", sha256: SHA }, company, eligibleVersions: eligible, contacts,
     members: [{ userId: "u1", name: "Wren Tester" }, { userId: "u2", name: "Sam Tester" }], today: "2026-12-10", agreement: ag, history: [], orderGate: { allowed: false, releaseAt: "x", reasons: [] }, payments: null, ...o }) as never;
 const data = (p: AgreementPage | PageData["agreement"], over: Partial<PageData> = {}): PageData => ({ head, overview, agreement: p, company: { name: "Dash Test Roofing", legal_name: "Dash Test Roofing LLC", legal_address: "1 Test Way", city_license_no: null, excise_license_no: null, revision: 2 }, levels: LEVELS, ...over }) as never;
 const input = (d: PageData, over: Partial<AgreementInput> = {}): AgreementInput => ({ jobId: JOB, role: "owner_admin", data: d, now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: NO_ACTIONS, ...over });
@@ -73,7 +73,7 @@ describe("the Agreement bag's keys", () => {
     const states: Array<[PageData, Partial<AgreementInput>]> = [
       [data(read_({ eligibleVersions: [] }, null)), {}], [data(read_({}, null)), {}], [approved(), {}], [approved({ signers: [signer(1, { signed: true }), signer(2, { signed: true })] }), {}], [executed(), {}],
       [data(read_({}, agreement({ state: "cancelled", shown: "cancelled", executed: { at: "x", by: "u1", name: null } }))), {}], [data(read_({}, agreement({ state: "voided", shown: "voided", voided: { reason: "Wrong signer.", by: "u1", name: "Wren Tester", at: "Fri Dec 11, 9:00 am" } }))), {}],
-      [approved(), { role: "estimator" }], [data(read_({ can: { manage: false, send: false, payment: false } })), { role: "project_manager" }], [data(read_({ can: { manage: false, send: false, payment: false } })), { role: "general_contractor" }],
+      [approved(), { role: "estimator" }], [data(read_({ can: { manage: false, send: false, payment: false, attach: false } })), { role: "project_manager" }], [data(read_({ can: { manage: false, send: false, payment: false, attach: false } })), { role: "general_contractor" }],
       [data("loading"), {}], [data("denied"), {}], [data("missing"), {}], [data("unavailable"), {}], [{ ...LOADING }, {}], [approved(), { role: "crew" }], [data(read_(), { head: "denied" }), {}], [data(read_(), { head: "missing" }), {}], [data(read_(), { head: "unavailable" }), {}],
       [approved(), { ui: ui({ sheet: "p50" }) }], [approved(), { ui: ui({ sheet: "void" }) }], [approved(), { ui: ui({ sheet: "co" }) }],
     ];
@@ -106,7 +106,7 @@ describe("fixed job sentences and sample data never show", () => {
   const states: Array<[string, PageData, Partial<AgreementInput>]> = [
     ["no version", data(read_({ eligibleVersions: [] }, null)), {}], ["none", data(read_({}, null)), {}], ["approved", approved(), {}], ["executed", executed(), {}],
     ["cancelled", data(read_({}, agreement({ state: "cancelled", shown: "cancelled" }))), {}], ["voided", data(read_({}, agreement({ state: "voided", shown: "voided", voided: { reason: "Wrong.", by: "u1", name: null, at: null } }))), {}],
-    ["sales", approved(), { role: "estimator" }], ["gc", data(read_({ can: { manage: false, send: false, payment: false } })), { role: "general_contractor" }],
+    ["sales", approved(), { role: "estimator" }], ["gc", data(read_({ can: { manage: false, send: false, payment: false, attach: false } })), { role: "general_contractor" }],
   ];
   it("keeps every region that holds a sentence about the design's job off, in every state", () => {
     for (const [name, d, over] of states) {
@@ -119,26 +119,25 @@ describe("fixed job sentences and sample data never show", () => {
 
   it("holds none of the design's sample names or job numbers in its own files", () => {
     const sentinels = sampleSentinels(read("fixtures/canvas/registry.ts")) as string[];
-    const files = ["bag", "data", "ui", "words"].map((f) => read(`app/pages/project/agreement/${f}.ts`)).join("\n") + (existsSync(new URL("../../app/pages/project/agreement/Agreement.tsx", import.meta.url)) ? read("app/pages/project/agreement/Agreement.tsx") : "");
+    const files = ["bag", "data", "ui", "words", "repin-keys"].map((f) => read(`app/pages/project/agreement/${f}.ts`)).join("\n") + (existsSync(new URL("../../app/pages/project/agreement/Agreement.tsx", import.meta.url)) ? read("app/pages/project/agreement/Agreement.tsx") : "");
     expect(sentinels.filter((s) => files.includes(s))).toEqual([]);
     expect(files).not.toMatch(/P-10\d\d|customer-link|\/l#|signing_page/);
   });
 
-  it("opens a sheet with nothing but the four design titles that name the sample job", () => {
-    // The generated sheets' own headings hold "· P-1041" (the design's job): a re-pin of the design is a request to the coordinator, so the exact four are pinned here.
-    const known = ["Prepare the agreement · P-1041", "Record e-records consent · P-1041", "Record the oral notice · P-1041", "Countersign and execute · P-1041"];
+  it("opens every sheet with the live job number in its title and no sentence about the design's job", () => {
     for (const sheet of ["p50", "p51", "p52", "p53", "p54", "p55", "void", "co"] as const) {
       const out = html(bagOf(approved(), { ui: ui({ sheet, signer: id(61), sigId: id(101) }) }));
-      let rest = out;
-      for (const k of known) rest = rest.replaceAll(k, "");
-      expect(rest, sheet).not.toMatch(/P-10\d\d|Carson DeYoung|10:09 am|Lindgren/);
+      expect(out, sheet).not.toMatch(/P-10\d\d|Carson DeYoung|10:09 am|Lindgren|Rules pack 0\.1/);
       expect(out, sheet).not.toContain("This changed since you opened it");
     }
+    expect(flat(html(bagOf(approved(), { ui: ui({ sheet: "p50" }) })))).toContain("Prepare the agreement · P-2001");
+    expect(flat(html(bagOf(approved(), { ui: ui({ sheet: "p55" }) })))).toContain("Countersign and execute · P-2001");
+    expect(flat(html(bagOf(approved())))).toContain("Rules pack version synthetic-1");
   });
 });
 
 describe("the role states", () => {
-  const noManage = { can: { manage: false, send: false, payment: false } };
+  const noManage = { can: { manage: false, send: false, payment: false, attach: false } };
   it("the Owner or an Admin prepares, records, executes and voids, by the server's flag", () => {
     const b = bagOf(approved());
     expect(b).toMatchObject({ pg41On: true, pg41ConsOn: true, pg41OralOn: true, pg41ExOn: true, pgVoidOn: true, pgCoEdit: true, pgIdMain: true, pgAll: true, pgGridCls: "", pgSignChip: true });
@@ -149,26 +148,27 @@ describe("the role states", () => {
     expect((b2.pg41Sig as Array<{ retOn: boolean }>).every((s) => !s.retOn)).toBe(true);
   });
 
+  const sales = { can: { manage: false, send: false, payment: false, attach: true } };
   it("Sales reads, and attaches a signed copy on an approved agreement; the Owner's controls are off", () => {
-    const b = bagOf(data(read_(noManage)), { role: "estimator" });
+    const b = bagOf(data(read_(sales)), { role: "estimator" });
     expect(b).toMatchObject({ pg41ExOn: false, pg41ExSales: true, pg41ConsOn: false, pg41OralOn: false, pgVoidOn: false, pgCoEdit: false, pgPrepOwner: false });
     const rows = b.pg41Sig as Array<{ attachOn: boolean; retOn: boolean; ackOn: boolean; attachLabel: string }>;
     expect(rows.map((r) => [r.attachOn, r.retOn, r.ackOn])).toEqual([[true, false, false], [true, false, false]]);
     // A signer who already signed has no attach; an executed agreement has none.
-    const signed = bagOf(data(read_(noManage, agreement({ signers: [signer(1, { signed: true }), signer(2)] }))), { role: "estimator" });
+    const signed = bagOf(data(read_(sales, agreement({ signers: [signer(1, { signed: true }), signer(2)] }))), { role: "estimator" });
     expect((signed.pg41Sig as Array<{ attachOn: boolean }>).map((r) => r.attachOn)).toEqual([false, true]);
-    const done = bagOf(data(read_(noManage, agreement({ state: "executed", signers: [signer(1, { signed: true }), signer(2, { signed: true })] }))), { role: "estimator" });
+    const done = bagOf(data(read_(sales, agreement({ state: "executed", signers: [signer(1, { signed: true }), signer(2, { signed: true })] }))), { role: "estimator" });
     expect((done.pg41Sig as Array<{ attachOn: boolean }>).some((r) => r.attachOn)).toBe(false);
     // The Project manager has no attach and no control.
     const pm = bagOf(data(read_(noManage)), { role: "project_manager" });
     expect((pm.pg41Sig as Array<{ attachOn: boolean }>).some((r) => r.attachOn)).toBe(false);
     expect(pm).toMatchObject({ pg41ExSales: true, pg41ExOn: false });
     // Before an agreement exists, Sales reads who prepares it.
-    expect(bagOf(data(read_(noManage, null)), { role: "estimator" })).toMatchObject({ pg41Prep: true, pgPrepOwner: false, pgPrepSales: true });
+    expect(bagOf(data(read_(sales, null)), { role: "estimator" })).toMatchObject({ pg41Prep: true, pgPrepOwner: false, pgPrepSales: true });
   });
 
   it("the General contractor reads with no contract amount and no action", () => {
-    const b = bagOf(data(read_(noManage, agreement({ state: "executed", shown: "executed", executed: { at: "Fri Dec 11, 2:10 pm", by: "u1", name: "Wren Tester" } }))), { role: "general_contractor" });
+    const b = bagOf(data(read_(noManage, agreement({ state: "executed", shown: "executed", version: { id: id(40), number: 2, validUntil: { known: true, value: "2026-12-30" } }, executed: { at: "Fri Dec 11, 2:10 pm", by: "u1", name: "Wren Tester" } }))), { role: "general_contractor" });
     expect(b).toMatchObject({ pgGridCls: " is-gc", pgAll: false, pgAmts: [], pgCoEdit: false, pgIdMain: false, pgPayOn: false, pgVoidOn: false, pg41ExOn: false, pg41ConsOn: false, pg41OralOn: false, pgSignChip: false });
     const out = html(b);
     expect(text(b)).not.toMatch(/\$\d|9250|9,250/);
@@ -374,6 +374,10 @@ describe("the rail: record, practice copy, amounts, identity and rules", () => {
     expect(b.pgEs).toContain("A lawyer has not approved the Spanish wording yet.");
     expect(text(b.pg41ExWhy)).toContain("A lawyer has not approved the Spanish wording yet.");
     expect(flat(html(b))).toContain("This sale is in Spanish.");
+    // A Spanish sale is named before any agreement exists (the read's job-level language).
+    const early = bagOf(data(read_({ salesLanguage: "es" }, null)));
+    expect(early).toMatchObject({ pgEsOn: true });
+    expect(early.pgEs).toContain("A lawyer has not approved the Spanish wording yet.");
     // A Spanish paper held under an English sale is named too; an English sale says nothing.
     expect(bagOf(approved({ paper: [{ kind: "agreement", ok: true, language: "es", wording: "x" }] })).pgEsOn).toBe(true);
     expect(bagOf(approved())).toMatchObject({ pgEsOn: false, pgEs: "" });
@@ -396,7 +400,7 @@ describe("the rail: record, practice copy, amounts, identity and rules", () => {
     const b = bagOf(approved());
     expect(b.pgCo).toEqual([{ k: "Legal name", v: "Dash Test Roofing LLC" }, { k: "Legal address", v: "1 Test Way, Sioux Falls, SD" }, { k: "Phone", v: "605-555-0100" }, { k: "City contractor license", v: "not set" }, { k: "State excise license", v: "not set" }]);
     expect(b).toMatchObject({ pgIdMain: true, pgIdRail: false, pgCoEdit: true });
-    expect(bagOf(data(read_({ can: { manage: false, send: false, payment: false } })), { role: "project_manager" })).toMatchObject({ pgIdMain: true, pgCoEdit: false });
+    expect(bagOf(data(read_({ can: { manage: false, send: false, payment: false, attach: false } })), { role: "project_manager" })).toMatchObject({ pgIdMain: true, pgCoEdit: false });
     // The sheet starts from the company record: an unset value starts empty.
     let init: unknown = null;
     (bagOf(approved(), { act: { ...NO_ACTIONS, open: (_s, i) => void (init = i) } }).pgCoGo as () => void)();
@@ -466,7 +470,7 @@ describe("the sheets' keys", () => {
 
 describe("the page's words", () => {
   it("has every fixed sentence this page writes in both word files, with the same markers", () => {
-    const files = ["bag", "data", "ui"].map((f) => `app/pages/project/agreement/${f}.ts`);
+    const files = ["bag", "data", "ui", "repin-keys"].map((f) => `app/pages/project/agreement/${f}.ts`);
     if (existsSync(new URL("../../app/pages/project/agreement/Agreement.tsx", import.meta.url))) files.push("app/pages/project/agreement/Agreement.tsx");
     if (existsSync(new URL("../../app/pages/project/agreement/save.ts", import.meta.url))) files.push("app/pages/project/agreement/save.ts");
     const found = new Set<string>();

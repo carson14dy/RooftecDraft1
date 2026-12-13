@@ -10,7 +10,7 @@
 //     regions hold sentences about the sample job ("2 of 2 signed", "quote v3", "No cancellation recorded. Both cancellation windows have ended."), so no state turns them on.
 //     `pgAll` is safe: it only sits inside `pg41On` here (and inside `pgOn` and `pgRelMain`, which are off).
 //   * The practice signing page is linked from nowhere on this page.
-import { type ExecuteCode, SIGNER_RELATIONSHIPS } from "@rooftec/domain";
+import type { ExecuteCode } from "@rooftec/domain";
 
 import { settingChip } from "../../../kit/SettingChip";
 import { reasonView } from "../../../kit/ReasonDialog";
@@ -18,8 +18,9 @@ import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameValues, frameTab, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import { dollarText } from "../payments/save";
+import { repinKeys } from "./repin-keys";
 import { type AgreementBody, type AgreementPage, type PageData } from "./data";
-import { type Actions, type OpenInit, type Sheet, type UiState } from "./ui";
+import { ANSWERS, CAME, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Actions, type OpenInit, type Sheet, type UiState } from "./ui";
 import { t, tp } from "./words";
 
 export { NO_ACTIONS, NO_UI } from "./ui";
@@ -45,12 +46,6 @@ type St = "noversion" | "none" | "approved" | "executed" | "cancelled" | "voided
 
 // ---------- words ----------
 
-const REL: Record<(typeof SIGNER_RELATIONSHIPS)[number], string> = {
-  owner: t("Owner"), co_owner: t("Co-owner"), tenant: t("Tenant (not an owner)"), other_non_owner: t("Other, not an owner"),
-};
-const METHOD: Record<string, string> = { pdf_returned: t("Signed PDF returned"), paper_in_person: t("Paper signed in person") };
-const SOURCE: Record<string, string> = { county_record: t("County record"), deed: t("Deed"), owner_statement: t("Owner's statement") };
-const PAPER: Record<string, string> = { rooftec_pdf: t("The Rooftec contract PDF"), other_paper: t("Other paper") };
 const DOC: Record<string, string> = { contract: t("Contract"), notice: t("Notice of cancellation (two copies)"), execution_record: t("Execution record") };
 const DOC_ARIA: Record<string, string> = { contract: t("Open the contract"), notice: t("Open the notice of cancellation, two copies"), execution_record: t("Open the execution record") };
 /** Why Execute waits: each of the server's execute-check codes in words. */
@@ -80,10 +75,6 @@ const PRACTICE: Record<string, string> = {
 /** The agreement's stored state in words, for the record's quote-version line. */
 const STATE_WORD: Record<string, string> = { approved: t("Approved"), executed: t("Executed"), cancelled: t("Cancelled"), voided: t("Voided") };
 const SPANISH_REFUSAL = PRACTICE.spanish_wording_not_lawyer_approved!;
-const ROUTES = [t("In person (paper)"), t("Text from my phone"), t("Email from my mailbox")];
-const CAME = [METHOD.pdf_returned!, METHOD.paper_in_person!];
-const ANSWERS = [t("Yes"), t("No"), t("Unknown")];
-const SOURCES = [t("Not recorded"), SOURCE.county_record!, SOURCE.deed!, SOURCE.owner_statement!];
 const low = (s: string) => s.toLowerCase();
 const first = (n: string) => n.split(" ")[0] ?? n;
 const maybeDay = (m: { known: boolean; value?: string } | undefined): string => (m && m.known && m.value ? dayText(m.value) : t("not set"));
@@ -100,14 +91,16 @@ export function stateOf(page: AgreementPage): St {
 const isOn = (s: St) => s === "approved" || s === "executed" || s === "cancelled";
 
 /** The words a Spanish sale or a Spanish paper holds the agreement under: the server's own reason, named. */
-function spanishHeld(a: Ag | null): boolean {
-  return !!a && (a.salesLanguage === "es" || a.paper.some((p) => p.language === "es"));
+function spanishHeld(page: AgreementPage): boolean {
+  const a = page.agreement;
+  return page.salesLanguage === "es" || (!!a && (a.salesLanguage === "es" || a.paper.some((p) => p.language === "es")));
 }
 
 /** Every key of the page with its quiet value: off, empty or a no-op. A state overrides what it draws. */
 function quiet(): Bag {
   const s50 = { ver: "", until: "", name0: "", rel0: [], rel1: [], paper: [], own: [], warn: false, elec: false, preview: "#", label: "", storm: [], ins: [] };
   return {
+    ...repinKeys(),
     // The page
     kitChips: {}, kitFrFull: false, kitStale: false, kitStaleKeep: noop, kitAnch: "", shPageOk: false, shPageDenied: false, shPermTitle: "", shPermText: "", shPermHref: "", shPermLink: "", shp: {}, shCloseBtn: noop, shScrim: noop, shMenuKey: noop,
     pgTop: false, pgFind: "", pgFindCls: "pg-find", pgPayOn: false, pgPay: "", pgWordOn: false, pgWord: "", pgEsOn: false, pgEs: "", pgRefuseOn: false, pgRefuse: "", pgRefuseX: noop,
@@ -184,7 +177,7 @@ function loaded(i: AgreementInput, head: Exclude<PageData["head"], string>, page
     kitFrTabsList: JOB_TABS.filter(([k]) => mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, jobId) }, "agreement", [])),
     ...(o ? {} : { kitFrTrack: [], kitFrStepName: "" }),
   };
-  const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true };
+  const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, ...repinKeys(head.jobNumber, typeof page === "string" ? null : page.rulesPack.version) };
   // The agreement page is still being read: the frame and nothing under it (unknown is not "no agreement").
   if (page === "loading" || typeof page === "string") return common;
   return { ...common, ...body(i, page) };
@@ -199,7 +192,6 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
   const on = isOn(st);
   const manage = page.can.manage;
   const gc = role === "general_contractor";
-  const estimator = role === "estimator";
   const online = i.online !== false;
   const open = ui.sheet;
   const F = ui.f;
@@ -214,7 +206,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
   const validUntil = version?.validUntil;
   const untilKnown = !!validUntil && validUntil.known;
   const who = (p: { name: string | null } | null | undefined) => p?.name ?? t("a former member");
-  const spanish = spanishHeld(a);
+  const spanish = spanishHeld(page);
   const contactOf = (pcid: string) => page.contacts.find((c) => c.projectContactId === pcid);
 
   // ---- the leading sentence
@@ -294,8 +286,8 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
       ret: () => act.open("p51", { signer: s.projectContactId, f: { came: METHOD.pdf_returned! } }),
       ackOn: manage && (st === "approved" || st === "executed") && !!sigOf, ackLabel: tp("Record {1}'s acknowledgment of the notice", nm),
       ack: () => act.open("p52", { signer: s.projectContactId, ...(sigOf ? { sigId: sigOf.id } : {}) }),
-      // The server decides whether the job is the Sales member's: the read carries no sold-by, so the button is drawn for Sales and a refusal is shown in words.
-      attachOn: !manage && estimator && st === "approved" && !s.signed, attachLabel: t("Attach a signed copy for the Owner"), attachAria: tp("Attach a signed copy of {1}’s agreement for the Owner", nm),
+      // The server's own flag (the Owner or an Admin, or Sales on a job they sold): the Owner records the return instead, so the attach button is for the others.
+      attachOn: !manage && page.can.attach && st === "approved" && !s.signed, attachLabel: t("Attach a signed copy for the Owner"), attachAria: tp("Attach a signed copy of {1}’s agreement for the Owner", nm),
       attach: () => act.attach(s.projectContactId),
     };
   });
@@ -339,14 +331,14 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
   ];
   const docs = !a || st === "voided" ? [] : a.documents.map((d) => ({
     label: DOC[d.kind] ?? d.kind,
-    // The stored contract and notice print the contract amount: the General contractor reads their names and fingerprints, and opens none of them.
-    link: !gc, plain: gc, href: gc ? "" : d.url, aria: tp("{1}, fingerprint {2}", DOC_ARIA[d.kind] ?? d.kind, d.short ?? d.sha256.slice(0, 8)), meta: tp("Fingerprint {1}", d.short ?? d.sha256.slice(0, 8)),
+    // The stored contract and notice print the contract amount: a role the server sent no total (the General contractor) reads their names and fingerprints, and opens none of them.
+    link: !!total, plain: !total, href: total ? d.url : "", aria: tp("{1}, fingerprint {2}", DOC_ARIA[d.kind] ?? d.kind, d.short ?? d.sha256.slice(0, 8)), meta: tp("Fingerprint {1}", d.short ?? d.sha256.slice(0, 8)),
     sent: "", sendOn: false, send: noop, sendAria: "",
   }));
   if (a && st !== "voided" && a.notices.kinds.includes("storm_notice")) {
     docs.push({ label: t("Storm damage notice (two copies)"), link: false, plain: true, href: "", aria: "", meta: tp("Needed: storm answer {1}, insurance answer {2}", answerWord(storm), answerWord(ins)), sent: "", sendOn: false, send: noop, sendAria: "" });
   }
-  const amts = !a || gc || st === "voided" ? [] : [{ k: t("Contract amount"), v: total && total.known ? dollarText(total.value) : t("unknown") }];
+  const amts = !a || !total || st === "voided" ? [] : [{ k: t("Contract amount"), v: total.known ? dollarText(total.value) : t("unknown") }];
   const practice = a && a.gate.practice ? a.gate.reasons.map((r) => ({ t: PRACTICE[r.code] ?? r.code })) : [];
   const co = page.company;
   const rules = a?.rulesPack ?? null;

@@ -1,5 +1,18 @@
 // What the person has chosen on the Agreement page and what its controls do (A33c2). React state lives in Agreement.tsx; the bag (./bag.ts) reads it.
 // Nothing here is a value from the server.
+import type { SignerRelationship } from "@rooftec/domain";
+
+import { t } from "./words";
+
+// The choices a sheet offers, by the words the person presses; the bag draws them and save.ts maps each back to the server's own value.
+export const REL: Record<SignerRelationship, string> = { owner: t("Owner"), co_owner: t("Co-owner"), tenant: t("Tenant (not an owner)"), other_non_owner: t("Other, not an owner") };
+export const METHOD: Record<string, string> = { pdf_returned: t("Signed PDF returned"), paper_in_person: t("Paper signed in person") };
+export const SOURCE: Record<string, string> = { county_record: t("County record"), deed: t("Deed"), owner_statement: t("Owner's statement") };
+export const PAPER: Record<string, string> = { rooftec_pdf: t("The Rooftec contract PDF"), other_paper: t("Other paper") };
+export const ROUTES = [t("In person (paper)"), t("Text from my phone"), t("Email from my mailbox")];
+export const CAME = [METHOD.pdf_returned!, METHOD.paper_in_person!];
+export const ANSWERS = [t("Yes"), t("No"), t("Unknown")];
+export const SOURCES = [t("Not recorded"), SOURCE.county_record!, SOURCE.deed!, SOURCE.owner_statement!];
 
 /**
  * The sheet drawn over the page: Prepare the agreement (PG-50), a signed return (PG-51), a notice acknowledgment (PG-52), e-records consent (PG-53),

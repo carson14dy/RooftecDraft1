@@ -72,7 +72,7 @@ import { storedLegal } from "./settings";
 import { renderContractPaperPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "./agreement-pdf";
 import { footerFits, textPdf } from "./pdf";
 import { type Auth, resolveActor } from "./auth";
-import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
+import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper, refusesCustomerPaper } from "./authorize";
 import { jobScopeFor, SALES_NOT_YOURS } from "./job-scope";
 import { computeAgreementClocks, computeRefundClock, ISO_US, localTimes, nowMs } from "./clocks";
 import { type CopyRequest, executedCopyBlock, executedCopyRefusal } from "./deliveries";
@@ -990,10 +990,18 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       : null;
     const summary = paid !== null ? (await loadLedger(c, paid)).summary : null;
     const payments = summary === null ? null : { collected: formatDollars(summary.collected), outstanding: formatDollars(summary.outstanding), state: paid!.state as "executed" | "cancelled" };
+    // A33c2: the job's sales language (before any agreement exists, the page names a Spanish sale's refusal) and, for attaching a signed copy, whether this person may: the Owner or an Admin,
+    // or a Sales member who may hand over and sold this job (the returns route's own check, assertSalesMayAttach).
+    const { rows: sale } = await c.query<{ language: string | null; sold_by: string | null }>("select sales_language::text as language, sold_by from project where id = $1", [project.id]);
+    const attach = manage || (actor.role === "estimator" && can(actor, "delivery.handover") && sale[0]?.sold_by === actor.userId);
+    // A32: the contract total is customer paper: the General contractor reads the page with no amount, unless the Owner or an Admin lifted it (his stored Customer amounts permission).
+    const view = live ? await agreementView(c, live, resolved) : null;
+    const agreement = view !== null && refusesCustomerPaper(actor, "amounts") ? { ...view, version: Object.fromEntries(Object.entries(view.version).filter(([k]) => k !== "total")) as Omit<typeof view.version, "total"> } : view;
     return {
       body: {
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },
-        can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), payment: can(actor, "payment.read") },
+        can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), payment: can(actor, "payment.read"), attach },
+        salesLanguage: sale[0]?.language ?? "en",
         rulesPack: { version: pack.version, counsel: pack.counsel, line: rulesPackLine(pack), sha256: resolved.sha256 },
         company: { ...s49View(co, (await c.query<{ value: string | null }>("select value from company_legal_value where field = 'company_phone' order by seq desc limit 1")).rows[0]?.value ?? null), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },
         eligibleVersions: versions
@@ -1014,7 +1022,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         })),
         members: members.map((m) => ({ userId: m.user_id, name: m.name })),
         today: today[0]!.day,
-        agreement: live ? await agreementView(c, live, resolved) : null,
+        agreement,
         history: all.map((x) => ({ id: x.id, state: x.state, versionNumber: x.version_number })),
         orderGate: gate,
         payments,

@@ -82,6 +82,42 @@ The permit and site cards are A36a-2. Change orders and the hidden condition are
   - the readiness notice's recipients.
 
 ## Plan gate for the reads PR (2026-12-13)
-- **Gate key:** both reads use `permit.read`, the Production area's read action (`server/authorize.ts:155`). Its holders by default are the Owner, Admins, Sales, the Project manager and the General contractor (Production "do" or "read", `packages/domain/src/access.generated.ts`); Crew hold none. A person's Production cell decides, so the page can gate on it like A37's reads. No new action, no migration.
+- **Gate key:** both reads use `permit.read`, the Production area's read action (`server/authorize.ts:155`). Its holders by default are the Owner, Admins, Sales, the Project manager and the General contractor (Production "do" or "read", `packages/domain/src/access.generated.ts`); Crew hold none. The page gates on the action (`permit.read`), which the Production cell or the Permit record cell grants (see the screen plan gate below). No new action, no migration.
 - **Scope:** reads follow the readiness read: the General contractor's count rule binds writes only. (The work-day-proposals read differs: it refuses an unassigned General contractor in a company with two or more, so the screen's Work days card shows "not read" for him.) Sales read another seller's job's schedule and work orders, as they read the job (A15, "without amounts"). Neither body carries an amount.
 - **Body:** built from `entryView` and `versionView`, not from `loadReadiness`, which carries the deposit.
+
+## Plan gate for the screen PR (2026-12-13)
+
+Recon (generated board `app/ui/generated/_pages/Project-Production.tsx`, 70,723 bytes):
+- **Cards and their lines:** readiness and sign sheet 25-290 (PG-82 at 1056); hidden condition 291 (`pgHcElse`); change orders 313; crew 630 (`pgRail`); work order 680; schedule 763; work days 834 (`pgWdOn`); permit 894 (`pgPermitCard`); site 992.
+- **Part 1's sheets:** PG82, PG80, PG81, PG87, PG78, PGWD. PG77 and PGCA belong to A36a-2; PG83, PGPR, PG85, PG86 and PGHC to A36b.
+- **`pgFull`** is the design's sample-job flag (`app/ui/legacy/Project-Production.logic.ts:293`), not a role flag. It gates the schedule, the work order, the change orders and the site card together.
+  - The live page sets it true and draws the change-order and site cards in their own empty state.
+  - Their buttons are notices ("not on this page yet").
+  - Any flag whose literal would claim something false stays off. Example: "No changes to this job have been applied" stays off unless the page knows there are none.
+  - `pgHcElse` and `pgPermitCard` are false, which hides those cards by their own gates.
+  - No re-pin, no generated-file edit, no CSS.
+- **The size rule** (plan :1161-1163) measures the design's page logic per task. Production's 82,631 bytes over A36a and A36b is why A36a is split into A36a-1 and A36a-2. Nothing further is measured in code.
+
+Correction to the reads plan gate above: `permit.read` is granted by the Production cell **or** the Permit record cell. The page's read gate checks the action, not one cell.
+
+Tickets, run in turn (they share `bag.ts`):
+1. **The read-only page.**
+   - **Files and structure:** `app/pages/project/production/` (bag, data, ui, words, repin-keys, Production.tsx), `app/routes/project-production.tsx` and `app/routes.ts`.
+   - **Links:** `app/shell/links.ts`, with `Project-Production` into REPLACED and its test, `OLD_JOB_TAB` and the file map. `ProjectFrame.tsx:116` leads to `/projects/:id/production`. The `a28-overview-bag` and port-isolation tests are updated.
+   - **Shared helpers:** `mayDoAction` and `gcMayWrite` move from `closeout/data.ts` into a shared module.
+   - **Reads:** readiness, schedule entries, work orders, work-day proposals and the crew assignment. `GET /crew-members` is read only with `crew.rate`.
+   - **Card contents:**
+     - the pre-start line exactly as the readiness read returns it for the role, never computed;
+     - the work-day card reads "not read" on a 403 (an unassigned General contractor in a two-GC company);
+     - a work-order head counts as stale when its `contractVersionId` differs from the readiness read's current one;
+     - `reasonHidden` gets words in both languages.
+   - **Tests:** role views for the Owner, Admin, Project manager, Sales, the General contractor (assigned, and unassigned with two), plus loading, unavailable and offline.
+2. **The sheets and saves.** Sign readiness (PG82): `expectedFactsSha256`, and a 409 `facts_moved` reloads with the server's sentence. Move and schedule (PG78): `expectedHeadEntryId`. Publish a work order (PG80): `expectedHeadWorkOrderId`. Record a decision (PG81). Assign crew (PG87): no idempotency key, so a busy guard. Propose, withdraw, accept and return a work day (PGWD).
+   - Every control is gated on its server fact. `readiness.sign` follows the readiness read's `allowed`. Writes follow the role plus `gcMayWrite` and fail closed.
+   - Every write has a busy guard and an offline guard.
+3. **End-to-end** (`tests/e2e/a36a-1-production.spec.ts`), run locally with `BETTER_AUTH_URL=http://127.0.0.1:3100`.
+   - **As the Owner:** sign readiness, move a date with a reason, publish a work order, accept a work day.
+   - **As the General contractor:** on his job, move a date, publish a work order and propose a work day.
+   - **Two-GC company:** an unassigned General contractor on another job gets no controls.
+   - **The Project manager and Sales:** read only.

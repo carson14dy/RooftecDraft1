@@ -2,13 +2,15 @@
 // step and person, and the lien dates), the closeout read (GET /api/projects/:id/closeout, server/closeout.ts: closeout.read) and what the role may open
 // (GET /api/me/access). A General contractor also reads whether the job is assigned to him; the Owner or an Admin also reads the agreement page for the
 // customer's phone number the review request names. Every shape below is what the server sends; a field that is absent is absent, and the page never fills it in.
-import { gcMayWriteJob } from "@rooftec/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../../../lib/api";
+import { type AccessArea, gcMayWrite, mayDoAction } from "../access";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
 
 export type { JobHead, Load, OverviewBody };
+// The shared helpers moved to ../access.ts; they stay importable from here.
+export { type AccessArea, gcMayWrite, mayDoAction };
 
 /** A completion record as the closeout read sends it (server/closeout.ts recordView). */
 export interface RecordView {
@@ -161,30 +163,9 @@ export function contactOf(a: AgreementContacts): ContactRead | null {
   return { name: first.name ?? "", phone: phone?.masked ?? null, pointId: phone?.id ?? null };
 }
 
-/** One area of GET /api/me/access: its level, and the Full actions the person holds while the area as a whole is not Full (server/permissions.ts partialRights). */
-export interface AccessArea {
-  area: string;
-  level: string;
-  partial?: string[];
-}
-
-/** May the person use this action: the area is Full, or the action is one of the Full actions the person holds anyway. The server's own key (server/authorize.ts AREA_ACTIONS) is the one asked. */
-export function mayDoAction(areas: AccessArea[] | undefined, area: string, action: string): boolean {
-  const a = Array.isArray(areas) ? areas.find((x) => x?.area === area) : undefined;
-  return !!a && (a.level === "full" || (Array.isArray(a.partial) && a.partial.includes(action)));
-}
-
 /** The two optional reads, each asked only for a role the server lets through: the review request (delivery.handover, the Quote area) and the storm watch (lead.create, the Leads area). */
 export function pageReads(areas: AccessArea[] | undefined): { review: boolean; storm: boolean } {
   return { review: mayDoAction(areas, "quote", "delivery.handover"), storm: mayDoAction(areas, "leads", "lead.create") };
-}
-
-/**
- * Whether a General contractor's controls are drawn: the server's count rule (gcMayWriteJob), with one General contractor covering every job. While the assignment is unread the
- * controls stay (the server decides on a write); a count that is not read counts as two or more, so a failed read never opens a control the rule might refuse.
- */
-export function gcMayWrite(d: Pick<PageData, "assignedToMe" | "generalContractors">): boolean {
-  return d.assignedToMe === null || gcMayWriteJob({ generalContractors: d.generalContractors ?? 2, assignedToActor: d.assignedToMe });
 }
 
 export function useCloseoutData(jobId: string, role: string): { data: PageData; reload: () => void } {

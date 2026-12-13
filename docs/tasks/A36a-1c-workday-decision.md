@@ -8,7 +8,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Approved | Carson DeYoung: working through the plan's tasks in order (2026-11-06); coordinator queued it (2026-12-13). |
 | Tier | L (the lien clock). |
 | Goal | The Owner can decide a proposed work day on Payments, so the lien deadline follows the accepted day. Production links to Payments for the decision. |
-| Branch | `claude/a36a-1c-workday-decision`, stacked on the A36a-1b re-pin (PR 208). |
+| Branch | `claude/a36a-1c-workday-decision`, made on the A36a-1b re-pin (PR 208, since merged), with main merged in; PR 210. |
 | PR | Not recorded (unchecked). |
 | Commits | `3373eaf8` A36a-1c: the Owner or an Admin accepts or returns a proposed work day on Payments; Production links there. `1cee9f9a` A36a-1c: the return sheet's close label reads plainly in both languages. |
 | Files | `app/pages/project/payments/Payments.tsx`, `bag.ts`, `data.ts`, `proposal.ts` (new), `ui.ts`; `app/pages/project/production/bag.ts`; `public/words/en.json` and `es.json`; `tests/e2e/a36a-1-production.spec.ts`; `tests/unit/a34c-payments-data.test.ts`; `tests/unit/a36a-1-production-bag.test.ts`; `tests/unit/a36a-1c-payments-proposal.test.ts` (new, 11 tests); `tests/unit/port-isolation.test.ts`. Per git, 13 files, 404 insertions, 29 deletions, against `a8f9752b`. |

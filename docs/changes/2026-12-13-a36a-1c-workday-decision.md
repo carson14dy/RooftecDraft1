@@ -1,6 +1,6 @@
 ## 2026-12-13: A36a-1c, the Owner's accept and return of a proposed work day
 
-Task record: [docs/tasks/A36a-1c-workday-decision.md](../tasks/A36a-1c-workday-decision.md). Branch `claude/a36a-1c-workday-decision`, stacked on the A36a-1b re-pin (PR 208). Commits `3373eaf8` and `1cee9f9a`. Closes open item (a) of [A36a-1](../tasks/A36a-1-screen.md).
+Task record: [docs/tasks/A36a-1c-workday-decision.md](../tasks/A36a-1c-workday-decision.md). Branch `claude/a36a-1c-workday-decision`, made on the A36a-1b re-pin (PR 208), since merged into main; PR 210. Commits `3373eaf8` and `1cee9f9a`. Closes open item (a) of [A36a-1](../tasks/A36a-1-screen.md).
 
 ### What changed
 - The Payments "Work days and lien deadline" card (Owner/Admin only) shows an open work-day proposal from the General contractor: "Proposed by the General contractor on {date}: {day}", the note, and the re-pinned rule sentence.

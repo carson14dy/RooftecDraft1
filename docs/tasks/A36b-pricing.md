@@ -29,7 +29,8 @@ Measured:
 - a36b-pricing: 11/11 (with the root-mismatch guard, two-key pricing and the price-change message), 15 of 15 runs alone. It fails when another full suite shares the local cluster, which resets the shared database roles; run it alone.
 - Byte-identity: `git diff --exit-code` on migration 026, `fixtures/golden/fx10-change-order.json`, and the T15 change-order tests: exit 0.
 - Review round 1: passed. Nits: message wording; root-mismatch and concurrency tests; an unreachable cost-hiding branch.
-- CI: pending on PR 215.
+- CI on f0e12311 (PR 215, the code after the review fixes): 16 jobs passed, 2 skipped; this includes the full database suite on PostgreSQL 18 in three shards.
+- The local full database suite was not a clean run. Other agents ran database tests on the same local cluster at the same time and reset the shared login roles, so it hit `password authentication failed` and was stopped at 25 minutes. The four files that failed under that load pass alone: t15-closeout-sql 45/45, t15-readiness-api 24/24, t14-documents-sql 14/14, t14-ledger-sql 17/17. `licenses:check` and `constants:check` pass.
 
 ## Defects
 - Review round 1 nits fixed (message wording, root-mismatch and concurrency tests); round 2 passed with record nits, fixed.

@@ -6875,5 +6875,6 @@
  "app.settings-work-orders-published-on-your-jobs": "Work orders published on your jobs",
  "app.settings-readiness-signed-on-a-job": "Readiness signed on a job",
  "app.notice-workday-proposed": "A work day was proposed for {1}.",
- "app.settings-work-days-proposed-on-a-job": "Work days proposed on a job"
+ "app.settings-work-days-proposed-on-a-job": "Work days proposed on a job",
+ "app.sign-in-first": "Sign in first."
 }

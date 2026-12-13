@@ -6875,5 +6875,6 @@
  "app.settings-work-orders-published-on-your-jobs": "Órdenes de trabajo publicadas en sus trabajos",
  "app.settings-readiness-signed-on-a-job": "Firma de que un trabajo está listo",
  "app.notice-workday-proposed": "Se propuso un día de trabajo para {1}.",
- "app.settings-work-days-proposed-on-a-job": "Días de trabajo propuestos en un trabajo"
+ "app.settings-work-days-proposed-on-a-job": "Días de trabajo propuestos en un trabajo",
+ "app.sign-in-first": "Inicie sesión primero."
 }

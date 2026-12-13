@@ -1,5 +1,6 @@
 import { data, type LoaderFunctionArgs } from "react-router";
 
+import { RouteError } from "../shell/route-error";
 import { ToolsPage } from "../pages/tools/ToolsPage";
 import { LIVE_TOOLS } from "../pages/tools/values";
 import toolsSheet from "../styles/pages/Tools.css?url";
@@ -15,6 +16,9 @@ export function loader({ params }: LoaderFunctionArgs) {
   if (!tool || (LIVE_TOOLS as readonly string[]).includes(tool)) return null;
   throw data(null, { status: 404, statusText: "Not Found" });
 }
+
+/** An unknown tool answers 404 inside the office frame, in the member's language. */
+export const ErrorBoundary = RouteError;
 
 export function meta() {
   return [{ title: "Tools · Rooftec" }];

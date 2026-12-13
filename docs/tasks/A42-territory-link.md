@@ -12,7 +12,15 @@
 - **Cost:** $0 (no paid service).
 
 ## Checks
-- Filled after the checker's run (below).
+Local run, 2026-12-13, checker:
+- `npm run typecheck`: exit 0.
+- `npx vitest run` on `nav-guard`, `canvass-values`, `canvass-parity`, `words-screens`, `debug-office-words`: 139 passed.
+- `npm run words:check`: 7545 keys in English and in Español, every key has its twin.
+- `npm test`: 319 files passed, 1 skipped; 6020 tests passed, 1 expected fail, 5 skipped, 1 todo.
+- `npm run secrets:check`: 2657 files, no credentials found.
+- Reviewer: no findings. It confirmed in `CanvassPanel.tsx`, `CanvassSection.tsx`, `BuildingPanel.tsx` and `map.tsx` that the old tab never renamed or reassigned a territory.
+- `tests/e2e/a42-canvass.spec.ts` (the flipped assertion) runs in CI only (it needs the database); see pull request 218.
+- Defects: none found.
 
 ## Open items
 - The territory rename and reassign control: Carson's design (see the change note).

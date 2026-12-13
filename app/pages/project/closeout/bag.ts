@@ -12,7 +12,7 @@ import { settingChip } from "../../../kit/SettingChip";
 import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
-import type { CloseoutBody, DocumentView, PageData, ReasonView, WarrantyView } from "./data";
+import { gcMayWrite, type CloseoutBody, type DocumentView, type PageData, type ReasonView, type WarrantyView } from "./data";
 import { repinKeys } from "./repin-keys";
 import { WALK_WHO } from "./save";
 import { type Actions, type RegWhat, type UiState } from "./ui";
@@ -184,8 +184,9 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const physical = c.records.physical;
   const paperwork = c.records.paperwork;
   const dayOf = (iso: string): string => dayText(todayIn(new Date(iso), zone));
-  // The General contractor writes only on a job assigned to him (the server's scope); the Owner and Admins always.
-  const writes = owner || (gc && i.data.assignedToMe !== false);
+  // The General contractor writes by the server's count rule (gcMayWriteJob): any job with one General contractor in the company, only his assigned jobs with two or more; the Owner and Admins always.
+  const writes = owner || (gc && gcMayWrite(i.data));
+  const manyGc = (i.data.generalContractors ?? 0) >= 2; // the "two or more" line below shows only when the company has them
   const online = i.online;
   const notice = (text: string) => () => act.notice(text);
 
@@ -328,7 +329,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const cbs = c.callbacks.map((k) => ({ id: t("the callback"), t: `${k.nextAction} · ${k.status}`, href: `/projects/${encodeURIComponent(k.id)}` }));
   const cbRule = writes ? t("A callback takes no quote. Its cost posts to the original job.") : t("A callback takes no quote.");
   const twoGc = t("With two or more General contractors, a callback you create waits for the Owner, an Admin or the Project manager to assign it.");
-  const cbWhy = !physical ? t("Record physical completion first. A callback starts once the work is done.") : gc ? twoGc : "";
+  const cbWhy = !physical ? t("Record physical completion first. A callback starts once the work is done.") : gc && manyGc ? twoGc : "";
   const lien = o?.lien;
   const basisWord = lien?.basis === "work_day" ? t("the last day of work") : lien?.basis === "material_delivery" ? t("the last material delivery") : lien?.basis === "both" ? t("the last day of work and the last material delivery") : t("unknown");
   const chip = (id: string, name: string, who: string, status = "Unset") => settingChip({ id, name, who, status }, false, () => act.go("/settings"));
@@ -385,7 +386,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
           kitPuPhoto: notice(t("A photo of a closeout item is taken from the phone camera, which is not on this page yet. The item saves without one.")), kitPuResolve: act.save }
       : sheetOn("cb")
         ? { ...kitBase, kitOn: { P94: true }, kitSheetS: true, kitSheetId: "P-94", kitSheetTitle: tp("Create a callback · {1}", jobNo(head)), kitSheetW: "width:480px", kitCloseAria: t("Close the callback"),
-            kitCb: { job: [jobNo(head), addr].filter(Boolean).join(" · "), rule: cbRule, held: gc ? twoGc : "", off: saveOff || !physical, label: busy ? t("Creating…") : t("Create") },
+            kitCb: { job: [jobNo(head), addr].filter(Boolean).join(" · "), rule: cbRule, held: gc && manyGc ? twoGc : "", off: saveOff || !physical, label: busy ? t("Creating…") : t("Create") },
             kitPu: { item: "", photoLabel: t("Take a photo"), addLabel: "", resLabel: "", off: true }, kitPuPhoto: notice(t("A photo of a closeout item is taken from the phone camera, which is not on this page yet. The item saves without one.")), kitCbGo: act.save }
         : { kitOn: {} };
 

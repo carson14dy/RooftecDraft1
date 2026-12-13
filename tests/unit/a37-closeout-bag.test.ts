@@ -149,8 +149,8 @@ describe("what each role sees", () => {
   it("lets the General contractor record physical completion on his job and open a callback, with no close button, and says the callback waits for an assignment", () => {
     const ready = body({ stages: { present: ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"], missing: [] }, punch: [] });
     const done = { ...ready, records: { physical: rec("physical"), paperwork: null, closed: null } };
-    const gc = live("general_contractor", ready, { assignedToMe: true });
-    const gcDone = live("general_contractor", done, { assignedToMe: true });
+    const gc = live("general_contractor", ready, { assignedToMe: true, generalContractors: 2 });
+    const gcDone = live("general_contractor", done, { assignedToMe: true, generalContractors: 2 });
     expect((gc.pgPh as { btn: boolean }).btn).toBe(true);
     expect((gc.pgPh as { off: boolean }).off).toBe(false);
     expect(gc.pgCloseOn).toBe(false);
@@ -159,8 +159,16 @@ describe("what each role sees", () => {
     expect(gc.pgCbLabel).toBe("Create a callback…");
     expect(gc.pgCbWhy).toBe("Record physical completion first. A callback starts once the work is done.");
     expect(gcDone.pgCbWhy).toBe("With two or more General contractors, a callback you create waits for the Owner, an Admin or the Project manager to assign it.");
-    // A job that is not his: the control is not drawn.
-    expect((live("general_contractor", ready, { assignedToMe: false }).pgPh as { btn: boolean }).btn).toBe(false);
+    // A job that is not his, with two or more General contractors: the control is not drawn.
+    expect((live("general_contractor", ready, { assignedToMe: false, generalContractors: 2 }).pgPh as { btn: boolean }).btn).toBe(false);
+    // The company's only General contractor: the server's count rule (gcMayWriteJob) lets him write any job, so the controls are drawn and the "two or more" line is not.
+    const sole = live("general_contractor", done, { assignedToMe: false, generalContractors: 1 });
+    expect((live("general_contractor", ready, { assignedToMe: false, generalContractors: 1 }).pgPh as { btn: boolean }).btn).toBe(true);
+    expect(sole.pgCbLabel).toBe("Create a callback…");
+    expect(sole.pgCbWhy).toBe("");
+    expect(live("general_contractor", done, { assignedToMe: true, generalContractors: 1 }).pgCbWhy).toBe("");
+    // A count that is not read counts as two or more: no control opens and no line is claimed.
+    expect((live("general_contractor", ready, { assignedToMe: false, generalContractors: null }).pgPh as { btn: boolean }).btn).toBe(false);
     // The Owner and Admins never see the assignment line.
     expect(live("owner_admin", done).pgCbWhy).toBe("");
   });

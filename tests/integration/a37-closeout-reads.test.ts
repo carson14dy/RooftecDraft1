@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { mayDoAction } from "../../app/pages/project/closeout/data";
 import { sha256 } from "./agreement-helpers";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, paymentApiWorld, today, type ExecutedAt } from "./payment-api-helpers";
@@ -20,6 +21,7 @@ describe.skipIf(!hasDatabase)("A37 T2: the closeout page's three reads", () => {
   let admin: Member;
   let allen: Member; // Project manager
   let gabe: Member; // Sales, sold the job
+  let eli: Member; // Sales, did not sell it
   let jaran: Member; // General contractor
   let e: ExecutedAt;
   const at = (id: string, tail = "") => `/api/projects/${id}${tail}`;
@@ -42,6 +44,7 @@ describe.skipIf(!hasDatabase)("A37 T2: the closeout page's three reads", () => {
     allen = await w.addMember(w.companyA, "project_manager", "allen-a37r@company-a.test");
     gabe = await w.addMember(w.companyA, "estimator", "gabe-a37r@company-a.test");
     jaran = await w.addMember(w.companyA, "general_contractor", "jaran-a37r@company-a.test");
+    eli = await w.addMember(w.companyA, "estimator", "eli-a37r@company-a.test");
     const co = await w.request(w.ownerA, "GET", "/api/company");
     expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: co.body.name, revision: co.body.revision, laborWarrantyYears: 7 })).status).toBe(200);
     e = await executedAt(w, "10000.00");
@@ -122,10 +125,34 @@ describe.skipIf(!hasDatabase)("A37 T2: the closeout page's three reads", () => {
       expect(text).not.toMatch(/"(phone|email|value|contactName|customerName)"/);
     });
 
+    it("Sales on a job they did not sell are refused with the POST's own code, as are the POSTs; the seller still reads it", async () => {
+      const read = await get(eli, at(e.projectId, "/review-request"));
+      expect(read.status, JSON.stringify(read.body)).toBe(403);
+      expect(read.body.error).toBe("not_your_job");
+      expect(JSON.stringify(read.body)).not.toContain(BODY);
+      const post = await w.request(eli, "POST", at(e.projectId, "/review-request"), { body: BODY, contactPointId: phone });
+      expect(post.status).toBe(403);
+      expect(post.body.error).toBe(read.body.error);
+      expect((await get(gabe, at(e.projectId, "/review-request"))).status).toBe(200);
+    });
+
     it("General contractor and Crew are refused; another company's job is not found", async () => {
       for (const m of [jaran, w.crewA]) expect((await get(m, at(e.projectId, "/review-request"))).status, m.email).toBe(403);
       expect((await get(w.ownerB, at(e.projectId, "/review-request"))).status).toBe(404);
       expect((await get(null, at(e.projectId, "/review-request"))).status).toBe(401);
+    });
+  });
+
+  describe("the page's read gate matches the server's", () => {
+    it("asks the access answer for delivery.handover and lead.create, and every role it lets through is answered 200 and every other 403", async () => {
+      for (const [m, role] of [[w.ownerA, "owner"], [admin, "admin"], [allen, "project manager"], [gabe, "sales"], [jaran, "general contractor"], [w.crewA, "crew"]] as const) {
+        const access = await w.request(m, "GET", "/api/me/access");
+        expect(access.status, role).toBe(200);
+        const review = await get(m, at(e.projectId, "/review-request"));
+        const watch = await get(m, at(e.projectId, "/watch"));
+        expect(mayDoAction(access.body.areas, "quote", "delivery.handover"), `${role} review`).toBe(review.status === 200);
+        expect(mayDoAction(access.body.areas, "leads", "lead.create"), `${role} storm`).toBe(watch.status === 200);
+      }
     });
   });
 

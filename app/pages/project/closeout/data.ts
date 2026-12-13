@@ -2,6 +2,7 @@
 // step and person, and the lien dates), the closeout read (GET /api/projects/:id/closeout, server/closeout.ts: closeout.read) and what the role may open
 // (GET /api/me/access). A General contractor also reads whether the job is assigned to him; the Owner or an Admin also reads the agreement page for the
 // customer's phone number the review request names. Every shape below is what the server sends; a field that is absent is absent, and the page never fills it in.
+import { gcMayWriteJob } from "@rooftec/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../../../lib/api";
@@ -125,6 +126,8 @@ export interface PageData {
   levels: Record<string, string> | null;
   /** A General contractor's job: whether it is assigned to him; null while unread, and for any other role. */
   assignedToMe: boolean | null;
+  /** The company's General contractors now (GET /api/projects/:id/gc-assignment), read with `assignedToMe`; null while unread or when the read failed. */
+  generalContractors: number | null;
   /** The Owner's or an Admin's read of the customer for the review request; "skipped" for every other role. */
   contact: ContactRead | null | "skipped";
   /** The review request read (delivery.handover); "skipped" when the role's access has no such key, null when the read failed or is not back yet ("not read"). */
@@ -133,7 +136,7 @@ export interface PageData {
   storm: StormRead | null | "skipped";
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", closeout: "loading", levels: null, assignedToMe: null, contact: "skipped", review: null, storm: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", closeout: "loading", levels: null, assignedToMe: null, generalContractors: null, contact: "skipped", review: null, storm: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -158,6 +161,32 @@ export function contactOf(a: AgreementContacts): ContactRead | null {
   return { name: first.name ?? "", phone: phone?.masked ?? null, pointId: phone?.id ?? null };
 }
 
+/** One area of GET /api/me/access: its level, and the Full actions the person holds while the area as a whole is not Full (server/permissions.ts partialRights). */
+export interface AccessArea {
+  area: string;
+  level: string;
+  partial?: string[];
+}
+
+/** May the person use this action: the area is Full, or the action is one of the Full actions the person holds anyway. The server's own key (server/authorize.ts AREA_ACTIONS) is the one asked. */
+export function mayDoAction(areas: AccessArea[] | undefined, area: string, action: string): boolean {
+  const a = Array.isArray(areas) ? areas.find((x) => x?.area === area) : undefined;
+  return !!a && (a.level === "full" || (Array.isArray(a.partial) && a.partial.includes(action)));
+}
+
+/** The two optional reads, each asked only for a role the server lets through: the review request (delivery.handover, the Quote area) and the storm watch (lead.create, the Leads area). */
+export function pageReads(areas: AccessArea[] | undefined): { review: boolean; storm: boolean } {
+  return { review: mayDoAction(areas, "quote", "delivery.handover"), storm: mayDoAction(areas, "leads", "lead.create") };
+}
+
+/**
+ * Whether a General contractor's controls are drawn: the server's count rule (gcMayWriteJob), with one General contractor covering every job. While the assignment is unread the
+ * controls stay (the server decides on a write); a count that is not read counts as two or more, so a failed read never opens a control the rule might refuse.
+ */
+export function gcMayWrite(d: Pick<PageData, "assignedToMe" | "generalContractors">): boolean {
+  return d.assignedToMe === null || gcMayWriteJob({ generalContractors: d.generalContractors ?? 2, assignedToActor: d.assignedToMe });
+}
+
 export function useCloseoutData(jobId: string, role: string): { data: PageData; reload: () => void } {
   const [data, setData] = useState<PageData>(LOADING);
   const [n, setN] = useState(0);
@@ -178,16 +207,17 @@ export function useCloseoutData(jobId: string, role: string): { data: PageData; 
     void read(api<JobHead>("GET", `/api/projects/${jobId}`, undefined, ctl.signal)).then((head) => set({ head }));
     void read(api<OverviewBody>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal)).then((overview) => set({ overview }));
     void read(api<CloseoutBody>("GET", `/api/projects/${jobId}/closeout`, undefined, ctl.signal)).then((closeout) => set({ closeout }));
-    void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)
+    void api<{ areas: AccessArea[] }>("GET", "/api/me/access", undefined, ctl.signal)
       .then((a) => {
         const levels = Object.fromEntries(a.areas.map((x) => [x.area, x.level]));
         set({ levels });
-        // The review request (delivery.handover: the quote area; the Project manager has it at Read, so the server's own answer decides) and the storm watch (lead.create: the leads area, full) are read only for a role whose access has the key.
-        // A refusal (Sales on a job they did not sell) or a failure leaves that part "not read".
-        if (levels.quote === "full" || levels.quote === "read") {
+        // The review request and the storm watch are read only for a role that holds the server's key for them (delivery.handover, lead.create), from the access answer's level or its partial rights:
+        // the General contractor's default Quote cell is Read, and the server refuses him the read. A refusal (Sales on a job they did not sell: 403 not_your_job) or a failure leaves that part "not read".
+        const reads = pageReads(a.areas);
+        if (reads.review) {
           void api<ReviewRead>("GET", `/api/projects/${jobId}/review-request`, undefined, ctl.signal).then((r) => set({ review: r && typeof r === "object" ? r : null })).catch(() => set({ review: null }));
         } else set({ review: "skipped" });
-        if (levels.leads === "full") {
+        if (reads.storm) {
           void api<StormRead>("GET", `/api/projects/${jobId}/watch`, undefined, ctl.signal).then((r) => set({ storm: r && typeof r === "object" ? r : null })).catch(() => set({ storm: null }));
         } else set({ storm: "skipped" });
       })
@@ -200,10 +230,10 @@ export function useCloseoutData(jobId: string, role: string): { data: PageData; 
     if (role === "general_contractor") {
       void Promise.all([
         api<{ userId: string }>("GET", "/api/me", undefined, ctl.signal),
-        api<{ current: { generalContractor: { userId: string } } | null }>("GET", `/api/projects/${jobId}/gc-assignment`, undefined, ctl.signal),
+        api<{ current: { generalContractor: { userId: string } } | null; generalContractors?: number }>("GET", `/api/projects/${jobId}/gc-assignment`, undefined, ctl.signal),
       ])
-        .then(([me, a]) => set({ assignedToMe: !!me.userId && a.current?.generalContractor.userId === me.userId }))
-        .catch(() => set({ assignedToMe: false }));
+        .then(([me, a]) => set({ assignedToMe: !!me.userId && a.current?.generalContractor.userId === me.userId, generalContractors: typeof a.generalContractors === "number" ? a.generalContractors : null }))
+        .catch(() => set({ assignedToMe: false, generalContractors: null }));
     }
     return () => ctl.abort();
   }, [jobId, role, n]);

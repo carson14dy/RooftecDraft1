@@ -46,6 +46,12 @@ describe.skipIf(!hasDatabase)("A33c2: the agreement read's attach flag, the Gene
     const gcRead = await w.request(gc, "GET", `/api/projects/${p.projectId}/agreement`);
     expect(gcRead.status).toBe(200);
     expect(gcRead.body.can).toMatchObject({ send: false, handover: false });
+    // Sales hand over on a job they sold only: on another job the flag is off (if the read answers at all).
+    const other = await approvedProject(w, false);
+    await w.pool.query("update project set sold_by = null where id = $1", [other.projectId]);
+    const notTheirs = await w.request(w.estimatorA, "GET", `/api/projects/${other.projectId}/agreement`);
+    if (notTheirs.status === 200) expect(notTheirs.body.can.handover).toBe(false);
+    else expect(notTheirs.status).toBe(403);
   });
 
   it("the General contractor reads the agreement with no total anywhere; the Owner's read has it; a lifted permission gives it back", async () => {

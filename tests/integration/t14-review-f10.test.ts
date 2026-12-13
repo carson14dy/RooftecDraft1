@@ -21,7 +21,7 @@ describe.skipIf(!hasDatabase)("T14 review F10: payments state on the Agreement p
     const p = await pay(w, e.agreementId, settled("925.00", "deposit", await today(w)));
     expect(p.status, JSON.stringify(p.body)).toBe(201);
     const before = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/agreement`);
-    expect(before.body.payments).toEqual({ collected: "925.00", outstanding: "8325.00", state: "executed" });
+    expect(before.body.payments).toEqual({ collected: "925.00", outstanding: "8325.00", refunded: "0.00", reversed: "0.00", state: "executed" });
     const a = await agreementOf(w, e.projectId);
     const cancelled = await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/cancellation`, {
       customerSentAt: new Date(Date.now() - 600_000).toISOString(),
@@ -31,6 +31,6 @@ describe.skipIf(!hasDatabase)("T14 review F10: payments state on the Agreement p
     });
     expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
     const after = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/agreement`);
-    expect(after.body.payments).toEqual({ collected: "925.00", outstanding: "8325.00", state: "cancelled" });
+    expect(after.body.payments).toEqual({ collected: "925.00", outstanding: "8325.00", refunded: "0.00", reversed: "0.00", state: "cancelled" });
   });
 });

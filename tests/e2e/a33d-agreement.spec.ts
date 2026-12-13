@@ -366,3 +366,45 @@ test("Crew are sent to their own page from the agreement address, and the API re
     await c.ctx.close();
   }
 });
+
+// A33d2 (was t13-agreement, "Revoking the link withdraws it"): the Owner withdraws a customer link from the delivery log, and the customer's own page then says it was withdrawn.
+test("the Owner revokes a customer link from the delivery log, and the link page shows it withdrawn", async ({ browser }) => {
+  const job = await approvedProject(6);
+  await prepareByApi(job);
+  const read = await ok("GET", `/api/projects/${job}/agreement`, undefined, 200);
+  const ag = read.agreement as { id: string; versionId: string };
+  const contact = read.contacts[0] as { projectContactId: string; contactId: string; points: Array<{ id: string; kind: string }> };
+  await ok("POST", `/api/contacts/${contact.contactId}/erecords-consent`, { idempotencyKey: randomUUID(), projectId: job, channel: "sms", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" });
+  const queued = await ok("POST", "/api/deliveries", { idempotencyKey: randomUUID(), mode: "manual", purpose: "agreement", versionId: ag.versionId, agreementId: ag.id, linkExpiresOn: centralDay(7), recipients: [{ projectContactId: contact.projectContactId, channel: "sms_carson_phone", contactPointId: contact.points.find((x) => x.kind === "phone")!.id }] });
+  const handed = await ok("POST", `/api/deliveries/${queued.deliveries[0].id}/handoff`, {}, 200);
+  const token = /#t=([A-Za-z0-9_-]+)/.exec((handed.message ?? handed.uri ?? "") as string)?.[1];
+  expect(token, JSON.stringify(handed)).toBeTruthy();
+  await ok("POST", `/api/deliveries/${queued.deliveries[0].id}/outcome`, { outcome: "sent", sentAt: new Date().toISOString(), revision: handed.delivery.revision }, 200);
+
+  const { ctx, page } = await signedIn(browser, owner, 11);
+  const customer = await browser.newContext({ baseURL, extraHTTPHeaders: client(12) });
+  try {
+    // Before the revoke the link opens.
+    const before = await customer.newPage();
+    await before.goto(`/l#t=${token}`);
+    await expect(before.getByRole("heading", { level: 1 })).not.toHaveText("This link was withdrawn by your contractor.");
+    await expect(before.getByRole("button", { name: "I agree" })).toBeVisible();
+    await page.goto(`/projects/${job}/agreement`);
+    await expect(page.getByText(/Link works until the end of/)).toBeVisible();
+    await page.getByRole("button", { name: "Revoke link…" }).click();
+    const dialog = page.getByRole("dialog", { name: /Withdraw the link/ });
+    await dialog.getByRole("button", { name: "Withdraw the link" }).click();
+    await expect(dialog.getByText("Enter a reason.")).toBeVisible();
+    await dialog.getByLabel("Why the link is withdrawn").fill("Synthetic: sent to the wrong phone");
+    await dialog.getByRole("button", { name: "Withdraw the link" }).click();
+    await expect(page.getByText("Link revoked", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Revoke link…" })).toHaveCount(0);
+    // The customer's page, opened fresh with no session: withdrawn.
+    const after = await customer.newPage();
+    await after.goto(`/l#t=${token}`);
+    await expect(after.getByRole("heading", { level: 1 })).toHaveText("This link was withdrawn by your contractor.");
+  } finally {
+    await customer.close();
+    await ctx.close();
+  }
+});

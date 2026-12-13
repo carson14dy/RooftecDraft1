@@ -274,6 +274,21 @@ describe("the cards, by state", () => {
     expect(flat(html(b))).toContain("Price valid until not set");
   });
 
+  it("each execute check code the server can give holds Execute with its reason in words, a simulated signature among them", () => {
+    const words: Record<string, string> = {
+      not_approved: "The agreement is not open for execution.", version_closed: "The quote version is closed.", superseded: "The quote version has a newer version.",
+      validity_unknown: "Price-hold days are unset (CLK-10), so nothing can execute yet.", expired: "The price is past its valid-until date.",
+      document_mismatch: "A signature is bound to other documents than this contract and notice.", simulated_only: "Simulated signatures never execute an agreement.", signature_missing: "Every signer needs a recorded signed return.",
+    };
+    for (const [code, sentence] of Object.entries(words)) {
+      const b = bagOf(approved({ signers: [signer(1, { signed: false, simulatedOnly: code === "simulated_only" })], executeCheck: { ok: false, codes: [code] } }));
+      expect(b, code).toMatchObject({ pg41ExOff: true, pg41ExHas: true, pg41ExWhy: [{ t: sentence }] });
+      let opened = "";
+      (bagOf(approved({ executeCheck: { ok: false, codes: [code] } }), { act: { ...NO_ACTIONS, open: (s) => void (opened = s) } }).pg41ExGo as () => void)();
+      expect(opened, code).toBe("");
+    }
+  });
+
   it("e-records consent and contact consent come from the read, none stays 'none'", () => {
     const d = data(read_({ contacts: [contact(1, "Wren Example", "owner", { sms: null, email: "Wed Dec 9, 1:40 pm" }), contact(2, "Sam Example", "signer")] }));
     const rows = bagOf(d).pg41Cons as Array<{ who: string; ch: string; v: string }>;
@@ -329,6 +344,11 @@ describe("the cards, by state", () => {
     const co = bagOf(approved(), { ui: ui({ sheet: "co", f: { dname: "Dash Test Roofing", legal: "Dash Test Roofing LLC", laddr: "", lic1: "", lic2: "" } }) });
     expect(co).toMatchObject({ kitOn: { P60: true }, kitSheetS: true, kitSheetId: "P-60" });
     expect(html(co)).toContain("Company identity");
+    expect(co).toMatchObject({ kitOffHold: false, kitOffLine: "" });
+    // A failed company read (was t13-review F39): Save is held and the sheet says why; no retry key exists in the generated sheet.
+    const unread = bagOf(data(read_({}, agreement()), { company: "unavailable" }), { ui: ui({ sheet: "co", f: {} }) });
+    expect(unread).toMatchObject({ kitOffHold: true, kitOffLine: "The company record could not be read, so Save is held. Nothing was saved." });
+    expect(bagOf(data(read_({}, agreement()), { company: "unavailable" }), { ui: ui({ sheet: "co", f: {} }), online: false })).toMatchObject({ kitOffHold: true, kitOffLine: expect.stringContaining("needs a connection") });
     const voiding = bagOf(approved(), { ui: ui({ sheet: "void", f: { text: "Wrong signer" } }) });
     expect(voiding).toMatchObject({ kitSheetK: true, kitSheetId: "K6", kitOn: { K6: true } });
   });

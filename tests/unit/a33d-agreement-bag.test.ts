@@ -394,7 +394,7 @@ describe("the page's words", () => {
 
 // A33d2: rules the old screen's tests held (agreement-view, t13-review-clock-screens, t14-payments-entry, t14-review-f10), now held on the page.
 describe("A33d2: rules re-pointed from the old components", () => {
-  it("the payments line words a recorded zero, never $0.00, and says a cancelled agreement owes nothing more (was PaymentsLine, T13 page rule, F10)", () => {
+  it("the payments line words a recorded zero, never $0.00, and a cancelled agreement prints no outstanding figure (was PaymentsLine, T13 page rule, F10)", () => {
     const line = (payments: { collected: string; outstanding: string; state: "executed" | "cancelled" }) => bagOf(data(read_({ payments }, agreement()))).pgPay as string;
     expect(line({ collected: "925.00", outstanding: "8325.00", state: "executed" })).toBe("Payments: $925.00 collected, $8,325.00 outstanding");
     expect(line({ collected: "0.00", outstanding: "9250.00", state: "executed" })).toBe("Payments: nothing collected yet, $9,250.00 outstanding");

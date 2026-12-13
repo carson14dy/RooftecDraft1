@@ -8,7 +8,7 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), stage 7: the Project overview hub (template 10) and the project tab bar (templates 17, 24).
-// At 1440 x 900 and 390 x 844: no sideways scroll, every control 48 x 48 or larger, text contrast, the 2 px focus
+// At 1440 x 900 and 390 x 844: no sideways scroll, every control 48 x 48 or larger, the 2 px focus
 // outline. Rule checks: each stage shows its own stored state; an unknown due date reads "unknown"; the hub carries no
 // figure; the Planned tiles lead to /planned/<item>; Payments shows for the Owner/Admin only; the trio reads "Not
 // recorded" with T15; one aria-current link on every project route; the Estimator sees the permission panel.
@@ -116,48 +116,11 @@ async function layout(page: Page, scope: string) {
     const width = document.documentElement.clientWidth;
     const wide = [...document.querySelectorAll("body *")]
       .filter((el) => el.getBoundingClientRect().right > width + 0.5 && el.checkVisibility())
-      .filter((el) => !el.closest(".project-tabs"))
       .filter((el, _i, all) => !all.some((o) => o !== el && el.contains(o)))
       .slice(0, 5)
       .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")} right ${Math.round(el.getBoundingClientRect().right)}`);
     return { scrollWidth: document.documentElement.scrollWidth, clientWidth: width, controls, small, wide };
   }, scope);
-}
-
-/** WCAG contrast of every visible text node in main: 4.5, or 3.0 for text of 24 px or more (19 px bold). */
-async function contrast(page: Page) {
-  return page.evaluate(() => {
-    const lum = (c: number[]) => {
-      const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-      return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!);
-    };
-    const parse = (s: string) => (s.match(/[\d.]+/g) ?? []).map(Number);
-    const bgOf = (el: Element | null) => {
-      for (let e = el; e; e = e.parentElement) {
-        const c = parse(getComputedStyle(e).backgroundColor);
-        if (c.length >= 3 && (c[3] ?? 1) > 0) return c;
-      }
-      return [255, 255, 255];
-    };
-    const bad: string[] = [];
-    const walker = document.createTreeWalker(document.querySelector("main")!, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const text = (n.textContent ?? "").trim();
-      const el = n.parentElement;
-      if (!text || !el || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-      const s = getComputedStyle(el);
-      const fg = parse(s.color);
-      const bg = bgOf(el);
-      const a = fg[3] ?? 1;
-      const mix = [0, 1, 2].map((i) => fg[i]! * a + bg[i]! * (1 - a));
-      const [l1, l2] = [lum(mix), lum(bg)];
-      const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-      const size = parseFloat(s.fontSize);
-      const large = size >= 24 || (size >= 19 && Number(s.fontWeight) >= 700);
-      if (ratio < (large ? 3 : 4.5)) bad.push(`"${text.slice(0, 30)}" ${ratio.toFixed(2)}:1 at ${size}px`);
-    }
-    return bad;
-  });
 }
 
 async function shot(page: Page, name: string) {
@@ -166,18 +129,13 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: process.env.DESIGN_SHOTS_FULL !== "0" });
 }
 
-const ready = async (page: Page) => {
-  await expect(page.locator("#sidebar [data-nav=pipeline]")).toBeAttached();
-  await expect(page.locator(".state-loading")).toHaveCount(0);
-};
-
 /** The Quote page is on the A31a frame: the office shell's "Main" nav holds Pipeline as a link, not `#sidebar [data-nav=pipeline]`. */
 const readyQuote = async (page: Page) => {
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Pipeline" })).toBeAttached();
   await expect(page.getByRole("navigation", { name: "Job tabs" })).toBeVisible();
 };
 
-test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, current nav item (A28: the hub is the Overview now, tests/e2e/a28-project.spec.ts)", async ({ browser }) => {
+test("the tab bar holds at 1440 and 390 px: layout, focus outline, current nav item (A28: the hub is the Overview now, tests/e2e/a28-project.spec.ts)", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 3);
   try {
     await withoutDueDate(page, projectB);
@@ -188,22 +146,16 @@ test("the tab bar holds at 1440 and 390 px: layout, contrast, focus outline, cur
       for (const viewport of VIEWPORTS) {
         await page.setViewportSize(viewport);
         await page.goto(path);
-        // The Quote page is on the A31a frame: old `#sidebar [data-nav=pipeline]` is the "Main" nav's Pipeline link, old nav "Project sections" is "Job tabs", old `.project-tabs` is `nav[aria-label="Job tabs"]`.
-        const newFrame = name === "quote" || name === "agreement"; // A33d2: the Agreement page is on the new frame
-        if (newFrame) await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Pipeline" })).toBeAttached();
-        else await ready(page);
-        const tabs = page.getByRole("navigation", { name: newFrame ? "Job tabs" : "Project sections" });
+        // The Quote and Agreement pages are on the A31a frame: the "Main" nav's Pipeline link, and the "Job tabs" row.
+        await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Pipeline" })).toBeAttached();
+        const tabs = page.getByRole("navigation", { name: "Job tabs" });
         await expect(tabs).toBeVisible();
         await page.waitForTimeout(200);
-        const scope = name.startsWith("hub") ? "main" : newFrame ? 'nav[aria-label="Job tabs"]' : ".project-tabs";
-        const m = await layout(page, scope);
+        const m = await layout(page, 'nav[aria-label="Job tabs"]');
         expect(m.scrollWidth, `${name} at ${viewport.width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
         expect(m.controls, `${name} at ${viewport.width}: controls measured`).toBeGreaterThan(0);
-        // old-layout-only for the Quote page: the office shell's tabs are the design's fixed 36 px (pixel-gated), not the old 48 px bar.
-        if (!newFrame) expect(m.small, `${name} at ${viewport.width} px: controls under 48 px`).toEqual([]);
-        if (name.startsWith("hub")) expect(await contrast(page), `${name} at ${viewport.width} px: text under the contrast floor`).toEqual([]);
-        if (newFrame) await expect(page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]')).toHaveText("Pipeline"); // old: #sidebar [aria-current] has data-nav=pipeline
-        else await expect(page.locator('#sidebar [aria-current="page"]')).toHaveAttribute("data-nav", "pipeline");
+        // The frame's tabs are the design's fixed 36 px (pixel-gated), so no 48 px floor is asserted on them.
+        await expect(page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]')).toHaveText("Pipeline");
         // Exactly one current tab.
         await expect(tabs.locator('[aria-current="page"]')).toHaveCount(1);
         await shot(page, `7-${name}-ready-${viewport.width}`);

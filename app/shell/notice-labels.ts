@@ -18,4 +18,7 @@ export const NOTICE_LABELS: Readonly<Record<string, string>> = {
   work_order_published: "Work orders published on your jobs",
   readiness_signed: "Readiness signed on a job",
   workday_proposed: "Work days proposed on a job",
+  change_request_submitted: "Change requests submitted on a job",
+  change_request_returned: "Change requests returned to you",
+  change_request_priced: "Change requests priced",
 };

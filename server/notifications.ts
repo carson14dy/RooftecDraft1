@@ -173,6 +173,33 @@ export const NOTICE_KINDS: readonly NoticeKind[] = [
     href: () => null,
   },
   {
+    // A36b PR 2: a change request was submitted on a job (by the General contractor): to the Owner and Admins, never the submitter. Job number only; no amount.
+    key: "change_request_submitted",
+    label: "Change requests submitted on a job",
+    receive: ["agreement.manage"],
+    needsYou: true,
+    text: (p, w, l) => wordOr(w, "app.notice-change-request-submitted", l, `A change was requested for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"}.`, [p.jobNumber]),
+    href: () => null,
+  },
+  {
+    // A36b PR 2: the Owner or an Admin returned a change request: to the person who submitted it. Job number only; the reason is read on the request.
+    key: "change_request_returned",
+    label: "Change requests returned to you",
+    receive: ["change.request"],
+    needsYou: true,
+    text: (p, w, l) => wordOr(w, "app.notice-change-request-returned", l, `Your change request for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"} was returned.`, [p.jobNumber]),
+    href: () => null,
+  },
+  {
+    // A36b PR 2: the Owner or an Admin priced a change request into a change order: to the person who submitted it. Job number only; never an amount.
+    key: "change_request_priced",
+    label: "Change requests priced",
+    receive: ["change.request"],
+    needsYou: false,
+    text: (p, w, l) => wordOr(w, "app.notice-change-request-priced", l, `Your change request for ${typeof p.jobNumber === "string" ? p.jobNumber : "an unknown job"} was priced.`, [p.jobNumber]),
+    href: () => null,
+  },
+  {
     // A34a: a payment was recorded on a job, by someone else. Owner/Admin only (payment.manage). The payload holds the job number and the
     // installment's name; never an amount, for any role: the Owner reads the amount on the Payments tab (Carson, 2026-12-10).
     key: "payment_recorded",

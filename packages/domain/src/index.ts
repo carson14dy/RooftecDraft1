@@ -61,6 +61,7 @@ export * from "./pricing";
 export * from "./project-summary";
 export * from "./quantity";
 export * from "./quote";
+export * from "./changed-prices";
 export * from "./quote-changes";
 export * from "./quote-compare";
 export * from "./quote-document";

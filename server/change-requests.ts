@@ -1,4 +1,4 @@
-import { canonicalJson } from "@rooftec/domain";
+import { canonicalJson, formatJobNumber } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
@@ -6,6 +6,7 @@ import { memberNames, obj, uuidField } from "./agreements";
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import { changeContract } from "./change-orders";
 import { type Handler, idParam } from "./http";
+import { notify, recipientsOf } from "./notifications";
 import { assertGcScope, jobFacts } from "./job-scope";
 import { keyReused } from "./job-documents";
 import { keyLock } from "./production";
@@ -139,6 +140,41 @@ async function load(c: pg.PoolClient, where: string, params: unknown[]) {
   return { rows, events };
 }
 
+/**
+ * Pricing (PR 2): the request a change-order version would price must be of this job, still open (its only event is "submitted"), of the same kind as
+ * the change, and of the contract's root. Locked as the events are, so two prices of one request are told apart by the lock. 404 for a request of
+ * another job or company; 409 for the rest.
+ */
+export async function assertPriceable(c: pg.PoolClient, requestId: string, want: { projectId: string; kind: string; rootId: string }): Promise<void> {
+  await c.query("select pg_advisory_xact_lock(hashtextextended('change_request:' || $1::text, 0))", [requestId]);
+  const r = (await c.query<RequestRow>(`select ${COLS} from change_request r where r.id = $1 and r.project_id = $2`, [requestId, want.projectId])).rows[0];
+  if (!r) throw notFound();
+  const { rows } = await c.query<{ kind: string }>("select kind from change_request_event where change_request_id = $1 and kind <> 'submitted' limit 1", [requestId]);
+  if (rows[0]) throw new HttpError(409, "change_request_closed", `This request is ${rows[0].kind === "priced" ? "priced" : rows[0].kind}.`);
+  if (want.kind === "price") throw new HttpError(409, "change_request_kind", "A price change cannot carry a change request; a request is a scope, hidden condition or credit change.");
+  if (r.kind !== want.kind) throw new HttpError(409, "change_request_kind", `This request is a ${r.kind.replace("_", " ")} change; prepare it with that kind.`);
+  if (r.root_version_id !== want.rootId) throw new HttpError(409, "change_needs_accepted_root", "This request names another agreement than the one in force.");
+}
+
+/** The priced event, naming the change-order version just written (the database checks the version, its job and its root), and the notice to the author. */
+export async function recordPriced(c: pg.PoolClient, actor: Actor, requestId: string, versionId: string): Promise<void> {
+  const r = (await c.query<{ project_id: string; created_by: string }>("select project_id, created_by from change_request where id = $1", [requestId])).rows[0]!;
+  await c.query("insert into change_request_event (company_id, project_id, change_request_id, kind, version_id) values (app_company_id(), $1, $2, 'priced', $3)", [r.project_id, requestId, versionId]);
+  await noticeAuthor(c, actor, "change_request_priced", requestId, r);
+}
+
+/** A notice to the person who submitted a request, never to the actor; the payload holds the job number, never an amount. */
+async function noticeAuthor(c: pg.PoolClient, actor: Actor, kind: string, requestId: string, r: { project_id: string; created_by: string }): Promise<void> {
+  const recipients = await recipientsOf(c, actor.companyId, kind, { only: r.created_by, except: actor.userId });
+  if (recipients.length === 0) return;
+  await notify(c, { companyId: actor.companyId, kind, recipients, subject: { table: "change_request", id: requestId }, payload: await jobPayload(c, r.project_id) });
+}
+
+async function jobPayload(c: pg.PoolClient, projectId: string) {
+  const { rows } = await c.query<{ job_number: number }>("select job_number from project where id = $1", [projectId]);
+  return { projectId, jobNumber: rows[0] ? formatJobNumber(rows[0].job_number) : undefined };
+}
+
 export function registerChangeRequestRoutes(api: express.Router, route: Route): void {
   const answer = async (c: pg.PoolClient, actor: Actor, id: string) => {
     const { rows, events } = await load(c, "r.id = $1", [id]);
@@ -188,6 +224,11 @@ export function registerChangeRequestRoutes(api: express.Router, route: Route): 
     );
     const id = ins.rows[0]!.id;
     await c.query("insert into change_request_event (company_id, project_id, change_request_id, kind) values (app_company_id(), $1, $2, 'submitted')", [projectId, id]);
+    // The Owner and Admins are told, never the submitter; the notice holds the job number, never an amount.
+    const told = await recipientsOf(c, actor.companyId, "change_request_submitted", { except: actor.userId });
+    if (told.length > 0) {
+      await notify(c, { companyId: actor.companyId, kind: "change_request_submitted", recipients: told, subject: { table: "change_request", id }, payload: await jobPayload(c, projectId) });
+    }
     return { status: 201, body: { changeRequest: await answer(c, actor, id) } };
   }));
 
@@ -231,6 +272,7 @@ export function registerChangeRequestRoutes(api: express.Router, route: Route): 
       throw new HttpError(409, "change_request_closed", `This request is ${end.kind === "priced" ? "priced" : end.kind}.`);
     }
     await c.query("insert into change_request_event (company_id, project_id, change_request_id, kind, reason) values (app_company_id(), $1, $2, 'returned', $3)", [r.project_id, r.id, reason]);
+    await noticeAuthor(c, actor, "change_request_returned", r.id, { project_id: r.project_id, created_by: r.created_by });
     return { body: { changeRequest: await answer(c, actor, r.id) } };
   }));
 

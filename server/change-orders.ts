@@ -18,6 +18,7 @@ import {
   buildChangeOrder,
   canonicalJson,
   changeImpact,
+  changedPricesSheet,
   changeOrderToCanonical,
   changeOrderUnprintable,
   customerFromCanonical,
@@ -32,7 +33,7 @@ import {
 } from "@rooftec/domain";
 
 import { type Auth, resolveActor } from "./auth";
-import { type Action, type Actor, authorize, HttpError } from "./authorize";
+import { type Action, type Actor, authorize, can, HttpError } from "./authorize";
 import { isUuid, withTenant } from "./db";
 import { type Handler, headersOf, idParam, revision, staleOrMissing } from "./http";
 import { rawUpload } from "./raw-upload";
@@ -41,7 +42,8 @@ import { renderChangeOrderPdf } from "./change-order-pdf";
 import { agreementPropertyText, customerDocumentFacts } from "./payment-documents";
 import { currentSchedule, lockPayments, writeChangeSchedule } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
-import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, versionHeader, type VersionRow } from "./quotes";
+import type { DefaultsAsOf } from "./settings";
+import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, versionChangedPrices, versionHeader, type VersionRow } from "./quotes";
 
 /**
  * Change orders (T15, P05; D1 and D2 signed 2026-11-16). A change is a new version of the accepted option that amends its
@@ -443,9 +445,18 @@ async function impactOf(c: pg.PoolClient, project: { id: string }, contract: Cha
 
 // ---------- the routes ----------
 
-export function registerChangeOrderRoutes(api: express.Router, route: Route, deps: { db: pg.Pool; auth: Auth }): void {
-  const { db, auth } = deps;
+export function registerChangeOrderRoutes(api: express.Router, route: Route, deps: { db: pg.Pool; auth: Auth; defaultsFor: DefaultsAsOf }): void {
+  const { db, auth, defaultsFor } = deps;
   const METHODS = ["pdf_returned", "field_form_photo", "paper_in_person"] as const;
+
+  // P-84, the Approve sheet's list (plan 1.4c part 7): every price on a version that differs from its default, with the default's ID,
+  // the price used, who changed it and when. A changed cost is listed without its amounts to an approver who may not see costs; none differs: empty.
+  api.get("/quote-versions/:id/changed-prices", route("changeorder.approve", async (req, actor, c) => {
+    const id = idParam(req);
+    await getVersion(c, id); // 404 for another company's version
+    const sheet = changedPricesSheet(await versionChangedPrices(c, defaultsFor, id), can(actor, "cost.read"));
+    return { body: { versionId: id, changedPrices: sheet.prices, everyPriceIsADefault: sheet.everyPriceIsADefault, sentence: sheet.sentence } };
+  }));
 
   // The customer's signed change order, returned: PDF, JPEG or PNG (PHO-3 at most), authorized before the body is read.
   api.post(

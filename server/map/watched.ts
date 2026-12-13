@@ -4,7 +4,8 @@ import type express from "express";
 import type pg from "pg";
 
 import { type Action, HttpError } from "../authorize";
-import type { Handler } from "../http";
+import { type Handler, idParam } from "../http";
+import { getProjectRef } from "../measurements";
 import { notify, recipientsOf } from "../notifications";
 import { storedValues } from "../settings";
 
@@ -175,6 +176,13 @@ export function registerWatchedRoutes(api: express.Router, route: Route): void {
     const day = req.query.day;
     if (typeof day !== "string" || !isStormDay(day)) throw new HttpError(400, "invalid", "day is a date written YYYY-MM-DD.");
     return { body: await ringOf(c, day) };
+  }));
+
+  // A37: whether the job's property is watched now (the Closeout page's storm-watch line). The same gate as starting and stopping a watch.
+  api.get("/projects/:id/watch", route("lead.create", async (req, _a, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const { watching, id, since } = await watchOf(c, project.property_id);
+    return { body: { propertyId: project.property_id, watching, id, since } };
   }));
 
   api.post("/maps/watched", route("lead.create", async (req, _a, c) => {

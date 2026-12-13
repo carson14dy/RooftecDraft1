@@ -40,6 +40,13 @@ async function view(c: pg.PoolClient, r: Row) {
 }
 
 export function registerReviewRequestRoutes(api: express.Router, route: Route): void {
+  // The job's review request as the POSTs return it, or null. The same gate and project scoping as the POSTs.
+  api.get("/projects/:id/review-request", route("delivery.handover", async (req, _actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    const row = (await c.query<Row>(`select ${COLS} from review_request r where r.project_id = $1`, [project.id])).rows[0];
+    return { body: { request: row ? await view(c, row) : null } };
+  }));
+
   api.post("/projects/:id/review-request", route("delivery.handover", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
     const b = obj(req.body);

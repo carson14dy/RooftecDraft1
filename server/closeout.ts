@@ -273,6 +273,16 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
       [project.id])).rows[0];
     const callbacks = (await c.query<{ id: string; status: string; next_action: string; created_at: Date }>(
       "select id, status, next_action, created_at from project where callback_of_project_id = $1 and deleted_at is null order by created_at, id", [project.id])).rows;
+    // Each current document's earlier versions: the supersedes chain walked back from the head, newest first.
+    const olderRows = (await c.query<{ head: string; id: string; sha256: string; created_at: Date }>(
+      `with recursive chain as (
+         select d.id as head, d.supersedes_id as prev, 1 as depth from closeout_document d where d.id = any($1::uuid[])
+         union all
+         select ch.head, o.supersedes_id, ch.depth + 1 from chain ch join closeout_document o on o.id = ch.prev where ch.prev is not null)
+       select ch.head, o.id, o.sha256, o.created_at from chain ch join closeout_document o on o.id = ch.prev order by ch.head, ch.depth`,
+      [f.docs.map((d) => d.id)])).rows;
+    const olderVersions = new Map<string, { id: string; sha256: string; createdAt: string }[]>();
+    for (const o of olderRows) olderVersions.set(o.head, [...(olderVersions.get(o.head) ?? []), { id: o.id, sha256: o.sha256, createdAt: o.created_at.toISOString() }]);
     const close = completionAllowed("closed", domainInput(f));
     const s = f.facts?.summary ?? null;
     return {
@@ -283,7 +293,7 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
         stages: present,
         punch: punch.map(punchView),
         checks: checks.map(checkView),
-        documents: f.docs.map((d) => ({ id: d.id, kind: d.kind, contractVersionId: d.contract_version_id, sha256: d.sha256, createdAt: d.created_at.toISOString() })),
+        documents: f.docs.map((d) => ({ id: d.id, kind: d.kind, contractVersionId: d.contract_version_id, sha256: d.sha256, createdAt: d.created_at.toISOString(), old: (olderVersions.get(d.id) ?? []) })),
         // The company's labor warranty years: "Not set" until typed (question 58); a warranty record below keeps the years it was written with.
         laborWarranty: { years: f.laborYears, display: laborYearsSet(f.laborYears) ? `${f.laborYears} ${f.laborYears === 1 ? "year" : "years"}` : LABOR_WARRANTY_NOT_SET },
         permit: f.permit,

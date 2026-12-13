@@ -3,9 +3,50 @@
 
 /**
  * The sheet drawn over the page: the readiness sign-off (PG-82, "sign"), a schedule entry added or confirmed (PG-78, "ent"), the install's move (the kit sheet P-76, "move"),
- * a work order published (PG-80, "wo"), a work-order decision recorded (PG-81, "dec"), a crew phone assigned (PG-87, "crew") and a work day proposed (PG-WD, "wd").
+ * a work order published (PG-80, "wo"), a work-order decision recorded (PG-81, "dec"), a crew phone assigned (PG-87, "crew") and a work day proposed (PG-WD, "wd"), a permit recorded (PG-77, "permit"), the open permits checked (PG-CA, "check") and a site review recorded (the kit sheet P-79, "site").
  */
-export type Sheet = "" | "sign" | "ent" | "move" | "wo" | "dec" | "crew" | "wd";
+export type Sheet = "" | "sign" | "ent" | "move" | "wo" | "dec" | "crew" | "wd" | "permit" | "check" | "site";
+
+/** One result of the City lookup (POST /permit-lookup), only the fields the sheet prints. `token` is the server's sealed result; the page never builds one. */
+export interface LookResult {
+  source: "stored" | "city";
+  permitNumber: string | null;
+  status: string | null;
+  appliedOn: string | null;
+  issuedOn: string | null;
+  finalizedOn: string | null;
+  usable: boolean;
+  refusal: string | null;
+  flags: string[];
+  changes: Array<{ field: string; from: string | null; to: string }>;
+  token: string | null;
+}
+/** What the lookup answered, as the sheet draws it. `running` is true while the person's press is out. */
+export interface LookState {
+  running: boolean;
+  state: string;
+  message: string | null;
+  cityNote: string | null;
+  results: LookResult[];
+  asOfText: string | null;
+  credit: string | null;
+}
+/** One line of the check of all open permits. */
+export interface CheckRow {
+  head: string;
+  src: string;
+  changes: string[];
+  token: string | null;
+  used: boolean;
+}
+export interface CheckState {
+  running: boolean;
+  unavailable: boolean;
+  rows: CheckRow[];
+  /** Lines of jobs the check could not answer for, as the server says them. */
+  noted: string[];
+  credit: string | null;
+}
 
 export interface UiState {
   sheet: Sheet;
@@ -22,15 +63,20 @@ export interface UiState {
   entId: string;
   /** PG-82: the facts' hash the sheet was opened on; the sign-off names it, so a read that moved since is refused. */
   sha: string;
+  /** PG-77: the permit record (its id) the sheet was opened on, or null for the job's first; the save names it, so a record that moved since is refused. */
+  permitId: string | null;
+  /** PG-77: the City lookup's answer; PG-CA: the check's answer. Null until a person presses. */
+  look: LookState | null;
+  check: CheckState | null;
 }
-export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, mode: "add", entId: "", sha: "" };
+export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, mode: "add", entId: "", sha: "", permitId: null, look: null, check: null };
 
 /** What the page's controls do (Production.tsx wires them; the tests pass no-ops). */
 export interface Actions {
   go: (href: string) => void;
   retry: () => void;
   menuKey: (e: { key: string; currentTarget: EventTarget | null; preventDefault(): void }) => void;
-  open: (sheet: Exclude<Sheet, "">, init?: Partial<Pick<UiState, "mode" | "entId" | "sha">> & { f?: Record<string, string> }) => void;
+  open: (sheet: Exclude<Sheet, "">, init?: Partial<Pick<UiState, "mode" | "entId" | "sha" | "permitId">> & { f?: Record<string, string> }) => void;
   close: () => void;
   field: (k: string, v: string) => void;
   /** Put a problem under one field of the open sheet without taking its text. */
@@ -43,6 +89,14 @@ export interface Actions {
   withdraw: (id: string) => void;
   /** A control with no sheet: end the crew phone's assignment (its user id). */
   endCrew: (userId: string) => void;
+  /** PG-77: look the permit up (the stored copy, then the City); a person's press, saves nothing. */
+  lookup: () => void;
+  /** PG-77: save the one usable result of the lookup ("Use these"). */
+  useLook: () => void;
+  /** PG-CA: open the sheet and check every open permit (a person's press). */
+  check: () => void;
+  /** PG-CA: save one row's changes (its index), or every row's (null). */
+  useCheck: (row: number | null) => void;
 }
 const noop = () => {};
-export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, warn: noop, save: noop, notice: noop, withdraw: noop, endCrew: noop };
+export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, warn: noop, save: noop, notice: noop, withdraw: noop, endCrew: noop, lookup: noop, useLook: noop, check: noop, useCheck: noop };

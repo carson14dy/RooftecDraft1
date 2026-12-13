@@ -45,6 +45,57 @@ export interface ReadinessBody {
   current: { agreementId: string | null; contractVersionId: string | null; workOrderVersionId: string | null; scheduleEntryId: string | null };
   signoffs: SignoffView[];
   changedSinceSignoff: Array<{ line: string; code: string; who: string; action: string; changedBy: string | null; changedAt: string | null; changedByName: string | null }>;
+  /** Every site review of the job, newest first (server/readiness.ts); absent from an older read. The page shows the head install entry's latest. */
+  siteReviews?: SiteReviewView[];
+}
+
+export interface SiteReviewView {
+  id: string;
+  scheduleEntryId: string;
+  weatherOk: boolean;
+  siteOk: boolean;
+  safetyNote: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** One inspection on a permit record, as typed. */
+export interface InspectionView {
+  name: string;
+  on: string | null;
+  result: "scheduled" | "passed" | "failed";
+  note: string | null;
+}
+
+/**
+ * The job's head permit record as GET /api/projects/:id/permit sends it for the role (server/production.ts permitView). The fee and the card fee are present only for a role that may see them
+ * (permit.fee); a field that is absent is absent. No owner, contractor, phone or email is in it.
+ */
+export interface PermitRecordView {
+  id: string;
+  permitRequired: "yes" | "no" | "unknown";
+  noPermitReason: string | null;
+  status: string | null;
+  authority: string | null;
+  permitNumber: string | null;
+  feeCents?: string | null;
+  cardFeeCents?: string | null;
+  appliedOn: string | null;
+  issuedOn: string | null;
+  finaledOn: string | null;
+  inspections: InspectionView[];
+  postedCardPhotoId: string | null;
+  fileIds: string[];
+  /** The City values a person confirmed, each with the server's own source line. */
+  sources: Record<string, { kind: "city"; on: string; confirmedBy: string; line: string }>;
+  expires: { known: true; value: string } | { known: false; reason: string };
+  createdBy: string;
+  createdAt: string;
+}
+export interface PermitBody {
+  permit: PermitRecordView | null;
+  defaults: { permitRequired: "yes" | "no" | "unknown"; authority: string | null };
+  expiry: { expiryDaysSet: boolean; warningDaysSet: boolean };
 }
 
 export interface EntryView {
@@ -151,6 +202,8 @@ export interface PageData {
   workOrders: Load<WorkOrdersBody>;
   workDays: Load<WorkDaysBody>;
   crew: Load<CrewBody>;
+  /** The job's head permit record (permit.read, the same key as the schedule). */
+  permit: Load<PermitBody>;
   /** The role's level on each access area (GET /api/me/access); null until read. */
   levels: Record<string, string> | null;
   /** The same answer with each area's partial rights (the Full actions held while the area is not Full); null until read or when it failed. The write controls ask it. */
@@ -167,7 +220,7 @@ export interface PageData {
   readAt: Date | null;
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", readiness: "loading", schedule: "loading", workOrders: "loading", workDays: "loading", crew: "loading", levels: null, access: null, assignedToMe: null, generalContractors: null, readinessGrant: null, crewRecords: null, readAt: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", readiness: "loading", schedule: "loading", workOrders: "loading", workDays: "loading", crew: "loading", permit: "loading", levels: null, access: null, assignedToMe: null, generalContractors: null, readinessGrant: null, crewRecords: null, readAt: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -188,6 +241,7 @@ export interface ProductionReads {
   workOrders: boolean;
   workDays: boolean;
   crew: boolean;
+  permit: boolean;
 }
 
 const levelOf = (areas: AccessArea[], area: string): string | null => areas.find((x) => x?.area === area)?.level ?? null;
@@ -211,6 +265,7 @@ export function productionReads(areas: AccessArea[] | null | undefined, role: st
     workOrders: permit,
     workDays: office && (known ? reads(areas, "pipeline") : true),
     crew: role === "owner_admin" || role === "project_manager" || role === "general_contractor",
+    permit,
   };
 }
 
@@ -228,7 +283,7 @@ export function useProductionData(jobId: string, role: string): { data: PageData
       setData(LOADING);
     }
     if (!opensPage(role)) {
-      set({ head: "denied", overview: "denied", readiness: "denied", schedule: "denied", workOrders: "denied", workDays: "denied", crew: "denied" });
+      set({ head: "denied", overview: "denied", readiness: "denied", schedule: "denied", workOrders: "denied", workDays: "denied", crew: "denied", permit: "denied" });
       return () => ctl.abort();
     }
     const get = <T,>(path: string) => read(api<T>("GET", `/api/projects/${jobId}${path}`, undefined, ctl.signal));
@@ -252,6 +307,8 @@ export function useProductionData(jobId: string, role: string): { data: PageData
         else set({ workDays: "denied" });
         if (want.crew) void get<CrewBody>("/crew").then((crew) => set({ crew }));
         else set({ crew: "denied" });
+        if (want.permit) void get<PermitBody>("/permit").then((permit) => set({ permit }));
+        else set({ permit: "denied" });
       });
     if (role === "estimator") {
       void api<{ readinessGrant?: boolean }>("GET", "/api/me", undefined, ctl.signal)

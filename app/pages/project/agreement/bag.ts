@@ -6,9 +6,9 @@
 // reports, never a guess:
 //   * Owner/Admin (`can.manage`) prepare, record, execute and void. Everyone else reads. The General contractor reads with no contract amount and no control; the Crew role has no page.
 //   * Unknown is not zero: an amount or a day the server sent as unknown reads "unknown" or "not set", and a figure a role was not sent is not drawn.
-//   * The design's first pass and its A33d cards (`pgOn`, `pgXOn`, `pgRelMain`, the clock and hold keys, the cancellation and override keys, the delivery log) stay off here: those
-//     regions hold sentences about the sample job ("2 of 2 signed", "quote v3", "No cancellation recorded. Both cancellation windows have ended."), so no state turns them on.
-//     `pgAll` is safe: it only sits inside `pg41On` here (and inside `pgOn` and `pgRelMain`, which are off).
+//   * The executed job's cards (A33d1, ./executed.ts) are the design's data-driven ones: the Order hold with its Owner override and the walked days (`pgXOn`), the Customer's cancellation
+//     (`pg41CanOn`) and the delivery log. The design's first pass (`pgOn`: a lane chart with fixed bars and sample dates, a second Signers card) and `pgRelMain` (a second Signers and a
+//     second cancellation card) stay off, so no sentence about the sample job draws and no card draws twice. `pgAll` only sits inside `pg41On` here (and inside `pgOn` and `pgRelMain`, which are off).
 //   * The practice signing page is linked from nowhere on this page.
 import type { ExecuteCode } from "@rooftec/domain";
 
@@ -20,7 +20,8 @@ import type { Bag } from "../../../ui/runtime";
 import { dollarText } from "../payments/save";
 import { repinKeys } from "./repin-keys";
 import { type AgreementBody, type AgreementPage, type PageData } from "./data";
-import { ANSWERS, CAME, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Actions, type OpenInit, type Sheet, type UiState } from "./ui";
+import { cancelKeys, deliveryKeys, holdKeys, mailGraceChip } from "./executed";
+import { ANSWERS, CAME, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Actions, type HandedMsg, type OpenInit, type Sheet, type St, type UiState } from "./ui";
 import { t, tp } from "./words";
 
 export { NO_ACTIONS, NO_UI } from "./ui";
@@ -39,10 +40,10 @@ export interface AgreementInput {
   online?: boolean;
   /** The shell's own values (sh* keys). */
   office?: Bag;
+  /** What a hand-off returned, by delivery: the composed message shows once, while the delivery waits for its confirmation (kept by the page, never stored). */
+  shown?: Record<string, HandedMsg>;
 }
 
-type Ag = AgreementBody;
-type St = "noversion" | "none" | "approved" | "executed" | "cancelled" | "voided";
 
 // ---------- words ----------
 
@@ -106,7 +107,7 @@ function quiet(): Bag {
     pgTop: false, pgFind: "", pgFindCls: "pg-find", pgPayOn: false, pgPay: "", pgWordOn: false, pgWord: "", pgEsOn: false, pgEs: "", pgRefuseOn: false, pgRefuse: "", pgRefuseX: noop,
     pgGrid: false, pgGridCls: "", pgAll: false, pgStaleReload: noop,
     // The design's first pass and A33d's cards: never on here (see the file's header)
-    pgOn: false, pgXOn: false, pgRelMain: false, pgRelSigner: "", pgHoldChip: "", pgHoldChipCls: "kit-pill", pgMailChip: false, pgOrderBtn: false, pgHasReasons: false, pgReasons: [], pgSalesHold: false, pgSalesHoldText: "",
+    pgOn: false, pgXOn: false, pgRelMain: false, pgOvrRec: [], pgXOrderOff: true, pgXOrderGo: noop, pgXOvrOff: true, pgXOvrGo: noop, pgXOvrX: "false", pgRelSigner: "", pgHoldChip: "", pgHoldChipCls: "kit-pill", pgMailChip: false, pgOrderBtn: false, pgHasReasons: false, pgReasons: [], pgSalesHold: false, pgSalesHoldText: "",
     pgReleased: false, pgRelLine: "", pgRelWhy: "", pgOvrOn: false, pgOvrWait: false, pgOvrOpen: false, pgOvrX: "false", pgOvrGo: noop, pgOvrText: "", pgOvrSave: noop, pgOvrLabel: "",
     pgXChipCls: "kit-pill", pgXChip: "", pgXOrder: false, pgXHasReasons: false, pgXReasons: [], pgXMail: false, pgXSales: false, pgXRel: false, pgXRelLine: "", pgXRelWhy: "", pgXMat: "", pgXOvr: false, pgXOvrText: "",
     pgNowFrac: "0", pgNowTag: "", pgDays: [], pgLane: {}, pgClock: { sd: noop, ftc: noop, hold: noop, override: noop }, pgWinCls: "", pgSdText: "", pgFtcEnd: "", pgHeldLane: false, pgRelLane: false, pgDoneLane: false, pgRelText: "", pgCanLane: false,
@@ -180,12 +181,12 @@ function loaded(i: AgreementInput, head: Exclude<PageData["head"], string>, page
   const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, ...repinKeys(head.jobNumber, typeof page === "string" ? null : page.rulesPack.version) };
   // The agreement page is still being read: the frame and nothing under it (unknown is not "no agreement").
   if (page === "loading" || typeof page === "string") return common;
-  return { ...common, ...body(i, page) };
+  return { ...common, ...body(i, page, head) };
 }
 
 // ---------- the page ----------
 
-function body(i: AgreementInput, page: AgreementPage): Bag {
+function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["head"], string>): Bag {
   const { act, ui, role } = i;
   const a = page.agreement;
   const st = stateOf(page);
@@ -235,7 +236,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
   }
   const opts = (key: string, list: readonly string[]) => list.map((label) => ({ label, pressed: F[key] === label ? "true" : "false", pick: () => act.field(key, label) }));
   const actName =
-    ({ p50: t("Preparing the agreement"), p51: t("Recording a signed return"), p52: t("Recording the acknowledgment"), p53: t("Recording e-records consent"), p54: t("Recording the oral notice"), p55: t("Executing the agreement"), void: t("Voiding the agreement"), co: t("Saving the company identity") } as Record<string, string>)[open] ?? "";
+    ({ ovr: t("Releasing the hold"), can: t("Recording the cancellation"), fail: t("Marking the delivery failed"), earlier: t("Recording when it was sent"), revoke: t("Revoking the link"), p50: t("Preparing the agreement"), p51: t("Recording a signed return"), p52: t("Recording the acknowledgment"), p53: t("Recording e-records consent"), p54: t("Recording the oral notice"), p55: t("Executing the agreement"), void: t("Voiding the agreement"), co: t("Saving the company identity") } as Record<string, string>)[open] ?? "";
   const sig = signers.find((s) => s.projectContactId === ui.signer);
 
   // ---- Prepare the agreement
@@ -349,13 +350,20 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
     { k: t("City contractor license"), v: co.cityLicenseNo }, { k: t("State excise license"), v: co.exciseLicenseNo },
   ];
   const company = i.data.company;
+  // The executed job's cards (./executed.ts).
+  const cx = {
+    jobId: i.jobId, jobNumber: head.jobNumber, page, a: a ?? null, st, manage, gc, ui, act, busy, online,
+    mayRetire: i.data.levels?.pipeline === "full", retired: head.status === "retired",
+  };
 
   return {
+    ...holdKeys(cx), ...cancelKeys(cx), ...deliveryKeys(cx, i.data.deliveries, i.shown ?? {}),
     pgTop: true, pgFind: find[1], pgFindCls: "pg-find is-" + find[0], pgPayOn: !!pay && !gc, pgPay: payLine,
     pgEsOn: spanish && !executed, pgEs: esLine,
     pgRefuseOn: !!ui.refuse, pgRefuse: ui.refuse, pgRefuseX: act.clearRefuse,
     pgGrid: true, pgGridCls: gc ? " is-gc" : "", pgAll: !gc,
     kitChips: {
+      CLK6: mailGraceChip(a ?? null, act, (i.data.levels?.settings ?? "none") !== "none"),
       ERECORDS: chip("", t("E-records consent wording"), counsel), ORAL: chip("", t("Oral-notice script wording"), counsel),
       SIGNOFF: settingChip({ id: "", name: t("Counsel sign-off on the rules pack"), who: counsel, status: "Unset" }, !!rules && rules.counsel === "signed", () => act.notice(rules?.line ?? "")),
     },
@@ -405,7 +413,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
       label: busy ? t("Executing…") : t("Execute"),
     },
     pg41Save: { p50: act.save, p51: act.save, p52: act.save, p53: act.save, p54: act.save, p55: act.save },
-    shp: { PG50: open === "p50", PG51: open === "p51", PG52: open === "p52", PG53: open === "p53", PG54: open === "p54", PG55: open === "p55", PG56: false, PG57: false }, shCloseBtn: act.close, shScrim: act.close,
+    shp: { PG50: open === "p50", PG51: open === "p51", PG52: open === "p52", PG53: open === "p53", PG54: open === "p54", PG55: open === "p55", PG56: open === "ovr", PG57: open === "can" }, shCloseBtn: act.close, shScrim: act.close,
     ...voidSheet(i, busy, online),
     ...companySheet(i, busy, online, company, actName),
   };
@@ -413,17 +421,26 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
 
 // ---------- the sheets of the shell ----------
 
-/** The reason sheet (K6) for a void: the reason is typed (1 to 500 characters); nothing is sent until it is given, and the server's sentence for a refusal shows in the dialog. */
+/**
+ * The reason sheet (K6): the void's reason (1 to 500 characters), and the delivery log's three (what happened to a send that failed, when a send that was made earlier went out, why a link is
+ * withdrawn). Nothing is sent until it is given, and the server's sentence for a refusal shows in the dialog.
+ */
 function voidSheet(i: AgreementInput, busy: boolean, online: boolean): Bag {
   const { ui, act } = i;
-  if (ui.sheet !== "void") return {};
+  const asks: Record<string, { title: string; label: string; confirm: string; hint: string; close: string; act: string }> = {
+    void: { title: t("Void the agreement"), label: t("Why it is voided"), confirm: t("Void"), hint: t("The voided agreement stays on file. Prepare a new one to go on."), close: t("Close the void sheet"), act: t("Voiding the agreement") },
+    fail: { title: t("Mark failed"), label: t("What happened"), confirm: t("Mark failed"), hint: "", close: t("Close mark failed"), act: t("Marking the delivery failed") },
+    earlier: { title: t("When was it sent?"), label: t("When it was sent"), confirm: t("Record"), hint: t("In the agreement’s time zone, like Dec 9, 1:55 pm."), close: t("Close when it was sent"), act: t("Recording when it was sent") },
+    revoke: { title: t("Withdraw the link"), label: t("Why the link is withdrawn"), confirm: t("Withdraw the link"), hint: t("The customer's link stops working at once and shows that it was withdrawn."), close: t("Close withdraw the link"), act: t("Revoking the link") },
+  };
+  const ask = asks[ui.sheet];
+  if (!ask) return {};
   const text = ui.f.text ?? "";
-  const ask = { title: t("Void the agreement"), label: t("Why it is voided"), confirm: t("Void"), hint: t("The voided agreement stays on file. Prepare a new one to go on.") };
   return {
-    kitSheetK: true, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: t("Close the void sheet"),
-    kitOn: { K6: true }, kitR: reasonView(ask, { text }, () => noop), kitF: { text }, kitBad: { text: ui.err.text ? "true" : "false" }, kitErr: { list: "", text: ui.err.text ?? "" },
+    kitSheetK: true, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: ask.close,
+    kitOn: { K6: true }, kitR: reasonView({ title: ask.title, label: ask.label, confirm: ask.confirm, hint: ask.hint }, { text }, () => noop), kitF: { text }, kitBad: { text: ui.err.text ? "true" : "false" }, kitErr: { list: "", text: ui.err.text ?? "" },
     kitIn: { text: (e: { target?: { value?: string } }) => act.field("text", (e?.target?.value ?? "").slice(0, 500)) }, kitMsg: ui.msg, kitStale: false,
-    kitOffHold: busy || !online, kitOffLine: !online ? tp("{1} needs a connection. Nothing was saved.", t("Voiding the agreement")) : "", kitRConfirm: act.save,
+    kitOffHold: busy || !online, kitOffLine: !online ? tp("{1} needs a connection. Nothing was saved.", ask.act) : "", kitRConfirm: act.save,
   };
 }
 

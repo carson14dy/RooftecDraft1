@@ -228,6 +228,25 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       expect(await signatures()).toBe(1);
     });
 
+    it("a signature recorded before the job was switched to Spanish still answers its stored result on a replay, and any key on that link gets the same row (one signature per link)", async () => {
+      const q = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      const { token } = await sendAgreementSms(w, { versionId: q.versionId, agreementId: ag.id, contact: q.owner, linkExpiresOn: await localDay(w, 7) });
+      expect((await publicLink(w, token, "POST", "/consent", {})).status).toBe(201);
+      const body = (idempotencyKey: string) => ({ typedName: "Pat Example", shownDocumentSha256: ag.hashes.contract, idempotencyKey });
+      const first = await publicLink(w, token, "POST", "/sign", body("before-switch-12345678"));
+      expect(first.status).toBe(201);
+      await setLanguage(q.projectId, "es");
+      const replay = await publicLink(w, token, "POST", "/sign", body("before-switch-12345678"));
+      expect([replay.status, replay.body.signatureId]).toEqual([200, first.body.signatureId]);
+      const fresh = await publicLink(w, token, "POST", "/sign", body("after-switch-123456789"));
+      expect([fresh.status, fresh.body.signatureId]).toEqual([200, first.body.signatureId]);
+      const rows = (await w.pool.query("select id, idempotency_key from agreement_signature where agreement_id = $1 and method = 'signing_page'", [ag.id])).rows;
+      expect(rows.map((r) => r.id)).toEqual([first.body.signatureId]);
+      expect(rows[0].idempotency_key).toContain("before-switch-12345678");
+    });
+
     it("a link already issued on a Spanish paper cannot sign even when the job is switched back to English", async () => {
       const q = await spanishJob();
       const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);

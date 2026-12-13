@@ -6910,6 +6910,7 @@
  "app.fingerprint-x-x-it-matches-the-copy-your-contractor-keeps": "Fingerprint {1}…{2}: it matches the copy your contractor keeps.",
  "app.amount-due-now-x": "Amount due now: {1}",
  "app.pay-by-check-to-x": "Pay by check to {1}.",
+ "app.this-agreement-cannot-be-signed-on-this-page-right-now-please-contact-your-contractor": "This agreement cannot be signed on this page right now. Please contact your contractor.",
  "app.that-did-not-work-try-again": "That did not work. Try again.",
  "app.the-document-could-not-be-opened": "The document could not be opened.",
  "app.your-browser-blocked-the-new-tab-allow-pop-ups-for-this-page-then-press-view-again": "Your browser blocked the new tab. Allow pop-ups for this page, then press View again."

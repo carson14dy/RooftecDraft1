@@ -68,7 +68,7 @@ export function dataOf(status: number, body: unknown): LinkData {
 /** The token in an address's fragment (`#t=<token>`), or null. */
 export const tokenOf = (hash: string): string | null => /(?:^#|&)t=([A-Za-z0-9_-]{20,100})(?:&|$)/.exec(hash)?.[1] ?? null;
 
-class LinkError extends Error {
+export class LinkError extends Error {
   readonly status: number;
   readonly code: string;
   constructor(status: number, code: string, message: string) {
@@ -99,6 +99,15 @@ async function call(token: string, method: "GET" | "POST", path: string, body?: 
   return { status: res.status, body: data };
 }
 
+/** The server's reason when the job's papers are Spanish and a lawyer has not approved the Spanish wording (A33b3): its message is a sentence for staff. */
+export const SIGN_HELD = "spanish_wording_not_lawyer_approved";
+
+/** What the page shows for a failed action: the server's own message, except a held sign, which gets a sentence for the customer and hides the typed-name form. */
+export function failureOf(e: unknown): { message: string; signHeld: boolean } {
+  if (e instanceof LinkError && e.code === SIGN_HELD) return { message: t("This agreement cannot be signed on this page right now. Please contact your contractor."), signHeld: true };
+  return { message: e instanceof LinkError && e.message ? e.message : t("That did not work. Try again."), signHeld: false };
+}
+
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export interface LinkState {
@@ -108,6 +117,8 @@ export interface LinkState {
   actionError: string | null;
   /** The message the server answered to this page's own typed name. */
   signed: string | null;
+  /** The server held the signature (Spanish wording not approved by a lawyer): the typed-name form is not drawn. */
+  signHeld: boolean;
   agree: () => void;
   view: (sha256: string) => void;
   sign: (e: FormEvent<HTMLFormElement>) => void;
@@ -120,6 +131,7 @@ export function useLinkData(): LinkState {
   const [busy, setBusy] = useState(false);
   const [signed, setSigned] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [signHeld, setSignHeld] = useState(false);
   const signKey = useRef(newKey());
   const working = useRef(false);
   const files = useRef<LinkFile[]>([]);
@@ -161,6 +173,7 @@ export function useLinkData(): LinkState {
       setNotice(null);
       setSigned(null);
       setActionError(null);
+      setSignHeld(false);
       setBusy(false);
       working.current = false;
       signKey.current = newKey();
@@ -187,7 +200,11 @@ export function useLinkData(): LinkState {
     } catch (e) {
       if (token.current !== mine) return;
       if (e instanceof LinkError && e.status === 410) setData({ fail: failOf(e.code) });
-      else setActionError(e instanceof LinkError && e.message ? e.message : t("That did not work. Try again."));
+      else {
+        const f = failureOf(e);
+        setActionError(f.message);
+        if (f.signHeld) setSignHeld(true);
+      }
     } finally {
       if (token.current === mine) {
         working.current = false;
@@ -239,5 +256,5 @@ export function useLinkData(): LinkState {
     [act],
   );
 
-  return { data, busy, notice, actionError, signed, agree, view, sign };
+  return { data, busy, notice, actionError, signed, signHeld, agree, view, sign };
 }

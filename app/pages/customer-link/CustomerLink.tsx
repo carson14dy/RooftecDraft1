@@ -5,14 +5,18 @@
 import { useShellWords, BROWSER_SOURCES, type WordSources } from "../../shell/words";
 import Board from "../../ui/generated/Customer-Link";
 import { isLocked, linkBag, noteOf } from "./bag";
-import { useLinkData } from "./data";
+import { useLinkData, type LinkState } from "./data";
 import { t, tp } from "./words";
 
 // A public page has no company session: the changed words are none, so /api/words (a signed-in route) is never asked.
 const PUBLIC_WORDS: WordSources = { files: BROWSER_SOURCES.files, changes: async () => ({}) };
 
 export function CustomerLinkPage() {
-  const s = useLinkData();
+  return <CustomerLinkView s={useLinkData()} />;
+}
+
+/** The page drawn from its state (the hook's answer), so a test can draw any state. */
+export function CustomerLinkView({ s }: { s: LinkState }) {
   useShellWords("en", "", PUBLIC_WORDS);
   const bag = linkBag({ data: s.data, act: { agree: s.agree, view: s.view }, busy: s.busy });
   const link = typeof s.data === "object" && "link" in s.data ? s.data.link : null;
@@ -38,7 +42,7 @@ export function CustomerLinkPage() {
                       {s.signed || tp("Recorded as a simulated signature ({1}, {2}). It does not sign the agreement.", link.signed?.typedName ?? "", link.signed?.at ?? "")}
                     </p>
                   </section>
-                ) : (
+                ) : s.signHeld ? null : (
                   <section className="pg-card">
                     <form aria-label={t("Type your name")} onSubmit={s.sign}>
                       <h2>{t("Typed name (simulated)")}</h2>

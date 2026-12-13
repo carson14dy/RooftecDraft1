@@ -77,7 +77,7 @@ CI on 43d45eea (the done-gate code): Checks (Node 26), end-to-end, the sample bu
 - The sample board is the design logic verbatim; A50b-B3b pattern not followed.
 - PRC-10 and C14 unset (Carson).
 - Bare one-word rows translate a typed note that equals them exactly; the words guard checks only rows with placeholders.
-- Production has only the Owner pixel case (1440, 390), as A36a shipped it; role-view and first-use pixel cases not built; canvas checks 8 of 10 (2 design detectors need an outside tool).
+- Production has only the Owner pixel case (1440, 390), as A36a shipped it; canvas checks 8 of 10 (2 design detectors need an outside tool). Role-view and first-use cases added by screen-done-production (2026-12-13, `docs/changes/2026-12-13-screen-done-production.md`, six first-screen cases measured on the app side); their reference pictures wait for the re-make with `design-ref/`.
 - "Change order life end to end" is tested up to Apply, which is off on a practice copy.
 - "Approved" and "valid until" lines not drawn.
 - Apply's "schedule after it" lists the server's invoice code only.

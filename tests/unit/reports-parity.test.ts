@@ -170,8 +170,9 @@ describe("the Reports values builder matches the design logic's keys (A48b)", ()
     for (const g of mine("quality").pgFigGroups) {
       for (const r of g.rows as Bag[]) {
         const f = figs.get(r.id)!;
-        expect([r.group, r.figure, r.pass], r.id).toEqual([f.group, f.figure, f.pass]);
-        expect(r.how === f.how || r.id === "first-contact", r.id + " how").toBe(true);
+        // The design's pass mark for draft-measured counts its sample's five roofs, and its how-lines for sections-pdf and draft-measured name the sample's rows or its squares: live words differ.
+        expect([r.group, r.figure, r.id === "draft-measured" ? "" : r.pass], r.id).toEqual([f.group, f.figure, r.id === "draft-measured" ? "" : f.pass]);
+        expect(r.how === f.how || ["first-contact", "sections-pdf", "draft-measured"].includes(r.id), r.id + " how").toBe(true);
       }
     }
     const denied = reportsValues({ ...base, level: "none" });

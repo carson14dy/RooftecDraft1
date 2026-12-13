@@ -32,9 +32,9 @@ Brief: [docs/briefs/a37-closeout-screen.md](../briefs/a37-closeout-screen.md) ("
 
 ### Checks
 Measured 2026-12-13 on `68b9efc4` (main merged in), local PostgreSQL 16 with PostGIS:
-- typecheck; `npm test`; `words:check`, `port:check`, `secrets:check`, `constants:check` and `licenses:check`; build plus `client-bundle`: pass.
+- typecheck; `npm test` (5,530 tests); `words:check`, `port:check`, `secrets:check`, `constants:check` and `licenses:check`; build plus `client-bundle`: pass.
 - `npm run test:e2e` on a fresh database: 239 passed, 1 skipped.
-- `npm run test:integration`: every file passed except 5 tests in `t9-backups` ("the database has migration 106, which this build does not include").
+- `npm run test:integration`: 188 of 189 files and 2,618 tests passed; the 5 failures were all in `t9-backups` ("the database has migration 106, which this build does not include").
   - Run alone on the same head, `t9-backups` passes 13 of 13.
   - The full run overlapped tests and a build in a second worktree that shares this checkout's `node_modules` and has no migration 106.
   - The suite is run again in CI on PostgreSQL 18.

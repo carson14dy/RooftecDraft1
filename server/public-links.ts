@@ -309,6 +309,19 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
         const l = await readLink(c, link);
         if (isPaperLink(l)) await refuseNotCurrent(c, l);
         refuse(linkAccess({ state: "live", purpose: l.purpose, action: "sign", closed: isPaperLink(l) ? false : closedOf(l), consented: l.consented }));
+        // A33b3: nothing signs a Spanish paper, or any paper once the job's sales language is Spanish, until a lawyer approves the Spanish wording
+        // (the same hold and reason as server/agreements.ts refuseSpanishAgreement, read inline: this file imports nothing from it). The page and
+        // its files stay readable; a link issued before the switch signs again if the job goes back to English. A paper stored before the wording
+        // record (a null record) is English.
+        const { rows: held } = await c.query<{ spanish: boolean }>(
+          `select (select p.sales_language::text = 'es' from project p where p.id = $1)
+               or exists (select 1 from agreement_document d, jsonb_array_elements(case when jsonb_typeof(d.wording_record) = 'array' then d.wording_record else '[]'::jsonb end) w
+                           where d.agreement_id = $2 and w ->> 'language' = 'es') as spanish`,
+          [l.project_id, l.agreement_id],
+        );
+        if (held[0]?.spanish === true) {
+          throw new HttpError(409, "spanish_wording_not_lawyer_approved", "A lawyer has not approved the Spanish wording yet.", { wordKey: "app.agreement-gate-spanish-wording-not-lawyer-approved" });
+        }
         const typed = typeof b.typedName === "string" ? b.typedName.normalize("NFC").trim() : "";
         if (typed.length < 1 || typed.length > 120) throw new HttpError(400, "invalid", "Type your name, 1 to 120 characters.");
         const bad = unprintableCharacters(typed);

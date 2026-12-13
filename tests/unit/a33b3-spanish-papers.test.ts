@@ -195,7 +195,6 @@ describe("A33b3: the Spanish contract", () => {
     // The excepted literals (no Spanish source; dated line 2026-12-13 "English literals from code with no Spanish source") stay English.
     for (const lit of ["owner", "tenant (not an owner)"]) expect(text, lit).toContain(lit);
     for (const lit of ["Refund after a cancellation: ", "Restocking charge: "]) expect(all.join("\n"), lit).toContain(lit);
-    expect(UNTRANSLATED).toContain("net area not known");
     // An empty work-not-included list prints the template's own "Ninguno."; no ownership check prints "no registrado".
     const bare = paperOf("es", { ownerCheck: null, validUntil: null, companyEmail: null, warrantyYears: null, jobNumber: null, signerName: null, signerTitle: null, companyPhone: null, companyDisplayName: null });
     const bareText = bare.lines.map((l) => l.text).filter((t) => !/^(Refund after a cancellation|Restocking charge): /.test(t)).join("\n");
@@ -203,6 +202,25 @@ describe("A33b3: the Spanish contract", () => {
     expect(bareText).toContain("Precio válido hasta: sin definir");
     expect(bareText).not.toContain("Correo electrónico");
     for (const lit of SOURCED_ENGLISH) expect(bareText, lit).not.toContain(lit);
+  });
+
+  it("renders each English literal that has no Spanish source (the dated line's exceptions) and none that has one", () => {
+    // A recorded area with an unknown net, an unmeasured pitch, an owner and a tenant signer, and the two carried-over terms lines.
+    const section = quote.sections[0]!;
+    const awkward = { ...quote, sections: [{ ...section, squares: null, areaRecorded: true, pitch: null }] } as typeof quote;
+    const printed = paperOf("es", { quote: awkward, contract: contractDocument({ ...contractArgs(), quote: awkward }) }).lines.map((l) => l.text);
+    const rendered = [...printed, ...noticeOf("es").lines.map((l) => l.text)].join("\n");
+    for (const lit of UNTRANSLATED) expect(rendered, lit).toContain(lit);
+    expect(printed.join("\n")).toContain(`${section.name}: ${section.system}, net area not known, pitch not measured`);
+    // Every other English literal is sourced: a paper with none of those facts recorded prints the Spanish words in their place.
+    const bare = { ...quote, sections: [], workNotIncluded: [] } as typeof quote;
+    const sourced = paperOf("es", { quote: bare, contract: contractDocument({ ...contractArgs(), quote: bare, propertyText: null }), ownerCheck: null, validUntil: null, warrantyYears: null })
+      .lines.map((l) => l.text)
+      .filter((t) => !/^(Refund after a cancellation|Restocking charge): /.test(t))
+      .join("\n");
+    expect(sourced).toContain("Ninguno.");
+    for (const lit of ["None listed.", "address not recorded", "unknown", "not set", "not recorded", ...SOURCED_ENGLISH]) expect(sourced, lit).not.toContain(lit);
+    expect(rendered).not.toMatch(/\bPage \d+ of \d+|\bpage \d+ of \d+/);
   });
 
   it("prints 'Ninguno.' for an empty work-not-included list and keeps the cancel statement with each signature line", () => {

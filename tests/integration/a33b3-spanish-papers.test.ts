@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { DOCUMENT_WORDING_MANIFEST } from "@rooftec/domain/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { approvedProject, erecordsConsent, execute, localDay, oralNotice, prepareAgreement, readyToExecute, recordSignature, seedContact, sendAgreementSms, setS49, uploadReturn } from "./agreement-helpers";
+import { approvedProject, erecordsConsent, execute, localDay, oralNotice, prepareAgreement, publicLink, queue, readyToExecute, recordSignature, seedContact, sendAgreementSms, setS49, uploadReturn } from "./agreement-helpers";
 import { createWorld, hasDatabase, type World } from "./helpers";
 import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
 
@@ -35,6 +35,22 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
   const body = (p: { owner: { projectContactId: string } }) => ({ idempotencyKey: `es-${Math.random()}`, signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf" });
   const docs = async (agreementId: string) =>
     (await w.pool.query<{ kind: string; schema: string; wording_record: any[]; document_json: string; pdf: Buffer }>("select kind, schema, wording_record, document_json, pdf from agreement_document where agreement_id = $1 order by kind", [agreementId])).rows;
+  /** A row no route can make (a delivery or link on a Spanish paper), written with the triggers set aside: a test-only tool (replica role). */
+  const rawWrite = async <T extends Record<string, unknown>>(sql: string, params: unknown[]): Promise<T[]> => {
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      const { rows } = await c.query<T>(sql, params);
+      await c.query("commit");
+      return rows;
+    } catch (error) {
+      await c.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      c.release();
+    }
+  };
   const pageCount = (pdf: Buffer) => (pdf.toString("latin1").match(/\/Type \/Page /g) ?? []).length;
   const expectRefused = (res: { status: number; body: any }, label: string) =>
     expect([res.status, res.body.error, res.body.wordKey, res.body.message], `${label}: ${JSON.stringify(res.body)}`).toEqual([409, REFUSAL.error, REFUSAL.wordKey, REFUSAL.message]);
@@ -151,6 +167,82 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       expect((await docs(again.id)).find((x) => x.kind === "notice")!.wording_record.every((x: { language: string }) => x.language === "es")).toBe(true);
       expectRefused(await deliver(q, again.id, { projectContactId: q.owner.projectContactId, channel: "in_person" }), "send the new Spanish paper");
       void [seedContact, sendAgreementSms, oralNotice];
+    });
+
+    it("a delivery queued while the paper and the sale were English is refused at hand-over and at approve once the job is switched to Spanish", async () => {
+      const q = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      const [inPerson] = await queue(w, { purpose: "agreement", versionId: q.versionId, agreementId: ag.id, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
+      const [sms] = await queue(w, {
+        purpose: "agreement",
+        versionId: q.versionId,
+        agreementId: ag.id,
+        recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }],
+        linkExpiresOn: await localDay(w, 7),
+      });
+      const [reminder] = await queue(w, { purpose: "reminder", versionId: q.versionId, agreementId: ag.id, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
+      expect([inPerson!.status, sms!.status, reminder!.status]).toEqual(["queued", "queued", "draft"]);
+      await setLanguage(q.projectId, "es");
+      const state = async () => (await w.pool.query("select id, status, link_id from delivery where agreement_id = $1 order by id", [ag.id])).rows;
+      const before = await state();
+      expectRefused(await w.request(w.ownerA, "POST", `/api/deliveries/${inPerson!.id}/handoff`, {}), "in-person hand-over");
+      expectRefused(await w.request(w.ownerA, "POST", `/api/deliveries/${sms!.id}/handoff`, {}), "sms hand-over");
+      expectRefused(await w.request(w.ownerA, "POST", `/api/deliveries/${reminder!.id}/approve`, {}), "reminder approve");
+      expect(await state()).toEqual(before);
+      expect((await w.pool.query("select count(*)::int as n from signed_link where agreement_id = $1", [ag.id])).rows[0].n).toBe(0);
+    });
+
+    it("a Spanish paper's queued delivery (job switched back to English) is refused at hand-over too", async () => {
+      const q = await spanishJob();
+      const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      // Queued in a window the paper was English cannot exist for a Spanish paper; insert the row as the queue would have stored it.
+      const rows = await rawWrite<{ id: string }>(
+        `insert into delivery (company_id, project_id, version_id, agreement_id, purpose, channel, capability_mode, project_contact_id, recipient_snapshot, files, status, idempotency_key, request_sha256, created_by, approved_by, approved_at, created_xact)
+         select company_id, project_id, version_id, id, 'agreement', 'in_person', 'manual', $2, '-', $4::jsonb, 'queued', 'es-direct-' || id::text, repeat('0', 64), $3, $3, now(), 0 from agreement where id = $1 returning id`,
+        [ag.id, q.owner.projectContactId, w.ownerA.userId, JSON.stringify([{ kind: "contract", sha256: ag.hashes.contract }])],
+      );
+      await setLanguage(q.projectId, "en");
+      expectRefused(await w.request(w.ownerA, "POST", `/api/deliveries/${rows[0]!.id}/handoff`, {}), "Spanish paper hand-over");
+      expect((await w.pool.query("select status from delivery where id = $1", [rows[0]!.id])).rows[0].status).toBe("queued");
+    });
+
+    it("an English paper's signing link, issued before the job is switched to Spanish, can be read but no longer signed; a Spanish paper's link never signs", async () => {
+      const q = await approvedProject(w, false);
+      const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      const { token } = await sendAgreementSms(w, { versionId: q.versionId, agreementId: ag.id, contact: q.owner, linkExpiresOn: await localDay(w, 7) });
+      expect((await publicLink(w, token, "POST", "/consent", {})).status).toBe(201);
+      const sign = (typedName: string) => publicLink(w, token, "POST", "/sign", { typedName, shownDocumentSha256: ag.hashes.contract, idempotencyKey: `es-sign-${typedName}-12345678` });
+      const signatures = async () => (await w.pool.query("select count(*)::int as n from agreement_signature where agreement_id = $1 and method = 'signing_page'", [ag.id])).rows[0].n as number;
+      await setLanguage(q.projectId, "es");
+      const refused = await sign("Pat Example");
+      expect([refused.status, refused.body.error, refused.body.message]).toEqual([409, REFUSAL.error, REFUSAL.message]);
+      expect(await signatures()).toBe(0);
+      expect((await publicLink(w, token, "GET")).status).toBe(200);
+      expect((await publicLink(w, token, "GET", `/files/${ag.hashes.contract}`)).status).toBe(200);
+      // Back to English: the English paper signs again (the hold follows the job's language now, as send and execute do).
+      await setLanguage(q.projectId, "en");
+      expect((await sign("Pat Example")).status).toBe(201);
+      expect(await signatures()).toBe(1);
+    });
+
+    it("a link already issued on a Spanish paper cannot sign even when the job is switched back to English", async () => {
+      const q = await spanishJob();
+      const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      await erecordsConsent(w, q.owner, q.projectId, "sms");
+      // No route issues a link for a Spanish paper, so issue the link row as an earlier hand-over would have (token hash only).
+      const token = "es-paper-link-token-0123456789abcdef";
+      await rawWrite(
+        `insert into signed_link (company_id, project_id, version_id, agreement_id, project_contact_id, purpose, files, token_sha256, expires_at, created_by, created_xact)
+         select company_id, project_id, version_id, id, $2, 'review_and_sign', $5::jsonb, encode(sha256($3::bytea), 'hex'), now() + interval '3 days', $4, 0 from agreement where id = $1`,
+        [ag.id, q.owner.projectContactId, token, w.ownerA.userId, JSON.stringify([{ kind: "contract", sha256: ag.hashes.contract }])],
+      );
+      await setLanguage(q.projectId, "en");
+      expect((await publicLink(w, token, "POST", "/consent", {})).status).toBe(201);
+      const refused = await publicLink(w, token, "POST", "/sign", { typedName: "Pat Example", shownDocumentSha256: ag.hashes.contract, idempotencyKey: "es-sign-spanish-12345678" });
+      expect([refused.status, refused.body.error]).toEqual([409, REFUSAL.error]);
+      expect((await w.pool.query("select count(*)::int as n from agreement_signature where agreement_id = $1", [ag.id])).rows[0].n).toBe(0);
     });
 
     it("the money papers keep spanish_papers_not_built (A34b)", async () => {

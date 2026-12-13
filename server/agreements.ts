@@ -321,11 +321,12 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
   // A33b3: the papers print in the sale's language, chosen by the gate's own function (never the other language).
   const { rows: langRows } = await c.query<{ language: PaperLanguage }>("select sales_language::text as language from project where id = $1", [v.project_id]);
   const salesLanguage = langRows[0]?.language ?? "en";
+  let language: PaperLanguage = salesLanguage;
   for (const kind of ["agreement", "door_to_door_notice", "storm_notice"] as const) {
     const chosen = paperLanguageFor(kind, salesLanguage);
     if (!chosen.ok) throw new HttpError(409, chosen.code, chosen.reason);
+    language = chosen.language;
   }
-  const language = salesLanguage;
   const words = paperWords(language);
   const contract = contractDocument({
     quote,

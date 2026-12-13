@@ -7,7 +7,7 @@ This is the G7 record. It holds measured values only; anything not measured says
 | Task | The installed iPhone app (Owner/Admin) opened the old cream crew page on a second launch, after about a second of white screen. |
 | Approved | Carson DeYoung, 2026-12-12 (screen recording), through the coordinator's debug lane brief. |
 | Branch | `claude/debug-pwa-landing`, from main at `0b098210`; PR 198. |
-| Tier | L: it touches role landing and the offline service worker (photo-contract.md). The advisor plan gate was used before building. |
+| Tier | L: it touches role landing and the offline service worker (photo-contract.md). The advisor plan gate was used before building, and the done gate before the PR was marked ready. |
 | Goal and files | See the [change note](../changes/2026-12-13-debug-pwa-landing.md). Files: `public/manifest.webmanifest`, `public/sw.js`, `app/lib/launch.ts` (new), `app/lib/offline.ts`, `app/routes/crew.tsx`, `app/components/Shell.tsx`, `app/shell/signout.ts`, `tests/unit/pwa-launch.test.ts`, `tests/unit/pwa-launch-sw.test.ts`, `tests/e2e/pwa-launch.spec.ts`, this record, the change note, CURRENT_STATE.md. |
 | Effort, provider wait, user wait | Not measured |
 | Wall clock | Not measured |
@@ -28,7 +28,8 @@ This is the G7 record. It holds measured values only; anything not measured says
 | `npm run secrets:check` | no credentials found (2,503 files) |
 | `npm run licenses:check` | 182 production packages, no copyleft |
 | `npm run constants:check` | 4 generated files match |
-| `tests/e2e/pwa-launch.spec.ts` | not run locally: this container has no PostGIS and no Docker daemon. CI's end-to-end job is its first run. |
+| `tests/e2e/pwa-launch.spec.ts` | not run locally (no PostGIS, no Docker daemon). CI on `3213474`: 6 passed, the offline crew launch among them; the whole end-to-end job had 249 passed and 1 skipped |
+| CI on `3213474` | every job passed or was skipped by path; the PR is mergeable |
 | White flash on the iPhone | not run: needs Carson's phone |
 
 ## Exit lines

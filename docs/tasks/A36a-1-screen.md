@@ -44,6 +44,7 @@ None touched.
 
 ## Open items
 - (a) The Owner's accept or return of a work day: a Payments re-pin of the "until Carson accepts it" sentence, then wiring. `runWorkDayDecision` exists in `save.ts` and is tested, but not wired.
+  - Done 2026-12-13 by A36a-1c (`claude/a36a-1c-workday-decision`, commits `3373eaf8` and `1cee9f9a`): the Owner or an Admin accepts or returns the proposal on Payments, and Production links there ([record](A36a-1c-workday-decision.md)).
 - (b) Cancelling a schedule entry is a notice; the board has no route-backed cancel flow.
 - (c) The confirm sheet's file attach and time field refuse input (no server field).
 - (d) `crew.assign`, `readiness.sign` and `workorder.decide` follow the role; no access area exposes them.

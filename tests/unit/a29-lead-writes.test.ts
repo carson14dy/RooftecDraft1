@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { leadBag, NO_ACTIONS, NO_UI, type LeadHead, type MayV } from "../../app/pages/project/lead/bag";
-import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, refillFields, saveSheet, sheetBag, staleText, type Sheet } from "../../app/pages/project/lead/sheets";
+import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, refillFields, refusalAside, saveSheet, sheetBag, staleText, type Sheet } from "../../app/pages/project/lead/sheets";
 import { wordKey } from "../../app/pages/project/lead/words";
 import * as W from "../../app/pages/project/lead/writes";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Lead";
@@ -310,5 +310,45 @@ describe("the page's words", () => {
     }
     expect(n).toBeGreaterThan(40);
     expect(bad).toEqual([]);
+  });
+});
+
+// A refusal on the visit, language, consent and Lead from sheets: the generated sheets have no message line (pgMsg is drawn only on the roof history sheet), so the page says it aside in the shell toast.
+describe("a refusal the sheet cannot draw", () => {
+  const FIELDS: Record<"PG-CONF" | "PG-CONS" | "PG-LF" | "PG-LANG", Sheet["F"]> = {
+    "PG-CONF": { ...confFields(), how: "By text" }, "PG-CONS": { ...consFields(head(), "call"), val: "no" },
+    "PG-LF": { ...leadFromFields(), val: "found", note: "Mara found it" }, "PG-LANG": { ...languageFields(), val: "es", note: "asked in Spanish" },
+  };
+  const ANSWERS = [
+    { status: 401, body: { error: "unauthorized", message: "Sign in first." } },
+    { status: 403, body: { error: "forbidden", message: "You cannot do this." } },
+    { status: 409, body: { error: "conflict", message: "That job is already closed." } },
+    { status: 400, body: { error: "invalid", message: "Check the note." } },
+  ];
+  for (const pop of ["PG-CONF", "PG-CONS", "PG-LF", "PG-LANG"] as const) {
+    for (const a of ANSWERS) {
+      it(`${pop}: a ${a.status} reaches the person outside the sheet, with the server's sentence`, async () => {
+        const { f } = fake(a);
+        const r = await saveSheet(open(pop, FIELDS[pop]), head(), f, owner, "America/Chicago");
+        expect(r).toMatchObject({ kind: "refused", message: a.body.message });
+        expect(refusalAside(pop, r)).toBe(a.body.message);
+      });
+    }
+  }
+  it("says nothing for an outcome that is not a refusal, or has no sentence", () => {
+    expect(refusalAside("PG-LANG", { kind: "ok", done: "x" })).toBe("");
+    expect(refusalAside("PG-LANG", { kind: "refused", message: "" })).toBe("");
+    expect(refusalAside(null, { kind: "refused", message: "x" })).toBe("");
+  });
+  it("the generated markup draws pgMsg on none of the four sheets this page opens", () => {
+    const html = (pop: "PG-CONF" | "PG-CONS" | "PG-LF" | "PG-LANG") => {
+      const h = head();
+      const s: Sheet = { ...open(pop, FIELDS[pop]), msg: "REFUSED-SENTENCE" };
+      const base = leadBag({ jobId: JOB, role: "owner_admin", data: { head: h, step: { id: "leads", label: "Leads" } }, now: new Date("2026-12-10T18:00:00Z"), offline: false, ui: NO_UI, act: NO_ACTIONS });
+      const sh = sheetBag({ s, head: h, offline: false, zone: "America/Chicago", setField: () => {}, close: () => {}, save: () => {}, reload: () => {}, keep: () => {} });
+      const v = { ...base, ...sh, shp: sh.shp };
+      return renderToStaticMarkup(createElement(Fragment, null, PageAfter(v as never)));
+    };
+    for (const pop of ["PG-CONF", "PG-CONS", "PG-LF", "PG-LANG"] as const) expect(html(pop)).not.toContain("REFUSED-SENTENCE");
   });
 });

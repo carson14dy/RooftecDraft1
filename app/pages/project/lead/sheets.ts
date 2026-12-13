@@ -122,6 +122,15 @@ export async function saveSheet(s: Sheet, h: LeadHead, f: Fetch, g: Gate, zone: 
   return { kind: "refused", message: r.message };
 }
 
+/**
+ * The refusal the sheet cannot draw itself. The generated sheets for the visit, consent, Lead from and language have no message line (pgMsg is drawn only on
+ * the roof history sheet, which this page does not open), so the page says the refusal in the shell's toast: the sheet stays open, its typing kept.
+ * "" when there is nothing to say.
+ */
+export function refusalAside(pop: Pop | null, r: Outcome): string {
+  return r.kind === "refused" && pop ? r.message : "";
+}
+
 /** "This changed since you opened it. <person> edited it at <time>." from what the server gave; without a name, the first sentence only. */
 export function staleText(st: Stale | null, zone: string): string {
   if (!st) return "";

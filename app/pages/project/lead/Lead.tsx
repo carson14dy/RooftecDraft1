@@ -15,14 +15,14 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Lead";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, leadBag, NO_UI, type UiState } from "./bag";
 import { useLeadData } from "./data";
-import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, type Pop, refillFields, type Sheet, saveSheet, sheetBag } from "./sheets";
+import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, type Pop, refillFields, refusalAside, type Sheet, saveSheet, sheetBag } from "./sheets";
 import { t } from "./words";
 import { type Channel, markArrived } from "./writes";
 import { StatusLine } from "../../../ui/StatusLine";
 
 const DIALOG_FOCUS: Record<string, string> = { "PG-CONF": "pg-conf-h", "PG-LF": "pg-lf-h", "PG-LANG": "pg-lang-h", "PG-CONS": "pg-cons-p" };
 
-export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCall }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string; viewing?: boolean; openLogCall?: (jobId: string, after: () => void) => void }) {
+export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCall, toast }: { office: Bag; jobId: string; userId: string; role: MemberRole; timeZone?: string; viewing?: boolean; toast?: (text: string) => void; openLogCall?: (jobId: string, after: () => void) => void }) {
   const navigate = useNavigate();
   const { data: read, readAt, reload, fresh } = useLeadData(jobId, { userId, role });
   const online = useOnline();
@@ -121,8 +121,13 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
       setSheet((x) => ({ ...x, busy: false, E: r.E, msg: r.msg }));
       setTimeout(() => document.getElementById(`pg-f-${Object.keys(r.E).find((k) => r.E[k])}`)?.focus(), 0);
     } else if (r.kind === "stale") setSheet((x) => ({ ...x, busy: false, stale: r.stale }));
-    else setSheet((x) => ({ ...x, busy: false, msg: r.message }));
-  }, [sheet, online, zone, closeSheet, fresh]);
+    else {
+      setSheet((x) => ({ ...x, busy: false, msg: r.message }));
+      // None of the four sheets draws a message line: say it in the shell's toast (the page's status line when there is none). The sheet stays open.
+      const aside = refusalAside(s.pop, r);
+      if (aside) (toast ?? say)(aside);
+    }
+  }, [sheet, online, zone, closeSheet, fresh, toast]);
 
   /** Reload (the typing dropped) or Keep my text (the typing stays): either way the next Save meets the latest revision. */
   const takeLatest = useCallback(

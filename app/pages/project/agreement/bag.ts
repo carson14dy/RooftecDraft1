@@ -6,9 +6,9 @@
 // reports, never a guess:
 //   * Owner/Admin (`can.manage`) prepare, record, execute and void. Everyone else reads. The General contractor reads with no contract amount and no control; the Crew role has no page.
 //   * Unknown is not zero: an amount or a day the server sent as unknown reads "unknown" or "not set", and a figure a role was not sent is not drawn.
-//   * The design's first pass and its A33d cards (`pgOn`, `pgXOn`, `pgRelMain`, the clock and hold keys, the cancellation and override keys, the delivery log) stay off here: those
-//     regions hold sentences about the sample job ("2 of 2 signed", "quote v3", "No cancellation recorded. Both cancellation windows have ended."), so no state turns them on.
-//     `pgAll` is safe: it only sits inside `pg41On` here (and inside `pgOn` and `pgRelMain`, which are off).
+//   * The executed job's cards (A33d1, ./executed.ts) are the design's data-driven ones: the Order hold with its Owner override and the walked days (`pgXOn`), the Customer's cancellation
+//     (`pg41CanOn`) and the delivery log. The design's first pass (`pgOn`: a lane chart with fixed bars and sample dates, a second Signers card) and `pgRelMain` (a second Signers and a
+//     second cancellation card) stay off, so no sentence about the sample job draws and no card draws twice. `pgAll` only sits inside `pg41On` here (and inside `pgOn` and `pgRelMain`, which are off).
 //   * The practice signing page is linked from nowhere on this page.
 import type { ExecuteCode } from "@rooftec/domain";
 
@@ -20,7 +20,8 @@ import type { Bag } from "../../../ui/runtime";
 import { dollarText } from "../payments/save";
 import { repinKeys } from "./repin-keys";
 import { type AgreementBody, type AgreementPage, type PageData } from "./data";
-import { ANSWERS, CAME, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Actions, type OpenInit, type Sheet, type UiState } from "./ui";
+import { cancelKeys, deliveryKeys, holdKeys, mailGraceChip } from "./executed";
+import { ANSWERS, CAME, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Actions, type HandedMsg, type OpenInit, type Sheet, type St, type UiState } from "./ui";
 import { t, tp } from "./words";
 
 export { NO_ACTIONS, NO_UI } from "./ui";
@@ -39,10 +40,10 @@ export interface AgreementInput {
   online?: boolean;
   /** The shell's own values (sh* keys). */
   office?: Bag;
+  /** What a hand-off returned, by delivery: the composed message shows once, while the delivery waits for its confirmation (kept by the page, never stored). */
+  shown?: Record<string, HandedMsg>;
 }
 
-type Ag = AgreementBody;
-type St = "noversion" | "none" | "approved" | "executed" | "cancelled" | "voided";
 
 // ---------- words ----------
 
@@ -106,7 +107,7 @@ function quiet(): Bag {
     pgTop: false, pgFind: "", pgFindCls: "pg-find", pgPayOn: false, pgPay: "", pgWordOn: false, pgWord: "", pgEsOn: false, pgEs: "", pgRefuseOn: false, pgRefuse: "", pgRefuseX: noop,
     pgGrid: false, pgGridCls: "", pgAll: false, pgStaleReload: noop,
     // The design's first pass and A33d's cards: never on here (see the file's header)
-    pgOn: false, pgXOn: false, pgRelMain: false, pgRelSigner: "", pgHoldChip: "", pgHoldChipCls: "kit-pill", pgMailChip: false, pgOrderBtn: false, pgHasReasons: false, pgReasons: [], pgSalesHold: false, pgSalesHoldText: "",
+    pgOn: false, pgXOn: false, pgRelMain: false, pgOvrRec: [], pgXOrderOff: true, pgXOrderGo: noop, pgXOvrOff: true, pgXOvrGo: noop, pgXOvrX: "false", pgRelSigner: "", pgHoldChip: "", pgHoldChipCls: "kit-pill", pgMailChip: false, pgOrderBtn: false, pgHasReasons: false, pgReasons: [], pgSalesHold: false, pgSalesHoldText: "",
     pgReleased: false, pgRelLine: "", pgRelWhy: "", pgOvrOn: false, pgOvrWait: false, pgOvrOpen: false, pgOvrX: "false", pgOvrGo: noop, pgOvrText: "", pgOvrSave: noop, pgOvrLabel: "",
     pgXChipCls: "kit-pill", pgXChip: "", pgXOrder: false, pgXHasReasons: false, pgXReasons: [], pgXMail: false, pgXSales: false, pgXRel: false, pgXRelLine: "", pgXRelWhy: "", pgXMat: "", pgXOvr: false, pgXOvrText: "",
     pgNowFrac: "0", pgNowTag: "", pgDays: [], pgLane: {}, pgClock: { sd: noop, ftc: noop, hold: noop, override: noop }, pgWinCls: "", pgSdText: "", pgFtcEnd: "", pgHeldLane: false, pgRelLane: false, pgDoneLane: false, pgRelText: "", pgCanLane: false,
@@ -180,12 +181,12 @@ function loaded(i: AgreementInput, head: Exclude<PageData["head"], string>, page
   const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, ...repinKeys(head.jobNumber, typeof page === "string" ? null : page.rulesPack.version) };
   // The agreement page is still being read: the frame and nothing under it (unknown is not "no agreement").
   if (page === "loading" || typeof page === "string") return common;
-  return { ...common, ...body(i, page) };
+  return { ...common, ...body(i, page, head) };
 }
 
 // ---------- the page ----------
 
-function body(i: AgreementInput, page: AgreementPage): Bag {
+function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["head"], string>): Bag {
   const { act, ui, role } = i;
   const a = page.agreement;
   const st = stateOf(page);
@@ -235,7 +236,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
   }
   const opts = (key: string, list: readonly string[]) => list.map((label) => ({ label, pressed: F[key] === label ? "true" : "false", pick: () => act.field(key, label) }));
   const actName =
-    ({ p50: t("Preparing the agreement"), p51: t("Recording a signed return"), p52: t("Recording the acknowledgment"), p53: t("Recording e-records consent"), p54: t("Recording the oral notice"), p55: t("Executing the agreement"), void: t("Voiding the agreement"), co: t("Saving the company identity") } as Record<string, string>)[open] ?? "";
+    ({ ovr: t("Releasing the hold"), can: t("Recording the cancellation"), fail: t("Marking the delivery failed"), earlier: t("Recording when it was sent"), revoke: t("Revoking the link"), p50: t("Preparing the agreement"), p51: t("Recording a signed return"), p52: t("Recording the acknowledgment"), p53: t("Recording e-records consent"), p54: t("Recording the oral notice"), p55: t("Executing the agreement"), void: t("Voiding the agreement"), co: t("Saving the company identity") } as Record<string, string>)[open] ?? "";
   const sig = signers.find((s) => s.projectContactId === ui.signer);
 
   // ---- Prepare the agreement

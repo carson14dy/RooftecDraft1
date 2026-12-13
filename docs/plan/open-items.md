@@ -476,7 +476,13 @@ Open items (for Carson unless noted):
 - **Both systems (Carson):** the spec keeps the fix log "in both systems" (`docs/spec/c-asphalt.md:199`); the table holds fixes to Rooftec-signed documents only, and the paper system's fixes are the baseline's count.
 - **Typed results (Carson):** the spec says the report is "never typed" (`docs/spec/c-asphalt.md:206`); the review results are typed by the Owner or an Admin, the restore drill and export among them, although the app stores those events (backup runs, exports).
 - **A withdrawn fix line still blocks the purge (Carson):** a job whose only fix line was withdrawn still cannot be deleted for good.
-- **Board parts with no route (coordinator):** the W1 speed measures and draft against measured now have routes (PR 197). Still open: coverage (definition needed, Carson), on-roof minutes (no stamp, Carson), and the board's wiring of the new fields. A48a's "every report number from a tested route" waits for these.
+- **Board parts with no route (coordinator):** the W1 speed measures and draft against measured have routes (PR 197), and the board draws sections to approved PDF and draft against measured from them (PR 205, 2026-12-13). Still open: coverage (definition needed, Carson) and on-roof minutes (no stamp, Carson). A48a's "every report number from a tested route" waits for coverage and on-roof minutes.
+- **Route-only timers (Carson):** approved to sent, approved to signed and capture to durable have routes but no board row, because the design draws no row for them (PR 205).
+- **Photo durability row (Carson):** the Reports board has no row for photo durability; its pass mark is the wipe-before-backup test.
+- **Coverage definition (Carson):** coverage still has no definition, so it stays off the board.
+- **On-roof minutes stamp (Carson):** on-roof minutes have no stamp in the data.
+- **Area units (coordinator):** the board shows areas in sq ft; the design's sample uses squares. Decide which unit the board uses.
+- **Five-minute threshold (Carson):** the "Met" line for sections to approved PDF uses 5 minutes or less; the source of that figure is not recorded yet (unchecked). Carson to confirm.
 - **Sections entered (Carson):** read as the last roof section created at or before the first approval; Carson can change it.
 
 ## A33b (A33b1, notices from the templates, 2026-12-12)

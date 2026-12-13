@@ -133,7 +133,20 @@ export function mayWritePrices(actor: Actor): boolean {
 export function pricebookMay(actor: Actor) {
   const price = can(actor, "pricebook.price") && mayWritePrices(actor);
   const product = can(actor, "pricebook.manage") && mayWriteProducts(actor);
-  return { setPrice: price, restore: price, flag: price, edit: product, add: product, import: price, standing: can(actor, "company.configure") && actor.role === "owner_admin" };
+  // `suppliers` is POST and PATCH /suppliers (route "material.manage") AND the Pricebook's own right (pricebook.manage): the General contractor holds the first but not the second,
+  // because docs/spec/permissions.md holds his full Suppliers tab back until A43b (an open item for Carson), so his tab lists and does not add or edit.
+  // Project Materials still lets him add a supplier (P-75); this is only the Pricebook's tab. `suppliersRead` is GET /suppliers (route "purchase.read"). Both use the same `can` the route gate answers by.
+  return {
+    setPrice: price,
+    restore: price,
+    flag: price,
+    edit: product,
+    add: product,
+    import: price,
+    standing: can(actor, "company.configure") && actor.role === "owner_admin",
+    suppliers: can(actor, "material.manage") && can(actor, "pricebook.manage"),
+    suppliersRead: can(actor, "purchase.read"),
+  };
 }
 export function requireWritesPrices(actor: Actor): void {
   if (!mayWritePrices(actor)) throw new HttpError(403, "forbidden", "Your role does not see supplier prices, so it does not change them.");

@@ -29,14 +29,14 @@ async function design(who: Who, panelState = "ready", tab = ""): Promise<Bag> {
 
 const KEY: Record<string, string> = { shingle: "shingles", starter: "starter", ridge: "hip_ridge", underlayment: "underlayment", icewater: "ice_water", dripedge: "drip_edge", vent: "vents", nails: "fasteners", pipeboot: "pipe_boots" };
 type Role = { who: Who; role: "owner_admin" | "project_manager" | "estimator" | "general_contractor"; costs: boolean; may: BookMay };
-const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true };
-const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false };
+const ALL: BookMay = { setPrice: true, restore: true, flag: true, edit: true, add: true, import: true, standing: true, suppliers: true, suppliersRead: true };
+const NONE: BookMay = { setPrice: false, restore: false, flag: false, edit: false, add: false, import: false, standing: false, suppliers: false, suppliersRead: false };
 const ROLES: Role[] = [
   { who: "owner", role: "owner_admin", costs: true, may: ALL },
   { who: "pm", role: "project_manager", costs: false, may: NONE },
   { who: "sales-gabe", role: "estimator", costs: false, may: NONE },
   { who: "sales-eli", role: "estimator", costs: false, may: NONE },
-  { who: "gc", role: "general_contractor", costs: true, may: { ...NONE, setPrice: true, restore: true, flag: true, import: true } },
+  { who: "gc", role: "general_contractor", costs: true, may: { ...NONE, suppliers: false, suppliersRead: true, setPrice: true, restore: true, flag: true, import: true } },
 ];
 
 /** The sample's nine recipe products, as GET /api/pricebook answers them for this role. */
@@ -138,6 +138,43 @@ describe.each(ROLES)("A43b parity (tabs): $who", (r) => {
     const withRecipe = pricebookBag({ role: r.role, timeZone: "America/Chicago", data: { book: { ...bookOf(d, r), recipe: { id: "x", version: "v", validated: false, productLine: "p", lines: DURATION_RECIPE.lines.map((x) => ({ ...x, drivers: [...x.drivers] })) } }, rates: { lines: [] }, history: {} } as PricebookData, ui: NO_UI, sheet: NO_SHEET, act: NO_ACTIONS, office: {} });
     const want = (d.pgRecipe as Array<Record<string, string>>).map((x) => x.line);
     expect((withRecipe.pgRecipe as Array<Record<string, string>>).map((x) => x.line).filter((x) => x !== "Fasteners")).toEqual(want.filter((x) => x !== "Nails"));
+  });
+});
+
+const KIND_OF: Record<string, string> = { "Store pickup": "menards", "Local supplier": "local", Other: "other" };
+/** The design's sample suppliers, as GET /api/suppliers answers them (A43b T2). */
+const suppliersOf = (d: Bag) => ({ suppliers: (d.pgSups as Array<Record<string, any>>).map((s, i) => ({ id: `s${i}`, name: String(s.name), kind: KIND_OF[String(s.kind)] ?? "other", phone: null, note: s.hasMore ? String(s.more) : null, active: true, revision: 1 })) });
+
+describe.each(ROLES.filter((r) => r.who === "owner" || r.who === "gc"))("A43b parity (Suppliers tab): $who", (r) => {
+  it("lists the design's suppliers with the same name, kind word and note, the same write key, and the same Add and Edit controls", async () => {
+    const d = await design(r.who, "ready", "suppliers");
+    const sups = suppliersOf(d);
+    expect(sups.suppliers.length).toBeGreaterThan(0);
+    const l = pricebookBag({ role: r.role, timeZone: "America/Chicago", data: { book: bookOf(d, r), rates: { lines: ratesOf(d, r) }, history: {}, suppliers: sups } as PricebookData, ui: { ...NO_UI, tab: "suppliers" }, sheet: NO_SHEET, act: NO_ACTIONS, office: {} });
+    // DIFFERENCES.gcSuppliers: the design draws Add and Edit for Jaran (General contractor); permissions.md:107 holds them back until A43b (an open item for Carson),
+    // so the book says `suppliers: false` for him and the tab lists the suppliers with no Add or Edit. The page draws both only under pgMayPrice.
+    expect(pick(l, ["pgIs", "pgSales"])).toEqual(pick(d, ["pgIs", "pgSales"]));
+    expect(l.pgMayPrice).toBe(r.may.suppliers ? d.pgMayPrice : false);
+    if (r.who === "gc") {
+      expect(d.pgMayPrice).toBe(true);
+      expect(l.pgMayPrice).toBe(false);
+    }
+    const row =(x: Record<string, any>) => pick(x, ["name", "kind", "more", "hasMore"]);
+    expect((l.pgSups as Array<Record<string, any>>).map(row)).toEqual((d.pgSups as Array<Record<string, any>>).map(row));
+    // DIFFERENCES.west: the design's West store carries the MAT-4 chip; Project Materials has no such rule, so none is drawn.
+    expect((d.pgSups as Array<Record<string, any>>).some((x) => x.west)).toBe(true);
+    expect((l.pgSups as Array<Record<string, any>>).some((x) => x.west)).toBe(false);
+    expect((l.pgSups as Array<Record<string, any>>).map((x) => x.editAria)).toEqual((d.pgSups as Array<Record<string, any>>).map((x) => x.editAria));
+  });
+});
+
+describe.each(ROLES.filter((r) => ["pm", "sales-gabe", "sales-eli"].includes(r.who)))("A43b parity (Suppliers tab, no list right): $who", (r) => {
+  it("draws the design's note line and, where the design lists suppliers, none (the route refuses the role: DIFFERENCES.pgSups)", async () => {
+    const d = await design(r.who, "ready", "suppliers");
+    const l = pricebookBag({ role: r.role, timeZone: "America/Chicago", data: { book: bookOf(d, r), rates: { lines: ratesOf(d, r) }, history: {}, suppliers: "denied" } as PricebookData, ui: { ...NO_UI, tab: "suppliers" }, sheet: NO_SHEET, act: NO_ACTIONS, office: {} });
+    expect(pick(l, ["pgIs", "pgSales", "pgMayPrice"])).toEqual({ pgIs: d.pgIs, pgSales: d.pgSales, pgMayPrice: d.pgMayPrice });
+    expect(d.pgSales).toBe(true);
+    expect(l.pgSups).toEqual([]);
   });
 });
 

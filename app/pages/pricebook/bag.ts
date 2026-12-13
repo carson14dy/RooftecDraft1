@@ -7,12 +7,13 @@
 //   * Unknown is not zero: a product with no price reads "unknown: price not entered", a restored supplier price reads "unknown", a rate with no value shows the unknown chip.
 //   * No sample figure: the store's name, the freshness and every price come from the server. The design's proposals (Sales and the Project manager send a rate for approval)
 //     are not served by the engine: a rate the role may change is changed.
-//   * Held, each an open item "A43b engine gap" (decision 3): the Suppliers tab, the Hidden conditions read, Retire, adding a product for the General contractor.
+//   * Held, each an open item "A43b engine gap" (decision 3): Retire, adding a product for the General contractor. (The Suppliers tab is live: ./tabs.ts rows, the P-75 sheet below.
+//     The Hidden conditions tab is the PRC-10 chips and the tarp's standing price, both live; its PRC-10 values wait for Carson, C14.)
 //   * The tabs the page does not draw yet are in ./tabs.ts and the price import in ./import.ts, each called once.
 import { settingChip, type SettingRow } from "../../kit/SettingChip";
 import type { MemberRole } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
-import type { BookMay, BookV, Load, PricebookData, ProductV, RateHistoryRow, RateLine } from "./data";
+import type { BookMay, BookV, Load, PricebookData, ProductV, RateHistoryRow, RateLine, SupplierV } from "./data";
 import { importBag, NO_IMPORT, type ImportState } from "./import";
 import { repinKeys } from "./repin-keys";
 import { histBag, tabsBag, type HistRow } from "./tabs";
@@ -25,6 +26,9 @@ export const UNKNOWN = "unknown";
 export const TABS: ReadonlyArray<readonly [string, string]> = [
   ["products", t("Products and prices")], ["rates", t("Rates")], ["recipe", t("Recipe")], ["hidden", t("Hidden conditions and standing prices")], ["suppliers", t("Suppliers")],
 ];
+/** The kinds of a supplier, as Project Materials names them (materials/sheets.ts KINDS: design rows, so no `t()`). */
+export const SUPPLIER_KINDS: ReadonlyArray<readonly [string, string]> = [["menards", "Store pickup"], ["local", "Local supplier"], ["other", "Other"]];
+const kindWord = (k: string) => SUPPLIER_KINDS.find((x) => x[0] === k)?.[1] ?? "Other";
 /** Where a price comes from (the design's four). The value is what the route stores. */
 export const SOURCES: ReadonlyArray<readonly [string, string]> = [["receipt", t("Receipt")], ["shelf tag", t("Shelf tag")], ["phone quote", t("Phone quote")], ["store web listing", t("Store web listing")]];
 /** The rate lines the page lists, in the design's order. */
@@ -48,7 +52,7 @@ export function parseHash(hash: string): { tab: string; sku: string } {
   const name = get("tab") || (TABS.some((x) => x[0] === raw) ? raw : parts.find((p) => TABS.some((x) => x[0] === p)) ?? "");
   return { tab: TABS.some((x) => x[0] === name) ? name : "", sku: get("sku") };
 }
-export type Pop = "" | "PGHIST" | "PGPRICE" | "PGPROD" | "PGRATE" | "PGIMP" | "PGTARP";
+export type Pop = "" | "PGHIST" | "PGPRICE" | "PGPROD" | "PGRATE" | "PGIMP" | "PGTARP" | "PGSUP";
 export interface UiState {
   tab: string;
   filter: "all" | "stale" | "noprice";
@@ -80,6 +84,9 @@ export interface Actions {
   openAdd: (e?: unknown) => void;
   /** The standing price sheet (the emergency tarp). */
   openTarp: (e?: unknown) => void;
+  /** The supplier sheet (P-75, the kit sheet Project Materials mounts): add, or edit the supplier with this id. */
+  openSupAdd: (e?: unknown) => void;
+  openSupEdit: (id: string, e?: unknown) => void;
   openEdit: (id: string, e?: unknown) => void;
   openRate: (id: string, e?: unknown) => void;
   close: () => void;
@@ -91,7 +98,7 @@ export interface Actions {
   flag: (kind: "stale" | "unavailable") => void;
   staleReload: () => void;
   staleKeep: () => void;
-  /** The press of a control that does nothing. With no reason it says "not built yet" (the engine has no route: Suppliers, Hidden conditions, Retire, adding a product for the General
+  /** The press of a control that does nothing. With no reason it says "not built yet" (the engine has no route: Retire, adding a product for the General
    * contractor). With a reason it says why the control is off for this person: "viewing" (the Owner views as someone else) or "role" (the server's `may` says no). */
   held: (why?: HeldWhy) => void;
   /** The price import sheet (./import.ts): open it, choose the file, read it (the preview), Confirm. */
@@ -101,7 +108,7 @@ export interface Actions {
   impGo: () => void;
 }
 export const NO_ACTIONS: Actions = {
-  go: noop, retry: noop, setFilter: noop, toggleRateHist: noop, openHist: noop, openPrice: noop, openAdd: noop, openTarp: noop, openEdit: noop, openRate: noop, close: noop, setField: noop, setFields: noop,
+  go: noop, retry: noop, setFilter: noop, toggleRateHist: noop, openHist: noop, openPrice: noop, openAdd: noop, openTarp: noop, openSupAdd: noop, openSupEdit: noop, openEdit: noop, openRate: noop, close: noop, setField: noop, setFields: noop,
   save: noop, restoreRate: noop, restoreProduct: noop, flag: noop, staleReload: noop, staleKeep: noop, held: noop, openImport: noop, impPick: noop, impRead: noop, impGo: noop,
 };
 
@@ -257,11 +264,11 @@ function quiet(): Bag {
     pgOwner: false, pgSales: false, pgGc: false, pgMayPrice: false, pgSeePrice: false, pgAsOf: false, pgReady: false, pgFirst: false, pgLoading: false, pgUnavailable: false, pgRetry: noop,
     pgFirstT: "", pgFirstA: "", pgFirstGo: noop, pgTabs: [], pgIs: {}, pgAddOff: false, pgAdd: noop, pgFilters: [], pgRows: [], pgRowsAny: false, pgRowsNone: false, pgNoneT: "", pgShowAll: noop,
     pgEntered: "", pgH: {}, pgHEnter: noop, pgHRestore: noop, pgHStale: noop, pgHUnav: noop, pgHRetire: noop, pgHEdit: noop, pgP: {}, pgF: {}, pgIn: {}, pgErr: {}, pgBad: {}, pgSrcs: [],
-    pgPriceSave: noop, pgSaveLabel: t("Save"), pgBusy: false, pgOffPrice: "", pgOffProd: "", pgOffRate: "", pgOffTarp: "", pgStale: false, pgStaleReload: noop, pgStaleKeep: noop,
+    pgPriceSave: noop, pgSaveLabel: t("Save"), pgBusy: false, pgOffPrice: "", pgOffProd: "", pgOffRate: "", pgOffTarp: "", kitSheetS: false, pgStale: false, pgStaleReload: noop, pgStaleKeep: noop,
     pgPr: { edit: false, add: true, title: "", fixed: false, free: true, lineOpts: [], many: false, one: false, lineT: "", active: "true", activeT: "", unitT: "", covT: "" }, pgActTog: noop, pgProdSave: noop,
     pgRates: [], pgRateNote: "", pgR: {}, pgRateSave: noop,
     ...importBag({ may: false, held: noop, state: NO_IMPORT, open: noop, pick: noop, read: noop, go: noop, usd, day: (s) => s, off: "" }),
-    ...tabsBag({ held: noop, no: noop, chips: {}, recipe: undefined, recipeRows: [], standing: undefined, mayStanding: false, openTarp: noop, save: noop, usd, day: (s) => s, unknown: UNKNOWN }),
+    ...tabsBag({ held: noop, no: noop, sups: [], supAdd: noop, chips: {}, recipe: undefined, recipeRows: [], standing: undefined, mayStanding: false, openTarp: noop, save: noop, usd, day: (s) => s, unknown: UNKNOWN }),
   };
 }
 
@@ -294,6 +301,10 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   // as someone else still sees the block; its controls are off).
   const seePrice = !!B?.showsCosts;
   const mayPrice = seePrice && B?.may?.import === true;
+  // While the Suppliers tab is open the same key (the page's write block: Add, Edit) follows the book's `suppliers` flag, so a person with one right has no control of the other kind
+  // on its tab, and on every other tab the key is still the price right. The page's header block ("Import prices…", "+ Add product") shares the key; a press of either says the role
+  // does not change it (the server's `may` for it is off), and writes nothing.
+  const maySupplier = B?.may?.suppliers === true;
   // The page's `pgSales` draws "Prices are internal costs: you see each product's state, not its price.", the line's name as plain text (the price role draws it as a button) and the
   // "Owner only." / suppliers notes. A role that sees the prices (a Sales or Project manager the Owner granted "Sees internal costs", or one viewed as) is drawn as the price role
   // (pgSeePrice), so it is not "sales" to the page: both would draw the line name twice and say the prices are hidden above visible prices. The rate note (`sales`) is about the
@@ -397,8 +408,22 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
     },
   });
   const chips = chipsOf(lines, () => act.go("/settings"));
+  // ---- Suppliers: GET /api/suppliers when the role may list them (data.ts), else no rows (the page's own note line says who adds and edits). No MAT-4 chip: Project Materials draws none.
+  const supList: SupplierV[] = typeof data.suppliers === "object" && data.suppliers !== null ? data.suppliers.suppliers : [];
+  const sups = supList.map((s) => ({
+    name: s.name, kind: kindWord(s.kind), west: false, more: [s.phone, s.note].filter(Boolean).join(" · "), hasMore: !!(s.phone || s.note),
+    edit: (e?: unknown) => (may?.suppliers === true ? act.openSupEdit(s.id, e) : no()), editAria: `Edit ${s.name}`,
+  }));
+  const supEditing = sheet.pop === "PGSUP" && !!sheet.sel;
+  const kitSup: Bag = sheet.pop === "PGSUP" ? {
+    kitSheetS: true, kitSheetId: "P-75", kitSheetTitle: supEditing ? "Edit supplier" : "Add a supplier", kitSheetW: "width:440px", kitCloseAria: supEditing ? "Close edit supplier" : t("Close add a supplier"),
+    kitOn: { P75: true }, kitF: { sname: F.sname ?? "", phone: F.phone ?? "", note: F.note ?? "" }, kitBad: { sname: E.sname ? "true" : "false" }, kitErr: { sname: E.sname ?? "" },
+    kitIn: { sname: pin("sname"), phone: pin("phone"), note: pin("note") },
+    kitSu: { kinds: SUPPLIER_KINDS.map(([v, label]) => ({ label, pressed: F.kind === v ? "true" : "false", pick: () => act.setField("kind", v) })), label: busy ? t("Saving…") : t("Save") },
+    kitSuSave: act.save, kitOffHold: busy || !online, kitOffLine: msgOf("PGSUP", "Saving a supplier"),
+  } : {};
   const tabsPart = tabsBag({
-    held: act.held, no, chips, recipe: B?.recipe, recipeRows: rows, standing: data.standing, mayStanding: may?.standing === true, openTarp: act.openTarp, save: act.save,
+    held: act.held, no, sups, supAdd: may?.suppliers === true ? act.openSupAdd : no, chips, recipe: B?.recipe, recipeRows: rows, standing: data.standing, mayStanding: may?.standing === true, openTarp: act.openTarp, save: act.save,
     usd, day: (iso) => dayOf(iso, zone), unknown: UNKNOWN,
   });
   // Adding a product is held for the General contractor (engine gap); anyone else the server's `may` refuses is told so.
@@ -409,7 +434,7 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   });
 
   return {
-    pgOwner: owner, pgSales: salesView, pgGc: gc, pgMayPrice: mayPrice, pgSeePrice: seePrice, pgAsOf: false, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry,
+    pgOwner: owner, pgSales: salesView, pgGc: gc, pgMayPrice: tab === "suppliers" ? maySupplier : mayPrice, pgSeePrice: seePrice, pgAsOf: false, pgReady: pn.ready, pgFirst: pn.first, pgLoading: pn.loading, pgUnavailable: pn.unavailable, pgRetry: act.retry,
     pgFirstT: may?.add === true ? t("No products yet. Add one for each recipe line.") : t("No products yet."), pgFirstA: t("Add product"), pgFirstGo: may?.add === true ? act.openAdd : addOff,
     pgTabs: tabs.map((x) => ({ label: x[1], href: `#tab=${x[0]}`, cur: x[0] === tab ? "page" : null })), pgIs: is,
     pgAddOff: allHave, pgAdd: may?.add === true ? act.openAdd : addOff,
@@ -441,7 +466,7 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
       propose: false, go: busy ? t("Saving…") : t("Save"),
     } : {},
     pgRateSave: act.save,
-    ...imp, ...tabsPart,
+    ...imp, ...tabsPart, ...kitSup,
     shp: { PGHIST: sheet.pop === "PGHIST", PGPRICE: sheet.pop === "PGPRICE", PGPROD: sheet.pop === "PGPROD", PGRATE: sheet.pop === "PGRATE", PGIMP: sheet.pop === "PGIMP" && may?.import === true, PGTARP: sheet.pop === "PGTARP" && may?.standing === true },
     shCloseBtn: act.close, shScrim: act.close, shPageOk: true, shPageDenied: false,
   };

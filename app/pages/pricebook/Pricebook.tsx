@@ -2,9 +2,10 @@
 // lines (./data.ts), as A29's Lead page is. The shell's own values come from the office layout's bag. What the person does here calls the real routes (./writes.ts); every
 // write is gated by the server's `may` for that line, and by nothing the page works out from the role. The Owner viewing as someone else changes nothing.
 // Fragments (#tab=…, #rates, #suppliers, #sku=…) are read after mount, so the server's first render and the browser's first render are the same (hydration).
-// The price import sheet is ./import.ts (the file is read here and posted by its two writes). The Recipe list and the standing price are ./tabs.ts. Held (open item "A43b engine gap"): the Suppliers tab, the hidden-conditions read, Retire, adding a product for the
+// The price import sheet is ./import.ts (the file is read here and posted by its two writes). The Recipe list, the standing price and the Suppliers rows are ./tabs.ts. The Suppliers tab is live: Add and Edit are the P-75 kit sheet, mounted as Project Materials mounts it (below),
+// over POST and PATCH /api/suppliers. The hidden-conditions tab is the PRC-10 chips and the tarp, live. Held (open item "A43b engine gap"): Retire, adding a product for the
 // General contractor. Their controls say "not built yet" and change nothing.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
@@ -18,11 +19,25 @@ import { type Actions, type HeldWhy, NO_SHEET, usd, NO_UI, parseHash, pricebookB
 import { usePricebookData } from "./data";
 import { confirmEnd, confirmImport, NO_IMPORT, previewImport, type ImportState } from "./import";
 import { TARP_LABEL, tarpOf } from "./tabs";
-import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, isStale, pitchOf, refusalText, restoreProduct, restoreRate, setRate, setStanding, type Done, type Gate } from "./writes";
+import { addProduct, addSupplier, dollarsOf, editProduct, editSupplier, enterPrice, flagProduct, isStale, pitchOf, refusalText, restoreProduct, restoreRate, setRate, setStanding, type Done, type Gate } from "./writes";
 import { t, tp } from "./words";
 import { StatusLine } from "../../ui/StatusLine";
 
-const FOCUS: Record<string, string> = { PGHIST: "pg-hist-h", PGPRICE: "pg-f-price", PGPROD: "pg-f-name", PGRATE: "pg-f-value", PGIMP: "pg-imp-h", PGTARP: "pg-f-amount" };
+// The kit sheet P-75 (Add a supplier) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx), which also holds the design's sample text for other sheets, so it loads on
+// demand, when the sheet opens, and not with the route (client-bundle.test.ts reads static imports only). Mounted as Project Materials mounts it (materials/Materials.tsx).
+const KitSheets = lazy(() =>
+  import("../../ui/generated/_shell/Sheets").then((m) => ({
+    default: function KitSheets({ v }: { v: Bag }) {
+      useEffect(() => {
+        syncModal(false);
+        document.getElementById("kit-sheet-s-h")?.focus();
+      }, []);
+      return <>{m.Sheets(v)}</>;
+    },
+  })),
+);
+
+const FOCUS: Record<string, string> = { PGSUP: "kit-sheet-s-h", PGHIST: "pg-hist-h", PGPRICE: "pg-f-price", PGPROD: "pg-f-name", PGRATE: "pg-f-value", PGIMP: "pg-imp-h", PGTARP: "pg-f-amount" };
 
 /** A modal box drawn by this page: focus on its heading, Tab kept inside, Escape closes. */
 function Box({ id, title, close, closeAria, children }: { id: string; title: string; close: () => void; closeAria: string; children: ReactNode }) {
@@ -181,6 +196,11 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
         const empty = typeof b === "string" ? [] : b.lines.filter((l) => !l.products.some((p) => p.active));
         open("PGPROD", "", { line: empty.length === 1 ? empty[0]!.key : "", unit: empty.length === 1 ? empty[0]!.packageUnit : "", name: "", sku: "", cov: "", covFrom: "", active: "true" }, e);
       },
+      openSupAdd: (e) => open("PGSUP", "", { sname: "", kind: "menards", phone: "", note: "" }, e),
+      openSupEdit: (id, e) => {
+        const s = typeof dataRef.current.suppliers === "object" ? dataRef.current.suppliers.suppliers.find((x) => x.id === id) : undefined;
+        if (s) open("PGSUP", id, { sname: s.name, kind: s.kind, phone: s.phone ?? "", note: s.note ?? "" }, e);
+      },
       openTarp: (e) => {
         const now = tarpOf(dataRef.current.standing);
         open("PGTARP", "", { amount: now?.state === "set" && now.price !== null ? now.price : "", covers: now?.note ?? "" }, e);
@@ -223,6 +243,8 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
         setSheet((x) => ({ ...x, busy: true }));
         void fresh().then((d) => {
           const r = typeof d.book === "string" ? null : rowsOf(d.book, timeZone).find((y) => y.id === s.sel);
+          const sup = s.pop === "PGSUP" && typeof d.suppliers === "object" ? d.suppliers.suppliers.find((y) => y.id === s.sel) : undefined;
+          if (sup) return setSheet((x) => ({ ...x, busy: false, stale: false, staleOk: true, E: {}, msg: "", F: { ...x.F, sname: sup.name, kind: sup.kind, phone: sup.phone ?? "", note: sup.note ?? "" } }));
           setSheet((x) => ({ ...x, busy: false, stale: false, staleOk: true, E: {}, msg: "", F: r?.p ? { ...x.F, name: r.p.name, sku: r.p.sku ?? "", active: r.p.active ? "true" : "false" } : x.F }));
         });
       },
@@ -341,6 +363,22 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
         done = tp("Product added: {1}", name);
         call = addProduct(fetch, gateRef.current, { recipeLine: line!.key, packageUnit: line!.packageUnit, name, sku: F.sku ?? "", coverage: cov, coverageSource: F.covFrom ?? "", key: key.current });
       }
+    } else if (s.pop === "PGSUP") {
+      // Project Materials' rule (materials/save.ts addSupplier): a name is required, and a name another supplier already has (case aside) is refused. An edit leaves its own name alone.
+      const name = (F.sname ?? "").trim();
+      if (!name) return fail({ sname: "Enter the supplier’s name." });
+      const all = typeof d.suppliers === "object" ? d.suppliers.suppliers : [];
+      if (all.some((x) => x.id !== s.sel && x.name.toLowerCase() === name.toLowerCase())) return fail({ sname: "A supplier with this name exists." });
+      const kind = F.kind || "other";
+      if (s.sel) {
+        const cur = all.find((x) => x.id === s.sel);
+        if (!cur) return fail({}, t("This changed since you opened it. Reload to see it, then try again."));
+        done = `Supplier saved: ${name}`;
+        call = editSupplier(fetch, gateRef.current, { id: cur.id, revision: cur.revision, name, kind, phone: F.phone ?? "", note: F.note ?? "" });
+      } else {
+        done = tp("Supplier added: {1}.", name);
+        call = addSupplier(fetch, gateRef.current, { name, kind, phone: F.phone ?? "", note: F.note ?? "", key: key.current });
+      }
     } else if (s.pop === "PGRATE") {
       const l = typeof d.rates === "string" ? null : d.rates.lines.find((x) => x.id === s.sel);
       if (!l) return;
@@ -378,8 +416,10 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
 
   // A dialog sheet is modal: Tab stays inside, the page behind is inert, Escape closes it (not while this page's own box is on top).
   const pop = sheet.pop;
+  // The supplier sheet's stale box (its own dialog over the kit sheet, whose built-in stale text is a design sample) has its own Escape.
+  const supStale = pop === "PGSUP" && sheet.stale;
   useEffect(() => {
-    if (!pop || ask) return undefined;
+    if (!pop || ask || supStale) return undefined;
     syncModal(false);
     setTimeout(() => document.getElementById(FOCUS[pop] ?? "")?.focus(), 0);
     const keyDown = (e: KeyboardEvent) => {
@@ -391,7 +431,7 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
       document.removeEventListener("keydown", keyDown);
       setTimeout(() => syncModal(false), 0);
     };
-  }, [pop, ask, closeSheet]);
+  }, [pop, ask, supStale, closeSheet]);
 
   const v = useMemo(
     () => pricebookBag({ role, timeZone, data, ui, sheet, imp, act, online, office, viewing: seeing }),
@@ -428,6 +468,22 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
       {Page(v)}
       {host ? createPortal(<>{PageAfter(v)}</>, host) : null}
       {host ? createPortal(<>
+      {v.kitSheetS ? (
+        <div data-sh-words style={{ display: "contents" }}>
+          <Suspense fallback={null}>
+            <KitSheets v={v} />
+          </Suspense>
+        </div>
+      ) : null}
+      {supStale ? (
+        <Box id="pg-sup-stale" title={t("This changed since you opened it.")} close={() => setSheet((x) => ({ ...x, stale: false }))} closeAria="Close">
+          <p className="kit-refuse" role="alert">{t("This changed since you opened it. Reload to see it, then try again.")}</p>
+          <div className="sh-acts">
+            <button type="button" id="pg-sup-stale-reload" className="sv-btn sv-pri sv-f" disabled={sheet.busy} onClick={v.pgStaleReload as () => void}>Reload latest</button>
+            <button type="button" className="sv-btn sv-f" disabled={sheet.busy} onClick={v.pgStaleKeep as () => void}>Keep my text</button>
+          </div>
+        </Box>
+      ) : null}
       {ask?.kind === "restore" ? (
         <Box id="pg-ask-restore" title={tp("Restore the default · {1}", line)} close={closeAsk} closeAria={t("Close restore the default")}>
           {askErr ? <p className="kit-refuse" role="alert">{askErr}</p> : null}

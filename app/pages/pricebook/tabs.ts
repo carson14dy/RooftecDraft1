@@ -3,8 +3,8 @@
 //   * Recipe: live and read-only. The recipe of GET /api/pricebook (the engine has no recipe write route), one row per line with the line's active product and coverage.
 //     The design's "Ordered" figure comes from a job (P-1036); the price book has none, so that column is a dash, never 0.
 //   * Hidden conditions and standing price: the standing price is live (GET and POST /api/pricebook/standing-prices, Owner/Admin: the book's `may.standing`). The board draws
-//     one, "Emergency tarp": its amount is the price, "What it covers" the note. Other labels have no place on the board. The hidden-conditions list has no engine read: held.
-//   * Suppliers: held (decision 3, the open item "A43b engine gap": no suppliers route). The list is empty and every control says the "not built yet" toast.
+//     one, "Emergency tarp": its amount is the price, "What it covers" the note. Other labels have no place on the board. The hidden-conditions tab is the PRC-10 setting chips and the tarp, both live.
+//   * Suppliers: live. The list is GET /api/suppliers (read only when the book's `may.suppliersRead` is true); Add and Edit are the P-75 sheet (bag.ts) over POST and PATCH /api/suppliers.
 //   * PG-HIST: live. A product's last ten events, newest first, from GET /api/pricebook (`history`, only for a role that sees supplier prices).
 import type { Bag } from "../../ui/runtime";
 import type { BookMay, Load, RecipeV, StandingV } from "./data";
@@ -62,6 +62,10 @@ export interface HeldTabsInput {
   /** The press of a control this person may not use: it says why (the Owner viewing as someone else, or the server's `may`). */
   no: () => void;
   chips: Bag;
+  /** The suppliers rows as the page draws them (bag.ts builds them from GET /api/suppliers; none when the role may not list them). */
+  sups: Array<Record<string, unknown>>;
+  /** Add a supplier (the sheet opens, or the press says why it does not). */
+  supAdd: () => void;
   /** The recipe of the book (absent while the book is not read). */
   recipe: RecipeV | undefined;
   /** One per recipe line with its product, as bag.ts builds them for the Products tab. */
@@ -105,6 +109,6 @@ export function tabsBag(i: HeldTabsInput): Bag {
     pgTarp: set ? { has: true, t: i.usd(tarp!.price!), covers: tarp!.note ?? "", m: i.day(tarp!.enteredAt) }
       : failed ? { has: true, t: i.unknown, covers: t("the standing price could not be read"), m: t("reload to try again") } : { has: false },
     pgTarpNone: !set && !failed, pgTarpOpen: !i.mayStanding ? i.no : failed ? i.held : i.openTarp, pgTarpLabel: set ? t("Change the standing price…") : t("Set the standing price…"), pgTarpSave: i.save,
-    pgSups: [], pgSupAdd: i.held, kitChips: i.chips,
+    pgSups: i.sups, pgSupAdd: i.supAdd, kitChips: i.chips,
   };
 }

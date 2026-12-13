@@ -1240,7 +1240,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="pg-acts"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgRevGo}}">Draft the request…</button><button type="button" class="kit-act sv-f" aria-haspopup="dialog" aria-describedby="pg-rev-why" disabled="{{pgResOff}}" onClick="{{pgResGo}}">Log the result…</button></div>
 <sc-if value="{{pgResWhy}}" hint-placeholder-val="{{true}}"><p id="pg-rev-why" class="pg-why">{{pgResWhy}}</p></sc-if></li>
 <li class="pg-swrow"><div><p class="pg-lt"><b>Watch this address for storms</b></p><p class="kit-p">{{pgStormLine}}</p><sc-if value="{{pgOffline}}" hint-placeholder-val="{{false}}"><span class="sh-off">Needs a connection</span></sc-if></div>
-<button type="button" class="rt-sw sv-f" role="switch" aria-checked="{{pgStormOn}}" aria-label="Watch 3310 S Juniper Ln for storms" disabled="{{pgOffline}}" onClick="{{pgStormGo}}"></button></li>
+<button type="button" class="rt-sw sv-f" role="switch" aria-checked="{{pgStormOn}}" aria-label="{{pgWatchLabel}}" disabled="{{pgOffline}}" onClick="{{pgStormGo}}"></button></li>
 </ul>
 </sc-if>
 <sc-if value="{{pgFuDeny}}" hint-placeholder-val="{{false}}"><p class="kit-p pg-line">{{pgFuNote}}</p></sc-if>
@@ -8760,7 +8760,7 @@ const job = st.kitJob || PAGE.defaultJob, pn = this.shPanel(), offline = this.sh
 const set = (o) => this.setState({ pgF: Object.assign({}, S().pgF, o), pgE: Object.assign({}, S().pgE, Object.keys(o).reduce((m, k) => Object.assign(m, { [k]: '' }), {})), shDirty: true });
 const inF = (k) => (e) => set({ [k]: e && e.target ? e.target.value : '' });
 const base = { pgFull: false, pgNotStarted: job === 'P-1036', pgP: job, pgProdHref: 'Project-Production.dc.html#job=' + job,
-pgAsOfText: 'As of 10:12 am', pgStaleLine: 'Carson changed this at 10:09 am. Reload to see it, then try again.', pgPayHref: 'Project-Payments.dc.html#job=' + job + '&s=ledger', pgTrioTitle: 'Three separate facts · P-1032', pgWkTitle: 'Record the walkthrough · P-1032', pgRvTitle: 'Draft the review request · P-1032', pgClTitle: 'Close the job · P-1032', pgRvTo: 'Lee Novak · (605) 555-0132', pgCertNote: 'Carson generates and sends the certificate and the warranty.', pgFuNote: 'Carson, Allen and Sales run the customer follow-up.', pgCallTitle: 'Call Lee one week after the walk',
+pgAsOfText: 'As of 10:12 am', pgStaleLine: 'Carson changed this at 10:09 am. Reload to see it, then try again.', pgPayHref: 'Project-Payments.dc.html#job=' + job + '&s=ledger', pgTrioTitle: 'Three separate facts · P-1032', pgWkTitle: 'Record the walkthrough · P-1032', pgRvTitle: 'Draft the review request · P-1032', pgClTitle: 'Close the job · P-1032', pgRvTo: 'Lee Novak · (605) 555-0132', pgCertNote: 'Carson generates and sends the certificate and the warranty.', pgFuNote: 'Carson, Allen and Sales run the customer follow-up.', pgCallTitle: 'Call Lee one week after the walk', pgWatchLabel: 'Watch 3310 S Juniper Ln for storms',
 pgNsCards: [['Three separate facts', 'trio'], ['Checklist', 'checklist'], ['Stage photos', 'photos'], ['Punch list', 'punch'], ['Documents', 'documents'], ['Warranty pack', 'warranty'], ['Follow-up', 'followup']].slice(1).map((c) => ({ t: c[0], s: c[1] })) };
 if (job !== 'P-1032') return base;
 const m = this.pgModel(), J = m.J, stamp = this.pgStamp(), init = me.init;

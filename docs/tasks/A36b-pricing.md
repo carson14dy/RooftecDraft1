@@ -8,7 +8,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Approved | Carson DeYoung approved the plan (2026-11-06); the coordinator started this lane (2026-12-13). |
 | Tier | L (money, roles, schema-adjacent). |
 | Goal | A priced change order is written from an open, matching change request, in one transaction with its event. The changed-prices list is served with hidden costs withheld. |
-| Branch | `claude/a36b-pricing`. PR 215, stacked on PR 214. |
+| Branch | `claude/a36b-pricing`. PR 215, based on main after PR 214 merged. |
 | Files | `server/quotes.ts` quote-version route (`changeRequestId`, `rateOrigins` moved to module level, `versionChangedPrices`); `server/change-orders.ts` (the changed-prices route); `server/change-requests.ts` (`assertPriceable`, `recordPriced`, notices); `server/notifications.ts`; `packages/domain/src/changed-prices.ts`; `app/shell/notice-labels.ts`; `public/words/en.json`, `public/words/es.json`; `tests/integration/a36b-pricing.test.ts`; `docs/changes/2026-12-13-a36b-pricing.md`; `docs/tasks/A36b-pricing.md`; `CURRENT_STATE.md`; `docs/brain-inbox/2026-12-13-a36b-pricing.md`. |
 | Migration | None. Migration 026 unchanged. |
 | Effort | Not measured |

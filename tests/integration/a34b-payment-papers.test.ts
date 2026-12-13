@@ -76,6 +76,29 @@ describe.skipIf(!hasDatabase)("A34b: payment papers from the templates", () => {
     });
   }
 
+  // FX09-b1 (fixtures/golden/fx09-installments.json): $3,000 settled, then a $500 refund: collected 2,500, outstanding 7,500 on a
+  // $10,000 contract. A $100 credit memo then prints balance before $7,500.00 and after $7,400.00, the ledger's own figures.
+  for (const language of ["en", "es"] as const) {
+    it(`${language}: the credit memo's printed balances equal the ledger figures after a refund (FX09-b1)`, async () => {
+      const e = await job(language);
+      const inv = await invoice(w, e.agreementId, "deposit");
+      expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+      const first = await pay(w, e.agreementId, settled("3000.00", "deposit", await localDay(w)));
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const refund = await pay(w, e.agreementId, { kind: "refund", amount: "500.00", relatesTo: first.body.payment.id, payerType: "homeowner", occurredOn: await localDay(w) });
+      expect(refund.status, JSON.stringify(refund.body)).toBe(201);
+      const page = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/payments`);
+      expect(page.body.summary).toMatchObject({ collected: "2500.00", outstanding: "7500.00" });
+      const memo = await w.request(w.ownerA, "POST", `/api/payment-documents/${inv.body.document.id}/credit-memos`, { idempotencyKey: key("credit"), amount: "100.00", reason: "Goodwill adjustment" });
+      expect(memo.status, JSON.stringify(memo.body)).toBe(201);
+      const printed = (await row(memo.body.document.id)).printed_text!;
+      expect(printed).toContain("$7,500.00");
+      expect(printed).toContain("$7,400.00");
+      expect(printed).not.toContain("unknown");
+      expect(printed).not.toContain("desconocido");
+    });
+  }
+
   it("replay after the sale's language changed returns the stored bytes and language", async () => {
     const e = await job("en");
     const k = key("inv");

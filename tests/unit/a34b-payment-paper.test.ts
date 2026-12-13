@@ -321,3 +321,43 @@ describe("A34b payment paper: what prints", () => {
     expect(paper("invoice", "en", FULL).lines.find((l) => l.text === "Amount due now: $2,775.00")?.bold).toBe(true);
   });
 });
+
+describe("A34b payment paper: the free-text last resort prints nothing internal", () => {
+  const TAINT = "Simulated MNY-7 text";
+  // Mirrors withoutFreeText in server/payment-documents.ts (not exported): every free-text field becomes the not-set wording.
+  function blank<T extends PaymentDocument | PaymentPaperFacts>(value: T, notSet: string): T {
+    const out: Record<string, unknown> = { ...value };
+    for (const k of ["customer", "property", "dueUpon", "reason"]) if (typeof out[k] === "string") out[k] = notSet;
+    if (typeof out.tender === "string") out.tender = notSet;
+    if (out.contractor !== undefined && out.contractor !== null) {
+      out.contractor = Object.fromEntries(Object.entries(out.contractor).map(([k, v]) => [k, typeof v === "string" ? notSet : v]));
+    }
+    for (const k of ["companyName", "companyPhone", "companyEmail", "payerName", "propertyAddress"]) if (k in out) out[k] = null;
+    return out as T;
+  }
+  const dirty = (): Record<PaymentPaperKind, PaymentDocument> => {
+    const t = e(TAINT);
+    const s = { legalName: t, address: t, cityLicense: t, exciseLicense: t };
+    return {
+      invoice: buildInvoice({ s49: s, customer: t, property: t, issuedDay: "2027-06-01", installment: "progress", dueUpon: t, contract: 925_000n, paidToDate: 92_500n, dueNow: 277_500n, lienWaiver: "progress" }),
+      receipt: buildReceipt({ s49: s, customer: t, property: t, payment: { amount: 92_500n, receivedOn: "2027-06-02", tender: t, installment: "deposit" }, paidToDate: 92_500n, remaining: 832_500n }),
+      credit_memo: buildCreditMemo({ s49: s, customer: t, issuedDay: "2027-06-03", invoiceRef: { issuedOn: "2027-06-01", installment: "progress" }, amount: 10_000n, reason: t }),
+    };
+  };
+  const dirtyFacts: PaymentPaperFacts = { ...FULL, companyName: TAINT, companyPhone: TAINT, companyEmail: TAINT, payerName: TAINT, propertyAddress: TAINT };
+  for (const kind of KINDS) {
+    for (const language of LANGS) {
+      it(`${kind} ${language}: with every free-text field not set, nothing says "simulated" or names a constant ID`, () => {
+        const notSet = language === "es" ? "no definido" : "not set";
+        const doc = dirty()[kind];
+        const raw = paymentPaper({ kind, language, document: doc, facts: dirtyFacts, hash });
+        expect(raw.printedText).toMatch(/simulated/i); // the blanking below is what removes it
+        const p = paymentPaper({ kind, language, document: blank(doc, notSet), facts: blank(dirtyFacts, notSet), hash });
+        expect(p.printedText).not.toMatch(/simulated/i);
+        expect(p.printedText).not.toMatch(/(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/);
+        expect(p.printedText).toContain(notSet);
+        expect(fingerprintMatches(p.printedText, p.fingerprint, hash)).toBe(true);
+      });
+    }
+  }
+});

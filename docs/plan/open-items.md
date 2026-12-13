@@ -351,7 +351,7 @@ A43 (2026-12-09):
 - Unsigned payment-reminder constants (A34a, 2026-12-10): the cadence of 7, 21 and 45 days after the due point, the cap of three and the send hours of 8 a.m. to 8 p.m. Central (draft D21; question 57) have no line in `docs/spec/constants.md`. The engine reports the next reminder day as "not set", makes no draft by itself, and nothing caps hand-drafted reminders meanwhile. Carson signs them as constants. (Calls and texts generally run 8 a.m. to 9 p.m., D11: a different rule, no conflict.) A34 hours (D11, plan 1.4e): no constant is signed for the 8 a.m. to 9 p.m. hand-over window, so "Send by text" checks no hour meanwhile; Carson signs the hours as a constant.
 - Hand-over hours (A38a, 2026-12-10; D11): the 8 a.m. to 9 p.m. window for a text or an email handed over to a customer has no line in `docs/spec/constants.md` and is not built: a delivery by SMS or email may be handed off at any hour. Unsigned and unbuilt; Carson signs the constant, then a later task adds the check to the handoff.
 - Storm refund constant (A33a, 2026-12-10): the storm-job refund period of SDCL 37-24-51 has no line in `docs/spec/constants.md`, so the storm refund target reads "not set" and only the provisional tenth-business-day date shows. Carson signs the constant.
-- A34b must not print the two invoice sentences that offer a pay link ("Pay now (bank or card) through the pay link" and its mortgage-company twin) until A38b switches the payment service on.
+- A34b keeps the two invoice sentences that offer a pay link out of the papers (they never print; A34b, 2026-12-13) ("Pay now (bank or card) through the pay link" and its mortgage-company twin) until A38b switches the payment service on.
 - (A31a screen) The word key `app.returned` is shared by the Quote page's status pill and A35's materials count tile; its Spanish is main's "Devueltas", so a single returned quote version reads "Devueltas". A separate key would give "Devuelta".
 - (A31a screen) `a27b-pipeline.spec.ts` and `a28-project.spec.ts` forbid the design's sample time "10:12" and fail when the run crosses 10:12 am on the live clock (seen 2026-12-10); the check should use a fixed clock or a time the clock cannot print.
 - (A31a screen) On A28's frame the Estimator now sees all eight job tabs, Payments included, because the design draws every tab for every role (A28's open question on hiding tabs a role cannot open); `design-cream-7` records it.
@@ -411,7 +411,7 @@ Pre-existing, another lane's file (not changed): `app/routes/pipeline.tsx` reads
 - **A General contractor with a stored Payments Read (Carson):** sees receivables for every job, not only assigned ones, as the payments read does.
 - **Accrual CPA export (Carson and the CPA):** invoices as receivables and the deposit liability are not built; the export is a cash ledger.
 - **Receivable per installment (Carson):** the report shows each invoiced installment's own unpaid balance. `ledgerSummary.receivable` is cumulative, so the two differ when a later installment is paid before an earlier invoiced one (final paid, deposit unpaid: the report shows the deposit owed, the ledger 0).
-- **A34b:** PR 153 (A34c, 2026-12-12) changed no ledger, payment server or migration file, so the invoice marker R1 reads (a `payment_document` of kind `invoice`) is unchanged. If the payment papers later change it, R1 is revisited.
+- **A34b:** PR 153 (A34c, 2026-12-12) changed no ledger, payment server or migration file, so the invoice marker R1 reads (a `payment_document` of kind `invoice`) is unchanged. A34b (2026-12-13) leaves R1 unchanged too: invoices stay `payment_document` kind `invoice`, and R1 is revisited only if a later task changes that.
 - **Margin's excise line (CPA):** MNY-4 says profit is reported net of the excise; COM-6 says the excise does not come off before the commission's profit. The margin report follows MNY-4.
 - **Overhead in margin (Carson):** the report takes overhead (PRC-5 % of direct cost) off the margin as the brief reads it; `realizedMargin` (`packages/domain/src/costs.ts:151`) and the plan's test name only the excise. With MNY-4 set and PRC-5 unset the report stays unknown where `realizedMargin` would give a figure.
 - **Excise base (CPA):** the margin's excise is the MNY-4 rate times the contract; the setting's `includeInBase` is not read yet.
@@ -489,3 +489,15 @@ Open items (for Carson unless noted):
 - **Job picker (coordinator):** the fix sheet offers the open jobs `GET /api/projects` lists; the server takes any job that is not deleted, so a fix on a retired job cannot be logged from the board.
 - **Refusal wording (Carson):** a field refusal shows the server's English text, with internal names such as `checkedOn`, also in Español.
 - **Settings Words pane (settings lane):** a search for "paper" no longer shows a paperwork row in the first 25 matches (the pane lists 25 sorted by key); the A50 test now searches by a paperwork row's wording.
+
+## A34b (2026-12-13)
+
+Open items from the payment papers (docs/tasks/A34b.md, PR 199). Carson decides; the build stays as recorded.
+
+- **Company phone at receipt time (Carson):** a receipt made while the company has no phone prints "not set". Or should it refuse, as the agreement does (A33b1)?
+- **Spanish money papers (Carson):** papers of record with "(pendiente de abogado)", or practice copies only. The Spanish link refusal (`refuseSpanishPapers`) stays until answered.
+- **Text and email carrying the link (Carson):** for a Spanish paper, the text or email stays English plain text.
+- **Unknown cancellation clock (Carson):** an unknown clock still prints "does not end your right to cancel".
+- **Spanish fill words and date format (Carson):** who signs them off ("no definido", the date format).
+- **Payment reminder and credit memo Part B (Carson):** both stay out of A34b.
+- **Credit memo balance-before clamp (coordinator, NIT):** an earlier overpayment clamps to $0.00 in the balance before; `refundFollows` carries it. Left as is.

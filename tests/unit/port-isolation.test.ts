@@ -80,6 +80,8 @@ const LET_IN_REPORTS: Record<string, readonly string[]> = {
 /** A32: the Document page draws the whole generated Document board (a bare board has no page/after split), by exact file and only from the one file that draws it. */
 const LET_IN_DOCUMENT: Record<string, readonly string[]> = {
   "app/pages/document/Document.tsx": ["app/ui/generated/Document"],
+  // A38: the customer link page draws the whole generated Customer-Link board, from the one file that draws it.
+  "app/pages/customer-link/CustomerLink.tsx": ["app/ui/generated/Customer-Link"],
 };
 const FORBIDDEN = [/app\/ui\/legacy\b/, /(^|\/)legacy\/[^"']*\.logic/, /fixtures\/canvas\b/, /(^|\/)ui\/dc(\.ts)?$/, /^draft(\/|$)/, /ui\/generated\b/, /^app\/sample(\/|$)/];
 

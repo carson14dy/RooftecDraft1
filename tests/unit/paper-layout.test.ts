@@ -17,9 +17,10 @@ describe("the paper layout (A8a, app/routes/_paper.tsx)", () => {
     // After the phones' layout and before the old public screens: tree 3 of plan 1.1.
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeGreaterThan(routes.indexOf("old-screens-phone"));
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeLessThan(routes.indexOf("old-screens-public"));
-    // The customer's link page stays an old screen until A34; sign in and set password are no longer old screens.
+    // The customer's link page is no old screen since A38 (its own route module, outside every layout); sign in and set password are no longer old screens either.
     const old = routes.slice(routes.indexOf("old-screens-public"));
-    expect(old).toContain('route("l", "routes/link.tsx")');
+    expect(routes).toContain('route("l", "routes/customer-link.tsx")');
+    expect(old).not.toContain('route("l"');
     expect(old).not.toMatch(/sign-in|set-password|routes\/index/);
     // Nothing else is in the paper layout.
     expect([...routes.slice(routes.indexOf('layout("routes/_paper.tsx"')).split("\n")[0]!.matchAll(/route\("([^"]+)"/g)].map((m) => m[1])).toEqual(["sign-in", "set-password"]);

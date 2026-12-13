@@ -58,6 +58,7 @@ import {
 } from "@rooftec/domain";
 
 import { type Auth, resolveActor } from "./auth";
+import { assertPriceable, recordPriced } from "./change-requests";
 import { type DefaultsAsOf, type SettingsFor } from "./settings";
 import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
 import { jobScopeFor } from "./job-scope";
@@ -194,6 +195,8 @@ interface ChangeOrderRequest {
   readonly reason: string;
   readonly midInstall: boolean;
   readonly lines: readonly { text: string; cents: Cents }[];
+  /** A36b: the change request this version prices. Present only then, so every other request keeps the fingerprint it always had. */
+  readonly changeRequestId?: string;
 }
 
 const CHANGE_LINES_MAX = 50;
@@ -216,7 +219,8 @@ function parseChangeOrder(raw: unknown): ChangeOrderRequest {
     text: line(l, "text", 500, `changeOrder.lines[${i}].text`),
     cents: signedCents(obj(l).amount, `changeOrder.lines[${i}].amount`),
   }));
-  return { kind, reason, midInstall: o.midInstall === true, lines };
+  if (o.changeRequestId !== undefined && !isUuid(o.changeRequestId)) throw new HttpError(400, "invalid", "changeOrder.changeRequestId must be a change request id.");
+  return { kind, reason, midInstall: o.midInstall === true, lines, ...(o.changeRequestId === undefined ? {} : { changeRequestId: (o.changeRequestId as string).toLowerCase() }) };
 }
 
 /** A version request, validated and normalised: the same request always has the same fingerprint. */
@@ -550,6 +554,55 @@ export async function projectHasAcceptedVersion(c: pg.PoolClient, projectId: str
 
 // ---------- the routes ----------
 
+/**
+ * Who set the custom price in use on a version, and when (A31a): the latest custom_rate_visible row per line at or before the version's
+ * preparation, named, and only when that row's value is the one frozen on the version (a later or unmatched row names nobody).
+ */
+export async function rateOrigins(c: pg.PoolClient, snapshot: QuoteSnapshot, versionId: string): Promise<Record<string, Origin>> {
+  const { rows } = await c.query<{ constant_id: string; value_after: string | null; created_at: Date; name: string | null }>(
+    `select r.constant_id, r.value_after, r.created_at, (select n.name from company_member_names() n where n.user_id = r.created_by) as name
+       from (select distinct on (constant_id) * from custom_rate_visible where created_at <= (select created_at from estimate_version where id = $1) order by constant_id, seq desc) r`,
+    [versionId],
+  );
+  const s = snapshot.settings;
+  const band = s.laborRates.schedule.firstBandUpper;
+  const matches = (id: string, v: string): boolean => {
+    try {
+      switch (id) {
+        case "PRC-1": return dollars(v) === s.basePerSquare.cash;
+        case "PRC-2": return dollars(v) === s.basePerSquare.insurance;
+        case "LAB-1": return dollars(v) === s.laborRates.perSquare;
+        case "LAB-3": return dollars(v) === s.laborRates.addOnPerSquare;
+        case "LAB-2": return Number(v) === Number(s.laborRates.schedule.threshold);
+        case "LAB-4": {
+          const b = JSON.parse(v) as { rise: string; inclusive: boolean };
+          return band !== null && Number(b.rise) === Number(band.rise) && b.inclusive === band.inclusive;
+        }
+        default: return false;
+      }
+    } catch {
+      return false;
+    }
+  };
+  return Object.fromEntries(rows.filter((r) => r.value_after !== null && matches(r.constant_id, r.value_after)).map((r) => [r.constant_id, { by: r.name, at: r.created_at.toISOString() }]));
+}
+
+/**
+ * Every price on a version that differs from its default (P-84), as the Approve sheet reads it: the same data the quote detail carries, derived
+ * from the version's frozen snapshot, the defaults as of its preparation and the custom-price history. Costs are not yet withheld here.
+ */
+export async function versionChangedPrices(c: pg.PoolClient, defaultsFor: DefaultsAsOf, versionId: string) {
+  const v = await getVersion(c, versionId);
+  const { rows } = await c.query<{ snapshot_json: string }>("select snapshot_json from estimate_version where id = $1", [versionId]);
+  const snapshot = snapshotFromCanonical(rows[0]!.snapshot_json);
+  return changedPrices({
+    snapshot,
+    defaults: await defaultsFor(c, versionId),
+    rateOrigins: await rateOrigins(c, snapshot, versionId),
+    prepared: { by: v.prepared_name, at: v.created_at.toISOString() },
+  });
+}
+
 export function registerQuoteRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor; defaultsFor: DefaultsAsOf; db: pg.Pool; auth: Auth }): void {
   const { settingsFor, defaultsFor, db, auth } = options;
 
@@ -647,6 +700,10 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if ((r.laborOverrides.length > 0 || r.steepAddOns.length > 0 || r.overheadOverride !== null) && !can(actor, "cost.read")) {
       throw new HttpError(403, "forbidden", "Labor overrides, steep add-ons and overhead overrides need permission to see internal costs.");
     }
+    // A36b: pricing a change request is the Owner's or an Admin's alone, even for the Estimator who may prepare a plain change order (T15).
+    if (r.changeOrder?.changeRequestId !== undefined && actor.role !== "owner_admin") {
+      throw new HttpError(403, "forbidden", "A change request is priced by the Owner or an Admin.");
+    }
     const requestSha256 = sha256Hex(requestFingerprint(r));
 
     // (1) The option, under the project's lock and then its own.
@@ -681,6 +738,10 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     };
     const first = await replayVersion();
     if (first) return first;
+    // A36b: the request this version prices must be open, of this job, this kind and this contract's root (after the replay: a retry finds it priced).
+    if (contract !== null && r.changeOrder?.changeRequestId !== undefined) {
+      await assertPriceable(c, r.changeOrder.changeRequestId, { projectId: project.id, kind: r.changeOrder.kind, rootId: contract.rootId });
+    }
 
     // (3) The head the person read, and no accepted version in the project.
     const { rows: heads } = await c.query<{ id: string; number: number }>(
@@ -818,44 +879,12 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     // A change's money and reason are written with its version, in this transaction (the database checks them again).
     if (contract !== null && r.changeOrder !== undefined) {
       await insertChangeOrder(c, { projectId: project.id, optionId, versionId: id, contract, kind: r.changeOrder.kind, reason: r.changeOrder.reason, midInstall: r.changeOrder.midInstall, newTotal: total!, lines: r.changeOrder.lines });
+      if (r.changeOrder.changeRequestId !== undefined) await recordPriced(c, actor, r.changeOrder.changeRequestId, id);
     }
     await recordStep(c, project.id);
     await noticeVersionEvent(c, actor, { event: "prepared", versionId: id, projectId: project.id, versionNumber: snapshot.meta.number, isChange: contract !== null, preparedBy: actor.userId });
     return { status: 201, body: await detail(c, actor, id) };
   }));
-
-  /**
-   * Who set the custom price in use on a version, and when (A31a): the latest custom_rate_visible row per line at or before the version's
-   * preparation, named, and only when that row's value is the one frozen on the version (a later or unmatched row names nobody).
-   */
-  async function rateOrigins(c: pg.PoolClient, snapshot: QuoteSnapshot, versionId: string): Promise<Record<string, Origin>> {
-    const { rows } = await c.query<{ constant_id: string; value_after: string | null; created_at: Date; name: string | null }>(
-      `select r.constant_id, r.value_after, r.created_at, (select n.name from company_member_names() n where n.user_id = r.created_by) as name
-         from (select distinct on (constant_id) * from custom_rate_visible where created_at <= (select created_at from estimate_version where id = $1) order by constant_id, seq desc) r`,
-      [versionId],
-    );
-    const s = snapshot.settings;
-    const band = s.laborRates.schedule.firstBandUpper;
-    const matches = (id: string, v: string): boolean => {
-      try {
-        switch (id) {
-          case "PRC-1": return dollars(v) === s.basePerSquare.cash;
-          case "PRC-2": return dollars(v) === s.basePerSquare.insurance;
-          case "LAB-1": return dollars(v) === s.laborRates.perSquare;
-          case "LAB-3": return dollars(v) === s.laborRates.addOnPerSquare;
-          case "LAB-2": return Number(v) === Number(s.laborRates.schedule.threshold);
-          case "LAB-4": {
-            const b = JSON.parse(v) as { rise: string; inclusive: boolean };
-            return band !== null && Number(b.rise) === Number(band.rise) && b.inclusive === band.inclusive;
-          }
-          default: return false;
-        }
-      } catch {
-        return false;
-      }
-    };
-    return Object.fromEntries(rows.filter((r) => r.value_after !== null && matches(r.constant_id, r.value_after)).map((r) => [r.constant_id, { by: r.name, at: r.created_at.toISOString() }]));
-  }
 
   /**
    * The General contractor loses the cost and margin warning codes from every list named "warnings" at any depth (the stored view
@@ -1315,5 +1344,5 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     }
   });
 
-  registerChangeOrderRoutes(api, route, { db, auth });
+  registerChangeOrderRoutes(api, route, { db, auth, defaultsFor });
 }

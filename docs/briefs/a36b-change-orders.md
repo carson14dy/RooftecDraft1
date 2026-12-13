@@ -84,6 +84,28 @@ On `/projects/:id/production`:
   - `change_request_returned` to the author;
   - `change_request_priced` to the author.
 
+## Screen design (PRs 3 and 4)
+Today the design writes to the local story (`pgPut`). The page instead calls these routes, and the design's role list gives way to the plan's where they differ.
+
+| Design action (legacy logic line) | Who | Route | PR |
+|---|---|---|---|
+| Lineage list and card (`pgCoVals`, :407) | Owner/Admin see amounts; others see scope only ("Scope change. No amounts are shown here.") | `GET /projects/:id/change-orders` (`payment.read`) for amounts; `GET /projects/:id/change-requests` for requests | 3 |
+| Start a change order, PG-83 (:127, :134) | The General contractor (on a job he may write) and the Owner/Admin. Sales and the Project manager do not see the control (plan :1719; the design's wider list gives way, dated reading 2026-12-13) | `POST /projects/:id/change-requests`: scope, quantities and costs, no price | 3 |
+| Customer price, PG-PR (:160) | Owner/Admin | `POST /projects/:id/quote-versions` with `changeOrder.changeRequestId` and line amounts | 3 |
+| Approve, P-84, with the changed-price list and the valid-until date (CLK-10, 30 days) | Owner/Admin | `GET /quote-versions/:id/changed-prices`, then `POST /quote-versions/:id/approve` | 3 |
+| Return, P-41 (:443) | Owner/Admin | an unpriced request: `POST /change-requests/:id/return`; a version: `POST /quote-versions/:id/return` | 3 |
+| Withdraw a request | the author or Owner/Admin | `POST /change-requests/:id/withdraw` | 3 |
+| Upload the signed form, PG-85 (:168) | Owner/Admin | `POST /quote-versions/:id/change-return-files` | 4 |
+| Apply, PG-86 (:175) | Owner/Admin | `POST /quote-versions/:id/accept` (needs the returned signed file) | 4 |
+| Impact tiles (:455) | readers | the newest applied change order. Materials, crew and readiness read real records or say "Check the order against change order vN"; no hard-coded design literal | 4 |
+| Hidden condition card and quick entry, PG-HC (:184, :232-236) | Owner/Admin; the General contractor on an assigned job | `POST /projects/:id/inspection/hidden-condition` (`hidden.report`) and `GET /projects/:id/inspection` | 4 |
+
+- **The practice copy** stays as the design prints it: "Practice copy. This is not a change order and binds no one." The two cancel-right conditions read "unknown, set by counsel". No send button is offered on a practice copy.
+- **Price text.** Every price the page shows comes from the server. An unpriced request reads "unknown". A hidden condition reads "Hidden-condition prices are unknown (PRC-10), so this needs a change order."
+- **Code layout.** New code goes in new files under `app/pages/project/production/` (for example `co-data.ts`, `co-bag.ts`, `co-save.ts`, `hc-bag.ts`). `bag.ts` is already 42,736 bytes, so its stubs at :407-410 only call into them.
+- **The legacy file.** PR 4 deletes `app/ui/legacy/Project-Production.logic.ts` and adds `Project-Production: "A36b"` to `REWRITTEN` in `tools/port/port.mjs:344`. It also updates `tests/unit/rewritten-logic.ts`, `port-isolation.test.ts:35`, `visual-gate.test.ts:410` and `repin-text-nodes.test.ts:137`, as A50b-B3b did.
+- **Pixel rules** are those of A36a (PR 95): design CSS frozen, a same-Chromium before and after, and the pixel gate and canvas checks green on the same head.
+
 ## Constraints
 - **Unknown is not zero.** No default fills a missing quantity or cost. The hidden-condition decking price and the pre-authorized cap (PRC-10, C14) stay unset. Nothing derives a price from a hidden condition.
 - **Byte-identity, as a command:**

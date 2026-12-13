@@ -77,7 +77,7 @@ export function parseWhen(text: string, today: string, zone: string): string | n
   }
 }
 
-/** The two-way lookup for a typed time: an instant, or the problem in words. */
+/** A typed time as an instant, or the problem in words; a day that has not come yet (by the company's own today) is refused. */
 function when(f: Record<string, string>, k: string, e: Env, err: Record<string, string>): string | null {
   let iso: string | null = null;
   try {
@@ -87,7 +87,7 @@ function when(f: Record<string, string>, k: string, e: Env, err: Record<string, 
     return null;
   }
   if (!iso) err[k] = t("Enter the day and time, like Dec 9, 1:55 pm.");
-  else if (Date.parse(iso) > Date.now() + 60_000) err[k] = t("That time is in the future.");
+  else if (new Intl.DateTimeFormat("en-CA", { timeZone: e.page.agreement?.timeZone ?? e.page.company.timeZone }).format(new Date(iso)) > e.today) err[k] = t("That time is in the future.");
   return iso;
 }
 

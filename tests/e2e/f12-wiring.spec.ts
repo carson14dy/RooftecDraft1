@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientAddress } from "./addresses";
+
 // F12 review, tests-2: the production server (the webServer, built from build/) runs its health check on rooftec_web
 // and sign-in on rooftec_auth, never on the database owner. pg_stat_activity shows each live backend's login, pool name
 // (application_name) and the last statement it ran; the server's pools keep a connection open for about ten seconds
@@ -39,10 +41,10 @@ test.describe("the server's logins in production", () => {
           expect(health.filter((who) => who !== "rooftec_web/rooftec-web")).toEqual([]);
         }
         if (!signIn.includes("rooftec_auth/rooftec-auth")) {
-          // An unknown address: Better Auth looks it up in auth_user and refuses. Its own address per try, so the
-          // sign-in rate limit (keyed on X-Forwarded-For behind Caddy) never answers instead.
+          // An unknown address: Better Auth looks it up in auth_user and refuses. Its own client address per try
+          // (tests/e2e/addresses.ts), so the sign-in rate limit (keyed on X-Forwarded-For behind Caddy) never answers instead.
           const s = await request.post("/api/auth/sign-in/email", {
-            headers: { origin: baseURL!, "x-forwarded-for": `198.51.100.${i}` },
+            headers: { origin: baseURL!, "x-forwarded-for": clientAddress("f12-wiring", i) },
             data: { email: `nobody-${i}@f12-wiring.test`, password: ["not", "a", "member", String(i)].join("-") },
           });
           expect(s.status()).toBe(401);

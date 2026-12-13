@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // T12 on screen (P04; FX06, FX07, FX02), with the real constants (0.5), on the new Quote page (A31a: /projects/:id/quote, the generated Survey2-Quote page).
 // The Owner prepares a direct-rate version of the FX06 roof, whose total reads "Unknown" with its reason and never $0.00, and whose Approve button is
 // disabled with that reason; a typed final price is approved with no acknowledgment control, its PDF opens as application/pdf with the fingerprint the page
@@ -33,8 +35,7 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 // Each signed-in browser gets its own client address, as behind the production proxy, so sign-in rate limits
 // never couple these tests to each other, to other files or to a re-run against the same server.
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.93.${n}.${RUN}` });
+const client = clientFor("t12-quote");
 
 interface Login {
   email: string;

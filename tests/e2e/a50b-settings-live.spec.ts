@@ -1,15 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type APIRequestContext, type Browser } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // A50b B3a: where the live Settings page lagged the design now that the engines exist. A Provisional line shows its recorded value and says
 // Provisional, not Set. (The Booking contact on Company is main's, from A22's calendar screen: tests/e2e/a22-calendar.spec.ts.)
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.51.${n}.${RUN}` });
+const client = clientFor("a50b-settings-live");
 test.setTimeout(120_000);
 
 async function signedIn(browser: Browser, baseURL: string, owner: APIRequestContext | null, role: "owner" | "estimator", n: number) {

@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), stage 3: the Measurements screen (template 12) and the Pricebook (template 18). At 1440 x 900
 // and 390 x 844: no sideways scroll, every visible control in main 48 x 48 or larger, text contrast (4.5:1, or 3:1 for
@@ -15,8 +17,7 @@ import { type APIRequestContext, type Browser, expect, type Page, request as api
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial" });
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.83.${n}.${RUN}` });
+const client = clientFor("design-cream-3");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const VIEWPORTS = [
   { width: 1440, height: 900 },

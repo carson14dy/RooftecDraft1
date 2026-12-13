@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import { expect, type Page, type PlaywrightWorkerArgs, test } from "@playwright/test";
 
+import { clientAddress } from "./addresses";
+
 // T6 (§19): the correct property survives a reload; no stale cross-property data under delayed answers;
 // a pin-only property saves; the geocoder down still works (FX01, B1.1, A23). Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
@@ -22,7 +24,9 @@ test.beforeAll(async ({ request, baseURL }) => {
   expect(res.ok()).toBe(true);
 });
 
-async function signIn(page: Page) {
+// `n` puts a page that has no client address yet under its own (the withWebGL pages already carry theirs).
+async function signIn(page: Page, n?: number) {
+  if (n !== undefined) await page.context().setExtraHTTPHeaders({ "x-forwarded-for": clientAddress("t6-property", n) });
   // The style itself is built into the app (app/map/). Its tile source's TileJSON is answered here, tiles answer 404
   // (an empty tile, no error) and sprites and fonts are not fetched, so the map starts without the network and the
   // source-down panel (shown when that TileJSON cannot be reached) stays away.
@@ -41,7 +45,7 @@ async function signIn(page: Page) {
 }
 
 test("a pin-only lead saves with address search down, and the property survives a reload", async ({ page }) => {
-  await signIn(page);
+  await signIn(page, 4);
   await page.route("**/api/geocode**", (r) =>
     r.fulfill({ json: { query: "x", city: { status: "unavailable", candidates: [] }, census: { status: "unavailable", match: null }, notice: "" } }),
   );
@@ -65,8 +69,8 @@ test("a pin-only lead saves with address search down, and the property survives 
 });
 
 test("a late answer for the previous property never replaces the current one", async ({ page }) => {
-  await signIn(page);
-  const make = async (addressLine: string, lat: number) => {
+  await signIn(page, 5);
+  const make =async (addressLine: string, lat: number) => {
     const res = await page.request.post("/api/projects", {
       data: {
         idempotencyKey: randomUUID(),
@@ -99,8 +103,8 @@ test("a late answer for the previous property never replaces the current one", a
 });
 
 test("a City match keeps only its source id, and the Census point is stored as a draft", async ({ page }) => {
-  await signIn(page);
-  const line = `300 City Match Ave ${Date.now()}`;
+  await signIn(page, 6);
+  const line =`300 City Match Ave ${Date.now()}`;
   await page.route("**/api/geocode**", (r) =>
     r.fulfill({
       json: {
@@ -127,7 +131,6 @@ test("a City match keeps only its source id, and the Census point is stored as a
 // off and draws nothing. Each of these tests opens a browser of its own (launch options in test.use would force a new
 // worker), with its own client address, as behind the production proxy, so the sign-in rate limit never couples these
 // sign-ins to the ones above.
-const RUN = 1 + Math.floor(Math.random() * 250);
 async function withWebGL(
   { playwright, baseURL }: { playwright: PlaywrightWorkerArgs["playwright"]; baseURL: string | undefined },
   n: number,
@@ -136,7 +139,7 @@ async function withWebGL(
 ) {
   const browser = await playwright.chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
-    const context = await browser.newContext({ baseURL, viewport, extraHTTPHeaders: { "x-forwarded-for": `10.86.${n}.${RUN}` } });
+    const context = await browser.newContext({ baseURL, viewport, extraHTTPHeaders: { "x-forwarded-for": clientAddress("t6-property", n) } });
     await body(await context.newPage());
   } finally {
     await browser.close();

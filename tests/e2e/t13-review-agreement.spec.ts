@@ -4,14 +4,15 @@ import { execFileSync } from "node:child_process";
 import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // T13 review F15 (a 409 from a form low on the Agreement page is brought into view and focused on a phone) and F47
 // (a blocked "Order materials" and a blocked "Release with an Owner override" send nothing, even when forced). Real
 // built server; synthetic data; helpers copied from t13-agreement.spec.ts. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.95.${n}.${RUN}` });
+const client = clientFor("t13-review-agreement");
 
 interface Login {
   email: string;

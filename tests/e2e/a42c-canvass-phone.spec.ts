@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Browser, type Page, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A42c T4: the live canvass phone at /canvass/phone, at phone size. A Sales member with a licence walks doors in street order and Next door skips a struck
 // (Do not knock) door. With no signal a result is saved in the phone's own IndexedDB (rooftec-canvass), shown as "On this phone", still there after a reload
 // with no signal (the page opens from the service worker's cache), and sent exactly once when the signal returns. A member with no licence has the result
@@ -14,7 +16,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.95.${n}.${RUN}` });
+const client = clientFor("a42c-canvass-phone");
 const stamp = Date.now();
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 const PHONE = { width: 390, height: 800 };

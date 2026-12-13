@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // A32 on screen: a job's stored quote opens on its own page, /documents/:id (the bare Document board, app/pages/document/). The Owner sees the paper's own lines
 // (read back from the stored file), the Stored chip, the fingerprint and Back to the job; the General contractor, on the job assigned to him, opens the same id and gets the
 // design's refusal panel with no paper, title or fingerprint; an id that is not on file says so. Synthetic data only. Needs DATABASE_URL.
@@ -10,8 +12,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 test.use({ actionTimeout: 8000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.93.${n}.${RUN}` });
+const client = clientFor("a32-document");
 interface Login { email: string; password: string }
 
 const stamp = Date.now();

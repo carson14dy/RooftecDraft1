@@ -6,14 +6,15 @@ import { join } from "node:path";
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // Design draft 1 (Cream), review fixes R1 on the project tabs, Quote, Agreement and Payments pages (F6, F10, F20,
 // F30, F29, F19, F28, F12, F3). Synthetic data only. Needs DATABASE_URL. With DESIGN_SHOTS_DIR set, screenshots are saved.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 300_000 });
 test.use({ actionTimeout: 15_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.91.${n}.${RUN}` });
+const client = clientFor("design-cream-review-R1");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const COMPANY = "E2E Cream Review R1";
 const VIEWPORTS = [

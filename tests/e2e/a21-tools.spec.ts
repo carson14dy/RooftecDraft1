@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // A21: Tools, Notes and Tasks, on the live app. The Owner adds a note, edits its title and body, reloads and sees it (the body as plain
 // text); the formatting buttons that cannot persist are not drawn; a task added with "tomorrow #P-n" sits under "Coming up" with a job
@@ -10,8 +12,7 @@ import { expect, request as apiRequest, test } from "@playwright/test";
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.21.${n}.${RUN}` });
+const client = clientFor("a21-tools");
 
 test.setTimeout(120_000);
 
@@ -27,7 +28,7 @@ test("the Owner keeps a note and a task on the Tools page", async ({ context, pa
   await anon.dispose();
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  expect((await context.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL! } })).ok()).toBe(true);
+  expect((await context.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL!, ...client(2) } })).ok()).toBe(true);
   const made = await context.request.post("/api/projects", {
     data: {
       idempotencyKey: randomUUID(),

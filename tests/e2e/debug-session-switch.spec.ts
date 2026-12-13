@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type Page } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Debug lane: two tabs share one cookie. Tab A is the Owner; tab B signs in as the Project manager. When tab A regains
 // focus it must reload and show the Project manager, not keep the Owner's name over saves made as someone else.
@@ -10,8 +12,7 @@ import { expect, request as apiRequest, test, type Page } from "@playwright/test
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.setTimeout(120_000);
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.77.${n}.${RUN}` });
+const client = clientFor("debug-session-switch");
 const stamp = Date.now();
 type Login = { email: string; password: string };
 const owner: Login = { email: `ssw-owner-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-pass` };

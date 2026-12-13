@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import pg from "pg";
+
+import { clientFor } from "./addresses";
 
 // A22: the Calendar tab of Tools, on the live app. /tools opens Calendar. The browser runs in America/Denver while the company is in
 // America/Chicago: today and every time are the company's. The Owner sees a seeded event and a legal-date chip on the right day,
@@ -12,8 +14,7 @@ import pg from "pg";
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.22.${n}.${RUN}` });
+const client = clientFor("a22-calendar");
 
 test.setTimeout(180_000);
 test.use({ timezoneId: "America/Denver" });

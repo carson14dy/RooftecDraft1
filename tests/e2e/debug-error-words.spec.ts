@@ -3,12 +3,13 @@ import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // Debug lane 2026-12-12: the 404 page in Español, for an address no screen has and for a tool the build does not draw; a signed-out
 // visitor reads English. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.99.${n}.${RUN}` });
+const client = clientFor("debug-error-words");
 
 test("the 404 page reads in the member's language", async ({ browser, baseURL }) => {
   const login = { email: `err-words-${Date.now()}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-pass` };

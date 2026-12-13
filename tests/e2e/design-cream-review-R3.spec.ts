@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), review fixes R3: the front door, sign-in, the four new screens, the forms and the map's down
 // panel. F1 landing by role, F13 sign-in words, F14 page h1s, F9 New lead is a section heading, F8 aria-invalid on the
@@ -11,8 +13,7 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.93.${n}.${RUN}` });
+const client = clientFor("design-cream-review-R3");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const WIDTHS = [
   { width: 1440, height: 900 },

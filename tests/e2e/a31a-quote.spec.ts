@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // A31a on screen: the quote's version life on the new Quote page (/projects/:id/quote, the office layout, the generated Survey2-Quote page on real data).
 // As the Owner: prepare (cash, then a typed final price), approve with the changed-price list shown and a typed valid-until, compare, the customer preview and
 // its stored PDF, return and void through the reason dialog (K6), decline on another version, accept last. As the General contractor: versions and states, no
@@ -10,8 +12,7 @@ import { type APIRequestContext, type Browser, expect, type Page, request as api
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.94.${n}.${RUN}` });
+const client = clientFor("a31a-quote");
 
 interface Login {
   email: string;

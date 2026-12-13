@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Browser, type Page, expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A48b: /reports on the live app, on a seeded job: an executed agreement (its signing windows running), a payment schedule and an invoice nobody has paid.
 // The Owner opens /reports; the paperwork dates, the receivables, the unpaid invoices by age (counts), the margin
 // (unknown, with its reason) and the two timers draw from the server's answers, with none of the design's sample. With the revenue switch off there is no
@@ -15,8 +17,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 test.use({ actionTimeout: 15_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.99.${n}.${RUN}` });
+const client = clientFor("a48b-reports");
 const stamp = Date.now();
 
 interface Login { email: string; password: string }

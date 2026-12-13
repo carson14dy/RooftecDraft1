@@ -3,13 +3,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // A50b: the shell's own language switch (the profile menu) changes the office frame at once, with no reload. The frame
 // reads the viewer's language from the office layout's loader, so the switch must reach that loader again.
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.98.${n}.${RUN}` });
+const client = clientFor("a50b-language-switch");
 
 test("the profile menu's language switch changes the frame without a reload, and back", async ({ browser, baseURL }) => {
   const stamp = Date.now();

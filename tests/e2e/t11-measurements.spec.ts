@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // T11 (§10, FX05, FX06 on screen; A30 re-pointed it from /measurements to the generated /measure page): the Owner measures sections and every unknown says why (LAB-4, PRC-3, QTY-3,
 // QTY-6) with no $0.00; 25.00 sq at 6.00/12 shows $9,250.00; warnings persist across a reload with no dismiss
 // control; at 390 px the screen does not scroll sideways (the pricebook's flows are tests/e2e/a43-pricebook.spec.ts since A43b); the Estimator
@@ -12,7 +14,7 @@ test.describe.configure({ mode: "serial" });
 
 // Each signed-in browser gets its own client address, as behind the production proxy, so sign-in rate limits
 // never couple these tests to each other or to other files (see t8-photos.spec.ts).
-const client = (n: number) => ({ "x-forwarded-for": `10.91.${n}.1` });
+const client = clientFor("t11-measurements");
 
 interface Login {
   email: string;

@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type APIRequestContext } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // A45: Customers and the customer panel, on the live app. The Owner opens /team/customers, finds a customer made through the API, opens the
 // panel (the job links to /projects/<id>), records a text stop, sees it and clears it; merges two customers and presses Undo; a header search
@@ -9,8 +11,7 @@ import { expect, request as apiRequest, test, type APIRequestContext } from "@pl
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.45.${n}.${RUN}` });
+const client = clientFor("a45-customers");
 
 test.setTimeout(150_000);
 
@@ -41,7 +42,7 @@ test("the Owner finds a customer, stops contact, merges and undoes; Sales see th
   expect((await anon.post("/api/auth/reset-password", { data: { token: out.trim().split("\n").at(-1)!, newPassword: login.password } })).ok()).toBe(true);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  expect((await context.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL! } })).ok()).toBe(true);
+  expect((await context.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL!, ...client(4) } })).ok()).toBe(true);
   const ada = `Ada Quill ${stamp}`;
   const bram = `Bram Quill ${stamp}`;
   const adaJob = await makeJob(context.request, ada, "45 Customer Test Ave");

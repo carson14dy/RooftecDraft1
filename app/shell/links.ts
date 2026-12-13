@@ -50,10 +50,13 @@ export const NAV_OF: Readonly<Record<string, NavKey | null>> = {
  * The old screen that does each design file's job today (the screens of design draft 1 under the old-screens layout).
  * Where no old screen exists, the nearest one: the old shell's own "Planned" page for that item, or the page that
  * holds the part (Index's export is on the old Settings page). Carson may move any of these (open question in A4.md).
+ * A51 step 1 (2026-12-13): a replaced file never reaches its entry here, so the entries that named an old Planned page or
+ * the old map now name the live page instead; only Field-Sales (A40) and the Team Hub's People and conversations
+ * (A46, A44b), all parked, still lead to an old screen.
  */
 export const OLD: Readonly<Record<string, string>> = {
-  "Artboard-brj7": "/planned/dashboard",
-  Reports: "/planned/productivity",
+  "Artboard-brj7": "/",
+  Reports: "/reports",
   Settings: "/settings",
   SignIn: "/sign-in",
   Pipeline: "/pipeline",
@@ -63,16 +66,16 @@ export const OLD: Readonly<Record<string, string>> = {
   "Survey2-Quote": "/pipeline",
   "Project-Agreement": "/pipeline",
   "Project-Payments": "/pipeline",
-  "Project-Materials": "/planned/materials",
-  "Project-Production": "/planned/production",
-  "Project-Closeout": "/planned/closeout",
+  "Project-Materials": "/pipeline",
+  "Project-Production": "/pipeline",
+  "Project-Closeout": "/pipeline",
   Document: "/pipeline",
   "Field-Sales": "/map",
   "Survey2-Crew": "/crew",
   "Customer-Link": "/pipeline",
   Maps: "/maps",
-  Canvass: "/map?tab=canvass",
-  "Canvass-Phone": "/map?tab=canvass",
+  Canvass: "/canvass",
+  "Canvass-Phone": "/canvass/phone",
   Pricebook: "/pricebook",
   Tools: "/tools",
   TeamHub: "/planned/team",
@@ -82,8 +85,8 @@ export const OLD: Readonly<Record<string, string>> = {
   Index: "/settings#st-backup",
 };
 
-/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id); A30: the job's Measure tab (/projects/:id/measure); A29: the Lead page (its link leads to /projects/:id, which sends a job in a lead step to /projects/:id/lead). A31a: the job's Quote (/projects/:id/quote). A35a: the job's Materials tab (its link leads to /projects/:id/materials). A32: the stored document (its link leads to /documents/:id). A48b: Reports (its link leads to /reports). A47: the Index (its link leads to /index, which reads #tab=…&q=…&source=…). A43b: the Pricebook (/pricebook). A38: the customer's link (its link leads to /l). A37: the job's Closeout tab (its link leads to /projects/:id/closeout). A36a-1: the job's Production tab (its link leads to /projects/:id/production). */
-export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Lead", "Project-Measure", "Project-Materials", "Document", "Canvass", "Canvass-Phone", "Reports", "Index", "Pricebook", "Customer-Link", "Project-Production", "Project-Closeout"]);
+/** The design files whose new page is live in this build. A25a: the Dashboard (its link leads to "/"); A49: Settings; A27a: the Pipeline ("/pipeline", which reads #stage-<group> and #step=<step>); A21: Tools; A45: Customers and the customer panel (Team Hub reaches Customers until A44b; People keeps its old address). A28: the job's Overview (its link leads to /projects/:id); A30: the job's Measure tab (/projects/:id/measure); A29: the Lead page (its link leads to /projects/:id, which sends a job in a lead step to /projects/:id/lead). A31a: the job's Quote (/projects/:id/quote). A35a: the job's Materials tab (its link leads to /projects/:id/materials). A32: the stored document (its link leads to /documents/:id). A48b: Reports (its link leads to /reports). A47: the Index (its link leads to /index, which reads #tab=…&q=…&source=…). A43b: the Pricebook (/pricebook). A38: the customer's link (its link leads to /l). A37: the job's Closeout tab (its link leads to /projects/:id/closeout). A36a-1: the job's Production tab (its link leads to /projects/:id/production). A34d2: the job's Payments tab (its link leads to /projects/:id/payments; joined here in A51 step 1, it was reached before through OLD_JOB_TAB). */
+export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Lead", "Project-Measure", "Project-Materials", "Document", "Canvass", "Canvass-Phone", "Reports", "Index", "Pricebook", "Customer-Link", "Project-Production", "Project-Closeout", "Project-Payments"]);
 
 /**
  * The old screens that do a job tab's work today, kept by the job: a design link to one of these tabs that names its job (#job=…) leads to the old
@@ -92,7 +95,6 @@ export const REPLACED: ReadonlySet<string> = new Set<string>(["Artboard-brj7", "
  */
 const OLD_JOB_TAB: Readonly<Record<string, string>> = {
   "Project-Agreement": "/agreement",
-  "Project-Payments": "/payments",
 };
 
 /** The design's fragment as key=value pairs (split on &, then on the first =, as the design reads it). */

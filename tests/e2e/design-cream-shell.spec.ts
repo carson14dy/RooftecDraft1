@@ -214,7 +214,6 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
     const nav = page.getByRole("navigation", { name: "Main" });
     const expected: Record<string, [string, string]> = {
       aerial: ["Aerial Imagery", "Backed by T16"],
-      documents: ["Documents", "Not in the plan: Carson decides"],
     };
     await page.goto("/map");
     await ready(page);
@@ -232,7 +231,11 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
       await expect(page.locator("main")).not.toContainText("$");
     }
     // The live items are not marked Planned.
-    for (const key of ["pipeline", "maps", "tools", "settings"]) await expect(nav.locator(`[data-nav=${key}] .planned-chip`)).toHaveCount(0);
+    for (const key of ["pipeline", "maps", "tools", "documents", "settings"]) await expect(nav.locator(`[data-nav=${key}] .planned-chip`)).toHaveCount(0);
+    // A51 step 1: Documents is the live Index's Documents tab (A47), and its old Planned address goes there too.
+    await expect(nav.locator("[data-nav=documents]")).toHaveAttribute("href", "/index#tab=documents");
+    await page.goto("/planned/documents");
+    await expect(page).toHaveURL(/\/index#tab=documents$/);
     await page.goto("/planned/nothing-here");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not found");
     for (const width of [1440, 390]) {

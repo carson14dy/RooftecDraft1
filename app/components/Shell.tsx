@@ -32,11 +32,10 @@ interface NavEntry {
   ownerOnly?: boolean;
 }
 
-/** The Planned pages reached from inside a section (the Settings hub, the project hub) mark that section current. */
+/** The Planned page reached from inside the Settings hub marks that section current. (The project hub's Planned pages redirect to the Pipeline since A51 step 1.) */
 const SETTINGS_PLANNED = new Set(["/planned/team"]);
-const PROJECT_PLANNED = new Set(["/planned/inspection", "/planned/materials", "/planned/production", "/planned/closeout"]);
 
-const plannedEntry = (key: "aerial" | "documents"): NavEntry => {
+const plannedEntry = (key: "aerial"): NavEntry => {
   const p = plannedItem(key)!;
   return { key, to: `/planned/${key}`, label: p.label, icon: p.icon, planned: true, current: (path) => path === `/planned/${key}` };
 };
@@ -56,13 +55,14 @@ export const NAV: readonly NavEntry[] = [
     icon: "kanban",
     planned: false,
     ownerOnly: true,
-    current: (p) => p === "/pipeline" || p.startsWith("/projects/") || p === "/projects" || PROJECT_PLANNED.has(p),
+    current: (p) => p === "/pipeline" || p.startsWith("/projects/") || p === "/projects",
   },
   { key: "maps", to: "/maps", label: "Maps", icon: "map", planned: false, current: (p) => p === "/maps" || p === "/map" || p.startsWith("/properties/") },
   // A23: Calendar and Planner are the live Tools page (Calendar, Notes, Tasks, Activity, Website).
   { key: "tools", to: "/tools", label: "Tools", icon: "calendar", planned: false, current: (p) => p === "/tools" || p.startsWith("/tools/") },
   plannedEntry("aerial"),
-  plannedEntry("documents"),
+  // A47 (moved here in A51 step 1): Documents is the live Index's Documents tab.
+  { key: "documents", to: "/index#tab=documents", label: "Documents", icon: plannedItem("documents")!.icon, planned: false, current: (p) => p === "/index" },
   // A48b: Reports is the live page; Productivity was its Planned predecessor.
   { key: "reports", to: "/reports", label: "Reports", icon: "bars", planned: false, current: (p) => p === "/reports" },
   { key: "settings", to: "/settings", label: "Settings", icon: "gear", planned: false, current: (p) => p === "/settings" || p === "/pricebook" || p.startsWith("/pricebook/") || SETTINGS_PLANNED.has(p) },

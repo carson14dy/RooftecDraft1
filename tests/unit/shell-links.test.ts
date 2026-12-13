@@ -63,7 +63,7 @@ describe("the address map (app/shell/links.ts)", () => {
   });
 
   it("sends every link of the office frame to an old screen while its page is not replaced (replaced: the Dashboard, A25a, Settings, A49, the Pipeline, A27a, Tools, A21, and Team Hub with Customers and the customer panel, A45; People keeps its old address, the job's Overview, A28, its Measure tab, A30, the job's Lead, A29, its Quote, A31a, and its Materials tab, A35a, and Reports, A48b, and the Pricebook, A43b)", () => {
-    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Lead", "Project-Measure", "Project-Materials", "Document", "Canvass", "Canvass-Phone", "Reports", "Index", "Pricebook", "Customer-Link", "Project-Production", "Project-Closeout"]);
+    expect([...REPLACED]).toEqual(["Artboard-brj7", "Settings", "Pipeline", "Tools", "TeamHub", "TeamHub-Customers", "CustomerDrawer", "Survey2-Project", "Survey2-Quote", "Project-Lead", "Project-Measure", "Project-Materials", "Document", "Canvass", "Canvass-Phone", "Reports", "Index", "Pricebook", "Customer-Link", "Project-Production", "Project-Closeout", "Project-Payments"]);
     const links = frameLinks();
     expect(links.length).toBeGreaterThanOrEqual(10);
     const routes = read("app/routes.ts");
@@ -82,7 +82,11 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(shellHref("Pipeline")).toBe("/pipeline");
     expect(shellHref("Pipeline", "#stage-install")).toBe("/pipeline#stage-install");
     expect(shellHref("Pipeline", "#step=quote")).toBe("/pipeline#step=quote");
-    expect(OLD["Artboard-brj7"]).toBe("/planned/dashboard"); // the old page still exists
+    expect(OLD["Artboard-brj7"]).toBe("/"); // A51 step 1: a replaced file's old entry names its live page, not an old Planned page
+    // A51 step 1: no replaced file's old entry leads to an old Planned page or the old map any more, apart from TeamHub, whose
+    // conversation links (#chat=…) still reach its old entry until A44b (parked).
+    for (const file of REPLACED) if (file !== "TeamHub") expect(OLD[file] ?? "", file).not.toMatch(/^\/(planned\/|map(?![\w-]))/);
+    expect(OLD.TeamHub).toBe("/planned/team");
     expect(shellHref("Canvass")).toBe("/canvass"); // A42b: the live Canvass page (Carson found the nav still led to the old map, 2026-12-12)
     expect(shellHref("Maps")).toBe("/maps"); // A41b: the live Maps page
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/maps#storms=2026-11-13");

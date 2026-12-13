@@ -153,6 +153,8 @@ export interface PageData {
   crew: Load<CrewBody>;
   /** The role's level on each access area (GET /api/me/access); null until read. */
   levels: Record<string, string> | null;
+  /** The same answer with each area's partial rights (the Full actions held while the area is not Full); null until read or when it failed. The write controls ask it. */
+  access: AccessArea[] | null;
   /** A General contractor's job: whether it is assigned to him; null while unread, and for any other role. */
   assignedToMe: boolean | null;
   /** The company's General contractors now (GET /api/projects/:id/gc-assignment), read with `assignedToMe`; null while unread or when the read failed. */
@@ -165,7 +167,7 @@ export interface PageData {
   readAt: Date | null;
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", readiness: "loading", schedule: "loading", workOrders: "loading", workDays: "loading", crew: "loading", levels: null, assignedToMe: null, generalContractors: null, readinessGrant: null, crewRecords: null, readAt: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", readiness: "loading", schedule: "loading", workOrders: "loading", workDays: "loading", crew: "loading", levels: null, access: null, assignedToMe: null, generalContractors: null, readinessGrant: null, crewRecords: null, readAt: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -238,7 +240,7 @@ export function useProductionData(jobId: string, role: string): { data: PageData
       .then((areas) => {
         if (ctl.signal.aborted) return;
         const want = productionReads(areas, role);
-        set({ levels: areas ? Object.fromEntries(areas.map((x) => [x.area, x.level])) : null });
+        set({ access: areas, levels: areas ? Object.fromEntries(areas.map((x) => [x.area, x.level])) : null });
         // A read the viewer does not hold is not asked: its card says "not read".
         if (want.readiness) void get<ReadinessBody>("/readiness").then((readiness) => set({ readiness }));
         else set({ readiness: "denied" });

@@ -266,8 +266,8 @@ describe("the press guards", () => {
 describe("an answer comes back to the page (afterAnswer)", () => {
   const sending: UiState = { ...NO_UI, sheet: "wd", busy: true, f: { day: "Dec 11" }, msg: "" };
 
-  it("a press that sent nothing because another was running clears the busy flag and keeps the sheet", () => {
-    expect(afterAnswer(sending, null, true)).toEqual({ ...sending, busy: false });
+  it("a press that sent nothing because another was running leaves the busy flag to the first press, until it answers", () => {
+    expect(afterAnswer(sending, null, true)).toBe(sending);
   });
 
   it("a saved answer closes the sheet and a refusal shows under it with the busy flag cleared", () => {

@@ -7296,5 +7296,6 @@
  "app.the-work-orders-were-not-read-so-nothing-was-saved": "The work orders were not read, so nothing was saved.",
  "app.install-entry-x": "Install entry: {1}",
  "app.publish-work-order-vx": "Publish work order v{1}",
- "app.install-dates-on-x": "Install dates on {1}"
+ "app.install-dates-on-x": "Install dates on {1}",
+ "app.accepting-a-proposed-day-is-not-on-these-pages-yet": "Accepting a proposed day is not on these pages yet."
 }

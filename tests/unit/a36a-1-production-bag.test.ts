@@ -23,6 +23,7 @@ const FRAME_KEYS = keysOf(read("app/ui/generated/_shell/ProjectFrame.tsx"));
 const JOB = "11111111-1111-1111-1111-111111111111";
 const head = { id: JOB, jobNumber: "P-2001", status: "open", revision: 3, work_type: "replacement", lead_source: "referral", address_line: "700 Dash Test Ave", unit: null, city: "Sioux Falls" };
 const overview = { step: { id: "install", label: "Install", accountable: { id: "u1", name: "Wren Tester" }, due: { text: "Confirm the install date", on: "2026-12-20" } }, sections: [], funding: "cash", lien: { known: false, deadline: null, label: "unknown", basis: null } } as never;
+const ACCESS = [{ area: "production", level: "full" }];
 const LEVELS: Record<string, string> = { measure: "full", quote: "full", agreement: "full", payments: "full", materials: "full", production: "full", closeout: "full" };
 const AT = "2026-12-10T18:00:00.000Z";
 const src = (line: string) => ({ table: line, id: "s-" + line, actorId: "u1", at: AT, versionId: "cv-2" });
@@ -67,7 +68,7 @@ const WORK_DAYS = { proposals: [
 ] };
 const CREW = { assigned: [{ userId: "c1", name: "Pat Crew", assignedAt: AT }], available: [] };
 
-const data = (extra: Partial<PageData> = {}): PageData => ({ ...LOADING, head, overview, levels: LEVELS, readiness: readiness(), schedule: SCHEDULE, workOrders: WORK_ORDERS, workDays: WORK_DAYS, crew: CREW, assignedToMe: null, readAt: new Date("2026-12-12T17:40:00Z"), ...extra });
+const data = (extra: Partial<PageData> = {}): PageData => ({ ...LOADING, head, overview, levels: LEVELS, access: ACCESS, readiness: readiness(), schedule: SCHEDULE, workOrders: WORK_ORDERS, workDays: WORK_DAYS, crew: CREW, assignedToMe: null, readAt: new Date("2026-12-12T17:40:00Z"), ...extra });
 const live = (role: string, extra: Partial<PageData> = {}, more: Partial<ProductionInput> = {}) =>
   productionBag({ jobId: JOB, role: role as never, data: data(extra), now: null, online: true, act: NO_ACTIONS, ...more });
 const ROLES = ["owner_admin", "project_manager", "estimator", "general_contractor"];
@@ -255,6 +256,27 @@ describe("the schedule card", () => {
   });
 });
 
+describe("the write controls follow the person's stored access, not the role alone", () => {
+  const noDelivery = { schedule: { entries: [entry({})], heads: { install: "e1", delivery: null } } };
+  const gc = { assignedToMe: true, generalContractors: 2 };
+  const writes = (v: Record<string, unknown>) => [v.pgEntAdd, v.pgWoPub, rowsOf(v, "pgEnts").some((r) => r.acts)];
+  it("gives a General contractor whose Production is stored read no schedule or work order control", () => {
+    const read = live("general_contractor", { ...gc, ...noDelivery, access: [{ area: "production", level: "read", partial: [] }] });
+    expect(writes(read)).toEqual([false, false, false]);
+    // Fail closed: access not read, or Production missing from it.
+    expect(writes(live("general_contractor", { ...gc, ...noDelivery, access: null }))).toEqual([false, false, false]);
+    expect(writes(live("general_contractor", { ...gc, ...noDelivery, access: [] }))).toEqual([false, false, false]);
+  });
+  it("gives the General contractor the controls under the default (Read with schedule.manage held) and under Full", () => {
+    for (const access of [ACCESS, [{ area: "production", level: "read", partial: ["schedule.manage"] }]]) {
+      expect(writes(live("general_contractor", { ...gc, ...noDelivery, access }))).toEqual([true, true, true]);
+    }
+  });
+  it("leaves the Owner's controls to the role (the server gives the Owner Full), even before access is read", () => {
+    expect(writes(live("owner_admin", { ...noDelivery, access: null }))).toEqual([true, true, true]);
+  });
+});
+
 describe("the crew card and the work order", () => {
   it("shows the work order head with its version, the contract it was made from, its scope and the crew member's answer", () => {
     const v = live("owner_admin");
@@ -318,13 +340,15 @@ describe("the crew card and the work order", () => {
 });
 
 describe("the work days card", () => {
-  it("lists the accepted days and the open proposal, and gives the Owner the link to Payments", () => {
+  it("lists the accepted days and the open proposal, and tells the Owner that accepting one is not on these pages yet (Payments cannot accept: no link)", () => {
     const v = live("owner_admin");
     expect(rowsOf(v, "pgWdDays").map((d) => d.t)).toEqual(["Dec 9, 2026"]);
     expect(v.pgWdProp).toBe("Proposed Dec 10, 2026: Dec 11, 2026. Counts once the Owner accepts it.");
     expect(v.pgWdNote).toBe("“Tear-off”");
-    expect(v.pgWdOwner).toBe(true);
-    expect(v.pgWdHref).toBe(`/projects/${JOB}/payments`);
+    expect(v.pgWdOwner).toBe(false);
+    expect(v.pgWdHasBack).toBe(true);
+    expect(v.pgWdBack).toBe("Accepting a proposed day is not on these pages yet.");
+    expect(live("project_manager").pgWdHasBack).toBe(false);
     expect(v.pgWdAsk).toBe(false);
     expect(v.pgWdNone).toBe(false);
     expect(live("project_manager").pgWdOwner).toBe(false);

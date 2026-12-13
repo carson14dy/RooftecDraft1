@@ -109,6 +109,8 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
       save: () => {
         const cur = uiRef.current;
         if (!cur.sheet || !today) return;
+        // A press is running (this sheet's Save, or a withdraw or an end): this one sends nothing and touches no state, so the first press's answer is the one that clears busy.
+        if (busy.current) return;
         // The sheet this press was made on: an answer that comes back after it was closed or replaced must not touch the one open now.
         const sent = sheetId.current;
         setUi((u) => ({ ...u, busy: true, msg: "" }));

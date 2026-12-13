@@ -351,6 +351,9 @@ test("the Owner sees the General contractor's proposed work day on the page (acc
     // The page offers the Owner no accept control, and the General contractor's propose control is not his.
     await expect(page.getByRole("button", { name: "Propose a work day…" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Accept/ })).toHaveCount(0);
+    // Payments cannot accept a proposed day yet, so the page draws no link there and says so.
+    await expect(page.getByRole("link", { name: /Accept or return/ })).toHaveCount(0);
+    await expect(main).toContainText("Accepting a proposed day is not on these pages yet.");
     // The sign-off asks again: the date moved and the work order is new.
     await expect(main).toContainText("Changed since sign-off");
   } finally {

@@ -10,7 +10,7 @@
 import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameValues, JOB_TABS, frameTab, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
-import { gcMayWrite } from "../access";
+import { gcMayWrite, mayDoAction } from "../access";
 import type { DecisionView, EntryView, FactView, PageData, ProposalView, WorkOrderView } from "./data";
 import { repinKeys } from "./repin-keys";
 import { type Actions, NO_UI, type UiState } from "./ui";
@@ -215,6 +215,9 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const F = ui.f;
   // The General contractor writes by the server's count rule (gcMayWriteJob): any job with one General contractor in the company, only his assigned jobs with two or more; the Owner and Admins always.
   const writes = owner || (gc && gcMayWrite(data));
+  // Schedule entries and work orders are the server's schedule.manage, which is the Production area's Full (or the one Full action held alone). The Owner is always Full; for the General contractor the
+  // stored access answers, and an access answer that was not read, or has no Production, shows no control (fail closed). crew.assign, readiness.sign and workorder.decide are role defaults no area exposes: they follow the role.
+  const schedules = owner || (gc && gcMayWrite(data) && mayDoAction(data.access ?? undefined, "production", "schedule.manage"));
   const notice = (text: string) => () => act.notice(text);
   const jn = jobNo(head);
   const asOf = (() => {
@@ -283,7 +286,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     const order = [...entries].sort((a, b) => Number(b.isHead) - Number(a.isHead) || (a.isHead && b.isHead ? (a.kind === "install" ? -1 : 1) : 0));
     return order.map((e) => {
       const kind = e.kind === "install" ? t("Install") : t("Delivery");
-      const mine = writes && e.isHead && e.status !== "cancelled";
+      const mine = schedules && e.isHead && e.status !== "cancelled";
       const moved = e.rescheduleReason ? tp("Moved because of {1}", REASON_WORD[e.rescheduleReason]?.() ?? e.rescheduleReason) : "";
       const by = e.createdByName ? `${e.createdByName}, ${dayOf(e.createdAt)}` : dayOf(e.createdAt);
       const note = [e.status === "cancelled" ? tp("Entry cancelled by {1}", by) : e.status === "confirmed" ? tp("Entry confirmed by {1}", by) : "", e.confirmationNote ? `“${e.confirmationNote}”` : "", moved].filter(Boolean).join(" · ");
@@ -319,7 +322,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     const nextNo = headWo ? headWo.number + 1 : 1;
     const common = { pgWoPublishLine: tp("Publishing makes work order v{1} and asks {2} to answer again. Earlier versions stay as they were.", nextNo, crewWord), pgVersionNote: tp("Published versions never change. A change is a new version, and {1} answers again.", crewWord) };
     if (typeof wos === "string") return { ...common, pgWoHead: stateWord(wos, t("the work order")), pgDecCls: "pg-dec is-none" };
-    if (!headWo) return { ...common, pgWoHead: t("No work order published yet."), pgDecCls: "pg-dec is-none", pgWoPub: writes, pgWoGo: () => act.open("wo", { f: {} }) };
+    if (!headWo) return { ...common, pgWoHead: t("No work order published yet."), pgDecCls: "pg-dec is-none", pgWoPub: schedules, pgWoGo: () => act.open("wo", { f: {} }) };
     const dec = decisionWord(headWo);
     // A decision is one per crew member per version (the server answers already_decided), for the install's crew member: the Owner or an Admin records it for them; the General contractor answers
     // only as the crew record linked to his login, which only the Owner can link. Until then the page says so and offers no control.
@@ -343,7 +346,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
       pgWoScope: [...sections, ...mats],
       pgWoDates: d.startsOn || d.endsOn ? tp("Work dates: {1} to {2}", d.startsOn ? dayText(d.startsOn) : t("unknown"), d.endsOn ? dayText(d.endsOn) : t("unknown")) : t("Work dates: unknown"),
       pgWoHasNotes: headWo.content.notes.length > 0, pgWoNotes: headWo.content.notes.join(" · "),
-      pgWoPub: writes, pgWoGo: () => act.open("wo", { f: {} }),
+      pgWoPub: schedules, pgWoGo: () => act.open("wo", { f: {} }),
       pgWoHasOld: old.length > 0,
       pgWoOld: old.map((w) => {
         const x = decisionWord(w);
@@ -379,7 +382,8 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const open = proposals.find((p) => p.status === "open") ?? null;
   // The read is newest first: the line shows only while the newest proposal is the returned one (a later accepted or withdrawn one answers it).
   const returned = !open && proposals[0]?.status === "returned" ? proposals[0] : null;
-  const wdBack = typeof wd === "string" ? stateWord(wd, t("the work days")) : returned ? (returned.reason ? tp("The Owner returned the proposed day {1}: {2}", dayText(returned.day), returned.reason) : tp("The Owner returned the proposed day {1}.", dayText(returned.day))) : "";
+  // Payments cannot accept a proposed day yet (a known follow-up), so the Owner is told that plainly in the returned line's place, and no link is drawn.
+  const wdBack = typeof wd === "string" ? stateWord(wd, t("the work days")) : owner && open ? t("Accepting a proposed day is not on these pages yet.") : returned ? (returned.reason ? tp("The Owner returned the proposed day {1}: {2}", dayText(returned.day), returned.reason) : tp("The Owner returned the proposed day {1}.", dayText(returned.day))) : "";
   const canPropose = gc && gcMayWrite(data) && typeof wd !== "string";
   const workDays: Bag = {
     pgWdOn: true,
@@ -390,7 +394,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgWdAsk: canPropose && !open, pgWdAskGo: () => act.open("wd", { f: {} }),
     // Only the General contractor who proposed it takes it back (the server holds the withdrawal to the proposer).
     pgWdDrop: canPropose && !!open && !!me && open.proposedBy === me.userId, pgWdDropOff: !online, pgWdDropGo: () => { if (open) act.withdraw(open.id); },
-    pgWdOwner: owner && !!open, pgWdHref: tabHref("payments"),
+    pgWdOwner: false,
     pgLienNote: t("Only a day the Owner accepts counts toward the lien date."),
     pgWdCountNote: t("It counts once the Owner accepts it. A proposed day never moves the lien date."),
     pgNoNote: t("Only the Owner or an Admin records No, with a reason."),
@@ -476,7 +480,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgSignTitle: tp("Sign off: ready to start · {1}", jn),
     pgDecGoText: tp("Record a decision for {1}…", crewWord), pgDecTitle: tp("Record {1}'s decision", crewWord), pgDecLegend: tp("What {1} answered", crewWord),
     ...readiness, pgEnts: ents, ...workOrder, ...crewState, ...workDays, ...empty,
-    pgEntAdd: writes && typeof sched !== "string" && (!headOf("install") || !headOf("delivery")), pgAddGo: () => act.open("ent", { mode: "add", f: { stat: "tentative" } }),
+    pgEntAdd: schedules && typeof sched !== "string" && (!headOf("install") || !headOf("delivery")), pgAddGo: () => act.open("ent", { mode: "add", f: { stat: "tentative" } }),
     ...sheets,
   };
 }

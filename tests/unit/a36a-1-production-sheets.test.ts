@@ -22,7 +22,7 @@ const wo = (over: Partial<WorkOrderView> = {}): WorkOrderView => ({
   createdAt: AT, createdBy: "u1", createdByName: "Wren Tester", contractVersionId: "cv-2", isHead: true, decisions: [], ...over,
 });
 const data = (over: Partial<PageData> = {}): PageData => ({
-  ...LOADING, head, overview: "denied", levels: { production: "full", payments: "full" }, readiness: READY,
+  ...LOADING, head, overview: "denied", levels: { production: "full", payments: "full" }, access: [{ area: "production", level: "full" }], readiness: READY,
   schedule: { entries: [entry({}), entry({ id: "d1", kind: "delivery", crewMemberId: null, crewMemberName: null })], heads: { install: "e1", delivery: "d1" } },
   workOrders: { headId: "w2", workOrders: [wo()] }, workDays: { proposals: [] }, crew: { assigned: [], available: [{ userId: "c2", name: "Sam Crew" }] }, assignedToMe: null, readAt: null, ...over,
 });

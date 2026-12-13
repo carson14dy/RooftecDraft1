@@ -604,8 +604,9 @@ export async function refuseSpanishPapers(c: pg.PoolClient, projectId: string): 
 
 /**
  * A33b3: a Spanish agreement paper is a practice copy until a lawyer approves the Spanish wording (A33a, rows W40 and W59): it can be
- * prepared and previewed, never executed and never sent. The refusal reads the language the stored paper was printed in (its wording
- * record), not the job's sales language now: a job switched after prepare neither releases a Spanish paper nor holds an English one.
+ * prepared and previewed, never executed and never sent. The refusal reads both the language the stored paper was printed in (its wording
+ * record) and the job's sales language now: a Spanish paper stays held after a switch to English, and an English paper is held once the
+ * job is switched to Spanish, until a paper in the job's language is prepared.
  * A paper stored before the wording record (a null record) is English.
  */
 export const SPANISH_WORDING_NOT_APPROVED = {
@@ -622,7 +623,14 @@ export async function agreementPaperIsSpanish(c: pg.PoolClient, agreementId: str
   return rows[0]!.spanish;
 }
 export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: string): Promise<void> {
-  if (await agreementPaperIsSpanish(c, agreementId)) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
+  // Held when the stored paper is Spanish, or when the job's sales language is Spanish now (A33a line 12: a sale not held in English
+  // never makes an English paper the paper of record), until a paper in the job's language is prepared. No word row says "the paper's
+  // language does not match the sale", so both cases use the lawyer-approval reason.
+  const { rows } = await c.query<{ language: string | null }>(
+    "select p.sales_language::text as language from agreement a join project p on p.id = a.project_id where a.id = $1",
+    [agreementId],
+  );
+  if (rows[0]?.language === "es" || (await agreementPaperIsSpanish(c, agreementId))) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
 }
 
 /** The papers a sale prepares, for the language check: the agreement, both notices, the receipt. */

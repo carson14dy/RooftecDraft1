@@ -8,8 +8,8 @@ import { createWorld, hasDatabase, type World } from "./helpers";
 import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
 
 // A33b3 (docs/changes/2026-12-13-A33b3.md): a Spanish sale prepares its agreement and both notices in Spanish, as practice copies; only
-// prepare and preview open. Execution and every send are refused for a Spanish paper, keyed on the stored paper's wording record (not the
-// job's language now). Synthetic data only.
+// prepare and preview open. Execution and every send are refused for a Spanish paper (the stored wording record) and for any paper once
+// the job's sales language is Spanish. Synthetic data only.
 
 const REFUSAL = { error: "spanish_wording_not_lawyer_approved", wordKey: "app.agreement-gate-spanish-wording-not-lawyer-approved", message: "A lawyer has not approved the Spanish wording yet." };
 
@@ -126,17 +126,30 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       expect((await docs(again.id)).find((r) => r.kind === "notice")!.wording_record.every((r: { language: string }) => r.language === "en")).toBe(true);
     });
 
-    it("an English paper prepared before the job turned Spanish is not held: it still sends and executes", async () => {
+    it("an English paper is held once the job is switched to Spanish: send and execute are refused, nothing is written, and a new Spanish paper is held too", async () => {
       const r = await readyToExecute(w);
+      const count = async (table: string, agreementId: string) => (await w.pool.query(`select count(*)::int as n from ${table} where agreement_id = $1`, [agreementId])).rows[0].n as number;
+      const [deliveriesBefore, linksBefore] = [await count("delivery", r.agreement.id), await count("signed_link", r.agreement.id)];
       await setLanguage(r.projectId, "es");
-      const ran = await execute(w, r.agreement, r.owner);
-      expect(ran.status, JSON.stringify(ran.body)).toBe(200);
-      // And an English paper's send after the switch (a second job, prepared in English, not yet sent).
+      expectRefused(await execute(w, r.agreement, r.owner), "execute English paper on a Spanish job");
+      const state = await w.pool.query("select state, execution_key from agreement where id = $1", [r.agreement.id]);
+      expect([state.rows[0].state, state.rows[0].execution_key]).toEqual(["approved", null]);
+      expect([await count("delivery", r.agreement.id), await count("signed_link", r.agreement.id)]).toEqual([deliveriesBefore, linksBefore]);
+      // A second job: English paper prepared, job switched, send refused with no delivery or link written.
       const q = await approvedProject(w, false);
       const ag = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
       await setLanguage(q.projectId, "es");
-      const sent = await deliver(q, ag.id, { projectContactId: q.owner.projectContactId, channel: "in_person" });
-      expect([sent.status, sent.body.error]).toEqual([201, undefined]);
+      expectRefused(await deliver(q, ag.id, { projectContactId: q.owner.projectContactId, channel: "in_person" }), "send English paper on a Spanish job");
+      expectRefused(await deliver(q, ag.id, { projectContactId: q.owner.projectContactId, channel: "in_person" }, "reminder"), "reminder");
+      expect((await w.pool.query("select count(*)::int as n from delivery where agreement_id = $1", [ag.id])).rows[0].n).toBe(0);
+      expect((await w.pool.query("select count(*)::int as n from signed_link where agreement_id = $1", [ag.id])).rows[0].n).toBe(0);
+      // Preparing a new version in Spanish (void the English one first) gives a Spanish paper, which is still held.
+      const read = await w.request(w.ownerA, "GET", `/api/projects/${q.projectId}/agreement`);
+      const voided = await w.request(w.ownerA, "POST", `/api/agreements/${ag.id}/void`, { reason: "Synthetic: the sale is Spanish", revision: read.body.agreement.revision });
+      expect(voided.status, JSON.stringify(voided.body)).toBe(200);
+      const again = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
+      expect((await docs(again.id)).find((x) => x.kind === "notice")!.wording_record.every((x: { language: string }) => x.language === "es")).toBe(true);
+      expectRefused(await deliver(q, again.id, { projectContactId: q.owner.projectContactId, channel: "in_person" }), "send the new Spanish paper");
       void [seedContact, sendAgreementSms, oralNotice];
     });
 

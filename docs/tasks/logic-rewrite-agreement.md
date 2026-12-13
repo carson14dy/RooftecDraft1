@@ -9,7 +9,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Tier | L (the board carries the South Dakota and FTC cancellation clocks; the lane brief set tier L). |
 | Goal | Delete `app/ui/legacy/Project-Agreement.logic.ts` with no change in behaviour: the live page keeps its own bag, and the sample board keeps the design's logic under `app/sample/`. |
 | Branch | `claude/logic-rewrite-agreement`, from main `2496914f`. |
-| Files | Moved: `app/ui/legacy/Project-Agreement.logic.ts` to `app/sample/agreement-design.ts` (61,075 B to 61,821 B: the header, the `sampleAgreement(shell)` factory, and three owner-name literals read from the registry). Edited: `app/sample/screen.tsx`, `tools/port/port.mjs` (`REWRITTEN`), `app/pages/project/agreement/bag.ts` (a comment only), tests `rewritten-logic`, `kit-design`, `shell-bag`, `sample-addresses`, `signin-logic`. Regenerated: `docs/tasks/A1b-port-report.md` (`npm run port`). |
+| Files | Moved: `app/ui/legacy/Project-Agreement.logic.ts` to `app/sample/agreement-design.ts` (61,075 B to 61,929 B: the header, the `sampleAgreement(shell)` factory, and three owner-name literals read from the registry). Edited: `app/sample/screen.tsx`, `tools/port/port.mjs` (`REWRITTEN`), `app/pages/project/agreement/bag.ts` (a comment only), tests `rewritten-logic`, `kit-design`, `shell-bag`, `sample-addresses`, `signin-logic`. Regenerated: `docs/tasks/A1b-port-report.md` (`npm run port`). |
 | Migration | None. |
 | Effort | Not measured |
 | Wall clock | Not measured |

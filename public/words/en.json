@@ -7781,5 +7781,12 @@
  "app.oral-notice-recorded-after-execution-acknowledgments-x-of-x": "Oral notice recorded after execution; acknowledgments {1} of {2}",
  "app.both-windows-have-ended-the-override-releases-the-hold-before-its-computed-release-time-wi": "Both windows have ended. The override releases the hold before its computed release time, with your written reason.",
  "app.nothing-is-left-to-refund-the-payments-received-were-refunded-or-reversed-the-rows-are-on": "Nothing is left to refund: the payments received were refunded or reversed. The rows are on the Payments tab.",
- "app.hold-released-work-commenced-recorded-orders-can-now-be-placed-on-the-materials-tab": "Hold released; work commenced recorded. Orders can now be placed on the Materials tab."
+ "app.hold-released-work-commenced-recorded-orders-can-now-be-placed-on-the-materials-tab": "Hold released; work commenced recorded. Orders can now be placed on the Materials tab.",
+ "app.payments-nothing-collected-the-agreement-was-cancelled": "Payments: nothing collected. The agreement was cancelled.",
+ "app.payments-nothing-collected-yet-nothing-outstanding": "Payments: nothing collected yet, nothing outstanding",
+ "app.payments-nothing-collected-yet-x-outstanding": "Payments: nothing collected yet, {1} outstanding",
+ "app.payments-x-collected-nothing-outstanding": "Payments: {1} collected, nothing outstanding",
+ "app.amounts-show-only-on-a-job-you-sold-ask-the-owner-or-the-seller": "Amounts show only on a job you sold. Ask the Owner or the seller.",
+ "app.customer-amounts-need-the-owner-s-permission": "Customer amounts need the Owner’s permission.",
+ "app.the-owner-or-an-admin-hands-it-over-nothing-goes-to-the-customer-until-they-do": "The Owner or an Admin hands it over. Nothing goes to the customer until they do."
 }

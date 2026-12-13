@@ -154,6 +154,8 @@ export function agreementBag(i: AgreementInput): Bag {
   if (head === "missing" || page === "missing") return no(t("Job not found"), t("This job does not exist, or it belongs to another company."));
   if (head === "unavailable" || page === "unavailable") return no(t("Could not load the job"), t("Try again in a moment, or go back to the Pipeline."));
   if (head === "loading") return base;
+  // The server leaves the customer amounts out of an Estimator's read of a job they did not sell (`amountsWithheld`, A15): the design's permission panel, with no figure. The General contractor reads the clocks with no amount, and the Owner or an Admin is never refused.
+  if (typeof page !== "string" && page.amountsWithheld && i.role !== "general_contractor" && i.role !== "owner_admin") return no(t("Permission needed"), i.role === "estimator" ? t("Amounts show only on a job you sold. Ask the Owner or the seller.") : t("Customer amounts need the Owner’s permission."));
   return { ...base, ...loaded(i, head, page) };
 }
 
@@ -221,7 +223,13 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     : a?.hold.status === "released" ? ["ok", tp("Executed {1}. The hold is released.", executedAt || t("time not recorded"))]
     : ["warn", tp("Executed {1}. Orders are held.", executedAt || t("time not recorded"))];
   const pay = page.payments;
-  const payLine = !pay ? "" : pay.state === "cancelled" ? tp("Payments: {1} collected. The agreement was cancelled.", dollarText(pay.collected)) : tp("Payments: {1} collected, {2} outstanding", dollarText(pay.collected), dollarText(pay.outstanding));
+  // A recorded zero is worded, so the page never prints $0.00 as a payments figure (T13 page rule, kept from the old screen's PaymentsLine).
+  const zero = (v: string) => /^0+(\.0+)?$/.test(v);
+  const payLine = !pay ? ""
+    : pay.state === "cancelled" ? (zero(pay.collected) ? t("Payments: nothing collected. The agreement was cancelled.") : tp("Payments: {1} collected. The agreement was cancelled.", dollarText(pay.collected)))
+    : zero(pay.collected) ? (zero(pay.outstanding) ? t("Payments: nothing collected yet, nothing outstanding") : tp("Payments: nothing collected yet, {1} outstanding", dollarText(pay.outstanding)))
+    : zero(pay.outstanding) ? tp("Payments: {1} collected, nothing outstanding", dollarText(pay.collected))
+    : tp("Payments: {1} collected, {2} outstanding", dollarText(pay.collected), dollarText(pay.outstanding));
   // A Spanish sale: the server holds the agreement and the notice as practice copies; the sentence names its reason.
   const esLine = spanish && !executed ? tp("This sale is in Spanish. {1} The agreement and the notice of cancellation can be prepared and previewed, never sent or executed, until then.", SPANISH_REFUSAL) : "";
 

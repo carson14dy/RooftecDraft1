@@ -994,13 +994,15 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     // or a Sales member who may hand over and sold this job (the returns route's own check, assertSalesMayAttach).
     const { rows: sale } = await c.query<{ language: string | null; sold_by: string | null }>("select sales_language::text as language, sold_by from project where id = $1", [project.id]);
     const attach = manage || (actor.role === "estimator" && can(actor, "delivery.handover") && sale[0]?.sold_by === actor.userId);
+    // A33d2: Sales hand over on a job they sold only (job-scope's own-job rule refuses the rest); other roles by their grant.
+    const handover = can(actor, "delivery.handover") && (actor.role !== "estimator" || sale[0]?.sold_by === actor.userId);
     // A32: the contract total is customer paper: the General contractor reads the page with no amount, unless the Owner or an Admin lifted it (his stored Customer amounts permission).
     const view = live ? await agreementView(c, live, resolved) : null;
     const agreement = view !== null && refusesCustomerPaper(actor, "amounts") ? { ...view, version: Object.fromEntries(Object.entries(view.version).filter(([k]) => k !== "total")) as Omit<typeof view.version, "total"> } : view;
     return {
       body: {
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },
-        can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), payment: can(actor, "payment.read"), attach },
+        can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), handover, payment: can(actor, "payment.read"), attach },
         salesLanguage: sale[0]?.language ?? "en",
         rulesPack: { version: pack.version, counsel: pack.counsel, line: rulesPackLine(pack), sha256: resolved.sha256 },
         company: { ...s49View(co, (await c.query<{ value: string | null }>("select value from company_legal_value where field = 'company_phone' order by seq desc limit 1")).rows[0]?.value ?? null), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },

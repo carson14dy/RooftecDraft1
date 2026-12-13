@@ -257,7 +257,9 @@ const approveWord = (p: string): string => (p === "reminder" ? t("Approve the re
 export function deliveryKeys(c: Ctx, deliveries: unknown, shown: Readonly<Record<string, HandedMsg>>): Bag {
   const { page, a, act, gc, online } = c;
   const send = page.can.send && !gc;
-  const base: Bag = { pgSendOn: send && !!a && a.state === "approved", pgSendGo: act.openSend, pgDels: [], pgDelReady: false, pgDelNone: false, pgDelNotMine: false, pgDelLoading: false, pgDelUnavail: false, pgDelRetry: act.retry };
+  // A role that may hand over but not send (Sales, the Project manager) queues an agreement delivery; the Owner or an Admin approves and hands it off.
+  const handover = !send && !gc && !!page.can.handover;
+  const base: Bag = { pgSendOn: (send || handover) && !!a && a.state === "approved", pgSendGo: act.openSend, pgDels: [], pgDelReady: false, pgDelNone: false, pgDelNotMine: false, pgDelLoading: false, pgDelUnavail: false, pgDelRetry: act.retry };
   if (deliveries === "loading") return { ...base, pgDelLoading: true };
   if (deliveries === "denied") return { ...base, pgDelNotMine: true, pgDelReady: true };
   if (typeof deliveries === "string" || !deliveries) return { ...base, pgDelUnavail: true };

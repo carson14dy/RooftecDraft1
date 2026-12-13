@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 
 import { StatePanel, STATE_KINDS } from "../../app/components/StatePanel";
 import { backing, PLANNED } from "../../app/components/Planned";
-import { ProjectTabs } from "../../app/components/ProjectTabs";
 import { Shell } from "../../app/components/Shell";
 import { ApiError } from "../../app/lib/api";
 import { makeWords } from "../../app/lib/words";
@@ -89,7 +88,7 @@ const LOOSE = new Set([
 describe("the screens already on main have their words in both languages (the sweep over their source)", () => {
   it("every fixed word of the office old screens and the crew phone has a row, or reads the same on purpose", () => {
     const files = screenFiles();
-    expect(files.length).toBeGreaterThan(50);
+    expect(files.length).toBeGreaterThan(40); // A33d2: the agreement screen's ten components and the tab bar are retired
     const left = new Map<string, string>();
     for (const f of files)
       for (const x of foundIn(join(ROOT, f))) {
@@ -162,9 +161,7 @@ describe("the crew phone and the office old screens, drawn and walked as a membe
     for (const where of ["Pipeline", "Maps", "Pricebook", "Settings"]) expect(leftOver(shellHtml(where)), where).toEqual([]);
   });
 
-  it("shows the project tabs for both roles, every state panel, and the planned pages in Español", () => {
-    for (const role of ["owner_admin", "estimator"] as const)
-      expect(leftOver(renderToStaticMarkup(createElement(StaticRouter, { location: "/projects/p1" }, createElement(ProjectTabs, { projectId: "p1", current: "quote", me: { role } })))), role).toEqual([]);
+  it("shows every state panel, and the planned pages in Español", () => {
     for (const kind of STATE_KINDS) expect(leftOver(renderToStaticMarkup(createElement(StatePanel, { kind }))), kind).toEqual([]);
     const planned = PLANNED.map((p) => `<h2>${p.label}</h2><p>${p.holds}</p><p>${p.note}</p><p>${backing(p)}</p>`).join("");
     expect(leftOver(planned)).toEqual([]);

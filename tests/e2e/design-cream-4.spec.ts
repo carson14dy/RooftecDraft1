@@ -337,35 +337,7 @@ test("an Estimator without the cost grant sees no internal-cost figures on the Q
   }
 });
 
-test("the Agreement at 1440 and 390 px: none yet, and prepared on hold with mail grace unset (CLK-6)", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 5);
-  try {
-    await look(page, `/projects/${noAgreement}/agreement`, "agreement-none");
-    const none = page.getByTestId("hold-actions");
-    await expect(none).toContainText("On hold");
-    await expect(none).toContainText("Unset");
-    await expect(none).toContainText("CLK-6");
-
-    await look(page, `/projects/${prepared}/agreement`, "agreement-hold");
-    const hold = page.getByTestId("hold-actions");
-    await expect(hold).toContainText("On hold");
-    await expect(hold).toContainText("Unset");
-    await expect(hold).toContainText("CLK-6");
-    const release = page.getByTestId("order-materials");
-    await expect(release).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByTestId("order-why")).toBeVisible();
-    await expect(page.getByTestId("order-why")).toContainText("No executed agreement");
-    await expect(page.locator("main")).toContainText("pending counsel");
-    await expect(page.getByTestId("agreement-state")).toHaveText("Approved");
-    // The hold card comes right after the title block on a phone.
-    await page.setViewportSize(VIEWPORTS[1]!);
-    const holdTop = (await hold.boundingBox())!.y;
-    const clockTop = (await page.getByTestId("clock-panel").boundingBox())!.y;
-    expect(holdTop, "the hold card sits above the clock panel on a phone").toBeLessThan(clockTop);
-  } finally {
-    await ctx.close();
-  }
-});
+// A33d2: "the Agreement at 1440 and 390 px: none yet, and prepared on hold with mail grace unset (CLK-6)" moved to the live page: a33c-agreement.spec.ts (390 px, no sideways scroll), a33d-agreement.spec.ts (the hold with CLK-6 unset) and tests/unit/a33c-agreement-bag.test.ts (no agreement: orders held).
 
 test("the Payments page still renders with the shared delivery log and agreement words", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 6);

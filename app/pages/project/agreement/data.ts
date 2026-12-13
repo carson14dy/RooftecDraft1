@@ -20,9 +20,12 @@ export type AgreementBody = Omit<FullBody, "version"> & { version: Omit<FullBody
 /** GET /api/projects/:id/agreement. */
 export interface AgreementPage extends Omit<ReadBody, "agreement" | "can"> {
   /** `attach`: this person may attach a signed copy (the Owner or an Admin, or Sales on a job they sold). */
-  can: ReadBody["can"] & { attach: boolean };
+  /** `handover`: this person may queue an agreement delivery for the Owner or an Admin to approve and hand off (Sales and the Project manager; the server holds Sales to their own job). */
+  can: ReadBody["can"] & { attach: boolean; handover: boolean };
   /** The job's sales language ("en" or "es"), whether or not an agreement exists. */
   salesLanguage: string;
+  /** The server stripped the customer amounts (an Estimator on a job they did not sell; every General contractor body). */
+  amountsWithheld?: true;
   agreement: AgreementBody | null;
 }
 

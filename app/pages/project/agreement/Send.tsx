@@ -12,7 +12,7 @@ const CHOICES: Array<[SendChannelChoice, string]> = [
   ["none", t("Not this contact")], ["sms_carson_phone", t("SMS from Carson's phone")], ["email_carson_mailbox", t("Email from Carson's mailbox")], ["in_person", t("Paper, in person")],
 ];
 
-export function SendPanel({ page, today, online, onClose, onDone }: { page: AgreementPage; today: string; online: boolean; onClose: () => void; onDone: (notice: string) => void }) {
+export function SendPanel({ page, today, online, handoverOnly = false, onClose, onDone }: { page: AgreementPage; today: string; online: boolean; handoverOnly?: boolean; onClose: () => void; onDone: (notice: string) => void }) {
   const a = page.agreement;
   const signers = a ? page.contacts.filter((c) => a.signers.some((s) => s.projectContactId === c.projectContactId)) : [];
   const [form, setForm] = useState<SendForm>(() => ({
@@ -48,13 +48,21 @@ export function SendPanel({ page, today, online, onClose, onDone }: { page: Agre
   return (
     <form className="kit-panel" data-testid="send-form" aria-label={t("Send the agreement")} onSubmit={(e) => (e.preventDefault(), submit())}>
       <p className="kit-p">{t("At $0: an SMS or email is handed to Carson’s own phone or mailbox, paper goes in person. Nothing is sent by the app.")}</p>
-      <label className="kit-p" htmlFor="pg-send-what">
-        {t("What")}
-      </label>
-      <select id="pg-send-what" className="kit-input" value={form.purpose} onChange={(e) => change({ purpose: e.target.value as SendForm["purpose"] })}>
-        <option value="agreement">{t("The agreement and notice, for signing")}</option>
-        <option value="reminder">{t("A reminder to sign (reviewed first)")}</option>
-      </select>
+      {handoverOnly ? (
+        <p className="kit-p" role="note">
+          {t("The Owner or an Admin hands it over. Nothing goes to the customer until they do.")}
+        </p>
+      ) : (
+        <>
+          <label className="kit-p" htmlFor="pg-send-what">
+            {t("What")}
+          </label>
+          <select id="pg-send-what" className="kit-input" value={form.purpose} onChange={(e) => change({ purpose: e.target.value as SendForm["purpose"] })}>
+            <option value="agreement">{t("The agreement and notice, for signing")}</option>
+            <option value="reminder">{t("A reminder to sign (reviewed first)")}</option>
+          </select>
+        </>
+      )}
       {signers.length === 0 ? <p className="kit-p">{t("No owner or signer contact on this project.")}</p> : null}
       {signers.map((c) => {
         const ch = form.channels[c.projectContactId] ?? "none";

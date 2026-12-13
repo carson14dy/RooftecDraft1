@@ -7,7 +7,7 @@ import pg from "pg";
 
 import { clientFor } from "./addresses";
 
-// A33c2: /projects/:id/agreement-next on a seeded job. The Owner prepares the agreement with the storm and insurance answers (the preview first), records a signed return, the notice acknowledgment,
+// A33c2: /projects/:id/agreement on a seeded job. The Owner prepares the agreement with the storm and insurance answers (the preview first), records a signed return, the notice acknowledgment,
 // e-records consent and the oral notice, and executes it; each is read back from the server. A second job is prepared by the API: the Owner voids it and edits the company identity, Sales on their own job
 // attach a signed copy, and the General contractor reads the page with no amount and no button. At 390 px the page does not scroll sideways. Nothing of the design's sample shows. Synthetic data only.
 // Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS).
@@ -156,7 +156,7 @@ test("the Owner prepares with the answers, records the signed return, the acknow
   page.on("pageerror", (e) => errors.push(e.message));
   try {
     const job = (await ok("GET", `/api/projects/${firstId}`, undefined, 200)).jobNumber as string;
-    await page.goto(`/projects/${firstId}/agreement-next`);
+    await page.goto(`/projects/${firstId}/agreement`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Ledger Ave");
     await expect(page.getByText("No agreement yet. Orders are held: no executed agreement.")).toBeVisible();
     // Nothing of the design's sample shows, and no link to the practice signing page.
@@ -238,7 +238,7 @@ test("the Owner prepares with the answers, records the signed return, the acknow
 test("the Owner edits the company identity and voids a prepared agreement", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 4);
   try {
-    await page.goto(`/projects/${secondId}/agreement-next`);
+    await page.goto(`/projects/${secondId}/agreement`);
     await expect(page.getByRole("heading", { name: "Signers" })).toBeVisible();
     // The company identity: a license number is saved by PATCH /company.
     await page.getByRole("button", { name: "Edit the company identity" }).click();
@@ -264,10 +264,13 @@ test("the General contractor reads the agreement with no amount and no button", 
     // The first job's agreement is executed and carries a contract amount the server does not send to him.
     const api = await g.ctx.request.get(`/api/projects/${firstId}/agreement`);
     expect(api.status()).toBe(200);
-    expect(JSON.stringify(await api.json())).not.toContain("9250");
+    // The amount itself, not "9250" (a stored fingerprint is hex and can hold those digits).
+    const body = JSON.stringify(await api.json());
+    expect(body).not.toContain("9250.00");
+    expect(body).not.toContain('"total"');
     const errors: string[] = [];
     g.page.on("pageerror", (e) => errors.push(e.message));
-    await g.page.goto(`/projects/${firstId}/agreement-next`);
+    await g.page.goto(`/projects/${firstId}/agreement`);
     await expect(g.page.getByRole("heading", { name: "Signers" }), errors.join(" | ")).toBeVisible();
     const main = g.page.locator("#sv-main");
     const text = await main.innerText();
@@ -288,7 +291,7 @@ test("Sales on their own job attach a signed copy; on a job that is not theirs a
     const thirdId = await approvedProject(2);
     await prepareByApi(thirdId);
     await inTestDb("update project set sold_by = $2 where id = $1", [thirdId, me.userId]);
-    await s.page.goto(`/projects/${thirdId}/agreement-next`);
+    await s.page.goto(`/projects/${thirdId}/agreement`);
     await expect(s.page.getByRole("heading", { name: "Signers" })).toBeVisible();
     await expect(s.page.getByRole("button", { name: /Prepare the agreement/ })).toHaveCount(0);
     await expect(s.page.getByRole("button", { name: /Record .*signed return/ })).toHaveCount(0);
@@ -300,6 +303,9 @@ test("Sales on their own job attach a signed copy; on a job that is not theirs a
     await (await chooser).setFiles({ name: "signed.pdf", mimeType: "application/pdf", buffer: PDF() });
     await expect(s.page.getByText("Signed copy attached. The Owner records it.")).toBeVisible();
     expect((await call("GET", `/api/projects/${thirdId}/agreement`)).body.agreement.signatures).toHaveLength(0);
+    // The copy is stored with the agreement (the returns route), for the Owner to record.
+    const { rows: stored } = await db.query("select count(*)::int as n from agreement_return_file where agreement_id = $1 and purpose = 'signature'", [(await call("GET", `/api/projects/${thirdId}/agreement`)).body.agreement.id]);
+    expect(stored[0].n).toBe(1);
     // Not the seller on this job: no attach at all.
     await inTestDb("update project set sold_by = $2 where id = $1", [thirdId, ownerUserId]);
     const other = await s.ctx.request.get(`/api/projects/${thirdId}/agreement`);
@@ -312,7 +318,7 @@ test("Sales on their own job attach a signed copy; on a job that is not theirs a
   }
   const p = await signedIn(browser, pm, 7);
   try {
-    await p.page.goto(`/projects/${firstId}/agreement-next`);
+    await p.page.goto(`/projects/${firstId}/agreement`);
     await expect(p.page.getByRole("heading", { name: "Signers" })).toBeVisible();
     for (const name of [/Prepare the agreement/, /Record /, /Countersign/, /Void/, /Attach a signed copy/]) await expect(p.page.getByRole("button", { name })).toHaveCount(0);
     await expect(p.page.getByText("Executed, locked").first()).toBeVisible();
@@ -326,7 +332,7 @@ test("at 390 px the Owner reads the agreement and the page does not scroll sidew
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    await page.goto(`/projects/${firstId}/agreement-next`);
+    await page.goto(`/projects/${firstId}/agreement`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Ledger Ave");
     await expect(page.getByRole("heading", { name: "Signers" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Agreement record" })).toBeVisible();

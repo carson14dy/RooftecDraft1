@@ -373,6 +373,23 @@ describe("the delivery log", () => {
     expect(bagOf(exec())).toMatchObject({ pgSendOn: false });
   });
 
+  it("Sales hand over: a role with can.handover and no can.send is offered Send on an approved agreement, and none of the log's other controls; never the General contractor", () => {
+    const sales = { can: { manage: false, send: false, handover: true, payment: false, attach: true } };
+    const approvedAs = (p: Record<string, unknown>, role: AgreementInput["role"], deliveries: unknown[] = []) =>
+      bagOf(data(read_(p, agreement({ state: "approved", shown: "approved", executed: null, clocks: { started: false, note: "x" } })), { deliveries: { deliveries } as never }), { role });
+    expect(approvedAs(sales, "estimator")).toMatchObject({ pgSendOn: true });
+    // Not offered once the agreement is executed, or to a role with neither flag, or to the General contractor even if the flag were set.
+    expect(bagOf(exec({}, sales), { role: "estimator" })).toMatchObject({ pgSendOn: false });
+    expect(approvedAs({ can: { manage: false, send: false, handover: false, payment: false, attach: false } }, "estimator")).toMatchObject({ pgSendOn: false });
+    expect(approvedAs(sales, "general_contractor")).toMatchObject({ pgSendOn: false });
+    // The queued row is read, with no approve, hand-off, outcome, revoke or executed-copy control: those stay with delivery.send.
+    const [row] = approvedAs(sales, "estimator", [delivery(1, { purpose: "agreement", status: "queued", link: { linkId: id(300), expiresOn: "2026-12-20", revoked: false } })]).pgDels as Array<Record<string, unknown>>;
+    expect(row).toMatchObject({ step1: false, step2: false, failed: false, canWithdraw: false });
+    // The Owner's own read of the same row has them.
+    const [own] = approvedAs({}, "owner_admin", [delivery(1, { purpose: "agreement", status: "queued" })]).pgDels as Array<Record<string, unknown>>;
+    expect(own).toMatchObject({ step1: true });
+  });
+
   it("every row's text is a live record: none of the design's sample deliveries or people", () => {
     const out = flat(html(bagOf(exec({}, {}, { deliveries: { deliveries: [delivery(1), delivery(2, { status: "handed" })] } as never }))));
     expect(out).toContain("Executed copy to Wren Example");
@@ -389,5 +406,66 @@ describe("the page's words", () => {
     const bad = [...found].filter((w) => (en as Record<string, string>)[wordKey(w)] !== w && !Object.values(en).includes(w));
     expect(bad).toEqual([]);
     expect([...found].filter((w) => (en as Record<string, string>)[wordKey(w)] === w && !(es as Record<string, string>)[wordKey(w)])).toEqual([]);
+  });
+});
+
+// A33d2: rules the old screen's tests held (agreement-view, t13-review-clock-screens, t14-payments-entry, t14-review-f10), now held on the page.
+describe("A33d2: rules re-pointed from the old components", () => {
+  it("the payments line words a recorded zero, never $0.00, and a cancelled agreement prints no outstanding figure (was PaymentsLine, T13 page rule, F10)", () => {
+    const line = (payments: { collected: string; outstanding: string; state: "executed" | "cancelled" }) => bagOf(data(read_({ payments }, agreement()))).pgPay as string;
+    expect(line({ collected: "925.00", outstanding: "8325.00", state: "executed" })).toBe("Payments: $925.00 collected, $8,325.00 outstanding");
+    expect(line({ collected: "0.00", outstanding: "9250.00", state: "executed" })).toBe("Payments: nothing collected yet, $9,250.00 outstanding");
+    expect(line({ collected: "9250.00", outstanding: "0.00", state: "executed" })).toBe("Payments: $9,250.00 collected, nothing outstanding");
+    expect(line({ collected: "0.00", outstanding: "0.00", state: "executed" })).toBe("Payments: nothing collected yet, nothing outstanding");
+    expect(line({ collected: "925.00", outstanding: "8325.00", state: "cancelled" })).toBe("Payments: $925.00 collected. The agreement was cancelled.");
+    expect(line({ collected: "0.00", outstanding: "9250.00", state: "cancelled" })).toBe("Payments: nothing collected. The agreement was cancelled.");
+    for (const p of [line({ collected: "0.00", outstanding: "9250.00", state: "executed" }), line({ collected: "0.00", outstanding: "9250.00", state: "cancelled" })]) expect(p).not.toContain("$0.00");
+    expect(line({ collected: "925.00", outstanding: "8325.00", state: "cancelled" })).not.toContain("8,325");
+    expect(bagOf(data(read_({ payments: null }, agreement())))).toMatchObject({ pgPayOn: false });
+  });
+
+  it("a rule slice the server leaves out reads unknown with its constant, and the zone is the agreement's own (was F49)", () => {
+    const bare = { ...CLOCKS, sd: clock("sd_signing", { known: true, text: "Mon Dec 7, 2:10 pm" }, {}), ftc: clock("ftc", { known: true, text: "Tue Dec 8, 11:59 pm" }, {}) };
+    const rows = Object.fromEntries((bagOf(exec({ clocks: bare })).pgXClk as Array<{ k: string; v: string }>).map((r) => [r.k, r.v]));
+    expect(rows["SD right to cancel"]).toContain("unknown (CLK-3)");
+    expect(JSON.stringify(rows)).not.toMatch(/72 elapsed|3 business days/);
+    // The design's own "Times are Central" intro line stays as drawn (open item, A33c); the card's line names the agreement's zone.
+    expect(bagOf(exec({ timeZone: "America/Denver" })).pgXSmall).toContain("Times are local time (America/Denver)");
+  });
+
+  it("a signer with only a simulated signature reads not signed (was SignersPanel)", () => {
+    const b = bagOf(data(read_({}, agreement({ state: "approved", shown: "sent", executed: null, clocks: { started: false }, hold: hold({ status: "held", reasons: ["no_executed_agreement"] }), signers: [signer(1, { signed: false, simulatedOnly: true })] }))));
+    const rows = b.pg41Sig as Array<{ lines: Array<{ t: string; ok: boolean }> }>;
+    expect(rows[0]!.lines.find((l) => l.t === "Not signed: only a simulated signature")).toMatchObject({ ok: false });
+  });
+});
+
+describe("the permission panel when the server withholds the customer amounts", () => {
+  const withheld = (can: Record<string, boolean> = { manage: false, send: false, handover: true, payment: false, attach: false }) => exec({}, { amountsWithheld: true, can });
+  const panel = (b: Record<string, unknown>) => ({ denied: b.shPageDenied, title: b.shPermTitle, text: b.shPermText });
+
+  it("an Estimator on a job that is not theirs: Permission needed, with the Estimator's sentence and no figure", () => {
+    const b = bagOf(withheld(), { role: "estimator" });
+    expect(panel(b)).toEqual({ denied: true, title: "Permission needed", text: "Amounts show only on a job you sold. Ask the Owner or the seller." });
+    expect(flat(html(b))).not.toContain("$");
+  });
+
+  it("any other role whose amounts are withheld: Permission needed, with the Owner-permission sentence", () => {
+    expect(panel(bagOf(withheld(), { role: "project_manager" }))).toEqual({ denied: true, title: "Permission needed", text: "Customer amounts need the Owner’s permission." });
+  });
+
+  it("the General contractor with the amounts withheld reads the page with no amount", () => {
+    // The server sends this body with the contract total left out (A32).
+    const noTotal = exec({ version: { id: id(40), number: 2, validUntil: { known: true, value: "2026-12-30" } } }, { amountsWithheld: true, can: { manage: false, send: false, handover: false, payment: false, attach: false } });
+    const b = bagOf(noTotal, { role: "general_contractor" });
+    expect(b).toMatchObject({ shPageDenied: false, pgAmts: [], pgPayOn: false });
+    expect(flat(html(b))).not.toMatch(/\$\d/);
+  });
+
+  it("the Owner or an Admin, and an Estimator on their own job, are never shown the panel", () => {
+    // The server withholds nothing from either: the read has no `amountsWithheld`, and the page draws. Even a stray flag never hides the page from the Owner or an Admin.
+    expect(bagOf(exec(), { role: "owner_admin" })).toMatchObject({ shPageDenied: false });
+    expect(bagOf(withheld(), { role: "owner_admin" })).toMatchObject({ shPageDenied: false });
+    expect(bagOf(exec({}, { can: { manage: false, send: false, handover: true, payment: false, attach: true } }), { role: "estimator" })).toMatchObject({ shPageDenied: false });
   });
 });

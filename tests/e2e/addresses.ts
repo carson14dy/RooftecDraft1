@@ -67,7 +67,6 @@ export const SPECS = [
   "t12-quote",
   "t12-review",
   "t13-agreement",
-  "t13-review-agreement",
   "t6-property",
   "t8-photos",
   "t9-export",

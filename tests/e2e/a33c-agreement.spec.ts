@@ -264,7 +264,10 @@ test("the General contractor reads the agreement with no amount and no button", 
     // The first job's agreement is executed and carries a contract amount the server does not send to him.
     const api = await g.ctx.request.get(`/api/projects/${firstId}/agreement`);
     expect(api.status()).toBe(200);
-    expect(JSON.stringify(await api.json())).not.toContain("9250");
+    // The amount itself, not "9250" (a stored fingerprint is hex and can hold those digits).
+    const body = JSON.stringify(await api.json());
+    expect(body).not.toContain("9250.00");
+    expect(body).not.toContain('"total"');
     const errors: string[] = [];
     g.page.on("pageerror", (e) => errors.push(e.message));
     await g.page.goto(`/projects/${firstId}/agreement`);
@@ -300,6 +303,9 @@ test("Sales on their own job attach a signed copy; on a job that is not theirs a
     await (await chooser).setFiles({ name: "signed.pdf", mimeType: "application/pdf", buffer: PDF() });
     await expect(s.page.getByText("Signed copy attached. The Owner records it.")).toBeVisible();
     expect((await call("GET", `/api/projects/${thirdId}/agreement`)).body.agreement.signatures).toHaveLength(0);
+    // The copy is stored with the agreement (the returns route), for the Owner to record.
+    const { rows: stored } = await db.query("select count(*)::int as n from agreement_return_file where agreement_id = $1 and purpose = 'signature'", [(await call("GET", `/api/projects/${thirdId}/agreement`)).body.agreement.id]);
+    expect(stored[0].n).toBe(1);
     // Not the seller on this job: no attach at all.
     await inTestDb("update project set sold_by = $2 where id = $1", [thirdId, ownerUserId]);
     const other = await s.ctx.request.get(`/api/projects/${thirdId}/agreement`);

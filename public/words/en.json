@@ -7787,5 +7787,6 @@
  "app.payments-nothing-collected-yet-x-outstanding": "Payments: nothing collected yet, {1} outstanding",
  "app.payments-x-collected-nothing-outstanding": "Payments: {1} collected, nothing outstanding",
  "app.amounts-show-only-on-a-job-you-sold-ask-the-owner-or-the-seller": "Amounts show only on a job you sold. Ask the Owner or the seller.",
- "app.customer-amounts-need-the-owner-s-permission": "Customer amounts need the Owner’s permission."
+ "app.customer-amounts-need-the-owner-s-permission": "Customer amounts need the Owner’s permission.",
+ "app.the-owner-or-an-admin-approves-this-and-hands-it-over-nothing-goes-to-the-customer-until-t": "The Owner or an Admin approves this and hands it over. Nothing goes to the customer until they do."
 }

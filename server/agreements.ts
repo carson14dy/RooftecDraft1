@@ -1000,7 +1000,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     return {
       body: {
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },
-        can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), payment: can(actor, "payment.read"), attach },
+        can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), handover: can(actor, "delivery.handover"), payment: can(actor, "payment.read"), attach },
         salesLanguage: sale[0]?.language ?? "en",
         rulesPack: { version: pack.version, counsel: pack.counsel, line: rulesPackLine(pack), sha256: resolved.sha256 },
         company: { ...s49View(co, (await c.query<{ value: string | null }>("select value from company_legal_value where field = 'company_phone' order by seq desc limit 1")).rows[0]?.value ?? null), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },

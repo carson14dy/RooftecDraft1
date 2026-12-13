@@ -37,6 +37,17 @@ describe.skipIf(!hasDatabase)("A33c2: the agreement read's attach flag, the Gene
     expect(pmRead.body.can).toMatchObject({ manage: false, attach: false });
   });
 
+  it("can.handover: whoever may hand over an approved agreement (Owner or Admin, Sales, Project manager), never the General contractor; only the Owner or an Admin may send", async () => {
+    expect((await agreementOf(w, p.projectId)).can).toMatchObject({ send: true, handover: true });
+    await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, w.estimatorA.userId]);
+    expect((await agreementOf(w, p.projectId, w.estimatorA)).can).toMatchObject({ send: false, handover: true });
+    const pmRead = await w.request(pm, "GET", `/api/projects/${p.projectId}/agreement`);
+    expect(pmRead.body.can).toMatchObject({ send: false, handover: true });
+    const gcRead = await w.request(gc, "GET", `/api/projects/${p.projectId}/agreement`);
+    expect(gcRead.status).toBe(200);
+    expect(gcRead.body.can).toMatchObject({ send: false, handover: false });
+  });
+
   it("the General contractor reads the agreement with no total anywhere; the Owner's read has it; a lifted permission gives it back", async () => {
     const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
     const owner = await agreementOf(w, p.projectId);

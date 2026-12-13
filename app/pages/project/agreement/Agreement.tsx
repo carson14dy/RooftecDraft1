@@ -311,6 +311,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
           page={agreementRead}
           today={todayIn(now, agreementRead.company.timeZone)}
           online={online}
+          handoverOnly={!agreementRead.can.send}
           onClose={() => setSending(false)}
           onDone={(notice) => {
             setSending(false);

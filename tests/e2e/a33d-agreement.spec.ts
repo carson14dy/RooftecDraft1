@@ -108,7 +108,7 @@ async function prepareByApi(id: string): Promise<string> {
 const PDF = () => Buffer.from(`%PDF-1.4\n% synthetic signed paper ${randomBytes(6).toString("hex")}\n%%EOF\n`, "latin1");
 
 /** A job executed through the routes the old screen used: handed over in person and confirmed, the signed paper and acknowledgment, the oral notice, then Execute (in the test database the price-hold days are set, CLK-10 being unset). */
-async function executedProject(offset: number): Promise<string> {
+async function executedProject(offset: number, copyBy: "in_person" | "sms" = "in_person"): Promise<string> {
   const id = await approvedProject(offset);
   await prepareByApi(id);
   const read = await ok("GET", `/api/projects/${id}/agreement`, undefined, 200);
@@ -126,6 +126,13 @@ async function executedProject(offset: number): Promise<string> {
   await ok("POST", `/api/agreements/${ag.id}/oral-notice`, { givenAt: new Date().toISOString(), givenBy: ownerUserId, revision: rev }, 200);
   await inTestDb("update estimate_version set hold_days = 30, valid_until = (now() at time zone 'America/Chicago')::date + 30 where id = $1", [ag.versionId]);
   const rev2 = (await ok("GET", `/api/projects/${id}/agreement`, undefined, 200)).agreement.revision as number;
+  if (copyBy === "sms") {
+    // The executed copy goes by text: the e-records consent comes first, and the link works to a day the Owner names.
+    const c2 = read.contacts[0] as { contactId: string; points: Array<{ id: string; kind: string }> };
+    await ok("POST", `/api/contacts/${c2.contactId}/erecords-consent`, { idempotencyKey: randomUUID(), projectId: id, channel: "sms", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" });
+    await ok("POST", `/api/agreements/${ag.id}/execute`, { idempotencyKey: randomUUID(), revision: rev2, linkExpiresOn: centralDay(7), executedCopyTo: [{ projectContactId: contact.projectContactId, channel: "sms_carson_phone", contactPointId: c2.points.find((x) => x.kind === "phone")!.id }] }, 200);
+    return id;
+  }
   await ok("POST", `/api/agreements/${ag.id}/execute`, { idempotencyKey: randomUUID(), revision: rev2, executedCopyTo: [{ projectContactId: contact.projectContactId, channel: "in_person" }] }, 200);
   return id;
 }
@@ -406,5 +413,172 @@ test("the Owner revokes a customer link from the delivery log, and the link page
   } finally {
     await customer.close();
     await ctx.close();
+  }
+});
+
+// A33d2 (every control of the page driven once, so a wiring slip such as the dropped delivery target cannot hide): each test below clicks a control and reads the server and the page after it.
+
+/** A prepared agreement, delivered by text (queued by the API); the e-records consent is on file. Returns the job and the delivery. */
+async function queuedText(offset: number, purpose: "agreement" | "reminder" = "agreement"): Promise<{ job: string; delivery: string }> {
+  const job = await approvedProject(offset);
+  await prepareByApi(job);
+  const read = await ok("GET", `/api/projects/${job}/agreement`, undefined, 200);
+  const ag = read.agreement as { id: string; versionId: string };
+  const contact = read.contacts[0] as { projectContactId: string; contactId: string; points: Array<{ id: string; kind: string }> };
+  await ok("POST", `/api/contacts/${contact.contactId}/erecords-consent`, { idempotencyKey: randomUUID(), projectId: job, channel: "sms", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" });
+  const queued = await ok("POST", "/api/deliveries", { idempotencyKey: randomUUID(), mode: "manual", purpose, versionId: ag.versionId, agreementId: ag.id, linkExpiresOn: centralDay(7), recipients: [{ projectContactId: contact.projectContactId, channel: "sms_carson_phone", contactPointId: contact.points.find((x) => x.kind === "phone")!.id }] });
+  return { job, delivery: queued.deliveries[0].id as string };
+}
+const deliveryOf = async (job: string, id: string) => ((await ok("GET", `/api/projects/${job}/deliveries`, undefined, 200)).deliveries as Array<{ id: string; status: string; purpose: string; failedReason: string | null; created: { name: string | null } | null }>).find((d) => d.id === id)!;
+
+test("the Owner approves a draft reminder from the log: it is queued, and the hand-over is then offered", async ({ browser }) => {
+  const { job, delivery } = await queuedText(10, "reminder");
+  expect((await deliveryOf(job, delivery)).status).toBe("draft");
+  const { ctx, page } = await signedIn(browser, owner, 12);
+  try {
+    await page.goto(`/projects/${job}/agreement`);
+    await expect(page.getByText("Reminder to Agreement Example")).toBeVisible();
+    await page.getByRole("button", { name: "Approve the reminder" }).click();
+    await expect.poll(async () => (await deliveryOf(job, delivery)).status).toBe("queued");
+    await expect(page.getByText("Queued", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve the reminder" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Prepare the text for Carson's phone" })).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("'When was it sent?': the Owner hands a text over, records an earlier send time, and the row reads Sent", async ({ browser }) => {
+  const { job, delivery } = await queuedText(11);
+  const { ctx, page } = await signedIn(browser, owner, 13);
+  try {
+    await page.goto(`/projects/${job}/agreement`);
+    await page.getByRole("button", { name: "Prepare the text for Carson's phone" }).click();
+    await expect.poll(async () => (await deliveryOf(job, delivery)).status).toBe("handed");
+    // A typed time must fall after the hand-off, and the person types minutes: the next minute starts first.
+    await page.waitForTimeout(61_000 - (Date.now() % 60_000));
+    await page.getByRole("button", { name: "It was sent earlier" }).click();
+    const dialog = page.getByRole("dialog", { name: /When was it sent/ });
+    await dialog.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(dialog.locator("#kit-e-text")).not.toHaveText("");
+    await dialog.locator("#kit-f-text").fill(centralNow());
+    await dialog.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(page.getByText("Marked sent.").first()).toBeVisible();
+    await expect.poll(async () => (await deliveryOf(job, delivery)).status).toBe("sent");
+    await expect(page.getByText("Sent", { exact: true }).first()).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Mark failed and Queue another copy: an executed copy sent by text is handed over, marked failed with a reason, and another is queued", async ({ browser }) => {
+  const job = await executedProject(12, "sms");
+  const before = (await ok("GET", `/api/projects/${job}/deliveries`, undefined, 200)).deliveries as Array<{ id: string; purpose: string; status: string }>;
+  const copy = before.find((d) => d.purpose === "executed_copy")!;
+  expect(copy.status).toBe("queued");
+  const { ctx, page } = await signedIn(browser, owner, 14);
+  try {
+    await page.goto(`/projects/${job}/agreement`);
+    await page.getByRole("button", { name: "Prepare the text for Carson's phone" }).click();
+    await expect.poll(async () => (await deliveryOf(job, copy.id)).status).toBe("handed");
+    await page.getByRole("button", { name: "Mark failed", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: /Mark failed/ });
+    await dialog.getByRole("button", { name: "Mark failed", exact: true }).click();
+    await expect(dialog.locator("#kit-e-text")).toHaveText("Say what happened.");
+    await dialog.locator("#kit-f-text").fill("Synthetic: the phone was off");
+    await dialog.getByRole("button", { name: "Mark failed", exact: true }).click();
+    await expect(page.getByText("Marked failed.").first()).toBeVisible();
+    expect(await deliveryOf(job, copy.id)).toMatchObject({ status: "failed", failedReason: "Synthetic: the phone was off" });
+    await expect(page.getByText("Failed: Synthetic: the phone was off")).toBeVisible();
+    // Queue another copy (in person): a new executed-copy row is queued for the same signer.
+    await page.getByRole("button", { name: "Queue another copy" }).click();
+    await expect(page.getByText("Another executed copy queued.").first()).toBeVisible();
+    const after = (await ok("GET", `/api/projects/${job}/deliveries`, undefined, 200)).deliveries as Array<{ id: string; purpose: string; status: string; channel: string }>;
+    expect(after.filter((d) => d.purpose === "executed_copy")).toHaveLength(2);
+    expect(after.find((d) => d.purpose === "executed_copy" && d.id !== copy.id)).toMatchObject({ status: "queued", channel: "in_person" });
+    await expect(page.getByRole("button", { name: "Queue another copy" })).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the cancellation sheet stores the file the Owner chooses with the record", async ({ browser }) => {
+  const job = await executedProject(13);
+  const { ctx, page } = await signedIn(browser, owner, 15);
+  try {
+    await page.goto(`/projects/${job}/agreement`);
+    await page.getByRole("button", { name: "Record a cancellation…" }).click();
+    const dialog = page.getByRole("dialog", { name: /Record a cancellation/ });
+    await dialog.locator("#pg-f-sent").fill(centralNow());
+    await dialog.locator("#pg-f-arrived").fill(centralNow());
+    await dialog.locator("#pg-f-how").getByRole("button", { name: "Hand delivery" }).click();
+    await dialog.locator("#pg-f-file").setInputFiles({ name: "cancellation.pdf", mimeType: "application/pdf", buffer: PDF() });
+    await expect(dialog.getByText(/cancellation\.pdf/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Record cancellation" }).click();
+    await expect(page.getByText("Cancelled by the customer", { exact: true }).first()).toBeVisible();
+    const read = (await ok("GET", `/api/projects/${job}/agreement`, undefined, 200)).agreement as { id: string; state: string };
+    expect(read.state).toBe("cancelled");
+    const { rows } = await db.query("select a.cancellation_file_id, f.purpose from agreement a left join agreement_return_file f on f.id = a.cancellation_file_id where a.id = $1", [read.id]);
+    expect(rows[0]).toMatchObject({ purpose: "cancellation" });
+    expect(rows[0].cancellation_file_id).toBeTruthy();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("after a cancellation the Owner moves the job to Lost & Dead from the page, and the job is retired", async ({ browser }) => {
+  const job = await executedProject(15);
+  const ag = (await ok("GET", `/api/projects/${job}/agreement`, undefined, 200)).agreement as { id: string; revision: number };
+  const at = new Date(Date.now() - 60_000).toISOString();
+  await ok("POST", `/api/agreements/${ag.id}/cancellation`, { customerSentAt: at, receivedAt: at, method: "hand_delivery", revision: ag.revision }, 200);
+  const { ctx, page } = await signedIn(browser, owner, 16);
+  try {
+    await page.goto(`/projects/${job}/agreement`);
+    await page.getByRole("button", { name: "Move to Lost & Dead…" }).click();
+    const dialog = page.getByRole("dialog", { name: /Retire the job/ });
+    await dialog.getByRole("button", { name: "Retire", exact: true }).click();
+    await expect(dialog.getByText("Choose a reason.")).toBeVisible();
+    await dialog.locator("[data-kit-reason]").first().click();
+    await dialog.getByRole("button", { name: "Retire", exact: true }).click();
+    await expect(page.getByText("The job was moved to Lost & Dead.").first()).toBeVisible();
+    expect((await ok("GET", `/api/projects/${job}`, undefined, 200)).status).toBe("retired");
+    await expect(page.getByRole("button", { name: "Move to Lost & Dead…" })).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("Sales hand over an approved agreement on their own job: they queue it for the Owner, who then sees it waiting", async ({ browser }) => {
+  const job = await approvedProject(14);
+  await prepareByApi(job);
+  const s = await signedIn(browser, sales, 17);
+  try {
+    const me = await (await s.ctx.request.get("/api/me")).json();
+    await inTestDb("update project set sold_by = $2 where id = $1", [job, me.userId]);
+    await s.page.goto(`/projects/${job}/agreement`);
+    await s.page.getByRole("button", { name: "Send…" }).click();
+    const form = s.page.getByTestId("send-form");
+    // The agreement only: no reminder to choose, and the words say who approves it.
+    await expect(form.getByLabel("What")).toHaveCount(0);
+    await expect(form.getByText("The Owner or an Admin approves this and hands it over.")).toBeVisible();
+    await form.getByRole("combobox", { name: "Agreement Example" }).selectOption({ label: "Paper, in person" });
+    await form.getByRole("button", { name: "Queue for sending" }).click();
+    await expect(s.page.getByText("Agreement for signing to Agreement Example")).toBeVisible();
+    await expect(s.page.getByText("Queued", { exact: true }).first()).toBeVisible();
+    // Sales approve, hand off and record nothing: the row has no control for them.
+    for (const name of [/hand-over in person/, /Approve/, /Mark/, /sent earlier/, /Revoke/]) await expect(s.page.getByRole("button", { name })).toHaveCount(0);
+    const rows = (await ok("GET", `/api/projects/${job}/deliveries`, undefined, 200)).deliveries as Array<{ purpose: string; status: string; created: { name: string | null } | null }>;
+    expect(rows.filter((d) => d.purpose === "agreement")).toEqual([expect.objectContaining({ status: "queued", created: expect.objectContaining({ name: "A33d estimator" }) })]);
+  } finally {
+    await s.ctx.close();
+  }
+  const o = await signedIn(browser, owner, 18);
+  try {
+    await o.page.goto(`/projects/${job}/agreement`);
+    await expect(o.page.getByText("Agreement for signing to Agreement Example")).toBeVisible();
+    await expect(o.page.getByText("Queued for sending by A33d estimator")).toBeVisible();
+    await expect(o.page.getByRole("button", { name: "Record the hand-over in person" })).toBeVisible();
+  } finally {
+    await o.ctx.close();
   }
 });

@@ -196,7 +196,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
       open: (sheet, init) => {
         key.current = newKey();
         file.current = null;
-        setUi({ ...NO_UI, sheet, f: init?.f ?? {}, signer: init?.signer ?? "", sigId: init?.sigId ?? "" });
+        setUi({ ...NO_UI, sheet, f: init?.f ?? {}, signer: init?.signer ?? "", sigId: init?.sigId ?? "", target: init?.target ?? "" });
       },
       close: () => {
         file.current = null;

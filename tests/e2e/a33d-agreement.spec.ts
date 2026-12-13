@@ -393,10 +393,10 @@ test("the Owner revokes a customer link from the delivery log, and the link page
     await expect(page.getByText(/Link works until the end of/)).toBeVisible();
     await page.getByRole("button", { name: "Revoke link…" }).click();
     const dialog = page.getByRole("dialog", { name: /Withdraw the link/ });
-    await dialog.getByRole("button", { name: "Withdraw the link" }).click();
+    await dialog.getByRole("button", { name: "Withdraw the link", exact: true }).click();
     await expect(dialog.getByText("Enter a reason.")).toBeVisible();
     await dialog.getByLabel("Why the link is withdrawn").fill("Synthetic: sent to the wrong phone");
-    await dialog.getByRole("button", { name: "Withdraw the link" }).click();
+    await dialog.getByRole("button", { name: "Withdraw the link", exact: true }).click();
     await expect(page.getByText("Link revoked", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Revoke link…" })).toHaveCount(0);
     // The customer's page, opened fresh with no session: withdrawn.

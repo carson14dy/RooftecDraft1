@@ -11,7 +11,7 @@ import type { Bag } from "../../../ui/runtime";
 import { gcMayWrite, mayDoAction } from "../access";
 import { centsText } from "../materials/actions";
 import type { EntryView, InspectionView, PageData, PermitRecordView, SiteReviewView } from "./data";
-import { changeLine, feeShown, headPermitOf, RESULTS, STATES } from "./permit-save";
+import { changeLine, feeShown, headPermitOf, INSPECTION_NAME, RESULTS, STATES } from "./permit-save";
 import type { Actions, LookResult, UiState } from "./ui";
 import { t, tp } from "./words";
 
@@ -57,7 +57,7 @@ const feeText = (cents: string | null | undefined): string => (cents === null ||
 
 /** An inspection as one line: its name, the day, the result and any note. */
 function inspectionLine(i: InspectionView): string {
-  const base = tp("{1}: inspection day {2} · result {3}", i.name, i.on ? dayText(i.on) : t("a day not entered"), RESULT_WORD[i.result]?.() ?? i.result);
+  const base = tp("{1}: inspection day {2} · result {3}", i.name === INSPECTION_NAME ? t("Inspection") : i.name, i.on ? dayText(i.on) : t("a day not entered"), RESULT_WORD[i.result]?.() ?? i.result);
   return i.note ? `${base} · ${noteText(i.note)}` : base;
 }
 

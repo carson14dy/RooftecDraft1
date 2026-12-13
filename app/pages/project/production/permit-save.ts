@@ -15,8 +15,8 @@ const at = (jobId: string, tail: string) => `/api/projects/${encodeURIComponent(
 const clean = (s: string | undefined): string => String(s ?? "").trim();
 
 export const STATES = ["drafted", "applied", "pulled", "posted", "inspection_scheduled", "completed"] as const;
-/** The name a new inspection is stored under: the one word the permit documents and the design use, never the page's language. */
-export const INSPECTION_NAME = "Final";
+/** The name a new inspection is stored under: one neutral English word, never the page's language (the sheet has no kind field, so no inspection is stored as "Final" or "Rough"). */
+export const INSPECTION_NAME = "Inspection";
 export const RESULTS = ["passed", "failed", "scheduled"] as const;
 
 /** `close`: the record moved under an open sheet, so the sheet's values are stale: say so, read again and close it (opening it again takes the new head). */

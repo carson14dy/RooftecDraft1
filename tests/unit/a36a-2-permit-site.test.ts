@@ -24,7 +24,7 @@ const READY: ReadinessBody = { facts: [], allowed: { ok: true }, factsSha256: "a
 const review = (over: Partial<SiteReviewView> = {}): SiteReviewView => ({ id: "r1", scheduleEntryId: "e1", weatherOk: true, siteOk: false, safetyNote: "Power line over the drive", createdBy: "u9", createdAt: AT, ...over });
 const permit = (over: Partial<PermitRecordView> = {}): PermitRecordView => ({
   id: "pm1", permitRequired: "yes", noPermitReason: null, status: "pulled", authority: "City of Sioux Falls", permitNumber: "SYN-0001", appliedOn: "2026-12-01", issuedOn: "2026-12-05", finaledOn: null,
-  inspections: [{ name: "Final", on: "2026-12-20", result: "scheduled", note: null }], postedCardPhotoId: null, fileIds: [], sources: {}, expires: { known: false, reason: "PRM-1 is not set" }, createdBy: "u1", createdAt: AT,
+  inspections: [{ name: "Inspection", on: "2026-12-20", result: "scheduled", note: null }], postedCardPhotoId: null, fileIds: [], sources: {}, expires: { known: false, reason: "PRM-1 is not set" }, createdBy: "u1", createdAt: AT,
   ...over,
 });
 const withFee = permit({ feeCents: "12500", cardFeeCents: null });
@@ -108,14 +108,16 @@ describe("the permit card, by role", () => {
 
   it("words a stored inspection's fixed note on read, and leaves a note a person typed as it is", () => {
     const v = live("owner_admin", { permit: body(permit({ inspections: [
-      { name: "Final", on: "2026-12-20", result: "scheduled", note: "requested 2026-12-09; window 8 to 12" },
-      { name: "Final", on: null, result: "passed", note: "requested 2026-12-09" },
+      { name: "Inspection", on: "2026-12-20", result: "scheduled", note: "requested 2026-12-09; window 8 to 12" },
+      { name: "Inspection", on: null, result: "passed", note: "requested 2026-12-09" },
       { name: "Rough", on: null, result: "failed", note: "Call the day before" },
+      { name: "Final", on: null, result: "passed", note: null },
     ] })) });
     expect((rows(v)[0]!.insp as Array<{ t: string }>).map((x) => x.t)).toEqual([
-      "Final: inspection day Dec 20, 2026 · result Scheduled · Inspection requested on Dec 9, 2026 · Time window: 8 to 12",
-      "Final: inspection day a day not entered · result Passed · Inspection requested on Dec 9, 2026",
+      "Inspection: inspection day Dec 20, 2026 · result Scheduled · Inspection requested on Dec 9, 2026 · Time window: 8 to 12",
+      "Inspection: inspection day a day not entered · result Passed · Inspection requested on Dec 9, 2026",
       "Rough: inspection day a day not entered · result Failed · Call the day before",
+      "Final: inspection day a day not entered · result Passed",
     ]);
   });
 
@@ -352,7 +354,7 @@ describe("recording a permit (PG-77)", () => {
       method: "POST", path: path("/permits"),
       body: {
         idempotencyKey: "key-12345678", expectedCurrentPermitId: "pm1", permitRequired: "yes", status: "completed", authority: "City of Sioux Falls", permitNumber: "SYN-0001",
-        appliedOn: "2026-12-01", issuedOn: "2026-12-05", finaledOn: "2026-12-10", fee: "125.00", inspections: [{ name: "Final", on: "2026-12-20", result: "scheduled", note: null }],
+        appliedOn: "2026-12-01", issuedOn: "2026-12-05", finaledOn: "2026-12-10", fee: "125.00", inspections: [{ name: "Inspection", on: "2026-12-20", result: "scheduled", note: null }],
       },
     }]);
   });
@@ -362,7 +364,7 @@ describe("recording a permit (PG-77)", () => {
     const prior = permit({ feeCents: "0", postedCardPhotoId: "ph1", fileIds: ["f1"] });
     await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "yes", status: "inspection_scheduled", iReq: "Dec 9", iDay: "Dec 14", iWin: "8 to 12", iRes: "passed" } }, { data: data({ permit: body(prior) }) }));
     const b = calls[0]!.body as { inspections: unknown[]; postedCardPhotoId: string; fileIds: string[] };
-    expect(b.inspections).toEqual([{ name: "Final", on: "2026-12-20", result: "scheduled", note: null }, { name: "Final", on: "2026-12-14", result: "passed", note: "requested 2026-12-09; window 8 to 12" }]);
+    expect(b.inspections).toEqual([{ name: "Inspection", on: "2026-12-20", result: "scheduled", note: null }, { name: "Inspection", on: "2026-12-14", result: "passed", note: "requested 2026-12-09; window 8 to 12" }]);
     expect(b.postedCardPhotoId).toBe("ph1");
     expect(b.fileIds).toEqual(["f1"]);
   });
@@ -393,7 +395,7 @@ describe("recording a permit (PG-77)", () => {
     await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "yes", status: "applied", iReq: "Dec 9", iDay: "Dec 14", iRes: "scheduled" } }, { data: data({ permit: body(withFee) }) }));
     await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "yes", status: "applied", iReq: "Dec 9", iDay: "Dec 14", iWin: "8 to 10", iRes: "scheduled" } }, { data: data({ permit: body(withFee) }) }));
     const added = calls.map((c) => (c.body.inspections as Array<{ name: string; note: string | null }>).at(-1)!);
-    expect(added).toEqual([{ name: "Final", on: "2026-12-14", result: "scheduled", note: "requested 2026-12-09" }, { name: "Final", on: "2026-12-14", result: "scheduled", note: "requested 2026-12-09; window 8 to 10" }]);
+    expect(added).toEqual([{ name: "Inspection", on: "2026-12-14", result: "scheduled", note: "requested 2026-12-09" }, { name: "Inspection", on: "2026-12-14", result: "scheduled", note: "requested 2026-12-09; window 8 to 10" }]);
   });
 
   it("refuses to save over a fee its role cannot see, since an absent fee is stored as not entered", async () => {

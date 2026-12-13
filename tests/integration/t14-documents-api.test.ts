@@ -51,7 +51,7 @@ describe.skipIf(!hasDatabase)("T14 documents API: money documents and work days"
     expect(pdf.headers.get("etag")).toBe(`"${sha}"`);
     expect(pdf.headers.get("x-rooftec-document-sha256")).toBe(sha);
     expect(pdf.headers.get("cache-control")).toContain("no-store");
-    for (const s of ["$9,250.00", "$925.00", "$2,775.00", "Number: not yet assigned", "Lien waiver: to be attached - pending counsel"]) expect(pdf.text).toContain(s);
+    for (const s of ["$9,250.00", "$925.00", "$2,775.00", "Invoice number: not assigned", "You may ask us for a lien waiver for this payment."]) expect(pdf.text).toContain(s);
     expect(pdf.text).not.toMatch(INTERNAL);
     expect(pdf.text).not.toMatch(/simulated/i);
 

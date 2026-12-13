@@ -3,7 +3,9 @@ import {
   type Entered,
   type InstallmentKind,
   type InvoiceDocument,
+  type PaperLanguage,
   type PaymentDocument,
+  type PaymentPaperFacts,
   PaymentDocumentError,
   buildCreditMemo,
   buildInvoice,
@@ -19,11 +21,11 @@ import {
 } from "@rooftec/domain";
 import type pg from "pg";
 
-import { companyIdentity, lockedAgreement, s49Block } from "./agreements";
+import { type AgreementRow, companyIdentity, lockedAgreement, s49Block } from "./agreements";
 import { HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
 import { noticePayment } from "./notifications";
-import { renderPaymentPdf } from "./payment-pdf";
+import { printPaymentPaper } from "./payment-pdf";
 import { customerContext, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 
@@ -147,11 +149,61 @@ const payLock = async (c: pg.PoolClient, agreementId: string) => {
   await c.query("select pg_advisory_xact_lock(hashtextextended('pay:' || $1::uuid::text, 0))", [agreementId]);
 };
 
-/** Why a text cannot print on a customer document (the database backstop's two text rules), or null when it can. */
+/**
+ * The database's text backstop, rule by rule: 018/027's payment_document_guard on document_json and 171's printed_text_internal
+ * CHECK on printed_text both refuse the word "simulated" and a constant ID (copied here from 018; keep them identical). The
+ * guard's quoted-key rule applies to document_json only (a free text's quotes are escaped there); printed_text has no such rule.
+ */
+const SIMULATED = /simulated/i;
+const CONSTANT_ID = /(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/;
+
+/** Why a text cannot print on a customer document, or null when it can. */
 function backstopProblem(text: string): string | null {
-  if (/simulated/i.test(text)) return 'the word "simulated"';
-  if (/(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/.test(text)) return "a constant ID such as MNY-7";
+  if (SIMULATED.test(text)) return 'the word "simulated"';
+  if (CONSTANT_ID.test(text)) return "a constant ID such as MNY-7";
   return null;
+}
+
+/** The text with every string that would trip the printed_text CHECK replaced by `notSet`; every other value is unchanged. */
+function withoutBackstopText<T>(value: T, notSet: string): T {
+  if (typeof value === "string") return (backstopProblem(value) === null ? value : notSet) as T;
+  if (Array.isArray(value)) return value.map((v) => withoutBackstopText(v, notSet)) as T;
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutBackstopText(v, notSet)])) as T;
+  }
+  return value;
+}
+
+/** The document and facts with every free-text field replaced by `notSet` (the printed-text last resort); figures and days stay. */
+function withoutFreeText<T extends PaymentDocument | PaymentPaperFacts>(value: T, notSet: string): T {
+  const out: Record<string, unknown> = { ...value };
+  for (const k of ["customer", "property", "dueUpon", "reason"]) if (typeof out[k] === "string") out[k] = notSet;
+  if (typeof out.tender === "string") out.tender = notSet;
+  if (out.contractor !== undefined && out.contractor !== null) {
+    out.contractor = Object.fromEntries(Object.entries(out.contractor).map(([k, v]) => [k, typeof v === "string" ? notSet : v]));
+  }
+  for (const k of ["companyName", "companyPhone", "companyEmail", "payerName", "propertyAddress"]) if (k in out) out[k] = null;
+  return out as T;
+}
+
+/**
+ * Last line: the paper must never fail the payment. The whole printed text is tested with the server's printed-text patterns (the
+ * same two as 018 and 171), not field by field: a word split across two printed fields trips only the joined text. First
+ * re-render with each string that trips alone as `notSet`; if the joined text still trips, re-render with every free-text field as
+ * `notSet`. The stored document_json keeps what was entered (it has its own guard); the printed text, its fingerprint and the PDF
+ * all come from the final render. Never throws.
+ */
+export function printWithoutInternalText<P extends { paper: { printedText: string } }>(
+  render: (doc: PaymentDocument, facts: PaymentPaperFacts) => P,
+  doc: PaymentDocument,
+  facts: PaymentPaperFacts,
+  notSet: string,
+): P {
+  let printed = render(doc, facts);
+  if (backstopProblem(printed.paper.printedText) === null) return printed;
+  printed = render(withoutBackstopText(doc, notSet), withoutBackstopText(facts, notSet));
+  if (backstopProblem(printed.paper.printedText) === null) return printed;
+  return render(withoutFreeText(doc, notSet), withoutFreeText(facts, notSet));
 }
 
 /** Owner-entered text that would print on a payment document: a 409 naming the field, never the database's bare 403. */
@@ -257,21 +309,85 @@ interface InsertDoc {
   doc: PaymentDocument;
   key: string;
   requestSha256: string;
+  /** The agreement, for the paper's facts. */
+  agreement: AgreementRow;
+  /** Receipt: the payer's project contact. */
+  payerContactId?: string | null;
+  /** Credit memo: facts the typed document does not hold (work address, ledger balances). */
+  extraFacts?: PaymentPaperFacts;
 }
 
-/** Renders once and stores the JSON and the PDF; the guard recomputes every figure and refuses a forged one. */
+/** A fact that would trip the database's internal_figure backstop prints "not set" instead (a receipt gains no new way to fail). */
+const printableOrNull = (v: string | null | undefined): string | null => (v === null || v === undefined || v.trim() === "" || backstopProblem(v) !== null ? null : v);
+
+/**
+ * A34b: the language and the extra facts a payment paper prints, read in the transaction that stores it. Every lookup tolerates
+ * absence: a missing phone, email, payer, clock, change order or version reads null and the paper prints "not set" (the receipt
+ * is built inside the payment-recording transaction and must not fail). Original price and change orders pass only when they
+ * add up to the verified contract; otherwise the paper prints unknown.
+ */
+async function paperContext(c: pg.PoolClient, a: AgreementRow, contract: bigint, payerContactId: string | null): Promise<{ language: PaperLanguage; facts: PaymentPaperFacts }> {
+  const lang = (await c.query<{ l: string | null }>("select sales_language::text as l from project where id = $1", [a.project_id])).rows[0]?.l;
+  const language: PaperLanguage = lang === "es" ? "es" : "en";
+  const co = (await c.query<{ name: string | null }>("select name from company")).rows[0];
+  const legal = await c.query<{ field: string; value: string | null }>("select distinct on (field) field, value from company_legal_value where field in ('company_phone', 'company_email') order by field, seq desc");
+  const legalOf = (f: string) => legal.rows.find((r) => r.field === f)?.value ?? null;
+  const job = (await c.query<{ n: number | null }>("select job_number as n from project where id = $1", [a.project_id])).rows[0]?.n ?? null;
+  const ver = (await c.query<{ n: number | null }>("select v.number as n from payment_schedule ps join estimate_version v on v.id = ps.version_id where ps.agreement_id = $1 order by ps.schedule_number desc limit 1", [a.id])).rows[0]?.n ?? null;
+  const original = (await c.query<{ t: string | null }>("select total_cents::text as t from estimate_version where id = $1", [a.version_id])).rows[0]?.t ?? null;
+  const cos = await c.query<{ cents: string; n: number; day: string | null }>(
+    `select co.change_cents::text as cents, v.number as n, to_char(v.accepted_at at time zone $2, 'YYYY-MM-DD') as day
+       from change_order co join estimate_version v on v.company_id = co.company_id and v.id = co.version_id
+      where co.root_version_id = $1 and v.state = 'accepted' order by v.number`,
+    [a.version_id, a.time_zone],
+  );
+  const orders = cos.rows.map((r) => ({ label: String(r.n), cents: BigInt(r.cents), date: r.day }));
+  const originalCents = original === null ? null : BigInt(original);
+  const reconciles = originalCents !== null && originalCents + orders.reduce((x, o) => x + o.cents, 0n) === contract;
+  let payer: string | null = null;
+  if (payerContactId !== null) {
+    payer = (await c.query<{ name: string | null }>("select ct.name from project_contact pc join contact ct on ct.company_id = pc.company_id and ct.id = pc.contact_id where pc.id = $1", [payerContactId])).rows[0]?.name ?? null;
+  }
+  // The cancellation clock: open when any right still runs, unknown when a deadline is unknown, else closed.
+  const clocks = await c.query<{ open: boolean | null }>("select (due_at > now()) as open from deadline_clock where agreement_id = $1 and kind in ('sd_signing', 'ftc')", [a.id]);
+  const withinCancellationWindow = clocks.rows.length === 0 ? null : clocks.rows.some((r) => r.open === true) ? true : clocks.rows.some((r) => r.open === null) ? null : false;
+  const pack = /^[0-9]+$/.test(a.rules_pack_version) ? BigInt(a.rules_pack_version) : null;
+  return {
+    language,
+    facts: {
+      companyName: printableOrNull(co?.name),
+      companyPhone: printableOrNull(legalOf("company_phone")),
+      companyEmail: printableOrNull(legalOf("company_email")),
+      agreementNumber: a.id,
+      jobNumber: job,
+      contractVersion: ver,
+      originalPriceCents: reconciles ? originalCents : null,
+      acceptedChangeOrders: reconciles ? orders : null,
+      payerName: printableOrNull(payer),
+      withinCancellationWindow,
+      rulesPackVersion: pack,
+      contractCents: contract,
+    },
+  };
+}
+
+/** Renders once and stores the JSON, the PDF, the wording that printed and the printed text; the guard recomputes every figure and refuses a forged one. */
 async function insertDocument(c: pg.PoolClient, i: InsertDoc): Promise<string> {
   const json = paymentDocumentToCanonical(i.doc);
-  const pdf = Buffer.from(renderPaymentPdf(i.doc));
+  const ctx = await paperContext(c, i.agreement, i.contract, i.payerContactId ?? null);
+  const facts: PaymentPaperFacts = { ...ctx.facts, ...i.extraFacts, propertyAddress: printableOrNull(i.extraFacts?.propertyAddress) };
+  const printed = printWithoutInternalText((d, f) => printPaymentPaper(d, ctx.language, f), i.doc, facts, ctx.language === "es" ? "no definido" : "not set");
+  const { paper, pdf: bytes } = printed;
+  const pdf = Buffer.from(bytes);
   const text = (v: bigint | null) => (v === null ? null : v.toString());
   const { rows } = await c.query<{ id: string }>(
     `insert into payment_document (company_id, project_id, agreement_id, schedule_id, kind, installment_kind, payment_event_id, corrects_document_id, schema,
         contract_cents, paid_to_date_cents, due_now_cents, amount_cents, number, number_unknown_reason, document_json, document_json_sha256, pdf, byte_size,
-        sha256, idempotency_key, request_sha256, created_by, created_xact)
+        sha256, idempotency_key, request_sha256, wording_record, printed_text, created_by, created_xact)
      values (app_company_id(), $1, $2, $3, $4::payment_document_kind, $5::installment_kind, $6, $7, $8, $9::bigint, $10::bigint, $11::bigint, $12::bigint, null, $13,
-        $14, $15, $16, $17, $18, $19, $20, app_user_id(), 0) returning id`,
+        $14, $15, $16, $17, $18, $19, $20, $21::jsonb, $22, app_user_id(), 0) returning id`,
     [i.projectId, i.agreementId, i.scheduleId, i.kind, i.installment, i.paymentEventId, i.correctsId, i.schema, i.contract.toString(), text(i.paidToDate), text(i.dueNow),
-     text(i.amount), NUMBER_UNSET_REASON, json, sha256Hex(json), pdf, pdf.length, sha256Hex(pdf), i.key, i.requestSha256],
+     text(i.amount), NUMBER_UNSET_REASON, json, sha256Hex(json), pdf, pdf.length, sha256Hex(pdf), i.key, i.requestSha256, JSON.stringify([paper.wording]), paper.printedText],
   );
   return rows[0]!.id;
 }
@@ -326,7 +442,7 @@ export async function createInvoice(
   );
   const id = await insertDocument(c, {
     projectId: a.project_id, agreementId: a.id, scheduleId: sched.id, kind: "invoice", installment: input.installment, schema: "rooftec.invoice/1",
-    contract, paidToDate: collected, dueNow: due, amount: null, paymentEventId: null, correctsId: null, doc, key: input.key, requestSha256: input.requestSha256,
+    contract, paidToDate: collected, dueNow: due, amount: null, paymentEventId: null, correctsId: null, doc, key: input.key, requestSha256: input.requestSha256, agreement: a,
   });
   return { document: await viewById(c, id), replayed: false };
 }
@@ -371,9 +487,23 @@ export async function createCreditMemo(
       amount: input.amount, reason: entered(reason, "entered by Owner/Admin", ""),
     }),
   );
+  // The ledger's balance before and after the credit, in this transaction; no schedule reads unknown. The work address is optional here.
+  const latest = (await c.query<{ contract_cents: string }>("select contract_cents::text from payment_schedule where agreement_id = $1 order by schedule_number desc limit 1", [a.id])).rows[0];
+  let extraFacts: PaymentPaperFacts = {};
+  if (latest) {
+    const collected = BigInt((await c.query<{ v: string }>("select money_collected(app_company_id(), $1)::text as v", [a.id])).rows[0]!.v);
+    const owedBefore = BigInt(latest.contract_cents) - onSchedule - collected;
+    const owedAfter = owedBefore - input.amount;
+    extraFacts = { balanceBeforeCents: owedBefore > 0n ? owedBefore : 0n, balanceAfterCents: owedAfter > 0n ? owedAfter : 0n, refundFollows: owedAfter < 0n };
+  }
+  try {
+    extraFacts = { ...extraFacts, propertyAddress: (await propertyText(c, a)).value };
+  } catch (err) {
+    if (!(err instanceof HttpError)) throw err;
+  }
   const id = await insertDocument(c, {
     projectId: a.project_id, agreementId: a.id, scheduleId: inv.schedule_id, kind: "credit_memo", installment: inv.installment_kind, schema: "rooftec.credit-memo/1",
-    contract: BigInt(inv.contract_cents), paidToDate: null, dueNow: null, amount: input.amount, paymentEventId: null, correctsId: inv.id, doc, key: input.key, requestSha256: input.requestSha256,
+    contract: BigInt(inv.contract_cents), paidToDate: null, dueNow: null, amount: input.amount, paymentEventId: null, correctsId: inv.id, doc, key: input.key, requestSha256: input.requestSha256, agreement: a, extraFacts,
   });
   return { document: await viewById(c, id), replayed: false };
 }
@@ -415,6 +545,7 @@ export async function createReceipt(c: pg.PoolClient, paymentEventId: string): P
     documentId = await insertDocument(c, {
       projectId: a.project_id, agreementId: a.id, scheduleId: sched.id, kind: "receipt", installment, schema: "rooftec.receipt/1", contract, paidToDate: collected, dueNow: null,
       amount, paymentEventId, correctsId: null, doc, key: `receipt:${paymentEventId}`, requestSha256: sha256Hex(canonicalJson({ receiptFor: paymentEventId })),
+      agreement: a, payerContactId: ev.payer_contact_id,
     });
     docSha = (await c.query<{ sha256: string }>("select sha256 from payment_document where id = $1", [documentId])).rows[0]!.sha256;
   }

@@ -46,6 +46,7 @@ export * from "./materials";
 export * from "./measurement";
 export * from "./payment-document";
 export * from "./payment-events";
+export * from "./payment-paper";
 export * from "./payment-reminder";
 export * from "./payments";
 export * from "./permit";

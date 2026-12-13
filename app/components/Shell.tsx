@@ -61,7 +61,7 @@ export const NAV: readonly NavEntry[] = [
   // A23: Calendar and Planner are the live Tools page (Calendar, Notes, Tasks, Activity, Website).
   { key: "tools", to: "/tools", label: "Tools", icon: "calendar", planned: false, current: (p) => p === "/tools" || p.startsWith("/tools/") },
   plannedEntry("aerial"),
-  // A47 (moved here in A51 step 1): Documents is the live Index's Documents tab.
+  // A47 (moved here in A51 step 1): Documents is the live Index's Documents tab. /index is drawn in the office frame, so this sidebar never marks it current there.
   { key: "documents", to: "/index#tab=documents", label: "Documents", icon: plannedItem("documents")!.icon, planned: false, current: (p) => p === "/index" },
   // A48b: Reports is the live page; Productivity was its Planned predecessor.
   { key: "reports", to: "/reports", label: "Reports", icon: "bars", planned: false, current: (p) => p === "/reports" },

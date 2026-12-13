@@ -12,7 +12,7 @@ This is the G7 record. It gives measured values only; anything not measured says
 | Effort | Not measured |
 | Kind of work | Tier M: links, redirects and the old sidebar across three app files, with their tests; no schema, auth, money or infrastructure |
 | Checks | `npm run typecheck`: passed. `npm test`: 315 files passed, 1 skipped; 5952 tests passed, 1 expected fail, 5 skipped, 1 todo. `npx vitest run tests/unit/nav-guard.test.ts tests/unit/shell-links.test.ts tests/unit/old-shell-links.test.ts tests/unit/a51-inventory.test.ts`: all passed. `npm run secrets:check`: 2618 files, no credentials found. `npm run licenses:check`: current, no copyleft. `npm run constants:check`: matches. The two edited e2e specs were not run locally (no PostgreSQL with PostGIS here); CI runs them: see the pull request |
-| Defects | One, found by the first run of the new `shell-links` check and fixed before commit: it flagged `OLD.TeamHub` (`/planned/team`), which the Team Hub chat links still reach until A44b; the check now exempts `TeamHub` and asserts its entry |
+| Defects | One, found by the first run of the new `shell-links` check and fixed before commit: it flagged `OLD.TeamHub` (`/planned/team`), which the Team Hub chat links still reach until A44b; the check now exempts `TeamHub` and asserts its entry. Review (one round, verdict pass): four stale inventory citations fixed (`nav-guard.test.ts:91`, `Shell.tsx:60`, `links.ts:97` and `:120`) and a comment added on the sidebar's Documents entry |
 | Exit lines | None touched |
 | Wall clock | Not measured |
 | Provider wait, user wait | Not measured |

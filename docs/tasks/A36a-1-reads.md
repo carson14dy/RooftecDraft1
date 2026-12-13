@@ -27,8 +27,9 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - **Local, PostgreSQL 16.16 with PostGIS 3.4.2:** `tests/integration/a36a-1-reads.test.ts` passes (16). Also passing: `a36a-production` (48), `t15-production-sql` (31), `t15-crew-workorder-api` (21), `t14-schedule` (13), `a35a-schedule-bodies` (10).
 - **Typecheck:** clean.
 - **`npm test`:** 5664 passed at the first commit (`d070eef2`).
-- **Full suite after round 1 and CI:** see pull request 204. Not recorded here.
-- **Review:** round 1, one SHOULD-FIX (the decision reason redaction), fixed in `10eaa551`. Round 2: pass. Round 3: see pull request 204.
+- **Round 3 additions:** `crewMemberName` on entries and decisions (one join, no N+1); `createdBy`, `createdByName` and `contractVersionId` on versions; `createdBy` and `createdByName` on decisions. Red first (3 failing), then the four production files pass locally (117 tests).
+- **CI on `c1f61c48`** (main merged in, the CURRENT_STATE conflict kept both lines): all green, including Integration on PostgreSQL 18 + PostGIS (3 shards), the pixel gate, canvas checks and end-to-end.
+- **Review:** round 1, one SHOULD-FIX (the decision reason redaction), fixed in `10eaa551`. Round 2: pass. Round 3: two SHOULD-FIX (no crew member name; no publisher, recorder or contract version on work orders), fixed in `4301c761`; the re-check passed.
 - **Verify again:** `npx vitest run tests/integration/a36a-1-reads.test.ts` against a PostgreSQL with PostGIS (`TEST_DATABASE_URL` set).
 
 ## Open items
@@ -38,6 +39,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 (d) The work-day-proposals read refuses an unassigned General contractor, while these reads and readiness do not.
 (e) Same-transaction schedule entries tie on a random id for display order.
 (f) Carson's carried questions: the pre-start amount (plan :1709 against A15), the ask-to-move reading, and the readiness notice's recipients.
+(g) `crewMemberName` is the crew member's current name; a later rename changes old rows.
+(h) The old branches `claude/a37-closeout-page` and `claude/a36a-1-production-screen` carry model-name trailers; the proxy refuses ref deletion here, so Carson deletes them.
 (g) The old branches `claude/a37-closeout-page` and `claude/a36a-1-production-screen` carry model-name trailers. This session could not delete them (the proxy refuses ref deletion). The coordinator or Carson deletes them.
 
 ## Exit lines

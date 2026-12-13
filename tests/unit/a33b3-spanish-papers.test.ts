@@ -155,8 +155,10 @@ describe("A33b3: Spanish notices", () => {
     expect(noEmail.printed.every((p) => fingerprintMatches(p.text, p.fingerprint, sha))).toBe(true);
     // No sourced English literal in the Spanish notice; the licence footer is the template's Spanish line.
     for (const lit of ["An electronic notice", "Door-to-door", "Fingerprint", "Rules pack", "Keep this copy"]) expect(es).not.toContain(lit);
-    expect(noticeOf("es").licenceFooter).toBe("Licencia de contratista de la ciudad: CL-1234 · Licencia estatal de impuesto especial (excise): EX-5678");
-    expect(noticeOf("es", { contractor: { ...S49, cityLicense: null } }).licenceFooter).toContain("ciudad: sin definir");
+    // The licence numbers print on the cover page (the template's Spanish labels); the footer carries none: the labels would not fit one footer line.
+    expect(noticeOf("es").licenceFooter).toBe("");
+    expect(es).toContain("Licencia de contratista de la ciudad: CL-1234 · Licencia estatal de impuesto especial (excise): EX-5678");
+    expect(noticeOf("es", { contractor: { ...S49, cityLicense: null } }).lines.map((l) => l.text).join("\n")).toContain("ciudad: sin definir");
     // The one English word left: the cut line's label (no Spanish source).
     expect(es).toContain("cut here");
   });
@@ -295,8 +297,7 @@ describe("A33b3: the PDF font holds every Spanish character", () => {
     const notice = renderNoticePaperPdf(noticeOf("es"), AGREEMENT, paperWords("es").agreementFooter(AGREEMENT, "1", QUOTE_SHA), "es");
     const pages = [...Buffer.from(notice).toString("latin1").matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((m) => pdfText(Buffer.from(m[1]!, "latin1")));
     expect(pages).toHaveLength(6);
-    pages.forEach((page, i) => expect(page.at(-1)).toMatch(new RegExp(`Página ${i + 1} de 6$`)));
-    expect(pages[0]!.at(-1)).toContain("Licencia de contratista de la ciudad: CL-1234");
+    pages.forEach((page, i) => expect(page.at(-1)).toBe(`Contrato 3f2a9c1b · Versión 1 de la cotización · 5be0c4a1f2d3 · Página ${i + 1} de 6`));
     expect(renderTemplate("{{a}}", { a: "x" })).toBe("x");
   });
 });

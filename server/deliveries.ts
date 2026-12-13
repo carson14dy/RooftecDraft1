@@ -30,7 +30,7 @@ import {
 import type express from "express";
 import type pg from "pg";
 
-import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, refuseSpanishPapers, uuidField } from "./agreements";
+import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, refuseSpanishAgreement, refuseSpanishPapers, uuidField } from "./agreements";
 import { type Action, can, HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
 import type { RequestPool } from "./db-logins";
@@ -589,8 +589,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     const requestSha256 = sha256Hex(canonicalJson({ purpose, versionId, agreementId, mode, enteredExpiry, recipients }));
     const { v, a } = await lockedBinding(c, versionId!, agreementId);
-    // A33a: the agreement and its notices print in English only until A33b, so a Spanish sale's agreement is not sent or handed over.
-    if (purpose === "agreement" || purpose === "reminder") await refuseSpanishPapers(c, v.project_id);
+    // A33b3: a Spanish agreement paper (by its stored wording record, not the job's language now) is not sent or handed over until a lawyer approves the wording.
+    if ((purpose === "agreement" || purpose === "reminder") && a !== null) await refuseSpanishAgreement(c, a.id);
     const keys = recipients.map((_r, i) => `${key}:${i}`);
     const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
       "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",

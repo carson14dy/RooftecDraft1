@@ -37,7 +37,7 @@ export function renderContractPaperPdf(paper: ContractPaper, agreementId: string
  */
 export function renderNoticePaperPdf(paper: NoticePaper, agreementId: string, footerText: string, language: PaperLanguage = "en"): Uint8Array {
   const w = paperWords(language);
-  return textPdf(w.noticeTitle(short(agreementId)), paper.lines.map((l) => ({ ...l })), { footer: footer(`${footerText}${w.join}${paper.licenceFooter}`, language) });
+  return textPdf(w.noticeTitle(short(agreementId)), paper.lines.map((l) => ({ ...l })), { footer: footer(paper.licenceFooter === "" ? footerText : `${footerText}${w.join}${paper.licenceFooter}`, language) });
 }
 
 export function renderExecutionRecordPdf(doc: ExecutionRecord): Uint8Array {

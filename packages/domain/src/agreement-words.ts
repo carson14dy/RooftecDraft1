@@ -47,7 +47,11 @@ export interface PaperWords {
   readonly pendingNote: string;
   /** What joins the parts of a PDF footer line. */
   readonly join: string;
-  /** The notice PDF footer's licence line. */
+  /**
+   * The notice PDF footer's licence line. Spanish: none (""): the Spanish labels ("Licencia de contratista de la ciudad: ...", from the notice cover) are
+   * too long to share one footer line with the agreement footer and the page number, so the licence numbers print on the cover page only,
+   * as the Spanish templates have them (docs/changes/2026-12-13-A33b3.md).
+   */
   readonly licenceFooter: (cityLicense: string, exciseLicense: string) => string;
   /** The agreement PDF footer: the agreement, the quote version and the hash, then the page number. */
   readonly agreementFooter: (agreementId: string, versionNumber: string, quoteSha256: string) => string;
@@ -111,7 +115,7 @@ const ES: PaperWords = {
   noticeEmailSentence: /\s*También aceptamos un correo electrónico a sin definir\./g, // [N] storm cover
   cancelStatement: /^USTED, EL COMPRADOR, PUEDE CANCELAR ESTA TRANSACCIÓN /, // [T] section 19
   pendingNote: "Las líneas marcadas como pendientes de abogado", // [T] footer
-  licenceFooter: (city, excise) => `Licencia de contratista de la ciudad: ${city} · Licencia estatal de impuesto especial (excise): ${excise}`, // [N] cover page
+  licenceFooter: () => "", // see the interface: the licence numbers stay on the cover page (the [N] cover page's own labels)
   agreementFooter: (id, version, sha) => `Contrato ${id.slice(0, 8)} · Versión ${version} de la cotización · ${sha.slice(0, 12)}`, // [T] footer
   pageFooter: (page, pages) => `Página ${page} de ${pages}`, // [T] footer
   contractTitle: (id) => `Contrato ${id}`, // [T]

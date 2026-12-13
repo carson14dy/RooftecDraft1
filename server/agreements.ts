@@ -45,6 +45,7 @@ import {
   noticePaper,
   noticesRequired,
   paperLanguageFor,
+  paperWords,
   paymentScheduleSet,
   practiceCopy,
   practiceReasonWordKey,
@@ -317,6 +318,15 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     if (!byId.has(s.projectContactId)) throw new HttpError(400, "invalid", `signers[${i}] is not an owner or signer contact on this Project.`);
   });
   const contractor = s49Block(co);
+  // A33b3: the papers print in the sale's language, chosen by the gate's own function (never the other language).
+  const { rows: langRows } = await c.query<{ language: PaperLanguage }>("select sales_language::text as language from project where id = $1", [v.project_id]);
+  const salesLanguage = langRows[0]?.language ?? "en";
+  for (const kind of ["agreement", "door_to_door_notice", "storm_notice"] as const) {
+    const chosen = paperLanguageFor(kind, salesLanguage);
+    if (!chosen.ok) throw new HttpError(409, chosen.code, chosen.reason);
+  }
+  const language = salesLanguage;
+  const words = paperWords(language);
   const contract = contractDocument({
     quote,
     versionNumber: BigInt(v.number),
@@ -331,6 +341,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
   });
   const notice = noticeDocument({ contractor, agreementId, versionNumber: BigInt(v.number), quoteSha256: v.document_sha256, rulesPack: pack });
   const stormNoticeRequired = noticesRequired({ storm: null, insurance: null }).kinds.includes("storm_notice");
+  const footerText = language === "es" ? words.agreementFooter(agreementId, String(v.number), v.document_sha256) : contract.footer;
   const unprintable = [...agreementUnprintable(contract).map((f) => `contract.${f}`), ...agreementUnprintable(notice).map((f) => `notice.${f}`)];
   const names = input.signers.map((s) => byId.get(s.projectContactId)!);
   // A33b1: the notices print from the notice templates, a copy pair per signer for each form the job needs (storm unknown: both).
@@ -348,6 +359,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     [v.project_id],
   );
   const contractPrinted = contractPaper({
+    language,
     contract,
     quote,
     rulesPack: pack,
@@ -369,6 +381,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
   if (!missingPhone) {
     try {
       noticePrinted = noticePaper({
+        language,
         kinds: noticesRequired({ storm: null, insurance: null }).kinds,
         contractor,
         companyDisplayName: co.name,
@@ -380,7 +393,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
         hash: sha256Hex,
         fitsOnePage: (lines) => pdfPageCount(textPdf("fit", lines.map((l) => ({ ...l })))) === 1,
         // The PDF footer: the agreement's footer, the licence numbers and the widest page number ("page 99 of 99").
-        fitsFooter: (licence) => footerFits(`${notice.footer} - ${licence} - page 99 of 99`),
+        fitsFooter: (licence) => footerFits(`${footerText}${words.join}${licence === "" ? "" : `${licence}${words.join}`}${words.pageFooter(99, 99)}`),
       });
     } catch (e) {
       if (e instanceof NoticeLayoutError) throw new HttpError(409, "notice_too_long", e.message, { fields: e.fields, form: e.form });
@@ -388,7 +401,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     }
     if (noticePrinted.lines.some((l) => unprintableCharacters(l.text).length > 0)) unprintable.push("notice.paper");
   }
-  return { co, contract, contractPrinted, notice, noticePrinted, missingContact: missingPhone ? ["company_phone"] : [], unprintable, names };
+  return { co, contract, contractPrinted, notice, noticePrinted, language, footerText, missingContact: missingPhone ? ["company_phone"] : [], unprintable, names };
 }
 
 /** The stored notice's schema once it prints from the notice templates (migration 113). */
@@ -587,6 +600,29 @@ export const SPANISH_PAPERS_NOT_BUILT = { code: "spanish_papers_not_built", word
 export async function refuseSpanishPapers(c: pg.PoolClient, projectId: string): Promise<void> {
   const { rows } = await c.query<{ language: string | null }>("select sales_language::text as language from project where id = $1", [projectId]);
   if (rows[0]?.language === "es") throw new HttpError(409, SPANISH_PAPERS_NOT_BUILT.code, SPANISH_PAPERS_NOT_BUILT.text, { wordKey: SPANISH_PAPERS_NOT_BUILT.wordKey });
+}
+
+/**
+ * A33b3: a Spanish agreement paper is a practice copy until a lawyer approves the Spanish wording (A33a, rows W40 and W59): it can be
+ * prepared and previewed, never executed and never sent. The refusal reads the language the stored paper was printed in (its wording
+ * record), not the job's sales language now: a job switched after prepare neither releases a Spanish paper nor holds an English one.
+ * A paper stored before the wording record (a null record) is English.
+ */
+export const SPANISH_WORDING_NOT_APPROVED = {
+  code: "spanish_wording_not_lawyer_approved",
+  wordKey: practiceReasonWordKey("spanish_wording_not_lawyer_approved"),
+  text: "A lawyer has not approved the Spanish wording yet.",
+} as const;
+export async function agreementPaperIsSpanish(c: pg.PoolClient, agreementId: string): Promise<boolean> {
+  const { rows } = await c.query<{ spanish: boolean }>(
+    `select exists (select 1 from agreement_document d, jsonb_array_elements(case when jsonb_typeof(d.wording_record) = 'array' then d.wording_record else '[]'::jsonb end) w
+                     where d.agreement_id = $1 and w ->> 'language' = 'es') as spanish`,
+    [agreementId],
+  );
+  return rows[0]!.spanish;
+}
+export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: string): Promise<void> {
+  if (await agreementPaperIsSpanish(c, agreementId)) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
 }
 
 /** The papers a sale prepares, for the language check: the agreement, both notices, the receipt. */
@@ -954,7 +990,6 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
   // What prepare would print, with no write.
   api.post("/quote-versions/:id/agreements/preview", route("agreement.manage", async (req, _actor, c) => {
     const v = await getVersion(c, idParam(req));
-    await refuseSpanishPapers(c, v.project_id);
     const input = parsePrepare(obj(req.body));
     const built = await buildDocuments(c, v, input, randomUUID(), pack);
     return {
@@ -981,7 +1016,6 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return { body: { agreement: await viewOf(c, replay[0].id) } };
     }
-    await refuseSpanishPapers(c, v.project_id);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version gets an agreement.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order.");
@@ -1008,8 +1042,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const contractJson = contractPaperToCanonical(built.contract, built.contractPrinted);
     const printedNotice = built.noticePrinted;
     const noticeJson = noticePaperToCanonical(built, printedNotice);
-    const contractPdf = renderContractPaperPdf(built.contractPrinted, agreementId, built.contract.footer);
-    const noticePdf = renderNoticePaperPdf(printedNotice, agreementId, built.notice.footer);
+    const contractPdf = renderContractPaperPdf(built.contractPrinted, agreementId, built.footerText, built.language);
+    const noticePdf = renderNoticePaperPdf(printedNotice, agreementId, built.footerText, built.language);
     await c.query(
       `insert into agreement (id, company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version,
          rules_pack_sha256, rules_pack_counsel, time_zone, paper_of_record, owner_check_source, owner_checked_on, contract_sha256, notice_sha256,
@@ -1369,6 +1403,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       }
       throw new HttpError(409, "already_executed", "This agreement is already executed.");
     }
+    // A33b3: a Spanish paper never executes (after the replay check, before the execute check).
+    await refuseSpanishAgreement(c, id);
     if (a.state !== "approved") throw new HttpError(409, "not_approved", `This agreement is ${a.state}.`);
     if (a.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${a.revision}.`);
     if (a.rules_pack_sha256 !== resolved.sha256) {

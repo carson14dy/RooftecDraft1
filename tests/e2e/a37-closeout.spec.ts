@@ -252,8 +252,9 @@ test("the General contractor reads the reasons, records physical completion and 
     expect(after.records.physical).not.toBeNull();
     expect(after.records.physical.completedOn).toBe(centralDay());
     await expect(page.getByRole("button", { name: "Record physical completion…" })).toHaveCount(0);
-    // A callback: opened on the same property, linked to this job; the page says it waits for an assignment where there is more than one General contractor.
-    await expect(main).toContainText("With two or more General contractors");
+    // A callback: opened on the same property, linked to this job. The line about waiting for an assignment shows only where the company has two or more
+    // General contractors; this company has one (gcMayWriteJob's count rule, review round 1).
+    await expect(main).not.toContainText("With two or more General contractors");
     await page.locator("#pg-cb-b").click();
     const kit = page.locator("#kit-s-P-94");
     await kit.locator("#kit-f-what").fill("Water mark under the chimney flashing");

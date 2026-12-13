@@ -135,6 +135,14 @@ export interface CrewBody {
   available: Array<{ userId: string; name: string }>;
 }
 
+/** One crew record as the rate view sends it; only these three fields are read. */
+export interface CrewRecord {
+  id: string;
+  displayName: string;
+  /** The login the record is linked to, or null. */
+  userId: string | null;
+}
+
 export interface PageData {
   head: Load<JobHead>;
   overview: Load<OverviewBody>;
@@ -149,11 +157,15 @@ export interface PageData {
   assignedToMe: boolean | null;
   /** The company's General contractors now (GET /api/projects/:id/gc-assignment), read with `assignedToMe`; null while unread or when the read failed. */
   generalContractors: number | null;
+  /** Sales only: whether the person holds the readiness grant (GET /api/me), which adds the sign-off to the readiness read; null while unread and for any other role. */
+  readinessGrant: boolean | null;
+  /** The General contractor only: the company's crew records (GET /api/crew-members, crew.rate), of which the one linked to his login is the one he answers a work order as; null while unread, when the read failed, and for any other role. */
+  crewRecords: CrewRecord[] | null;
   /** When the last read came back (the offline line's "as of" time); null before any. */
   readAt: Date | null;
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", readiness: "loading", schedule: "loading", workOrders: "loading", workDays: "loading", crew: "loading", levels: null, assignedToMe: null, generalContractors: null, readAt: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", readiness: "loading", schedule: "loading", workOrders: "loading", workDays: "loading", crew: "loading", levels: null, assignedToMe: null, generalContractors: null, readinessGrant: null, crewRecords: null, readAt: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -239,6 +251,11 @@ export function useProductionData(jobId: string, role: string): { data: PageData
         if (want.crew) void get<CrewBody>("/crew").then((crew) => set({ crew }));
         else set({ crew: "denied" });
       });
+    if (role === "estimator") {
+      void api<{ readinessGrant?: boolean }>("GET", "/api/me", undefined, ctl.signal)
+        .then((me) => set({ readinessGrant: me.readinessGrant === true }))
+        .catch(() => set({ readinessGrant: false }));
+    }
     if (role === "general_contractor") {
       void Promise.all([
         api<{ userId: string }>("GET", "/api/me", undefined, ctl.signal),
@@ -246,6 +263,10 @@ export function useProductionData(jobId: string, role: string): { data: PageData
       ])
         .then(([me, a]) => set({ assignedToMe: !!me.userId && a.current?.generalContractor.userId === me.userId, generalContractors: typeof a.generalContractors === "number" ? a.generalContractors : null }))
         .catch(() => set({ assignedToMe: false, generalContractors: null }));
+      // His own crew record (linked by the Owner) is the one he answers a work order as; the rate view lists every record with its login.
+      void api<{ crewMembers: Array<{ id: string; displayName: string; userId?: string | null }> }>("GET", "/api/crew-members", undefined, ctl.signal)
+        .then((r) => set({ crewRecords: (Array.isArray(r.crewMembers) ? r.crewMembers : []).map((m) => ({ id: m.id, displayName: m.displayName, userId: m.userId ?? null })) }))
+        .catch(() => set({ crewRecords: null }));
     }
     return () => ctl.abort();
   }, [jobId, role, n]);

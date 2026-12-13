@@ -3,7 +3,8 @@
 // (app/ui/legacy/Project-Production.logic.ts), read and not imported. On A37's pattern (app/pages/project/closeout/bag.ts):
 //   * What the server says is what shows. The readiness lines are the readiness read's own facts for the role; the pre-start line is printed as the read returns it (the amount only
 //     when the read carries `detail`, else the word) and is never computed here. A fact the server did not send reads "unknown"; a read that was refused or failed reads "Not read".
-//   * Part 1 is read-only. A control the role could use is drawn and says it is not on this page yet (`act.notice`); the sheets and saves come with the next ticket.
+//   * The sheets (PG-82, PG-78 with the kit's P-76 move, PG-80, PG-81, PG-87, PG-WD) open from controls drawn only for the roles the server lets write (fail closed). A control with no
+//     route behind it (cancelling an entry, the site review, change orders) says it is not on this page yet (`act.notice`) and writes nothing.
 //   * The change-order and site cards are drawn in their own empty state (A36a-2 and A36b fill them). A flag whose literal would claim something false stays off.
 //   * The design's sample text (the hole keys of ./repin-keys.ts) is never used: the page sets each of them.
 import type { MemberRole } from "../../../lib/viewer";
@@ -12,11 +13,11 @@ import type { Bag } from "../../../ui/runtime";
 import { gcMayWrite } from "../access";
 import type { DecisionView, EntryView, FactView, PageData, ProposalView, WorkOrderView } from "./data";
 import { repinKeys } from "./repin-keys";
-import { type Actions } from "./ui";
+import { type Actions, NO_UI, type UiState } from "./ui";
 import { t, tp } from "./words";
 
 const noop = () => {};
-export { NO_ACTIONS } from "./ui";
+export { NO_ACTIONS, NO_UI } from "./ui";
 export type { Actions } from "./ui";
 
 export interface ProductionInput {
@@ -28,6 +29,10 @@ export interface ProductionInput {
   now: Date | null;
   online: boolean;
   act: Actions;
+  /** The open sheet and what was typed in it; none when absent. */
+  ui?: UiState;
+  /** The signed-in person (the viewer): a decision is typed under this name, and a General contractor's own crew record is the one linked to this login. */
+  me?: { userId: string; name: string } | null;
   /** The shell's own values (sh* keys). */
   office?: Bag;
 }
@@ -204,6 +209,10 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const owner = role === "owner_admin";
   const gc = role === "general_contractor";
   const pm = role === "project_manager";
+  const sales = role === "estimator";
+  const ui = i.ui ?? NO_UI;
+  const me = i.me ?? null;
+  const F = ui.f;
   // The General contractor writes by the server's count rule (gcMayWriteJob): any job with one General contractor in the company, only his assigned jobs with two or more; the Owner and Admins always.
   const writes = owner || (gc && gcMayWrite(data));
   const notice = (text: string) => () => act.notice(text);
@@ -235,7 +244,8 @@ function loaded(i: ProductionInput, head: Head): Bag {
     const total = facts.length;
     const latest = rd.signoffs[0] ?? null;
     const changed = rd.changedSinceSignoff.length > 0;
-    const signer = owner || pm || (gc && data.assignedToMe === true);
+    // The sign-off is the server's readiness.sign: the Owner, an Admin, the Project manager, the General contractor on a job assigned to him, and a Sales person who holds the readiness grant (/api/me).
+    const signer = owner || pm || (gc && data.assignedToMe === true) || (sales && data.readinessGrant === true);
     const needsSign = !latest || changed;
     const link = (key: string, label: string) => (mayOpen(key) ? { hasLink: true, href: tabHref(key), linkLabel: label } : { hasLink: false, href: "", linkLabel: "" });
     const lines = facts.map((f, n) => {
@@ -258,7 +268,8 @@ function loaded(i: ProductionInput, head: Head): Bag {
     return {
       pgReady: true, pgCountOn: true, pgLines: lines, pgFind: find[1], pgFindCls: "pg-find is-" + find[0],
       pgNotCount: notReady.length ? tp("{1} of {2} not ready", notReady.length, total) : tp("All {1} lines are Ready", total), pgNotCls: notReady.length ? "kit-pill is-failed" : "kit-pill is-sent",
-      pgSignBtn: signer && needsSign, pgSignOff: !rd.allowed.ok || !online, pgSignWhy: why, pgSignGo: notice(t("Signing off is not on this page yet. Nothing was signed.")), pgSignX: "false",
+      pgSignBtn: signer && needsSign, pgSignOff: !rd.allowed.ok || !online, pgSignWhy: why, pgSignGo: () => { if (rd.allowed.ok) act.open("sign", { sha: rd.factsSha256 }); }, pgSignX: "false",
+      pgSignFacts: lines.map((l) => ({ t: `${l.n} ${l.name}: ${l.fact}` })), pgSignStale: ui.sheet === "sign" && ui.sha !== rd.factsSha256, pgSignReload: () => act.open("sign", { sha: rd.factsSha256 }),
       pgSignNone: !signer && needsSign, pgSignNoneText: t("The Owner, an Admin, the Project manager or the General contractor assigned to this job signs off readiness."),
       pgDoneLine: latest && !changed ? t("Signed off. A change to any line asks for a new sign-off.") : "",
       pgHist: rd.signoffs.map((s) => ({ t: tp("Signed by {1}, {2} · contract v{3} · work order v{4}", s.name ?? t("unknown"), dayOf(s.signedAt), s.contractVersionNumber, s.workOrderNumber) })), pgHistNone: rd.signoffs.length === 0,
@@ -272,6 +283,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     const order = [...entries].sort((a, b) => Number(b.isHead) - Number(a.isHead) || (a.isHead && b.isHead ? (a.kind === "install" ? -1 : 1) : 0));
     return order.map((e) => {
       const kind = e.kind === "install" ? t("Install") : t("Delivery");
+      const mine = writes && e.isHead && e.status !== "cancelled";
       const moved = e.rescheduleReason ? tp("Moved because of {1}", REASON_WORD[e.rescheduleReason]?.() ?? e.rescheduleReason) : "";
       const by = e.createdByName ? `${e.createdByName}, ${dayOf(e.createdAt)}` : dayOf(e.createdAt);
       const note = [e.status === "cancelled" ? tp("Entry cancelled by {1}", by) : e.status === "confirmed" ? tp("Entry confirmed by {1}", by) : "", e.confirmationNote ? `“${e.confirmationNote}”` : "", moved].filter(Boolean).join(" · ");
@@ -281,8 +293,9 @@ function loaded(i: ProductionInput, head: Head): Bag {
         when: whenText(e),
         crew: e.kind === "install" ? (e.crewMemberId ? tp("Install crew: {1}", e.crewMemberName ?? t("unknown")) : t("Install crew: not assigned")) : "",
         hasNote: note !== "", note,
-        // Part 1 draws no per-entry control: confirm, reschedule and cancel come with the sheets.
-        acts: false, canConfirm: false, deliv: false, delivHref: tabHref("materials"), canMove: false, confirm: noop, move: noop, cancel: noop,
+        // The head of a kind, for a person who writes: the install is confirmed or moved on its sheets, the delivery's date is Materials'; cancelling has no route behind it here yet.
+        acts: mine, canConfirm: mine && e.kind === "install" && e.status === "tentative", deliv: mine && e.kind === "delivery" && e.status === "tentative", delivHref: tabHref("materials"), canMove: mine && e.kind === "install",
+        confirm: () => act.open("ent", { mode: "confirm", entId: e.id, f: {} }), move: () => act.open("move", { entId: e.id, f: {} }), cancel: notice(t("Cancelling an entry is not on this page yet. Nothing was cancelled.")),
       };
     });
   })();
@@ -306,8 +319,17 @@ function loaded(i: ProductionInput, head: Head): Bag {
     const nextNo = headWo ? headWo.number + 1 : 1;
     const common = { pgWoPublishLine: tp("Publishing makes work order v{1} and asks {2} to answer again. Earlier versions stay as they were.", nextNo, crewWord), pgVersionNote: tp("Published versions never change. A change is a new version, and {1} answers again.", crewWord) };
     if (typeof wos === "string") return { ...common, pgWoHead: stateWord(wos, t("the work order")), pgDecCls: "pg-dec is-none" };
-    if (!headWo) return { ...common, pgWoHead: t("No work order published yet."), pgDecCls: "pg-dec is-none", pgWoPub: writes, pgWoGo: notice(t("Publishing a work order is not on this page yet. Nothing was published.")) };
+    if (!headWo) return { ...common, pgWoHead: t("No work order published yet."), pgDecCls: "pg-dec is-none", pgWoPub: writes, pgWoGo: () => act.open("wo", { f: {} }) };
     const dec = decisionWord(headWo);
+    // A decision is one per crew member per version (the server answers already_decided), for the install's crew member: the Owner or an Admin records it for them; the General contractor answers
+    // only as the crew record linked to his login, which only the Owner can link. Until then the page says so and offers no control.
+    const crewId = installHead?.crewMemberId ?? null;
+    const decided = !!crewId && headWo.decisions.some((d) => d.crewMemberId === crewId);
+    const answerable = !!crewId && !decided && !stale;
+    const myCrew = gc && me && data.crewRecords ? (data.crewRecords.find((r) => r.userId === me.userId) ?? null) : null;
+    const ownerRecords = owner && answerable;
+    const gcAnswers = gc && gcMayWrite(data) && answerable && !!myCrew && myCrew.id === crewId;
+    const gcWhy = gc && gcMayWrite(data) && answerable && !myCrew ? (data.crewRecords ? t("Your login is not linked to a crew record, so you cannot answer here. The Owner links it.") : t("Your crew record was not read, so you cannot answer here.")) : "";
     const sections = headWo.content.sections.map((s) => ({ t: [s.name, s.system, /^\d+(\.\d+)?$/.test(s.squares) ? tp("Area: {1} squares", s.squares) : s.squares].filter(Boolean).join(" · ") }));
     const mats = headWo.content.materials.map((m) => ({ t: [m.line, `${m.quantity} ${m.unit}`].join(" · ") }));
     const d = headWo.content.dates;
@@ -316,11 +338,12 @@ function loaded(i: ProductionInput, head: Head): Bag {
       ...common,
       pgWoHead: tp("Work order v{1} · made from contract v{2} · published {3} by {4}", headWo.number, headWo.content.contractVersionNumber, dayOf(headWo.createdAt), headWo.createdByName ?? t("unknown")),
       pgWoBanner: stale ? t("The contract changed since this work order was published. Publish a new work order.") : "",
-      pgDecCls: "pg-dec is-" + dec.st, pgDecText: dec.text,
+      pgDecCls: "pg-dec is-" + dec.st, pgDecText: [dec.text, gcWhy].filter(Boolean).join(" "),
+      pgDecRec: ownerRecords, pgDecGo: () => act.open("dec", { f: {} }), pgGcAnswer: gcAnswers, pgAccGo: () => act.open("dec", { f: { state: "accepted" } }), pgDecl: () => act.open("dec", { f: { state: "rejected" } }),
       pgWoScope: [...sections, ...mats],
       pgWoDates: d.startsOn || d.endsOn ? tp("Work dates: {1} to {2}", d.startsOn ? dayText(d.startsOn) : t("unknown"), d.endsOn ? dayText(d.endsOn) : t("unknown")) : t("Work dates: unknown"),
       pgWoHasNotes: headWo.content.notes.length > 0, pgWoNotes: headWo.content.notes.join(" · "),
-      pgWoPub: writes, pgWoGo: notice(t("Publishing a work order is not on this page yet. Nothing was published.")),
+      pgWoPub: writes, pgWoGo: () => act.open("wo", { f: {} }),
       pgWoHasOld: old.length > 0,
       pgWoOld: old.map((w) => {
         const x = decisionWord(w);
@@ -334,15 +357,19 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const crewRead = data.crew;
   const assigned = typeof crewRead === "string" ? null : crewRead.assigned;
   const docsLine = rdy?.facts.find((f) => f.line === "crew_documents");
+  const available = typeof crewRead === "string" ? [] : crewRead.available;
+  // crew.assign: the Owner or an Admin, the Project manager, and the General contractor on a job the count rule lets him write.
+  const crewer = writes || pm;
   const crewLoading = crewRead === "loading" || sched === "loading";
   const crewOn = !!crewName || (!!assigned && assigned.length > 0);
   const crewState: Bag = (() => {
     if (crewOn) {
       const phones = assigned && assigned.length ? tp("Phone access: {1}", assigned.map((a) => a.name).join(", ")) : "";
-      return { pgCrewOn: true, pgCrewOff: false, pgCrewLine: crewName ?? assigned!.map((a) => a.name).join(", "), pgCrewDocs: [docsLine ? factText(docsLine) : "", phones].filter(Boolean).join(" · ") };
+      // One phone assigned can be ended here (the route takes no reason); with more than one the control would have to say which, and it is not drawn.
+      return { pgCrewOn: true, pgCrewOff: false, pgCrewLine: crewName ?? assigned!.map((a) => a.name).join(", "), pgCrewDocs: [docsLine ? factText(docsLine) : "", phones].filter(Boolean).join(" · "), pgCrewEnd: crewer && assigned?.length === 1, pgEndGo: () => { if (assigned?.length === 1) act.endCrew(assigned[0]!.userId); } };
     }
     // Nothing assigned is said only when the crew read answered: "Not assigned" is not the same as "not read".
-    if (assigned) return { pgCrewOn: false, pgCrewOff: true, pgCrewAssign: writes || pm, pgAssignGo: notice(t("Assigning a crew is not on this page yet. Nothing was assigned.")) };
+    if (assigned) return { pgCrewOn: false, pgCrewOff: true, pgCrewAssign: crewer && available.length > 0, pgAssignGo: () => act.open("crew", { f: {} }) };
     return { pgCrewOn: true, pgCrewOff: false, pgCrewLine: crewLoading ? t("Loading the crew…") : t("Not read"), pgCrewDocs: "" };
   })();
 
@@ -359,8 +386,9 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgWdHasProp: !!open, pgWdProp: open ? tp("Proposed {1}: {2}. Counts once the Owner accepts it.", dayOf(open.proposedAt), dayText(open.day)) : "",
     pgWdHasNote: !!open?.note, pgWdNote: open?.note ? `“${open.note}”` : "",
     pgWdHasBack: wdBack !== "", pgWdBack: wdBack,
-    pgWdAsk: canPropose && !open, pgWdAskGo: notice(t("Proposing a work day is not on this page yet. Nothing was proposed.")),
-    pgWdDrop: canPropose && !!open, pgWdDropOff: !online, pgWdDropGo: notice(t("Withdrawing a proposal is not on this page yet. Nothing was withdrawn.")),
+    pgWdAsk: canPropose && !open, pgWdAskGo: () => act.open("wd", { f: {} }),
+    // Only the General contractor who proposed it takes it back (the server holds the withdrawal to the proposer).
+    pgWdDrop: canPropose && !!open && !!me && open.proposedBy === me.userId, pgWdDropOff: !online, pgWdDropGo: () => { if (open) act.withdraw(open.id); },
     pgWdOwner: owner && !!open, pgWdHref: tabHref("payments"),
     pgLienNote: t("Only a day the Owner accepts counts toward the lien date."),
     pgWdCountNote: t("It counts once the Owner accepts it. A proposed day never moves the lien date."),
@@ -378,6 +406,68 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgHcTitle: tp("Add what the crew found · {1}", jn),
   };
 
+  // ---- the sheets
+  const headOf = (kind: "install" | "delivery"): EntryView | null => entries.find((e) => e.isHead && e.kind === kind) ?? null;
+  const sheet = ui.sheet;
+  const saveOff = ui.busy || !online;
+  const offAct: Record<string, string> = {
+    sign: t("Signing off"), ent: ui.mode === "confirm" ? t("Confirming the date") : t("Adding the entry"), move: t("Moving the install"), wo: t("Publishing the work order"),
+    dec: t("Recording the answer"), crew: t("Assigning the crew"), wd: t("Proposing the work day"),
+  };
+  const offLine = !online && sheet && offAct[sheet] ? tp("{1} needs a connection. Nothing was saved.", offAct[sheet]!) : "";
+  // PG-82, PG-81 and PG-87 have no message slot of their own: the server's sentence goes in the offline line's place, as on Closeout. The others use their message slot.
+  const lineSheet = sheet === "sign" || sheet === "dec" || sheet === "crew";
+  const inF = (k: string) => (e: { target?: { value?: string } } | string) => act.field(k, typeof e === "string" ? e : (e?.target?.value ?? ""));
+  const opts = (list: ReadonlyArray<readonly [string, string]>, key: string) => list.map(([v, label]) => ({ label, pressed: F[key] === v ? "true" : "false", pick: () => act.field(key, v) }));
+  // The scope and the dates of a work order are the server's: it builds them from the contract and the schedule, and a new version takes only the notes. Typing there is told so, never kept.
+  const serverMade = (k: string) => () => act.warn(k, t("The scope and the dates come from the contract and the schedule. Write only notes for the crew."));
+  const pgIn = { day: inF("day"), time: inF("time"), note: inF("note"), notes: inF("notes"), scope: serverMade("scope"), dates: serverMade("dates") };
+  const errKeys = ["scope", "dates", "notes", "state", "note", "pick", "kind", "day", "file"];
+  const pgBadA = Object.fromEntries(errKeys.map((k) => [k, ui.err[k] ? "true" : "false"]));
+  const nextNo = headWo ? headWo.number + 1 : 1;
+  const instWhen = installHead ? whenText(installHead) : t("none");
+  const tomorrow = today ? dayText(new Date(Date.parse(today + "T00:00:00Z") + 86_400_000).toISOString().slice(0, 10)) : "";
+  const signLoaded = typeof data.readiness === "string" ? null : data.readiness;
+  const decFor = gc ? t("Answer the work order") : tp("Record {1}'s decision", crewWord);
+  const kinds: Array<[string, string]> = [];
+  if (!headOf("install")) kinds.push(["install", t("Install")]);
+  if (!headOf("delivery")) kinds.push(["delivery", t("Delivery")]);
+  const REASON_OPTS: Array<[string, string]> = [["weather", t("Weather")], ["crew", t("Crew")], ["materials", t("Materials")], ["customer", t("Customer")]];
+  const sheets: Bag = {
+    shp: { PG82: sheet === "sign", PG78: sheet === "ent", PG80: sheet === "wo", PG81: sheet === "dec", PG87: sheet === "crew", PGWD: sheet === "wd" },
+    shCloseBtn: act.close, shScrim: act.close,
+    pgF: { ...F, scope: "", dates: "" }, pgErr: ui.err, pgBadA, pgIn, pgSaveOff: sheet === "sign" ? saveOff || !signLoaded || !signLoaded.allowed.ok || ui.sha !== signLoaded.factsSha256 : saveOff,
+    pgMsg: lineSheet ? "" : ui.msg, pgOffLine: lineSheet ? offLine || ui.msg : offLine,
+    // PG-82
+    pgSignLabel: ui.busy ? t("Signing") : t("Sign off"),
+    pgSignAgainst: tp("Contract v{1} · work order v{2} · install entry {3}", headWo && !stale ? headWo.content.contractVersionNumber : t("unknown"), headWo ? headWo.number : t("none"), instWhen),
+    pgSignSave: act.save,
+    // PG-78
+    pgEntH: ui.mode === "confirm" ? tp("Confirm with the customer · {1}", jn) : tp("Add a schedule entry · {1}", jn), pgEntConfirm: ui.mode === "confirm", pgEntAdd2: ui.mode !== "confirm",
+    pgEntWhat: tp("Install entry: {1}", instWhen), pgKinds: opts(kinds, "kind"), pgStatOpts: opts([["tentative", t("Tentative")], ["confirmed", t("Confirmed")]], "stat"),
+    pgEntCrew: crewName ?? t("Not assigned"), pgEntLabel: ui.busy ? t("Saving…") : ui.mode === "confirm" ? t("Confirm") : t("Add entry"), pgEntSave: act.save,
+    pgFileAsk: noop, pgFileIn: () => act.warn("file", t("A file is not attached on this page yet. Confirm without one.")), pgFileName: "", pgFileHint: false,
+    pgPlWoDay: tomorrow, pgPlWoTime: "", pgPlWdDay: tomorrow,
+    // PG-80
+    pgWoNext: "v" + nextNo, pgWoBased: t("No prices or amounts belong in a work order. It is made from the contract as it stands now."), pgWoLabel: ui.busy ? t("Publishing…") : tp("Publish work order v{1}", nextNo), pgWoSave: act.save,
+    // PG-81
+    pgDecTitle: decFor, pgDecLegend: gc ? t("Your answer") : tp("What {1} answered", crewWord), pgDecWhat: headWo ? tp("Work order v{1} · published {2}", headWo.number, dayOf(headWo.createdAt)) : "",
+    pgStates: opts([["accepted", t("Accepted")], ["rejected", t("Declined")]], "state"),
+    pgDecHint: gc ? t("It is recorded under your name. This is recorded and cannot be edited later. A correction is a new entry.") : t("It is recorded under your name, on behalf of the crew member. This is recorded and cannot be edited later. A correction is a new entry."),
+    pgDecLabel: ui.busy ? t("Recording…") : t("Record"), pgDecSave: act.save,
+    // PG-87: the Crew logins of the company that are not assigned yet. Their documents are the crew records', not read here.
+    pgCrews: available.map((a) => ({ label: a.name, docs: "", pressed: F.pick === a.userId ? "true" : "false", pick: () => act.field("pick", a.userId) })), pgAssignLabel: ui.busy ? t("Assigning…") : t("Assign"), pgAssignSave: act.save,
+    // PG-WD
+    pgWdH: tp("Propose a work day · {1}", jn), pgWdLabel: ui.busy ? t("Sending…") : t("Propose"), pgWdSave: act.save,
+    ...(sheet === "move" ? {
+      // The install's move is the kit sheet P-76 (the shell's, as Materials moves a delivery): a new day, a reason from the four, an optional note.
+      kitSheetS: true, kitSheetId: "P-76", kitSheetTitle: tp("Reschedule the install · {1}", jn), kitSheetW: "width:480px", kitCloseAria: t("Close reschedule the install"), kitOn: { P76: true },
+      kitRs: { now: tp("Install dates on {1}", instWhen), firstLabel: t("New install date"), clash: "", both: false, apart: false, reasons: opts(REASON_OPTS, "reason"), label: ui.busy ? t("Moving…") : t("Move the date") },
+      kitF: { date: F.date ?? "", note: F.note ?? "", together: false }, kitTog: {}, kitBad: { date: ui.err.date ? "true" : "false", ddate: "false" }, kitErr: { date: ui.err.date ?? "", ddate: "", reason: ui.err.reason ?? "" },
+      kitIn: { date: inF("date"), ddate: inF("ddate"), note: inF("note") }, kitMsg: ui.msg, kitRsSave: act.save, kitOffHold: saveOff, kitOffLine: offLine,
+    } : { kitSheetS: false }),
+  };
+
   return {
     ...frameBag,
     shPageOk: true, kitFrFull: true, pgP: jn, pgFull: true, pgRail: true, pgCrewCard: true,
@@ -385,6 +475,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgSignTitle: tp("Sign off: ready to start · {1}", jn),
     pgDecGoText: tp("Record a decision for {1}…", crewWord), pgDecTitle: tp("Record {1}'s decision", crewWord), pgDecLegend: tp("What {1} answered", crewWord),
     ...readiness, pgEnts: ents, ...workOrder, ...crewState, ...workDays, ...empty,
-    pgEntAdd: writes && typeof sched !== "string", pgAddGo: notice(t("Adding a schedule entry is not on this page yet. Nothing was added.")),
+    pgEntAdd: writes && typeof sched !== "string" && (!headOf("install") || !headOf("delivery")), pgAddGo: () => act.open("ent", { mode: "add", f: { stat: "tentative" } }),
+    ...sheets,
   };
 }

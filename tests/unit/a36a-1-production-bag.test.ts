@@ -228,8 +228,10 @@ describe("the schedule card", () => {
     expect(e[1]!.when).toBe("Dec 13, 2026");
     expect(e[1]!.crew).toBe("");
     expect(e[2]!.cls).toContain("is-old");
-    // Read-only in part 1: no per-entry control.
-    expect(e.every((x) => !x.acts && !x.canMove && !x.canConfirm)).toBe(true);
+    // The Owner's per-entry controls sit on the heads only: the install is confirmed or moved, the delivery's date is Materials'.
+    expect(e.map((x) => [x.acts, x.canConfirm, x.canMove, x.deliv])).toEqual([[true, true, true, false], [true, false, false, true], [false, false, false, false]]);
+    const none = (r: string) => rowsOf(live(r), "pgEnts").every((x) => !x.acts && !x.canMove && !x.canConfirm && !x.deliv);
+    expect([none("project_manager"), none("estimator")]).toEqual([true, true]);
   });
 
   it("shows a confirmed entry's note and who confirmed it, and a cancelled entry's reason", () => {
@@ -243,10 +245,13 @@ describe("the schedule card", () => {
     const v = live("estimator", { schedule: "denied" });
     expect(rowsOf(v, "pgEnts")[0]!.when).toBe("Not read for your role: the schedule.");
     expect(v.pgEntAdd).toBe(false);
-    expect(live("owner_admin").pgEntAdd).toBe(true);
-    expect(live("project_manager").pgEntAdd).toBe(false);
-    expect(live("general_contractor", { assignedToMe: true, generalContractors: 2 }).pgEntAdd).toBe(true);
-    expect(live("general_contractor", { assignedToMe: false, generalContractors: 2 }).pgEntAdd).toBe(false);
+    // Add is for a kind with no entry yet: both heads exist in the base data, so a person who writes sees none until one kind is empty.
+    expect(live("owner_admin").pgEntAdd).toBe(false);
+    const noDelivery = { schedule: { entries: [entry({})], heads: { install: "e1", delivery: null } } };
+    expect(live("owner_admin", noDelivery).pgEntAdd).toBe(true);
+    expect(live("project_manager", noDelivery).pgEntAdd).toBe(false);
+    expect(live("general_contractor", { ...noDelivery, assignedToMe: true, generalContractors: 2 }).pgEntAdd).toBe(true);
+    expect(live("general_contractor", { ...noDelivery, assignedToMe: false, generalContractors: 2 }).pgEntAdd).toBe(false);
   });
 });
 
@@ -302,7 +307,7 @@ describe("the crew card and the work order", () => {
     expect(v.pgCrewOn).toBe(true);
     expect(v.pgCrewLine).toBe("Pat Crew");
     expect(v.pgCrewDocs).toBe("the crew's documents are on file · Phone access: Pat Crew");
-    const none = live("owner_admin", { schedule: { entries: [], heads: { install: null, delivery: null } }, crew: { assigned: [], available: [] } });
+    const none = live("owner_admin", { schedule: { entries: [], heads: { install: null, delivery: null } }, crew: { assigned: [], available: [{ userId: "c2", name: "Sam Crew" }] } });
     expect(none.pgCrewOff).toBe(true);
     expect(none.pgCrewAssign).toBe(true);
     const unread = live("estimator", { schedule: { entries: [entry({ crewMemberId: null, crewMemberName: null })], heads: { install: "e1", delivery: null } }, crew: "denied" });
@@ -326,8 +331,10 @@ describe("the work days card", () => {
   });
 
   it("lets an assigned General contractor propose or withdraw, and gives him no control on a job that is not his in a company with two", () => {
-    const mine = live("general_contractor", { assignedToMe: true, generalContractors: 2 });
+    const mine = live("general_contractor", { assignedToMe: true, generalContractors: 2 }, { me: { userId: "u3", name: "Gil Contractor" } });
     expect(mine.pgWdDrop).toBe(true);
+    // Another General contractor's proposal is not his to withdraw.
+    expect(live("general_contractor", { assignedToMe: true, generalContractors: 2 }, { me: { userId: "u9", name: "Other Gc" } }).pgWdDrop).toBe(false);
     expect(mine.pgWdAsk).toBe(false);
     const free = live("general_contractor", { assignedToMe: true, generalContractors: 2, workDays: { proposals: [] } });
     expect(free.pgWdAsk).toBe(true);
@@ -371,15 +378,9 @@ describe("the cards that are not on this page yet", () => {
     expect(v.pgSiteFor).toBe("Install dates: Dec 16, 2026 to Dec 17, 2026, tentative");
     (v.pgCoPrepGo as () => void)();
     (v.pgSiteGo as () => void)();
-    (v.pgSignGo as () => void)();
-    (v.pgWoGo as () => void)();
-    (v.pgAddGo as () => void)();
     expect(said).toEqual([
       "Change orders are not on this page yet. Nothing was prepared.",
       "Recording a site review is not on this page yet. Nothing was recorded.",
-      "Signing off is not on this page yet. Nothing was signed.",
-      "Publishing a work order is not on this page yet. Nothing was published.",
-      "Adding a schedule entry is not on this page yet. Nothing was added.",
     ]);
   });
 

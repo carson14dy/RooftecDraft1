@@ -71,8 +71,8 @@ export function reasonText(r: ReasonView, role: MemberRole, money: CloseoutBody[
   }
 }
 
-/** Where a reason leads: the Payments tab for the balance (the Owner's), this page otherwise. */
-const reasonHref = (r: ReasonView, jobId: string, owner: boolean): string => (r.code === "not_paid" && owner ? `/projects/${encodeURIComponent(jobId)}/payments` : `/projects/${encodeURIComponent(jobId)}/closeout`);
+/** Where a reason leads: the Payments tab for the balance, the Owner's alone. Every other reason has no destination of its own and is drawn as plain text. */
+const reasonHref = (r: ReasonView, jobId: string, owner: boolean): string => (r.code === "not_paid" && owner ? `/projects/${encodeURIComponent(jobId)}/payments` : "");
 
 /** The document of a kind the closeout read holds as current. */
 const docOf = (c: CloseoutBody, kind: DocumentView["kind"]): DocumentView | undefined => c.documents.find((d) => d.kind === kind);
@@ -200,8 +200,9 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const labor = c.laborWarranty.years !== null;
   const paid = c.flags.paid.known ? c.flags.paid.value : null;
   const reasons = c.closeAllowed.ok ? [] : c.closeAllowed.reasons;
-  const reasonRows = closed ? [] : reasons.map((r) => ({ t: reasonText(r, role, c.money), href: reasonHref(r, jobId, owner), link: true, plain: false }));
-  const permitOk = !!c.permit && !reasons.some((r) => r.code === "permit_final_not_passed");
+  const reasonRows = closed ? [] : reasons.map((r) => ({ t: reasonText(r, role, c.money), href: reasonHref(r, jobId, owner), link: r.code === "not_paid" && owner, plain: !(r.code === "not_paid" && owner) }));
+  // The permit line says what the permit record holds: "No permit needed" recorded, or the permit Completed (the close gate's own rule, packages/domain permitFinalPassed).
+  const permitOk = !!c.permit && (c.permit.required === "no" || (c.permit.required === "yes" && c.permit.status === "completed"));
   const w = c.warranty;
   const squares = o ? o.sections.filter((s) => s.measured && s.squares !== null).reduce((n, s) => n + Number(s.squares), 0) : null;
   const hasMeasured = !!o && o.sections.some((s) => s.measured);
@@ -222,7 +223,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   };
   const outstanding = c.money ? usdText(c.money.outstanding) : null;
   const pgBal = {
-    word: paid === true ? t("Paid") : paid === false ? (owner && outstanding ? tp("Outstanding · {1}", outstanding) : owner || sales || pm ? t("Outstanding") : t("Not yet paid")) : t("unknown"),
+    word: paid === true ? t("Paid") : paid === false ? (owner && outstanding ? tp("Outstanding · {1}", outstanding) : owner || sales || pm ? t("Outstanding") : t("Not paid")) : t("unknown"),
     cls: tileCls(paid === true), link: owner,
     meta: owner ? (c.money ? tp("{1} collected of {2}", usdText(c.money.collected), usdText(c.money.contract)) : t("unknown")) : sales || pm ? t("Payment amounts are for the Owner or an Admin") : t("Payments are for the Owner or an Admin"),
   };
@@ -232,9 +233,9 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const permitLine = closed || !permitOk ? "" : c.permit!.required === "no" ? t("Permit: recorded not required") : t("Permit: final inspection passed");
   const comm = owner && !closed && c.commission?.hasSeller ? t("Closing trues up the seller’s commission from the job’s actual costs.") : "";
   const closeFacts = [
-    { t: tp("Physical work status: {1}", physical ? tp("Recorded on {1}", physical.completedOn ? dayText(physical.completedOn) : t("unknown")) : t("none recorded")) },
-    { t: tp("Paperwork status: {1}", paperwork ? tp("Recorded on {1}", dayOf(paperwork.at)) : t("none recorded")) },
-    { t: paid === true ? t("Balance: Paid. Nothing outstanding, held or waiting.") : tp("Balance status: {1}", paid === false ? t("Not yet paid") : t("unknown")) },
+    { t: tp("Physical work status: {1}", physical ? tp("Recorded on {1}", physical.completedOn ? dayText(physical.completedOn) : t("unknown")) : t("not recorded")) },
+    { t: tp("Paperwork status: {1}", paperwork ? tp("Recorded on {1}", dayOf(paperwork.at)) : t("not recorded")) },
+    { t: paid === true ? t("Balance: Paid. Nothing outstanding, held or waiting.") : tp("Balance status: {1}", paid === false ? t("Not paid") : t("unknown")) },
   ].concat(permitLine ? [{ t: permitLine }] : []);
 
   // ---- the checklist: six lines, two from the page's own facts, four from the checklist rows the server keeps
@@ -288,7 +289,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     const genWhy = !d && owner
       ? (!physical ? (isW ? t("Generate once physical completion is recorded. The warranty prints that date.") : t("Generate once physical completion is recorded. The certificate prints that date."))
         : noYears ? t("Set the labor warranty years in Settings first. The warranty prints them.")
-        : isW && w && w.laborYears === null ? t("Save the product again so the warranty record takes the labor years.")
+        : isW && w && (w.laborYears === null || !w.startsOn) && labor && physical ? t("Save the product again so the warranty record takes the labor years and the start day.")
         : isW && !ready ? t("Enter the product and the color in the warranty pack first. The warranty prints them.") : "")
       : "";
     return {
@@ -307,15 +308,15 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const packEd = writes;
   const sq = hasMeasured && squares !== null ? tp("{1} from the measured contract", squares.toFixed(2)) : t("unknown");
   const regNum = w?.registrationNumber ?? null;
-  const edRow = (k: string, v: string | null, what: RegWhat, aria: string) => ({ k, v: v ?? t("not typed in"), lab: v ? t("typed in") : "", labCls: "kit-lab is-entered", phone: "", miss: !v, acts: false, ed: packEd, edLabel: v ? t("Change…") : t("Enter it…"), edAria: aria,
+  const edRow = (k: string, v: string | null, what: RegWhat, aria: string) => ({ k, v: v ?? t("not entered"), lab: v ? t("entered") : "", labCls: "kit-lab is-entered", phone: "", miss: !v, acts: false, ed: packEd, edLabel: v ? t("Change…") : t("Enter it…"), edAria: aria,
     edGo: () => act.open("reg", { regWhat: what, f: { num: v ?? "" } }) });
   const pgWp = [
     edRow(t("Product"), w?.product ?? null, "product", t("Change the product")),
     edRow(t("Color"), w?.color ?? null, "colour", t("Change the color")),
-    { k: t("Roof squares"), v: sq, lab: hasMeasured ? t("from measurement") : "", labCls: "kit-lab is-measured", phone: "", miss: false, acts: false, ed: false, edLabel: "", edAria: "", edGo: noop },
-    { k: t("Shift-code photo"), v: w?.shiftCodeDocumentId ? t("present") : t("not typed in"), lab: "", labCls: "", phone: "", miss: !w?.shiftCodeDocumentId, acts: false, ed: false, edLabel: "", edAria: "", edGo: noop },
-    { k: t("Store receipt"), v: w?.receiptDocumentId ? t("present") : t("not typed in"), lab: "", labCls: "", phone: "", miss: !w?.receiptDocumentId, acts: false, ed: false, edLabel: "", edAria: "", edGo: noop },
-    { k: t("Manufacturer registration number"), v: regNum ?? t("not typed in"), lab: regNum ? t("typed in") : "", labCls: "kit-lab is-entered", phone: "", miss: !regNum, ed: false, edLabel: "", edAria: "", edGo: noop, acts: !regNum && packEd },
+    { k: t("Roof squares"), v: sq, lab: hasMeasured ? t("measured") : "", labCls: "kit-lab is-measured", phone: "", miss: false, acts: false, ed: false, edLabel: "", edAria: "", edGo: noop },
+    { k: t("Shift-code photo"), v: w?.shiftCodeDocumentId ? t("present") : t("not entered"), lab: "", labCls: "", phone: "", miss: !w?.shiftCodeDocumentId, acts: false, ed: false, edLabel: "", edAria: "", edGo: noop },
+    { k: t("Store receipt"), v: w?.receiptDocumentId ? t("present") : t("not entered"), lab: "", labCls: "", phone: "", miss: !w?.receiptDocumentId, acts: false, ed: false, edLabel: "", edAria: "", edGo: noop },
+    { k: t("Manufacturer registration number"), v: regNum ?? t("not entered"), lab: regNum ? t("entered") : "", labCls: "kit-lab is-entered", phone: "", miss: !regNum, ed: false, edLabel: "", edAria: "", edGo: noop, acts: !regNum && packEd },
   ];
   const wpMiss = pgWp.filter((x) => x.miss).length;
 
@@ -356,8 +357,8 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const certMode = ui.doc === "certificate";
   const docStored = certMode ? cert : warr;
   const docLines = certMode
-    ? [[t("Heading"), t("Certificate of completion")], [t("The property"), addr ? `${addr}, ${head.city ?? ""}`.replace(/, $/, "") : t("unknown")], [t("Work completed on"), physical?.completedOn ? dayText(physical.completedOn) : t("unknown")], [t("Closing line"), t("Completion is not payment.")]]
-    : [[t("Heading"), t("Workmanship warranty")], [t("The property"), addr ? `${addr}, ${head.city ?? ""}`.replace(/, $/, "") : t("unknown")], [t("Product"), w?.product ?? t("unknown")], [t("Color"), w?.color ?? t("unknown")], [t("Labor warranty"), w?.laborYearsDisplay ?? c.laborWarranty.display], [t("Manufacturer registration"), regNum ?? t("not typed in")]];
+    ? [[t("Heading"), t("Certificate of completion")], [t("Property"), addr ? `${addr}, ${head.city ?? ""}`.replace(/, $/, "") : t("unknown")], [t("Work completed on"), physical?.completedOn ? dayText(physical.completedOn) : t("unknown")], [t("Closing line"), t("Completion is not payment.")]]
+    : [[t("Heading"), t("Workmanship warranty")], [t("Property"), addr ? `${addr}, ${head.city ?? ""}`.replace(/, $/, "") : t("unknown")], [t("Product"), w?.product ?? t("unknown")], [t("Color"), w?.color ?? t("unknown")], [t("Labor warranty"), w?.laborYearsDisplay ?? c.laborWarranty.display], [t("Manufacturer registration"), regNum ?? t("not entered")]];
   const kitBase = { kitOffHold: saveOff, kitOffLine: offLine, kitStale: false, kitF: F, kitIn, kitBad: Object.fromEntries(Object.keys(ui.err).map((k) => [k, ui.err[k] ? "true" : "false"])), kitErr: ui.err, kitPeople: [{ v: "me", label: t("Me") }] };
   const kit: Bag = sheetOn("punch")
     ? { ...kitBase, kitOn: { P89: true }, kitSheetS: true, kitSheetId: "P-89", kitSheetTitle: tp("Add a punch item · {1}", jobNo(head)), kitSheetW: "width:440px", kitCloseAria: t("Close the punch item"),
@@ -391,11 +392,11 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     pgWp, pgWpCount: wpMiss ? tp("{1} entries missing", wpMiss) : t("All there"), pgWpPill: wpMiss ? PILL_OPEN : PILL_OK, pgWpPhoto: false,
     pgExport: notice(t("Exporting the warranty pack is not on this page yet. Nothing was exported.")),
     pgRegGo: () => act.open("reg", { regWhat: "num", f: { num: "" } }), pgRegNo: notice(t("“Not required” is not recorded yet. Nothing was saved.")),
-    pgFuOn: !gc, pgFuDeny: gc, pgFuNote: t("The Owner, an Admin and the Project manager run the customer follow-up."),
+    pgFuOn: !gc, pgFuDeny: gc, pgFuNote: t("The Owner, an Admin, the Project manager and Sales run the customer follow-up."),
     pgCallTitle: t("Call the customer one week after the walk"), pgCallLine: "", pgCallGo: notice(t("A call is not logged on this page yet. Nothing was saved.")),
     pgRevLine: "", pgRevGo: () => (owner ? act.open("rev", { f: { text: t("Hi, thank you for having us on your roof. If you have a minute, a short review of the work would help us a lot.") } }) : act.notice(t("The Owner or an Admin hands over the review request."))),
-    pgResOff: true, pgResWhy: t("Draft and hand over the request first."), pgResGo: noop,
-    pgStormOn: "false", pgStormLine: t("Not read"), pgStormGo: notice(t("The storm watch is switched from the Maps page. Nothing was changed.")),
+    pgResOff: true, pgResWhy: t("The review request’s result is not logged on this page yet."), pgResGo: noop,
+    pgStormOn: "false", pgStormLine: t("Not read"), pgStormGo: notice(t("The storm watch is not switched on this page yet. Nothing was changed.")),
     pgWatchLabel: addr ? tp("Watch {1} for storms", addr) : t("Watch this address for storms"),
     pgCbRule: cbRule, pgCbLabel: writes ? t("Create a callback…") : t("Ask for a callback…"), pgCbOff: !physical, pgCbWhy: cbWhy,
     pgCbGo: () => { if (!physical) return; if (writes) act.open("cb"); else act.notice(t("Ask the Owner or an Admin to create the callback. Nothing was sent.")); },
@@ -410,7 +411,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     shp: { PGMD: sheetOn("md"), PGWALK: sheetOn("walk"), PG91: sheetOn("rec"), PG92: sheetOn("doc"), PGREV: sheetOn("rev"), PGREG: sheetOn("reg"), PGCLOSE: sheetOn("close") },
     shCloseBtn: act.close, shScrim: act.close,
     pgF: { note: "", when: "", said: "", text: "", num: "", ...F }, pgErr, pgBadA, pgIn, pgStaleOn: false, pgStaleReload: act.reload, pgSaveOff: saveOff, pgSaveLabel: busy ? t("Saving…") : t("Save"), pgOffLine: offLine,
-    pgMdName: ui.lineName, pgKinds: [{ label: t("A note"), aria: null, pressed: "true", pick: () => act.field("kind", "Note") }], pgKPhoto: false, pgKFile: false, pgKNote: true, pgPhotoLabel: t("Take a photo"), pgPhotoTake: noop, pgFileName: t("No file chosen"), pgFileIn: noop, pgMdSave: act.save,
+    pgMdName: ui.lineName, pgKinds: [{ label: t("Note"), aria: null, pressed: "true", pick: () => act.field("kind", "Note") }], pgKPhoto: false, pgKFile: false, pgKNote: true, pgPhotoLabel: t("Take a photo"), pgPhotoTake: noop, pgFileName: t("No file chosen"), pgFileIn: noop, pgMdSave: act.save,
     pgWkTitle: tp("Record the walkthrough · {1}", jobNo(head)),
     pgWalkWho: WALK_WHO().map(([k, label]) => ({ label, pressed: (F.who ?? "").split(",").includes(k!) ? "true" : "false",
       pick: () => { const cur = (F.who ?? "").split(",").filter(Boolean); act.field("who", (cur.includes(k!) ? cur.filter((x) => x !== k) : [...cur, k!]).join(",")); } })),
@@ -436,4 +437,3 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
 const jobNo = (head: Head): string => head.jobNumber;
 const address = (head: Head): string | null => (head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null);
 
-export { PILL_OK, PILL_OPEN };

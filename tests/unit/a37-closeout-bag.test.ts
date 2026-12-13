@@ -228,7 +228,7 @@ describe("what each role sees", () => {
     const phys = { physical: rec("physical"), paperwork: null, closed: null };
     const row = (b2: CloseoutBody) => (live("owner_admin", b2).pgDocs as Array<{ genOff: boolean; why: string }>)[1]!;
     expect(row(body({ records: phys, laborWarranty: { years: 5, display: "5 years" } })).why).toBe("Enter the product and the color in the warranty pack first. The warranty prints them.");
-    expect(row(body({ records: phys, laborWarranty: { years: 5, display: "5 years" }, warranty: { ...WARRANTY, laborYears: null } })).why).toBe("Save the product again so the warranty record takes the labor years.");
+    expect(row(body({ records: phys, laborWarranty: { years: 5, display: "5 years" }, warranty: { ...WARRANTY, laborYears: null } })).why).toBe("Save the product again so the warranty record takes the labor years and the start day.");
     expect(row(body({ records: phys })).why).toBe("Set the labor warranty years in Settings first. The warranty prints them.");
     expect(row(body({ records: phys, laborWarranty: { years: 5, display: "5 years" }, warranty: WARRANTY })).genOff).toBe(false);
   });
@@ -297,6 +297,21 @@ describe("a sheet", () => {
     expect(close.pgClTitle).toBe("Close the job · P-2001");
     const rec91 = live("owner_admin", body(), { levels: LEVELS }, { ...NO_UI, sheet: "rec", which: "physical" }, { now: new Date("2026-12-11T18:00:00Z") });
     expect((rec91.pg91 as { ev: Array<{ t: string }> }).ev.map((x) => x.t)).toContain("The day the work was finished: Dec 11, 2026");
+  });
+
+  it("words the permit line from the permit record, never from a missing reason", () => {
+    const ok = (permit: CloseoutBody["permit"]) => live("owner_admin", body({ closeAllowed: { ok: true }, permit })).pgPermitLine;
+    expect(ok({ required: "no", status: null })).toBe("Permit: recorded not required");
+    expect(ok({ required: "yes", status: "completed" })).toBe("Permit: final inspection passed");
+    expect(ok({ required: "yes", status: "drafted" })).toBe("");
+    expect(ok(null)).toBe("");
+  });
+
+  it("draws a reason with no destination as plain text, and the balance as a link to Payments for the Owner", () => {
+    const rows = live("owner_admin", body()).pgReasons as Array<{ t: string; link: boolean; plain: boolean; href: string }>;
+    expect(rows.map((r) => [r.link, r.plain])).toEqual([[false, true], [true, false], [false, true], [false, true]]);
+    expect(rows[1]!.href).toBe(`/projects/${JOB}/payments`);
+    expect((live("general_contractor", body()).pgReasons as Array<{ link: boolean }>).some((r) => r.link)).toBe(false);
   });
 
   it("opens the kit sheet for a punch item and a callback", () => {

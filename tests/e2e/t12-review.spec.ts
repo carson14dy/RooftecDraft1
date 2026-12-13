@@ -183,10 +183,12 @@ test("F7: after Prepare gets no answer, an edited retry is refused by the server
     // The Owner corrects the price and tries again: version 1 already exists (with $8,100.00), so the server refuses the old head, and the page reads it again.
     await sheet.getByLabel("Typed final price ($)").fill("8150.00");
     await sheet.getByRole("button", { name: "Prepare version 1", exact: true }).click();
-    await expect(sheet.getByRole("alert")).toBeVisible();
+    // The 409 shows its alert and reads the page again, and that read renames the open sheet "Prepare version 2". The alert is looked for
+    // on the renamed sheet: on "Prepare version 1" it was there only until the read came back, which a poll could miss.
+    const next = dialog(page, "Prepare version 2");
+    await expect(next.getByRole("alert")).toBeVisible();
     await expect(page.locator("main")).toContainText("Total $8,100.00");
     // The typed price is still there; the next try prepares version 2 with it.
-    const next = dialog(page, "Prepare version 2");
     await expect(next.getByLabel("Typed final price ($)")).toHaveValue("8150.00");
     await next.getByRole("button", { name: "Prepare version 2", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Quote, version 2" })).toBeVisible();

@@ -17,6 +17,23 @@ export interface DecideEnv {
   keys: KeyBook;
 }
 
+/**
+ * Accept with the page held busy (`hold(true)`) for the request and released (`hold(false)`) on every answer: done, refusal, 409, offline, or a throw. A null press (another decision
+ * already running) holds nothing and releases nothing: the other press's busy is its own.
+ */
+export async function acceptProposal(e: DecideEnv, hold: (on: boolean) => void): Promise<Outcome | null> {
+  if (e.busy.current) return null;
+  hold(true);
+  try {
+    const o = await decideProposal(e);
+    if (o) hold(false);
+    return o;
+  } catch (err) {
+    hold(false);
+    throw err;
+  }
+}
+
 /** One press of Accept or Return. Null: another press was running, so nothing was sent and the first press's answer is the one that counts. */
 export async function decideProposal(e: DecideEnv): Promise<Outcome | null> {
   const returning = e.decision === "returned";

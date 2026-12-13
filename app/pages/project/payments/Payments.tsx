@@ -14,7 +14,7 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, followUps, handWhat, NO_UI, paymentsBag, UNREAD_LINE, type UiState, waitWhat } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
-import { decideProposal } from "./proposal";
+import { acceptProposal, decideProposal } from "./proposal";
 import type { KeyBook } from "../materials/actions";
 import { handedTo, type FollowStep, handOffQueued, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, SEND_CHANNEL, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
 import { t, tp } from "./words";
@@ -169,7 +169,12 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
       notice: say,
       // Accept: no sheet; the notice or the server's refusal sentence is a toast, and the page reads again (the lien deadline counts the accepted day).
       wdAccept: (proposalId) => {
-        void decideProposal({ id: proposalId, decision: "accepted", reason: "", online: onlineRef.current, busy: deciding, keys: decisionKeys.current }).then((o) => {
+        if (uiRef.current.busy) return;
+        // The Accept button is held (ui.busy) for the request; a job switch meanwhile reset the page, so the release does not touch the new job's own busy.
+        const job = lastJob.current;
+        void acceptProposal({ id: proposalId, decision: "accepted", reason: "", online: onlineRef.current, busy: deciding, keys: decisionKeys.current }, (on) => {
+          if (on || lastJob.current === job) setUi((u) => ({ ...u, busy: on }));
+        }).then((o) => {
           if (!o) return;
           say(o.done ? o.notice : (o.msg ?? ""));
           if (o.done || o.reload) reload();

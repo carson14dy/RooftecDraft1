@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaymentsData as Body } from "../../app/components/payments/payments-view";
 import { NO_ACTIONS, NO_UI, paymentsBag, type Actions, type PaymentsInput, type UiState } from "../../app/pages/project/payments/bag";
 import { LOADING, type PageData } from "../../app/pages/project/payments/data";
-import { decideProposal } from "../../app/pages/project/payments/proposal";
+import { acceptProposal, decideProposal } from "../../app/pages/project/payments/proposal";
 import { wordKey } from "../../app/pages/project/payments/words";
 import type { ProposalView } from "../../app/pages/project/production/data";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Payments";
@@ -166,6 +166,56 @@ describe("what a decision sends", () => {
     answer(200, { proposal: {} });
     await decideProposal(env({ keys }));
     expect(calls[0]!.body.idempotencyKey).not.toBe(calls[1]!.body.idempotencyKey);
+  });
+});
+
+describe("Accept holds the page busy while its request runs", () => {
+  const calls: string[] = [];
+  const log: boolean[] = [];
+  function answer(status: number, json: unknown, gate?: Promise<void>) {
+    vi.stubGlobal("fetch", async (path: string) => {
+      calls.push(path);
+      await gate;
+      return { ok: status < 400, status, text: async () => JSON.stringify(json) };
+    });
+  }
+  afterEach(() => {
+    calls.length = 0;
+    log.length = 0;
+    vi.unstubAllGlobals();
+  });
+  const env = (over: Record<string, unknown> = {}) => ({ id: id(90), decision: "accepted" as const, reason: "", online: true, busy: { current: false }, keys: new Map(), ...over });
+  const hold = (on: boolean) => void log.push(on);
+
+  it("is busy during the request, and Accept is held then; busy is cleared after done", async () => {
+    let open!: () => void;
+    answer(200, { proposal: {} }, new Promise<void>((r) => (open = r)));
+    let busy = false;
+    const e = env();
+    const run = acceptProposal(e, (on) => ((busy = on), hold(on)));
+    expect(busy).toBe(true);
+    expect(wd(data({ proposals: [proposal()] }), { ui: { ...NO_UI, busy } }).off).toBe(true);
+    open();
+    expect(await run).toEqual({ done: true, notice: "Work day accepted." });
+    expect([busy, log]).toEqual([false, [true, false]]);
+    expect(wd(data({ proposals: [proposal()] }), { ui: { ...NO_UI, busy } }).off).toBe(false);
+  });
+
+  it("is cleared after a refusal, a 409 and offline", async () => {
+    answer(422, { error: "x", message: "No." });
+    expect(await acceptProposal(env(), hold)).toMatchObject({ done: false, msg: "No." });
+    answer(409, { error: "already_decided", message: "This proposal is returned." });
+    expect(await acceptProposal(env(), hold)).toMatchObject({ done: false, reload: true });
+    expect(await acceptProposal(env({ online: false }), hold)).toMatchObject({ done: false });
+    expect(log).toEqual([true, false, true, false, true, false]);
+  });
+
+  it("leaves another decision's busy alone when its own press is null", async () => {
+    answer(200, { proposal: {} });
+    const o = await acceptProposal(env({ busy: { current: true } }), hold);
+    expect(o).toBeNull();
+    expect(calls).toHaveLength(0);
+    expect(log).toEqual([]);
   });
 });
 

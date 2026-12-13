@@ -13,6 +13,7 @@ import {
   agreementFooter,
   agreementLines,
   contractDocument,
+  contractPaper,
   contractToCanonical,
   customerDocument,
   documentFromCanonical,
@@ -32,7 +33,7 @@ import {
 } from "@rooftec/domain/server";
 
 import { MAIN, ZEROS, choices, freeze, typed } from "../../packages/domain/test/quote-input";
-import { renderContractPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "../../server/agreement-pdf";
+import { renderContractPaperPdf, renderContractPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "../../server/agreement-pdf";
 import { type PdfLine, textPdf } from "../../server/pdf";
 import { renderQuotePdf, sha256Hex } from "../../server/quote-pdf";
 import { flat, pdfText } from "../pdf-text";
@@ -220,6 +221,44 @@ describe("the agreement's PDFs (T13)", () => {
     expect(flat(p.flat())).toContain("City license no.: not set");
   });
 
+  // A33b2 done gate: the statutory statement stays on the page of the customer's signature line that follows it (SDCL 37-24-5.3(1)), for 1 to 10 signers.
+  it("keeps the bold cancel statement and the customer's Signature: line on one page, for 1 to 10 signers", () => {
+    for (let n = 1; n <= 10; n++) {
+      const signers = Array.from({ length: n }, (_x, i) => ({ name: entered(`Synthetic Signer ${i + 1}`, "project contact", AT), relationship: i === 0 ? ("owner" as const) : ("tenant" as const) }));
+      const doc = contractDocument({ ...contractArgs(), signers });
+      const paper = contractPaper({
+        contract: doc,
+        quote,
+        rulesPack: RULES_PACK,
+        ownerCheck: null,
+        validUntil: null,
+        companyDisplayName: "Synthetic Roofing",
+        companyPhone: "605-555-0100",
+        companyEmail: "office@example.test",
+        signerName: "Pat Owner",
+        signerTitle: "Member",
+        jobNumber: 42,
+        warrantyYears: 5,
+        stormNoticeRequired: true,
+        hash: sha,
+      });
+      const p = pages(renderContractPaperPdf(paper, AGREEMENT, doc.footer));
+      let statements = 0;
+      for (const [pi, page] of p.entries()) {
+        page.forEach((line, li) => {
+          if (!line.startsWith("YOU, THE BUYER")) return;
+          statements++;
+          const rest = page.slice(li + 1);
+          const sig = rest.findIndex((l) => l.startsWith("Signature:"));
+          expect(sig, `${n} signers: the statement on page ${pi + 1} has its Signature: line on the same page`).toBeGreaterThanOrEqual(0);
+          // Only the statement's own wrapped lines lie between them.
+          expect(rest.slice(0, sig).every((l) => l === l.toUpperCase()), `${n} signers, page ${pi + 1}`).toBe(true);
+        });
+      }
+      expect(statements, `${n} signers`).toBe(n);
+    }
+  });
+
   // Review F7: the quote PDF prints "Roof replacement" before its extras; the contract PDF printed only the extras.
   it("prints the roof price before the extras in the contract PDF, as the quote PDF does, so the amounts add up", () => {
     const extras = [
@@ -246,6 +285,13 @@ describe("the agreement's PDFs (T13)", () => {
     // A break on an empty page is no break.
     expect(Buffer.from(textPdf("t", [{ ...lines[0]!, pageBreak: true }, ...lines.slice(1)])).equals(plain)).toBe(true);
     expect(pages(textPdf("t", [lines[0]!, { ...lines[1]!, pageBreak: true }, lines[2]!]))).toEqual([["One"], ["Two", "Three"]]);
+    // keepWithNext is no change when the pair fits, and moves the pair to the next page when it does not.
+    expect(Buffer.from(textPdf("t", lines.map((l) => ({ ...l, keepWithNext: true })))).equals(plain)).toBe(true);
+    const filler = Array.from({ length: 49 }, (_x, i) => ({ text: `Filler ${i}` }));
+    const split = pages(textPdf("t", [...filler, { text: "Statement" }, { text: "Signature:" }]));
+    expect(split.map((p) => p.length)).toEqual([50, 1]);
+    const kept = pages(textPdf("t", [...filler, { text: "Statement", keepWithNext: true }, { text: "Signature:" }]));
+    expect(kept.map((p) => p.length)).toEqual([49, 2]);
     // The customer quote of tests/unit/quote-pdf.test.ts, pinned to the hash T12's textPdf gave it before T13.
     const doc = customerDocument(
       quoteFromSnapshot(freeze({ sections: [MAIN], structures: [ZEROS], settings: settingsFromConstants() }, choices({ mode: "direct-rate", basis: "cash" }))).customer,

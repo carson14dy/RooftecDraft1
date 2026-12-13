@@ -275,7 +275,7 @@ test("Prepare, send from Carson's phone, the simulated link, the signed return, 
     await expect(page.getByTestId("prepare-c12")).toContainText("A signer is not an owner of the property (C12)");
     await page.getByTestId("preview-agreement").click();
     await expect(page.getByTestId("contract-preview")).toContainText("pending counsel");
-    await expect(page.getByTestId("contract-preview")).toContainText("City license no.: not set");
+    await expect(page.getByTestId("contract-preview")).toContainText("City contractor license: not set");
     await expect(page.getByTestId("notice-preview")).toContainText("NOTICE OF CANCELLATION");
     await prepare.getByRole("button", { name: "Prepare and approve" }).click();
     await expect(page.getByTestId("agreement-state")).toHaveText("Approved");
@@ -284,14 +284,14 @@ test("Prepare, send from Carson's phone, the simulated link, the signed return, 
     const read = await ok("GET", `/api/projects/${main}/agreement`, undefined, 200);
     const agreement = read.agreement as { id: string; versionId: string; hashes: { contract: string; notice: string } };
 
-    // The contract as stored: every term ends "pending counsel"; the licences print "not set"; never $0.00.
+    // The contract as stored (A33b2: printed from the agreement template): every section carries "(pending counsel)"; the licences print "not set"; never $0.00.
     const pdf = await ctx.request.get(`/api/agreements/${agreement.id}/documents/contract.pdf`);
     expect(pdf.status()).toBe(200);
     expect(pdf.headers()["x-rooftec-document-sha256"]).toBe(agreement.hashes.contract);
     const contract = pdfText(await pdf.body());
-    expect(contract).toContain("City license no.: not set");
-    expect(contract).toContain("SD excise license no.: not set");
-    expect(contract).toContain("Rules pack v0.1 - pending counsel");
+    expect(contract).toContain("City contractor license: not set");
+    expect(contract).toContain("State excise license: not set");
+    expect(contract).toContain("Rules pack v0.1 (pending counsel)");
     expect(contract.match(/pending counsel/g)?.length ?? 0).toBeGreaterThanOrEqual(10);
     expect(contract).not.toMatch(/\$0\.00/);
 

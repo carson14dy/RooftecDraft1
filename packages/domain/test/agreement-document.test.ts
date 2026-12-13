@@ -225,7 +225,7 @@ describe("the contract", () => {
     expect(contractFromCanonical(canonical)).toEqual(doc);
     expect(() => contractFromCanonical(canonical.replace('"footer":', '"extra":1,"footer":'))).toThrow(/unexpected key/);
     expect(() => contractFromCanonical(canonical.replace(QUOTE_SHA, "0".repeat(63)))).toThrow(/SHA-256/);
-    expect(() => contractFromCanonical(canonical.replace("rooftec.contract/1", "rooftec.contract/2"))).toThrow(/not one of/);
+    expect(() => contractFromCanonical(canonical.replace("rooftec.contract/1", "rooftec.contract/3"))).toThrow(/not one of/);
     expect(() => contractFromCanonical(` ${canonical}`)).toThrow(/canonical form/);
     expect(() => noticeFromCanonical(canonical)).toThrow();
   });

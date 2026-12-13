@@ -1,4 +1,5 @@
 import {
+  CONTRACT_PAPER_SCHEMA,
   CONTRACT_SCHEMA,
   type ContractDocument,
   EXECUTION_SCHEMA,
@@ -539,8 +540,20 @@ export function contractToCanonical(d: ContractDocument): string {
   return canonicalJson(d);
 }
 
-/** The stored contract, decoded strictly and branded again. */
+/**
+ * The stored contract, decoded strictly and branded again. A /2 contract (A33b2) is the typed contract plus its printed `paper`: it
+ * decodes to the typed contract (schema /1), so every reader that wants the contractor block reads either shape.
+ */
 export function contractFromCanonical(text: string): ContractDocument {
+  const value = fromCanonical(text);
+  if (isRecord(value) && value.schema === CONTRACT_PAPER_SCHEMA) {
+    const { paper, ...rest } = value;
+    if (!isRecord(paper)) fail("contract.paper", "missing");
+    const typed = { ...rest, schema: CONTRACT_SCHEMA };
+    contract(typed, "contract");
+    if (canonicalJson(value) !== text) throw new TypeError("contract: not in canonical form");
+    return frozenCopy(typed) as ContractDocument;
+  }
   return decode(text, contract, "contract") as ContractDocument;
 }
 

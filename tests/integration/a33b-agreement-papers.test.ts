@@ -49,9 +49,9 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
       }
       expect(pageCount(notice.pdf)).toBe(3 * signers * FORMS.length);
       expect(notice.sha256).toBe(ag.hashes.notice);
-      // The contract keeps the line renderer: no wording record.
+      // A33b2: the contract prints from the agreement template: its own schema and wording record (tests below).
       const contract = rows.find((r) => r.kind === "contract")!;
-      expect([contract.schema, contract.wording_record]).toEqual(["rooftec.contract/1", null]);
+      expect([contract.schema, contract.wording_record.map((x: { kind: string }) => x.kind)]).toEqual(["rooftec.contract/2", ["agreement"]]);
     });
   }
 
@@ -79,16 +79,16 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
     // The paper is rendered once, in the transaction that prepares it (a trigger refuses a second one), so the forged rows go in with
     // triggers off (session_replication_role = replica) inside a transaction that is rolled back; check constraints still run.
-    const forge = async (schema: string, record: string | null, kind = "notice") => {
+    const forge = async (schema: string, record: string | null, kind = "notice", asKind = kind) => {
       const c = await w.pool.connect();
       try {
         await c.query("begin");
         await c.query("set local session_replication_role = replica");
         await c.query(
           `insert into agreement_document (company_id, agreement_id, kind, schema, document_json, document_json_sha256, pdf, byte_size, sha256, wording_record, created_by, created_xact)
-           select company_id, agreement_id, kind, $2, document_json, document_json_sha256, pdf, byte_size, sha256, $3::jsonb, created_by, created_xact
+           select company_id, agreement_id, $5, $2, document_json, document_json_sha256, pdf, byte_size, sha256, $3::jsonb, created_by, created_xact
              from agreement_document where agreement_id = $1 and kind = $4`,
-          [ag.id, schema, record, kind],
+          [ag.id, schema, record, kind, asKind],
         );
       } finally {
         await c.query("rollback");
@@ -98,8 +98,13 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     await expect(forge("rooftec.cancellation-notice/2", null)).rejects.toThrow(/notice_2_wording/);
     await expect(forge("rooftec.cancellation-notice/2", "[]")).rejects.toThrow(/notice_2_wording/);
     await expect(forge("rooftec.cancellation-notice/1", '[{"kind":"door_to_door_notice"}]')).rejects.toThrow(/notice_1_no_wording/);
-    // A contract or execution-record row carries no record (still printed by the line renderer): `line_papers_no_wording`.
-    await expect(forge("rooftec.contract/1", '[{"kind":"agreement"}]', "contract")).rejects.toThrow(/line_papers_no_wording/);
+    // A /1 contract (line renderer) carries no record; a /2 contract needs a non-empty one (migration 114); the execution record carries none.
+    await expect(forge("rooftec.contract/1", '[{"kind":"agreement"}]', "contract")).rejects.toThrow(/contract_1_no_wording/);
+    await expect(forge("rooftec.contract/2", null, "contract")).rejects.toThrow(/contract_2_wording/);
+    await expect(forge("rooftec.contract/2", "[]", "contract")).rejects.toThrow(/contract_2_wording/);
+    await expect(forge("rooftec.contract/2", '[{"kind":"agreement"}]', "notice")).rejects.toThrow(/kind_schema/);
+    // An execution record still printed by the line renderer carries no record: `line_papers_no_wording` (copied from the contract row as an execution record).
+    await expect(forge("rooftec.execution-record/1", '[{"kind":"execution_record"}]', "contract", "execution_record")).rejects.toThrow(/line_papers_no_wording/);
     // A record that is not a list is refused (a notice row's own checks or `wording_record_shape` name it; every one refuses it).
     await expect(forge("rooftec.cancellation-notice/2", '{"a":1}')).rejects.toThrow(/notice_2_wording/);
   });
@@ -161,5 +166,82 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
       paperOfRecord: "rooftec_pdf",
     });
     expect([res.status, res.body.error]).toEqual([409, "spanish_papers_not_built"]);
+  });
+});
+
+describe.skipIf(!hasDatabase)("A33b2: the contract from the agreement template", () => {
+  let w: World;
+
+  beforeAll(async () => {
+    w = await createWorld({ engineSettings: syntheticFull("a33b2") });
+    await addPrices(w, w.ownerA, ODD_PRICES);
+    await setS49(w);
+  });
+  afterAll(async () => w?.close());
+
+  const contractOf = async (agreementId: string) =>
+    (
+      await w.pool.query<{ schema: string; wording_record: any; document_json: string; pdf: Buffer; sha256: string }>(
+        "select schema, wording_record, document_json, pdf, sha256 from agreement_document where agreement_id = $1 and kind = 'contract'",
+        [agreementId],
+      )
+    ).rows[0]!;
+  const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+
+  it("stores the contract as /2 with the agreement wording record, the typed contract and the printed text whose fingerprint holds", async () => {
+    const p = await approvedProject(w, false);
+    const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const c = await contractOf(ag.id);
+    expect(c.schema).toBe("rooftec.contract/2");
+    const m = DOCUMENT_WORDING_MANIFEST.find((x) => x.kind === "agreement" && x.language === "en")!;
+    expect(c.wording_record).toEqual([{ kind: "agreement", docId: m.docId, language: "en", version: m.version, fingerprint: m.fingerprint }]);
+    const stored = JSON.parse(c.document_json);
+    expect(stored.contractor.legalName).toBeTruthy();
+    expect(stored.paper.wording).toEqual(c.wording_record);
+    expect(fingerprintMatches(stored.paper.text, stored.paper.fingerprint, sha)).toBe(true);
+    expect(stored.paper.text).toContain("Roofing Agreement");
+    expect(stored.paper.text).toContain("Payment schedule: not set");
+    expect(stored.paper.text).not.toMatch(/\b[A-Z]{3}-\d{1,2}\b/);
+    expect(c.sha256).toBe(ag.hashes.contract);
+  });
+
+  it("the PDF prints the paper with the agreement footer and page numbers outside the fingerprint", async () => {
+    const p = await approvedProject(w, false);
+    const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
+    const c = await contractOf(ag.id);
+    const pages = pageCount(c.pdf);
+    expect(pages).toBeGreaterThan(2);
+    expect(c.pdf.toString("latin1")).toContain(`page ${pages} of ${pages}`);
+    expect(JSON.parse(c.document_json).paper.text).not.toMatch(/Page \S+ of \S+/);
+  });
+
+  it("a stored /1 contract still executes, and the execution record builds from the /2 contract", async () => {
+    // The /2 contract executes: the execution record reads its contractor block.
+    const r = await readyToExecute(w);
+    const done = await execute(w, r.agreement, r.owner);
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    const rec = await w.pool.query("select 1 from agreement_document where agreement_id = $1 and kind = 'execution_record'", [r.agreement.id]);
+    expect(rec.rowCount).toBe(1);
+    // An old-shape row: turn another agreement's contract back into a /1 row (triggers off, as a stored row from before 114 would be).
+    const r1 = await readyToExecute(w);
+    const c = await contractOf(r1.agreement.id);
+    const typed = JSON.parse(c.document_json);
+    delete typed.paper;
+    typed.schema = "rooftec.contract/1";
+    const old = JSON.stringify(Object.fromEntries(Object.entries(typed).sort()));
+    const client = await w.pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("set local session_replication_role = replica");
+      await client.query(
+        "update agreement_document set schema = 'rooftec.contract/1', wording_record = null, document_json = $2, document_json_sha256 = $3 where agreement_id = $1 and kind = 'contract'",
+        [r1.agreement.id, old, sha(old)],
+      );
+      await client.query("commit");
+    } finally {
+      client.release();
+    }
+    const done1 = await execute(w, r1.agreement, r1.owner);
+    expect(done1.status, JSON.stringify(done1.body)).toBe(200);
   });
 });

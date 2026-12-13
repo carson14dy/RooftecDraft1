@@ -1,4 +1,4 @@
-import { type ContractDocument, type ExecutionRecord, type NoticePaper, agreementLines } from "@rooftec/domain";
+import { type ContractDocument, type ContractPaper, type ExecutionRecord, type NoticePaper, agreementLines } from "@rooftec/domain";
 
 import { type PdfLine, textPdf } from "./pdf";
 
@@ -17,6 +17,14 @@ const short = (id: string) => id.slice(0, 8);
 
 export function renderContractPdf(doc: ContractDocument): Uint8Array {
   return textPdf(`Agreement ${short(doc.heading.agreementId)} contract`, lines(doc), { footer: footer(doc.footer) });
+}
+
+/**
+ * A33b2: the contract printed from the agreement template (contractPaper). The PDF footer is the agreement's footer and the page number;
+ * the template's own footer line (fingerprint, rules pack) closes the body.
+ */
+export function renderContractPaperPdf(paper: ContractPaper, agreementId: string, footerText: string): Uint8Array {
+  return textPdf(`Agreement ${short(agreementId)} contract`, paper.lines.map((l) => ({ ...l })), { footer: footer(footerText) });
 }
 
 /**

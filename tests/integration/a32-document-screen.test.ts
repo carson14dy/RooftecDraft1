@@ -40,7 +40,9 @@ const PAYMENT = ["invoice", "receipt", "credit_memo"];
 const sha = (s: Buffer | string) => createHash("sha256").update(s).digest("hex");
 const short = (h: string) => `${h.slice(0, 4)}\u2026${h.slice(-4)}`;
 const CONSTANT_ID = /\b[A-Z]{3}-[0-9]+\b/;
-const KNOWN_CONSTANT_ID_KINDS = ["agreement", "execution_record"];
+// The stored papers still printed by the line renderer carry constant IDs (an A32 open item). A33b2 prints the contract from the
+// agreement template, which carries none, so only the execution record (still line-printed until A33b3) is known to.
+const KNOWN_CONSTANT_ID_KINDS = ["execution_record"];
 const INTERNAL = /margin|overhead|markup|commission|supplier cost|\binternal\b/i;
 const FORBIDDEN_KEY = /(cents|amount|price|total|cost|rate|margin|overhead|fee|dollar|payment|deposit|installment|balance|commission|invoice|receipt|revenue|profit|owner|mailing|contractor)/i;
 

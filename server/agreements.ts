@@ -19,14 +19,15 @@ import {
   SIGNER_RELATIONSHIPS,
   type S49Block,
   type SignerRelationship,
-  agreementLines,
   agreementShownState,
   agreementUnprintable,
   cancellationTimeliness,
   canonicalJson,
   contractDocument,
   contractFromCanonical,
-  contractToCanonical,
+  CONTRACT_PAPER_SCHEMA,
+  contractPaper,
+  contractPaperToCanonical,
   documentFromCanonical,
   entered,
   executeCheck,
@@ -63,7 +64,7 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 
 import { storedLegal } from "./settings";
-import { renderContractPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "./agreement-pdf";
+import { renderContractPaperPdf, renderExecutionRecordPdf, renderNoticePaperPdf } from "./agreement-pdf";
 import { footerFits, textPdf } from "./pdf";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, can, HttpError, refuseCustomerPaper } from "./authorize";
@@ -329,6 +330,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     validUntil: v.valid_until,
   });
   const notice = noticeDocument({ contractor, agreementId, versionNumber: BigInt(v.number), quoteSha256: v.document_sha256, rulesPack: pack });
+  const stormNoticeRequired = noticesRequired({ storm: null, insurance: null }).kinds.includes("storm_notice");
   const unprintable = [...agreementUnprintable(contract).map((f) => `contract.${f}`), ...agreementUnprintable(notice).map((f) => `notice.${f}`)];
   const names = input.signers.map((s) => byId.get(s.projectContactId)!);
   // A33b1: the notices print from the notice templates, a copy pair per signer for each form the job needs (storm unknown: both).
@@ -339,6 +341,29 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
   // The company phone is never unknown on a notice (the drafts' field tables): without it nothing is printed, and the route refuses
   // with required_fields beside the legal name and address.
   const phone = contact("company_phone");
+  // A33b2: the contract prints from the agreement template. The signer, the job number and the warranty years come from the database.
+  const { legal } = await storedLegal(c, co.legal_name);
+  const { rows: jobRows } = await c.query<{ job_number: number | null; years: number | null }>(
+    "select p.job_number, (select c2.labor_warranty_years from company c2 where c2.id = app_company_id()) as years from project p where p.id = $1",
+    [v.project_id],
+  );
+  const contractPrinted = contractPaper({
+    contract,
+    quote,
+    rulesPack: pack,
+    ownerCheck: input.ownerCheck,
+    validUntil: v.valid_until,
+    companyDisplayName: co.name,
+    companyPhone: phone,
+    companyEmail: contact("company_email"),
+    signerName: legal.signerName,
+    signerTitle: legal.signerTitle,
+    jobNumber: jobRows[0]?.job_number ?? null,
+    warrantyYears: jobRows[0]?.years ?? null,
+    stormNoticeRequired,
+    hash: sha256Hex,
+  });
+  if (contractPrinted.lines.some((l) => unprintableCharacters(l.text).length > 0)) unprintable.push("contract.paper");
   const missingPhone = phone === null || phone.trim() === "";
   let noticePrinted: NoticePaper | null = null;
   if (!missingPhone) {
@@ -363,7 +388,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
     }
     if (noticePrinted.lines.some((l) => unprintableCharacters(l.text).length > 0)) unprintable.push("notice.paper");
   }
-  return { co, contract, notice, noticePrinted, missingContact: missingPhone ? ["company_phone"] : [], unprintable, names };
+  return { co, contract, contractPrinted, notice, noticePrinted, missingContact: missingPhone ? ["company_phone"] : [], unprintable, names };
 }
 
 /** The stored notice's schema once it prints from the notice templates (migration 113). */
@@ -934,7 +959,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const built = await buildDocuments(c, v, input, randomUUID(), pack);
     return {
       body: {
-        contract: { lines: agreementLines(built.contract) },
+        contract: { lines: built.contractPrinted.lines },
         notice: { lines: built.noticePrinted?.lines ?? [] },
         missing: built.missingContact,
         unprintable: built.unprintable,
@@ -980,10 +1005,10 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     if (built.unprintable.length > 0) {
       throw new HttpError(409, "unprintable_text", "The agreement's PDF cannot print some of this text; correct it on the contact or company record.", { fields: built.unprintable });
     }
-    const contractJson = contractToCanonical(built.contract);
+    const contractJson = contractPaperToCanonical(built.contract, built.contractPrinted);
     const printedNotice = built.noticePrinted;
     const noticeJson = noticePaperToCanonical(built, printedNotice);
-    const contractPdf = renderContractPdf(built.contract);
+    const contractPdf = renderContractPaperPdf(built.contractPrinted, agreementId, built.contract.footer);
     const noticePdf = renderNoticePaperPdf(printedNotice, agreementId, built.notice.footer);
     await c.query(
       `insert into agreement (id, company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version,
@@ -1016,7 +1041,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         [agreementId, s.projectContactId, built.names[i], s.relationship, i + 1],
       );
     }
-    await insertDocument(c, agreementId, "contract", built.contract.schema, contractJson, contractPdf);
+    await insertDocument(c, agreementId, "contract", CONTRACT_PAPER_SCHEMA, contractJson, contractPdf, built.contractPrinted.wording);
     await insertDocument(c, agreementId, "notice", NOTICE_TEMPLATE_SCHEMA, noticeJson, noticePdf, printedNotice.wording);
     return { status: 201, body: { agreement: await viewOf(c, agreementId) } };
   }));

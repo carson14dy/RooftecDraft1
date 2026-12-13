@@ -350,13 +350,20 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     { k: t("City contractor license"), v: co.cityLicenseNo }, { k: t("State excise license"), v: co.exciseLicenseNo },
   ];
   const company = i.data.company;
+  // The executed job's cards (./executed.ts).
+  const cx = {
+    jobId: i.jobId, jobNumber: head.jobNumber, page, a: a ?? null, st, manage, gc, ui, act, busy, online,
+    mayRetire: i.data.levels?.pipeline === "full", retired: head.status === "retired",
+  };
 
   return {
+    ...holdKeys(cx), ...cancelKeys(cx), ...deliveryKeys(cx, i.data.deliveries, i.shown ?? {}),
     pgTop: true, pgFind: find[1], pgFindCls: "pg-find is-" + find[0], pgPayOn: !!pay && !gc, pgPay: payLine,
     pgEsOn: spanish && !executed, pgEs: esLine,
     pgRefuseOn: !!ui.refuse, pgRefuse: ui.refuse, pgRefuseX: act.clearRefuse,
     pgGrid: true, pgGridCls: gc ? " is-gc" : "", pgAll: !gc,
     kitChips: {
+      CLK6: mailGraceChip(a ?? null, act),
       ERECORDS: chip("", t("E-records consent wording"), counsel), ORAL: chip("", t("Oral-notice script wording"), counsel),
       SIGNOFF: settingChip({ id: "", name: t("Counsel sign-off on the rules pack"), who: counsel, status: "Unset" }, !!rules && rules.counsel === "signed", () => act.notice(rules?.line ?? "")),
     },
@@ -406,7 +413,7 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
       label: busy ? t("Executing…") : t("Execute"),
     },
     pg41Save: { p50: act.save, p51: act.save, p52: act.save, p53: act.save, p54: act.save, p55: act.save },
-    shp: { PG50: open === "p50", PG51: open === "p51", PG52: open === "p52", PG53: open === "p53", PG54: open === "p54", PG55: open === "p55", PG56: false, PG57: false }, shCloseBtn: act.close, shScrim: act.close,
+    shp: { PG50: open === "p50", PG51: open === "p51", PG52: open === "p52", PG53: open === "p53", PG54: open === "p54", PG55: open === "p55", PG56: open === "ovr", PG57: open === "can" }, shCloseBtn: act.close, shScrim: act.close,
     ...voidSheet(i, busy, online),
     ...companySheet(i, busy, online, company, actName),
   };
@@ -414,17 +421,26 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
 
 // ---------- the sheets of the shell ----------
 
-/** The reason sheet (K6) for a void: the reason is typed (1 to 500 characters); nothing is sent until it is given, and the server's sentence for a refusal shows in the dialog. */
+/**
+ * The reason sheet (K6): the void's reason (1 to 500 characters), and the delivery log's three (what happened to a send that failed, when a send that was made earlier went out, why a link is
+ * withdrawn). Nothing is sent until it is given, and the server's sentence for a refusal shows in the dialog.
+ */
 function voidSheet(i: AgreementInput, busy: boolean, online: boolean): Bag {
   const { ui, act } = i;
-  if (ui.sheet !== "void") return {};
+  const asks: Record<string, { title: string; label: string; confirm: string; hint: string; close: string; act: string }> = {
+    void: { title: t("Void the agreement"), label: t("Why it is voided"), confirm: t("Void"), hint: t("The voided agreement stays on file. Prepare a new one to go on."), close: t("Close the void sheet"), act: t("Voiding the agreement") },
+    fail: { title: t("Mark failed"), label: t("What happened"), confirm: t("Mark failed"), hint: "", close: t("Close mark failed"), act: t("Marking the delivery failed") },
+    earlier: { title: t("When was it sent?"), label: t("When it was sent"), confirm: t("Record"), hint: t("In the agreement’s time zone, like Dec 9, 1:55 pm."), close: t("Close when it was sent"), act: t("Recording when it was sent") },
+    revoke: { title: t("Withdraw the link"), label: t("Why the link is withdrawn"), confirm: t("Withdraw the link"), hint: t("The customer’s link stops working at once and shows that it was withdrawn."), close: t("Close withdraw the link"), act: t("Revoking the link") },
+  };
+  const ask = asks[ui.sheet];
+  if (!ask) return {};
   const text = ui.f.text ?? "";
-  const ask = { title: t("Void the agreement"), label: t("Why it is voided"), confirm: t("Void"), hint: t("The voided agreement stays on file. Prepare a new one to go on.") };
   return {
-    kitSheetK: true, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: t("Close the void sheet"),
-    kitOn: { K6: true }, kitR: reasonView(ask, { text }, () => noop), kitF: { text }, kitBad: { text: ui.err.text ? "true" : "false" }, kitErr: { list: "", text: ui.err.text ?? "" },
+    kitSheetK: true, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: ask.close,
+    kitOn: { K6: true }, kitR: reasonView({ title: ask.title, label: ask.label, confirm: ask.confirm, hint: ask.hint }, { text }, () => noop), kitF: { text }, kitBad: { text: ui.err.text ? "true" : "false" }, kitErr: { list: "", text: ui.err.text ?? "" },
     kitIn: { text: (e: { target?: { value?: string } }) => act.field("text", (e?.target?.value ?? "").slice(0, 500)) }, kitMsg: ui.msg, kitStale: false,
-    kitOffHold: busy || !online, kitOffLine: !online ? tp("{1} needs a connection. Nothing was saved.", t("Voiding the agreement")) : "", kitRConfirm: act.save,
+    kitOffHold: busy || !online, kitOffLine: !online ? tp("{1} needs a connection. Nothing was saved.", ask.act) : "", kitRConfirm: act.save,
   };
 }
 

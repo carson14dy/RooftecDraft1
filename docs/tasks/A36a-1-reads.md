@@ -41,7 +41,6 @@ This is the G7 record. Only measured values appear; anything not measured says s
 (f) Carson's carried questions: the pre-start amount (plan :1709 against A15), the ask-to-move reading, and the readiness notice's recipients.
 (g) `crewMemberName` is the crew member's current name; a later rename changes old rows.
 (h) The old branches `claude/a37-closeout-page` and `claude/a36a-1-production-screen` carry model-name trailers; the proxy refuses ref deletion here, so Carson deletes them.
-(g) The old branches `claude/a37-closeout-page` and `claude/a36a-1-production-screen` carry model-name trailers. This session could not delete them (the proxy refuses ref deletion). The coordinator or Carson deletes them.
 
 ## Exit lines
 None of the rev 17 exit lines is touched.

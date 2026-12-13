@@ -67,3 +67,19 @@ Done gate, held once, then fixed:
 | Plan "Done when: screen done" | Not met, not measured (production page not compared; Suppliers and hidden conditions held). The A43 row stays open |
 | Parity test for Owner, Gabe, Eli, Jaran and the empty company | Passed locally (`a43-pricebook-parity`) |
 | Other rev 17 exit lines | Not run |
+
+## Screen-done verification (2026-12-13, lane "screens 5")
+
+Re-checked against the plan's "screen done" (`docs/plan/rooftec-app-plan.md:1124`) on main `41471d7b`. The row stays open: two clauses fail, and neither is a gap this lane could close without a separate task or a Carson decision.
+
+| Clause | Result | Evidence | Who closes it |
+|---|---|---|---|
+| Owner, full seed, both sizes, 0 px | Pass on the sample build; production page not measured | `pricebook-1440x900`, `pricebook-390x844` (`tests/visual/cases-a7c.ts:34-39`) green in CI. The pixel gate renders the sample build (`tests/visual/playwright.config.ts`), so the cases prove the re-pin kept the design's board (defect 11 above) | A production-seed pixel harness (no task owns it yet) |
+| First-use state on an empty company | Pass on the sample build | `pricebook-first-use` (`cases-a7c.ts:86`) | Same caveat |
+| Gabe, Eli, Jaran, Allen | Pass on the sample build | `pricebook-gabe`, `-eli`, `-gc` (Jaran), `-pm` (`cases-a7c.ts:82-85`); the live page by `a43-pricebook-parity` (Owner, Gabe, Eli, Jaran, empty company) | Same caveat |
+| Ten canvas checks | 8 of 10 run and pass | `tests/e2e/canvas-gate/pages.ts:42`, depth top; checks 1 and 2 (the design detector) need the outside tool | `CANVAS_DETECTOR` (outside tool) |
+| No sample data in the production build | Pass | `npm run build`, then `tests/unit/client-bundle.test.ts` (`routes/pricebook` in the forbidden-set list, `:290`) and `node draft/check-static.mjs --prod` (256 files, 11 sentinels), 2026-12-13 | — |
+| No design logic in `app/ui/legacy/` | **Fail** | `app/ui/legacy/Pricebook.logic.ts` (39,934 bytes), imported by `app/pages/pricebook/bag.ts` and the parity test | A rewrite task of its own (tier L: prices and roles), as A24, A50b and A36b did (`REWRITTEN`, `tools/port/port.mjs:344`) |
+| No line in the open-items list | **Fail** | `docs/plan/open-items.md:311, 316-318, 440-446, 523, 525-532` | Carson for items 2 to 5 and 7 of "A43 screen" and item 10 of A43b; the rest by the rewrite task |
+
+Two wording gaps checked against the design: the pack words ("whole pieces, rounded up", `app/pages/pricebook/tabs.ts:91`) are dated decision k of `docs/changes/2026-12-12-A43-screen.md`; the design's "10 ft" comes from its sample rows (`design/canvas/v1/Pricebook.dc.html:2504, 8810`), and the live recipe holds no piece length. The Recipe "Ordered" column draws "—" (`tabs.ts:99`), where the design's sample shows job P-1036's ordered quantities ("Ordered on P-1036", `Pricebook.dc.html:8814`); the price book is company-wide, so which job's orders the column should show is a question for Carson (no dated decision covers it).

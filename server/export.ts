@@ -251,6 +251,9 @@ const TABLES: TableSpec[] = [
   { table: "work_day", sql: `select id, company_id, agreement_id, party, crew_member_id, kind, to_char(work_day, 'YYYY-MM-DD') as work_day, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from work_day order by entered_at, id` },
   // A36a E3: the General contractor's work-day proposals (migration 105), every row.
   { table: "work_day_proposal", sql: `select id, company_id, project_id, to_char(proposed_day, 'YYYY-MM-DD') as proposed_day, note, status, idempotency_key, request_sha256, proposed_by, decided_by, decided_at, decision_reason, decision_key, work_day_id, revision, created_at, updated_at from work_day_proposal order by created_at, id` },
+  // A36b: the change requests and their events (migration 107), every row. A line's cost is the company's own; the file is the Owner's.
+  { table: "change_request", sql: `select id, company_id, project_id, root_version_id, kind, reason, mid_install, hidden_condition_id, lines, idempotency_key, request_sha256, created_by, created_at, created_xact from change_request order by created_at, id` },
+  { table: "change_request_event", sql: `select id, company_id, project_id, change_request_id, kind, reason, version_id, actor, created_at from change_request_event order by created_at, id` },
   // A10: the material days behind the lien deadline (a delivery moves it; a return, a credit and a pick-up never do).
   { table: "material_day", sql: `select id, company_id, agreement_id, kind, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from material_day order by entered_at, id` },
   // A10: the crew and its documents, production records and work orders. The job documents' bytes are in job-documents/.

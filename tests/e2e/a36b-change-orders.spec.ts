@@ -224,7 +224,7 @@ test("the General contractor submits a change request with scope, a quantity wit
     expect(list[0]!.lines).toEqual([{ text: "Flash the skylight", quantity: 42, unit: "ft", costCents: "12000" }, { text: "Extra underlayment", quantity: null, unit: null, costCents: null }]);
     await expect(changes).toContainText("Change request · Scope");
     await expect(changes).toContainText("Scope change. No amounts are shown here.");
-    await expect(changes).toContainText("Flash the skylight · quantity 42 ft");
+    await expect(changes).toContainText("Flash the skylight · estimated quantity 42 ft");
     await expect(changes).toContainText("Extra underlayment · quantity unknown");
     // No amount on the card, and no control but taking his own request back.
     expect(await changes.innerText()).not.toContain("$");
@@ -248,8 +248,8 @@ test("the Owner reads the request as unknown, prices it, sees the changed-price 
     const changes = card(page);
     await expect(changes).toContainText("Contract in force v1 · $9,250.00");
     await expect(changes).toContainText("Customer price: unknown. It is set before the change order is approved.");
-    await expect(changes).toContainText("Flash the skylight · quantity 42 ft · cost $120.00 · price unknown");
-    await expect(changes).toContainText("Extra underlayment · quantity unknown · cost not entered · price unknown");
+    await expect(changes).toContainText("Flash the skylight · estimated quantity 42 ft · estimated cost $120.00 · price unknown");
+    await expect(changes).toContainText("Extra underlayment · quantity unknown · estimated cost not entered · price unknown");
     expect(await changes.innerText()).not.toContain("$0.00");
     // The Owner prices it, line by line, as a signed amount; a missing one is refused.
     await page.getByRole("button", { name: "Set the customer price…" }).click();
@@ -262,7 +262,7 @@ test("the Owner reads the request as unknown, prices it, sees the changed-price 
     await expect(page.getByText("Customer price set. Approve it next.", { exact: true })).toBeVisible();
     await expect(changes).toContainText("Old contract $9,250.00 · This change +$1,200.00 · New contract $10,450.00");
     await expect(changes).toContainText("Priced, waiting for approval");
-    await expect(changes).toContainText("Flash the skylight · quantity 42 ft · cost $120.00 · +$900.00");
+    await expect(changes).toContainText("Flash the skylight · estimated quantity 42 ft · estimated cost $120.00 · +$900.00");
     const reqs = await requestsOf();
     expect(reqs[0]).toMatchObject({ status: "priced" });
     const versionId = (reqs[0]!.price as { versionId: string }).versionId;
@@ -286,8 +286,8 @@ test("the Owner reads the request as unknown, prices it, sees the changed-price 
     await setLanguage("es");
     await page.goto(`/projects/${projectId}/production`);
     await expect(page.locator("html")).toHaveAttribute("lang", "es");
-    await expect(changes).toContainText("Flash the skylight · cantidad 42 pies · costo $120.00 · +$900.00");
-    await expect(changes).toContainText("Extra underlayment · cantidad desconocida · costo sin dato · +$300.00");
+    await expect(changes).toContainText("Flash the skylight · cantidad estimada 42 pies · costo estimado $120.00 · +$900.00");
+    await expect(changes).toContainText("Extra underlayment · cantidad desconocida · costo estimado sin dato · +$300.00");
     await changes.getByRole("button", { name: "Aprobar…" }).click();
     const apEs = page.getByRole("dialog").filter({ hasText: "Precios cambiados del predeterminado" });
     await expect(apEs).toContainText("Precio final escrito (PRC-11): sin predeterminado (calculated from the rates), usado $10,450.00, cambiado respecto al predeterminado por A36b Owner,");

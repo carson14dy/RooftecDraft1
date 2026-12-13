@@ -166,9 +166,9 @@ describe("unknown is not zero", () => {
     expect(c.totals).toBe("Customer price: unknown. It is set before the change order is approved.");
     expect(c.hasTotals).toBe(true);
     const lines = (c.lines as Array<{ t: string }>).map((l) => l.t);
-    expect(lines[0]).toBe("Flash the skylight · quantity 42 ft · cost $120.00 · price unknown");
+    expect(lines[0]).toBe("Flash the skylight · estimated quantity 42 ft · estimated cost $120.00 · price unknown");
     // A quantity and a cost that were not entered are said so, never 0.
-    expect(lines[1]).toBe("Extra underlayment · quantity unknown · cost not entered · price unknown");
+    expect(lines[1]).toBe("Extra underlayment · quantity unknown · estimated cost not entered · price unknown");
     expect(textOf(v.pgCoCards)).not.toContain("$0");
     expect(c.canPrice).toBe(true);
     expect(c.canApprove).toBe(false);
@@ -187,7 +187,7 @@ describe("unknown is not zero", () => {
     expect(cards).toHaveLength(1);
     expect(cards[0]!.head).toBe("Change order v3");
     expect(cards[0]!.totals).toBe("Old contract $10,000.00 · This change +$1,200.00 · New contract $11,200.00");
-    expect((cards[0]!.lines as Array<{ t: string }>)[0]!.t).toBe("Flash the skylight · quantity 42 ft · cost $120.00 · +$900.00");
+    expect((cards[0]!.lines as Array<{ t: string }>)[0]!.t).toBe("Flash the skylight · estimated quantity 42 ft · estimated cost $120.00 · +$900.00");
     expect([cards[0]!.canApprove, cards[0]!.canPrice, cards[0]!.canReturn, cards[0]!.noSend]).toEqual([true, false, true, false]);
     expect(cards[0]!.retLabel).toBe("Return change order v3…");
     expect(v.pgCoContract).toBe("Contract in force v2 · $10,000.00");
@@ -246,7 +246,7 @@ describe("the sheets", () => {
   it("draws PG-PR for the Owner with one field per line of the request", () => {
     const v = live("owner_admin", {}, { ui: { ...NO_UI, sheet: "price", entId: "r1", f: { p0: "900.00" } } });
     expect((v.shp as Record<string, boolean>).PGPR).toBe(true);
-    expect(rowsOf(v, "pgPrLines").map((l) => [l.label, l.v])).toEqual([["Flash the skylight · quantity 42 ft · cost $120.00", "900.00"], ["Extra underlayment · quantity unknown · cost not entered", ""]]);
+    expect(rowsOf(v, "pgPrLines").map((l) => [l.label, l.v])).toEqual([["Flash the skylight · estimated quantity 42 ft · estimated cost $120.00", "900.00"], ["Extra underlayment · quantity unknown · estimated cost not entered", ""]]);
     expect(v.pgPrH).toBe("Set the customer price · Scope");
   });
 
@@ -439,11 +439,11 @@ describe("the words", () => {
     const spanish = (x: string) => W.translate(x, "es");
     const card = live("owner_admin", { changes: { changeRequests: [reqView({ status: "priced", price: { versionId: "v3" } as never })] }, changeOrders: ORDERS([ver()]) });
     const rows = (rowsOf(card, "pgCoCards").flatMap((c) => c.lines as Array<{ t: string }>)).map((l) => l.t);
-    expect(rows.map(spanish)).toEqual(["Flash the skylight · cantidad 42 pies · costo $120.00 · +$900.00", "Extra underlayment · cantidad desconocida · costo sin dato · +$300.00"]);
+    expect(rows.map(spanish)).toEqual(["Flash the skylight · cantidad estimada 42 pies · costo estimado $120.00 · +$900.00", "Extra underlayment · cantidad desconocida · costo estimado sin dato · +$300.00"]);
     for (const r of rows.map(spanish)) expect(r, r).not.toMatch(/\b(quantity|cost)\b/);
     // A quantity with no unit, and the sheet where the price request is made, speak Español as well.
     const bare = live("owner_admin", { changes: { changeRequests: [reqView({ lines: [{ text: "Extra", quantity: 3, unit: null, costCents: "9000" }] })] } }, { ui: { ...NO_UI, sheet: "price", entId: "r1" } });
-    expect(rowsOf(bare, "pgPrLines").map((l) => spanish(String(l.label)))).toEqual(["Extra · cantidad 3 · costo $90.00"]);
+    expect(rowsOf(bare, "pgPrLines").map((l) => spanish(String(l.label)))).toEqual(["Extra · cantidad estimada 3 · costo estimado $90.00"]);
     // The Approve sheet: the server's English parts are put together from its fields, not read out of its sentence.
     const ready = { state: "ready" as const, message: "", revision: 4, snapshotSha256: "ab".repeat(32), holdUnset: false };
     const sheet = live("owner_admin", { changes: { changeRequests: [] }, changeOrders: ORDERS([ver()]) }, { ui: { ...NO_UI, sheet: "appr", entId: "v3", appr: { ...ready, changed: [

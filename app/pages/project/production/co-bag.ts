@@ -96,8 +96,8 @@ function itemsOf(reqs: ChangeRequestView[], orders: ChangeOrdersBody | null): It
 }
 
 const firstName = (n: string | null): string => (n ? (n.split(" ")[0] ?? n) : t("the preparer"));
-const qtyText = (l: { quantity: number | null; unit: string | null }): string => (l.quantity === null ? t("quantity unknown") : l.unit ? tp("quantity {1} {2}", l.quantity, l.unit) : tp("quantity {1}", l.quantity));
-const costText = (c: string | null): string => tp("cost {1}", c === null ? t("not entered") : money(c));
+const qtyText = (l: { quantity: number | null; unit: string | null }): string => (l.quantity === null ? t("quantity unknown") : l.unit ? tp("estimated quantity {1} {2}", l.quantity, l.unit) : tp("estimated quantity {1}", l.quantity));
+const costText = (c: string | null): string => tp("estimated cost {1}", c === null ? t("not entered") : money(c));
 /** A dollar amount the server wrote ("$10450.00") with the thousands comma the rest of the card uses ("$10,450.00"); any other value (a pitch, a percent, a band) as it came. */
 const grouped = (v: string): string => v.replace(/^(-?\$?)(\d{4,})(\.\d+)?$/, (_m, a: string, d: string, f: string | undefined) => a + d.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (f ?? ""));
 

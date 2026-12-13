@@ -77,6 +77,34 @@ describe.skipIf(!hasDatabase)("A43b: the Pricebook screen's flags, by role", () 
     }
   }, 120_000);
 
+  // A43b T2: the Suppliers tab reads GET /api/suppliers only for the roles the book says may list them, and draws these fields; Add keys itself, Edit carries the revision it read.
+  it("the supplier list carries what the tab draws for each role that may list; Add is one row per key and Edit's stale revision is a 409 stale_revision", async () => {
+    let tried = 0;
+    for (const [name, m] of roles) {
+      if (name === "Crew") continue;
+      const may = (await req(m, "GET", "pricebook")).body.may as { suppliers: boolean; suppliersRead: boolean };
+      const list = await req(m, "GET", "suppliers");
+      expect(!refused(list.status), `${name} list ${list.status}`).toBe(may.suppliersRead);
+      if (may.suppliersRead) {
+        for (const x of list.body.suppliers as Array<Record<string, unknown>>) expect(Object.keys(x), name).toEqual(expect.arrayContaining(["id", "name", "kind", "phone", "note", "active", "revision"]));
+      }
+      if (!may.suppliers) continue;
+      tried += 1;
+      const k = key("su");
+      const body = { idempotencyKey: k, name: `Synthetic yard ${name}`, kind: "local", phone: "605-555-0100" };
+      const one = await req(m, "POST", "suppliers", body);
+      const two = await req(m, "POST", "suppliers", body);
+      expect([one.status, two.status], name).toEqual([201, 200]);
+      expect(two.body.supplier.id, name).toBe(one.body.supplier.id);
+      const id = one.body.supplier.id as string;
+      const first = await req(m, "PATCH", `suppliers/${id}`, { revision: one.body.supplier.revision, name: `Synthetic yard ${name}`, phone: null, note: "Edited" });
+      expect(first.status, name).toBe(200);
+      const old = await req(m, "PATCH", `suppliers/${id}`, { revision: one.body.supplier.revision, name: `Synthetic yard ${name}`, note: "Late" });
+      expect([old.status, old.body.error ?? old.body.code], name).toEqual([409, "stale_revision"]);
+    }
+    expect(tried).toBeGreaterThan(0);
+  }, 120_000);
+
   it("each price line's `may` equals what PUT /rates/:id and POST /rates/:id/restore answer", async () => {
     const VALUE: Record<string, unknown> = { "PRC-1": "391.00", "PRC-2": "401.00", "LAB-1": "111.00", "LAB-3": "12.50", "LAB-2": "6.50", "LAB-4": { rise: "13.00", inclusive: true } };
     for (const [name, m] of roles) {

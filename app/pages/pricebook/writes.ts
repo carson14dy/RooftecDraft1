@@ -141,3 +141,19 @@ export function setStanding(f: Fetch, g: Gate, a: { label: string; price: string
   if (price === null) return refuse(t("Enter the amount in dollars, like 450.00."));
   return send(f, "POST", "/api/pricebook/standing-prices", { label: a.label, price, note: a.note.trim() });
 }
+
+/** Add a supplier (POST /api/suppliers, keyed by `idempotencyKey`): an empty phone or note is left out. */
+export function addSupplier(f: Fetch, g: Gate, a: { name: string; kind: string; phone: string; note: string; key: string }): Promise<Done> | Done {
+  if (!allowed(g, "suppliers")) return denied(g);
+  return send(f, "POST", "/api/suppliers", {
+    idempotencyKey: a.key, name: a.name.trim(), kind: a.kind,
+    ...(a.phone.trim() ? { phone: a.phone.trim() } : {}), ...(a.note.trim() ? { note: a.note.trim() } : {}),
+  });
+}
+/** Edit a supplier (PATCH /api/suppliers/:id with the revision read): an emptied phone or note is cleared (null). */
+export function editSupplier(f: Fetch, g: Gate, a: { id: string; revision: number; name: string; kind: string; phone: string; note: string }): Promise<Done> | Done {
+  if (!allowed(g, "suppliers")) return denied(g);
+  return send(f, "PATCH", `/api/suppliers/${enc(a.id)}`, {
+    revision: a.revision, name: a.name.trim(), kind: a.kind, phone: a.phone.trim() ? a.phone.trim() : null, note: a.note.trim() ? a.note.trim() : null,
+  });
+}

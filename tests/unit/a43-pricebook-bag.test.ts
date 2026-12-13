@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NO_ACTIONS, NO_SHEET, NO_UI, parseHash, pricebookBag, rowsOf, type Actions, type SheetState, type UiState } from "../../app/pages/pricebook/bag";
 import type { BookMay, BookV, LineV, PricebookData, ProductV, RateHistoryRow, RateLine } from "../../app/pages/pricebook/data";
 import { Pricebook } from "../../app/pages/pricebook/Pricebook";
-import { addProduct, dollarsOf, editProduct, enterPrice, flagProduct, pitchOf, restoreProduct, restoreRate, setRate, type Gate } from "../../app/pages/pricebook/writes";
+import { addProduct, addSupplier, dollarsOf, editProduct, editSupplier, enterPrice, flagProduct, pitchOf, restoreProduct, restoreRate, setRate, type Gate } from "../../app/pages/pricebook/writes";
 import { wordKey } from "../../app/pages/pricebook/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Pricebook";
 import type { Bag } from "../../app/ui/runtime";
@@ -252,12 +252,13 @@ describe("Products and prices, by role", () => {
     const t3 = bag({ role: "project_manager", act: act3, ui: { tab: "hidden" }, data: data({ book: book({}, NONE), standing: "denied" }) });
     (t3.pgTarpOpen as () => void)();
     expect(act3.held.mock.calls.map((c) => c[0])).toEqual(["role"]);
-    // An engine gap (Suppliers, adding a product for the General contractor) is "not built yet": no reason.
+    // An engine gap (adding a product for the General contractor) is "not built yet": no reason. Adding a supplier is live: it opens the sheet (A43b T2).
     const act4 = spies();
     const g = bag({ role: "general_contractor", act: act4, ui: { tab: "suppliers" }, data: data({ book: book({}, GCM) }) });
     (g.pgSupAdd as () => void)();
     (g.pgAdd as () => void)();
-    expect(act4.held.mock.calls.map((c) => c[0])).toEqual([undefined, undefined]);
+    expect(act4.held.mock.calls.map((c) => c[0])).toEqual([undefined]);
+    expect(act4.openSupAdd).toHaveBeenCalledTimes(1);
   });
 
   it("a fragment that is not valid percent-encoding names nothing and does not throw", () => {
@@ -559,6 +560,133 @@ describe("the page's own words and its first render", () => {
     };
     walk(resolve(__dirname, "../../app/routes/pricebook.tsx"));
     expect(seen.size).toBeGreaterThan(5);
+  });
+});
+
+// ---- A43b T2: the Suppliers tab
+const SUPS = { suppliers: [
+  { id: "s1", name: "Test store one", kind: "menards", phone: "605-555-0100", note: "Pickup at the desk", active: true, revision: 1 },
+  { id: "s2", name: "Test local yard", kind: "local", phone: null, note: null, active: true, revision: 3 },
+] };
+const SUPS_ONLY: BookMay = { ...NONE, suppliers: true, suppliersRead: true };
+const PRICE_ONLY: BookMay = { ...NONE, setPrice: true, restore: true, flag: true, import: true, add: true, edit: true };
+const sup = (over: Parameters<typeof bag>[0] = {}) => bag({ ui: { tab: "suppliers" }, ...over });
+const sups = (b: Bag) => b.pgSups as Array<Record<string, any>>;
+
+describe("the Suppliers tab (A43b T2)", () => {
+  it("draws name, kind word, phone and note from GET /api/suppliers, and no Store ID chip (Project Materials has no such rule)", () => {
+    const b = sup({ data: data({ suppliers: SUPS }) });
+    expect(sups(b).map((r) => [r.name, r.kind, r.more, r.hasMore, r.west])).toEqual([
+      ["Test store one", "Store pickup", "605-555-0100 · Pickup at the desk", true, false],
+      ["Test local yard", "Local supplier", "", false, false],
+    ]);
+    expect(sups(b)[0]!.editAria).toBe("Edit Test store one");
+  });
+  it("a role the book does not let list them gets no rows (the page draws its note line), and the data layer makes no call", async () => {
+    const b = sup({ role: "estimator", data: data({ book: book({ showsCosts: false }, NONE), suppliers: "denied" }) });
+    expect(sups(b)).toEqual([]);
+    expect(b).toMatchObject({ pgSales: true, pgMayPrice: false });
+    const { readAll } = await import("../../app/pages/pricebook/data");
+    const urls: string[] = [];
+    const real = globalThis.fetch;
+    const body = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { "content-type": "application/json" } });
+    globalThis.fetch = (async (u: string) => {
+      urls.push(String(u));
+      return u.startsWith("/api/pricebook") && !u.includes("standing") ? body({ showsCosts: false, may: NONE, store: { label: null, ref: null, notices: [] }, lines: [] }) : u === "/api/suppliers" ? body(SUPS) : body({ settings: [] });
+    }) as typeof fetch;
+    try {
+      expect((await readAll()).suppliers).toBe("denied");
+      expect(urls).not.toContain("/api/suppliers");
+      urls.length = 0;
+      // The same answer with the read flag on: the list is read.
+      globalThis.fetch = (async (u: string) => {
+        urls.push(String(u));
+        return u === "/api/pricebook" ? body({ showsCosts: false, may: { ...NONE, suppliersRead: true }, store: { label: null, ref: null, notices: [] }, lines: [] }) : u === "/api/suppliers" ? body(SUPS) : body({ settings: [] });
+      }) as typeof fetch;
+      expect((await readAll()).suppliers).toEqual(SUPS);
+      expect(urls).toContain("/api/suppliers");
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+  it("the write key follows the suppliers right on this tab and the price right on every other tab, both ways, with no control of the other kind", () => {
+    const only = (tab: string, may: BookMay) => bag({ role: "general_contractor", ui: { tab }, data: data({ book: book({}, may), suppliers: SUPS }) });
+    for (const tab of ["products", "rates", "recipe", "suppliers"]) {
+      expect(only(tab, SUPS_ONLY).pgMayPrice, `suppliers right only, ${tab}`).toBe(tab === "suppliers");
+      expect(only(tab, PRICE_ONLY).pgMayPrice, `price right only, ${tab}`).toBe(tab !== "suppliers");
+    }
+    // The suppliers-only person's header controls (the page draws them with the key) write nothing: they say the role does not change this.
+    const act = spies();
+    const b = bag({ role: "owner_admin", act, ui: { tab: "suppliers" }, data: data({ book: book({}, SUPS_ONLY), suppliers: SUPS }) });
+    (b.pgAdd as () => void)();
+    (b.pgImpOpen as () => void)();
+    expect(act.openAdd).not.toHaveBeenCalled();
+    expect(act.openImport).not.toHaveBeenCalled();
+    expect(act.held.mock.calls.map((c) => c[0])).toEqual(["role", "role"]);
+    // The price-only person: no supplier control opens the sheet, and the press says why.
+    const act2 = spies();
+    const p = bag({ role: "general_contractor", act: act2, ui: { tab: "suppliers" }, data: data({ book: book({}, PRICE_ONLY), suppliers: SUPS }) });
+    (p.pgSupAdd as () => void)();
+    sups(p)[0]!.edit();
+    expect(act2.openSupAdd).not.toHaveBeenCalled();
+    expect(act2.openSupEdit).not.toHaveBeenCalled();
+    expect(act2.held.mock.calls.map((c) => c[0])).toEqual(["role", "role"]);
+  });
+  it("Add and Edit open the P-75 sheet with the right; Edit is prefilled and the sheet's keys are the kit sheet's; nothing says 'not built yet'", () => {
+    const act = spies();
+    const b = sup({ act, data: data({ suppliers: SUPS }) });
+    (b.pgSupAdd as () => void)();
+    sups(b)[1]!.edit("e");
+    expect(act.openSupAdd).toHaveBeenCalledTimes(1);
+    expect(act.openSupEdit).toHaveBeenCalledWith("s2", "e");
+    expect(act.held).not.toHaveBeenCalled();
+    expect(b.kitSheetS).toBe(false);
+    const add = sup({ data: data({ suppliers: SUPS }), sheet: { pop: "PGSUP", sel: "", F: { sname: "", kind: "menards", phone: "", note: "" } } });
+    expect(add).toMatchObject({ kitSheetS: true, kitSheetId: "P-75", kitSheetTitle: "Add a supplier", kitOn: { P75: true }, kitF: { sname: "", phone: "", note: "" } });
+    expect((add.kitSu as { kinds: Array<{ label: string; pressed: string }> }).kinds.map((k) => [k.label, k.pressed])).toEqual([["Store pickup", "true"], ["Local supplier", "false"], ["Other", "false"]]);
+    const edit = sup({ data: data({ suppliers: SUPS }), sheet: { pop: "PGSUP", sel: "s1", F: { sname: "Test store one", kind: "menards", phone: "605-555-0100", note: "Pickup at the desk" }, E: { sname: "A supplier with this name exists." } } });
+    expect(edit).toMatchObject({ kitSheetTitle: "Edit supplier", kitCloseAria: "Close edit supplier", kitF: { sname: "Test store one", phone: "605-555-0100", note: "Pickup at the desk" }, kitBad: { sname: "true" }, kitErr: { sname: "A supplier with this name exists." } });
+    for (const k of ["kitSuSave", "kitIn"]) expect(edit[k], k).toBeTruthy();
+    // The Owner viewing as someone else: the controls are off and say so.
+    const act2 = spies();
+    const v = sup({ viewing: true, act: act2, data: data({ suppliers: SUPS }) });
+    (v.pgSupAdd as () => void)();
+    sups(v)[0]!.edit();
+    expect(act2.held.mock.calls.map((c) => c[0])).toEqual(["viewing", "viewing"]);
+  });
+  it("Save in the sheet is held while busy or offline, and says it needs a connection", () => {
+    const sheet = { pop: "PGSUP" as const, sel: "", F: { sname: "X", kind: "other" } };
+    expect(sup({ data: data({ suppliers: SUPS }), sheet: { ...sheet, busy: true } })).toMatchObject({ kitOffHold: true, kitSu: { label: "Saving…" } });
+    expect(sup({ data: data({ suppliers: SUPS }), sheet, online: false })).toMatchObject({ kitOffHold: true, kitOffLine: "Saving a supplier needs a connection. Nothing was saved." });
+  });
+  it("the supplier writes: POST is keyed and leaves an empty phone and note out; PATCH carries the revision and clears an emptied field; the gate refuses without the right", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const f = (async (url: string, init: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    const g: Gate = { book: ALL, viewing: false };
+    await addSupplier(f, g, { name: " Test yard ", kind: "local", phone: "", note: " ", key: "key-12345678" });
+    expect(calls[0]).toMatchObject({ url: "/api/suppliers", init: { method: "POST" } });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ idempotencyKey: "key-12345678", name: "Test yard", kind: "local" });
+    await editSupplier(f, g, { id: "s 1", revision: 4, name: "Test yard", kind: "other", phone: "", note: "n" });
+    expect(calls[1]).toMatchObject({ url: "/api/suppliers/s%201", init: { method: "PATCH" } });
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ revision: 4, name: "Test yard", kind: "other", phone: null, note: "n" });
+    for (const gate of [{ book: NONE, viewing: false }, { book: ALL, viewing: true }, { book: undefined, viewing: false }] as Gate[]) {
+      const a = await addSupplier(f, gate, { name: "x", kind: "other", phone: "", note: "", key: "key-12345678" });
+      const e = await editSupplier(f, gate, { id: "s1", revision: 1, name: "x", kind: "other", phone: "", note: "" });
+      expect([a.ok, e.ok]).toEqual([false, false]);
+    }
+    expect(calls.length).toBe(2);
+  });
+  it("no supplier control calls the 'not built yet' toast on any tab, for any right", () => {
+    for (const may of [ALL, GCM, SUPS_ONLY, PRICE_ONLY, NONE]) {
+      const act = spies();
+      const b = bag({ role: "general_contractor", act, ui: { tab: "suppliers" }, data: data({ book: book({}, may), suppliers: SUPS }) });
+      (b.pgSupAdd as () => void)();
+      for (const r of sups(b)) r.edit();
+      expect(act.held.mock.calls.map((c) => c[0]).filter((w) => w === undefined)).toEqual([]);
+    }
   });
 });
 

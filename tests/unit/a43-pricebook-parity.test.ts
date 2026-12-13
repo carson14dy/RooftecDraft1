@@ -141,6 +141,36 @@ describe.each(ROLES)("A43b parity (tabs): $who", (r) => {
   });
 });
 
+const KIND_OF: Record<string, string> = { "Store pickup": "menards", "Local supplier": "local", Other: "other" };
+/** The design's sample suppliers, as GET /api/suppliers answers them (A43b T2). */
+const suppliersOf = (d: Bag) => ({ suppliers: (d.pgSups as Array<Record<string, any>>).map((s, i) => ({ id: `s${i}`, name: String(s.name), kind: KIND_OF[String(s.kind)] ?? "other", phone: null, note: s.hasMore ? String(s.more) : null, active: true, revision: 1 })) });
+
+describe.each(ROLES.filter((r) => r.who === "owner" || r.who === "gc"))("A43b parity (Suppliers tab): $who", (r) => {
+  it("lists the design's suppliers with the same name, kind word and note, the same write key, and the same Add and Edit controls", async () => {
+    const d = await design(r.who, "ready", "suppliers");
+    const sups = suppliersOf(d);
+    expect(sups.suppliers.length).toBeGreaterThan(0);
+    const l = pricebookBag({ role: r.role, timeZone: "America/Chicago", data: { book: bookOf(d, r), rates: { lines: ratesOf(d, r) }, history: {}, suppliers: sups } as PricebookData, ui: { ...NO_UI, tab: "suppliers" }, sheet: NO_SHEET, act: NO_ACTIONS, office: {} });
+    expect(pick(l, ["pgIs", "pgMayPrice", "pgSales"])).toEqual(pick(d, ["pgIs", "pgMayPrice", "pgSales"]));
+    const row = (x: Record<string, any>) => pick(x, ["name", "kind", "more", "hasMore"]);
+    expect((l.pgSups as Array<Record<string, any>>).map(row)).toEqual((d.pgSups as Array<Record<string, any>>).map(row));
+    // DIFFERENCES.west: the design's West store carries the MAT-4 chip; Project Materials has no such rule, so none is drawn.
+    expect((d.pgSups as Array<Record<string, any>>).some((x) => x.west)).toBe(true);
+    expect((l.pgSups as Array<Record<string, any>>).some((x) => x.west)).toBe(false);
+    expect((l.pgSups as Array<Record<string, any>>).map((x) => x.editAria)).toEqual((d.pgSups as Array<Record<string, any>>).map((x) => x.editAria));
+  });
+});
+
+describe.each(ROLES.filter((r) => ["pm", "sales-gabe", "sales-eli"].includes(r.who)))("A43b parity (Suppliers tab, no list right): $who", (r) => {
+  it("draws the design's note line and, where the design lists suppliers, none (the route refuses the role: DIFFERENCES.pgSups)", async () => {
+    const d = await design(r.who, "ready", "suppliers");
+    const l = pricebookBag({ role: r.role, timeZone: "America/Chicago", data: { book: bookOf(d, r), rates: { lines: ratesOf(d, r) }, history: {}, suppliers: "denied" } as PricebookData, ui: { ...NO_UI, tab: "suppliers" }, sheet: NO_SHEET, act: NO_ACTIONS, office: {} });
+    expect(pick(l, ["pgIs", "pgSales", "pgMayPrice"])).toEqual({ pgIs: d.pgIs, pgSales: d.pgSales, pgMayPrice: d.pgMayPrice });
+    expect(d.pgSales).toBe(true);
+    expect(l.pgSups).toEqual([]);
+  });
+});
+
 describe("A43b parity: the empty company", () => {
   it("draws the first-use panel as the design does", async () => {
     const d = await design("owner", "first use");

@@ -108,6 +108,16 @@ export interface RateHistoryRow {
   import_file?: string | null;
   created_at?: string;
 }
+/** One supplier of GET /api/suppliers (server/materials.ts supplierView): the fields the Suppliers tab and its sheet use. */
+export interface SupplierV {
+  id: string;
+  name: string;
+  kind: string;
+  phone: string | null;
+  note: string | null;
+  active: boolean;
+  revision: number;
+}
 export interface PricebookData {
   book: Load<BookV>;
   /** The settings lines; "unavailable" leaves the Rates tab saying so while Products stands. */
@@ -115,9 +125,11 @@ export interface PricebookData {
   history: Record<string, RateHistoryRow[]>;
   /** The standing prices: read only when the book's `may.standing` is true (Owner/Admin); absent or "denied" for everyone else. */
   standing?: Load<StandingV>;
+  /** The suppliers: read only when the book's `may.suppliersRead` is true; "denied" (no call) for everyone else. */
+  suppliers?: Load<{ suppliers: SupplierV[] }>;
 }
 
-export const LOADING: PricebookData = { book: "loading", rates: "loading", history: {}, standing: "loading" };
+export const LOADING: PricebookData = { book: "loading", rates: "loading", history: {}, standing: "loading", suppliers: "loading" };
 
 async function read<T extends object>(call: Promise<T | null>): Promise<Load<T>> {
   try {
@@ -148,7 +160,9 @@ export async function readAll(signal?: AbortSignal): Promise<PricebookData> {
   }
   // The standing prices are the Owner/Admin's: no read (and no 403) for a role the book does not give the flag.
   const standing: Load<StandingV> = typeof book !== "string" && book.may?.standing === true ? await read<StandingV>(api<StandingV>("GET", "/api/pricebook/standing-prices", undefined, signal)) : "denied";
-  return { book, rates, history, standing };
+  // The suppliers are read only for a role the book says may list them (the route refuses the others): no read, no 403.
+  const suppliers: Load<{ suppliers: SupplierV[] }> = typeof book !== "string" && book.may?.suppliersRead === true ? await read<{ suppliers: SupplierV[] }>(api("GET", "/api/suppliers", undefined, signal)) : "denied";
+  return { book, rates, history, standing, suppliers };
 }
 
 export function usePricebookData(): { data: PricebookData; readAt: Date | null; reload: () => void; fresh: () => Promise<PricebookData> } {

@@ -1,6 +1,8 @@
 import type { OwnerCheckSource, PaperOfRecord, SignatureMethod, SignerRelationship } from "./agreement";
 import { type IsoDay, type LocalTime, type WalkedDay, formatShortDay, formatWeekdayDay, isIsoDay, localTimeText } from "./clocks";
 import { type CapabilityMode, satisfiesGate } from "./evidence";
+import { paperWords } from "./agreement-words";
+import type { PaperLanguage } from "./document-kinds";
 import { type Entered, customerLine } from "./labels";
 import { type CustomerDocument, DOCUMENT_SCHEMA, type DocumentLine, type DocumentSection, TAXES_TERM, formatLongDay, printableText } from "./quote-document";
 import type { RulesPack } from "./rules-pack";
@@ -233,7 +235,17 @@ function refundTerm(pack: RulesPack): string {
 // ---------- the contract
 
 /** A quote section's printed pieces: the contract's scope line is "<name>: <system>, <squares>, <pitch>"; the template prints the same pieces. */
-export function sectionParts(s: DocumentSection): { readonly name: string; readonly system: string; readonly squares: string; readonly pitch: string } {
+export function sectionParts(
+  s: DocumentSection,
+  language: PaperLanguage = "en",
+): { readonly name: string; readonly system: string; readonly squares: string; readonly pitch: string } {
+  if (language === "es") {
+    // A33b3: "net area not known" and "pitch not measured" have no Spanish source: they print as they are and are listed (docs/changes/2026-12-13-A33b3.md).
+    const w = paperWords("es");
+    const squares = s.squares !== null ? `${s.squares.value} ${w.squares}` : s.areaRecorded ? "net area not known" : w.areaNotMeasured;
+    const pitch = s.pitch === null ? "pitch not measured" : `${w.pitchWord} ${s.pitch.value}`;
+    return { name: s.name, system: s.system, squares, pitch };
+  }
   const squares = s.squares !== null ? `${s.squares.value} squares` : s.areaRecorded ? "net area not known" : "area not measured";
   const pitch = s.pitch === null ? "pitch not measured" : `pitch ${s.pitch.value}`;
   return { name: s.name, system: s.system, squares, pitch };

@@ -1,7 +1,8 @@
 import type { AgreementLine, S49Block } from "./agreement-document";
-import { PENDING_COUNSEL_MARK } from "./document-kinds";
+import { type PaperWords, paperWords } from "./agreement-words";
+import { PENDING_COUNSEL_MARK, type PaperLanguage } from "./document-kinds";
 import { type TemplateData, documentFingerprint, renderTemplate } from "./document-template";
-import { DOCUMENT_TEMPLATES, DOCUMENT_WORDING_MANIFEST } from "./document-templates.generated";
+import { DOCUMENT_TEMPLATES, DOCUMENT_TEMPLATES_ES, DOCUMENT_WORDING_MANIFEST } from "./document-templates.generated";
 import { type Entered, customerLine } from "./labels";
 import type { RulesPack } from "./rules-pack";
 
@@ -25,6 +26,11 @@ import type { RulesPack } from "./rules-pack";
 export type NoticeKind = "door_to_door_notice" | "storm_notice";
 
 export interface NoticePaperInput {
+  /**
+   * A33b3: the language the notices print in (paperLanguageFor, the gate's own function, on the sale's language). Omitted: English.
+   * A Spanish notice prints from the Spanish template and records the Spanish wording version; it is a practice copy.
+   */
+  readonly language?: PaperLanguage;
   /** noticesRequired(...).kinds: the forms this job needs, in print order. */
   readonly kinds: readonly NoticeKind[];
   /** The S49 block: the contractor's name, address and licence numbers as the contract prints them. */
@@ -80,7 +86,7 @@ export class NoticeLayoutError extends RangeError {
 export interface NoticeWordingUsed {
   readonly kind: NoticeKind;
   readonly docId: string;
-  readonly language: "en";
+  readonly language: PaperLanguage;
   readonly version: number;
   readonly fingerprint: string;
 }
@@ -102,24 +108,25 @@ export interface NoticePaper {
 
 /** Bold form lines: the statute asks 10 point boldface at least; the draft sets 12, which pushes the first notice's copy past its page. */
 const BOLD = 11;
+/** The Spanish notices print at 10 pt, the statutory minimum: their copy pages do not fit one page at 11 (docs/changes/2026-12-13-A33b3.md). */
+const BOLD_ES = 10;
 const BLANK = "____________________";
-const NOT_SET = "not set";
 const PAGE_SEPARATOR = "\n\n---\n\n";
-const EMAIL_LINE = /^An electronic notice may be sent to /;
-/** The storm cover's inline sentence, as it renders when the email is not set. */
-const EMAIL_SENTENCE = /\s*We also accept an email to not set\./g;
-/** What the drafts' field tables say does not print when the email is unknown. */
-const dropUnsetEmail = (text: string): string =>
-  text.split("\n").filter((l) => !EMAIL_LINE.test(l.trim())).join("\n").replace(EMAIL_SENTENCE, "");
+/**
+ * What the drafts' field tables say does not print when the email is unknown: the door-to-door line, and the storm cover's inline
+ * sentence as it renders when the email is not set. The matchers are the paper language's own (a Spanish page is not matched by an English one).
+ */
+const dropUnsetEmail = (text: string, w: PaperWords): string =>
+  text.split("\n").filter((l) => !w.noticeEmailLine.test(l.trim())).join("\n").replace(w.noticeEmailSentence, "");
 
-const setText = (v: string | null): string => (v === null || v.trim() === "" ? NOT_SET : v.normalize("NFC").trim());
-function enteredText(name: string, v: Entered<string> | null): string {
-  if (v === null) return NOT_SET;
-  return setText(customerLine(name, v).value);
+const setText = (v: string | null, notSet: string): string => (v === null || v.trim() === "" ? notSet : v.normalize("NFC").trim());
+function enteredText(name: string, v: Entered<string> | null, notSet: string): string {
+  if (v === null) return notSet;
+  return setText(customerLine(name, v).value, notSet);
 }
 
 /** Markdown of one printed page to the lines the PDF prints. The first line starts a page unless it is the paper's first. */
-function pageLines(text: string, breakBefore: boolean): AgreementLine[] {
+function pageLines(text: string, breakBefore: boolean, bold: number): AgreementLine[] {
   const out: AgreementLine[] = [];
   let gap = 0;
   let first = true;
@@ -135,7 +142,7 @@ function pageLines(text: string, breakBefore: boolean): AgreementLine[] {
     const heading = /^## (.+)$/.exec(line);
     const whole = /^\*\*(.+)\*\*$/.exec(line);
     if (heading) out.push({ text: heading[1]!.replace(/\*\*/g, ""), size: 12, bold: true, gap: 12, ...pb });
-    else if (whole && !whole[1]!.includes("**")) out.push({ text: whole[1]!, size: BOLD, bold: true, ...(gap > 0 ? { gap } : {}), ...pb });
+    else if (whole && !whole[1]!.includes("**")) out.push({ text: whole[1]!, size: bold, bold: true, ...(gap > 0 ? { gap } : {}), ...pb });
     else out.push({ text: line.replace(/\*\*/g, "").replace("✂", "cut here"), ...(gap > 0 ? { gap } : {}), ...pb });
     gap = 0;
   }
@@ -143,8 +150,8 @@ function pageLines(text: string, breakBefore: boolean): AgreementLine[] {
 }
 
 /** The names of the longest entry whose value appears on the page text. */
-function longestOn(page: string, entries: readonly [string, string][]): string[] {
-  const here = entries.filter(([, v]) => v !== NOT_SET && page.includes(v)).sort((a, b) => b[1].length - a[1].length);
+function longestOn(page: string, entries: readonly [string, string][], notSet: string): string[] {
+  const here = entries.filter(([, v]) => v !== notSet && page.includes(v)).sort((a, b) => b[1].length - a[1].length);
   return here.length > 0 ? [here[0]![0]] : entries.map(([f]) => f);
 }
 
@@ -153,6 +160,10 @@ function longestOn(page: string, entries: readonly [string, string][]): string[]
  * nothing here supplies (the renderer is strict).
  */
 export function noticePaper(i: NoticePaperInput): NoticePaper {
+  const language: PaperLanguage = i.language ?? "en";
+  const w = paperWords(language);
+  const templates = language === "es" ? DOCUMENT_TEMPLATES_ES : DOCUMENT_TEMPLATES;
+  const NOT_SET = w.notSet;
   if (i.kinds.length === 0) throw new RangeError("A notice paper prints at least one form");
   if (i.signers.length === 0) throw new RangeError("A notice paper has at least one signer");
   if (typeof i.agreementId !== "string" || i.agreementId.trim() === "") throw new TypeError("The agreement has no id");
@@ -160,14 +171,14 @@ export function noticePaper(i: NoticePaperInput): NoticePaper {
   const stormRequired = i.kinds.includes("storm_notice");
   const emailSet = i.companyEmail !== null && i.companyEmail.trim() !== "";
   const common = {
-    pending_counsel: PENDING_COUNSEL_MARK.en,
-    company_display_name: setText(i.companyDisplayName),
-    seller_name: enteredText("legal name", i.contractor.legalName),
-    seller_address: enteredText("address", i.contractor.address),
-    company_phone: setText(i.companyPhone),
-    company_email: setText(i.companyEmail),
-    city_licence_number: enteredText("city license", i.contractor.cityLicense),
-    state_excise_licence_number: enteredText("excise license", i.contractor.exciseLicense),
+    pending_counsel: PENDING_COUNSEL_MARK[language],
+    company_display_name: setText(i.companyDisplayName, NOT_SET),
+    seller_name: enteredText("legal name", i.contractor.legalName, NOT_SET),
+    seller_address: enteredText("address", i.contractor.address, NOT_SET),
+    company_phone: setText(i.companyPhone, NOT_SET),
+    company_email: setText(i.companyEmail, NOT_SET),
+    city_licence_number: enteredText("city license", i.contractor.cityLicense, NOT_SET),
+    state_excise_licence_number: enteredText("excise license", i.contractor.exciseLicense, NOT_SET),
     agreement_number: i.agreementId,
     rules_pack_version: `v${i.rulesPack.version}`,
     // Written at execution (deadline_clock): a blank to be filled by hand, never a computed date.
@@ -179,9 +190,9 @@ export function noticePaper(i: NoticePaperInput): NoticePaper {
     storm_notice_required: stormRequired,
   } satisfies TemplateData;
   // The licence numbers as one footer line, for the PDF footer of every page (the copy pages carry none of their own).
-  const licenceFooter = `City license ${common.city_licence_number} - State excise license ${common.state_excise_licence_number}`;
+  const licenceFooter = w.licenceFooter(common.city_licence_number, common.state_excise_licence_number);
   if (i.fitsFooter && !i.fitsFooter(licenceFooter)) throw new NoticeLayoutError(["cityLicenseNo", "exciseLicenseNo"], 0, null);
-  const names = i.signers.map((s) => enteredText("signer", s));
+  const names = i.signers.map((s) => enteredText("signer", s, NOT_SET));
   const pagesPerForm = 3 * names.length;
   // The entries that can be long, by the name the caller knows them by, for a layout refusal.
   const entries: [string, string][] = [
@@ -195,7 +206,7 @@ export function noticePaper(i: NoticePaperInput): NoticePaper {
   const printed: { kind: NoticeKind; fingerprint: string; text: string }[] = [];
   const wording: NoticeWordingUsed[] = [];
   for (const kind of i.kinds) {
-    const source = DOCUMENT_TEMPLATES[kind];
+    const source = templates[kind];
     const pagesFor = (fingerprint: string): string[] => {
       const pages: string[] = [];
       names.forEach((name, s) => {
@@ -213,7 +224,7 @@ export function noticePaper(i: NoticePaperInput): NoticePaper {
           const cut = text.indexOf(PAGE_SEPARATOR);
           if (cut < 0) throw new Error(`The ${kind} template has no page separator`);
           const footer = text.split("\n").slice(-2).join("\n");
-          const keep = (t: string) => (emailSet ? t : dropUnsetEmail(t));
+          const keep = (t: string) => (emailSet ? t : dropUnsetEmail(t, w));
           return { cover: keep(`${text.slice(0, cut)}\n\n${footer}`), copy: keep(text.slice(cut + PAGE_SEPARATOR.length)) };
         };
         pages.push(at(1, 3 * s + 1).cover, at(1, 3 * s + 2).copy, at(2, 3 * s + 3).copy);
@@ -223,13 +234,13 @@ export function noticePaper(i: NoticePaperInput): NoticePaper {
     const made = documentFingerprint((fp) => pagesFor(fp).join("\f"), i.hash);
     printed.push({ kind, fingerprint: made.fingerprint, text: made.text });
     made.text.split("\f").forEach((page, n) => {
-      const laid = pageLines(page, lines.length > 0 || n > 0);
-      if (i.fitsOnePage && !i.fitsOnePage(laid)) throw new NoticeLayoutError(longestOn(page, entries), n + 1, kind);
+      const laid = pageLines(page, lines.length > 0 || n > 0, language === "es" ? BOLD_ES : BOLD);
+      if (i.fitsOnePage && !i.fitsOnePage(laid)) throw new NoticeLayoutError(longestOn(page, entries, NOT_SET), n + 1, kind);
       lines.push(...laid);
     });
-    const row = DOCUMENT_WORDING_MANIFEST.find((r) => r.kind === kind && r.language === "en");
-    if (!row) throw new Error(`No English wording version of ${kind}.`);
-    wording.push({ kind, docId: row.docId, language: "en", version: row.version, fingerprint: row.fingerprint });
+    const row = DOCUMENT_WORDING_MANIFEST.find((r) => r.kind === kind && r.language === language);
+    if (!row) throw new Error(`No ${language === "es" ? "Spanish" : "English"} wording version of ${kind}.`);
+    wording.push({ kind, docId: row.docId, language, version: row.version, fingerprint: row.fingerprint });
   }
   return { lines, pages: pagesPerForm * i.kinds.length, wording, printed, licenceFooter };
 }

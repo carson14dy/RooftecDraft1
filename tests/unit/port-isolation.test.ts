@@ -30,6 +30,7 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Project-Measure$/, "app/pages/project/measure/"], // A30
   [/^app\/ui\/generated\/_pages\/Project-Materials$/, "app/pages/project/materials/"], // A35a
   [/^app\/ui\/generated\/_pages\/Project-Payments$/, "app/pages/project/payments/"], // A34c
+  [/^app\/ui\/generated\/_pages\/Project-Closeout$/, "app/pages/project/closeout/"], // A37
   [/^app\/ui\/generated\/_pages\/Survey2-Quote$/, "app/pages/project/quote/"], // A31a
   [/^app\/ui\/generated\/_pages\/Pricebook$/, "app/pages/pricebook/"], // A43b
   [/^app\/ui\/generated\/_shell\/Sheets$/, "app/pages/project/quote/"], // A31a: the approve sheet P-40
@@ -43,6 +44,7 @@ const LET_IN_SETTINGS: Record<string, readonly string[]> = {
   "app/pages/settings/SettingsPage.tsx": ["app/ui/generated/_pages/Settings", "app/ui/generated/_shell/Sheets"],
   "app/pages/project/materials/Materials.tsx": ["app/ui/generated/_shell/Sheets"], // A35a: the kit sheets P-73, P-75 and P-76
   "app/pages/project/payments/Payments.tsx": ["app/ui/generated/_shell/Sheets"], // A34d1: the kit work-day sheet P-68
+  "app/pages/project/closeout/Closeout.tsx": ["app/ui/generated/_shell/Sheets"], // A37: the kit sheets P-89, P-90 and P-94
 };
 /**
  * A27b: the Pipeline's sheets, by exact file: the shell's sheet block (P-23 Move to a step) and the kit block (K6, the reason dialog for Retire and Restore),

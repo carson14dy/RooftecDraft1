@@ -140,8 +140,9 @@ test("the Owner's Dashboard shows today's schedule, the week with a live Now mar
       // The 9 to 11:30 install is a tall block: its title and time lines (the top 40 px) are what must be in view.
       expect(rowBox.y + Math.min(rowBox.height, 40), "the install row's title and time are inside the schedule box").toBeLessThanOrEqual(calBox.y + calBox.height);
     }
-    // Other days' entries are not today's rows.
-    await expect(main.getByText("Zeta Sunday Visit")).toHaveCount(0);
+    // Other days' entries are not today's rows (on a Sunday the Sunday visit is today's, as the pick test below allows).
+    const days = zoneDays();
+    if (days.sunday !== days.today) await expect(main.getByText("Zeta Sunday Visit")).toHaveCount(0);
     await expect(main.getByText("Nothing scheduled today.")).toHaveCount(0);
 
     // The week view lists the whole week, the other days' entries included, and the Now marker reads the real clock.

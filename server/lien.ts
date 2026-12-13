@@ -139,6 +139,20 @@ export async function lienView(c: pg.PoolClient, agreementId: string, lien: Lien
   };
 }
 
+/** A work day falls between the agreement's executed day and today, in the agreement's own time zone (C11). The work-day route and the General contractor's proposal both ask it. */
+export async function assertWorkDayInWindow(c: pg.PoolClient, agreementId: string, day: IsoDay): Promise<void> {
+  const { rows: span } = await c.query<{ first: string; today: string }>(
+    `select to_char((executed_at at time zone time_zone)::date, 'YYYY-MM-DD') as first,
+            to_char((now() at time zone time_zone)::date, 'YYYY-MM-DD') as today
+       from agreement where id = $1`,
+    [agreementId],
+  );
+  const { first, today } = span[0]!;
+  if (day < first || day > today) {
+    throw new HttpError(400, "invalid", `day is between the executed day (${first}) and today (${today}).`);
+  }
+}
+
 export async function recordWorkDay(
   c: pg.PoolClient,
   agreementId: string,
@@ -160,16 +174,7 @@ export async function recordWorkDay(
   }
   if (a.state !== "executed") throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
 
-  const { rows: span } = await c.query<{ first: string; today: string }>(
-    `select to_char((executed_at at time zone time_zone)::date, 'YYYY-MM-DD') as first,
-            to_char((now() at time zone time_zone)::date, 'YYYY-MM-DD') as today
-       from agreement where id = $1`,
-    [agreementId],
-  );
-  const { first, today } = span[0]!;
-  if (input.day < first || input.day > today) {
-    throw new HttpError(400, "invalid", `day is between the executed day (${first}) and today (${today}).`);
-  }
+  await assertWorkDayInWindow(c, agreementId, input.day);
   if (input.correctsId !== null) {
     const { rows } = await c.query("select 1 from work_day where id = $1 and agreement_id = $2 and kind = $3", [input.correctsId, agreementId, kind]);
     if (rows.length === 0) throw new HttpError(400, "invalid", "correctsId is not a work day of this agreement and this kind.");

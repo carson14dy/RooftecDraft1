@@ -129,6 +129,15 @@ const BOARDS: Board[] = [
     holes: ["pgHeading", "pgMapStreetLabel", "pgOrderHint", "pgTimesHint"],
     lone: ["East side", "S Sycamore Ave", "12 doors in street order. A struck door is Do not knock."],
   },
+  {
+    // A36a re-pin (coordinator, 2026-12-12): the "As of 10:12 am" stamp (offline only), the nine placeholder days and times (the sheets' inputs), the stale-edit
+    // line in the eight page sheets, and every sentence that names the General contractor ("Jaran") or the Owner ("Carson") or the sample job P-1036: the page
+    // fills each with the real person's name and the real job number. The placeholders are attributes, so only the source guard names them
+    // (they are not text nodes). The sheets and the stamp are not drawn in the sample, so only the source and the CSS guards see them; the lien note renders.
+    file: "Project-Production",
+    holes: ["pgAsOfText", "pgDecGoText", "pgVersionNote", "pgLienNote", "pgStaleLine", "pgWoPublishLine", "pgDecTitle", "pgDecLegend", "pgNoNote", "pgCoPriceNote", "pgCoAmendNote", "pgWdCountNote", "pgSignTitle", "pgHcTitle"],
+    lone: ["Only a day Carson accepts counts toward the lien date."],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {

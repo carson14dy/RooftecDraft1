@@ -37,6 +37,7 @@ import { createCreditMemo, createInvoice, documentText, type PaymentDocumentView
 import { applyInboundEvent, type PaymentSeams, recordManualInbound, recordSimulatedInbound, resumeAgreement, resumeInboundEvents, unappliedInbound } from "./payment-inbound";
 import { createSchedule, type LedgerFacts, loadLedger, lockPayments, type PaymentEventRow, type ScheduleRow } from "./payment-ledger";
 import { noticePayment } from "./notifications";
+import { registerWorkDayProposalRoutes } from "./work-day-proposals";
 import { idempotency } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 import type { ResolvedRulesPack } from "./rules-pack";
@@ -493,6 +494,9 @@ export function registerPaymentRoutes(
     const out = await recordWorkDay(c, agreementId, { day, kind, correctsId, note, key, requestSha256 }, lienInput);
     return { status: out.replayed ? 200 : 201, body: out };
   }));
+
+  // A36a E3: the General contractor proposes a work day; the Owner or an Admin accepts it through recordWorkDay, or returns it.
+  registerWorkDayProposalRoutes(api, route, { lienInput });
 
   // A material day (A10, 1.4f): a delivery, return, credit or pick-up. Only a delivery moves the lien deadline.
   api.post("/agreements/:id/material-days", route("agreement.manage", async (req, actor, c) => {

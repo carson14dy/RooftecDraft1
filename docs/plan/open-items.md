@@ -446,7 +446,7 @@ Open items (for Carson unless noted):
 ## A48b (screen, 2026-12-12)
 
 - **No link reaches `/reports` (coordinator, Carson):** the pinned sidebar has no Reports item and the Dashboard's Reports links are off (`pgReportsOn: false`, `app/pages/dashboard/bag.ts`); the page opens by address.
-- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results (routes in A48a part 2, PR 174; the board does not draw them yet), the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
+- **Sections off:** door counts (A42), the W8 counts now draw (PR 171), the paperwork fix log, the baseline and the review results now draw (PR 187), coverage, draft against measured and the other W1 speed measures. "Screen done", `REWRITTEN` and the legacy delete wait for them.
 - **Receivables columns:** only a job's receivable draws; contract, invoiced, collected, pending, held and remaining-not-invoiced need a per-job engine answer.
 - **Records export in parts:** only part 1 downloads from this page, as from Settings.
 - **CPA export controls:** the design's sheet has a period and a basis; the page has From and To dates (A48a dropped the basis).
@@ -463,6 +463,8 @@ Open items (for Carson unless noted):
 - **The Reports board (screen):** its quotes, retired and sources parts draw these routes since PR 171; in the sources row `leads` is every lead received (jobs among them are not drawn).
 - **Reports W8 parts (A48b follow-up, 2026-12-12):** a source link opens the Index jobs tab, which lists open jobs only, so it can show fewer rows than the source's lead count (every lead received); the per-part failure lines draw below the board, not under their part; the counts read all time until the board has a period control.
 
+- **Reports pilot records (A48b follow-up, 2026-12-12, engine lane, for Carson to overrule):** no control withdraws a fix line (`POST /api/pilot/fixes/withdraw` is built; the design draws no control on a log row, so none is built); the fix sheet lists the company\'s open jobs (`GET /api/projects`, retired jobs are not offered) and reads the chosen job\'s documents (`GET /api/projects/:id/documents`, kept to the signed kinds), so a job with no signed paper says so after it is chosen, not before; the review figures read with the server\'s labels ("Photo durability", "Restore drill" and so on), not the design\'s ("Photo wipe check"); the review sheet\'s day is typed as YYYY-MM-DD (today by default), the server\'s format; the server\'s 400 messages show as the server words them, in English; a fix row (words, day, minutes, who) is typed text and stays in English in Español (it is `data-sh-nw`; its day does not translate); a review result's value reads "Passed, checked by who, day", not the design's "Passed · who · day" (the rows for typed text need 10 fixed letters, `words-screens`); the sheets do not ask before an unsaved close (the popup\'s dirty mark is not set).
+
 ## A48a part 2 (engine, 2026-12-12)
 
 - **Review figures (Carson):** confirm the five exit-review figures and "passed / not passed" (the design's sheet).
@@ -470,7 +472,7 @@ Open items (for Carson unless noted):
 - **Certificate and warranty (Carson):** a fix line names the job's quote, agreement, change order, cancellation notice or execution record; whether the certificate and the warranty count is open.
 - **Voided versions (Carson):** a voided quote or change-order version is not on the job's document list, so a fix against it is refused; a voided agreement's paper is listed, so a fix against it is taken. The rule follows the list.
 - **Purge (Carson):** a job with a fix line can never be deleted for good, as a job with a cost entry cannot.
-- **The Reports board (screen):** the fix log, the baseline and review-result sheets stay off until a screen change draws these routes.
+- **The Reports board (screen):** the fix log, the baseline and the review results draw and write since PR 187.
 - **Both systems (Carson):** the spec keeps the fix log "in both systems" (`docs/spec/c-asphalt.md:199`); the table holds fixes to Rooftec-signed documents only, and the paper system's fixes are the baseline's count.
 - **Typed results (Carson):** the spec says the report is "never typed" (`docs/spec/c-asphalt.md:206`); the review results are typed by the Owner or an Admin, the restore drill and export among them, although the app stores those events (backup runs, exports).
 - **A withdrawn fix line still blocks the purge (Carson):** a job whose only fix line was withdrawn still cannot be deleted for good.
@@ -481,3 +483,7 @@ Open items (for Carson unless noted):
 - **Company phone required (Carson):** preparing an agreement now needs the company phone (`company_phone` is "Never unknown" in the drafts; the old notice did not need it). Without it the Prepare screen warns "Company phone: not set" and the server refuses with `required_fields`. Carson confirms the refusal.
 - **Counsel (A33b1):** the departures from the old notice are listed in `docs/tasks/A33b.md` ("For counsel"): blank dates at signing, bold at 11 pt, a copy pair per signer, values the template wording no longer prints, no property address, the email sentences, and the quote version in the PDF footer only.
 - **Licence numbers (Carson):** an unset city or excise licence prints "not set" on the notice cover and footer (as the old notice did; the agreement is a practice copy then). Should they block preparation like the phone?
+- **Wrong fix lines from the board (Carson):** the board has no withdraw control (the design draws none; `POST /api/pilot/fixes/withdraw` stands). After a lost reply the sheet says "Nothing was saved" although the server may have stored the line; a retry replays it safely, but an edit then sends a new key and can save a second line.
+- **Job picker (coordinator):** the fix sheet offers the open jobs `GET /api/projects` lists; the server takes any job that is not deleted, so a fix on a retired job cannot be logged from the board.
+- **Refusal wording (Carson):** a field refusal shows the server's English text, with internal names such as `checkedOn`, also in Español.
+- **Settings Words pane (settings lane):** a search for "paper" no longer shows a paperwork row in the first 25 matches (the pane lists 25 sorted by key); the A50 test now searches by a paperwork row's wording.

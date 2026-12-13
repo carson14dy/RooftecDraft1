@@ -36,6 +36,8 @@ Checks after review round 1 fixes (final code): `npm run typecheck` clean; `npm 
 
 Checks after review round 2 fixes (final code): `npm test` 318 files, 6,013 passed; `npm run typecheck` clean; `words:check` 7,546 keys in each language; `port:check` 130 files match; unit a36b-hidden-apply-bag, a36b-change-orders-bag, words-screens and a36a-1-production-bag 107 passed; e2e a36b-hidden-apply 4/4 and a36b-change-orders 5/5 on a private PostgreSQL 16; pixel gate Production 1440 and 390 0 different pixels (local browser). In Español "soft decking" reads "tablero blando" (the existing `crew.soft-decking` row).
 
+CI on 43d45eea (the done-gate code): Checks (Node 26), end-to-end, the sample build smoke, the pixel gate (2 shards) and the canvas checks (4 shards) passed in the pinned browser image; the database suite and the setup and stack jobs were skipped by CI's changed-files rule (part 4 changes no server or database file). CI on 00b974f2 (round 1 fixes): 12 passed, 4 skipped.
+
 ## Defects
 - Review round 1, A: Apply was live; fixed to off on a practice copy.
 - Review round 1, C: photos were auto-attached; fixed to a picker, none preselected.

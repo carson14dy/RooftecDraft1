@@ -263,7 +263,7 @@ describe.skipIf(!hasDatabase)("A36b PR 1: the change request", () => {
     const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
     const manifest = JSON.parse(strFromU8(files["manifest.json"]!));
     for (const [table, header, rows] of [
-      ["change_request", ["id", "company_id", "project_id", "root_version_id", "kind", "reason", "mid_install", "hidden_condition_id", "lines", "idempotency_key", "request_sha256", "created_by", "created_at", "created_xact"], await count("select count(*) as n from change_request")],
+      ["change_request", ["id", "company_id", "project_id", "root_version_id", "kind", "reason", "mid_install", "hidden_condition_id", "lines", "idempotency_key", "request_sha256", "created_by", "created_at", "created_xact"], await count("select count(*) as n from change_request where company_id = $1", [w.companyA])],
       ["change_request_event", ["id", "company_id", "project_id", "change_request_id", "kind", "reason", "version_id", "actor", "created_at"], await count("select count(*) as n from change_request_event where company_id = $1", [w.companyA])],
     ] as const) {
       const csv = strFromU8(files[`csv/${table}.csv`]!);

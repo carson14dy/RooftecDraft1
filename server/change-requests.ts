@@ -218,6 +218,8 @@ export function registerChangeRequestRoutes(api: express.Router, route: Route): 
     if (actor.role !== "owner_admin") throw forbidden();
     const b = obj(req.body);
     only(b, DECISION_FIELDS);
+    // The page's shared save sends a key; it is checked for shape only. A replay is decided by the end itself
+    // (the same end, reason and person replays; any other end is 409), so no key is stored for an end.
     if (b.idempotencyKey !== undefined) idempotency(b);
     if (typeof b.reason !== "string" || b.reason.trim().length < 1 || b.reason.trim().length > 1000) throw invalid("reason is 1 to 1000 characters.", "reason");
     const reason = printable(b.reason.trim(), "reason");

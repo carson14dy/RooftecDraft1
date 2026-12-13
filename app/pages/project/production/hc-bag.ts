@@ -15,7 +15,7 @@ import type { Actions, UiState } from "./ui";
 import type { PageData } from "./data";
 import { currentHidden, type HiddenRow } from "./hc-data";
 import { chosenIds, eligiblePhotos, HC_WHATS } from "./hc-save";
-import { t, tp } from "./words";
+import { sentences, t, tp } from "./words";
 
 export interface HcCtx {
   role: string;
@@ -26,6 +26,8 @@ export interface HcCtx {
   ui: UiState;
   /** Whether the viewer is offered "Prepare a change order" (the card's own rule, ./co-bag.ts). */
   mayStart: boolean;
+  /** The viewer's language for what this card writes into a field (the prefill of PG-83): the sentence in his words. Absent: as written (English). */
+  tr?: (english: string) => string;
   opts: (list: ReadonlyArray<readonly [string, string]>, key: string) => Array<{ label: string; pressed: string; pick: () => void }>;
   inF: (k: string) => (e: { target?: { value?: string } } | string) => void;
 }
@@ -33,19 +35,27 @@ export interface HcCtx {
 // The names of the first two kinds, in the sentence: the sheet's own labels in lower case (one set of words for both).
 const WHAT_WORD: Record<string, () => string> = Object.fromEntries(HC_WHATS.filter(([k]) => k !== "other").map(([k, label]) => [k, () => label.toLowerCase()]));
 
-/** "3 sheets of soft decking, Main roof": what was found, how much and where. A count that was not taken says so; it is never 0. */
+/**
+ * "3 sheets of soft decking, Main roof": what was found, how much and where. A count that was not taken says so; it is never 0. The name, the count and the place are
+ * values of one sentence (the shell turns a whole segment, and a row covers a whole text), so the place is a value of the row, not a loose piece joined after it.
+ */
 export function foundText(row: HiddenRow, where: string | null): string {
   const what = WHAT_WORD[row.what]?.() ?? (row.note?.trim() || t("something else"));
-  const of = row.sheets === null ? what : row.sheets === 1 ? tp("1 sheet of {1}", what) : tp("{1#} sheets of {2}", row.sheets, what);
-  return [of, where, row.sheets === null ? t("sheets not counted") : ""].filter(Boolean).join(", ");
+  const at = where?.trim() || null;
+  if (row.sheets === null) return at ? tp("{1}, {2}, sheets not counted", what, at) : tp("{1}, sheets not counted", what);
+  if (row.sheets === 1) return at ? tp("1 sheet of {1}, {2}", what, at) : tp("1 sheet of {1}", what);
+  return at ? tp("{1#} sheets of {2}, {3}", row.sheets, what, at) : tp("{1#} sheets of {2}", row.sheets, what);
 }
 
-/** The card's sentence: the General contractor's is scope only; the others' name who recorded it and say the price is unknown (PRC-10). */
+/** The card's first sentence: the General contractor's is scope only; the others' name who recorded it, what, and with how many photos. */
 export function hiddenText(row: HiddenRow, found: string, gc: boolean): string {
   if (gc) return tp("Scope change: {1}.", found);
-  const photos = row.photos.length === 1 ? t("1 photo") : tp("{1} photos", row.photos.length);
-  return `${tp("{1} recorded {2} with {3}.", row.createdByName ?? t("A team member"), found, photos)} ${t("Hidden-condition prices are unknown (PRC-10), so this needs a change order.")}`;
+  const photos = row.photos.length === 1 ? t("1 photo") : tp("{1#} photos", row.photos.length);
+  return tp("{1} recorded {2} with {3}.", row.createdByName ?? t("A team member"), found, photos);
 }
+
+/** The card's second sentence for everyone but the General contractor: no price is known. Its own text segment, so that it has its own row. */
+export const hiddenPrice = (): string => t("Hidden-condition prices are unknown (PRC-10), so this needs a change order.");
 
 /** One whole sentence for each stage, so that each translates as a sentence: what the photo shows and when it was taken. */
 const PHOTO_LABEL: Record<string, (when: string) => string> = {
@@ -72,7 +82,7 @@ export function hiddenCondition(c: HcCtx): HcParts {
   const reqBody = typeof data.changes === "string" ? null : data.changes;
   const ordBody = typeof data.changeOrders === "string" ? null : data.changeOrders;
   const found = hc ? foundText(hc, sections.find((s) => s.id === hc.sectionId)?.name ?? null) : "";
-  const text = hc ? hiddenText(hc, found, gc) : "";
+  const text = hc ? sentences([hiddenText(hc, found, gc), !gc && hiddenPrice()]) : "";
 
   // A request that came from this hidden condition and is still going (open, or priced): the banner then says so and offers no second start.
   const from = hc && reqBody ? (reqBody.changeRequests.find((r) => r.hiddenConditionId === hc.id && (r.status === "open" || r.status === "priced")) ?? null) : null;
@@ -82,8 +92,10 @@ export function hiddenCondition(c: HcCtx): HcParts {
 
   const start = () => {
     if (!hc) return;
-    const sheets = hc.sheets === null ? "" : `${hc.sheets} ${t("sheets")}`;
-    act.open("co", { f: { n: "1", kind: "hidden_condition", reason: tp("{1} reported finding {2}.", hc.createdByName ?? t("A team member"), found), l0t: tp("Replace what was found: {1}", found), ...(gc && sheets ? { l0q: sheets } : {}) } });
+    // The fields are the person's to edit and are not drawn text, so the shell's walk does not reach them: they are written in his language here, from the same rows.
+    const say = c.tr ?? ((x: string) => x);
+    const sheets = hc.sheets === null ? "" : `${hc.sheets} ${say(t("sheets"))}`;
+    act.open("co", { f: { n: "1", kind: "hidden_condition", reason: say(tp("{1} reported finding {2}.", hc.createdByName ?? t("A team member"), found)), l0t: say(tp("Replace what was found: {1}", found)), ...(gc && sheets ? { l0q: sheets } : {}) } });
   };
 
   const sheet = ui.sheet;

@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeWords } from "../../app/lib/words";
 import { NO_ACTIONS, productionBag, type ProductionInput } from "../../app/pages/project/production/bag";
 import { appliedChange, applyCard, impactTiles } from "../../app/pages/project/production/co-apply";
 import { loadApply, mediaTypeOf, PRACTICE_COPY, runApplySave } from "../../app/pages/project/production/co-apply-save";
@@ -14,7 +16,13 @@ import { currentHidden, type HiddenRow } from "../../app/pages/project/productio
 import { chosenIds, eligiblePhotos, runHcSave } from "../../app/pages/project/production/hc-save";
 import type { SaveEnv } from "../../app/pages/project/production/save";
 import { NO_UI, type UiState } from "../../app/pages/project/production/ui";
+import { walkWords } from "../../app/shell/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Production";
+import { I } from "../../app/ui/runtime";
+import rules from "../../app/words/rules.json";
+import en from "../../public/words/en.json";
+import es from "../../public/words/es.json";
+import { FDoc } from "../support/fake-dom";
 
 // A36b PR 4: the hidden condition, the signed form, the apply and the impact tiles of the Production page. Synthetic data only; nothing below is a design sample or a real job.
 const read = (rel: string) => readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
@@ -57,6 +65,8 @@ const data = (extra: Partial<PageData> = {}): PageData => ({
 const live = (role: string, extra: Partial<PageData> = {}, more: Partial<ProductionInput> = {}) =>
   productionBag({ jobId: JOB, role: role as never, data: data(extra), now: null, online: true, act: NO_ACTIONS, me: { userId: role === "owner_admin" ? OWNER_ID : role === "general_contractor" ? GC_ID : "u-other", name: "Wren Tester" }, ...more });
 const textOf = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "function" ? undefined : x));
+/** The text segments a bag value draws: a string is one, a list of sentences is one for each (the spaces between them are not text). */
+const segments = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x !== "string").map((x) => String((x as { props: { children: unknown } }).props.children)) : [String(v)]);
 const rowsOf = (v: Record<string, unknown>, k: string) => v[k] as Array<Record<string, unknown>>;
 const ROLES = ["owner_admin", "project_manager", "estimator", "general_contractor"];
 const asRole = (r: string): Partial<PageData> => (r === "general_contractor" ? { assignedToMe: true, generalContractors: 2 } : {});
@@ -66,13 +76,14 @@ describe("the hidden condition card", () => {
     const gc = live("general_contractor", asRole("general_contractor"));
     expect(gc.pgHcText).toBe("Scope change: 3 sheets of soft decking, Main roof.");
     for (const role of ["owner_admin", "project_manager", "estimator"]) {
-      expect(live(role, asRole(role)).pgHcText).toBe("Cruz Crew recorded 3 sheets of soft decking, Main roof with 2 photos. Hidden-condition prices are unknown (PRC-10), so this needs a change order.");
+      // Two sentences, each its own text segment (so that each has its own row in Español).
+      expect(segments(live(role, asRole(role)).pgHcText)).toEqual(["Cruz Crew recorded 3 sheets of soft decking, Main roof with 2 photos.", "Hidden-condition prices are unknown (PRC-10), so this needs a change order."]);
     }
     // A single sheet and a single photo are singular; a count that was not taken says so and is never 0.
     expect(foundText(hcRow({ sheets: 1 }), null)).toBe("1 sheet of soft decking");
     expect(foundText(hcRow({ sheets: null }), "Main roof")).toBe("soft decking, Main roof, sheets not counted");
     expect(foundText(hcRow({ what: "other", note: "Rotted fascia", sheets: 2 }), null)).toBe("2 sheets of Rotted fascia");
-    expect(hiddenText(hcRow({ photos: hcRow().photos.slice(0, 1) }), "x", false)).toContain("with 1 photo.");
+    expect(hiddenText(hcRow({ photos: hcRow().photos.slice(0, 1) }), "x", false)).toBe("Cruz Crew recorded x with 1 photo.");
     expect(textOf(live("owner_admin"))).not.toMatch(/\$\s?0\b|\b0 sheets\b/);
   });
 
@@ -426,5 +437,61 @@ describe("the impact tiles", () => {
     const all = readdirSync(new URL(`../../${dir}`, import.meta.url)).filter((f) => /\.tsx?$/.test(f)).map((f) => read(dir + f)).join("\n");
     expect(all).not.toMatch(/ridge vent|42 ft ridge|roof vents ordered|Add 42/i);
     expect(all).not.toMatch(/from "[^"]*(ui\/legacy|fixtures\/canvas|app\/sample|\/sample\/)/);
+  });
+});
+
+describe("in Español", () => {
+  const W = makeWords({ en, es }, rules as never);
+  const spanish = (x: string) => W.translate(x, "es");
+  /** The value drawn as the page draws it (a text hole in a paragraph) and walked by the shell: what the person reads, one string for each text segment. */
+  const read = (v: unknown): string[] => {
+    const doc = new FDoc(`<div data-sh-words>${renderToStaticMarkup(createElement("p", { className: "kit-p" }, I(v)))}</div>`);
+    walkWords(doc as unknown as Document, W, "es");
+    return doc.texts().filter((x) => x.trim());
+  };
+  const ENGLISH = /\b(sheets?|soft decking|extra layer|photos?|recorded|reported|prices|unknown|scope change|counted|change order|hidden-condition|replace what|found)\b/i;
+
+  it("reads the Hidden condition card whole in Español, for every kind, count and place, with the PRC-10 sentence as its own line", () => {
+    const owner = read(live("owner_admin").pgHcText);
+    expect(owner).toEqual(["Cruz Crew registró 3 láminas de tablero blando, Main roof con 2 fotos.", "Los precios de condiciones ocultas se desconocen (PRC-10), así que esto necesita una orden de cambio."]);
+    expect(read(live("general_contractor", asRole("general_contractor")).pgHcText)).toEqual(["Cambio de alcance: 3 láminas de tablero blando, Main roof."]);
+    const left: string[] = [];
+    for (const role of ROLES) for (const what of ["soft_decking", "extra_layer", "other"] as const) for (const sheets of [null, 1, 3]) for (const where of [SECTION, null]) for (const photos of [1, 2]) {
+      const row = hcRow({ what, sheets, sectionId: where, note: what === "other" ? "Rotted fascia" : null, photos: hcRow().photos.slice(0, photos) });
+      const v = live(role, { ...asRole(role), hidden: hidden(row) }).pgHcText;
+      const shown = read(v);
+      expect(shown.length, `${role}/${what}/${sheets}/${where}`).toBe(role === "general_contractor" ? 1 : 2);
+      // Typed text (the note "Rotted fascia", the place "Main roof", the person's name) stays as typed; every word of the page's own is Español.
+      for (const line of shown) if (ENGLISH.test(line.replace(/Rotted fascia|Main roof|Cruz Crew|\(PRC-10\)/g, ""))) left.push(`${role}/${what}/${sheets}/${where}/${photos}: ${line}`);
+    }
+    expect(left).toEqual([]);
+    // The kinds and counts read as words: lámina in the singular, "sin contar" for a count not taken.
+    const one = read(live("owner_admin", { hidden: hidden(hcRow({ what: "extra_layer", sheets: 1, photos: hcRow().photos.slice(0, 1) })) }).pgHcText);
+    expect(one[0]).toBe("Cruz Crew registró 1 lámina de capa extra, Main roof con 1 foto.");
+    expect(read(live("owner_admin", { hidden: hidden(hcRow({ sheets: null })) }).pgHcText)[0]).toBe("Cruz Crew registró tablero blando, Main roof, láminas sin contar con 2 fotos.");
+    expect(read(live("owner_admin", { hidden: hidden(hcRow({ what: "other", note: "Rotted fascia", sheets: 2 })) }).pgHcText)[0]).toBe("Cruz Crew registró 2 láminas de Rotted fascia, Main roof con 2 fotos.");
+  });
+
+  it("writes PG-83's prefilled reason and line in the viewer's language, the same English when he has none", () => {
+    for (const [role, l0q] of [["owner_admin", undefined], ["general_contractor", "3 láminas"]] as const) {
+      const opened: Array<[string, unknown]> = [];
+      const act = { ...NO_ACTIONS, open: (s: string, init?: unknown) => void opened.push([s, init]) } as never;
+      const run = (more: Partial<ProductionInput>) => (live(role, asRole(role), { act, ...more }).pgHcGo as () => void)();
+      run({ tr: spanish });
+      const f = (opened[0]![1] as { f: Record<string, string> }).f;
+      expect(f.reason).toBe("Cruz Crew informó que encontró 3 láminas de tablero blando, Main roof.");
+      expect(f.l0t).toBe("Reemplazar lo encontrado: 3 láminas de tablero blando, Main roof");
+      expect(f.l0q).toBe(l0q);
+      for (const x of [f.reason!, f.l0t!, f.l0q ?? ""]) expect(x.replace(/Cruz Crew|Main roof/g, ""), x).not.toMatch(ENGLISH);
+      run({});
+      expect((opened[1]![1] as { f: Record<string, string> }).f).toMatchObject({ reason: "Cruz Crew reported finding 3 sheets of soft decking, Main roof.", l0t: "Replace what was found: 3 sheets of soft decking, Main roof" });
+    }
+  });
+
+  it("lists the Apply sheet's materials line once, however many items the server names", () => {
+    const item = (n: number) => ({ area: "materials", code: "order_line_" + n, subject: "line " + n });
+    const impact = [...Array.from({ length: 9 }, (_x, i) => item(i)), { area: "readiness", code: "readiness_cleared", subject: "permit_issued" }, { area: "readiness", code: "readiness_cleared", subject: "permit_issued" }];
+    const ap = live("owner_admin", { changeOrders: ORDERS([ver({ returnFiles: [{ id: "f1", method: "pdf_returned", createdAt: AT }] })], impact) }, { ui: { ...NO_UI, sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: null } } });
+    expect(rowsOf(ap, "pgApImpact").map((r) => r.t)).toEqual(["Materials: check the order against the new lines.", "Readiness: re-check the permit issued line before sign-off."]);
   });
 });

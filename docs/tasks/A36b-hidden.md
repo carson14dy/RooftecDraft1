@@ -9,7 +9,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Tier | L (money, roles). |
 | Goal | Record a hidden condition with its photos, show the Owner and crew its state, and let Owner or Admin upload the signed change-order form. Apply stays off on a practice copy. No price is ever shown for a hidden condition. |
 | Branch | `claude/a36b-hidden`. PR 217, based on main after PR 216 (part 3) merged. |
-| Files | New: `app/pages/project/production/hc-data.ts`, `hc-bag.ts`, `hc-save.ts`, `co-apply.ts`, `co-apply-save.ts`; `app/sample/production-design.ts` (sample board, `@ts-nocheck`). Edited: `app/pages/project/production/bag.ts`, `co-bag.ts`, `co-save.ts`, `co-data.ts`, `data.ts`, `ui.ts`, `Production.tsx`, `words.ts`; `tools/port/port.mjs` (`REWRITTEN`, line 344); tests `rewritten-logic`, `shell-bag`, `kit-design`, `repin-text-nodes`, `sample-addresses`, `signin-logic`. Deleted: `app/ui/legacy/Project-Production.logic.ts`. Tests new: `tests/unit/a36b-hidden-apply-bag.test.ts`, `tests/e2e/a36b-hidden-apply.spec.ts`. Port report `docs/tasks/A1b-port-report.md` is updated on the code branch (30 to 29 files, legacy 29 to 28) and is not edited in this lane. |
+| Files | New: `app/pages/project/production/hc-data.ts`, `hc-bag.ts`, `hc-save.ts`, `co-apply.ts`, `co-apply-save.ts`; `app/sample/production-design.ts` (sample board, `@ts-nocheck`). Edited: `app/pages/project/production/bag.ts`, `co-bag.ts`, `co-save.ts`, `co-data.ts`, `data.ts`, `ui.ts`, `Production.tsx`, `words.ts`; `tools/port/port.mjs` (`REWRITTEN`, line 344); tests `rewritten-logic`, `shell-bag`, `kit-design`, `repin-text-nodes`, `sample-addresses`, `signin-logic`. Deleted: `app/ui/legacy/Project-Production.logic.ts`. Tests new: `tests/unit/a36b-hidden-apply-bag.test.ts`, `tests/e2e/a36b-hidden-apply.spec.ts`. Port report `docs/tasks/A1b-port-report.md` is updated (30 to 29 files, legacy 29 to 28), matching `node tools/port/port.mjs --report`. |
 | Migration | None. Migration 026 unchanged. |
 | Effort | Not measured |
 | Wall clock | Not measured |
@@ -34,6 +34,8 @@ Measured before review (round 1 not yet run):
 
 Checks after review round 1 fixes (final code): `npm run typecheck` clean; `npm test` 318 files, 6,009 passed; `words:check` 7,542 keys in each language; `port:check` 130 files match; unit a36b-hidden-apply-bag 21/21; e2e on a private PostgreSQL 16 (`BETTER_AUTH_URL=http://127.0.0.1:3100`, pinned `ROOFTEC_DB_LOGIN_SECRET`, `--workers=1`, `--trace off`): a36b-hidden-apply, a36b-change-orders, a36a-1-production and a36a-2-permit-site 26/26 (the Owner flow ends with Apply off, the version still approved or issued, the contract total unchanged at $9,250.00; the GC links the one photo he chose); pixel gate Production 1440 and 390 0 different pixels (local browser); Production canvas checks 8 passed, 2 skipped (design detectors). The impact-tile e2e for an applied change order is gone because nothing can be applied on a practice copy; unit tests cover the tile logic.
 
+Checks after review round 2 fixes (final code): `npm test` 318 files, 6,013 passed; `npm run typecheck` clean; `words:check` 7,546 keys in each language; `port:check` 130 files match; unit a36b-hidden-apply-bag, a36b-change-orders-bag, words-screens and a36a-1-production-bag 107 passed; e2e a36b-hidden-apply 4/4 and a36b-change-orders 5/5 on a private PostgreSQL 16; pixel gate Production 1440 and 390 0 different pixels (local browser). In Español "soft decking" reads "tablero blando" (the existing `crew.soft-decking` row).
+
 ## Defects
 - Review round 1, A: Apply was live; fixed to off on a practice copy.
 - Review round 1, C: photos were auto-attached; fixed to a picker, none preselected.
@@ -41,6 +43,8 @@ Checks after review round 1 fixes (final code): `npm run typecheck` clean; `npm 
 
 ## Review
 - Round 1: A fix needed (Apply live to off); B recorded as open; C fix needed (auto-attached photos to picker); D OK (impact tiles).
+- Round 2 (adversarial, browser): no blocker; Apply unreachable, picker honest, no amount to the General contractor, widths clean, build, sample build and sample smoke (798/798) pass. Fix needed: Spanish wording (banner, hidden-condition names, PG-83 prefill, the General contractor's note) and the Apply sheet's repeated materials line.
+- Round 3 (spec, records, port rules): no blocker. Fix needed: these records (the port-report line, rounds 2 and 3, open items).
 
 ## Exit lines
 Not measured beyond the checks above.
@@ -56,6 +60,8 @@ Not measured beyond the checks above.
 - The server's accept route has no practice-copy gate.
 - The sample board is the design logic verbatim; A50b-B3b pattern not followed.
 - PRC-10 and C14 unset (Carson).
-- Español not exercised in a browser for part 4.
+- Bare one-word rows translate a typed note that equals them exactly; the words guard checks only rows with placeholders.
+- Production has only the Owner pixel case (1440, 390), as A36a shipped it; role-view and first-use pixel cases not built; canvas checks 8 of 10 (2 design detectors need an outside tool).
+- "Change order life end to end" is tested up to Apply, which is off on a practice copy.
 - "Approved" and "valid until" lines not drawn.
 - Apply's "schedule after it" lists the server's invoice code only.

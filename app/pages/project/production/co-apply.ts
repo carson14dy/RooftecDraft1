@@ -47,6 +47,9 @@ const IMPACT: Record<string, (i: ImpactItemView) => string> = {
 const AREA_WORD: Record<string, () => string> = { materials: () => t("Materials"), crew: () => t("Crew"), dates: () => t("Dates"), readiness: () => t("Readiness"), invoices: () => t("Invoices") };
 const impactLine = (i: ImpactItemView): string => IMPACT[i.code]?.(i) ?? (i.area === "materials" ? t("Materials: check the order against the new lines.") : tp("{1}: check it against the new change order.", AREA_WORD[i.area]?.() ?? i.area));
 
+/** One row for each distinct line: the server lists one item for each thing that moves, and "Materials: check the order against the new lines." is the same line nine times. */
+const lines = (list: ImpactItemView[]): Array<{ t: string }> => [...new Set(list.map(impactLine))].map((x) => ({ t: x }));
+
 export interface ApplySheets {
   bag: Bag;
   shp: Record<string, boolean>;
@@ -72,9 +75,9 @@ export function applySheets(c: { money: (c: string | null | undefined) => string
     pgApH: ver ? tp("Apply change order v{1} · {2}", n, c.jn) : "",
     pgApVer: ver ? (base === null ? tp("Change order v{1}", n) : tp("Change order v{1}, amends v{2}", n, base)) : "",
     pgApOld: ver ? c.money(ver.oldTotal) : "", pgApChg: ver ? c.signed(ver.change) : "", pgApNew: ver ? c.money(ver.newTotal) : "",
-    pgApSched: items.filter((i) => i.area === "invoices").map((i) => ({ t: impactLine(i) })),
+    pgApSched: lines(items.filter((i) => i.area === "invoices")),
     pgApUntil: !a ? "" : a.state === "loading" ? t("Reading the change order…") : a.state === "failed" ? a.message : a.until ? tp("Price valid until {1}, set when it was approved.", dayText(a.until)) : t("No valid-until date on this version."),
-    pgApImpact: items.filter((i) => i.area !== "invoices").map((i) => ({ t: impactLine(i) })),
+    pgApImpact: lines(items.filter((i) => i.area !== "invoices")),
     pgApBlocks: blocks.map((x) => ({ t: x })), pgApBlocked: sheet === "ap" && blocks.length > 0, pgApOff: true,
     pgApLabel: ui.busy ? t("Applying…") : t("Apply"), pgApSave: act.save,
     // The generated page's file input is shared by the sheets that take a file; PG-85's is this one.

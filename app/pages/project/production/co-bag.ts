@@ -15,7 +15,7 @@ import { applyCard } from "./co-apply";
 import { lineCount, requestOf } from "./co-save";
 import type { PageData } from "./data";
 import type { Actions, ApprState, UiState } from "./ui";
-import { t, tp } from "./words";
+import { sentences, t, tp } from "./words";
 
 export interface CoCtx {
   role: MemberRole;
@@ -205,12 +205,13 @@ export function changeOrders(c: CoCtx): CoParts {
   const agreement = rdy?.facts.find((f) => f.line === "agreement");
   const executed = owner ? !ordBody || ordBody.root !== null : !(agreement && agreement.status !== "ready");
   const mayStart = c.writes && (owner || gc) && !!reqBody && executed;
-  const note = [
+  // Each sentence is its own text segment, so each has its own row in the person's language (the shell turns one segment at a time).
+  const note = sentences([
     reqBody && items.length === 0 ? t("No change request or change order on this job yet.") : "",
     gc && mayStart ? t("You enter the scope, quantities and costs. The Owner sets the customer price, approves and applies it.") : "",
     !owner && !gc && reqBody ? t("The General contractor, the Owner or an Admin starts a change order. You read it here.") : "",
     owner && ordBody && !ordBody.root ? t("A change order needs an executed agreement.") : "",
-  ].filter(Boolean).join(" ");
+  ]);
 
   // ---- PG-83: a change request (scope, quantities and costs; no price)
   const n = lineCount(F);

@@ -40,6 +40,8 @@ export interface ProductionInput {
   me?: { userId: string; name: string } | null;
   /** The shell's own values (sh* keys). */
   office?: Bag;
+  /** The viewer's words, for text the page writes into a field (a prefill): English as written turned into his language. Absent in English. */
+  tr?: (english: string) => string;
 }
 
 // ---------- the quiet bag: every key of the page with its quiet value ----------
@@ -439,7 +441,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const REASON_OPTS: Array<[string, string]> = [["weather", t("Weather")], ["crew", t("Crew")], ["materials", t("Materials")], ["customer", t("Customer")]];
   const ps = permitSite({ role, jn, data, me, online, act, ui, today, installHead, installWhen, stateWord, dayOf, opts, inF });
   const co = changeOrders({ role, jobId, jn, data, me, online, act, ui, writes, hidden: !!currentHidden(data.hidden), dayOf, stateWord, opts, inF, tabHref });
-  const hc = hiddenCondition({ role, jn, zone, data, ui, act, mayStart: co.bag.pgCoPrep === true, opts, inF });
+  const hc = hiddenCondition({ role, jn, zone, data, ui, act, mayStart: co.bag.pgCoPrep === true, opts, inF, tr: i.tr });
   const ap = applySheets({ money, signed, data, ui, act, jn, dayOf, opts });
   const tiles = impactTiles({ role, data, act, tabHref, mayOpen });
   const sheets: Bag = {

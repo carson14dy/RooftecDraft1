@@ -10,6 +10,8 @@ import { newKey } from "../../../lib/api";
 import { type MemberRole, useViewer } from "../../../lib/viewer";
 import { useOnline } from "../../../shell/hooks";
 import { todayIn } from "../../../shell/ProjectFrame";
+import { loadWords } from "../../../shell/words";
+import type { Words } from "../../../lib/words";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Production";
 import type { Bag } from "../../../ui/runtime";
 import { keyFor, type KeyBook } from "../materials/actions";
@@ -53,6 +55,17 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
   const { data, reload } = useProductionData(jobId, role);
   const viewer = useViewer();
   const me = useMemo(() => (viewer.userId ? { userId: viewer.userId, name: viewer.name } : null), [viewer.userId, viewer.name]);
+  // The words the page writes into a field (the prefill of a change request) are in the viewer's language: the same word files and changed words the shell walks with. English needs none.
+  const [words, setWords] = useState<Words | null>(null);
+  useEffect(() => {
+    if (viewer.language !== "es" || !viewer.companyId) return setWords(null);
+    let live = true;
+    loadWords(viewer.companyId).then((w) => live && setWords(w), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [viewer.language, viewer.companyId]);
+  const tr = useMemo(() => (words && viewer.language === "es" ? (x: string) => words.translate(x, "es") : undefined), [words, viewer.language]);
   // The clock is read only after mount, so the server's render and the first client render match.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -269,7 +282,7 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
     }),
     [navigate, reload, say, today, jobId, role, me, settle],
   );
-  const v = useMemo(() => productionBag({ jobId, role, timeZone, data, now, online, act, ui, me, office }), [jobId, role, timeZone, data, now, online, act, ui, me, office]);
+  const v = useMemo(() => productionBag({ jobId, role, timeZone, data, now, online, act, ui, me, office, tr }), [jobId, role, timeZone, data, now, online, act, ui, me, office, tr]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
   const sheetKey = ui.sheet;

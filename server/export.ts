@@ -199,7 +199,7 @@ const TABLES: TableSpec[] = [
             acceptance_evidence_id, hold_released_at, hold_release_kind, hold_override_reason, hold_released_by, work_commenced_at,
             cancellation_sent_at, cancellation_received_at, cancellation_method, cancellation_postmark_unreadable, cancellation_note, cancellation_file_id,
             to_char(refund_due_by, 'YYYY-MM-DD') as refund_due_by, cancelled_by, cancelled_at, cancelled_xact, void_reason, voided_by, voided_at,
-            revision, created_at, updated_at
+            revision, created_at, updated_at, storm_answer, insurance_answer
           from agreement order by created_at, id`,
   },
   {

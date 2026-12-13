@@ -26,7 +26,7 @@ const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")
 const SHA = "ab12cd34" + "0".repeat(56);
 const head = { id: JOB, jobNumber: "P-2001", status: "open", revision: 3, work_type: "replacement", lead_source: "referral", address_line: "700 Dash Test Ave", unit: null, city: "Sioux Falls" };
 const overview = { step: { id: "agreement", label: "Agreement", accountable: { id: "u1", name: "Wren Tester" }, due: { text: "Collect the signatures", on: "2026-12-20" } }, sections: [], funding: "cash" } as never;
-const LEVELS: Record<string, string> = { measure: "full", quote: "full", agreement: "full", payments: "full", materials: "full", production: "full", closeout: "full" };
+const LEVELS: Record<string, string> = { measure: "full", quote: "full", agreement: "full", payments: "full", materials: "full", production: "full", closeout: "full", pipeline: "full" };
 
 const company = { companyPhone: "605-555-0100", legalName: "Dash Test Roofing LLC", legalAddress: "1 Test Way, Sioux Falls, SD", cityLicenseNo: "not set", exciseLicenseNo: "not set", notSet: ["cityLicenseNo", "exciseLicenseNo"], timeZone: "America/Chicago", timeZoneMatches: true };
 const contact = (n: number, name: string, role = "owner", eRecords: { sms: string | null; email: string | null } = { sms: null, email: null }) => ({
@@ -55,7 +55,7 @@ const agreement = (o: Record<string, unknown> = {}) => ({
 const read_ = (o: Record<string, unknown> = {}, ag: Record<string, unknown> | null = agreement()): AgreementPage =>
   ({ project: { id: JOB, addressLine: "700 Dash Test Ave", unit: null, city: "Sioux Falls" }, can: { manage: true, send: true, payment: true, attach: true }, salesLanguage: "en", rulesPack: { version: "synthetic-1", counsel: "pending", line: "x", sha256: SHA }, company, eligibleVersions: eligible, contacts,
     members: [{ userId: "u1", name: "Wren Tester" }, { userId: "u2", name: "Sam Tester" }], today: "2026-12-10", agreement: ag, history: [], orderGate: { allowed: false, releaseAt: "x", reasons: [] }, payments: null, ...o }) as never;
-const data = (p: AgreementPage | PageData["agreement"], over: Partial<PageData> = {}): PageData => ({ head, overview, agreement: p, company: { name: "Dash Test Roofing", legal_name: "Dash Test Roofing LLC", legal_address: "1 Test Way", city_license_no: null, excise_license_no: null, revision: 2 }, levels: LEVELS, ...over }) as never;
+const data = (p: AgreementPage | PageData["agreement"], over: Partial<PageData> = {}): PageData => ({ head, overview, agreement: p, company: { name: "Dash Test Roofing", legal_name: "Dash Test Roofing LLC", legal_address: "1 Test Way", city_license_no: null, excise_license_no: null, revision: 2 }, deliveries: { deliveries: [] }, levels: LEVELS, ...over }) as never;
 const input = (d: PageData, over: Partial<AgreementInput> = {}): AgreementInput => ({ jobId: JOB, role: "owner_admin", data: d, now: new Date("2026-12-10T16:00:00Z"), ui: NO_UI, act: NO_ACTIONS, ...over });
 const bagOf = (d: PageData, over: Partial<AgreementInput> = {}) => agreementBag(input(d, over));
 const text = (b: Record<string, unknown>) => JSON.stringify(b, (_k, v) => (typeof v === "function" ? undefined : v));
@@ -102,7 +102,7 @@ describe("the Agreement bag's keys", () => {
 });
 
 describe("fixed job sentences and sample data never show", () => {
-  const SENTENCES = [/acknowledgments:? 2 of 2/i, /quote v3/i, /windows have ended/i, /No cancellation recorded/, /Pat Lindgren|Sam Lindgren|Carson DeYoung|Gabe/, /Nov 1[0-9], 2:10/, /Nov 30, 2026/, /\/l#/, /customer-link/i, /Signing page/];
+  const SENTENCES = [/acknowledgments:? 2 of 2/i, /quote v3/i, /Both cancellation windows have ended\./, /No cancellation recorded\. Both/, /Pat Lindgren|Sam Lindgren|Carson DeYoung|Gabe/, /Nov 1[0-9], 2:10/, /Nov 30, 2026/, /\/l#/, /customer-link/i, /Signing page/];
   const states: Array<[string, PageData, Partial<AgreementInput>]> = [
     ["no version", data(read_({ eligibleVersions: [] }, null)), {}], ["none", data(read_({}, null)), {}], ["approved", approved(), {}], ["executed", executed(), {}],
     ["cancelled", data(read_({}, agreement({ state: "cancelled", shown: "cancelled" }))), {}], ["voided", data(read_({}, agreement({ state: "voided", shown: "voided", voided: { reason: "Wrong.", by: "u1", name: null, at: null } }))), {}],
@@ -111,15 +111,17 @@ describe("fixed job sentences and sample data never show", () => {
   it("keeps every region that holds a sentence about the design's job off, in every state", () => {
     for (const [name, d, over] of states) {
       const b = bagOf(d, over);
-      for (const k of ["pgOn", "pgXOn", "pgRelMain", "pg41CanOn", "pgCanOwner", "pgCanSales", "pgCanDone", "pgOvrOn", "pgSendOn", "pgSamOn", "pgCustOn", "pgDelReady", "pgDelFirst", "pgDelLoading", "pgDelUnavail", "pgAsOf", "pgWordOn", "pgPrepQuote", "pgIdRail"]) expect(b[k], `${name} ${k}`).toBe(false);
-      for (const re of SENTENCES) expect(html(b), `${name} ${re}`).not.toMatch(re);
+      // A33d1 turned the data-driven executed cards on (pgXOn, pg41CanOn, the delivery log); the design's first pass and its sample-only regions stay off (tests/unit/a33d-agreement-bag.test.ts).
+      for (const k of ["pgOn", "pgRelMain", "pgCanOwner", "pgCanSales", "pgCanDone", "pgOvrOn", "pgSamOn", "pgCustOn", "pgDelFirst", "pgAsOf", "pgWordOn", "pgPrepQuote", "pgIdRail"]) expect(b[k], `${name} ${k}`).toBe(false);
+      // The page's own live count of acknowledgments ("acknowledgments 2 of 2" on an executed job whose signers both acknowledged) is true there; the sample sentence is not.
+      for (const re of SENTENCES) if (!(re.source.startsWith("acknowledgments") && (name === "executed" || name === "cancelled"))) expect(html(b), `${name} ${re}`).not.toMatch(re);
       expect(html(b), name).not.toMatch(/P-10\d\d/);
     }
   });
 
   it("holds none of the design's sample names or job numbers in its own files", () => {
     const sentinels = sampleSentinels(read("fixtures/canvas/registry.ts")) as string[];
-    const files = ["bag", "data", "ui", "words", "repin-keys"].map((f) => read(`app/pages/project/agreement/${f}.ts`)).join("\n") + (existsSync(new URL("../../app/pages/project/agreement/Agreement.tsx", import.meta.url)) ? read("app/pages/project/agreement/Agreement.tsx") : "");
+    const files = ["bag", "data", "ui", "words", "repin-keys", "executed"].map((f) => read(`app/pages/project/agreement/${f}.ts`)).join("\n") + (existsSync(new URL("../../app/pages/project/agreement/Agreement.tsx", import.meta.url)) ? read("app/pages/project/agreement/Agreement.tsx") : "");
     expect(sentinels.filter((s) => files.includes(s))).toEqual([]);
     expect(files).not.toMatch(/P-10\d\d|customer-link|\/l#|signing_page/);
   });
@@ -304,9 +306,9 @@ describe("the cards, by state", () => {
     expect(out).not.toContain("Countersign and execute…");
   });
 
-  it("cancelled: the page says so and the cancellation card is A33d's, so it stays off", () => {
+  it("cancelled: the page says so and the cancellation card draws the record", () => {
     const b = bagOf(data(read_({}, agreement({ state: "cancelled", shown: "cancelled", executed: { at: "Fri Dec 11, 2:10 pm", by: "u1", name: "Wren Tester" } }))));
-    expect(b).toMatchObject({ pgRecPill: "Cancelled", pgRecPillCls: "kit-pill is-failed", pg41Lock: true, pg41CanOn: false, pgVoidOn: false, pg41ExOn: false });
+    expect(b).toMatchObject({ pgRecPill: "Cancelled", pgRecPillCls: "kit-pill is-failed", pg41Lock: true, pg41CanOn: true, pgVoidOn: false, pg41ExOn: false });
     expect(b.pgFind).toBe("Cancelled by the customer: orders are blocked for good.");
   });
 
@@ -481,7 +483,8 @@ describe("the sheets' keys", () => {
 
 describe("the page's words", () => {
   it("has every fixed sentence this page writes in both word files, with the same markers", () => {
-    const files = ["bag", "data", "ui", "repin-keys"].map((f) => `app/pages/project/agreement/${f}.ts`);
+    const files = ["bag", "data", "ui", "repin-keys", "executed"].map((f) => `app/pages/project/agreement/${f}.ts`);
+    files.push("app/pages/project/agreement/Send.tsx");
     if (existsSync(new URL("../../app/pages/project/agreement/Agreement.tsx", import.meta.url))) files.push("app/pages/project/agreement/Agreement.tsx");
     if (existsSync(new URL("../../app/pages/project/agreement/save.ts", import.meta.url))) files.push("app/pages/project/agreement/save.ts");
     const found = new Set<string>();

@@ -5,15 +5,19 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import { syncModal, trapTab } from "../../../kit/Sheet";
-import { newKey } from "../../../lib/api";
+import { api, newKey } from "../../../lib/api";
 import type { MemberRole } from "../../../lib/viewer";
 import { useOnline } from "../../../shell/hooks";
-import { todayIn } from "../../../shell/ProjectFrame";
+import { RetireDialog, type RetireResult, todayIn } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Agreement";
 import type { Bag } from "../../../ui/runtime";
+import { retireJob, type JobHead as RetireHead } from "../overview/data";
+import { RETIRE_REASONS } from "../overview/bag";
 import { type Actions, agreementBag, NO_UI, type UiState } from "./bag";
 import { useAgreementData } from "./data";
-import { type FileLike, type Outcome, planSheet, runPreview, runSheet } from "./save";
+import { type FileLike, type HandoffOutcome, type Outcome, planSheet, runApprove, runHandoff, runMarkSent, runPreview, runSheet } from "./save";
+import { SendPanel } from "./Send";
+import type { HandedMsg } from "./ui";
 import { t } from "./words";
 
 // The company identity (P-60) is the shell's own sheet and the void's reason (K6) the shell's reason dialog: both are generated blocks (app/ui/generated/_shell) that also hold the design's sample text for other
@@ -42,7 +46,9 @@ const ReasonSheet = lazy(() =>
 );
 
 /** The heading each sheet puts focus on when it opens. */
-const FOCUS: Record<string, string> = { p50: "pg-50-h", p51: "pg-51-h", p52: "pg-52-h", p53: "pg-53-h", p54: "pg-54-h", p55: "pg-55-h", void: "kit-sheet-k-h", co: "kit-sheet-s-h" };
+const FOCUS: Record<string, string> = {
+  p50: "pg-50-h", p51: "pg-51-h", p52: "pg-52-h", p53: "pg-53-h", p54: "pg-54-h", p55: "pg-55-h", ovr: "pg-56-h", can: "pg-57-h", void: "kit-sheet-k-h", fail: "kit-sheet-k-h", earlier: "kit-sheet-k-h", revoke: "kit-sheet-k-h", co: "kit-sheet-s-h",
+};
 /** The first field of a refused sheet that has a problem gets focus: the generated field ids, by field. */
 const FIELD_ID = (k: string): string => (k.startsWith("route:") ? "pg-f-route0" : k === "text" ? "kit-f-text" : /^(dname|legal|laddr|phone|email|lic1|lic2)$/.test(k) ? "kit-f-" + k : "pg-f-" + k);
 
@@ -73,6 +79,14 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
   const say = useCallback((text: string) => toastRef.current?.show(text, null), []);
   const dataRef = useRef(data);
   dataRef.current = data;
+  // The delivery log: what a hand-off returned (shown once, never stored), the Send form, the Retire dialog, and one write at a time for the log's own buttons.
+  const [shown, setShown] = useState<Record<string, HandedMsg>>({});
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const [sending, setSending] = useState(false);
+  const [retiring, setRetiring] = useState(false);
+  const rowBusy = useRef(false);
+  const requeueKeys = useRef<Record<string, string>>({});
 
   // Another job: nothing of the last one stays (an open sheet, typed text, the file, the key of an unfinished write).
   const lastJob = useRef(jobId);
@@ -82,6 +96,10 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
     key.current = newKey();
     file.current = null;
     setUi(NO_UI);
+    setShown({});
+    setSending(false);
+    setRetiring(false);
+    requeueKeys.current = {};
   }, [jobId]);
 
   const finish = useCallback(
@@ -109,11 +127,13 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
       if (cur.busy || !page || !now) return;
       const today = todayIn(now, page.company.timeZone);
       const company = typeof d.company === "string" ? null : d.company;
-      const env = { ui: as === "attach" ? { ...cur, sheet: "attach" as const, signer: over!.signer } : cur, page, company, file: as === "attach" ? over!.file : file.current, today, key: key.current };
+      const deliveries = typeof d.deliveries === "string" ? [] : d.deliveries.deliveries;
+      const env = { ui: as === "attach" ? { ...cur, sheet: "attach" as const, signer: over!.signer } : cur, page, company, file: as === "attach" ? over!.file : file.current, today, key: key.current, deliveries };
       const plan = planSheet(env, as === "preview" ? "preview" : "save");
       if (!plan.ok) {
         if (as === "attach") return say(plan.msg);
-        setUi((u) => ({ ...u, err: plan.err, msg: plan.msg }));
+        // The override sheet has no message line: a refusal that names no field is said under its one.
+        setUi((u) => ({ ...u, err: u.sheet === "ovr" && !plan.err.why ? { ...plan.err, why: plan.msg } : plan.err, msg: plan.msg }));
         const first = Object.keys(plan.err).find((k) => plan.err[k]);
         setTimeout(() => document.getElementById(first ? FIELD_ID(first) : "pg-refuse")?.focus(), 0);
         return;
@@ -126,6 +146,46 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
       void (as === "preview" ? runPreview((...x) => fetch(...x), plan).then((o) => setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" }))) : runSheet((...x) => fetch(...x), plan).then(finish));
     },
     [now, finish, reload, say],
+  );
+
+  /** One of the log's or the hold's own buttons: a write with no sheet (the release, another executed copy), planned and sent as a sheet's is, one at a time. */
+  const quick = useCallback(
+    (kind: "release" | "requeue", target = "") => {
+      const d = dataRef.current;
+      const page = typeof d.agreement === "string" ? null : d.agreement;
+      if (rowBusy.current || !page || !now) return;
+      const key2 = kind === "requeue" ? (requeueKeys.current[target] ??= newKey()) : "";
+      const deliveries = typeof d.deliveries === "string" ? [] : d.deliveries.deliveries;
+      const plan = planSheet({ ui: { sheet: kind, f: {}, signer: "", sigId: "", target }, page, company: null, file: null, today: todayIn(now, page.company.timeZone), key: key2, deliveries });
+      if (!plan.ok) return say(plan.msg);
+      rowBusy.current = true;
+      void runSheet((...x) => fetch(...x), plan)
+        .then((o) => {
+          if (o.done) delete requeueKeys.current[target];
+          say(o.done ? o.notice : (o.msg ?? ""));
+          if (o.done || o.reload) reload();
+        })
+        .finally(() => (rowBusy.current = false));
+    },
+    [now, reload, say],
+  );
+  /** A step of one delivery (approve, hand off, mark sent): one at a time, and the page reads again after it. */
+  const step = useCallback(
+    (id: string, what: "approve" | "handoff" | "sent") => {
+      const d = dataRef.current;
+      const row = typeof d.deliveries === "string" ? undefined : d.deliveries.deliveries.find((x) => x.id === id);
+      if (rowBusy.current || !row) return;
+      rowBusy.current = true;
+      const run: Promise<HandoffOutcome> = what === "approve" ? runApprove((...x) => fetch(...x), id) : what === "sent" ? runMarkSent((...x) => fetch(...x), row) : runHandoff((...x) => fetch(...x), id);
+      void run
+        .then((o) => {
+          if (o.shown) setShown((cur) => ({ ...cur, [id]: { message: o.shown!.message, uri: o.shown!.uri, copied: false } }));
+          say(o.done ? o.notice : (o.msg ?? ""));
+          if (o.done || o.reload) reload();
+        })
+        .finally(() => (rowBusy.current = false));
+    },
+    [reload, say],
   );
 
   const act: Actions = useMemo(
@@ -166,13 +226,31 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
         };
         input.click();
       },
+      release: () => quick("release"),
+      approve: (id) => step(id, "approve"),
+      handoff: (id) => step(id, "handoff"),
+      markSent: (id) => step(id, "sent"),
+      requeue: (id) => quick("requeue", id),
+      // The composed message is copied to the clipboard and opened in the person's own app (the sms: or mailto: address): the app sends nothing.
+      copyMessage: (id) => {
+        const m = shownRef.current[id];
+        if (!m) return;
+        void Promise.resolve(navigator.clipboard?.writeText(m.message)).catch(() => {});
+        setShown((cur) => (cur[id] ? { ...cur, [id]: { ...cur[id]!, copied: true } } : cur));
+      },
+      openMessage: (id) => {
+        const m = shownRef.current[id];
+        if (m?.uri) window.location.href = m.uri;
+      },
+      openSend: () => setSending(true),
+      openRetire: () => setRetiring(true),
       clearRefuse: () => setUi((u) => ({ ...u, refuse: "" })),
       notice: say,
     }),
-    [navigate, reload, send, say],
+    [navigate, reload, send, say, quick, step],
   );
 
-  const v = useMemo(() => agreementBag({ jobId, role, data, now, ui, act, online, office }), [jobId, role, data, now, ui, act, online, office]);
+  const v = useMemo(() => agreementBag({ jobId, role, data, now, ui, act, online, office, shown }), [jobId, role, data, now, ui, act, online, office, shown]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
   const sheet = ui.sheet;
@@ -204,6 +282,22 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
   };
 
   const waiting = data.agreement === "loading" && data.head !== "loading";
+  const headRow = typeof data.head === "string" ? null : data.head;
+  const agreementRead = typeof data.agreement === "string" ? null : data.agreement;
+  // Move to Lost & Dead is the job's own retire (POST /api/projects/:id/retire), asked for with the shared Retire dialog.
+  const retire = async (reason: string, revision: number): Promise<RetireResult> => {
+    const r = await retireJob(jobId, reason, revision, fetch);
+    if (r.ok) return { kind: "ok" };
+    if (r.status === 409 && r.code === "stale_revision") return { kind: "stale", changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null };
+    return { kind: "refused", message: r.message };
+  };
+  const latest = async (): Promise<number | null> => {
+    try {
+      return (await api<RetireHead>("GET", `/api/projects/${jobId}`)).revision;
+    } catch {
+      return null;
+    }
+  };
   return (
     <div data-sh-words style={{ display: "contents" }}>
       {Page(v)}
@@ -211,6 +305,19 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
         <p className="kit-p" role="status">
           {t("Loading the agreement…")}
         </p>
+      ) : null}
+      {sending && agreementRead && now ? (
+        <SendPanel
+          page={agreementRead}
+          today={todayIn(now, agreementRead.company.timeZone)}
+          online={online}
+          onClose={() => setSending(false)}
+          onDone={(notice) => {
+            setSending(false);
+            say(notice);
+            reload();
+          }}
+        />
       ) : null}
       {host
         ? createPortal(
@@ -222,7 +329,23 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
                   <KitSheets v={v} />
                 </Suspense>
               ) : null}
-              {ui.sheet === "void" ? (
+              {retiring && headRow ? (
+                <RetireDialog
+                  jobNumber={headRow.jobNumber}
+                  reasons={RETIRE_REASONS}
+                  revision={headRow.revision}
+                  timeZone={agreementRead?.company.timeZone}
+                  retire={retire}
+                  latest={latest}
+                  onClose={() => setRetiring(false)}
+                  onDone={() => {
+                    setRetiring(false);
+                    say(t("The job was moved to Lost & Dead."));
+                    reload();
+                  }}
+                />
+              ) : null}
+              {ui.sheet === "void" || ui.sheet === "fail" || ui.sheet === "earlier" || ui.sheet === "revoke" ? (
                 <Suspense fallback={null}>
                   <ReasonSheet v={v} />
                 </Suspense>

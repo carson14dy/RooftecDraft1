@@ -6,7 +6,7 @@
 //   * Unknown is not zero: a window end, a refund day or a storm target the server sent as unknown reads "unknown" or "not set", with the reason.
 //   * The refund line is labelled provisional (C2) and the storm target reads "not set" until its constant is signed.
 //   * The General contractor reads the clocks and the hold with no amount and no control; Sales read them and have no control.
-import { formatShortDay, formatWeekdayDay } from "@rooftec/domain";
+import { formatShortDay, formatWeekdayDay, isMoneyPurpose } from "@rooftec/domain";
 
 import { settingChip } from "../../../kit/SettingChip";
 import { dayText, projectTabHref } from "../../../shell/ProjectFrame";
@@ -52,7 +52,7 @@ const clockOf = (a: AgreementBody | null, k: "sd" | "ftc" | "hold" | "refund"): 
 function endWord(c: ClockRow | null): { known: boolean; text: string } {
   if (c === null) return { known: false, text: t("unknown: not recorded") };
   const e = c.ends;
-  if (!e.known) return { known: false, text: tp("unknown: {1}", e.reason ?? t("no reason recorded")) };
+  if (!e.known) return { known: false, text: tp("unknown, because {1}", e.reason ?? t("no reason recorded")) };
   if ("day" in e) return { known: true, text: e.day };
   return e.text === null ? { known: false, text: t("unknown: no time recorded") } : { known: true, text: e.text };
 }
@@ -65,7 +65,7 @@ const HOLD_REASON: Record<string, string> = {
   oral_notice_missing: t("Oral notice not recorded before execution (S24)"),
   acknowledgment_missing: t("Notice acknowledgment missing (S24)"),
   holiday_table_gap: t("A cancellation window is unknown: the holiday table (CLK-5) does not cover it"),
-  cancelled: t("Cancelled by the customer. Orders are blocked for good."),
+  cancelled: t("Cancelled by the customer: orders are blocked for good."),
 };
 function reasonWord(code: string, a: AgreementBody | null): string {
   if (code === "windows_open") return tp("Cancellation windows open: SD until {1}; FTC until {2}", endWord(clockOf(a, "sd")).text, ftcEnd(clockOf(a, "ftc")).text);
@@ -74,7 +74,7 @@ function reasonWord(code: string, a: AgreementBody | null): string {
 }
 
 const walked = (d: { day: string; kind: string; n: string | null }): string =>
-  d.kind === "business" ? tp("Day {1}, {2}", d.n ?? "?", formatShortDay(d.day)) : d.kind === "sunday" ? tp("{1}: Sunday, skipped", formatShortDay(d.day)) : d.kind === "holiday" ? tp("{1}: holiday, skipped", formatShortDay(d.day)) : tp("{1}: observed holiday, skipped (pending counsel)", formatShortDay(d.day));
+  d.kind === "business" ? tp("Business day {1}, {2}", d.n ?? "?", formatShortDay(d.day)) : d.kind === "sunday" ? tp("{1}: Sunday, skipped", formatShortDay(d.day)) : d.kind === "holiday" ? tp("{1}: holiday, skipped", formatShortDay(d.day)) : tp("{1}: observed holiday, skipped (pending counsel)", formatShortDay(d.day));
 
 const mailGraceSet = (a: AgreementBody | null): boolean => typeof clockOf(a, "hold")?.rule.mailGraceHours === "string";
 
@@ -120,15 +120,15 @@ export function holdKeys(c: Ctx): Bag {
   const rows: Array<{ k: string; v: string }> = !live || !executed ? [] : [
     { k: t("Agreement executed"), v: at(live.executed?.at) },
     { k: t("Required notices"), v: live.oralNotice ? tp("Oral notice recorded; acknowledgments {1} of {2}", nAck, signers.length) : tp("Oral notice not recorded; acknowledgments {1} of {2}", nAck, signers.length) },
-    { k: t("SD right to cancel"), v: tp("ends {1} · {2}", endWord(sd).text, sd?.rule.elapsedHours ? tp("{1} elapsed hours", sd.rule.elapsedHours) : t("unknown (CLK-3)")) },
+    { k: t("SD right to cancel"), v: tp("the window ends {1} · {2}", endWord(sd).text, sd?.rule.elapsedHours ? tp("{1} elapsed hours", sd.rule.elapsedHours) : t("unknown (CLK-3)")) },
     {
       k: t("FTC cooling-off"),
-      v: tp("{1}; ends at {2}", (ftc?.rule.days ?? []).map(walked).join(" · ") || t("walked days not recorded"), ftcEnd(ftc).text),
+      v: tp("{1}; the window ends at {2}", (ftc?.rule.days ?? []).map(walked).join(" · ") || t("walked days not recorded"), ftcEnd(ftc).text),
     },
     {
       k: t("Order and dispatch hold"),
-      v: cancelled ? t("blocked for good: cancelled by the customer") : released ? tp("released {1}", at(rel?.at))
-        : endWord(hold).known ? tp("held until {1}", endWord(hold).text) : tp("held at least to {1}; release unknown (mail grace, CLK-6)", ftcEnd(ftc).text),
+      v: cancelled ? t("blocked for good: cancelled by the customer") : released ? tp("released at {1}", at(rel?.at))
+        : endWord(hold).known ? tp("kept held until {1}", endWord(hold).text) : tp("held at least to {1}; release unknown (mail grace, CLK-6)", ftcEnd(ftc).text),
     },
     {
       k: t("Owner override"),
@@ -145,12 +145,13 @@ export function holdKeys(c: Ctx): Bag {
     pgXChipCls: "kit-pill " + (released || status === "releasable" ? "is-sent" : cancelled ? "is-failed" : "is-draft"),
     pgXHasReasons: reasons.length > 0, pgXReasons: reasons.map((x) => ({ t: x })),
     pgXOrder: manage && !gc && !released && !cancelled, pgXOrderOff: status !== "releasable" || busy || !online, pgXOrderGo: act.release,
-    pgXMail: executed && !cancelled && !released,
+    pgXMail: executed && !cancelled && !released && !gc,
     pgXSales: !manage && !gc && !released && !cancelled && !!live, pgSalesHoldText: t("The Owner or an Admin orders materials once the hold is released."),
     pgXRel: released, pgXRelLine: tp("Hold released {1}; work commenced recorded.", at(rel?.at)),
-    pgXRelWhy: rel?.kind === "owner_override" ? tp("Released by an Owner override, {1}{2}.", who({ name: rel.name }), rel.overrideReason ? `: “${rel.overrideReason}”` : "") : t("Released at the computed release time."),
+    pgXRelWhy: rel?.kind === "owner_override" ? tp("Released by an Owner override, {1}{2}.", who({ name: rel.name }), rel.overrideReason ? `: “${rel.overrideReason.replace(/[.\s]+$/, "")}”` : "") : t("Released at the computed release time."),
     pgXMat: projectTabHref("materials", c.jobId),
-    pgXOvr: manage && !gc && st === "executed" && !released, pgXOvrOff: !canOverride || busy || !online, pgXOvrGo: () => act.open("ovr", { f: {} }), pgXOvrX: ui.sheet === "ovr" ? "true" : "false", pgXOvrText: overrideWhy,
+    // Absent, not held, until the server says the override may be offered; the walked days say when it opens.
+    pgXOvr: manage && !gc && st === "executed" && !released && canOverride, pgXOvrOff: busy || !online, pgXOvrGo: () => act.open("ovr", { f: {} }), pgXOvrX: ui.sheet === "ovr" ? "true" : "false", pgXOvrText: overrideWhy,
     pgXSmall: executed && live ? tp("Executed {1} · {2} · Times are local time ({3})", at(live.executed?.at), packLine, zone) : tp("{1} · Times are local time ({2})", packLine, zone),
     pgXClkOn: rows.length > 0, pgXClk: rows.map((r) => ({ k: r.k, v: r.v, btn: false, go: noop, aria: "" })),
     pgXClkNote: !executed && st !== "voided",
@@ -188,15 +189,14 @@ export function cancelKeys(c: Ctx): Bag {
   const timely = !can ? [] : can.timeliness.flatMap((x) => {
     if (!x) return [];
     const k = x.window === "sd_signing" ? t("SD right to cancel") : t("FTC cooling-off");
-    const v = !x.known ? tp("unknown: {1}", x.reason ?? t("no reason recorded"))
+    const v = !x.known ? tp("unknown, because {1}", x.reason ?? t("no reason recorded"))
       : (x.withinWindow ? t("inside the window") : t("after the window ended")) + ("because" in x && x.because === "postmark_unreadable" ? " " + t("(postmark unreadable, honoured as on time)") : "");
     return [{ k, v: `${v} · ${t("pending counsel")}` }];
   });
   // C2: the refund line, on the tenth business day, provisional; read from the one place the server computes it.
-  const prov = refund ? refund.provisional !== false : true;
   const refundLine = !can ? ""
-    : refund ? (refund.day.known ? tp("Refund due by {1}", refund.day.text) : tp("Refund due by: unknown ({1})", refund.day.reason)) + (prov ? ` · ${t("Provisional: counsel to confirm")}` : "")
-    : (can.refundDueBy.known ? tp("Refund due by {1}", can.refundDueBy.text) : tp("Refund due by: unknown ({1})", can.refundDueBy.reason)) + ` · ${t("Provisional: counsel to confirm")}`;
+    : refund ? (refund.day.known ? tp("Refund due by {1}", refund.day.text) : tp("Refund due by: unknown ({1})", String(refund.day.reason ?? t("no reason recorded")))) + ` · ${t("Provisional: counsel to confirm")}`
+    : (can.refundDueBy.known ? tp("Refund due by {1}", String("text" in can.refundDueBy ? can.refundDueBy.text : "")) : tp("Refund due by: unknown ({1})", String("reason" in can.refundDueBy ? can.refundDueBy.reason : ""))) + ` · ${t("Provisional: counsel to confirm")}`;
   const storm = !refund || refund.stormTarget === null ? []
     : [{ t: refund.stormTarget.known ? tp("Storm damage refund target: {1}", refund.stormTarget.text) : t("Storm damage refund target: not set (no signed constant)") }];
 
@@ -227,8 +227,7 @@ const PURPOSE: Record<string, string> = {
 const PILL: Record<string, string> = { sent: "kit-pill is-sent", failed: "kit-pill is-failed", suppressed: "kit-pill is-failed" };
 
 /** The Agreement page's own deliveries: quotes belong to the Quote page and money papers to the Payments page (T14). */
-export const MONEY = new Set(["quote", "invoice", "receipt", "credit_memo", "payment_reminder"]);
-export const isAgreementDelivery = (d: Pick<DeliveryView, "purpose">): boolean => !MONEY.has(d.purpose);
+export const isAgreementDelivery = (d: Pick<DeliveryView, "purpose">): boolean => d.purpose !== "quote" && !isMoneyPurpose(d.purpose);
 
 /** An executed copy that was suppressed or failed, with no later copy to the same signer: another can be queued (the old log's review F1). */
 export function canRequeue(d: DeliveryView, all: readonly DeliveryView[]): boolean {
@@ -260,21 +259,21 @@ export function deliveryKeys(c: Ctx, deliveries: unknown, shown: Readonly<Record
     const draft = d.status === "draft";
     const showMsg = !!msg && (handed || queued);
     const lines = [
-      d.created ? tp("Queued by {1}, {2}", who(d.created), momentText(d.created.at, zone)) : "",
-      d.handed ? tp("Handed to {1} by {2}, {3}", d.channel === "sms_carson_phone" ? t("Carson’s phone") : d.channel === "email_carson_mailbox" ? t("Carson’s mailbox") : t("the customer"), who(d.handed), momentText(d.handed.at, zone)) : "",
+      d.created ? tp("Queued for sending by {1}, {2}", who(d.created), momentText(d.created.at, zone)) : "",
+      d.handed ? tp("Handed to {1} by {2}, {3}", d.channel === "sms_carson_phone" ? t("Carson's phone") : d.channel === "email_carson_mailbox" ? t("Carson's mailbox") : t("the customer"), who(d.handed), momentText(d.handed.at, zone)) : "",
       d.status === "sent" && d.sentAt ? (d.outcome ? tp("Sent {1}, confirmed by {2}", momentText(d.sentAt, zone), who(d.outcome)) : tp("Sent {1}", momentText(d.sentAt, zone))) : "",
       d.status === "failed" ? tp("Failed: {1}", d.failedReason ?? t("no reason recorded")) : "",
     ].filter(Boolean);
     const files = d.files.map((f) => `${f.kind.replace(/_/g, " ")} ${f.sha256.slice(0, 8)}`).join(", ");
     const until = d.link?.revoked ? t("Link revoked") : d.link?.expiresOn ? tp("Link works until the end of {1}", dayText(d.link.expiresOn)) : "";
-    const prep = draft ? approveWord(d.purpose) : d.mode === "simulated" ? t("Record the simulated send") : electronic ? (d.channel === "sms_carson_phone" ? t("Prepare the text for Carson’s phone") : t("Prepare the email for Carson’s mailbox")) : t("Record the hand-over in person");
+    const prep = draft ? approveWord(d.purpose) : d.mode === "simulated" ? t("Record the simulated send") : electronic ? (d.channel === "sms_carson_phone" ? t("Prepare the text for Carson's phone") : t("Prepare the email for Carson's mailbox")) : t("Record the hand-over in person");
     return {
       label: tp("{1} to {2}", PURPOSE[d.purpose] ?? d.purpose, d.contactName),
       pill: PILL[d.status] ?? "kit-pill is-draft", status: (d.simulated ? `${t("Simulated")}: ` : "") + statusText(d),
       channel: d.channelText,
-      note: [d.recipient, n !== null ? tp("quote version {1}", n) : "", files ? tp("files {1}", files) : "", ...lines].filter(Boolean).join("; "),
+      note: [d.recipient, n !== null ? tp("for quote version {1}", n) : "", files ? tp("paper files {1}", files) : "", ...lines].filter(Boolean).join("; "),
       until,
-      step1: send && (draft || queued || (handed && showMsg)), shown: showMsg, body: msg?.message ?? "", offline: !online,
+      step1: send && (draft || queued || (handed && showMsg)), shown: showMsg, body: showMsg ? msg!.message : "", offline: !online,
       openIt: () => act.openMessage(d.id), openLabel: msg?.uri ? (msg.uri.startsWith("sms:") ? t("Open in Messages") : t("Open in Mail")) : t("Open"), copy: () => act.copyMessage(d.id), copied: !!msg?.copied,
       notShown: !showMsg && (draft || queued), prepare: () => (draft ? act.approve(d.id) : act.handoff(d.id)), prep,
       step2: send && handed, sent: () => act.markSent(d.id),

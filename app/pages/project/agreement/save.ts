@@ -410,6 +410,12 @@ const DONE: Record<string, () => string> = {
 
 /** Send a sheet's request (storing its file first) and say what happened. */
 export async function runSheet(f: Fetch, plan: Extract<Plan, { ok: true }>): Promise<Outcome> {
+  const out = await sendPlan(f, plan);
+  // The override sheet (PG-56) has no message line: whatever stops it (a refusal, a dropped connection, an unreadable answer) is said under its one field.
+  return plan.kind === "ovr" && !out.done && !out.err?.why ? { ...out, err: { ...(out.err ?? {}), why: out.msg ?? "" } } : out;
+}
+
+async function sendPlan(f: Fetch, plan: Extract<Plan, { ok: true }>): Promise<Outcome> {
   let fileId: string | null = null;
   if (plan.upload) {
     const up = await upload(f, plan.upload);

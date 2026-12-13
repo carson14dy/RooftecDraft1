@@ -431,7 +431,7 @@ function voidSheet(i: AgreementInput, busy: boolean, online: boolean): Bag {
     void: { title: t("Void the agreement"), label: t("Why it is voided"), confirm: t("Void"), hint: t("The voided agreement stays on file. Prepare a new one to go on."), close: t("Close the void sheet"), act: t("Voiding the agreement") },
     fail: { title: t("Mark failed"), label: t("What happened"), confirm: t("Mark failed"), hint: "", close: t("Close mark failed"), act: t("Marking the delivery failed") },
     earlier: { title: t("When was it sent?"), label: t("When it was sent"), confirm: t("Record"), hint: t("In the agreement’s time zone, like Dec 9, 1:55 pm."), close: t("Close when it was sent"), act: t("Recording when it was sent") },
-    revoke: { title: t("Withdraw the link"), label: t("Why the link is withdrawn"), confirm: t("Withdraw the link"), hint: t("The customer’s link stops working at once and shows that it was withdrawn."), close: t("Close withdraw the link"), act: t("Revoking the link") },
+    revoke: { title: t("Withdraw the link"), label: t("Why the link is withdrawn"), confirm: t("Withdraw the link"), hint: t("The customer's link stops working at once and shows that it was withdrawn."), close: t("Close withdraw the link"), act: t("Revoking the link") },
   };
   const ask = asks[ui.sheet];
   if (!ask) return {};

@@ -589,7 +589,7 @@ function returnSheet(i: PaymentsInput, F: Record<string, string>, busy: boolean,
   const text = F.text ?? "";
   const ask = { title: t("Return the proposed day"), label: t("Why it goes back to the General contractor"), confirm: t("Return"), hint: t("The day is not counted and the lien deadline does not move.") };
   return {
-    kitSheetK: true, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: t("Close return the proposed day"),
+    kitSheetK: true, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: t("Close the return sheet"),
     kitOn: { K6: true, P68: false }, kitR: reasonView(ask, { text }, () => noop), kitF: { text }, kitBad: { text: ui.err.reason ? "true" : "false" }, kitErr: { list: "", text: ui.err.reason ?? "" },
     kitIn: { text: (e: { target?: { value?: string } }) => act.field("text", (e?.target?.value ?? "").slice(0, 500)) }, kitMsg: ui.msg, kitStale: false,
     kitOffHold: busy || !online, kitOffLine: !online ? tp("{1} needs a connection. Nothing was saved.", t("Returning a work day")) : "", kitRConfirm: act.wdReturn,

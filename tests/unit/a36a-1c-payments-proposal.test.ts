@@ -171,7 +171,7 @@ describe("what a decision sends", () => {
 
 describe("the words", () => {
   it("holds every new sentence in both word files", () => {
-    for (const w of ["Proposed by the General contractor on {1}: {2}", "Return the proposed day", "Why it goes back to the General contractor", "Return", "Accepting a work day", "Returning a work day", "Close return the proposed day", "The day is not counted and the lien deadline does not move."]) {
+    for (const w of ["Proposed by the General contractor on {1}: {2}", "Return the proposed day", "Why it goes back to the General contractor", "Return", "Accepting a work day", "Returning a work day", "Close the return sheet", "The day is not counted and the lien deadline does not move."]) {
       const k = wordKey(w);
       expect((en as Record<string, string>)[k] === w || Object.values(en).includes(w), `en: ${w}`).toBe(true);
       if ((en as Record<string, string>)[k] === w) expect((es as Record<string, string>)[k], `es: ${w}`).toBeTruthy();

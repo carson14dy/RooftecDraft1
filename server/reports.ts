@@ -50,9 +50,12 @@ import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
  *     never used) }, not recorded when no photo is usable. medians (beside rows): the median across jobs of each timer, over the jobs where it
  *     is recorded, with how many jobs fed it; firstContact's in business minutes. None recorded: not recorded, never 0.
  *   A timer with no stored start or end, or an end before its start, reads "not recorded", never 0.
- * A48a part 3: GET /api/quality/draft-vs-measured (measurement.read): per job and per roof, the draft roof area (sum of section_draft_value roof_area)
+ * A48a part 3: GET /api/quality/draft-vs-measured (measurement.read): per job and per roof, the draft roof area (the latest section_draft_value roof_area row of each section, summed across sections)
  * against the measured one (sum of the live roof_area measurements), each with its label; the difference in square feet and percent only when both
  * are known. A studio import's own roof-area line is a separate "studio" source line. Internal: no customer document carries it.
+ *   - The latest draft row per section and kind is the one read, in the order the app's own reads use (server/measurements.ts: produced_at, created_at, id;
+ *     the table is append-only, so a re-run adds a row and the older one stops counting). The pitch is that latest pitch row.
+ *   - Roof sections are matched through the project's property, so two projects on one property share sections (a pilot-scale reading).
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -300,12 +303,15 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
   api.get("/quality/draft-vs-measured", route("measurement.read", async (_req, actor, c) => {
     const { rows } = await c.query<{
       project_id: string; job_number: number; section_id: string | null; name: string | null; excluded: boolean | null;
-      draft_area: string | null; draft_inferred: boolean | null; draft_pitches: string[] | null; measured_area: string | null; measured_entered: boolean | null;
+      draft_area: string | null; draft_inferred: boolean | null; draft_pitch: string | null; measured_area: string | null; measured_entered: boolean | null;
     }>(
       `select p.id as project_id, p.job_number, rs.id as section_id, rs.name, rs.excluded_from_scope as excluded,
-              (select sum(d.value)::text from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'roof_area') as draft_area,
-              (select bool_or(d.label = 'inferred') from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'roof_area') as draft_inferred,
-              (select array_agg(d.value::text) from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'pitch') as draft_pitches,
+              (select d.value::text from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'roof_area'
+                  order by d.produced_at desc, d.created_at desc, d.id desc limit 1) as draft_area,
+              (select d.label = 'inferred' from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'roof_area'
+                  order by d.produced_at desc, d.created_at desc, d.id desc limit 1) as draft_inferred,
+              (select d.value::text from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'pitch'
+                  order by d.produced_at desc, d.created_at desc, d.id desc limit 1) as draft_pitch,
               (select sum(m.value)::text from measurement m where m.company_id = $1 and m.section_id = rs.id and m.kind = 'roof_area' and not m.retracted
                   and not exists (select 1 from measurement n where n.company_id = $1 and n.supersedes_id = m.id)) as measured_area,
               (select bool_or(m.label = 'entered') from measurement m where m.company_id = $1 and m.section_id = rs.id and m.kind = 'roof_area' and not m.retracted
@@ -335,12 +341,11 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
       const j = jobs.get(r.project_id) ?? { jobId: r.project_id, jobNumber: formatJobNumber(r.job_number), roofs: [] };
       jobs.set(r.project_id, j);
       if (r.section_id === null) continue;
-      const pitches = [...new Set(r.draft_pitches ?? [])];
       j.roofs.push({
         sectionId: r.section_id,
         name: r.name,
         excluded: r.excluded,
-        draft: { roofAreaSqFt: r.draft_area, label: r.draft_area === null ? null : r.draft_inferred ? "inferred" : "draft", pitch: pitches.length === 1 ? pitches[0]! : null },
+        draft: { roofAreaSqFt: r.draft_area, label: r.draft_area === null ? null : r.draft_inferred ? "inferred" : "draft", pitch: r.draft_pitch },
         measured: { roofAreaSqFt: r.measured_area, label: r.measured_area === null ? null : r.measured_entered ? "entered" : "measured" },
         ...areaDifference(r.draft_area, r.measured_area),
         d: r.draft_area, m: r.measured_area, dl: r.draft_area === null ? null : r.draft_inferred ? "inferred" : "draft", ml: r.measured_area === null ? null : r.measured_entered ? "entered" : "measured",

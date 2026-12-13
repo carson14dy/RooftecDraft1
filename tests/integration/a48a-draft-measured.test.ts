@@ -17,8 +17,8 @@ describe.skipIf(!hasDatabase)("A48a part 3: draft against measured", () => {
   const built = {} as Record<"both" | "noDraft" | "noMeasured" | "twoDrafts" | "studio" | "deleted" | "other", { projectId: string; sections: Record<string, string> }>;
   const get = (m: Member | null) => w.request(m, "GET", "/api/quality/draft-vs-measured");
   const jobOf = (jobs: Job[], id: string) => jobs.find((j) => j.jobId === id)!;
-  const draft = (sectionId: string, kind: string, value: string, label: "draft" | "inferred" = "draft") =>
-    w.pool.query("insert into section_draft_value (company_id, section_id, kind, value, label, source, produced_at) select company_id, id, $2, $3, $4, 'synthetic draft', now() from roof_section where id = $1", [sectionId, kind, value, label]);
+  const draft = (sectionId: string, kind: string, value: string, label: "draft" | "inferred" = "draft", producedAgo = "0 days") =>
+    w.pool.query("insert into section_draft_value (company_id, section_id, kind, value, label, source, produced_at) select company_id, id, $2, $3, $4, 'synthetic draft', now() - $5::interval from roof_section where id = $1", [sectionId, kind, value, label, producedAgo]);
 
   beforeAll(async () => {
     w = await paymentApiWorld("a48adm");
@@ -47,6 +47,8 @@ describe.skipIf(!hasDatabase)("A48a part 3: draft against measured", () => {
     await draft(built.twoDrafts!.sections.A!, "roof_area", "500.00");
     await draft(built.twoDrafts!.sections.A!, "pitch", "5.00");
     await draft(built.twoDrafts!.sections.A!, "pitch", "6.00");
+    // Inserted last but produced a day earlier: the latest by produced_at still wins, not the latest insert.
+    await draft(built.twoDrafts!.sections.A!, "roof_area", "300.00", "inferred", "1 day");
     await draft(built.studio!.sections.A!, "roof_area", "2000.00");
     await draft(built.deleted!.sections.A!, "roof_area", "2000.00");
     await draft(built.other!.sections.A!, "roof_area", "2000.00");
@@ -99,11 +101,11 @@ describe.skipIf(!hasDatabase)("A48a part 3: draft against measured", () => {
     expect(nm.roofs[0]!.differencePercent).toBeNull();
   });
 
-  it("several draft rows on a roof are summed; a pitch is reported only where it is one value", async () => {
+  it("a re-run draft replaces the older one (latest produced_at per section and kind, not the sum); the pitch is the latest too", async () => {
     const j = jobOf((await get(w.ownerA)).body.jobs, built.twoDrafts!.projectId);
-    expect(j.roofs[0]!.draft).toEqual({ roofAreaSqFt: "900.00", label: "draft", pitch: null });
-    expect(j.differenceSqFt).toBe("100.00");
-    expect(j.differencePercent).toBe("11.1");
+    expect(j.roofs[0]!.draft).toEqual({ roofAreaSqFt: "500.00", label: "draft", pitch: "6.00" });
+    expect(j.differenceSqFt).toBe("500.00");
+    expect(j.differencePercent).toBe("100.0");
   });
 
   it("a studio import's own roof-area line is a second source line, kept apart from draft and measured", async () => {

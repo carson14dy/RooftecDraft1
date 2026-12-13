@@ -9,7 +9,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Tier | L (money, roles, schema-adjacent). |
 | Goal | A priced change order is written from an open, matching change request, in one transaction with its event. The changed-prices list is served with hidden costs withheld. |
 | Branch | `claude/a36b-pricing`. PR 215, stacked on PR 214. |
-| Files | `server/` quote-version route (`changeRequestId`, `rateOrigins` moved to module level, `versionChangedPrices`); the changed-prices route; `packages/domain/src/changed-prices.ts`; `app/shell/notice-labels.ts`; `public/words/en.json`, `public/words/es.json`; `tests/integration/a36b-pricing.test.ts`; `docs/changes/2026-12-13-a36b-pricing.md`; `docs/tasks/A36b-pricing.md`; `CURRENT_STATE.md`; `docs/brain-inbox/2026-12-13-a36b-pricing.md`. |
+| Files | `server/quotes.ts` quote-version route (`changeRequestId`, `rateOrigins` moved to module level, `versionChangedPrices`); `server/change-orders.ts` (the changed-prices route); `server/change-requests.ts` (`assertPriceable`, `recordPriced`, notices); `server/notifications.ts`; `packages/domain/src/changed-prices.ts`; `app/shell/notice-labels.ts`; `public/words/en.json`, `public/words/es.json`; `tests/integration/a36b-pricing.test.ts`; `docs/changes/2026-12-13-a36b-pricing.md`; `docs/tasks/A36b-pricing.md`; `CURRENT_STATE.md`; `docs/brain-inbox/2026-12-13-a36b-pricing.md`. |
 | Migration | None. Migration 026 unchanged. |
 | Effort | Not measured |
 | Wall clock | Not measured |
@@ -26,13 +26,13 @@ Measured:
 - `npm test`: 316 files, 5958 passed.
 - Integration, group 1: a15-sweeps, a36b-change-requests, t15-change-order-api, t15-change-order-sql: 76 passed.
 - Integration, group 2: a20a-notifications, a31a-quote-engine, a31a-screen-roles, t11-estimator, t12-quote-api, t12-review-api, t12-races, a14-roles: 110 passed.
-- a36b-pricing: 8/8 passed. a36b-pricing: 11/11 (adds the root-mismatch guard, two-key concurrency and the price-change message) (root mismatch and concurrency tests are being added).
+- a36b-pricing: 11/11 (with the root-mismatch guard, two-key pricing and the price-change message), 15 of 15 runs alone. It fails when another full suite shares the local cluster, which resets the shared database roles; run it alone.
 - Byte-identity: `git diff --exit-code` on migration 026, `fixtures/golden/fx10-change-order.json`, and the T15 change-order tests: exit 0.
 - Review round 1: passed. Nits: message wording; root-mismatch and concurrency tests; an unreachable cost-hiding branch.
 - CI: pending on PR 215.
 
 ## Defects
-- Review round 1 nits listed above. Their fixes are not yet measured.
+- Review round 1 nits fixed (message wording, root-mismatch and concurrency tests); round 2 passed with record nits, fixed.
 
 ## Exit lines
 None of rev 17 is touched beyond the change-order life. Not run end to end.

@@ -238,7 +238,7 @@ test("F6: an ungranted Estimator has no Overview tab and no dead crumbs; the own
   }
 });
 
-// A33d2: "F10: each project tab scrolls fully into its row when focused" was the old tab bar's rule (`ProjectTabs`, retired). Every job page is on the new frame now, whose "Job tabs" row
+// A33d2: "F10: each project tab scrolls fully into its row when focused" was the old tab bar's rule (the old tab bar component, retired). Every job page is on the new frame now, whose "Job tabs" row
 // clips its last tab at 390 px when focused (measured on the Quote page too: the Payments link's right edge 39 px past the row); that is the frame's own behaviour, listed as an open item in
 // docs/tasks/A33d.md "A33d2" and not changed here (the frame is generated from the design).
 

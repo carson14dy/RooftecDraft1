@@ -7,6 +7,7 @@ import { type Action, HttpError } from "./authorize";
 import { followUpPerson } from "./closeout";
 import { mergedStops } from "./deliveries";
 import { type Handler, idParam, oneOf, optionalText, text } from "./http";
+import { jobFacts, SALES_NOT_YOURS } from "./job-scope";
 import { getProjectRef } from "./measurements";
 
 /**
@@ -40,6 +41,15 @@ async function view(c: pg.PoolClient, r: Row) {
 }
 
 export function registerReviewRequestRoutes(api: express.Router, route: Route): void {
+  // The job's review request as the POSTs return it, or null. The same gate and project scoping as the POSTs: jobScopeFor refuses Sales on another seller's job
+  // for writes only, so the read asks the same question (jobFacts own) and answers the same 403 not_your_job.
+  api.get("/projects/:id/review-request", route("delivery.handover", async (req, actor, c) => {
+    const project = await getProjectRef(c, idParam(req));
+    if (!(await jobFacts(c, actor, project.id)).own) throw new HttpError(403, "not_your_job", SALES_NOT_YOURS);
+    const row = (await c.query<Row>(`select ${COLS} from review_request r where r.project_id = $1`, [project.id])).rows[0];
+    return { body: { request: row ? await view(c, row) : null } };
+  }));
+
   api.post("/projects/:id/review-request", route("delivery.handover", async (req, actor, c) => {
     const project = await getProjectRef(c, idParam(req));
     const b = obj(req.body);

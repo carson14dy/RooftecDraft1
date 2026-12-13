@@ -4,8 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { FAIL_TEXT, headingOf, isLocked, linkBag, noteOf, NO_ACTIONS } from "../../app/pages/customer-link/bag";
-import { CustomerLinkPage } from "../../app/pages/customer-link/CustomerLink";
-import { dataOf, FAILS, type LinkBody, type LinkData, tokenOf } from "../../app/pages/customer-link/data";
+import { CustomerLinkPage, CustomerLinkView } from "../../app/pages/customer-link/CustomerLink";
+import { dataOf, failureOf, FAILS, LinkError, type LinkBody, type LinkData, type LinkState, tokenOf } from "../../app/pages/customer-link/data";
 import { dollarsOf } from "../../app/pages/customer-link/bag";
 import { wordKey } from "../../app/pages/customer-link/words";
 import Board from "../../app/ui/generated/Customer-Link";
@@ -258,5 +258,38 @@ describe("the page's words", () => {
   });
   it("the page's folder holds exactly its files", () => {
     expect(readdirSync(new URL(`../../${dir}`, import.meta.url)).sort()).toEqual(["CustomerLink.tsx", "bag.ts", "data.ts", "live.css", "words.ts"]);
+  });
+});
+
+describe("a held sign (A33b3)", () => {
+  const STAFF = "A lawyer has not approved the Spanish wording yet.";
+  const CUSTOMER = "This agreement cannot be signed on this page right now. Please contact your contractor.";
+  const held = new LinkError(409, "spanish_wording_not_lawyer_approved", STAFF);
+  const state = (over: Partial<LinkState>): LinkState => ({
+    data: { link: link({ purpose: "review_and_sign", simulated: true, consented: true, files: [{ kind: "contract", title: "Agreement", sha256: SHA("b") }] }) },
+    busy: false, notice: null, actionError: null, signed: null, signHeld: false, agree: () => {}, view: () => {}, sign: () => {}, ...over,
+  });
+  it("the 409 code maps to a customer sentence, never the server's staff sentence, and marks the sign as held", () => {
+    expect(failureOf(held)).toEqual({ message: CUSTOMER, signHeld: true });
+    expect(failureOf(held).message).not.toContain("lawyer");
+  });
+  it("any other answer keeps the server's message, or the page's own fallback", () => {
+    expect(failureOf(new LinkError(400, "invalid", "Type your name, 1 to 120 characters."))).toEqual({ message: "Type your name, 1 to 120 characters.", signHeld: false });
+    expect(failureOf(new LinkError(409, "document_mismatch", ""))).toEqual({ message: "That did not work. Try again.", signHeld: false });
+    expect(failureOf(new Error("x")).signHeld).toBe(false);
+  });
+  it("the page draws the typed-name form before the hold, and after it the customer sentence and no input", () => {
+    const before = renderToStaticMarkup(createElement(CustomerLinkView, { s: state({}) }));
+    expect(before).toContain('id="typed-name"');
+    const f = failureOf(held);
+    const after = renderToStaticMarkup(createElement(CustomerLinkView, { s: state({ actionError: f.message, signHeld: f.signHeld }) }));
+    expect(after).toContain(CUSTOMER);
+    expect(after).toContain('role="alert"');
+    expect(after).not.toContain(STAFF);
+    expect(after).not.toMatch(/<input|<form|typed-name/);
+  });
+  it("a signed link still shows its signed note when the hold shows", () => {
+    const s = state({ signHeld: true, data: { link: link({ purpose: "review_and_sign", simulated: true, consented: true, signed: { typedName: "Pat", at: "now" }, files: [{ kind: "contract", title: "A", sha256: SHA("b") }] }) } });
+    expect(renderToStaticMarkup(createElement(CustomerLinkView, { s }))).toContain("signed-note");
   });
 });

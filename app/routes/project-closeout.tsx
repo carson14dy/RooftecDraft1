@@ -1,0 +1,21 @@
+import { useOutletContext, useParams } from "react-router";
+
+import { useViewer } from "../lib/viewer";
+import { Closeout } from "../pages/project/closeout/Closeout";
+import type { Bag } from "../ui/runtime";
+import page from "../styles/pages/Project-Closeout.css?url";
+
+// The job's Closeout tab (A37): the office layout's page at /projects/:id/closeout, the project frame, the trio, the close gate, the checklist, the documents and the callbacks on
+// the job's real closeout (app/pages/project/closeout/). No text here: every word is the page's own (app/pages/project/closeout/words.ts) so the word sweep of app/routes finds none.
+export function meta() {
+  return [{ title: "Closeout · Rooftec" }];
+}
+
+export const links = () => [{ rel: "stylesheet", href: page }];
+
+export default function ProjectCloseoutRoute() {
+  const office = useOutletContext<Bag>();
+  const viewer = useViewer();
+  const { id = "" } = useParams();
+  return <Closeout office={office} jobId={id} role={viewer.role} timeZone={viewer.timeZone} />;
+}

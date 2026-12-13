@@ -63,13 +63,18 @@ interface AcceptanceRow {
   created_at: Date;
 }
 const ACCEPTANCE_COLS = "id, work_order_version_id, crew_member_id, decision, typed_name, reason, on_behalf, request_sha256, created_at";
-const decisionView = (a: AcceptanceRow) => ({
+/**
+ * `crewText` false (the office list read, for a person without crew.rate) leaves out the two crew-typed texts, a decline's reason and the typed name:
+ * free text that can name a crew rate, which Sales and the Project manager must not see. It says so with reasonHidden. The default is today's view.
+ */
+const decisionView = (a: AcceptanceRow, crewText?: boolean) => ({
   id: a.id,
   workOrderVersionId: a.work_order_version_id,
   crewMemberId: a.crew_member_id,
   decision: a.decision,
-  typedName: a.typed_name,
-  reason: a.reason,
+  typedName: crewText === false ? null : a.typed_name,
+  reason: crewText === false ? null : a.reason,
+  ...(crewText === undefined ? {} : { reasonHidden: !crewText }),
   onBehalf: a.on_behalf,
   createdAt: a.created_at.toISOString(),
 });
@@ -141,10 +146,12 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
       [versions.map((v) => v.id)],
     );
     const head = await headOf(c, projectId);
+    // A decline's reason and the typed name are crew-typed text with no money scan: only those who read a crew rate (Owner/Admin, the General contractor) see them.
+    const crewText = can(actor, "crew.rate");
     return {
       body: {
         headId: head?.id ?? null,
-        workOrders: versions.map((v) => ({ ...versionView(v), isHead: v.id === head?.id, decisions: decisions.filter((d) => d.work_order_version_id === v.id).map(decisionView) })),
+        workOrders: versions.map((v) => ({ ...versionView(v), isHead: v.id === head?.id, decisions: decisions.filter((d) => d.work_order_version_id === v.id).map((d) => decisionView(d, crewText)) })),
       },
     };
   }));

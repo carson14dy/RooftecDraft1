@@ -69,7 +69,7 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
     const v1 = await wo(job.projectId);
     expect(v1.status, JSON.stringify(v1.body)).toBe(201);
     woV1 = v1.body.workOrder.id;
-    const rej = await w.request(w.crewA, "POST", `/api/work-orders/${woV1}/decisions`, { idempotencyKey: key("dec"), decision: "rejected", typedName: "Synthetic Crew One", reason: "Dates clash" });
+    const rej = await w.request(w.crewA, "POST", `/api/work-orders/${woV1}/decisions`, { idempotencyKey: key("dec"), decision: "rejected", typedName: "Synthetic Crew One", reason: "Dates clash, need $75 a square" });
     expect(rej.status, JSON.stringify(rej.body)).toBe(201);
     const v2 = await wo(job.projectId);
     expect(v2.status, JSON.stringify(v2.body)).toBe(201);
@@ -152,8 +152,28 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
       expect(list[0]!.decisions).toHaveLength(1);
       expect(list[0]!.decisions[0]).toMatchObject({ workOrderVersionId: woV2, decision: "accepted", typedName: "Synthetic Crew One", reason: null, onBehalf: false, crewMemberId });
       expect(typeof list[0]!.decisions[0]!.createdAt).toBe("string");
-      expect(list[1]!.decisions[0]).toMatchObject({ workOrderVersionId: woV1, decision: "rejected", reason: "Dates clash" });
+      expect(list[1]!.decisions[0]).toMatchObject({ workOrderVersionId: woV1, decision: "rejected", reason: "Dates clash, need $75 a square", typedName: "Synthetic Crew One", reasonHidden: false });
       expect(r.body.headId).toBe(woV2);
+    });
+
+    it("a decline's reason and typed name go to the Owner, an Admin and the General contractor (crew.rate); Sales and the Project manager get null and reasonHidden", async () => {
+      for (const [name, m] of [["Owner", w.ownerA], ["Admin", admin], ["General contractor", gcA], ["General contractor, other", gcB]] as Array<[string, Member]>) {
+        const r = await orders(m, job.projectId);
+        expect([name, r.status]).toEqual([name, 200]);
+        const list = r.body.workOrders as Array<{ decisions: Array<Record<string, unknown>> }>;
+        expect([name, list[1]!.decisions[0]]).toEqual([name, expect.objectContaining({ decision: "rejected", reason: "Dates clash, need $75 a square", typedName: "Synthetic Crew One", reasonHidden: false })]);
+        expect([name, list[0]!.decisions[0]]).toEqual([name, expect.objectContaining({ decision: "accepted", typedName: "Synthetic Crew One", reasonHidden: false })]);
+      }
+      for (const [name, m] of [["Project manager", pm], ["Sales, sold it", w.estimatorA], ["Sales, other seller", salesOther]] as Array<[string, Member]>) {
+        const r = await orders(m, job.projectId);
+        expect([name, r.status]).toEqual([name, 200]);
+        const list = r.body.workOrders as Array<{ decisions: Array<Record<string, unknown>> }>;
+        for (const d of list.flatMap((v) => v.decisions)) {
+          expect([name, d.reason, d.typedName, d.reasonHidden]).toEqual([name, null, null, true]);
+          expect(["decision", "onBehalf", "crewMemberId", "createdAt"].every((k) => k in d)).toBe(true);
+        }
+        expect(JSON.stringify(r.body)).not.toMatch(/\$75|Synthetic Crew One|Dates clash/);
+      }
     });
 
     it("a job with no work order is an empty list", async () => {
@@ -206,7 +226,8 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
         for (const r of [await schedule(m, job.projectId), await orders(m, job.projectId)]) {
           expect(r.status).toBe(200);
           const text = JSON.stringify(r.body);
-          expect(text).not.toContain("$");
+          // The Owner and the General contractor (crew.rate) are shown a decline's reason, crew-typed text that may name a crew rate.
+          if (m === pm || m === w.estimatorA) expect(text).not.toContain("$");
           expect(keysOf(r.body).filter((k) => moneyKey.test(k))).toEqual([]);
           expect(text).not.toMatch(/Pat Payer|\+?\d{3}[-. )]\d{3}[-. ]\d{4}/);
         }

@@ -34,7 +34,7 @@ Measured:
   - t15-schema 8/8
   - a36a-production 48/48
 - Byte-identity: `git diff --exit-code main` passes for migration 026, `fixtures/golden/fx10-change-order.json`, and the T15 change-order tests.
-- CI: pending. Fill in after the run on PR 214.
+- CI on head f661e01f (run 49117263019): 16 jobs passed, 2 skipped (stack and OpenTofu, main only or untouched), 12 m 7 s wall clock. The records-only push after it runs the document steps only.
 
 ## Defects
 - The first WIP push (`d1155f37`) imported a file that was not yet committed, and CI failed. The next push (`88a80668`) fixed it.

@@ -226,7 +226,7 @@ describe("the cards, by state", () => {
     expect(sheetDefaults("p50", read_({}, null)).ins).toBe("Unknown");
     // Funding "insurance" in the Overview does not move the insurance answer.
     const ins = bagOf(data(read_({}, null), { overview: { ...(overview as object), funding: "insurance" } as never }));
-    expect(ins.pgS50).toMatchObject({ ver: "Quote v2, approved" });
+    expect(ins.pgS50).toMatchObject({ ver: "Quote version 2, state approved" });
     expect(text(ins.pgS50)).not.toContain('"pressed":"true"');
   });
 
@@ -239,7 +239,7 @@ describe("the cards, by state", () => {
 
   it("prepared and signing: signers with their own lines, the pill, consent, oral notice, the held Execute and its reasons", () => {
     const b = bagOf(approved({ signers: [signer(1, { signed: true }), signer(2)], signatures: [signature(1)] }));
-    expect(b).toMatchObject({ pg41Prep: false, pg41On: true, pg41Lock: false, pg41Done: false, pg41SigPill: "1 of 2 signed", pg41SigPillCls: "kit-pill is-draft", pgPrepOwner: false, pgRecPill: "Approved", pgRecLock: true, pg41ExOn: true, pg41ExOff: true, pg41ExHas: true });
+    expect(b).toMatchObject({ pg41Prep: false, pg41On: true, pg41Lock: false, pg41Done: false, pg41SigPill: "1 of 2 signers signed", pg41SigPillCls: "kit-pill is-draft", pgPrepOwner: false, pgRecPill: "Approved", pgRecLock: true, pg41ExOn: true, pg41ExOff: true, pg41ExHas: true });
     const rows = b.pg41Sig as Array<{ name: string; retOn: boolean; ackOn: boolean; lines: Array<{ t: string; ok: boolean }>; retLabel: string }>;
     expect(rows.map((r) => [r.name, r.retOn, r.ackOn])).toEqual([["Wren Example", false, true], ["Sam Example", true, false]]);
     expect(rows[0]!.lines.map((l) => l.t)).toContain("Signed: a returned signed paper is on record");
@@ -250,7 +250,7 @@ describe("the cards, by state", () => {
     expect(b).toMatchObject({ pg41OralOn: true, pg41OralNote: true, pg41UntilOn: true });
     expect(b.pg41Until).toBe("Price valid until Dec 30, 2026, set on quote v2 when it was approved.");
     const out = flat(html(b));
-    expect(out).toContain("1 of 2 signed");
+    expect(out).toContain("1 of 2 signers signed");
     expect(out).toContain("Record Sam's signed return");
     expect(out).toContain("Record Wren's acknowledgment of the notice");
     expect(out).not.toContain("Record Wren's signed return");
@@ -293,7 +293,7 @@ describe("the cards, by state", () => {
 
   it("executed: locked, signed lines, the execution line, no execute and no void, and every signer's copy is said", () => {
     const b = bagOf(executed());
-    expect(b).toMatchObject({ pg41On: true, pg41Lock: true, pg41Done: true, pg41ExOn: false, pg41OralOn: false, pgVoidOn: false, pgRecPill: "Executed", pgRecPillCls: "kit-pill is-sent", pg41SigPill: "2 of 2 signed", pg41ConsOn: true });
+    expect(b).toMatchObject({ pg41On: true, pg41Lock: true, pg41Done: true, pg41ExOn: false, pg41OralOn: false, pgVoidOn: false, pgRecPill: "Executed", pgRecPillCls: "kit-pill is-sent", pg41SigPill: "2 of 2 signers signed", pg41ConsOn: true });
     expect(b.pg41DoneLine).toBe("Countersigned and executed by Wren Tester, Fri Dec 11, 2:10 pm.");
     expect(b.pgFind).toBe("Executed Fri Dec 11, 2:10 pm. Orders are held.");
     const lines = (b.pg41Sig as Array<{ lines: Array<{ t: string }>; retOn: boolean }>)[0]!.lines.map((l) => l.t);
@@ -339,7 +339,7 @@ describe("the rail: record, practice copy, amounts, identity and rules", () => {
     expect(docs.map((d) => d.label)).toEqual(["Contract", "Notice of cancellation (two copies)", "Storm damage notice (two copies)"]);
     expect(docs[0]).toMatchObject({ link: true, href: `/api/agreements/${AG}/documents/contract.pdf`, meta: "Fingerprint ab12cd34" });
     expect(docs[2]!.meta).toBe("Needed: storm answer unknown, insurance answer unknown");
-    expect(b.pgRecFacts).toEqual(expect.arrayContaining([{ k: "Paper of record", v: "The Rooftec contract PDF" }, { k: "Ownership check", v: "County record, checked on Dec 1, 2026" }, { k: "Signers", v: "Wren Example (Owner), Sam Example (Co-owner)" }]));
+    expect(b.pgRecFacts).toEqual(expect.arrayContaining([{ k: "Paper of record", v: "The Rooftec contract PDF" }, { k: "Ownership check", v: "County record, ownership checked on Dec 1, 2026" }, { k: "Signers", v: "Wren Example (Owner), Sam Example (Co-owner)" }]));
     // Both answers no: no storm notice is listed.
     const no = bagOf(approved({ stormAnswer: "no", insuranceAnswer: "no", notices: { kinds: ["door_to_door_notice"], stormBecause: null } }));
     expect((no.pgDocs as Array<{ label: string }>).map((d) => d.label)).toEqual(["Contract", "Notice of cancellation (two copies)"]);

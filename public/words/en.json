@@ -7581,7 +7581,6 @@
  "app.add-the-company-s-phone-first-the-notice-of-cancellation-prints-it": "Add the company’s phone first: the notice of cancellation prints it.",
  "app.the-company-s-time-zone-is-not-the-rules-pack-s": "The company’s time zone is not the rules pack’s.",
  "app.no-owner-or-signer-contact-on-this-job": "No owner or signer contact on this job.",
- "app.quote-vx-x": "Quote v{1}, {2}",
  "app.none-approved-yet": "none approved yet",
  "app.prepare": "Prepare",
  "app.signed-a-returned-signed-paper-is-on-record": "Signed: a returned signed paper is on record",
@@ -7600,7 +7599,6 @@
  "app.agreement-for-quote-version-x-prepared-and-approved-by-x-x": "Agreement for quote version {1}: prepared and approved by {2}, {3}.",
  "app.is-this-work-to-repair-storm-damage": "Is this work to repair storm damage?",
  "app.is-insurance-paying-for-any-of-this-work": "Is insurance paying for any of this work?",
- "app.x-checked-on-x": "{1}, checked on {2}",
  "app.x-fingerprint-x": "{1}, fingerprint {2}",
  "app.storm-damage-notice-two-copies": "Storm damage notice (two copies)",
  "app.needed-storm-answer-x-insurance-answer-x": "Needed: storm answer {1}, insurance answer {2}",
@@ -7608,7 +7606,6 @@
  "app.city-contractor-license": "City contractor license",
  "app.state-excise-license": "State excise license",
  "app.counsel-sign-off-on-the-rules-pack": "Counsel sign-off on the rules pack",
- "app.x-of-x-signed": "{1} of {2} signed",
  "app.oral-notice-of-the-right-to-cancel-given-by-x-x": "Oral notice of the right to cancel: given by {1}, {2}.",
  "app.oral-notice-of-the-right-to-cancel-not-recorded-yet": "Oral notice of the right to cancel: not recorded yet.",
  "app.price-valid-until-x-set-on-quote-vx-when-it-was-approved": "Price valid until {1}, set on quote v{2} when it was approved.",
@@ -7618,7 +7615,6 @@
  "app.x-of-x-recorded": "{1} of {2} recorded",
  "app.notice-acknowledgments": "Notice acknowledgments",
  "app.oral-notice": "Oral notice",
- "app.given-by-x-x": "Given by {1}, {2}",
  "app.executing": "Executing…",
  "app.execute": "Execute",
  "app.the-voided-agreement-stays-on-file-prepare-a-new-one-to-go-on": "The voided agreement stays on file. Prepare a new one to go on.",
@@ -7627,5 +7623,9 @@
  "app.the-company-record-could-not-be-read-so-save-is-held-nothing-was-saved": "The company record could not be read, so Save is held. Nothing was saved.",
  "app.the-price-is-past-its-valid-until-date": "The price is past its valid-until date.",
  "app.version-number-x": "Version number {1}",
- "app.version-x-x": "Version {1}: {2}"
+ "app.quote-version-x-state-x": "Quote version {1}, state {2}",
+ "app.version-x-status-x": "Version {1}, status {2}",
+ "app.x-ownership-checked-on-x": "{1}, ownership checked on {2}",
+ "app.x-of-x-signers-signed": "{1} of {2} signers signed",
+ "app.oral-notice-given-by-x-x": "Oral notice given by {1}, {2}"
 }

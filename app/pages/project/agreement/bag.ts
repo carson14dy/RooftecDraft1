@@ -258,7 +258,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
   const rel0 = F.rel0 ?? "";
   const rel1 = F.rel1 ?? "";
   const s50 = {
-    ver: eligible ? tp("Quote v{1}, {2}", eligible.number, eligible.state) : t("none approved yet"),
+    ver: eligible ? tp("Quote version {1}, state {2}", eligible.number, eligible.state) : t("none approved yet"),
     until: eligible ? tp("Price valid until: {1}", maybeDay(eligible.validUntil as { known: boolean; value?: string })) : "",
     name0: page.contacts[0]?.name ?? "",
     rel0: opts("rel0", Object.values(REL)), rel1: opts("rel1", Object.values(REL)),
@@ -331,10 +331,10 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
   const swRows = a && st !== "voided" ? [{ k: t("Is this work to repair storm damage?"), v: answerWord(storm) }, { k: t("Is insurance paying for any of this work?"), v: answerWord(ins) }] : [];
   const recFacts = [
     ...(a && st !== "voided"
-      ? [{ k: t("Quote version"), v: tp("Version {1}: {2}", a.versionNumber, STATE_WORD[a.state] ?? a.state) }, { k: t("Price valid until"), v: maybeDay(validUntil as { known: boolean; value?: string }) },
-         { k: t("Paper of record"), v: PAPER[a.paperOfRecord] ?? a.paperOfRecord }, { k: t("Ownership check"), v: a.ownerCheck ? tp("{1}, checked on {2}", SOURCE[a.ownerCheck.source] ?? a.ownerCheck.source, dayText(a.ownerCheck.on)) : t("not recorded") },
+      ? [{ k: t("Quote version"), v: tp("Version {1}, status {2}", a.versionNumber, STATE_WORD[a.state] ?? a.state) }, { k: t("Price valid until"), v: maybeDay(validUntil as { known: boolean; value?: string }) },
+         { k: t("Paper of record"), v: PAPER[a.paperOfRecord] ?? a.paperOfRecord }, { k: t("Ownership check"), v: a.ownerCheck ? tp("{1}, ownership checked on {2}", SOURCE[a.ownerCheck.source] ?? a.ownerCheck.source, dayText(a.ownerCheck.on)) : t("not recorded") },
          { k: t("Signers"), v: signers.map((s) => `${s.name} (${REL[s.relationship] ?? s.relationship})`).join(", ") }]
-      : eligible ? [{ k: t("Quote version"), v: tp("Quote v{1}, {2}", eligible.number, eligible.state) }, { k: t("Price valid until"), v: maybeDay(eligible.validUntil as { known: boolean; value?: string }) }] : [{ k: t("Quote version"), v: t("none approved yet") }]),
+      : eligible ? [{ k: t("Quote version"), v: tp("Quote version {1}, state {2}", eligible.number, eligible.state) }, { k: t("Price valid until"), v: maybeDay(eligible.validUntil as { known: boolean; value?: string }) }] : [{ k: t("Quote version"), v: t("none approved yet") }]),
     ...swRows,
   ];
   const docs = !a || st === "voided" ? [] : a.documents.map((d) => ({
@@ -374,7 +374,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
     // The generated link goes to another job, so it is never drawn: the first reason above sends the person to the Quote tab.
     pgPrepQuote: false, pgPrepSales: !on && !manage && !gc,
     // Signers
-    pg41On: on, pg41SigPill: tp("{1} of {2} signed", nSigned, signers.length), pg41SigPillCls: "kit-pill " + (allSigned ? "is-sent" : "is-draft"), pg41Sig: sigRows, pg41Lock: executed,
+    pg41On: on, pg41SigPill: tp("{1} of {2} signers signed", nSigned, signers.length), pg41SigPillCls: "kit-pill " + (allSigned ? "is-sent" : "is-draft"), pg41Sig: sigRows, pg41Lock: executed,
     // E-records consent
     pg41Cons: consRows, pg41ConsOn: manage && on, pg41ConsGo: () => act.open("p53", { f: sheetDefaults("p53", page) }),
     // Oral notice and execution
@@ -406,7 +406,7 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
     pgS55: {
       rows: a ? [
         { k: t("Quote version"), v: tp("Version number {1}", a.versionNumber) }, { k: t("Signed returns"), v: tp("{1} of {2} recorded", nSigned, signers.length) }, { k: t("Notice acknowledgments"), v: tp("{1} of {2} recorded", nAck, signers.length) },
-        { k: t("Oral notice"), v: oral ? tp("Given by {1}, {2}", who(oral), oral.at ?? t("time not recorded")) : t("not recorded") }, { k: t("Price valid until"), v: maybeDay(validUntil as { known: boolean; value?: string }) },
+        { k: t("Oral notice"), v: oral ? tp("Oral notice given by {1}, {2}", who(oral), oral.at ?? t("time not recorded")) : t("not recorded") }, { k: t("Price valid until"), v: maybeDay(validUntil as { known: boolean; value?: string }) },
       ] : [],
       routes: signers.map((s, k) => ({ name: s.name, id: "pg-f-route" + k, lid: "pg-55-r" + k, err: ui.err["route:" + s.projectContactId] ?? "", bad: ui.err["route:" + s.projectContactId] ? "true" : "false", opts: opts("route:" + s.projectContactId, ROUTES) })),
       label: busy ? t("Executing…") : t("Execute"),

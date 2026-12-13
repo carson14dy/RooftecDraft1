@@ -7581,7 +7581,6 @@
  "app.add-the-company-s-phone-first-the-notice-of-cancellation-prints-it": "Primero agregue el teléfono de la empresa: el aviso de cancelación lo imprime.",
  "app.the-company-s-time-zone-is-not-the-rules-pack-s": "La zona horaria de la empresa no es la del paquete de reglas.",
  "app.no-owner-or-signer-contact-on-this-job": "No hay contacto propietario ni firmante en este trabajo.",
- "app.quote-vx-x": "Cotización v{1}, {2}",
  "app.none-approved-yet": "ninguna aprobada todavía",
  "app.prepare": "Preparar",
  "app.signed-a-returned-signed-paper-is-on-record": "Firmado: hay un papel firmado devuelto registrado",
@@ -7600,7 +7599,6 @@
  "app.agreement-for-quote-version-x-prepared-and-approved-by-x-x": "Acuerdo para la versión {1} de la cotización: preparado y aprobado por {2}, {3}.",
  "app.is-this-work-to-repair-storm-damage": "¿Este trabajo repara daños por tormenta?",
  "app.is-insurance-paying-for-any-of-this-work": "¿El seguro paga parte de este trabajo?",
- "app.x-checked-on-x": "{1}, verificado el {2}",
  "app.x-fingerprint-x": "{1}, huella {2}",
  "app.storm-damage-notice-two-copies": "Aviso de daños por tormenta (dos copias)",
  "app.needed-storm-answer-x-insurance-answer-x": "Necesario: respuesta de tormenta {1}, respuesta de seguro {2}",
@@ -7608,7 +7606,6 @@
  "app.city-contractor-license": "Licencia de contratista de la ciudad",
  "app.state-excise-license": "Licencia estatal de impuestos especiales",
  "app.counsel-sign-off-on-the-rules-pack": "Aprobación del abogado del paquete de reglas",
- "app.x-of-x-signed": "{1} de {2} firmados",
  "app.oral-notice-of-the-right-to-cancel-given-by-x-x": "Aviso oral del derecho a cancelar: dado por {1}, {2}.",
  "app.oral-notice-of-the-right-to-cancel-not-recorded-yet": "Aviso oral del derecho a cancelar: aún no registrado.",
  "app.price-valid-until-x-set-on-quote-vx-when-it-was-approved": "Precio válido hasta {1}, definido en la cotización v{2} al aprobarla.",
@@ -7618,7 +7615,6 @@
  "app.x-of-x-recorded": "{1} de {2} registrados",
  "app.notice-acknowledgments": "Acuses de recibo del aviso",
  "app.oral-notice": "Aviso oral",
- "app.given-by-x-x": "Dado por {1}, {2}",
  "app.executing": "Ejecutando…",
  "app.execute": "Ejecutar",
  "app.the-voided-agreement-stays-on-file-prepare-a-new-one-to-go-on": "El acuerdo anulado queda archivado. Prepare uno nuevo para continuar.",
@@ -7627,5 +7623,9 @@
  "app.the-company-record-could-not-be-read-so-save-is-held-nothing-was-saved": "No se pudo leer el registro de la empresa, así que Guardar está retenido. No se guardó nada.",
  "app.the-price-is-past-its-valid-until-date": "El precio ya pasó su fecha de vigencia.",
  "app.version-number-x": "Número de versión {1}",
- "app.version-x-x": "Versión {1}: {2}"
+ "app.quote-version-x-state-x": "Versión de la cotización {1}, estado {2}",
+ "app.version-x-status-x": "Versión {1}, estado {2}",
+ "app.x-ownership-checked-on-x": "{1}, propiedad verificada el {2}",
+ "app.x-of-x-signers-signed": "{1} de {2} firmantes firmaron",
+ "app.oral-notice-given-by-x-x": "Aviso oral dado por {1}, {2}"
 }

@@ -115,7 +115,10 @@ describe.skipIf(!hasDatabase)("A38a: link kinds for change orders, closeout pape
     // What a link says about the job is an allowed list of keys, for every paper kind: the paper's own file, the contractor block, the
     // property line, the expiry and the wording flags. Nothing else (no figure, no status of any payment) can be in the answer without
     // this test failing, whatever it is called.
-    expect(Object.keys(page.body).sort()).toEqual(["consented", "contractor", "expires", "files", "property", "purpose", "signed", "simulated", "wording"]);
+    // A38 T1: an invoice link alone adds `invoice` (its own row's amount due now and the payee); every other kind is the old list exactly.
+    const old = ["consented", "contractor", "expires", "files", "property", "purpose", "signed", "simulated", "wording"];
+    expect(Object.keys(page.body).sort()).toEqual(kind === "invoice" ? [...old, "invoice"].sort() : old);
+    if (kind === "invoice") expect(Object.keys(page.body.invoice).sort()).toEqual(["dueNowCents", "payee"]);
     expect(Object.keys(page.body.contractor).sort()).toEqual(["address", "cityLicenseNo", "exciseLicenseNo", "legalName"]);
     expect(Object.keys(page.body.expires).sort()).toEqual(["day", "text"]);
     expect(Object.keys(page.body.files[0]).sort()).toEqual(["kind", "sha256", "title"]);

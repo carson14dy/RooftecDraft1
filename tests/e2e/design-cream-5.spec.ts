@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), stage 5: the Crew view (template 19) and the project's crew panel. As Crew at 1440 x 900,
 // 390 x 844 and 320 x 568, on /crew with no job, a job list, a job picked, photos queued offline, uploading, synced and
@@ -14,8 +16,7 @@ import { type APIRequestContext, type Browser, expect, type Page, request as api
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial" });
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.85.${n}.${RUN}` });
+const client = clientFor("design-cream-5");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const COMPANY = "E2E Cream Crew";
 const VIEWPORTS = [

@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Browser, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A42b: the live /canvass page. The Owner opens it, chooses buildings by "This map view", assigns them, saves a territory, adds a peddler licence and downloads the
 // company's file (which writes an audit row). Sales open a building's drawer: without a licence the door-result tiles are off and say why; with one they record
 // Come back, then mark Do not knock with a reason and see it locked with that reason. The General contractor sees the drawer read-only (no tile, no note box).
@@ -14,7 +16,7 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
 const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.94.${n}.${RUN}` });
+const client = clientFor("a42-canvass");
 const stamp = Date.now();
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 /** The invented street: its own corner of the map, so no other test's rows reach it. */

@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), stage 7: the Project overview hub (template 10) and the project tab bar (templates 17, 24).
 // At 1440 x 900 and 390 x 844: no sideways scroll, every control 48 x 48 or larger, text contrast, the 2 px focus
@@ -13,8 +15,7 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.87.${n}.${RUN}` });
+const client = clientFor("design-cream-7");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const COMPANY = "E2E Cream Hub";
 const VIEWPORTS = [

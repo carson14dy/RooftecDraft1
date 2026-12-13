@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // Roof Layer Studio import, draft 1 (docs/briefs/studio-intake-draft1.md): the Owner previews and saves synthetic studio
 // files, confirms lines one by one (a studio zero as 0), sees illustrative lines with no Confirm button and the internal
 // studio estimate; the General contractor reads the list but sees no estimate and cannot import; the page does not scroll
@@ -11,7 +13,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 test.describe.configure({ mode: "serial" });
 
 // Each signed-in browser gets its own client address so sign-in rate limits never couple tests (see t8-photos.spec.ts).
-const client = (n: number) => ({ "x-forwarded-for": `10.92.${n}.1` });
+const client = clientFor("studio-intake");
 
 interface Login {
   email: string;

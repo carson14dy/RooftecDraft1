@@ -1,15 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), stage 1: sign-in, set-password and the home redirect, now the generated SignIn board (A24). At 1440 x 900
 // and 390 x 844: no sideways scroll; the refusals, the invite and used-link views, access ended; the landing by role.
 // Synthetic data only.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.81.${n}.${RUN}` });
+const client = clientFor("design-cream-1");
 const COMPANY = "E2E Cream Auth";
 const VIEWPORTS = [
   { width: 1440, height: 900 },

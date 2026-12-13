@@ -4,14 +4,15 @@ import { readFileSync } from "node:fs";
 
 import { expect, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // A28: signed in as the Owner, /projects/:id is the project frame and the Overview on the job's own data. The frame names the job and its step, the
 // Overview shows its first-use states, History lists the job's rows, a model file attaches, and Retire job… asks for a reason (a stale retire names who
 // changed the job). Nothing of the design's sample data (names, job numbers, dates, dollar figures) reaches the page. Synthetic data only.
 // Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.96.${n}.${RUN}` });
+const client = clientFor("a28-project");
 const stamp = Date.now();
 let owner = { email: "", password: "" };
 const jobs: Array<{ id: string; address: string }> = [];

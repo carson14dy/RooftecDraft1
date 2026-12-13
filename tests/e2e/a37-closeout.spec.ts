@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A37: /projects/:id/closeout on a seeded executed job. As the Owner the page draws the frame, the trio and the close gate on the job's own closeout, blocks "Close the job" with the
 // permit and labor-years reasons, shows the seller's commission line (W52), then (the reasons recorded) stores the certificate, records paperwork and closes the job. As the General
 // contractor on his assigned job it records physical completion and a callback, reads the close reasons, and has no close button and no W52 line. As the Project manager and Sales
@@ -13,8 +15,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 test.use({ actionTimeout: 15_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.97.${n}.${RUN}` });
+const client = clientFor("a37-closeout");
 const stamp = Date.now();
 
 interface Login {

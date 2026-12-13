@@ -5,13 +5,14 @@ import { readFileSync } from "node:fs";
 import { expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A25a: signed in as the Owner, `/` is the Dashboard. The pipeline strip, Projects and Opportunity leads show the seeded jobs and inquiry; the
 // other cards show their first-use state; nothing of the design's sample data (names, job numbers, dollar figures) reaches the page.
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.97.${n}.${RUN}` });
+const client = clientFor("a25a-dashboard");
 const stamp = Date.now();
 const CUSTOMERS = ["Wren Ostrander", "Ines Halvorsen", "Pell Quarnberg"];
 

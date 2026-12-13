@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), the lead's review fixes in the shared shell and components: F1 and F6 (the Estimator's
 // sidebar Pipeline item and "+ Project"), F2 (the phone sheet holds keyboard focus), F24 (the focus ring stays inside
@@ -11,8 +13,7 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 // F15 (the header's account chip), F4 (input hints in the muted colour). Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.95.${n}.${RUN}` });
+const client = clientFor("design-cream-review-lead");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 
 interface Login {

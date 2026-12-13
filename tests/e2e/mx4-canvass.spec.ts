@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { expect, type Page, type PlaywrightWorkerArgs, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientAddress } from "./addresses";
+
 // MX4 (2026-11-08): canvassing in the building drawer and the Canvass tab. A door-knock outcome waits for the
 // canvasser's peddler licence (W6); Do not knock is permanent (LP3). Synthetic buildings only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
@@ -25,7 +27,7 @@ test.beforeAll(async ({ request, baseURL }) => {
   });
   const token = out.trim().split("\n").at(-1)!;
   expect((await request.post("/api/auth/reset-password", { data: { token, newPassword: password }, headers: { origin: baseURL! } })).ok()).toBe(true);
-  const signIn = await request.post("/api/auth/sign-in/email", { data: { email: owner, password }, headers: { origin: baseURL!, "x-forwarded-for": `10.86.0.${RUN}` } });
+  const signIn = await request.post("/api/auth/sign-in/email", { data: { email: owner, password }, headers: { origin: baseURL!, "x-forwarded-for": clientAddress("mx4-canvass", 0) } });
   expect(signIn.ok()).toBe(true);
   estimator = `mx4-est-${Date.now()}@rooftec.test`;
   const invite = await request.post("/api/members", { data: { email: estimator, name: "MX4 Estimator", role: "estimator" }, headers: { origin: baseURL! } });
@@ -65,7 +67,7 @@ async function onMap(
 ) {
   const browser = await playwright.chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
-    const page = await (await browser.newContext({ baseURL, viewport, extraHTTPHeaders: { "x-forwarded-for": `10.86.${n}.${RUN}` } })).newPage();
+    const page = await (await browser.newContext({ baseURL, viewport, extraHTTPHeaders: { "x-forwarded-for": clientAddress("mx4-canvass", n) } })).newPage();
     await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
     await page.route("https://tiles.openfreemap.org/planet", (r) => r.fulfill({ json: TILEJSON }));
     await page.route("https://tiles.openfreemap.org/planet/**", (r) => r.fulfill({ status: 404, body: "" }));

@@ -1,16 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { expect, request as apiRequest, test, type APIRequestContext } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // A47: the Index, on the live app. The Owner opens /index and finds the seeded jobs, switches tabs, downloads the CSV of a tab, deletes a retired job with
 // a reason, finds it under Deleted with the server's restorable-until date, and restores it; a failed read says "cannot be shown", never "none". The
 // General contractor reads the tabs with no Deleted tab, no export and no action. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.47.${n}.${RUN}` });
+const client = clientFor("a47-index");
 
 test.setTimeout(150_000);
 
@@ -48,7 +49,7 @@ test("the Owner finds the jobs, switches tabs, downloads a CSV, deletes and rest
   expect((await anon.post("/api/auth/reset-password", { data: { token: out.trim().split("\n").at(-1)!, newPassword: login.password } })).ok()).toBe(true);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  expect((await context.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL! } })).ok()).toBe(true);
+  expect((await context.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL!, ...client(4) } })).ok()).toBe(true);
   const open = await makeJob(context.request, `Ione Quill ${stamp}`, "47 Index Test Ave");
   const gone = await makeJob(context.request, `Jory Quill ${stamp}`, "48 Index Test Ave");
   const retired = await context.request.post(`/api/projects/${gone.id}/retire`, { data: { reason: "not_interested", revision: gone.revision } });

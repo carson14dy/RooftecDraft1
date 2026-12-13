@@ -1,15 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // A49: Settings, part 1, on the live app. The Owner opens /settings, reads the Company pane ("Not set" licence numbers),
 // changes one custom price on Rates and settings, sees it and its history, restores it, reads Payments as "Off", and sees
 // the backup notice on Data and backups. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.49.${n}.${RUN}` });
+const client = clientFor("a49-settings");
 
 test.setTimeout(90_000);
 
@@ -27,7 +28,7 @@ test("the Owner reads Company, changes and restores a custom price, and sees Pay
   const ctx = context;
   await page.setViewportSize({ width: 1440, height: 900 });
   {
-    expect((await ctx.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL! } })).ok()).toBe(true);
+    expect((await ctx.request.post("/api/auth/sign-in/email", { data: login, headers: { origin: baseURL!, ...client(2) } })).ok()).toBe(true);
     const main = page.locator("main");
 
     // Company: licence numbers read "Not set".

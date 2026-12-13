@@ -4,14 +4,15 @@ import { randomUUID } from "node:crypto";
 import { type APIRequestContext, type Page, expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A26: signed in as the Owner, `/` shows the Approvals card (a quote draft waiting, linked to its job), the Paperwork dates card (the SD and FTC
 // windows of an executed agreement, its provisional lien deadline and an approved quote's valid-until, in that order) and the clock banner naming the
 // job with the real end times in the company's zone. No design sample text, no console error, and the two cards stay clear of their neighbours from
 // phone to desktop widths. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.97.${n}.${RUN}` });
+const client = clientFor("a26-dashboard");
 const stamp = Date.now();
 
 let owner = { email: "", password: "" };

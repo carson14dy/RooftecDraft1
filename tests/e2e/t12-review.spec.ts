@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // T12 review regressions on the Quote screen, on the new Quote page (A31a): after Prepare got no answer, an unchanged retry replays the version that
 // request made and an edited retry is not stuck on "key already used" (F7); a 409 on Approve stays on screen when the page was opened without ?version
 // (F10); approving offline says nothing was saved (F29); a refused extra line is named by the sheet's own words (F31); a 409 on Return stays on screen
@@ -24,8 +26,7 @@ import { type APIRequestContext, type Browser, expect, type Page, request as api
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.94.${n}.${RUN}` });
+const client = clientFor("t12-review");
 
 interface Login {
   email: string;

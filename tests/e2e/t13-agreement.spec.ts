@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // T13 on screen (P04; S24, S31, CG4, CG5, FX15, invariants 3, 6, 9 and 10), on the real built server with the real
 // constants: CLK-6 (mail grace) and CLK-10 (price-hold days) are unset. The Owner sets a synthetic S49 block, prepares
 // an agreement with a tenant signer (the C12 warning shows), whose contract prints "pending counsel" on every term and
@@ -27,8 +29,7 @@ import pg from "pg";
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.94.${n}.${RUN}` });
+const client = clientFor("t13-agreement");
 const SHOTS = process.env.T13_SHOTS_DIR ?? "";
 
 interface Login {

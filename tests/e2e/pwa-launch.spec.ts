@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 import { type APIRequestContext, type Browser, type BrowserContext, type Page, expect, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // PWA landing: the installed app opens the manifest's start_url. The office layout lands each role at "/" (Crew on /crew, the Owner on the Dashboard).
 // An older home-screen icon that still opens /crew sends a non-Crew member home when the app runs standalone, but a deliberate visit in a browser tab
 // stays put. A crew phone offline still reaches /crew from the start URL (the service worker redirects). Synthetic data only. Needs DATABASE_URL.
@@ -19,8 +21,7 @@ test.use({
   userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.94.${n}.${RUN}` });
+const client = clientFor("pwa-launch");
 const stamp = Date.now();
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 const emails = { owner: `pwa-owner-${stamp}@rooftec.test`, crew: `pwa-crew-${stamp}@rooftec.test` };

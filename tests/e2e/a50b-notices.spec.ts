@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 import { NOTICE_LABELS } from "../../app/shell/notice-labels";
+import { clientAddress } from "./addresses";
 
 // A50b (B2): the notices the frame draws in Settings ("Notifications for me") are the person's own choices that are on, read from
 // GET /api/notifications/choices, and the search filter offers only the places the server has a source for. As the Owner, in English
@@ -12,8 +13,6 @@ import { NOTICE_LABELS } from "../../app/shell/notice-labels";
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 test.setTimeout(120_000);
-
-const RUN = randomBytes(1)[0]! % 200;
 
 // The seven lines with no notice kind behind them (English; Español comes from the word file by its English text).
 const UNSOURCED = [
@@ -38,7 +37,7 @@ async function signIn(browser: Browser, baseURL: string, owner: APIRequestContex
     expect(made.ok(), await made.text()).toBe(true);
     token = (await made.json()).setPasswordToken;
   }
-  const headers = { origin: baseURL, "x-forwarded-for": `10.51.${n}.${RUN}` };
+  const headers = { origin: baseURL, "x-forwarded-for": clientAddress("a50b-notices", n) };
   const anon = await apiRequest.newContext({ baseURL, extraHTTPHeaders: headers });
   expect((await anon.post("/api/auth/reset-password", { data: { token, newPassword: login.password } })).ok()).toBe(true);
   await anon.dispose();

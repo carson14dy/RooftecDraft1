@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), stage 0: the office shell from Carson's templates 1, 20 and 26 (design-system.md section 4;
 // restyle-plan.md "Playwright checks"). At 1440 x 900, 390 x 844 and 320 x 568: no sideways scroll and every visible
@@ -13,8 +15,7 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 // screen is saved as a full-page screenshot. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.95.${n}.${RUN}` });
+const client = clientFor("design-cream-shell");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const COMPANY = "E2E Cream Roofing";
 const VIEWPORTS = [

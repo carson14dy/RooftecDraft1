@@ -1,15 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type Browser } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // A43b: the Pricebook screen on the live app. The Owner sets a custom rate and restores the default; a supplier price restored reads "unknown" (never $0.00, with its confirmation);
 // an import preview saves nothing and Confirm saves; Sales sees no cost. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.setTimeout(120_000);
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.43.${n}.${RUN}` });
+const client = clientFor("a43-pricebook");
 const stamp = Date.now();
 type Login = { email: string; password: string };
 const owner: Login = { email: `a43-owner-${stamp}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-pass` };

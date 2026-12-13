@@ -5,14 +5,15 @@ import { readFileSync } from "node:fs";
 import { expect, request as apiRequest, test, type Page } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A27a: signed in as the Owner, /pipeline shows the stage strip, the chip counts and the jobs list on the seeded jobs. Each chip narrows the rows to its
 // subset, a sort reorders them, and nothing of the design's sample data reaches the page. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 test.use({ actionTimeout: 15_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.96.${n}.${RUN}` });
+const client = clientFor("a27a-pipeline");
 const stamp = Date.now();
 
 // Five jobs. The Owner is accountable for the ones not given to the General contractor ("mine").

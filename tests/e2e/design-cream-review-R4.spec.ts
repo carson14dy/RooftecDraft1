@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
+
+import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), review fixes R4: the crew page (F5 logo ratio, F22 no aria-current on in-page anchors, F31 the
 // primary button reads "Capture photo"), the customer link /l (F7 consent above the documents and the locked buttons,
@@ -13,8 +15,7 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 // Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.94.${n}.${RUN}` });
+const client = clientFor("design-cream-review-R4");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const TOKEN = "CREAMTOKEN_aaaaaaaaaaaaaaaaaaaa1111";
 const SHA = "0123456789abcdef".repeat(4);

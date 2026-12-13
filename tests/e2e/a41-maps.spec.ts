@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Browser, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A41b: the live /maps page. The Owner opens it, sees the board and the map area with the credit lines word for word, opens a building's drawer and sees
 // the owner, mailing address and permit contractor; Sales see the owner line only; the General contractor sees none of the three and no write control; Crew
 // are sent to the crew phone; /maps/credits lists the lines; the rendered page holds no tel:, sms: or mailto:; #storms=<day> opens that storm day.
@@ -12,7 +14,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 
 const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
 const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.93.${n}.${RUN}` });
+const client = clientFor("a41-maps");
 const stamp = Date.now();
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 /** The invented house: its own corner of the map, so no other test's rows reach it. */

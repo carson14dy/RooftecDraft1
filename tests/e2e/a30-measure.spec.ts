@@ -4,6 +4,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A30: /projects/:id/measure draws the job's measurements and inspection from its own data.
 //   * The Owner records a section through the page and sees it (Add structure, Add section, the row).
 //   * A section with only a draft area shows the draft beside, and its customer price reads unknown (a draft is never priced).
@@ -15,8 +17,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 test.use({ actionTimeout: 10_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.97.${n}.${RUN}` });
+const client = clientFor("a30-measure");
 const stamp = Date.now();
 
 interface Login {

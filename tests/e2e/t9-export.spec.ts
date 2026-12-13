@@ -5,11 +5,13 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 
+import { clientFor } from "./addresses";
+
 // T9 (FX13, A11/S45): Owner/Admin is told when backups are missing, and downloads the records export with the
 // photo originals from the sidebar; the zip opens without Rooftec. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const client = { "x-forwarded-for": "10.89.0.1" }; // its own sign-in rate-limit bucket (see t8-photos.spec.ts)
+const client = clientFor("t9-export")(1); // its own sign-in rate-limit bucket (see tests/e2e/addresses.ts)
 let email = "";
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 
@@ -71,7 +73,7 @@ test("the Owner sees the backup notice and downloads the records with the photo 
 
 // A48b: the same export from the Reports page's Exports section ("Export records and photos…"): one part downloads at once, as the zip that opens without Rooftec.
 test("the Owner runs the records export from Reports", async ({ browser }) => {
-  const ctx = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "10.89.0.2" }, acceptDownloads: true });
+  const ctx = await browser.newContext({ extraHTTPHeaders: clientFor("t9-export")(2),acceptDownloads: true });
   try {
     const page = await ctx.newPage();
     await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());

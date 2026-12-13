@@ -5,6 +5,8 @@ import { join } from "node:path";
 
 import { type APIRequestContext, type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // Design draft 1 (Cream), stage 4: the Quote and the Agreement from Carson's templates 13 and 14 (restyle-plan.md stage
 // 4; design-system.md sections 4 to 8). At 1440 x 900 and 390 x 844, on /projects/:id/quote (no version, a draft with a
 // superseded first version, an approved version) and /projects/:id/agreement (no agreement, a prepared agreement on
@@ -18,8 +20,7 @@ import { type APIRequestContext, type Browser, expect, type Page, request as api
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.84.${n}.${RUN}` });
+const client = clientFor("design-cream-4");
 const SHOTS = process.env.DESIGN_SHOTS_DIR ?? "";
 const COMPANY = "E2E Cream Quote";
 const VIEWPORTS = [

@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import pg from "pg";
+
+import { clientFor } from "./addresses";
 
 // A50a (T3): the panes Data and backups, Data sources, Getting ready, Lists, Notifications, Storm and map data, Words and Your profile on the
 // live Settings page. The Owner reads each, in English and in Español; Sales and the Project manager see none of the Owner's panes; the design's
@@ -11,8 +13,7 @@ import pg from "pg";
 // Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.50.${n}.${RUN}` });
+const client = clientFor("a50-settings");
 
 test.setTimeout(150_000);
 

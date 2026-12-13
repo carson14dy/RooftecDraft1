@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { expect, request as apiRequest, test, type APIRequestContext, type Page } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A27b: signed in as the Owner, /pipeline's Board (a drop opens the Move sheet, Cancel moves nothing, Move moves the job and its step), a drop the
 // domain refuses, the lead work list (an opportunity lead with its wait timer; a Leads-step job with its last contact and next visit), the row
 // menu's Retire and the Archive's Restore, and the Move sheet's keyboard. Synthetic data only. Needs DATABASE_URL.
@@ -12,8 +14,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 
 test.use({ actionTimeout: 15_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.97.${n}.${RUN}` });
+const client = clientFor("a27b-pipeline");
 const stamp = Date.now();
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 

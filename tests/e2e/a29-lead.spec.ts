@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import { type Browser, expect, type Page, request as apiRequest, test } from "@playwright/test";
 
+import { clientFor } from "./addresses";
+
 // A29: a job at the lead step opens the Lead page (/projects/:id redirects to /lead); Text is offered only with the customer's consent; the General contractor
 // reads the page with no action control; New lead (P-15) is create-or-open and warns of a duplicate while the address is typed; "Lead from" is changed by the
 // Owner or an Admin with a reason, and Sales have no control for it. Synthetic data only. Needs DATABASE_URL.
@@ -10,8 +12,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 
 test.use({ actionTimeout: 8000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.97.${n}.${RUN}` });
+const client = clientFor("a29-lead");
 const stamp = Date.now();
 type Login = { email: string; password: string };
 let owner: Login = { email: "", password: "" };

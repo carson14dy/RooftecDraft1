@@ -9,6 +9,7 @@ import { type APIRequestContext, type Browser, type BrowserContext, chromium, ex
 import pg from "pg";
 
 import { type FakeBucket, roleEnv, startFakeBucket } from "../support/fake-bucket";
+import { clientFor } from "./addresses";
 
 // T8 (§19, photo-contract.md, FX12): 20 offline photos survive a restart and upload once each; a half-cut
 // upload resumes without a duplicate; a file that is not a photo is refused with a recovery path; photos left
@@ -22,7 +23,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 
 // Each simulated phone gets its own client address, as behind the production proxy, so sign-in rate limits
 // (three per ten seconds per address) never couple these tests to each other or to other files.
-const client = (n: number) => ({ "x-forwarded-for": `10.88.${n}.1` });
+const client = clientFor("t8-photos");
 
 interface Member {
   email: string;

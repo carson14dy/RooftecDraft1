@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { expect, request as apiRequest, test, type BrowserContext, type Page } from "@playwright/test";
 import pg from "pg";
+
+import { clientFor } from "./addresses";
 
 // A23: the Activity and Website tabs of Tools, on the live app. The Owner sees a seeded payment row with its amount and a pending photo
 // under Needs attention; Sales (who sold the job) see "Payment recorded" without any "$"; the General contractor's filter chips have no
@@ -11,8 +13,7 @@ import pg from "pg";
 // Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.23.${n}.${RUN}` });
+const client = clientFor("a23-tools");
 
 test.setTimeout(180_000);
 test.use({ timezoneId: "America/Denver" }); // the company is in America/Chicago: nothing may read the browser's clock

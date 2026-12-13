@@ -5,13 +5,14 @@ import { readFileSync } from "node:fs";
 import { expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A25b: signed in as the Owner, `/` shows today's schedule and the week from seeded Calendar entries (A22's API) and the productivity counts from
 // seeded jobs and a logged call. No design sample name, time or count reaches the page, the week's marker shows the real time after mount, and the
 // page logs no console or hydration error. Dates are relative to today in the company's zone. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.98.${n}.${RUN}` });
+const client = clientFor("a25b-dashboard");
 const stamp = Date.now();
 const CUSTOMERS = ["Brindle Okonkwo", "Saskia Thorvald"];
 

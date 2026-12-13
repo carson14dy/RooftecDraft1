@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { expect, request as apiRequest, test } from "@playwright/test";
 
 import { NAV, shellHref } from "../../app/shell/links";
+import { clientFor } from "./addresses";
 
 // A4 (plan 4.1, "Links during the build"): every link of the office frame reaches a page in the production build.
 // No page is replaced yet, so each leads to the old screen that does that job today (app/shell/links.ts); the test
@@ -12,8 +13,7 @@ import { NAV, shellHref } from "../../app/shell/links";
 // Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
-const RUN = randomBytes(1)[0]! % 200;
-const client = (n: number) => ({ "x-forwarded-for": `10.94.${n}.${RUN}` });
+const client = clientFor("a4-office-links");
 
 /** The design links the office frame's blocks carry, as [file, fragment] (the eight tabs, the logo, Settings and the rest). */
 function frameLinks(): [string, string][] {

@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A34c: /projects/:id/payments on a seeded executed job. As the Owner the page draws the first-use schedule, then the schedule saved, a payment
 // recorded (read back from the server as a settled ledger event with its receipt), a progress invoice, a credit memo and an approved hand-over, with
 // nothing of the design's sample data and no send control, pay link or card field. The General contractor reads the line and no amount; Sales, not the
@@ -15,8 +17,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 test.use({ actionTimeout: 15_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.98.${n}.${RUN}` });
+const client = clientFor("a34c-payments");
 const stamp = Date.now();
 
 interface Login {

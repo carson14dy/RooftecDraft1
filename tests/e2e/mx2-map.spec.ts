@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { expect, type Page, type PlaywrightWorkerArgs, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientAddress } from "./addresses";
+
 // MX2 (2026-11-08): the shared building index as dots on the Cream map, the building drawer, create-or-open from a
 // dot without a duplicate, the Storms panel over MX3's data, and Full screen and back. Synthetic buildings and storms
 // only, seeded at the map's opening centre (−96.73, 43.545). Needs DATABASE_URL.
@@ -13,7 +15,6 @@ const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/pla
 const password = `E2e-${randomUUID().slice(0, 8)}-pass`;
 let owner = "";
 let estimator = "";
-const RUN = 1 + Math.floor(Math.random() * 250);
 const CENTRE = { lat: 43.545, lng: -96.73 };
 let houseId = "";
 /** A second house with no property, for the Estimator (the first gains the Owner's property in its own test). */
@@ -35,7 +36,7 @@ test.beforeAll(async ({ request, baseURL }) => {
   owner = `mx2-owner-${Date.now()}@rooftec.test`;
   await bootstrap(request, baseURL!, owner);
   // An Estimator in the same company, invited by the Owner/Admin.
-  const signIn = await request.post("/api/auth/sign-in/email", { data: { email: owner, password }, headers: { origin: baseURL!, "x-forwarded-for": `10.85.0.${RUN}` } });
+  const signIn = await request.post("/api/auth/sign-in/email", { data: { email: owner, password }, headers: { origin: baseURL!, "x-forwarded-for": clientAddress("mx2-map", 0) } });
   expect(signIn.ok()).toBe(true);
   estimator = `mx2-est-${Date.now()}@rooftec.test`;
   const invite = await request.post("/api/members", { data: { email: estimator, name: "MX2 Estimator", role: "estimator" }, headers: { origin: baseURL! } });
@@ -105,7 +106,7 @@ async function onMap(
 ) {
   const browser = await playwright.chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
-    const page = await (await browser.newContext({ baseURL, viewport, extraHTTPHeaders: { "x-forwarded-for": `10.85.${n}.${RUN}` } })).newPage();
+    const page = await (await browser.newContext({ baseURL, viewport, extraHTTPHeaders: { "x-forwarded-for": clientAddress("mx2-map", n) } })).newPage();
     await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
     await page.route("https://tiles.openfreemap.org/planet", (r) => r.fulfill({ json: TILEJSON }));
     await page.route("https://tiles.openfreemap.org/planet/**", (r) => r.fulfill({ status: 404, body: "" }));

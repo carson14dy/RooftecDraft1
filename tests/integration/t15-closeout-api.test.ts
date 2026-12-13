@@ -222,7 +222,7 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     const labor = await post(`/api/projects/${e.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey: "labor", state: "estimated", amount: "2500.00" });
     expect(labor.status, JSON.stringify(labor.body)).toBe(201);
     // 10,000.00 - (4,000.00 + 2,500.00) = 3,500.00, in cents text
-    expect((await read(e.projectId)).body.commission).toEqual({ basis: "actual_costs", line: "waits_for_commission_record", profit: { known: true, value: "350000" } });
+    expect((await read(e.projectId)).body.commission).toEqual({ basis: "actual_costs", line: "waits_for_commission_record", hasSeller: true, profit: { known: true, value: "350000" } });
     // an unknown cost makes it unknown again
     expect((await post(`/api/projects/${e.projectId}/cost-entries`, { idempotencyKey: key("ce"), lineKey: "dump", state: "estimated", unknownReason: "quote not in" })).status).toBe(201);
     expect((await read(e.projectId)).body.commission.profit).toMatchObject({ known: false });

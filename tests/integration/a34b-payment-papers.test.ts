@@ -9,6 +9,7 @@ import { hasDatabase, type World } from "./helpers";
 import { executedAt, invoice, paymentApiWorld, pay, postSchedule, settled } from "./payment-api-helpers";
 import { asMember, rawSchedule, splitThree } from "./payment-sql-helpers";
 import { key } from "./quote-helpers";
+import { printWithoutInternalText } from "../../server/payment-documents";
 import { flat, pdfText } from "../pdf-text";
 
 // A34b T3: the invoice, receipt and credit memo print from the templates in the sale's language, and each stored paper records the
@@ -121,58 +122,84 @@ describe.skipIf(!hasDatabase)("A34b: payment papers from the templates", () => {
     expect(Buffer.from(served.bytes).equals(PDF)).toBe(true);
   });
 
-  // A text that trips only printed_text_internal (an internal-looking quoted key; document_json escapes its quotes) must not fail a payment.
-  const TRIP = 'Acme "mode": x';
+  const setCompanyName = (name: string) => w.pool.query("update company set name = $2 where id = $1", [w.companyA, name]);
+  // The signer's name is the contact's name when the agreement was prepared; this seeds it as if the contact had carried the text then.
+  // The table is append-only: one transaction with triggers off (replica role) for the backdated seed, rolled back if it fails.
+  async function seedSignerName(agreementId: string, name: string) {
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      try {
+        await c.query("set local session_replication_role = replica");
+        await c.query("update agreement_signer set display_name = $2 where agreement_id = $1", [agreementId, name]);
+        await c.query("commit");
+      } catch (err) {
+        await c.query("rollback");
+        throw err;
+      }
+    } finally {
+      c.release();
+    }
+  }
+  const fingerprintHolds = (printed: string) => fingerprintMatches(printed, printed.match(/[0-9a-f]{64}/)![0], sha);
+
+  // A payer or company name that carries the word "simulated" or a constant ID is not refused (the receipt is built inside the
+  // payment); that text prints as "not set" and the payment still records. The word and the ID are 018's printed-text rules.
+  const SIM_PAYER = "Pat Simulated Payer";
+  const ID_COMPANY = "Acme LAB-12 Roofing";
   for (const language of ["en", "es"] as const) {
-    it(`${language}: a company, payer or customer name that reads as an internal key prints "not set" and the payment still records`, async () => {
+    it(`${language}: a payer name with "simulated" and a company name with a constant ID print "not set"; the payment records`, async () => {
       const e = await job(language);
       const was = (await w.pool.query<{ name: string }>("select name from company where id = $1", [w.companyA])).rows[0]!.name;
-      const payer = await seedContact(w, w.companyA, e.projectId, TRIP, "payer");
-      await w.pool.query("update company set name = $2 where id = $1", [w.companyA, TRIP]);
-      // The signer's name is the contact's name when the agreement was prepared; set it as it would read had the contact carried the text then.
-      // (The table is append-only; the owner's pool lifts its triggers for this one backdated seed.)
-      await w.pool.query("alter table agreement_signer disable trigger user");
+      const payer = await seedContact(w, w.companyA, e.projectId, SIM_PAYER, "payer");
+      await setCompanyName(ID_COMPANY);
       try {
-        await w.pool.query("update agreement_signer set display_name = $2 where agreement_id = $1", [e.agreementId, TRIP]);
-        await w.pool.query("alter table agreement_signer enable trigger user");
         const p = await pay(w, e.agreementId, settled("3000.00", "deposit", await localDay(w), { payerContactId: payer.projectContactId }));
         expect(p.status, JSON.stringify(p.body)).toBe(201);
         const printed = (await row(p.body.receipt.id)).printed_text!;
-        const notSet = language === "es" ? "no definido" : "not set";
-        expect(printed).not.toMatch(/"mode"/);
-        expect(printed).toContain(notSet);
+        for (const original of [SIM_PAYER, "Simulated", ID_COMPANY, "LAB-12"]) expect(printed).not.toContain(original);
+        expect(printed).toContain(language === "es" ? "no definido" : "not set");
         expect(printed).toContain("$3,000.00");
-        expect(await textOf(p.body.receipt.pdfUrl)).not.toContain('"mode"');
-        const fp = printed.match(/[0-9a-f]{64}/)![0];
-        expect(fingerprintMatches(printed, fp, sha)).toBe(true);
+        const pdf = await textOf(p.body.receipt.pdfUrl);
+        for (const original of ["Simulated", "LAB-12"]) expect(pdf).not.toContain(original);
+        expect(fingerprintHolds(printed)).toBe(true);
+        expect((await row(p.body.receipt.id)).sha256).toMatch(/^[0-9a-f]{64}$/);
         expect((await w.pool.query("select 1 from payment_event where id = $1", [p.body.payment.id])).rowCount).toBe(1);
-        // The same texts reach an invoice's printed text only as "not set" too.
         const inv = await invoice(w, e.agreementId, "progress");
         expect(inv.status, JSON.stringify(inv.body)).toBe(201);
-        expect((await row(inv.body.document.id)).printed_text).not.toMatch(/"mode"/);
+        const invText = (await row(inv.body.document.id)).printed_text!;
+        expect(invText).not.toContain("LAB-12");
+        expect(fingerprintHolds(invText)).toBe(true);
       } finally {
-        await w.pool.query("alter table agreement_signer enable trigger user");
-        await w.pool.query("update company set name = $2 where id = $1", [w.companyA, was]);
+        await setCompanyName(was);
       }
     });
   }
 
-  it("a tender or credit reason that reads as an internal key still records and prints \"not set\" in its place", async () => {
+  // The quoted-key rule belongs to document_json (its quotes are escaped there); printed text is raw free text and carries it as written.
+  const KEYED = 'Acme "mode": x';
+  it('a company, payer, signer or tender text that reads like a quoted key records the payment and stores the paper', async () => {
     const e = await job("en");
-    const inv = await invoice(w, e.agreementId, "deposit");
-    expect(inv.status).toBe(201);
-    const p = await pay(w, e.agreementId, settled("3000.00", "deposit", await localDay(w), { tender: 'Check "mode": x' }));
-    expect(p.status, JSON.stringify(p.body)).toBe(201);
-    const receipt = (await row(p.body.receipt.id)).printed_text!;
-    expect(receipt).not.toMatch(/"mode"/);
-    expect(receipt).toMatch(/not set/);
-    expect(fingerprintMatches(receipt, receipt.match(/[0-9a-f]{64}/)![0], sha)).toBe(true);
-    const memo = await w.request(w.ownerA, "POST", `/api/payment-documents/${inv.body.document.id}/credit-memos`, { idempotencyKey: key("credit"), amount: "100.00", reason: 'Fix "mode": x' });
-    expect(memo.status, JSON.stringify(memo.body)).toBe(201);
-    const memoText = (await row(memo.body.document.id)).printed_text!;
-    expect(memoText).not.toMatch(/"mode"/);
-    expect(memoText).toMatch(/not set/);
-    expect(fingerprintMatches(memoText, memoText.match(/[0-9a-f]{64}/)![0], sha)).toBe(true);
+    const was = (await w.pool.query<{ name: string }>("select name from company where id = $1", [w.companyA])).rows[0]!.name;
+    const payer = await seedContact(w, w.companyA, e.projectId, KEYED, "payer");
+    await setCompanyName(KEYED);
+    try {
+      await seedSignerName(e.agreementId, KEYED);
+      const p = await pay(w, e.agreementId, settled("3000.00", "deposit", await localDay(w), { payerContactId: payer.projectContactId, tender: 'Check "mode": x' }));
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      const printed = (await row(p.body.receipt.id)).printed_text!;
+      expect(printed).toContain("$3,000.00");
+      expect(fingerprintHolds(printed)).toBe(true);
+      expect((await w.pool.query("select 1 from payment_event where id = $1", [p.body.payment.id])).rowCount).toBe(1);
+      const inv = await invoice(w, e.agreementId, "progress");
+      expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+      expect(fingerprintHolds((await row(inv.body.document.id)).printed_text!)).toBe(true);
+      const memo = await w.request(w.ownerA, "POST", `/api/payment-documents/${inv.body.document.id}/credit-memos`, { idempotencyKey: key("credit"), amount: "100.00", reason: 'Fix "mode": x' });
+      expect(memo.status, JSON.stringify(memo.body)).toBe(201);
+      expect(fingerprintHolds((await row(memo.body.document.id)).printed_text!)).toBe(true);
+    } finally {
+      await setCompanyName(was);
+    }
   });
 
   it("the Spanish money-paper link refusal is unchanged", async () => {
@@ -183,5 +210,29 @@ describe.skipIf(!hasDatabase)("A34b: payment papers from the templates", () => {
       recipients: [{ projectContactId: e.owner.projectContactId, channel: "sms_carson_phone", contactPointId: e.owner.phonePointId }], linkExpiresOn: await localDay(w, 7),
     });
     expect([r.status, r.body.error]).toEqual([409, "spanish_papers_not_built"]);
+  });
+});
+
+// The whole-text guarantee, independent of the patterns and the template: a word split across two printed fields trips only the joined
+// text, so no field-by-field check sees it. The stub prints its two fields with no separator.
+describe("A34b: the printed-text last resort", () => {
+  const doc = (customer: string) => ({ customer, property: "1 Example Ave", contractor: { legalName: "Synthetic Roofing LLC", address: "200 Example St", cityLicense: "not set", exciseLicense: "not set" } }) as never;
+  const render = (d: { customer: string; property: string }, f: { payerName?: string | null }) => ({ paper: { printedText: `${d.customer}${f.payerName ?? "not set"} at ${d.property}` }, used: { d, f } });
+  const run = (customer: string, payerName: string) => printWithoutInternalText(render as never, doc(customer), { payerName }, "not set") as unknown as ReturnType<typeof render>;
+
+  it("a text that trips alone is replaced by itself and nothing else changes", () => {
+    const r = run("Pat", "Simulated Payer");
+    expect(r.paper.printedText).toBe("Patnot set at 1 Example Ave");
+  });
+  it("a word split across two fields re-renders with every free-text field not set, and never throws", () => {
+    const r = run("Acme simul", "ated Payer");
+    expect(r.paper.printedText).not.toMatch(/simulated/i);
+    expect(r.paper.printedText).not.toContain("Acme");
+    expect(r.paper.printedText).toBe("not setnot set at not set");
+    const id = run("Acme MNY-", "7 Payer");
+    expect(id.paper.printedText).not.toMatch(/MNY-[0-9]/);
+  });
+  it("a text with no problem prints as entered", () => {
+    expect(run("Pat", 'Acme "mode": x').paper.printedText).toBe('PatAcme "mode": x at 1 Example Ave');
   });
 });

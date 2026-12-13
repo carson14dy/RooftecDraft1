@@ -151,22 +151,16 @@ const payLock = async (c: pg.PoolClient, agreementId: string) => {
 
 /**
  * The database's text backstop, rule by rule: 018/027's payment_document_guard on document_json and 171's printed_text_internal
- * CHECK on printed_text apply the same three patterns (copied here from 171; keep them identical). In document_json a free
- * text's quotes are escaped, so only the last two can fire there; printed_text holds raw text, so all three can.
+ * CHECK on printed_text both refuse the word "simulated" and a constant ID (copied here from 018; keep them identical). The
+ * guard's quoted-key rule applies to document_json only (a free text's quotes are escaped there); printed_text has no such rule.
  */
-const INTERNAL_KEY =
-  /"(labor|unitPrice|extended|materials|directCost|overhead|margin|floor|impliedMargin|impliedMarginNetOfExcise|excise|overheadOverride|overheadPct|marginPct|laborOverrides|steepAddOns|floorCheck|priceEventIds|reference|capabilityMode|capability_mode|mode)"\s*:/;
 const SIMULATED = /simulated/i;
 const CONSTANT_ID = /(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-[0-9]/;
 
-/**
- * Why a text cannot print on a customer document, or null when it can. By default every rule of the printed_text CHECK; with
- * `jsonOnly` the two a document_json can trip (the quoted-key rule cannot fire on escaped JSON text).
- */
-function backstopProblem(text: string, jsonOnly = false): string | null {
+/** Why a text cannot print on a customer document, or null when it can. */
+function backstopProblem(text: string): string | null {
   if (SIMULATED.test(text)) return 'the word "simulated"';
   if (CONSTANT_ID.test(text)) return "a constant ID such as MNY-7";
-  if (!jsonOnly && INTERNAL_KEY.test(text)) return 'a quoted internal key such as "margin":';
   return null;
 }
 
@@ -180,11 +174,42 @@ function withoutBackstopText<T>(value: T, notSet: string): T {
   return value;
 }
 
+/** The document and facts with every free-text field replaced by `notSet` (the printed-text last resort); figures and days stay. */
+function withoutFreeText<T extends PaymentDocument | PaymentPaperFacts>(value: T, notSet: string): T {
+  const out: Record<string, unknown> = { ...value };
+  for (const k of ["customer", "property", "dueUpon", "reason"]) if (typeof out[k] === "string") out[k] = notSet;
+  if (typeof out.tender === "string") out.tender = notSet;
+  if (out.contractor !== undefined && out.contractor !== null) {
+    out.contractor = Object.fromEntries(Object.entries(out.contractor).map(([k, v]) => [k, typeof v === "string" ? notSet : v]));
+  }
+  for (const k of ["companyName", "companyPhone", "companyEmail", "payerName", "propertyAddress"]) if (k in out) out[k] = null;
+  return out as T;
+}
+
+/**
+ * Last line: the paper must never fail the payment. The whole printed text is tested with the server's printed-text patterns (the
+ * same two as 018 and 171), not field by field: a word split across two printed fields trips only the joined text. First
+ * re-render with each string that trips alone as `notSet`; if the joined text still trips, re-render with every free-text field as
+ * `notSet`. The stored document_json keeps what was entered (it has its own guard); the printed text, its fingerprint and the PDF
+ * all come from the final render. Never throws.
+ */
+export function printWithoutInternalText<P extends { paper: { printedText: string } }>(
+  render: (doc: PaymentDocument, facts: PaymentPaperFacts) => P,
+  doc: PaymentDocument,
+  facts: PaymentPaperFacts,
+  notSet: string,
+): P {
+  let printed = render(doc, facts);
+  if (backstopProblem(printed.paper.printedText) === null) return printed;
+  printed = render(withoutBackstopText(doc, notSet), withoutBackstopText(facts, notSet));
+  if (backstopProblem(printed.paper.printedText) === null) return printed;
+  return render(withoutFreeText(doc, notSet), withoutFreeText(facts, notSet));
+}
+
 /** Owner-entered text that would print on a payment document: a 409 naming the field, never the database's bare 403. */
 function assertPrintableText(value: string | null | undefined, subject: string, field: string): void {
   if (value === null || value === undefined) return;
-  // The document_json rules only: a name that trips just the printed-text rule must not stop a payment's receipt (insertDocument prints "not set" for it).
-  const problem = backstopProblem(value, true);
+  const problem = backstopProblem(value);
   if (problem === null) return;
   throw new HttpError(409, "required_fields", `${subject} cannot contain ${problem}: it would print on a customer document. Change it there, then try again.`, { missing: [field] });
 }
@@ -351,15 +376,7 @@ async function insertDocument(c: pg.PoolClient, i: InsertDoc): Promise<string> {
   const json = paymentDocumentToCanonical(i.doc);
   const ctx = await paperContext(c, i.agreement, i.contract, i.payerContactId ?? null);
   const facts: PaymentPaperFacts = { ...ctx.facts, ...i.extraFacts, propertyAddress: printableOrNull(i.extraFacts?.propertyAddress) };
-  let printed = printPaymentPaper(i.doc, ctx.language, facts);
-  // Last line: the paper must never fail the payment. Text that is not a fact (the customer's name, the work address, the tender,
-  // a credit reason, an S49 field) can still trip printed_text_internal; the paper then prints "not set" for exactly that text.
-  // The stored document_json keeps what was entered (its quotes are escaped, so it passes), and the printed text, its
-  // fingerprint and the PDF all come from the same re-render.
-  if (backstopProblem(printed.paper.printedText) !== null) {
-    const notSet = ctx.language === "es" ? "no definido" : "not set";
-    printed = printPaymentPaper(withoutBackstopText(i.doc, notSet), ctx.language, withoutBackstopText(facts, notSet));
-  }
+  const printed = printWithoutInternalText((d, f) => printPaymentPaper(d, ctx.language, f), i.doc, facts, ctx.language === "es" ? "no definido" : "not set");
   const { paper, pdf: bytes } = printed;
   const pdf = Buffer.from(bytes);
   const text = (v: bigint | null) => (v === null ? null : v.toString());

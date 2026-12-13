@@ -94,9 +94,10 @@ describe.skipIf(!hasDatabase)("A34b T2: payment_document wording columns", () =>
     expect(await tryInsert(bad({ docId: null }), "t")).toMatch(/wording_record_shape/);
   });
 
-  it("the printed text carries no cost key, simulated marker or constant ID", async () => {
-    for (const t of ["the word Simulated here", 'text "margin": 1', "see MNY-4 rate", "LAB-12"]) {
+  it("the printed text carries no simulated marker or constant ID (the quoted-key rule is document_json's only)", async () => {
+    for (const t of ["the word Simulated here", "see MNY-4 rate", "LAB-12"]) {
       expect(await tryInsert(REC, t), t).toMatch(/printed_text_internal/);
     }
+    expect(await tryInsert(REC, 'text "margin": 1')).toBe("ok");
   });
 });

@@ -70,7 +70,7 @@ export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   // the toast (app/shell/signout.ts).
   useSignOut(m);
   // Another tab signing in as someone else changes the cookie under this page: reload when focus returns (app/shell/session-watch.ts).
-  useSessionWatch(loaderData.userId);
+  useSessionWatch(loaderData.userId, loaderData.companyId);
   // Help's message to support and its contact (app/shell/help.ts), and whether the New menu offers New lead (GET /api/me/access).
   const help = useHelp(loaderData, location.pathname, !online);
   const may = useMayFromAccess(loaderData);

@@ -51,6 +51,8 @@ for (const path of ["/pipeline", "/map"]) {
     await expect(a.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 });
     // The old shell's account button names the viewer's role; the Owner's label must be gone once the page reloads as the Project manager.
     if (path === "/map") await expect(a.getByLabel("Account, Owner/Admin")).toBeVisible();
+    // The new office header's profile button names the viewer; it is the page's own render, not the cookie.
+    if (path === "/pipeline") await expect(a.getByRole("button", { name: new RegExp(`^${OWNER_NAME},.*profile menu`) })).toBeVisible();
     expect(await meName(a)).toBe(OWNER_NAME);
 
     // Tab B, same cookie jar: the Project manager signs in.
@@ -68,6 +70,10 @@ for (const path of ["/pipeline", "/map"]) {
     });
     await reloaded;
     await expect.poll(() => meName(a)).toBe(PM_NAME);
+    if (path === "/pipeline") {
+      await expect(a.getByRole("button", { name: new RegExp(`^${PM_NAME},.*profile menu`) })).toBeVisible();
+      await expect(a.getByRole("button", { name: new RegExp(`^${OWNER_NAME},`) })).toHaveCount(0);
+    }
     if (path === "/map") {
       await expect(a.getByLabel("Account, Owner/Admin")).toHaveCount(0);
       await expect(a.getByLabel(/^Account, /)).toBeVisible();

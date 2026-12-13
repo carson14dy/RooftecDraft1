@@ -103,7 +103,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   // Another tab signing in as someone else changes the cookie under this page: reload when focus returns.
-  useSessionWatch(me?.userId);
+  useSessionWatch(me?.userId, me?.companyId);
 
   useEffect(() => {
     let live = true;

@@ -1,4 +1,4 @@
-import { LIEN_WAIVER_LINE, buildCreditMemo, buildInvoice, buildReceipt, entered } from "@rooftec/domain";
+import { buildCreditMemo, buildInvoice, buildReceipt, entered } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
 import { HttpError } from "../../server/authorize";
@@ -30,7 +30,7 @@ describe("T14: payment PDFs", () => {
 
   it("the progress invoice prints its figures, the number line and the lien waiver line, and nothing internal", () => {
     const text = flat(pdfText(renderPaymentPdf(invoice())));
-    for (const s of ["$9,250.00", "$925.00", "$2,775.00", "Number: not yet assigned", LIEN_WAIVER_LINE]) expect(text).toContain(s);
+    for (const s of ["$9,250.00", "$925.00", "$2,775.00", "Invoice number: not assigned", "You may ask us for a lien waiver for this payment."]) expect(text).toContain(s);
     expect(text).not.toMatch(/(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-\d/);
     expect(text).not.toMatch(/simulated/i);
   });
@@ -42,7 +42,7 @@ describe("T14: payment PDFs", () => {
     const m = flat(pdfText(renderPaymentPdf(memo())));
     expect(m).toContain("Billing correction");
     expect(m).toContain("Credit memo - page 1 of 1");
-    expect(flat(pdfText(renderPaymentPdf(invoice())))).toContain("Invoice - page 1 of 1");
+    expect(flat(pdfText(renderPaymentPdf(invoice())))).toContain("Invoice - page 1 of 2");
     for (const t of [r, m]) {
       expect(t).not.toMatch(/(MNY|CLK|NUM|PRC|LAB|QTY|MAT)-\d/);
       expect(t).not.toMatch(/simulated/i);

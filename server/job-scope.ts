@@ -223,9 +223,11 @@ async function balanceState(c: pg.PoolClient, projectId: string): Promise<{ stat
 
 export function registerJobScopeRoutes(api: express.Router, route: Route): void {
   // The job's assigned General contractor, and who assigned each earlier one (a name only, no money).
-  api.get("/projects/:id/gc-assignment", route("project.read", async (req, _actor, c) => {
+  // `generalContractors` is the company's count now: the one fact the page needs to ask gcMayWriteJob (one General contractor covers every job).
+  api.get("/projects/:id/gc-assignment", route("project.read", async (req, actor, c) => {
     const projectId = idParam(req);
     await getProjectRef(c, projectId);
+    const { generalContractors } = await jobFacts(c, actor, projectId);
     const { rows } = await c.query<{ id: string; membership_id: string; user_id: string; assigned_by: string; assigned_at: Date; ended_at: Date | null; ended_by: string | null }>(
       `select a.id, a.membership_id, m.user_id, a.assigned_by, a.assigned_at, a.ended_at, a.ended_by
          from project_gc_assignment a join membership m on m.id = a.membership_id and m.company_id = a.company_id
@@ -242,7 +244,7 @@ export function registerJobScopeRoutes(api: express.Router, route: Route): void 
       endedAt: r.ended_at ? r.ended_at.toISOString() : null,
       endedBy: r.ended_by ? { userId: r.ended_by, name: names.get(r.ended_by) ?? null } : null,
     });
-    return { body: { current: rows.filter((r) => r.ended_at === null).map(view)[0] ?? null, history: rows.map(view) } };
+    return { body: { current: rows.filter((r) => r.ended_at === null).map(view)[0] ?? null, history: rows.map(view), generalContractors } };
   }));
 
   // Assign (membershipId) or end the assignment (membershipId null). The Owner, an Admin or a Project manager only (a fixed lock).

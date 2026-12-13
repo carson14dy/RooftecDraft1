@@ -1,10 +1,11 @@
 import { type IsoDay, isIsoDay } from "./clocks";
 import { CONTRACT_PAPER_SCHEMA, type AgreementLine, type ContractDocument, OWNER_CHECK_TEXT, sectionParts } from "./agreement-document";
+import { type PaperWords, formatLongDayIn, paperWords, storedLongDayIn, unsetText } from "./agreement-words";
 import type { OwnerCheckSource } from "./agreement";
 import { canonicalJson } from "./canonical";
-import { PENDING_COUNSEL_MARK } from "./document-kinds";
+import { PENDING_COUNSEL_MARK, type PaperLanguage } from "./document-kinds";
 import { type TemplateData, documentFingerprint, renderTemplate } from "./document-template";
-import { DOCUMENT_TEMPLATES, DOCUMENT_WORDING_MANIFEST } from "./document-templates.generated";
+import { DOCUMENT_TEMPLATES, DOCUMENT_TEMPLATES_ES, DOCUMENT_WORDING_MANIFEST } from "./document-templates.generated";
 import { type CustomerDocument, formatDocumentMoney, formatLongDay } from "./quote-document";
 import type { RulesPack } from "./rules-pack";
 import { type Cents, dollars } from "./units";
@@ -21,12 +22,11 @@ import { type Maybe, known, unknown } from "./unknown";
 //   - The fingerprint is the hash of exactly the printed text. The page numbers are not in it: the PDF footer carries them.
 //   - No constant ID prints; an unset constant reads "not set".
 
-const NOT_SET = "not set";
 const BLANK = "____________________";
-/** The footer line's page tail: replaced by the PDF's own page footer, so the fingerprint does not cover a page number. */
-const PAGE_TAIL = " · Page n of N";
 
 export interface ContractPaperInput {
+  /** A33b3: the language the contract prints in (paperLanguageFor on the sale's language). Omitted: English. */
+  readonly language?: PaperLanguage;
   /** The typed contract built from the same inputs (its footer, ids, parties and rules-pack line). */
   readonly contract: ContractDocument;
   /** The stored quote document the contract was made from: the structured sections, extras and exclusions. */
@@ -54,7 +54,7 @@ export interface ContractPaperInput {
 export interface ContractWordingUsed {
   readonly kind: "agreement";
   readonly docId: string;
-  readonly language: "en";
+  readonly language: PaperLanguage;
   readonly version: number;
   readonly fingerprint: string;
 }
@@ -69,7 +69,7 @@ export interface ContractPaper {
   readonly data: TemplateData;
 }
 
-const setText = (v: string | null): string => (v === null || v.trim() === "" ? NOT_SET : v.normalize("NFC").trim());
+const setText = (v: string | null, notSet: string): string => (v === null || v.trim() === "" ? notSet : v.normalize("NFC").trim());
 
 const MONEY_TEXT = /^\$(\d{1,3}(?:,\d{3})*|\d+)\.(\d{2})$/;
 
@@ -94,12 +94,7 @@ function splitExcluded(line: string): { item: string; reason: string } {
   return at < 0 ? { item: line, reason: "" } : { item: line.slice(0, at), reason: line.slice(at + 2) };
 }
 
-const EXCLUDED_LEAD = "The following is not part of this agreement:";
-const OWNER_UNRECORDED = "- Ownership checked: not recorded on not recorded";
 const TERMS_LINES = [/^Refund after a cancellation: /, /^Restocking charge: /];
-/** The identity line's email part as it renders when the email is not set. */
-const EMAIL_PART = /^(Phone .*?) · Email not set$/m;
-const SIGNATURES_HEADING = "## 19. Signatures";
 
 /**
  * The rendered text, adjusted line by line before the fingerprint (so the fingerprint covers what prints):
@@ -110,7 +105,7 @@ const SIGNATURES_HEADING = "## 19. Signatures";
  *   - the refund and restocking terms today's contract prints, which the drafted agreement does not carry yet, print under "Terms" before the
  *     signatures, word for word from the typed contract (counsel list: add them to the agreement draft).
  */
-function adjustPrinted(text: string, c: ContractDocument, data: TemplateData): string {
+function adjustPrinted(text: string, c: ContractDocument, data: TemplateData, w: PaperWords): string {
   const reasonless = new Set(
     (data.work_not_included as readonly { item: string; reason: string }[]).filter((w) => w.reason === "").map((w) => `- ${w.item}: `),
   );
@@ -119,50 +114,55 @@ function adjustPrinted(text: string, c: ContractDocument, data: TemplateData): s
     .map((l) => (reasonless.has(l) || reasonless.has(`${l} `) ? l.replace(/: ?$/, "") : l))
     .join("\n");
   if ((data.work_not_included as readonly unknown[]).length === 0) {
-    if (!out.includes(`${EXCLUDED_LEAD}\n`)) throw new Error("The agreement template's work-not-included lead-in is missing");
-    out = out.replace(`${EXCLUDED_LEAD}\n`, `${EXCLUDED_LEAD}\nNone listed.\n`);
+    if (!out.includes(`${w.excludedLead}\n`)) throw new Error("The agreement template's work-not-included lead-in is missing");
+    out = out.replace(`${w.excludedLead}\n`, `${w.excludedLead}\n${w.noneListed}\n`);
   }
-  out = out.replace(OWNER_UNRECORDED, "- Ownership checked: not recorded");
+  out = out.replace(w.ownerUnrecorded, w.ownerUnrecordedPrinted);
   // No company email on record: the header drops the email part ("Phone ..."), as the notice drops its email sentences (A33b1).
-  if (data.company_email === NOT_SET) {
-    if (!EMAIL_PART.test(out)) throw new Error("The agreement template's identity line has no email part");
-    out = out.replace(EMAIL_PART, "$1");
+  if (data.company_email === w.notSet) {
+    if (!w.emailPart.test(out)) throw new Error("The agreement template's identity line has no email part");
+    out = out.replace(w.emailPart, "$1");
   }
   const terms = c.terms.filter((t) => TERMS_LINES.some((re) => re.test(t)));
   if (terms.length !== TERMS_LINES.length) throw new Error("The contract is missing its refund or restocking term");
-  if (!out.includes(`\n${SIGNATURES_HEADING}`)) throw new Error("The agreement template's signatures heading is missing");
+  if (!out.includes(`\n${w.signaturesHeading}`)) throw new Error("The agreement template's signatures heading is missing");
   // Anchored at the start of a line, with a replacer function so no `$` in a term is read as a pattern.
-  return out.replace(`\n${SIGNATURES_HEADING}`, () => `\n## Terms\n\n${terms.join("\n\n")}\n\n${SIGNATURES_HEADING}`);
+  return out.replace(`\n${w.signaturesHeading}`, () => `\n## ${w.termsHeading}\n\n${terms.join("\n\n")}\n\n${w.signaturesHeading}`);
 }
 
 /** The template data of the contract, before the fingerprint. */
 export function contractData(i: ContractPaperInput): TemplateData {
+  const language: PaperLanguage = i.language ?? "en";
+  const w = paperWords(language);
+  const NOT_SET = w.notSet;
+  const unset = (t: string) => unsetText(t, language);
+  const day = (iso: string) => formatLongDayIn(iso, language);
   const c = i.contract;
   const extras = i.quote.extras;
   const total = extrasTotal(extras);
   return {
-    pending_counsel: PENDING_COUNSEL_MARK.en,
-    company_display_name: setText(i.companyDisplayName),
-    seller_name: c.contractor.legalName,
-    seller_address: c.contractor.address,
-    company_phone: setText(i.companyPhone),
-    company_email: setText(i.companyEmail),
-    city_licence_number: c.contractor.cityLicense,
-    state_excise_licence_number: c.contractor.exciseLicense,
+    pending_counsel: PENDING_COUNSEL_MARK[language],
+    company_display_name: setText(i.companyDisplayName, NOT_SET),
+    seller_name: unset(c.contractor.legalName),
+    seller_address: unset(c.contractor.address),
+    company_phone: setText(i.companyPhone, NOT_SET),
+    company_email: setText(i.companyEmail, NOT_SET),
+    city_licence_number: unset(c.contractor.cityLicense),
+    state_excise_licence_number: unset(c.contractor.exciseLicense),
     // Written at execution: a blank to be filled by hand, never a computed date.
     transaction_date: BLANK,
     cancel_by_date: BLANK,
     agreement_number: c.heading.agreementId,
     job_number: i.jobNumber === null ? NOT_SET : String(i.jobNumber),
     quote_version_number: c.heading.versionNumber,
-    quote_approved_on: setText(i.quote.heading.dated),
+    quote_approved_on: storedLongDayIn(setText(i.quote.heading.dated, NOT_SET), language),
     quote_fingerprint: c.heading.quoteSha256,
-    property_address: c.parties.property,
+    property_address: unset(c.parties.property),
     signers: c.parties.signers.map((s) => ({ name: s.name, relationship: s.relationship })),
-    owner_check_source: i.ownerCheck === null ? "not recorded" : OWNER_CHECK_TEXT[i.ownerCheck.source],
-    owner_check_date: i.ownerCheck === null ? "not recorded" : formatLongDay(i.ownerCheck.on),
+    owner_check_source: i.ownerCheck === null ? w.notRecorded : language === "es" ? w.ownerCheck[i.ownerCheck.source] : OWNER_CHECK_TEXT[i.ownerCheck.source],
+    owner_check_date: i.ownerCheck === null ? w.notRecorded : day(i.ownerCheck.on),
     sections: i.quote.sections.map((s) => {
-      const p = sectionParts(s);
+      const p = sectionParts(s, language);
       return { section_name: p.name, system: p.system, squares: p.squares, pitch: p.pitch };
     }),
     // No source yet (nothing on the quote or the job records a product, a colour, material lines or a selection): "not set", or the block does not print.
@@ -178,10 +178,10 @@ export function contractData(i: ContractPaperInput): TemplateData {
       const s = splitExcluded(w);
       return { item: s.item, reason: s.reason };
     }),
-    roof_price: c.scope.roof ?? c.scope.price,
+    roof_price: unset(c.scope.roof ?? c.scope.price),
     // The taxes treatment and the material price-change rule are unset constants: the template's own "not set" wording.
     excise_line: NOT_SET,
-    total_price: c.scope.price,
+    total_price: unset(c.scope.price),
     // The payment schedule is entered after execution (T14): the template's "Payment schedule: not set" line.
     payment_schedule_set: false,
     installments: [],
@@ -193,17 +193,17 @@ export function contractData(i: ContractPaperInput): TemplateData {
     hidden_condition_limit: NOT_SET,
     material_price_change_rule: NOT_SET,
     disposal_treatment: NOT_SET,
-    warranty_term: i.warrantyYears === null ? NOT_SET : `${i.warrantyYears} ${i.warrantyYears === 1 ? "year" : "years"}`,
+    warranty_term: i.warrantyYears === null ? NOT_SET : `${i.warrantyYears} ${i.warrantyYears === 1 ? w.year : w.years}`,
     manufacturer_registration: NOT_SET,
-    storm_answer: "unknown",
-    insurance_answer: "unknown",
+    storm_answer: w.unknown,
+    insurance_answer: w.unknown,
     insurance_funded: false,
     storm_notice_required: i.stormNoticeRequired,
     selection_sheet: false,
     selection_sheet_date: NOT_SET,
-    price_valid_until: i.validUntil === null ? NOT_SET : formatLongDay(i.validUntil),
-    company_signer_name: setText(i.signerName),
-    company_signer_role: setText(i.signerTitle),
+    price_valid_until: i.validUntil === null ? NOT_SET : day(i.validUntil),
+    company_signer_name: setText(i.signerName, NOT_SET),
+    company_signer_role: setText(i.signerTitle, NOT_SET),
     rules_pack_version: `v${i.rulesPack.version}`,
     // The footer line's page tail is replaced by the PDF footer (outside the fingerprint).
     page: "n",
@@ -212,10 +212,10 @@ export function contractData(i: ContractPaperInput): TemplateData {
 }
 
 /** The statutory cancel statement (SDCL 37-24-5.3(1)): it prints in immediate proximity to the customer's signature line, so it never ends a page alone. */
-const STATEMENT = /^YOU, THE BUYER, MAY CANCEL /;
 
 /** Markdown of the printed paper to the lines the PDF prints. */
-export function paperLines(text: string): AgreementLine[] {
+export function paperLines(text: string, language: PaperLanguage = "en"): AgreementLine[] {
+  const w = paperWords(language);
   const out: AgreementLine[] = [];
   let gap = 0;
   for (const raw of text.split("\n")) {
@@ -234,8 +234,8 @@ export function paperLines(text: string): AgreementLine[] {
     const whole = /^\*\*(.+)\*\*$/.exec(line);
     if (title) out.push({ text: title[1]!, size: 16, bold: true, gap: 12 });
     else if (heading) out.push({ text: heading[1]!.replace(/\*\*/g, ""), size: 12, bold: true, gap: 12 });
-    else if (whole && !whole[1]!.includes("**")) out.push({ text: whole[1]!, size: 11, bold: true, ...g, ...(STATEMENT.test(whole[1]!) ? { keepWithNext: true as const } : {}) });
-    else if (line.startsWith("Lines marked pending counsel")) out.push({ text: line, size: 8, ...g });
+    else if (whole && !whole[1]!.includes("**")) out.push({ text: whole[1]!, size: 11, bold: true, ...g, ...(w.cancelStatement.test(whole[1]!) ? { keepWithNext: true as const } : {}) });
+    else if (line.startsWith(w.pendingNote)) out.push({ text: line, size: 8, ...g });
     else out.push({ text: line.replace(/\*\*/g, ""), ...g });
     gap = 0;
   }
@@ -245,21 +245,23 @@ export function paperLines(text: string): AgreementLine[] {
 /** The contract as one paper from the agreement template. Throws on a value the template reads that nothing supplies (the renderer is strict). */
 export function contractPaper(i: ContractPaperInput): ContractPaper {
   if (i.validUntil !== null && !isIsoDay(i.validUntil)) throw new RangeError("valid_until is YYYY-MM-DD");
+  const language: PaperLanguage = i.language ?? "en";
+  const w = paperWords(language);
   const data = contractData(i);
-  const source = DOCUMENT_TEMPLATES.agreement;
+  const source = (language === "es" ? DOCUMENT_TEMPLATES_ES : DOCUMENT_TEMPLATES).agreement;
   const render = (fingerprint: string): string => {
-    const text = adjustPrinted(renderTemplate(source, { ...data, document_fingerprint: fingerprint }).trim(), i.contract, data);
-    if (!text.includes(PAGE_TAIL)) throw new Error("The agreement template's footer has no page tail");
-    return text.replace(PAGE_TAIL, "");
+    const text = adjustPrinted(renderTemplate(source, { ...data, document_fingerprint: fingerprint }).trim(), i.contract, data, w);
+    if (!text.includes(w.pageTail)) throw new Error("The agreement template's footer has no page tail");
+    return text.replace(w.pageTail, "");
   };
   const made = documentFingerprint(render, i.hash);
-  const row = DOCUMENT_WORDING_MANIFEST.find((r) => r.kind === "agreement" && r.language === "en");
-  if (!row) throw new Error("No English wording version of agreement.");
+  const row = DOCUMENT_WORDING_MANIFEST.find((r) => r.kind === "agreement" && r.language === language);
+  if (!row) throw new Error(`No ${language === "es" ? "Spanish" : "English"} wording version of agreement.`);
   return {
-    lines: paperLines(made.text),
+    lines: paperLines(made.text, language),
     text: made.text,
     fingerprint: made.fingerprint,
-    wording: [{ kind: "agreement", docId: row.docId, language: "en", version: row.version, fingerprint: row.fingerprint }],
+    wording: [{ kind: "agreement", docId: row.docId, language, version: row.version, fingerprint: row.fingerprint }],
     data,
   };
 }

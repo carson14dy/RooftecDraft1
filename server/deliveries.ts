@@ -30,7 +30,7 @@ import {
 import type express from "express";
 import type pg from "pg";
 
-import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, refuseSpanishPapers, uuidField } from "./agreements";
+import { type AgreementRow, companyIdentity, dayField, getAgreement, instantField, memberNames, obj, refuseSpanishAgreement, refuseSpanishPapers, uuidField } from "./agreements";
 import { type Action, can, HttpError } from "./authorize";
 import { ISO_US } from "./clocks";
 import type { RequestPool } from "./db-logins";
@@ -589,8 +589,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     const requestSha256 = sha256Hex(canonicalJson({ purpose, versionId, agreementId, mode, enteredExpiry, recipients }));
     const { v, a } = await lockedBinding(c, versionId!, agreementId);
-    // A33a: the agreement and its notices print in English only until A33b, so a Spanish sale's agreement is not sent or handed over.
-    if (purpose === "agreement" || purpose === "reminder") await refuseSpanishPapers(c, v.project_id);
+    // A33b3: a Spanish agreement paper (by its stored wording record, not the job's language now) is not sent or handed over until a lawyer approves the wording.
+    if ((purpose === "agreement" || purpose === "reminder") && a !== null) await refuseSpanishAgreement(c, a.id);
     const keys = recipients.map((_r, i) => `${key}:${i}`);
     const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
       "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",
@@ -688,6 +688,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (d.status !== "draft") throw new HttpError(409, "not_draft", `This delivery is ${d.status}; only a draft is reviewed.`);
     // F-A: no other version is queued for delivery once one of the project's versions is accepted (as the handoff).
     if (d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id))) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
+    // A33b3: a Spanish paper, or any paper once the sale is Spanish, is not queued for sending (the same hold as the queue and the handoff).
+    if ((d.purpose === "agreement" || d.purpose === "reminder") && d.agreement_id !== null) await refuseSpanishAgreement(c, d.agreement_id);
     await c.query("update delivery set status = 'queued' where id = $1", [id]);
     return { body: { delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
   }));
@@ -707,6 +709,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // A33a, A38a: a Spanish sale's invoice, receipt and credit memo are not handed over by link until A33b prints them in Spanish; refused
     // before any link exists, and the row stays queued.
     if (isMoneyPurpose(d.purpose) && isElectronic(d.channel)) await refuseSpanishPapers(c, d.project_id);
+    // A33b3: the hold read again now, so a paper queued before the job was switched to Spanish (or a Spanish paper) is never handed over,
+    // with no link issued and the row left queued.
+    if ((d.purpose === "agreement" || d.purpose === "reminder") && d.agreement_id !== null) await refuseSpanishAgreement(c, d.agreement_id);
     const check = await recheckFacts(c, d, v, a);
     if (!check.ok) {
       await c.query("update delivery set status = 'suppressed', suppressed_reason = $1 where id = $2", [check.reason, id]);

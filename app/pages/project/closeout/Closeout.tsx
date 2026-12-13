@@ -1,0 +1,164 @@
+// The Closeout page (A37 screen): the generated screen's Page (the project frame, then PageBody) and PageAfter (app/ui/generated/_pages/Project-Closeout.tsx) drawn from the page
+// bag (./bag.ts) on the job's closeout read (./data.ts). Each sheet's Save calls the real route (./save.ts) and the page reads again after a write. The job's Closeout tab at
+// `projects/:id/closeout`.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router";
+
+import { syncModal, trapTab } from "../../../kit/Sheet";
+import { newKey } from "../../../lib/api";
+import type { MemberRole } from "../../../lib/viewer";
+import { useOnline } from "../../../shell/hooks";
+import { dayText, todayIn } from "../../../shell/ProjectFrame";
+import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Closeout";
+import type { Bag } from "../../../ui/runtime";
+import { type Actions, closeoutBag, NO_UI, type UiState } from "./bag";
+import { useCloseoutData } from "./data";
+import { pressStorm, runSave } from "./save";
+
+// The kit sheets (P-89, P-90, P-94) are the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for other sheets, so it loads on
+// demand, when one of the three opens, and not with the route (client-bundle.test.ts reads static imports only).
+const KitSheets = lazy(() =>
+  import("../../../ui/generated/_shell/Sheets").then((m) => ({
+    default: function KitSheets({ v }: { v: Bag }) {
+      useEffect(() => {
+        syncModal(false);
+        document.getElementById("kit-sheet-s-h")?.focus();
+      }, []);
+      return <>{m.Sheets(v)}</>;
+    },
+  })),
+);
+
+/** The heading each sheet puts focus on when it opens. */
+const FOCUS: Record<string, string> = { md: "pg-md-h", walk: "pg-wk-h", rec: "pg-91-h", doc: "pg-92-h", rev: "pg-rv-h", reg: "pg-rg-h", close: "pg-cl-h", punch: "kit-sheet-s-h", fix: "kit-sheet-s-h", cb: "kit-sheet-s-h" };
+
+export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
+  const navigate = useNavigate();
+  const online = useOnline();
+  const { data, reload } = useCloseoutData(jobId, role);
+  // The clock is read only after mount, so the server's render and the first client render match.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  // The sheet is modal: while it is open the app behind it is inert (app/kit/Sheet.ts), so it is drawn on the body, beside the app.
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => setHost(document.body), []);
+  const [ui, setUi] = useState<UiState>(NO_UI);
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
+  // One idempotency key per intent: a new one when a sheet opens and when a field changes.
+  const key = useRef(newKey());
+  const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
+  const toastRef = useRef(toastOf);
+  toastRef.current = toastOf;
+  const say = useCallback((text: string) => toastRef.current?.show(text, null), []);
+
+  // Another job: nothing of the last one stays (an open sheet, typed text, the key of an unfinished write).
+  const lastJob = useRef(jobId);
+  useEffect(() => {
+    if (lastJob.current === jobId) return;
+    lastJob.current = jobId;
+    key.current = newKey();
+    setUi(NO_UI);
+  }, [jobId]);
+
+  const zone = timeZone ?? "America/Chicago";
+  const today = now ? todayIn(now, zone) : null;
+  const closeout = typeof data.closeout === "string" ? null : data.closeout;
+  const act: Actions = useMemo(
+    () => ({
+      go: (href) => navigate(href),
+      retry: reload,
+      menuKey: () => {},
+      open: (sheet, init) => {
+        key.current = newKey();
+        const { f, ...rest } = init ?? {};
+        setUi({ ...NO_UI, ...rest, sheet, f: f ?? {} });
+      },
+      close: () => setUi(NO_UI),
+      field: (k, v) => {
+        key.current = newKey();
+        setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "" }));
+      },
+      notice: say,
+      reload: () => {
+        setUi((u) => ({ ...u, msg: "" }));
+        reload();
+      },
+      save: () => {
+        const cur = uiRef.current;
+        if (cur.busy || !closeout || !today) return;
+        setUi((u) => ({ ...u, busy: true, msg: "" }));
+        void runSave({ jobId, ui: cur, c: closeout, today, key: key.current, contact: data.contact, dayText }).then((o) => {
+          if (o.done) {
+            key.current = newKey();
+            setUi(NO_UI);
+            say(o.notice);
+            reload();
+            return;
+          }
+          setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" }));
+          if (o.reload) reload();
+          const first = o.err ? Object.keys(o.err).find((k) => o.err![k]) : undefined;
+          if (first) setTimeout(() => (document.getElementById("pg-f-" + first) ?? document.getElementById("kit-f-" + first))?.focus(), 0);
+        });
+      },
+    }),
+    [navigate, reload, say, closeout, today, jobId, data.contact],
+  );
+  // The storm-watch switch has no sheet: it saves at once, says the answer, and reads again.
+  const stormRead = typeof data.storm === "object" && data.storm ? data.storm : null;
+  const stormBusy = useRef(false);
+  const onStorm = useCallback(
+    (start: boolean) => {
+      if (!stormRead) return;
+      void pressStorm({ storm: stormRead, start, online, busy: stormBusy, say, reload });
+    },
+    [stormRead, online, say, reload],
+  );
+  const v = useMemo(() => closeoutBag({ jobId, role, timeZone, data, now, online, ui, act, office, onStorm }), [jobId, role, timeZone, data, now, online, ui, act, office, onStorm]);
+
+  // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
+  const sheetKey = ui.sheet;
+  useEffect(() => {
+    if (!sheetKey) return undefined;
+    const from = document.activeElement as HTMLElement | null;
+    syncModal(false);
+    document.getElementById(FOCUS[sheetKey] ?? "pg-md-h")?.focus();
+    const keydown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setUi(NO_UI);
+      else if (e.key === "Tab") trapTab(e, false);
+    };
+    document.addEventListener("keydown", keydown);
+    return () => {
+      document.removeEventListener("keydown", keydown);
+      setTimeout(() => {
+        syncModal(false);
+        if (from && document.contains(from)) from.focus();
+      }, 0);
+    };
+  }, [sheetKey]);
+
+  return (
+    <div data-sh-words style={{ display: "contents" }}>
+      {Page(v)}
+      {host
+        ? createPortal(
+            <div data-sh-words style={{ display: "contents" }}>
+              {PageAfter(v)}
+              {v.kitSheetS ? (
+                <Suspense fallback={null}>
+                  <KitSheets v={v} />
+                </Suspense>
+              ) : null}
+            </div>,
+            host,
+          )
+        : null}
+    </div>
+  );
+}

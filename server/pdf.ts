@@ -84,7 +84,7 @@ const HELVETICA_BOLD = [
 ];
 
 /** The WinAnsi byte a character prints as: ASCII and Latin-1 as themselves, WinAnsi's extras by the table, else "?". */
-function byteOf(ch: string): number {
+export function byteOf(ch: string): number {
   const code = ch.codePointAt(0)!;
   if ((code >= 32 && code < 127) || (code >= 160 && code <= 255)) return code;
   return WINANSI_EXTRA.get(code) ?? 0x3f;

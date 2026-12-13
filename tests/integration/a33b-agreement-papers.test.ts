@@ -155,7 +155,7 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
     }
   });
 
-  it("a Spanish sale is still refused with spanish_papers_not_built", async () => {
+  it("a Spanish sale prepares its papers in Spanish (A33b3), recorded as the Spanish wording versions", async () => {
     const p = await approvedProject(w, false);
     const { rows } = await w.pool.query<{ revision: number }>("select revision from project where id = $1", [p.projectId]);
     const set = await w.request(w.ownerA, "POST", `/api/projects/${p.projectId}/sales-language`, { salesLanguage: "es", note: "Synthetic: the customer speaks Spanish", revision: rows[0]!.revision });
@@ -165,7 +165,9 @@ describe.skipIf(!hasDatabase)("A33b1: the notices from the templates and the wor
       signers: [{ projectContactId: p.owner.projectContactId, relationship: "owner" }],
       paperOfRecord: "rooftec_pdf",
     });
-    expect([res.status, res.body.error]).toEqual([409, "spanish_papers_not_built"]);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const { rows: docRows } = await w.pool.query<{ wording_record: { language: string }[] }>("select wording_record from agreement_document where agreement_id = $1 and kind in ('contract', 'notice')", [res.body.agreement.id]);
+    expect(docRows.flatMap((r) => r.wording_record.map((x: { language: string }) => x.language))).toEqual(["es", "es", "es"]);
   });
 });
 

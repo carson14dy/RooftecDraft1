@@ -47,10 +47,10 @@ describe.skipIf(!hasDatabase)("T14 review: payment documents, credits, overpayme
     const next = await invoice(w, e.agreementId, "progress");
     expect(next.status, JSON.stringify(next.body)).toBe(201);
     expect(next.body.document).toMatchObject({ dueNow: "3000.00", paidToDate: "2500.00" });
-    expect(await textOf(next.body.document.pdfUrl)).toContain("Paid to date: $2,500.00 Credits applied: $500.00 Due now: $3,000.00");
+    expect(await textOf(next.body.document.pdfUrl)).toContain("Paid to date: $2,500.00 Credits to date: $500.00 Amount due now: $3,000.00");
     const receipt = await textOf(paid.body.receipt.pdfUrl);
-    expect(receipt).toContain("Remaining: $7,000.00");
-    expect(receipt).toContain("Credits applied: $500.00");
+    expect(receipt).toContain("Balance remaining: $7,000.00");
+    expect(receipt).toContain("Credits to date: $500.00");
   });
 
   it("b. a credit with no payment: the progress invoice asks for 5500.00", async () => {
@@ -72,7 +72,7 @@ describe.skipIf(!hasDatabase)("T14 review: payment documents, credits, overpayme
     expect((await pay(w, e.agreementId, settled("500.00", "deposit", day))).status).toBe(201);
     const over = await pay(w, e.agreementId, settled("10000.00", "final", day));
     expect(over.status, JSON.stringify(over.body)).toBe(201);
-    expect(await textOf(over.body.receipt.pdfUrl)).toContain("Paid to date: $13,000.00 Remaining: $0.00 Paid over the contract total: $3,000.00");
+    expect(await textOf(over.body.receipt.pdfUrl)).toContain("Paid to date, including this payment: $13,000.00 Balance remaining: $0.00 Paid over the contract price: $3,000.00");
   });
 
   async function company() {

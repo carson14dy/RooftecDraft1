@@ -7785,5 +7785,7 @@
  "app.payments-nothing-collected-the-agreement-was-cancelled": "Payments: nothing collected. The agreement was cancelled.",
  "app.payments-nothing-collected-yet-nothing-outstanding": "Payments: nothing collected yet, nothing outstanding",
  "app.payments-nothing-collected-yet-x-outstanding": "Payments: nothing collected yet, {1} outstanding",
- "app.payments-x-collected-nothing-outstanding": "Payments: {1} collected, nothing outstanding"
+ "app.payments-x-collected-nothing-outstanding": "Payments: {1} collected, nothing outstanding",
+ "app.amounts-show-only-on-a-job-you-sold-ask-the-owner-or-the-seller": "Amounts show only on a job you sold. Ask the Owner or the seller.",
+ "app.customer-amounts-need-the-owner-s-permission": "Customer amounts need the Owner’s permission."
 }

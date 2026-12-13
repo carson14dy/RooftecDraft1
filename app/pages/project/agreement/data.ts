@@ -23,6 +23,8 @@ export interface AgreementPage extends Omit<ReadBody, "agreement" | "can"> {
   can: ReadBody["can"] & { attach: boolean };
   /** The job's sales language ("en" or "es"), whether or not an agreement exists. */
   salesLanguage: string;
+  /** The server stripped the customer amounts (an Estimator on a job they did not sell; every General contractor body). */
+  amountsWithheld?: true;
   agreement: AgreementBody | null;
 }
 

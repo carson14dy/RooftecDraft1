@@ -7785,5 +7785,7 @@
  "app.payments-nothing-collected-the-agreement-was-cancelled": "Pagos: nada cobrado. El acuerdo se canceló.",
  "app.payments-nothing-collected-yet-nothing-outstanding": "Pagos: aún no se cobró nada, nada pendiente",
  "app.payments-nothing-collected-yet-x-outstanding": "Pagos: aún no se cobró nada, {1} pendientes",
- "app.payments-x-collected-nothing-outstanding": "Pagos: {1} cobrados, nada pendiente"
+ "app.payments-x-collected-nothing-outstanding": "Pagos: {1} cobrados, nada pendiente",
+ "app.amounts-show-only-on-a-job-you-sold-ask-the-owner-or-the-seller": "Los montos solo se muestran en un trabajo que usted vendió. Pregunte al propietario o al vendedor.",
+ "app.customer-amounts-need-the-owner-s-permission": "Los montos del cliente necesitan el permiso del propietario."
 }

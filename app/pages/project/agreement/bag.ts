@@ -154,6 +154,8 @@ export function agreementBag(i: AgreementInput): Bag {
   if (head === "missing" || page === "missing") return no(t("Job not found"), t("This job does not exist, or it belongs to another company."));
   if (head === "unavailable" || page === "unavailable") return no(t("Could not load the job"), t("Try again in a moment, or go back to the Pipeline."));
   if (head === "loading") return base;
+  // The server leaves the customer amounts out of an Estimator's read of a job they did not sell (`amountsWithheld`, A15): the design's permission panel, with no figure. The General contractor reads the clocks with no amount.
+  if (typeof page !== "string" && page.amountsWithheld && i.role !== "general_contractor") return no(t("Permission needed"), i.role === "estimator" ? t("Amounts show only on a job you sold. Ask the Owner or the seller.") : t("Customer amounts need the Owner’s permission."));
   return { ...base, ...loaded(i, head, page) };
 }
 

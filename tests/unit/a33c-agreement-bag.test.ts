@@ -335,6 +335,14 @@ describe("the cards, by state", () => {
     expect(stateOf(read_({}, agreement({ state: "voided" })))).toBe("voided");
   });
 
+  it("an Estimator on a job they did not sell gets the permission panel and no figure; the General contractor still reads the page (was the old screen's withheld panel, A15)", () => {
+    const withheld = data(read_({ amountsWithheld: true, can: { manage: false, send: false, payment: false, attach: false } }, agreement()));
+    const b = bagOf(withheld, { role: "estimator" });
+    expect(b).toMatchObject({ shPageDenied: true, shPermTitle: "Permission needed", shPermText: "Amounts show only on a job you sold. Ask the Owner or the seller." });
+    expect(flat(html(b))).not.toContain("$");
+    expect(bagOf(withheld, { role: "general_contractor" })).toMatchObject({ shPageDenied: false });
+  });
+
   it("the void and the company identity open their sheets from the page", () => {
     const opened: string[] = [];
     const b = bagOf(approved(), { act: { ...NO_ACTIONS, open: (s) => void opened.push(s) } });

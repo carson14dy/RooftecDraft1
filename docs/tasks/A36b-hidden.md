@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured |
 
 ## Agents and gates
-- Builder, reviewer, scribe, coordinator. Review round 1 ran as recorded under Review. Advisor gate use: not measured in this lane.
+- Builder, reviewer, scribe, coordinator. Review round 1 ran as recorded under Review. Review rounds 2 and 3 as recorded under Review. Advisor gates: see Gates.
 
 ## Checks
 Measured before review (round 1 not yet run):
@@ -46,8 +46,22 @@ Checks after review round 2 fixes (final code): `npm test` 318 files, 6,013 pass
 - Round 2 (adversarial, browser): no blocker; Apply unreachable, picker honest, no amount to the General contractor, widths clean, build, sample build and sample smoke (798/798) pass. Fix needed: Spanish wording (banner, hidden-condition names, PG-83 prefill, the General contractor's note) and the Apply sheet's repeated materials line.
 - Round 3 (spec, records, port rules): no blocker. Fix needed: these records (the port-report line, rounds 2 and 3, open items).
 
-## Exit lines
-Not measured beyond the checks above.
+## Exit lines (the whole A36b task, parts 1 to 4; IDs from `docs/spec/README.md`)
+- B1.2 Repeated creation is idempotent: passed. A change request submit replays on its key; pricing replays the same version with no second event; two Owners pricing at once give one version; a double-click on submit, price, approve and record sends one request (a36b-change-requests, a36b-pricing, round 2 browser checks of parts 3 and 4).
+- B1.3 Records, blobs and exports are company-scoped: passed. Another company's request is 404; the export carries both new tables for the company only (a36b-change-requests; t9-export-restore).
+- B1.5 Unauthorized access is denied server-side: passed. Sales, the Project manager and Crew are refused on the route and in the database; the Estimator cannot price a request; the General contractor cannot price, approve, send or apply, and is held to the count rule (a36b-change-requests, a36b-pricing, a15-sweeps).
+- C.1 Unknown vs zero and accepted-version immutability: passed. A missing quantity or cost stays null and reads "unknown"; an unpriced request reads "unknown"; accepted versions are untouched (migration 026, FX10 and the T15 change-order tests byte-identical to `9b5a4dd9`, the commit before the task: `git diff --exit-code` exit 0).
+- C.2 Customer exports omit internal costs: not run. No customer document or its template changed in A36b.
+- C.3 No duplicate messages or events: passed. At most one priced event per request (database guard and unique index); each notice is sent once, inside the transaction, never to the actor (a36b-pricing).
+- C.4 Signatures need matching evidence: not run end to end. The signed form uploads (PG-85), and Apply is off on a practice copy, so no change order is accepted from the page.
+- F.3 Correct tenant and role access: passed locally (the rows above); pilot use not run.
+- F.8 $0 new spend: passed. No paid service, dependency or account was added.
+- F.2 (no unresolved customer-visible pricing or version error): not run (pilot).
+
+## Gates
+- Advisor plan gate before the first builder (2026-12-13): the PR split, pricing through the prepare route with an unchanged fingerprint, and the local PostGIS setup.
+- Advisor done gate before the final report (2026-12-13): the Spanish browser check, byte-identity against the pre-task commit, cents arithmetic, exit lines and the gate record.
+- No strike gate: no check failed twice after a fix.
 
 ## Decisions (2026-12-13, coordinator)
 - Apply stays off on a practice copy. The brief's table had listed it live; plan :1722 and the design govern. The server's accept route keeps no practice-copy gate, because the T15 change-order tests that must stay byte-identical rely on it.

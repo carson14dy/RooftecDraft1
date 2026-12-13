@@ -188,6 +188,8 @@ test.afterAll(async () => {
 });
 
 const card = (page: import("@playwright/test").Page) => page.locator('[data-s="changes"]');
+const setLanguage = async (ctx: import("@playwright/test").BrowserContext, language: "es" | "en") =>
+  expect((await ctx.request.put("/api/me/language", { data: { language }, headers: { origin: baseURL } })).ok()).toBe(true);
 const inspection = async () => (await callAs(gcApi, "GET", `/api/projects/${projectId}/inspection`)).body.hiddenCondition as { current: { known: boolean; value?: { id: string; what: string; sheets: number | null; photos: unknown[] } } };
 let versionId = "";
 
@@ -201,6 +203,17 @@ test("the General contractor records what the crew found, reads 'Scope change', 
     await expect(changes).toContainText("No change request or change order on this job yet.");
     await expect(changes).toContainText("No changes to this job have been applied. The impact shows here once a change order is applied.");
     await expect(page.getByRole("button", { name: "Hidden condition", exact: true })).toHaveCount(0);
+    // Español: the General contractor's note in the Change orders card is whole sentences in his language, with none of the English ones left.
+    await setLanguage(ctx, "es");
+    await page.goto(`/projects/${projectId}/production`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "es");
+    await expect(changes).toContainText("Todavía no hay solicitud ni orden de cambio en este trabajo.");
+    await expect(changes).toContainText("Usted anota el alcance, las cantidades y los costos. El Propietario fija el precio al cliente, la aprueba y la aplica.");
+    expect(await changes.innerText()).not.toMatch(/No change request|You enter the scope|change order on this job/);
+    await setLanguage(ctx, "en");
+    await page.goto(`/projects/${projectId}/production`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(changes).toContainText("You enter the scope, quantities and costs. The Owner sets the customer price, approves and applies it.");
     await page.getByRole("button", { name: "Add what the crew found…" }).click();
     const dlg = page.getByRole("dialog").filter({ hasText: "Add what the crew found" });
     await dlg.getByRole("button", { name: "Record" }).click();
@@ -327,6 +340,26 @@ test("the Owner reads who recorded it and that the price is unknown (PRC-10), th
     expect(designSample().filter((n) => text.includes(n))).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
+    await ctx.close();
+  }
+});
+
+test("the Owner reads the hidden-condition banner in Español: the recorded, photo-count and PRC-10 sentences are Spanish, with no English from those rows", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 15);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await setLanguage(ctx, "es");
+    await page.goto(`/projects/${projectId}/production`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "es");
+    const changes = card(page);
+    await expect(changes).toContainText("A36b gc registró 3 láminas de tablero blando, A main con 1 foto.");
+    await expect(changes).toContainText("Los precios de condiciones ocultas se desconocen (PRC-10), así que esto necesita una orden de cambio.");
+    const text = await changes.innerText();
+    expect(text).not.toMatch(/\brecorded\b|\bphotos?\b|Hidden-condition prices are unknown|so this needs a change order|\bsheets? of\b|soft decking/i);
+    expect(errors).toEqual([]);
+  } finally {
+    await setLanguage(ctx, "en");
     await ctx.close();
   }
 });

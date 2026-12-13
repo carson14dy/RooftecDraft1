@@ -340,14 +340,15 @@ describe("the crew card and the work order", () => {
 });
 
 describe("the work days card", () => {
-  it("lists the accepted days and the open proposal, and tells the Owner that accepting one is not on these pages yet (Payments cannot accept: no link)", () => {
+  it("lists the accepted days and the open proposal, and gives the Owner the link to accept or return it on Payments", () => {
     const v = live("owner_admin");
     expect(rowsOf(v, "pgWdDays").map((d) => d.t)).toEqual(["Dec 9, 2026"]);
     expect(v.pgWdProp).toBe("Proposed Dec 10, 2026: Dec 11, 2026. Counts once the Owner accepts it.");
     expect(v.pgWdNote).toBe("“Tear-off”");
-    expect(v.pgWdOwner).toBe(false);
-    expect(v.pgWdHasBack).toBe(true);
-    expect(v.pgWdBack).toBe("Accepting a proposed day is not on these pages yet.");
+    expect(v.pgWdOwner).toBe(true);
+    expect(v.pgWdHref).toBe(`/projects/${JOB}/payments`);
+    expect(v.pgWdHasBack).toBe(false);
+    expect(v.pgWdBack).toBe("");
     expect(live("project_manager").pgWdHasBack).toBe(false);
     expect(v.pgWdAsk).toBe(false);
     expect(v.pgWdNone).toBe(false);

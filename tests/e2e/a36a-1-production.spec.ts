@@ -10,7 +10,7 @@ import { clientFor } from "./addresses";
 // A36a-1: /projects/:id/production on a seeded executed job. As the Owner the page draws the job's own readiness, schedule, work order and work days with no design sample, the sign-off is
 // held until every line is known, then signs; the install date moves with a reason (P-76) and a work order is published (PG-80). As the General contractor of a one-GC company he moves a
 // date, publishes a work order and proposes a work day (PG-WD); the Owner then sees the proposal. With two General contractors the one not assigned to the job gets no write control and the
-// work days card reads "not read". The Project manager and Sales write nothing. Accepting a proposed day is not on this page (the Payments page does not wire it yet): not tested here.
+// work days card reads "not read". The Project manager and Sales write nothing. The Owner follows the link to Payments (A36a-1c) and accepts the proposed day there, and returns a second one with a reason.
 // Synthetic data only. Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 240_000 });
@@ -342,21 +342,73 @@ test("the General contractor (one in the company) moves a date with a reason, pu
   }
 });
 
-test("the Owner sees the General contractor's proposed work day on the page (accepting it is not on this page yet)", async ({ browser }) => {
+test("the Owner sees the General contractor's proposed work day, follows the link to Payments and accepts it; the proposal goes and the lien deadline counts the day", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 7);
   try {
     await page.goto(`/projects/${projectId}/production`);
     const main = page.locator("#sv-main");
     await expect(main).toContainText("Counts once the Owner accepts it.");
     await expect(main).toContainText("Weather pushed the tear-off.");
-    // The page offers the Owner no accept control, and the General contractor's propose control is not his.
+    // The page offers the Owner no accept control of its own, and the General contractor's propose control is not his.
     await expect(page.getByRole("button", { name: "Propose a work day…" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Accept/ })).toHaveCount(0);
-    // Payments cannot accept a proposed day yet, so the page draws no link there and says so.
-    await expect(page.getByRole("link", { name: /Accept or return/ })).toHaveCount(0);
-    await expect(main).toContainText("Accepting a proposed day is not on these pages yet.");
+    await expect(main).not.toContainText("Accepting a proposed day is not on these pages yet.");
     // The sign-off asks again: the date moved and the work order is new.
     await expect(main).toContainText("Changed since sign-off");
+    await page.getByRole("link", { name: "Accept or return on Payments" }).click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/payments$`));
+    const lien = page.locator('[data-s="lien"]');
+    await expect(lien).toContainText("Proposed by the General contractor on");
+    await expect(lien).toContainText("Weather pushed the tear-off.");
+    await expect(lien).toContainText("A proposed day does not move the lien deadline until the Owner or an Admin accepts it.");
+    expect((await call("GET", `/api/projects/${projectId}/payments`)).body.lien.workDays).toHaveLength(0);
+    await lien.getByRole("button", { name: "Accept", exact: true }).click();
+    await expect(page.getByText("Work day accepted.", { exact: true })).toBeVisible();
+    await expect(lien).not.toContainText("Proposed by the General contractor on");
+    await expect(lien.getByRole("button", { name: "Accept", exact: true })).toHaveCount(0);
+    await expect(lien).toContainText("Weather pushed the tear-off.");
+    // The lien rule's own setting is unset in this company, so the deadline itself stays "unknown"; the accepted day is the last day of work.
+    const after = (await call("GET", `/api/projects/${projectId}/payments`)).body.lien;
+    expect(after.workDays).toHaveLength(1);
+    expect(after.workDays[0].day).toBe(centralDay());
+    expect(after.lastWorkDay.known).toBe(true);
+    const list = (await call("GET", `/api/projects/${projectId}/work-day-proposals`)).body.proposals as Array<{ status: string }>;
+    expect(list.map((x) => x.status)).toEqual(["accepted"]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("the Owner returns a second proposed day with a reason: the dialog holds without one, the day does not count, and the General contractor's proposal line says why", async ({ browser }) => {
+  const g = await signedIn(browser, gc, 13);
+  try {
+    const sent = await g.ctx.request.post(`/api/projects/${projectId}/work-day-proposals`, { data: { idempotencyKey: randomUUID(), day: centralDay(-1), note: "Second day, rain." }, headers: { origin: baseURL } });
+    expect(sent.status(), await sent.text()).toBe(201);
+  } finally {
+    await g.ctx.close();
+  }
+  const { ctx, page } = await signedIn(browser, owner, 14);
+  try {
+    await page.goto(`/projects/${projectId}/payments`);
+    const lien = page.locator('[data-s="lien"]');
+    await expect(lien).toContainText("Second day, rain.");
+    await lien.getByRole("button", { name: "Return…" }).click();
+    const dlg = page.getByRole("dialog").filter({ hasText: "Return the proposed day" });
+    await expect(dlg).toContainText("Why it goes back to the General contractor");
+    await dlg.getByRole("button", { name: "Return", exact: true }).click();
+    await expect(dlg).toContainText("Enter the reason.");
+    expect((await call("GET", `/api/projects/${projectId}/work-day-proposals`)).body.proposals[0].status).toBe("open");
+    await dlg.locator("#kit-f-text").fill("That was a rain day, not a work day.");
+    await dlg.getByRole("button", { name: "Return", exact: true }).click();
+    await expect(page.getByText("Work day returned.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog").filter({ hasText: "Return the proposed day" })).toHaveCount(0);
+    await expect(lien).not.toContainText("Second day, rain.");
+    const body = (await call("GET", `/api/projects/${projectId}/work-day-proposals`)).body.proposals as Array<{ status: string; reason: string | null }>;
+    expect(body[0]).toMatchObject({ status: "returned", reason: "That was a rain day, not a work day." });
+    expect((await call("GET", `/api/projects/${projectId}/payments`)).body.lien.workDays).toHaveLength(1);
+    await page.goto(`/projects/${projectId}/production`);
+    await expect(page.locator("#sv-main")).toContainText("The Owner returned the proposed day");
+    await expect(page.locator("#sv-main")).toContainText("That was a rain day, not a work day.");
   } finally {
     await ctx.close();
   }

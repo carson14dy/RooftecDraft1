@@ -382,8 +382,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const open = proposals.find((p) => p.status === "open") ?? null;
   // The read is newest first: the line shows only while the newest proposal is the returned one (a later accepted or withdrawn one answers it).
   const returned = !open && proposals[0]?.status === "returned" ? proposals[0] : null;
-  // Payments cannot accept a proposed day yet (a known follow-up), so the Owner is told that plainly in the returned line's place, and no link is drawn.
-  const wdBack = typeof wd === "string" ? stateWord(wd, t("the work days")) : owner && open ? t("Accepting a proposed day is not on these pages yet.") : returned ? (returned.reason ? tp("The Owner returned the proposed day {1}: {2}", dayText(returned.day), returned.reason) : tp("The Owner returned the proposed day {1}.", dayText(returned.day))) : "";
+  const wdBack = typeof wd === "string" ? stateWord(wd, t("the work days")) : returned ? (returned.reason ? tp("The Owner returned the proposed day {1}: {2}", dayText(returned.day), returned.reason) : tp("The Owner returned the proposed day {1}.", dayText(returned.day))) : "";
   const canPropose = gc && gcMayWrite(data) && typeof wd !== "string";
   const workDays: Bag = {
     pgWdOn: true,
@@ -394,7 +393,8 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgWdAsk: canPropose && !open, pgWdAskGo: () => act.open("wd", { f: {} }),
     // Only the General contractor who proposed it takes it back (the server holds the withdrawal to the proposer).
     pgWdDrop: canPropose && !!open && !!me && open.proposedBy === me.userId, pgWdDropOff: !online, pgWdDropGo: () => { if (open) act.withdraw(open.id); },
-    pgWdOwner: false,
+    // The Owner or an Admin accepts or returns the open proposal on Payments, beside the lien deadline it moves.
+    pgWdOwner: owner && !!open, pgWdHref: `/projects/${encodeURIComponent(jobId)}/payments`,
     pgLienNote: t("Only a day the Owner accepts counts toward the lien date."),
     pgWdCountNote: t("It counts once the Owner accepts it. A proposed day never moves the lien date."),
     pgNoNote: t("Only the Owner or an Admin records No, with a reason."),

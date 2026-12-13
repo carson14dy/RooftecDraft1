@@ -1154,7 +1154,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgHasReasons}}" hint-placeholder-val="{{true}}"><ul id="pg-hold-why" class="pg-why" aria-label="Why orders are held"><sc-for list="{{pgReasons}}" as="r" hint-placeholder-count="2"><li>{{r.t}}</li></sc-for></ul></sc-if>
 <sc-if value="{{pgMailChip}}" hint-placeholder-val="{{true}}"><p class="pg-line"><button type="button" class="{{kitChips.CLK6.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.CLK6.aria}}" onClick="{{kitChips.CLK6.open}}">{{kitChips.CLK6.label}}</button></p></sc-if>
 <sc-if value="{{pgSalesHold}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted pg-line">{{pgSalesHoldText}}</p></sc-if>
-<sc-if value="{{pgReleased}}" hint-placeholder-val="{{false}}"><p class="kit-p pg-line"><b>{{pgRelLine}}</b></p><p class="kit-p kit-muted pg-line">{{pgRelWhy}}</p><div class="pg-acts"><a class="sv-btn sv-pri sv-f" href="Project-Materials.dc.html#job=P-1039">Go to Materials</a></div></sc-if>
+<sc-if value="{{pgReleased}}" hint-placeholder-val="{{false}}"><p class="kit-p pg-line"><b>{{pgRelLine}}</b></p><p class="kit-p kit-muted pg-line">{{pgRelWhy}}</p><div class="pg-acts"><a class="sv-btn sv-pri sv-f" href="{{pgMatHref}}">Go to Materials</a></div></sc-if>
 <sc-if value="{{pgOvrOn}}" hint-placeholder-val="{{true}}"><div class="pg-ovr">
 <h3 class="kit-h3">Owner override</h3>
 <sc-if value="{{pgOvrWait}}" hint-placeholder-val="{{true}}"><div class="pg-acts"><button type="button" class="sv-btn sv-f" disabled="{{true}}" aria-describedby="pg-ovr-why">Owner override…</button></div><p id="pg-ovr-why" class="kit-p kit-muted pg-line">Opens after both windows end, Wed 12:00 am.</p></sc-if>
@@ -1248,7 +1248,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <section class="sv-card sv-sf" aria-labelledby="pg-oral-h" data-s="notice">
 <div class="sv-hdr"><h2 id="pg-oral-h" class="sv-h2">Oral notice and execution</h2></div>
 <p class="pg-line kit-p">Oral notice of the right to cancel: given by Gabe, Fri Nov 13, 1:50 pm. <button type="button" class="{{kitChips.ORAL.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.ORAL.aria}}" onClick="{{kitChips.ORAL.open}}">{{kitChips.ORAL.label}}</button></p>
-<p class="pg-line kit-p">Countersigned and executed by Carson DeYoung, Fri Nov 13, 2:10 pm. The execution record is stored with the contract and notice.</p>
+<p class="pg-line kit-p">{{pgExecLine}}</p>
 <p class="pg-line kit-p">Price valid until Nov 30, 2026 <span class="kit-lab is-entered">entered</span> on quote v3.</p>
 <p class="pg-lock"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg><span>Executed, locked</span></p>
 </section>
@@ -1279,7 +1279,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{pgPrepOwner}}" hint-placeholder-val="{{true}}"><p class="kit-p">The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.</p>
 <div class="pg-acts"><button type="button" id="pg-prep-b" class="sv-btn sv-pri sv-f" disabled="{{pgPrepOff}}" aria-haspopup="dialog" aria-expanded="{{pgPrepX}}" aria-describedby="pg-prep-why" onClick="{{pgPrepGo}}">Prepare the agreement…</button></div>
 <sc-if value="{{pgPrepHas}}" hint-placeholder-val="{{false}}"><ul id="pg-prep-why" class="pg-why" aria-label="Why the agreement cannot be prepared yet"><sc-for list="{{pgPrepWhy}}" as="r" hint-placeholder-count="1"><li>{{r.t}}</li></sc-for></ul></sc-if>
-<sc-if value="{{pgPrepQuote}}" hint-placeholder-val="{{false}}"><div class="pg-acts"><a class="kit-act sv-f" href="Survey2-Quote.dc.html#job=P-1041">Open the Quote tab</a></div></sc-if></sc-if>
+<sc-if value="{{pgPrepQuote}}" hint-placeholder-val="{{false}}"><div class="pg-acts"><a class="kit-act sv-f" href="{{pgQuoteHref}}">Open the Quote tab</a></div></sc-if></sc-if>
 <sc-if value="{{pgPrepSales}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">The Owner prepares the agreement, records signatures and executes it.</p></sc-if>
 </section>
 </sc-if>
@@ -1363,7 +1363,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <dl class="pg-facts">
 <sc-for list="{{pgRecFacts}}" as="r" hint-placeholder-count="3"><div><dt>{{r.k}}</dt><dd>{{r.v}}</dd></div></sc-for>
 <sc-for list="{{pgAmts}}" as="r" hint-placeholder-count="0"><div><dt>{{r.k}}</dt><dd>{{r.v}}</dd></div></sc-for>
-<div><dt>Rules pack</dt><dd><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgRules}}">Rules pack 0.1</button></dd></div>
+<div><dt>Rules pack</dt><dd><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgRules}}">{{pgRulesLabel}}</button></dd></div>
 </dl>
 <sc-if value="{{pgSwOn}}" hint-placeholder-val="{{true}}"><p class="kit-p kit-muted pg-line">An answer of unknown is treated as yes for the storm damage notice.</p></sc-if>
 <sc-if value="{{pgPracticeOn}}" hint-placeholder-val="{{true}}"><h3 class="kit-h3 pg-sub">Practice copy until these are set</h3><ul class="pg-why" aria-label="Why the agreement is still a practice copy"><sc-for list="{{pgPractice}}" as="r" hint-placeholder-count="2"><li>{{r.t}}</li></sc-for></ul></sc-if>
@@ -1378,7 +1378,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 
 <section class="sv-card sv-sf" aria-labelledby="pg-log-h" data-s="log">
 <div class="sv-hdr"><h2 id="pg-log-h" class="sv-h2">Sending and delivery log</h2><span class="kit-row"><sc-if value="{{pgAsOf}}" hint-placeholder-val="{{false}}"><span class="sh-asof">As of 10:12 am</span></sc-if><sc-if value="{{pgSendOn}}" hint-placeholder-val="{{true}}"><button type="button" class="kit-act sv-f" aria-haspopup="dialog" onClick="{{pgSendGo}}">Send…</button></sc-if></span></div>
-<sc-if value="{{pgSamOn}}" hint-placeholder-val="{{true}}"><p class="kit-p kit-muted">Sam Lindgren: no text consent and no e-records consent on record. Hand it over in person.</p></sc-if>
+<sc-if value="{{pgSamOn}}" hint-placeholder-val="{{true}}"><p class="kit-p kit-muted">{{pgSamLine}}</p></sc-if>
 <sc-if value="{{pgDelReady}}" hint-placeholder-val="{{true}}"><ul class="kit-dels"><sc-for list="{{pgDels}}" as="r" hint-placeholder-count="2"><li class="kit-delrow">
 <div class="kit-delh"><b>{{r.label}}</b><span class="{{r.pill}}">{{r.status}}</span></div><p class="kit-p kit-muted">{{r.channel}} · {{r.note}}</p>
 <sc-if value="{{r.until}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{r.until}}</p></sc-if>
@@ -2118,8 +2118,8 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <!-- PAGE:POPUPS begin -->
 <sc-if value="{{shp.PG56}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-56-h" data-sh-pop="PG-56" style="width:500px">
-<div class="sh-dlgh"><h2 id="pg-56-h" tabindex="-1">Owner override of the hold · P-1039</h2><button type="button" class="sh-x sv-f" aria-label="Close the Owner override" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<div class="sh-dlgh"><h2 id="pg-56-h" tabindex="-1">Owner override of the hold · {{pgOvrJob}}</h2><button type="button" class="sh-x sv-f" aria-label="Close the Owner override" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <div class="kit-banner" role="note"><span>The override only bridges the unset mail grace after both windows have ended. It never shortens a window.</span><button type="button" class="{{kitChips.CLK6.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.CLK6.aria}}" onClick="{{kitChips.CLK6.open}}">{{kitChips.CLK6.label}}</button></div>
 <section class="kit-check" aria-labelledby="pg-56-c"><h3 id="pg-56-c" class="kit-h3">On record</h3><ul>
 <li class="kit-cl"><svg class="kit-ok" width="16" height="16" aria-hidden="true"><use href="#kitg-tick"></use></svg><span>Both windows ended: SD Mon Nov 16, 2:10 pm; FTC Tue Nov 17, 11:59 pm</span></li>
@@ -2135,7 +2135,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PG57}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-57-h" data-sh-pop="PG-57" style="width:500px">
 <div class="sh-dlgh"><h2 id="pg-57-h" tabindex="-1">Record a cancellation · {{pgCanJob}}</h2><button type="button" class="sh-x sv-f" aria-label="Close record a cancellation" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{pgMsg}}</p></sc-if>
 <div class="kit-banner" role="note"><span>Recording a cancellation blocks orders for good.</span></div>
 <label class="sv-lab">Customer sent it at, Central<input id="pg-f-sent" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.sent}}" aria-invalid="{{pgBadA.sent}}" aria-describedby="pg-e-sent" onChange="{{pgIn.sent}}"></label>
@@ -2154,8 +2154,8 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 
 <sc-if value="{{shp.PG50}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-50-h" data-sh-pop="PG-50" style="width:520px">
-<div class="sh-dlgh"><h2 id="pg-50-h" tabindex="-1">Prepare the agreement · P-1041</h2><button type="button" class="sh-x sv-f" aria-label="Close prepare the agreement" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<div class="sh-dlgh"><h2 id="pg-50-h" tabindex="-1">Prepare the agreement · {{pgDlgJob}}</h2><button type="button" class="sh-x sv-f" aria-label="Close prepare the agreement" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{pgMsg}}</p></sc-if>
 <dl class="pg-facts"><div><dt>Quote version</dt><dd>{{pgS50.ver}}</dd></div><div><dt>Valid-until date</dt><dd>{{pgS50.until}}</dd></div></dl>
 <h3 class="kit-h3 pg-sub">Who signs</h3>
@@ -2183,12 +2183,12 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PG51}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-51-h" data-sh-pop="PG-51" style="width:520px">
 <div class="sh-dlgh"><h2 id="pg-51-h" tabindex="-1">Record a signed return · {{pgS51.who}}</h2><button type="button" class="sh-x sv-f" aria-label="Close record a signed return" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{pgMsg}}</p></sc-if>
 <p class="kit-p kit-muted">{{pgS51.fps}}</p>
 <fieldset id="pg-f-came" class="kit-fs" tabindex="-1" aria-invalid="{{pgBadA.came}}"><legend>How it came back</legend><div class="kit-opts"><sc-for list="{{pgS51.came}}" as="o" hint-placeholder-count="3"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.came}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.came}}</p></sc-if>
-<div class="sv-lab"><span>The signed file, a PDF or photo (not needed for paper signed in person)</span><label class="kit-file sv-f"><input id="pg-f-file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="pg-e-file pg-file-n" aria-invalid="{{pgBadA.file}}" onClick="{{pgFileAsk}}" onChange="{{pgFileIn}}"><span class="kit-file-b" aria-hidden="true">Choose a file…</span><span id="pg-file-n" class="kit-file-n">{{pgFileName}}</span></label></div>
+<div class="sv-lab"><span>The signed file, a PDF or photo {{pgFileNote}}</span><label class="kit-file sv-f"><input id="pg-f-file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="pg-e-file pg-file-n" aria-invalid="{{pgBadA.file}}" onClick="{{pgFileAsk}}" onChange="{{pgFileIn}}"><span class="kit-file-b" aria-hidden="true">Choose a file…</span><span id="pg-file-n" class="kit-file-n">{{pgFileName}}</span></label></div>
 <sc-if value="{{pgFileHint}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted" role="status">A PDF or photo of 50 MB or less.</p></sc-if>
 <sc-if value="{{pgErr.file}}" hint-placeholder-val="{{false}}"><p id="pg-e-file" class="sv-err">{{pgErr.file}}</p></sc-if>
 <label class="sv-lab">Signed at, Central<input id="pg-f-when" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.when}}" aria-invalid="{{pgBadA.when}}" aria-describedby="pg-e-when" onChange="{{pgIn.when}}"></label>
@@ -2201,7 +2201,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{shp.PG52}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-52-h" data-sh-pop="PG-52" style="width:520px">
 <div class="sh-dlgh"><h2 id="pg-52-h" tabindex="-1">Record the notice acknowledgment · {{pgS51.who}}</h2><button type="button" class="sh-x sv-f" aria-label="Close record the notice acknowledgment" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{pgMsg}}</p></sc-if>
 <p class="kit-p">The signer acknowledges receiving two copies of the notice of cancellation.</p>
 <label class="sv-lab">Acknowledged at, Central<input id="pg-f-when" class="sv-fld sv-f" type="text" autocomplete="off" value="{{pgF.when}}" aria-invalid="{{pgBadA.when}}" aria-describedby="pg-e-when" onChange="{{pgIn.when}}"></label>
@@ -2215,8 +2215,8 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 
 <sc-if value="{{shp.PG53}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-53-h" data-sh-pop="PG-53" style="width:520px">
-<div class="sh-dlgh"><h2 id="pg-53-h" tabindex="-1">Record e-records consent · P-1041</h2><button type="button" class="sh-x sv-f" aria-label="Close record e-records consent" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<div class="sh-dlgh"><h2 id="pg-53-h" tabindex="-1">Record e-records consent · {{pgDlgJob}}</h2><button type="button" class="sh-x sv-f" aria-label="Close record e-records consent" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{pgMsg}}</p></sc-if>
 <fieldset id="pg-f-who" class="kit-fs" tabindex="-1" aria-invalid="{{pgBadA.who}}"><legend>Contact</legend><div class="kit-opts"><sc-for list="{{pgS53.who}}" as="o" hint-placeholder-count="3"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
 <sc-if value="{{pgErr.who}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{pgErr.who}}</p></sc-if>
@@ -2232,8 +2232,8 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 
 <sc-if value="{{shp.PG54}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-54-h" data-sh-pop="PG-54" style="width:520px">
-<div class="sh-dlgh"><h2 id="pg-54-h" tabindex="-1">Record the oral notice · P-1041</h2><button type="button" class="sh-x sv-f" aria-label="Close record the oral notice" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<div class="sh-dlgh"><h2 id="pg-54-h" tabindex="-1">Record the oral notice · {{pgDlgJob}}</h2><button type="button" class="sh-x sv-f" aria-label="Close record the oral notice" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{pgMsg}}</p></sc-if>
 <div class="kit-banner" role="note"><span>Tell the customer of the right to cancel, then record who and when.</span><button type="button" class="{{kitChips.ORAL.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.ORAL.aria}}" onClick="{{kitChips.ORAL.open}}">{{kitChips.ORAL.label}}</button></div>
 <fieldset id="pg-f-by" class="kit-fs" tabindex="-1" aria-invalid="{{pgBadA.by}}"><legend>Given by</legend><div class="kit-opts"><sc-for list="{{pgS54.by}}" as="o" hint-placeholder-count="3"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
@@ -2246,8 +2246,8 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 
 <sc-if value="{{shp.PG55}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="pg-55-h" data-sh-pop="PG-55" style="width:520px">
-<div class="sh-dlgh"><h2 id="pg-55-h" tabindex="-1">Countersign and execute · P-1041</h2><button type="button" class="sh-x sv-f" aria-label="Close countersign and execute" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<div class="sh-dlgh"><h2 id="pg-55-h" tabindex="-1">Countersign and execute · {{pgDlgJob}}</h2><button type="button" class="sh-x sv-f" aria-label="Close countersign and execute" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{pgStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{pgStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{pgMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{pgMsg}}</p></sc-if>
 <dl class="pg-facts"><sc-for list="{{pgS55.rows}}" as="r" hint-placeholder-count="5"><div><dt>{{r.k}}</dt><dd>{{r.v}}</dd></div></sc-for></dl>
 <h3 class="kit-h3 pg-sub">How each executed copy goes</h3>
@@ -9252,7 +9252,7 @@ pgHows: ['Mail', 'Hand delivery', 'Email', 'Text'].map((h) => ({ label: h, press
 pgFileHint: !!F.ask, pgFileAsk: () => { if (!(S().pgF || {}).ask) this.setState({ pgF: Object.assign({}, S().pgF, { ask: true }) }); },
 pgFileName: F.file ? F.file.name + ' · ' + F.file.size : 'No file chosen', pgFileIn: (e) => this.pgFile(e),
 pgOvrSave: () => this.pgOverrideSave(), pgCanSave: () => this.pgCancelSave(),
-pgOvrLabel: busy ? 'Releasing…' : 'Release with an Owner override', pgCanLabel: busy ? 'Recording…' : 'Record cancellation',
+pgFileNote: '(not needed for paper signed in person)', pgExecLine: 'Countersigned and executed by Carson DeYoung, Fri Nov 13, 2:10 pm. The execution record is stored with the contract and notice.', pgMatHref: 'Project-Materials.dc.html#job=P-1039', pgQuoteHref: 'Survey2-Quote.dc.html#job=P-1041', pgSamLine: 'Sam Lindgren: no text consent and no e-records consent on record. Hand it over in person.', pgOvrJob: 'P-1039', pgStaleLine: 'This changed since you opened it. Carson DeYoung edited it at 10:09 am.', pgDlgJob: 'P-1041', pgRulesLabel: 'Rules pack 0.1', pgOvrLabel: busy ? 'Releasing…' : 'Release with an Owner override', pgCanLabel: busy ? 'Recording…' : 'Record cancellation',
 pgSaveOff: offline || busy, pgOffLine: offline && offAct ? offAct + ' needs a connection. Nothing was saved.' : '',
 pgStaleReload: () => this.setState({ kitStale: false, kitStaleOk: true, pgF: Object.assign({}, this._pgF0 || {}), pgE: {}, pgMsg: '', shDirty: false })
 };

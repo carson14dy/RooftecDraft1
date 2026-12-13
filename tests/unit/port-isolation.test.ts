@@ -30,6 +30,8 @@ const LET_IN_PAGE: ReadonlyArray<[RegExp, string]> = [
   [/^app\/ui\/generated\/_pages\/Project-Measure$/, "app/pages/project/measure/"], // A30
   [/^app\/ui\/generated\/_pages\/Project-Materials$/, "app/pages/project/materials/"], // A35a
   [/^app\/ui\/generated\/_pages\/Project-Payments$/, "app/pages/project/payments/"], // A34c
+  [/^app\/ui\/generated\/_pages\/Project-Agreement$/, "app/pages/project/agreement/"], // A33c2
+  [/^app\/ui\/generated\/_shell\/Kit$/, "app/pages/project/agreement/"], // A33c2: the void's reason dialog K6, loaded on demand
   [/^app\/ui\/generated\/_shell\/Kit$/, "app/pages/project/payments/"], // A36a-1c: the reason dialog K6 (Return… on a proposed work day), loaded on demand
   [/^app\/ui\/generated\/_pages\/Project-Closeout$/, "app/pages/project/closeout/"], // A37
   [/^app\/ui\/generated\/_pages\/Project-Production$/, "app/pages/project/production/"], // A36a-1
@@ -46,6 +48,7 @@ const LET_IN_SETTINGS: Record<string, readonly string[]> = {
   "app/pages/settings/SettingsPage.tsx": ["app/ui/generated/_pages/Settings", "app/ui/generated/_shell/Sheets"],
   "app/pages/project/materials/Materials.tsx": ["app/ui/generated/_shell/Sheets"], // A35a: the kit sheets P-73, P-75 and P-76
   "app/pages/project/payments/Payments.tsx": ["app/ui/generated/_shell/Sheets"], // A34d1: the kit work-day sheet P-68
+  "app/pages/project/agreement/Agreement.tsx": ["app/ui/generated/_shell/Sheets"], // A33c2: the kit company identity sheet P-60
   "app/pages/pricebook/Pricebook.tsx": ["app/ui/generated/_shell/Sheets"], // A43b: the kit supplier sheet P-75
   "app/pages/project/closeout/Closeout.tsx": ["app/ui/generated/_shell/Sheets"], // A37: the kit sheets P-89, P-90 and P-94
   "app/pages/project/production/Production.tsx": ["app/ui/generated/_shell/Sheets"], // A36a-1: the kit sheet P-76 (the install's move)

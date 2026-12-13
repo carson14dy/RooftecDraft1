@@ -305,6 +305,15 @@ describe("Speed and quality: sections to PDF and draft against measured (A48a pa
     ]);
     expect(build({ sec: "dates", draft: ready(drafts) }).pgDraft).toEqual([]);
   });
+  it("the difference cell: not measured only when the measured area is null; unknown when measured is known but the difference is not; zero prints 0.00", () => {
+    const one = (d: string | null, m: string | null, diff: string | null) => build({ sec: "quality", ...counts, draft: ready({ jobs: [{ jobId: "j9", jobNumber: "P-9", roofs: [roof("R", d, m, diff)] }] }) }).pgDraft[0];
+    expect(one(null, "2500.00", null)).toMatchObject({ draft: "unknown", meas: "2500.00 sq ft", diff: "unknown" });
+    expect(one("250.00", null, null)).toMatchObject({ meas: "not measured", diff: "not measured" });
+    expect(one(null, null, null)).toMatchObject({ draft: "unknown", meas: "not measured", diff: "not measured" });
+    expect(one("100.00", "100.00", "0.00").diff).toBe("0.00");
+    expect(one("100.00", "100.00", "-0.00").diff).toBe("0.00");
+    expect(one("100.00", "100.00", "0.00").diff).not.toMatch(/^[+−]/);
+  });
   it("its figure opens its roofs as the evidence", () => {
     expect(dm({ ui: { fig: "draft-measured" } }).pgFd).toMatchObject({ figure: "Draft against measured", hasEv: true, noEv: false });
     expect(dm({ ui: { fig: "draft-measured" } }).pgFd.ev[1]).toMatchObject({ t: "P-1061 Garage: draft 250.00 sq ft, not measured", href: "/projects/j1/measure" });
@@ -312,7 +321,7 @@ describe("Speed and quality: sections to PDF and draft against measured (A48a pa
   it("a refused read says so on the row and in the part's line; a failed one is never none", () => {
     const row = (draft: Load<DraftBody>) => build({ sec: "quality", ...counts, draft }).pgFigGroups.flatMap((g: Bag) => g.rows).find((r: Bag) => r.id === "draft-measured");
     expect(row({ state: "denied" }).value).toBe(OWNER_ONLY);
-    expect(row({ state: "unavailable" }).value).toBe("unknown: no events yet");
+    expect(row({ state: "unavailable" }).value).toBe(PART_DOWN.replace("{1}", "Draft against measured"));
     expect(build({ sec: "quality", draft: { state: "denied" } }).pgDraft).toEqual([]);
     expect(countStatuses(input({ sec: "quality", ...counts, draft: { state: "denied" } })).map((l) => l.text)).toEqual([PART_OWNER.replace("{1}", "Draft against measured")]);
     expect(countStatuses(input({ sec: "quality", ...counts, draft: { state: "unavailable" } })).map((l) => l.kind)).toEqual(["unavailable"]);

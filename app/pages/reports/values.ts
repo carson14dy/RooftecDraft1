@@ -509,9 +509,9 @@ export function reportsValues(i: ReportsInput): Bag {
   const dr = i.draft?.state === "ready" ? i.draft.data : null;
   const roofs = (dr?.jobs ?? []).flatMap((j) => j.roofs.filter((r) => !r.excluded).map((r) => ({ job: j, r })));
   const logged = roofs.filter(({ r }) => r.draft.roofAreaSqFt !== null && r.measured.roofAreaSqFt !== null).length;
-  const draftValue = i.draft?.state === "denied" ? OWNER_ONLY : dr === null ? NO : roofs.length === 0 ? NO : `${logged} of ${roofs.length} logged`;
+  const draftValue = i.draft?.state === "denied" ? OWNER_ONLY : i.draft?.state === "unavailable" ? PART_DOWN.replace("{1}", "Draft against measured") : dr === null ? NO : roofs.length === 0 ? NO : `${logged} of ${roofs.length} logged`;
   const sqft = (a: string | null) => (a === null ? null : `${a} sq ft`);
-  const signed = (d: string | null) => (d === null ? null : d.startsWith("-") ? `\u2212${d.slice(1)}` : `+${d}`);
+  const signed = (d: string | null) => (d === null ? null : Number(d) === 0 ? d.replace(/^-/, "") : d.startsWith("-") ? `\u2212${d.slice(1)}` : `+${d}`);
   const figs: Array<{ id: string; group: string; figure: string; how: string; pass: string; value: string; grade: "free" | "unknown" | "met" | "not"; evText: string }> = [
     {
       id: "first-contact", group: "Speed to lead", figure: "Median inquiry to first contact", how: "median of the jobs with both times stored",
@@ -628,7 +628,7 @@ export function reportsValues(i: ReportsInput): Bag {
     pgFixRows: (fixes?.lines ?? []).map((l) => fixRow(l, tz)), pgCov: [],
     pgDraft: wl ? roofs.map(({ job, r }) => ({
       id: job.jobNumber, part: r.name ?? "", href: `/projects/${encodeURIComponent(job.jobId)}/measure`,
-      draft: sqft(r.draft.roofAreaSqFt) ?? UNKNOWN, meas: sqft(r.measured.roofAreaSqFt) ?? "not measured", diff: signed(r.differenceSqFt) ?? "not measured",
+      draft: sqft(r.draft.roofAreaSqFt) ?? UNKNOWN, meas: sqft(r.measured.roofAreaSqFt) ?? "not measured", diff: signed(r.differenceSqFt) ?? (r.measured.roofAreaSqFt === null ? "not measured" : UNKNOWN),
     })) : [],
     pgMine: { title: OWNER_ONLY, rows: [] },
     // Exports

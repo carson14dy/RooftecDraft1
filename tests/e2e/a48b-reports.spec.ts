@@ -253,7 +253,10 @@ test("the Owner opens Reports and reads the seeded job's dates, receivables, age
     await expect(draftRow).toContainText("no accuracy is claimed");
     await expect(q.locator("> .pg-sub2:nth-child(9) tbody tr")).toHaveCount(1);
     await expect(q.locator("> .pg-sub2:nth-child(9) tbody tr")).toContainText("2500.00 sq ft");
-    await expect(q.locator("> .pg-sub2:nth-child(9) tbody tr")).toContainText("draft");
+    const roofCells = q.locator("> .pg-sub2:nth-child(9) tbody tr td");
+    await expect(roofCells.nth(0).locator(".kit-val")).toHaveText("unknown"); // the draft cell: not set, never 0
+    await expect(roofCells.nth(1)).toHaveText("2500.00 sq ft");
+    await expect(roofCells.nth(2)).toHaveText("unknown"); // measured known, draft not: not "not measured", never 0
     // The three W8 count parts, the fix log and draft against measured draw (coverage stays off, by place).
     await expect(q.locator(".pg-sub2:visible")).toHaveCount(5);
     await expect(q.locator("> .pg-sub2:nth-child(7) ul.pg-log > li")).toHaveCount(0);

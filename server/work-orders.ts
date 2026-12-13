@@ -18,12 +18,13 @@ import type express from "express";
 import type pg from "pg";
 
 import type { Auth } from "./auth";
+import { memberNames } from "./agreements";
 import { type Action, can, HttpError } from "./authorize";
 import type { BlobStore } from "./blob";
 import { isUuid } from "./db";
 import { type Handler, idParam, oneOf } from "./http";
 import { keyReused } from "./job-documents";
-import { assertGcScope } from "./job-scope";
+import { assertGcScope, jobFacts } from "./job-scope";
 import { notify, recipientsOf } from "./notifications";
 import { customerContext, idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
@@ -63,13 +64,18 @@ interface AcceptanceRow {
   created_at: Date;
 }
 const ACCEPTANCE_COLS = "id, work_order_version_id, crew_member_id, decision, typed_name, reason, on_behalf, request_sha256, created_at";
-const decisionView = (a: AcceptanceRow) => ({
+/**
+ * `crewText` false (the office list read, for a person without crew.rate) leaves out the two crew-typed texts, a decline's reason and the typed name:
+ * free text that can name a crew rate, which Sales and the Project manager must not see. It says so with reasonHidden. The default is today's view.
+ */
+const decisionView = (a: AcceptanceRow, crewText?: boolean) => ({
   id: a.id,
   workOrderVersionId: a.work_order_version_id,
   crewMemberId: a.crew_member_id,
   decision: a.decision,
-  typedName: a.typed_name,
-  reason: a.reason,
+  typedName: crewText === false ? null : a.typed_name,
+  reason: crewText === false ? null : a.reason,
+  ...(crewText === undefined ? {} : { reasonHidden: !crewText }),
   onBehalf: a.on_behalf,
   createdAt: a.created_at.toISOString(),
 });
@@ -125,6 +131,45 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
     );
     return rows[0] ?? null;
   }
+
+  // ---------- every version of the job with its decisions, newest first (permit.read, the Production area's read) ----------
+  // Read as the readiness read is: the General contractor's count rule binds writes only. jobFacts answers 404 for another company's job and for a
+  // deleted job to everyone but the Owner or an Admin. The content holds no money (WorkOrderMoneyError) and no contact; the body adds no amount.
+  api.get("/projects/:id/work-orders", route("permit.read", async (req, actor, c) => {
+    const projectId = idParam(req);
+    await jobFacts(c, actor, projectId);
+    // The list adds who wrote each version, the contract version it was made from (a head made from an older contract counts as no work order, readiness),
+    // and each decision's crew member name and recorder, joined here so the screen needs no second read. A crew member's display name is not a rate.
+    const { rows: versions } = await c.query<VersionRow & { created_by: string; contract_version_id: string }>(
+      "select id, number, content_json, request_sha256, created_at, created_by, contract_version_id from work_order_version where project_id = $1 order by number desc, id desc",
+      [projectId],
+    );
+    const { rows: decisions } = await c.query<AcceptanceRow & { created_by: string; crew_member_name: string | null }>(
+      `select ${ACCEPTANCE_COLS.split(", ").map((k) => `a.${k}`).join(", ")}, a.created_by, m.display_name as crew_member_name
+         from work_order_acceptance a left join crew_member m on m.company_id = a.company_id and m.id = a.crew_member_id
+        where a.work_order_version_id = any($1) order by a.created_at, a.id`,
+      [versions.map((v) => v.id)],
+    );
+    const names = await memberNames(c, [...versions.map((v) => v.created_by), ...decisions.map((d) => d.created_by)]);
+    const head = await headOf(c, projectId);
+    // A decline's reason and the typed name are crew-typed text with no money scan: only those who read a crew rate (Owner/Admin, the General contractor) see them.
+    const crewText = can(actor, "crew.rate");
+    return {
+      body: {
+        headId: head?.id ?? null,
+        workOrders: versions.map((v) => ({
+          ...versionView(v),
+          createdBy: v.created_by,
+          createdByName: names.get(v.created_by) ?? null,
+          contractVersionId: v.contract_version_id,
+          isHead: v.id === head?.id,
+          decisions: decisions
+            .filter((d) => d.work_order_version_id === v.id)
+            .map((d) => ({ ...decisionView(d, crewText), crewMemberName: d.crew_member_name, createdBy: d.created_by, createdByName: names.get(d.created_by) ?? null })),
+        })),
+      },
+    };
+  }));
 
   // ---------- a new version (Owner/Admin) ----------
   api.post("/projects/:id/work-orders", route("schedule.manage", async (req, actor, c) => {

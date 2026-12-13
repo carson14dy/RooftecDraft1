@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { coldLaunchHome, HOME_MARKER } from "../../app/lib/launch";
+import { forgetLaunchHome, SHELL_CACHE, saveShell, setLaunchHome } from "../../app/lib/offline";
 
 // PWA landing fix: the installed app starts at "/" and the office layout lands each role; an old home-screen icon
 // that still launches /crew is sent home for non-crew roles.
@@ -46,5 +47,68 @@ describe("home marker", () => {
   it("is used by offline.ts and matches the service worker", () => {
     expect(HOME_MARKER).toBe("/__rooftec-home");
     expect(read("app/lib/offline.ts")).toContain("HOME_MARKER");
+  });
+});
+
+// A fake browser just big enough for saveShell: one cache that keeps absolute URLs, like the real Cache.
+function fakeBrowser() {
+  const origin = "https://x.test";
+  const store = new Map<string, Response>();
+  const abs = (r: RequestInfo | URL) => new URL(typeof r === "string" ? r : r instanceof URL ? r.href : r.url, origin).href;
+  const cache = {
+    put: async (r: RequestInfo | URL, res: Response) => void store.set(abs(r), res),
+    delete: async (r: RequestInfo | URL) => store.delete(abs(r)),
+    keys: async () => [...store.keys()].map((url) => ({ url }) as Request),
+  };
+  const opened: string[] = [];
+  vi.stubGlobal("caches", { open: async (name: string) => (opened.push(name), cache) });
+  vi.stubGlobal("location", { href: `${origin}/crew`, origin });
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  vi.stubGlobal("performance", { getEntriesByType: () => [{ name: `${origin}/assets/old-build.js` }] });
+  vi.stubGlobal("fetch", async () => new Response("page", { status: 200 }));
+  return { has: (path: string) => store.has(abs(path)), store, opened };
+}
+
+describe("launch marker survives the crew page's shell save", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("setLaunchHome('crew') then saveShell() keeps the marker, and still drops stale files", async () => {
+    const b = fakeBrowser();
+    b.store.set("https://x.test/assets/stale.js", new Response("old"));
+    await setLaunchHome("crew");
+    expect(b.has(HOME_MARKER)).toBe(true);
+    expect(await saveShell()).toBe(true);
+    expect(b.opened.every((n) => n === SHELL_CACHE)).toBe(true);
+    expect(b.has(HOME_MARKER)).toBe(true);
+    expect(b.has("/crew")).toBe(true);
+    expect(b.has("/assets/stale.js")).toBe(false);
+  });
+
+  it("any other role, or forgetLaunchHome(), removes the marker", async () => {
+    const b = fakeBrowser();
+    await setLaunchHome("crew");
+    await setLaunchHome("owner_admin");
+    expect(b.has(HOME_MARKER)).toBe(false);
+    await setLaunchHome("crew");
+    await forgetLaunchHome();
+    expect(b.has(HOME_MARKER)).toBe(false);
+  });
+});
+
+describe("the marker is forgotten where the person leaves", () => {
+  const body = (src: string, name: string) => src.slice(src.indexOf(`const ${name} = async () => {`)).split("\n  };")[0];
+  it.each(["app/routes/crew.tsx", "app/components/Shell.tsx"])("%s signOut calls forgetLaunchHome", (file) => {
+    expect(body(read(file), "signOut")).toContain("await forgetLaunchHome()");
+  });
+  it("the office frame's sign-out (app/shell/signout.ts) forgets it after an OK answer", () => {
+    const src = read("app/shell/signout.ts");
+    const ok = src.slice(src.indexOf("post().then("), src.indexOf("fail(SIGN_OUT_FAILED)"));
+    expect(ok).toContain("forgetLaunchHome()");
+  });
+  it("the non-crew cold-launch redirect clears the marker first, and crew awaits setLaunchHome", () => {
+    const crew = read("app/routes/crew.tsx");
+    const redirect = crew.indexOf("window.location.replace(home)");
+    expect(crew.lastIndexOf("await setLaunchHome(fresh.role)", redirect)).toBeGreaterThan(crew.lastIndexOf("if (home) {", redirect));
+    expect(crew).not.toContain("void setLaunchHome");
   });
 });

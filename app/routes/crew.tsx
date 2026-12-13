@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { Icon } from "../components/Icon";
 import { api, ApiError } from "../lib/api";
 import { coldLaunchHome, isColdCrewLaunch, readLaunch } from "../lib/launch";
-import { registerServiceWorker, saveShell, setLaunchHome, type StorageState, storageState } from "../lib/offline";
+import { forgetLaunchHome, registerServiceWorker, saveShell, setLaunchHome, type StorageState, storageState } from "../lib/offline";
 import { getMeta, type LocalPhoto, listPhotos, savePhoto, setMeta } from "../lib/photo-store";
 import { forgetWho } from "../shell/old-words";
 import { forgetChangedWords } from "../shell/words";
@@ -89,10 +89,11 @@ export default function CrewPage() {
         // PWA landing fix: an old home-screen icon still opens /crew; a non-crew member goes to the front door.
         const home = coldLaunchHome({ ...readLaunch(), role: fresh.role });
         if (home) {
+          await setLaunchHome(fresh.role); // not crew: clear any crew marker before leaving
           window.location.replace(home);
           return;
         }
-        void setLaunchHome(fresh.role);
+        await setLaunchHome(fresh.role);
         setMe(fresh);
         await setMeta("me", fresh);
         // The morning pre-sync: today's jobs onto the phone.
@@ -567,6 +568,7 @@ function CrewFrame({
     await api("POST", "/api/auth/sign-out", {}).catch(() => undefined);
     forgetChangedWords(); // the company's changed words and the saved language are not left for the next person (A39a)
     void forgetWho();
+    await forgetLaunchHome();
     navigate("/sign-in?next=%2Fcrew", { replace: true });
   };
   const canSignOut = Boolean(me && online);

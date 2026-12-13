@@ -36,6 +36,11 @@ export async function setLaunchHome(role: string | undefined): Promise<void> {
   }
 }
 
+/** Sign-out: this phone no longer remembers whose it is, so an offline launch at "/" no longer opens the crew page. */
+export async function forgetLaunchHome(): Promise<void> {
+  await setLaunchHome(undefined);
+}
+
 /** The page and every same-origin file it loaded: what the crew page needs to open with no connection. */
 function shellUrls(): string[] {
   const urls = new Set<string>(["/crew"]);
@@ -64,6 +69,7 @@ export async function saveShell(): Promise<boolean> {
     );
     // Drop files from older builds; hashed asset names change with every release.
     const keep = new Set(urls.map((u) => new URL(u, location.href).href));
+    keep.add(new URL(HOME_MARKER, location.href).href); // the launch marker (setLaunchHome) is not a page file
     for (const req of await cache.keys()) if (!keep.has(req.url)) await cache.delete(req);
     return true;
   } catch {

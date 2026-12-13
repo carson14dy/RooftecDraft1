@@ -15,6 +15,7 @@ import { forgetChangedWords } from "./words";
 import { useNavigate } from "react-router";
 
 import { api } from "../lib/api";
+import { forgetLaunchHome } from "../lib/offline";
 import { shellHref } from "./links";
 import type { PopupManager } from "./popups/manager";
 
@@ -64,6 +65,7 @@ export function bindSignOut({ doc, post, go, fail }: SignOutDeps): () => void {
       () => {
         busy = false;
         forgetChangedWords(); // the company's changed words are not left on a phone someone else may use (A39a)
+        void forgetLaunchHome(); // the crew-phone launch marker (public/sw.js) is not left for the next person
         go(SIGN_IN_PATH);
       },
       () => {

@@ -7,6 +7,7 @@ import { Icon, type IconName } from "./Icon";
 import { plannedItem } from "./Planned";
 import { StatePanel } from "./StatePanel";
 import type { RoleKey } from "../lib/people";
+import { forgetLaunchHome } from "../lib/offline";
 import { forgetWho } from "../shell/old-words";
 import { forgetChangedWords } from "../shell/words";
 import { useSessionWatch } from "../shell/session-watch";
@@ -171,6 +172,7 @@ export function Shell({ where, children }: { where: string; children: (me: Me) =
     await api("POST", "/api/auth/sign-out", {}).catch(() => undefined);
     forgetChangedWords(); // the company's changed words and the saved language are not left for the next person (A39a)
     void forgetWho();
+    await forgetLaunchHome();
     navigate("/sign-in", { replace: true });
   };
 

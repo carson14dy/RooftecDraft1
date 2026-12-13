@@ -4,6 +4,8 @@ Project: Rooftec
 Tier: L (a role answer: the book's new `suppliers` verb). Plan gate passed 2026-12-13 under Carson's standing approval of 2026-11-06.
 Skill stack: Feature build
 
+Changed after the plan gate (2026-12-13, coordinator): the book's `suppliers` verb is `can(material.manage) && can(pricebook.manage)`, because `docs/spec/permissions.md:107` holds back the General contractor's full Suppliers tab until Carson decides; he reads the list with no Add or Edit. Owner and Admin add and edit; no permission changed.
+
 ## Goal
 The Pricebook's Suppliers tab lists the company's suppliers and lets the people the server allows add and edit them, through the routes Project Materials already uses. Nothing on the tab answers "not built yet".
 

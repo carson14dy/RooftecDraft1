@@ -104,6 +104,14 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
         return;
       }
       if (o.reload && live) key.current = newKey();
+      if (o.close && live) {
+        // The record moved under the sheet: its values are stale, so it closes with the sentence and a new read; opening it again starts from the new head.
+        sheetId.current += 1;
+        setUi(NO_UI);
+        say(o.msg ?? "");
+        reload();
+        return;
+      }
       setUi((u) => afterAnswer(u, o, live));
       if (o.reload) reload();
       const first = o.err && live ? Object.keys(o.err).find((k) => o.err![k]) : undefined;

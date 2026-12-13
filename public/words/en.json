@@ -7374,5 +7374,8 @@
  "app.permit-finaled-on-x": "Permit finaled on {1}",
  "app.reason-for-no-permit-x": "Reason for no permit: {1}",
  "app.permit-expires-on-x": "Permit expires on {1}",
- "app.inspection-requested-on-x": "Inspection requested on {1}"
+ "app.inspection-requested-on-x": "Inspection requested on {1}",
+ "app.open-the-permit-again": "Open the permit again.",
+ "app.time-window-x": "Time window: {1}",
+ "app.the-permit-fee-is-withheld-from-your-role-so-this-change-is-not-saved-here-the-owner-o": "The permit fee is withheld from your role, so this change is not saved here. The Owner or an Admin records it."
 }

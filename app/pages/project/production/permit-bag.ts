@@ -58,7 +58,14 @@ const feeText = (cents: string | null | undefined): string => (cents === null ||
 /** An inspection as one line: its name, the day, the result and any note. */
 function inspectionLine(i: InspectionView): string {
   const base = tp("{1}: inspection day {2} · result {3}", i.name, i.on ? dayText(i.on) : t("a day not entered"), RESULT_WORD[i.result]?.() ?? i.result);
-  return i.note ? `${base} · ${i.note}` : base;
+  return i.note ? `${base} · ${noteText(i.note)}` : base;
+}
+
+/** A note this page stored ("requested 2026-12-09; window 8 to 12") is worded in the viewer's language on read; any other note is a person's own text and prints as it is. */
+function noteText(note: string): string {
+  const m = /^requested (\d{4}-\d\d-\d\d)(?:; window (.+))?$/.exec(note);
+  if (!m) return note;
+  return [tp("Inspection requested on {1}", dayText(m[1]!)), m[2] ? tp("Time window: {1}", m[2]) : ""].filter(Boolean).join(" · ");
 }
 
 /** The values PG-77 opens with: the record it is based on (or the address's default for the first one). The fee is the read's own, for a role that sees it. */

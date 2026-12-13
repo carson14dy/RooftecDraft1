@@ -106,6 +106,19 @@ describe("the permit card, by role", () => {
     expect(rows(unknown)).toEqual([]);
   });
 
+  it("words a stored inspection's fixed note on read, and leaves a note a person typed as it is", () => {
+    const v = live("owner_admin", { permit: body(permit({ inspections: [
+      { name: "Final", on: "2026-12-20", result: "scheduled", note: "requested 2026-12-09; window 8 to 12" },
+      { name: "Final", on: null, result: "passed", note: "requested 2026-12-09" },
+      { name: "Rough", on: null, result: "failed", note: "Call the day before" },
+    ] })) });
+    expect((rows(v)[0]!.insp as Array<{ t: string }>).map((x) => x.t)).toEqual([
+      "Final: inspection day Dec 20, 2026 · result Scheduled · Inspection requested on Dec 9, 2026 · Time window: 8 to 12",
+      "Final: inspection day a day not entered · result Passed · Inspection requested on Dec 9, 2026",
+      "Rough: inspection day a day not entered · result Failed · Call the day before",
+    ]);
+  });
+
   it("prints a recorded 'No permit needed' with its reason, and the source line of a City value as the server says it", () => {
     const no = live("owner_admin", { permit: body(permit({ permitRequired: "no", noPermitReason: "Synthetic: repair only", status: null, authority: null, permitNumber: null, appliedOn: null, issuedOn: null, inspections: [] })) });
     expect(rows(no)[0]!.head).toBe("Current · Permit required: No");
@@ -349,7 +362,7 @@ describe("recording a permit (PG-77)", () => {
     const prior = permit({ feeCents: "0", postedCardPhotoId: "ph1", fileIds: ["f1"] });
     await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "yes", status: "inspection_scheduled", iReq: "Dec 9", iDay: "Dec 14", iWin: "8 to 12", iRes: "passed" } }, { data: data({ permit: body(prior) }) }));
     const b = calls[0]!.body as { inspections: unknown[]; postedCardPhotoId: string; fileIds: string[] };
-    expect(b.inspections).toEqual([{ name: "Final", on: "2026-12-20", result: "scheduled", note: null }, { name: "Inspection", on: "2026-12-14", result: "passed", note: "Inspection requested on 2026-12-09 · 8 to 12" }]);
+    expect(b.inspections).toEqual([{ name: "Final", on: "2026-12-20", result: "scheduled", note: null }, { name: "Final", on: "2026-12-14", result: "passed", note: "requested 2026-12-09; window 8 to 12" }]);
     expect(b.postedCardPhotoId).toBe("ph1");
     expect(b.fileIds).toEqual(["f1"]);
   });
@@ -375,11 +388,22 @@ describe("recording a permit (PG-77)", () => {
     expect(calls).toEqual([]);
   });
 
-  it("sends no fee for a role the read gave none to", async () => {
+  it("stores the same inspection name and note whatever language the page is in: nothing the page wrote is translated into the record", async () => {
     answer(201, { permit: {} });
-    await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "yes", status: "applied", fee: "99.00" } }, { data: data({ permit: body(permit()) }) }));
-    expect(calls[0]!.body).not.toHaveProperty("fee");
-    expect(calls[0]!.body).not.toHaveProperty("cardFee");
+    await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "yes", status: "applied", iReq: "Dec 9", iDay: "Dec 14", iRes: "scheduled" } }, { data: data({ permit: body(withFee) }) }));
+    await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "yes", status: "applied", iReq: "Dec 9", iDay: "Dec 14", iWin: "8 to 10", iRes: "scheduled" } }, { data: data({ permit: body(withFee) }) }));
+    const added = calls.map((c) => (c.body.inspections as Array<{ name: string; note: string | null }>).at(-1)!);
+    expect(added).toEqual([{ name: "Final", on: "2026-12-14", result: "scheduled", note: "requested 2026-12-09" }, { name: "Final", on: "2026-12-14", result: "scheduled", note: "requested 2026-12-09; window 8 to 10" }]);
+  });
+
+  it("refuses to save over a fee its role cannot see, since an absent fee is stored as not entered", async () => {
+    answer(201, { permit: {} });
+    const o = await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "yes", status: "applied", fee: "99.00" } }, { data: data({ permit: body(permit()) }) }));
+    expect(o).toEqual({ done: false, msg: "The permit fee is withheld from your role, so this change is not saved here. The Owner or an Admin records it." });
+    expect(calls).toEqual([]);
+    // A record with no fee on it (none recorded, none to erase) and a first record are not held.
+    await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "unknown" } }, { data: data({ permit: body(permit({ permitRequired: "unknown", status: null })) }) }));
+    expect(calls).toHaveLength(1);
   });
 
   it("sends none of the keys the server refuses: no owner, contractor, phone or email", async () => {
@@ -390,7 +414,7 @@ describe("recording a permit (PG-77)", () => {
 
   it("refuses a sheet opened on a record that is not the one read now, and one with no read, before any call", async () => {
     answer(201, {});
-    expect(await runPermitSave(env({ sheet: "permit", permitId: "pm0", f: { req: "unknown" } }))).toEqual({ done: false, msg: "The permit record changed since the page was read.", reload: true });
+    expect(await runPermitSave(env({ sheet: "permit", permitId: "pm0", f: { req: "unknown" } }))).toEqual({ done: false, msg: "The permit record changed since the page was read. Open the permit again.", reload: true, close: true });
     expect(await runPermitSave(env({ sheet: "permit", permitId: null, f: { req: "unknown" } }, { data: data({ permit: "denied" }) }))).toMatchObject({ done: false, reload: true });
     expect(calls).toEqual([]);
   });
@@ -403,7 +427,7 @@ describe("recording a permit (PG-77)", () => {
 
   it("shows the server's sentence and reads again on a 409", async () => {
     vi.stubGlobal("fetch", async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: "permit_moved", message: "The permit record changed since you read it; reload and save again." }) }));
-    expect(await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "unknown" } }))).toEqual({ done: false, msg: "The permit record changed since you read it; reload and save again.", reload: true });
+    expect(await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "unknown" } }))).toEqual({ done: false, msg: "The permit record changed since you read it; reload and save again. Open the permit again.", reload: true, close: true });
   });
 });
 
@@ -428,6 +452,14 @@ describe("recording a site review (P-79)", () => {
     expect(await runSiteSave(env({ sheet: "site", entId: "e1", f: { weather: "1", site: "1", sign: "Someone Else" } }))).toEqual({ done: false, err: { sign: "Type your name as it shows: Wren Tester" } });
     expect(await runSiteSave(env({ sheet: "site", entId: "e1", f: { weather: "1", site: "1", safety: "x".repeat(501), sign: "Wren" } }))).toMatchObject({ done: false, err: { safety: "The safety note is at most 500 characters." } });
     expect(calls).toEqual([]);
+  });
+
+  it("still saves when the viewer's name is unknown, on any typed name, and still needs one", async () => {
+    answer(201, { siteReview: {} });
+    expect(await runSiteSave(env({ sheet: "site", entId: "e1", f: { weather: "1", site: "1" } }, { me: null }))).toEqual({ done: false, err: { sign: "Type your name." } });
+    expect(await runSiteSave(env({ sheet: "site", entId: "e1", f: { weather: "1", site: "1", sign: "Anyone" } }, { me: { userId: "u1", name: "  " } }))).toEqual({ done: true, notice: "Site review recorded." });
+    // The typed name is the page's own confirmation: it is not sent.
+    expect(JSON.stringify(calls[0]!.body)).not.toContain("Anyone");
   });
 
   it("refuses an entry that is not the head or is cancelled, before any call", async () => {

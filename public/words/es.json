@@ -7374,5 +7374,8 @@
  "app.permit-finaled-on-x": "Permiso finalizado el {1}",
  "app.reason-for-no-permit-x": "Motivo de que no hay permiso: {1}",
  "app.permit-expires-on-x": "El permiso vence el {1}",
- "app.inspection-requested-on-x": "Inspección pedida el {1}"
+ "app.inspection-requested-on-x": "Inspección pedida el {1}",
+ "app.open-the-permit-again": "Abra el permiso de nuevo.",
+ "app.time-window-x": "Horario: {1}",
+ "app.the-permit-fee-is-withheld-from-your-role-so-this-change-is-not-saved-here-the-owner-o": "La tarifa del permiso no se muestra a su rol, así que este cambio no se guarda aquí. El Propietario o un Administrador la registra."
 }

@@ -8,7 +8,7 @@ import type { EntryView, PageData, WorkOrderView } from "./data";
 import { NO_UI, type UiState } from "./ui";
 import { t, tp } from "./words";
 
-export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean };
+export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean; close?: boolean };
 
 export interface SaveEnv {
   jobId: string;

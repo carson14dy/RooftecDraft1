@@ -15,13 +15,18 @@ const at = (jobId: string, tail: string) => `/api/projects/${encodeURIComponent(
 const clean = (s: string | undefined): string => String(s ?? "").trim();
 
 export const STATES = ["drafted", "applied", "pulled", "posted", "inspection_scheduled", "completed"] as const;
+/** The name a new inspection is stored under: the one word the permit documents and the design use, never the page's language. */
+export const INSPECTION_NAME = "Final";
 export const RESULTS = ["passed", "failed", "scheduled"] as const;
 
-function failed(e: unknown): Outcome {
-  if (e instanceof ApiError) return { done: false, msg: e.message, reload: e.status === 409 };
+/** `close`: the record moved under an open sheet, so the sheet's values are stale: say so, read again and close it (opening it again takes the new head). */
+function failed(e: unknown, close = false): Outcome {
+  if (e instanceof ApiError) return e.status === 409 && close ? moved(e.message) : { done: false, msg: e.message, reload: e.status === 409 };
   if (noAnswer(e)) return { done: false, msg: t("There was no answer from the server. Nothing was saved.") };
   return { done: false, msg: t("That could not be saved. Try again.") };
 }
+
+const moved = (sentence: string): Outcome => ({ done: false, msg: `${sentence} ${t("Open the permit again.")}`, reload: true, close: true });
 
 /** The permit record the page has read, or null (none yet, or not read). */
 export const headPermitOf = (d: PageData): PermitRecordView | null => (typeof d.permit === "string" ? null : d.permit.permit);
@@ -37,7 +42,9 @@ export async function runPermitSave(env: SaveEnv): Promise<Outcome> {
   const F = ui.f;
   if (typeof data.permit === "string") return { done: false, msg: t("The permit record was not read, so nothing was saved."), reload: true };
   const prior = data.permit.permit;
-  if ((prior?.id ?? null) !== ui.permitId) return { done: false, msg: t("The permit record changed since the page was read."), reload: true };
+  if ((prior?.id ?? null) !== ui.permitId) return moved(t("The permit record changed since the page was read."));
+  // An absent fee is stored as "not entered" (server/production.ts), so a role whose read carries no fee must not save over a record that may hold one.
+  if (prior?.permitRequired === "yes" && !feeShown(prior, env.role)) return { done: false, msg: t("The permit fee is withheld from your role, so this change is not saved here. The Owner or an Admin records it.") };
   const req = F.req === "yes" || F.req === "no" || F.req === "unknown" ? F.req : null;
   const err: Record<string, string> = {};
   if (!req) err.req = t("Choose whether a permit is required.");
@@ -85,8 +92,9 @@ export async function runPermitSave(env: SaveEnv): Promise<Outcome> {
       if (win.length > 400) err.iWin = t("The time window is at most 400 characters.");
     }
     if (Object.keys(err).length) return { done: false, err };
-    const note = typed ? [iReq ? tp("Inspection requested on {1}", iReq) : "", win].filter(Boolean).join(" · ") : "";
-    const inspections: InspectionView[] = [...(prior?.inspections ?? []), ...(typed ? [{ name: t("Inspection"), on: iDay ?? null, result: F.iRes as InspectionView["result"], note: note || null }] : [])];
+    // Stored as the record holds it for every language: a fixed name and a fixed note (the page words it on read, ./permit-bag.ts); the window is the person's own text.
+    const note = typed ? [iReq ? `requested ${iReq}` : "", win ? `window ${win}` : ""].filter(Boolean).join("; ") : "";
+    const inspections: InspectionView[] = [...(prior?.inspections ?? []), ...(typed ? [{ name: INSPECTION_NAME, on: iDay ?? null, result: F.iRes as InspectionView["result"], note: note || null }] : [])];
     body = {
       ...body, permitRequired: "yes", status,
       ...(authority ? { authority } : {}), ...(number ? { permitNumber: number } : {}),
@@ -103,7 +111,7 @@ export async function runPermitSave(env: SaveEnv): Promise<Outcome> {
     await api("POST", at(jobId, "/permits"), body);
     return { done: true, notice: req === "no" ? t("Recorded: no permit needed.") : tp("Permit record added: required {1}.", req === "yes" ? t("Yes") : t("Unknown")) };
   } catch (e) {
-    return failed(e);
+    return failed(e, true);
   }
 }
 
@@ -121,8 +129,9 @@ export async function runSiteSave(env: SaveEnv): Promise<Outcome> {
   if ((!weatherOk || !siteOk) && !note) err.safety = t("Say what is not OK in the safety note.");
   else if (note.length > 500) err.safety = t("The safety note is at most 500 characters.");
   const first = (env.me?.name ?? "").trim().split(/\s+/)[0] ?? "";
+  // The typed name is the page's own confirmation and is not sent. It is matched against the viewer's first name only when that is known; an unknown name must not make the review unsavable.
   if (!name) err.sign = t("Type your name.");
-  else if (!first || !name.toLowerCase().startsWith(first.toLowerCase())) err.sign = tp("Type your name as it shows: {1}", env.me?.name ?? "");
+  else if (first && !name.toLowerCase().startsWith(first.toLowerCase())) err.sign = tp("Type your name as it shows: {1}", env.me?.name ?? "");
   if (Object.keys(err).length) return { done: false, err };
   try {
     await api("POST", at(jobId, "/site-reviews"), { idempotencyKey: key, scheduleEntryId: head.id, weatherOk, siteOk, ...(note ? { safetyNote: note } : {}) });

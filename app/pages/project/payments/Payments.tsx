@@ -14,6 +14,8 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Payments";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, followUps, handWhat, NO_UI, paymentsBag, UNREAD_LINE, type UiState, waitWhat } from "./bag";
 import { readsLedger, usePaymentsData } from "./data";
+import { decideProposal } from "./proposal";
+import type { KeyBook } from "../materials/actions";
 import { handedTo, type FollowStep, handOffQueued, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, SEND_CHANNEL, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
 import { t, tp } from "./words";
 
@@ -31,8 +33,21 @@ const KitSheets = lazy(() =>
   })),
 );
 
+// The reason dialog (K6, Return… on a proposed work day) is the shell's kit block (app/ui/generated/_shell/Kit.tsx); it loads on demand with the dialog.
+const ReasonSheet = lazy(() =>
+  import("../../../ui/generated/_shell/Kit").then((m) => ({
+    default: function ReasonSheet({ v }: { v: Bag }) {
+      useEffect(() => {
+        syncModal(false);
+        document.getElementById("kit-sheet-k-h")?.focus();
+      }, []);
+      return <>{m.Kit(v)}</>;
+    },
+  })),
+);
+
 /** The heading each sheet puts focus on when it opens. */
-const FOCUS: Record<string, string> = { sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h", fol: "pg-63-h", ref: "pg-64-h", wd: "kit-sheet-s-h" };
+const FOCUS: Record<string, string> = { ret: "kit-sheet-k-h", sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h", fol: "pg-63-h", ref: "pg-64-h", wd: "kit-sheet-s-h" };
 
 export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
@@ -52,6 +67,11 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const uiRef = useRef(ui);
   uiRef.current = ui;
   const key = useRef(newKey());
+  // The decision on a proposed work day: one key per intent (see ./proposal.ts), one press at a time, and the online flag the handlers read when they run.
+  const decisionKeys = useRef<KeyBook>(new Map());
+  const deciding = useRef(false);
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
   // A send's links, shown for the person to click (the app opens nothing by itself); one idempotency key per paper and channel until it is handed over.
   const [links, setLinks] = useState<{ doc: string; items: SendLink[] } | null>(null);
   const sendKeys = useRef<Record<string, string>>({});
@@ -81,6 +101,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
     lastJob.current = jobId;
     key.current = newKey();
     sendKeys.current = {};
+    decisionKeys.current = new Map();
     justHanded.current = null;
     setLinks(null);
     setAsk(null);
@@ -146,6 +167,34 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
         setAsk({ doc: documentId, channel, day: "", err: "", again: {} });
       },
       notice: say,
+      // Accept: no sheet; the notice or the server's refusal sentence is a toast, and the page reads again (the lien deadline counts the accepted day).
+      wdAccept: (proposalId) => {
+        void decideProposal({ id: proposalId, decision: "accepted", reason: "", online: onlineRef.current, busy: deciding, keys: decisionKeys.current }).then((o) => {
+          if (!o) return;
+          say(o.done ? o.notice : (o.msg ?? ""));
+          if (o.done || o.reload) reload();
+        });
+      },
+      // Return: the dialog's Return button. A reason is needed (the dialog says so under the field); a refusal's sentence stays in the dialog, and a 409 reads the page again.
+      wdReturn: () => {
+        const cur = uiRef.current;
+        if (cur.sheet !== "ret" || cur.busy || deciding.current) return;
+        const opened = cur.workFor;
+        setUi((u) => ({ ...u, busy: true, msg: "" }));
+        void decideProposal({ id: opened, decision: "returned", reason: cur.f.text ?? "", online: onlineRef.current, busy: deciding, keys: decisionKeys.current }).then((o) => {
+          if (!o) return setUi((u) => ({ ...u, busy: false }));
+          // An answer for a dialog that was closed meanwhile changes nothing there, but a saved decision still reads again.
+          const live = uiRef.current.sheet === "ret" && uiRef.current.workFor === opened;
+          if (o.done) {
+            if (live) setUi((u) => ({ ...NO_UI, filter: u.filter }));
+            say(o.notice);
+            reload();
+            return;
+          }
+          if (live) setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" }));
+          if (o.reload) reload();
+        });
+      },
       approve: (id) => void moveDelivery((...x) => fetch(...x), id, "approve").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
       handed: (id) => void moveDelivery((...x) => fetch(...x), id, "handoff").then((o) => (o.done ? finish(o) : (say(o.msg ?? ""), o.reload && reload()))),
       // "Hand off" on an approved electronic hand-over: the address the server returns goes to the links panel, shown once, for the person to click. A suppression says the server's reason.
@@ -464,6 +513,11 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
               {v.shp?.P68 ? (
                 <Suspense fallback={null}>
                   <KitSheets v={v} />
+                </Suspense>
+              ) : null}
+              {v.shp?.K6 ? (
+                <Suspense fallback={null}>
+                  <ReasonSheet v={v} />
                 </Suspense>
               ) : null}
             </div>,

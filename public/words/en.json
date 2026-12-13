@@ -7291,8 +7291,14 @@
  "app.install-entry-x": "Install entry: {1}",
  "app.publish-work-order-vx": "Publish work order v{1}",
  "app.install-dates-on-x": "Install dates on {1}",
- "app.accepting-a-proposed-day-is-not-on-these-pages-yet": "Accepting a proposed day is not on these pages yet.",
  "app.each-hand-over-starts-as-a-draft-the-owner-or-an-admin-approves-then-is-marked-handed-remi": "Each hand-over starts as a draft the Owner or an Admin approves, then is marked handed. Reminders never go out by themselves.",
  "app.it-is-saved-as-a-draft-the-owner-or-an-admin-approves-it-then-marks-it-handed-once-it-is-i": "It is saved as a draft. The Owner or an Admin approves it, then marks it handed once it is in the customer’s hands.",
- "app.a-proposed-day-does-not-move-the-lien-deadline-until-the-owner-or-an-admin-accepts-it": "A proposed day does not move the lien deadline until the Owner or an Admin accepts it."
+ "app.a-proposed-day-does-not-move-the-lien-deadline-until-the-owner-or-an-admin-accepts-it": "A proposed day does not move the lien deadline until the Owner or an Admin accepts it.",
+ "app.proposed-by-the-general-contractor-on-x-x": "Proposed by the General contractor on {1}: {2}",
+ "app.return-the-proposed-day": "Return the proposed day",
+ "app.why-it-goes-back-to-the-general-contractor": "Why it goes back to the General contractor",
+ "app.accepting-a-work-day": "Accepting a work day",
+ "app.returning-a-work-day": "Returning a work day",
+ "app.close-return-the-proposed-day": "Close return the proposed day",
+ "app.the-day-is-not-counted-and-the-lien-deadline-does-not-move": "The day is not counted and the lien deadline does not move."
 }

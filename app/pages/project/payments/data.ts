@@ -11,6 +11,7 @@ import type { DeliveryChannel, DeliveryPurpose, DeliveryStatus, SuppressReason }
 import type { PaymentsData as PaymentsBody } from "../../../components/payments/payments-view";
 import { api, ApiError } from "../../../lib/api";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
+import type { WorkDaysBody } from "../production/data";
 
 export type { JobHead, Load, OverviewBody, PaymentsBody };
 
@@ -81,6 +82,8 @@ export interface PageData {
   payments: Load<PaymentsBody> | "skipped";
   agreement: Load<AgreementPageData> | "skipped";
   deliveries: Load<{ deliveries: DeliveryView[] }> | "skipped";
+  /** GET /api/projects/:id/work-day-proposals (project.read): the Owner's or an Admin's read, for the proposed day on the lien card; "skipped" for every other role (their page draws no lien card). A 403 is "denied": no proposal block. */
+  proposals?: Load<WorkDaysBody> | "skipped";
   /** Any other office role's read; "skipped" for the Owner or an Admin. */
   balance: Load<BalanceBody> | "skipped";
   /** The commission read (GET /api/projects/:id/commission): the Owner or an Admin, and Sales (the server refuses a job that is not theirs); "skipped" for every other role. */
@@ -89,7 +92,7 @@ export interface PageData {
   levels: Record<string, string> | null;
 }
 
-export const LOADING: PageData = { head: "loading", overview: "loading", payments: "loading", agreement: "loading", deliveries: "loading", balance: "loading", commission: "loading", levels: null };
+export const LOADING: PageData = { head: "loading", overview: "loading", payments: "loading", agreement: "loading", deliveries: "loading", balance: "loading", commission: "loading", proposals: "loading", levels: null };
 
 async function read<T>(call: Promise<T>): Promise<Load<T>> {
   try {
@@ -121,7 +124,7 @@ export function usePaymentsData(jobId: string, role: string): { data: PageData; 
       setData(LOADING);
     }
     if (!opensPage(role)) {
-      set({ head: "denied", overview: "denied", payments: "skipped", agreement: "skipped", deliveries: "skipped", balance: "skipped", commission: "skipped" });
+      set({ head: "denied", overview: "denied", payments: "skipped", agreement: "skipped", deliveries: "skipped", balance: "skipped", commission: "skipped", proposals: "skipped" });
       return () => ctl.abort();
     }
     const ledger = readsLedger(role);
@@ -140,8 +143,9 @@ export function usePaymentsData(jobId: string, role: string): { data: PageData; 
       void read(api<PaymentsBody>("GET", `/api/projects/${jobId}/payments`, undefined, ctl.signal)).then((payments) => set({ payments }));
       void read(api<AgreementPageData>("GET", `/api/projects/${jobId}/agreement`, undefined, ctl.signal)).then((agreement) => set({ agreement }));
       void read(api<{ deliveries: DeliveryView[] }>("GET", `/api/projects/${jobId}/deliveries`, undefined, ctl.signal)).then((deliveries) => set({ deliveries }));
+      void read(api<WorkDaysBody>("GET", `/api/projects/${jobId}/work-day-proposals`, undefined, ctl.signal)).then((proposals) => set({ proposals }));
     } else {
-      set({ payments: "skipped", agreement: "skipped", deliveries: "skipped" });
+      set({ payments: "skipped", agreement: "skipped", deliveries: "skipped", proposals: "skipped" });
       void read(api<BalanceBody>("GET", `/api/projects/${jobId}/balance`, undefined, ctl.signal)).then((balance) => set({ balance }));
     }
     return () => ctl.abort();

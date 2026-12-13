@@ -18,6 +18,7 @@ import { settingChip } from "../../../kit/SettingChip";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
+import { reasonView } from "../../../kit/ReasonDialog";
 import { opensPage, readsLedger, type BalanceBody, type CommissionBody, type CommissionLine, type DeliveryView, type PageData, type PaymentsBody } from "./data";
 import { dollarText, followAction, INST_WORD, isWorkDay, type PaperSend, statusText, typedAmount } from "./save";
 import { repinKeys } from "./repin-keys";
@@ -553,10 +554,45 @@ function owner(i: PaymentsInput, jobNumber: string, today: string | null, zone: 
         return { day, note: w.note ?? "", hasNote: !!w.note, struck: w.superseded, live: !w.superseded, fix, fixAria: fix ? tp("Correct the work day {1}", day) : "", fixGo: fix ? () => act.open("wd", { f: { day }, workFix: w.id }) : noop };
       }), none: !L.workDays.length, add: manage, addGo: () => act.open("wd", { f: {} }),
       unknown: lienUnknown, line: L.lienDeadline.known ? tp("Last day of work {1} · Lien deadline {2}", L.lastWorkDay.known ? dayText(L.lastWorkDay.value) : t("not recorded"), dayText(L.lienDeadline.value)) : "", used: L.lienDeadline.known ? L.lienDeadlineLabel : "",
-      howGo: () => act.go("/settings"), howX: "false", prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false,
+      howGo: () => act.go("/settings"), howX: "false", ...proposedDay(i, zone, online, busy),
     },
     ...workSheet(i, L, ui, pgIn, pgErr, pgBad, F, busy, online, readsOk, actName),
-    shp: { P68: open === "wd", PG61: open === "sch", PG62: open === "pay", PG65: open === "inv", PG66: open === "cred", PG67: open === "hand", PG63: open === "fol", PG64: open === "ref", PG69: false, PGPAY: false, PGCLAIM: false }, shCloseBtn: act.close, shScrim: act.close,
+    ...returnSheet(i, F, busy, online),
+    shp: { P68: open === "wd", PG61: open === "sch", PG62: open === "pay", PG65: open === "inv", PG66: open === "cred", PG67: open === "hand", PG63: open === "fol", PG64: open === "ref", PG69: false, PGPAY: false, PGCLAIM: false, K6: open === "ret" }, shCloseBtn: act.close, shScrim: act.close,
+  };
+}
+
+/** The open proposal a General contractor made (GET /api/projects/:id/work-day-proposals), or null: none open, or the read is not here. */
+const openProposal = (i: PaymentsInput) => (!i.data.proposals || typeof i.data.proposals === "string" ? null : i.data.proposals.proposals.find((p) => p.status === "open") ?? null);
+
+/**
+ * The lien card's proposed day (the design's `pgWd.prop` block). The read sends no name for the proposer, so the line says the role; the Owner or an Admin accepts it or returns it
+ * with a reason. Accept is held while a press runs and while offline. A proposed day never moves the lien deadline until it is accepted (the server records the work day then).
+ */
+function proposedDay(i: PaymentsInput, zone: string | undefined, online: boolean, busy: boolean) {
+  const p = openProposal(i);
+  const quiet = { prop: false, propLine: "", propNote: "", propHasNote: false, propOwner: false, propNot: false, accept: noop, ret: noop, off: false };
+  if (!p) return quiet;
+  return {
+    prop: true, propNot: true,
+    propLine: tp("Proposed by the General contractor on {1}: {2}", dayText(todayIn(new Date(p.proposedAt), zone ?? "America/Chicago")), dayText(p.day)),
+    propHasNote: !!p.note, propNote: p.note ? `“${p.note}”` : "",
+    propOwner: i.role === "owner_admin",
+    accept: () => i.act.wdAccept(p.id), ret: () => i.act.open("ret", { f: {}, workFix: p.id }), off: busy || !online,
+  };
+}
+
+/** The reason dialog (K6) for Return…: the reason is typed (1 to 500 characters), nothing is sent until it is given, and the server's sentence for a refusal shows in the dialog. */
+function returnSheet(i: PaymentsInput, F: Record<string, string>, busy: boolean, online: boolean): Bag {
+  const { ui, act } = i;
+  if (ui.sheet !== "ret") return {};
+  const text = F.text ?? "";
+  const ask = { title: t("Return the proposed day"), label: t("Why it goes back to the General contractor"), confirm: t("Return"), hint: t("The day is not counted and the lien deadline does not move.") };
+  return {
+    kitSheetK: true, kitSheetId: "K6", kitSheetTitle: ask.title, kitSheetW: "width:420px", kitCloseAria: t("Close return the proposed day"),
+    kitOn: { K6: true, P68: false }, kitR: reasonView(ask, { text }, () => noop), kitF: { text }, kitBad: { text: ui.err.reason ? "true" : "false" }, kitErr: { list: "", text: ui.err.reason ?? "" },
+    kitIn: { text: (e: { target?: { value?: string } }) => act.field("text", (e?.target?.value ?? "").slice(0, 500)) }, kitMsg: ui.msg, kitStale: false,
+    kitOffHold: busy || !online, kitOffLine: !online ? tp("{1} needs a connection. Nothing was saved.", t("Returning a work day")) : "", kitRConfirm: act.wdReturn,
   };
 }
 

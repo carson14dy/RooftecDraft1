@@ -399,24 +399,17 @@ describe("the work days card", () => {
 });
 
 describe("the cards that are not on this page yet", () => {
-  it("draws the change-order and site cards in their own empty state, with a notice for each control and no claim that nothing changed", () => {
+  it("draws the change-order card in its own empty state, with a notice for its control and no claim that nothing changed (the permit and site cards are A36a-2's)", () => {
     const said: string[] = [];
     const v = live("owner_admin", {}, { act: { ...NO_ACTIONS, notice: (x) => said.push(x) } });
     expect(v.pgFull).toBe(true);
     expect(v.pgTilesNone).toBe(false);
     expect(v.pgTilesOn).toBe(false);
     expect(v.pgHcElse).toBe(false);
-    expect(v.pgPermitCard).toBe(false);
     expect(v.pgCoCards).toEqual([]);
-    expect(v.pgSiteDone).toBe(false);
-    expect(v.pgSiteNoneText).toBe("The site review is not shown on this page yet.");
     expect(v.pgSiteFor).toBe("Install dates: Dec 16, 2026 to Dec 17, 2026, tentative");
     (v.pgCoPrepGo as () => void)();
-    (v.pgSiteGo as () => void)();
-    expect(said).toEqual([
-      "Change orders are not on this page yet. Nothing was prepared.",
-      "Recording a site review is not on this page yet. Nothing was recorded.",
-    ]);
+    expect(said).toEqual(["Change orders are not on this page yet. Nothing was prepared."]);
   });
 
   it("keeps the frame's buttons off in part 1 and sets the tab to Production", () => {
@@ -447,8 +440,8 @@ describe("the job states", () => {
 });
 
 describe("the page's words", () => {
-  const files = ["bag", "data", "ui", "words", "repin-keys"].map((f) => `app/pages/project/production/${f}.ts`).concat(["app/pages/project/production/Production.tsx"]);
-  const wordFiles = ["bag", "data"].map((f) => `app/pages/project/production/${f}.ts`);
+  const files = ["bag", "data", "ui", "words", "repin-keys", "permit-bag", "permit-save"].map((f) => `app/pages/project/production/${f}.ts`).concat(["app/pages/project/production/Production.tsx"]);
+  const wordFiles = ["bag", "data", "permit-bag", "permit-save"].map((f) => `app/pages/project/production/${f}.ts`);
   it("has every fixed sentence this page writes in both word files, with the same markers", () => {
     const found = new Set<string>();
     for (const f of wordFiles) for (const m of read(f).matchAll(/\bt[p]?\(\s*"((?:[^"\\]|\\.)*)"/g)) found.add(JSON.parse(`"${m[1]}"`));

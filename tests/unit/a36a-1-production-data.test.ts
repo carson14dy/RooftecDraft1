@@ -45,12 +45,12 @@ describe("the reads the page asks", () => {
     expect(productionReads(access({ production: "full" }), "general_contractor")).toMatchObject({ readiness: true, crew: true });
     // Sales: readiness only through the readiness grant, which the server decides (a refusal reads "not read"); never the crew assignment.
     expect(productionReads(access({ production: "read", pipeline: "read" }), "estimator")).toMatchObject({ readiness: true, crew: false });
-    expect(productionReads(access({ production: "full", pipeline: "full" }), "crew")).toEqual({ readiness: false, schedule: false, workOrders: false, workDays: false, crew: false });
+    expect(productionReads(access({ production: "full", pipeline: "full" }), "crew")).toEqual({ readiness: false, schedule: false, workOrders: false, workDays: false, crew: false, permit: false });
   });
 
   it("falls back to the role when the access answer is not read", () => {
-    expect(productionReads(null, "owner_admin")).toEqual({ readiness: true, schedule: true, workOrders: true, workDays: true, crew: true });
-    expect(productionReads(undefined, "crew")).toEqual({ readiness: false, schedule: false, workOrders: false, workDays: false, crew: false });
+    expect(productionReads(null, "owner_admin")).toEqual({ readiness: true, schedule: true, workOrders: true, workDays: true, crew: true, permit: true });
+    expect(productionReads(undefined, "crew")).toEqual({ readiness: false, schedule: false, workOrders: false, workDays: false, crew: false, permit: false });
   });
 
   it("opens the page for every office role and not for Crew", () => {

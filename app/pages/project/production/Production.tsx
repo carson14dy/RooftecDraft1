@@ -15,9 +15,10 @@ import type { Bag } from "../../../ui/runtime";
 import { keyFor, type KeyBook } from "../materials/actions";
 import { type Actions, NO_UI, productionBag } from "./bag";
 import { useProductionData } from "./data";
+import { runCheck, runCheckUse, runLookup, runLookUse, runPermitSave, runSiteSave } from "./permit-save";
 import { afterAnswer, press, pressAct, runCrewEnd, runSave, runWorkDayWithdraw } from "./save";
 import { type UiState } from "./ui";
-import { t } from "./words";
+import { t, tp } from "./words";
 
 // The kit sheet P-76 (the install's move) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for other sheets, so it loads on
 // demand, when the move sheet opens, and not with the route (client-bundle.test.ts reads static imports only).
@@ -34,10 +35,11 @@ const KitSheets = lazy(() =>
 );
 
 /** The heading each sheet puts focus on when it opens. */
-const FOCUS: Record<string, string> = { sign: "pg-82-h", ent: "pg-78-h", wo: "pg-80-h", dec: "pg-81-h", crew: "pg-87-h", wd: "pg-wd-h2", move: "kit-sheet-s-h" };
+const FOCUS: Record<string, string> = { sign: "pg-82-h", ent: "pg-78-h", wo: "pg-80-h", dec: "pg-81-h", crew: "pg-87-h", wd: "pg-wd-h2", move: "kit-sheet-s-h", permit: "pg-77-h", check: "pg-ca-h", site: "kit-sheet-s-h" };
 /** What each save is called in the offline sentence. */
 const WHAT: Record<string, () => string> = {
   sign: () => t("Signing off"), ent: () => t("Saving the entry"), move: () => t("Moving the install"), wo: () => t("Publishing the work order"), dec: () => t("Recording the answer"), crew: () => t("Assigning the crew"), wd: () => t("Proposing the work day"),
+  permit: () => t("Recording the permit"), check: () => t("Using City data"), site: () => t("Recording the site review"),
 };
 
 export function Production({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
@@ -85,6 +87,38 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
   }, [jobId]);
   const zone = timeZone ?? "America/Chicago";
   const today = now ? todayIn(now, zone) : null;
+  // What a press's answer does to the page: a save closes its sheet and reads again; a refusal that says the record moved ends the intent and reads again; the server's sentence shows under the sheet.
+  const settle = useCallback(
+    (o: Awaited<ReturnType<typeof press>>, sent: number) => {
+      // Read once, when the answer arrives: the updater below runs later.
+      const live = sheetId.current === sent;
+      if (!o) {
+        setUi((u) => afterAnswer(u, o, live));
+        return;
+      }
+      if (o.done) {
+        if (live) key.current = newKey();
+        setUi((u) => afterAnswer(u, o, live));
+        say(o.notice);
+        reload();
+        return;
+      }
+      if (o.reload && live) key.current = newKey();
+      if (o.close && live) {
+        // The record moved under the sheet: its values are stale, so it closes with the sentence and a new read; opening it again starts from the new head.
+        sheetId.current += 1;
+        setUi(NO_UI);
+        say(o.msg ?? "");
+        reload();
+        return;
+      }
+      setUi((u) => afterAnswer(u, o, live));
+      if (o.reload) reload();
+      const first = o.err && live ? Object.keys(o.err).find((k) => o.err![k]) : undefined;
+      if (first) setTimeout(() => document.getElementById("pg-f-" + first)?.focus(), 0);
+    },
+    [reload, say],
+  );
   const act: Actions = useMemo(
     () => ({
       go: (href) => navigate(href),
@@ -114,27 +148,7 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
         // The sheet this press was made on: an answer that comes back after it was closed or replaced must not touch the one open now.
         const sent = sheetId.current;
         setUi((u) => ({ ...u, busy: true, msg: "" }));
-        void press({ what: WHAT[cur.sheet]?.() ?? "", online: onlineRef.current, busy, run: () => runSave({ jobId, ui: cur, data: dataRef.current, today, key: key.current, role, me }) }).then((o) => {
-          // Read once, when the answer arrives: the updater below runs later.
-          const live = sheetId.current === sent;
-          if (!o) {
-            setUi((u) => afterAnswer(u, o, live));
-            return;
-          }
-          if (o.done) {
-            if (live) key.current = newKey();
-            setUi((u) => afterAnswer(u, o, live));
-            say(o.notice);
-            reload();
-            return;
-          }
-          // A refusal that says the record moved ends the intent: the next press is a new one on the new read.
-          if (o.reload && live) key.current = newKey();
-          setUi((u) => afterAnswer(u, o, live));
-          if (o.reload) reload();
-          const first = o.err && live ? Object.keys(o.err).find((k) => o.err![k]) : undefined;
-          if (first) setTimeout(() => document.getElementById("pg-f-" + first)?.focus(), 0);
-        });
+        void press({ what: WHAT[cur.sheet]?.() ?? "", online: onlineRef.current, busy, run: () => (cur.sheet === "permit" ? runPermitSave : cur.sheet === "site" ? runSiteSave : runSave)({ jobId, ui: cur, data: dataRef.current, today, key: key.current, role, me }) }).then((o) => settle(o, sent));
       },
       withdraw: (id) => {
         void pressAct({ what: t("Withdrawing the proposal"), online: onlineRef.current, busy, run: () => runWorkDayWithdraw(id, keyFor(keys.current, "withdraw:" + id, {})), say, reload });
@@ -142,8 +156,86 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
       endCrew: (userId) => {
         void pressAct({ what: t("Ending the assignment"), online: onlineRef.current, busy, run: () => runCrewEnd(jobId, userId), say, reload });
       },
+      // The City is asked only here, by a person's press, one request at a time and online; nothing runs on load or on a timer.
+      lookup: () => {
+        const cur = uiRef.current;
+        if (cur.sheet !== "permit" || busy.current || !onlineRef.current) return;
+        const sent = sheetId.current;
+        busy.current = true;
+        setUi((u) => ({ ...u, msg: "", look: { running: true, state: "", message: null, cityNote: null, results: [], asOfText: null, credit: null } }));
+        void runLookup(jobId, cur.f.number ?? "")
+          .then((look) => {
+            if (sheetId.current === sent) setUi((u) => ({ ...u, look }));
+          })
+          .finally(() => {
+            busy.current = false;
+          });
+      },
+      useLook: () => {
+        const cur = uiRef.current;
+        const r = cur.look && cur.look.results.length === 1 ? cur.look.results[0]! : null;
+        if (cur.sheet !== "permit" || !r || !r.usable || !r.token || busy.current) return;
+        const token = r.token;
+        const sent = sheetId.current;
+        setUi((u) => ({ ...u, busy: true, msg: "" }));
+        void press({ what: t("Using City data"), online: onlineRef.current, busy, run: () => runLookUse(jobId, token, keyFor(keys.current, "lookuse:" + token, {})) }).then((o) => settle(o, sent));
+      },
+      check: () => {
+        if (busy.current) return;
+        key.current = newKey();
+        sheetId.current += 1;
+        const sent = sheetId.current;
+        if (!onlineRef.current) {
+          setUi({ ...NO_UI, sheet: "check", msg: t("Checking the City needs a connection.") });
+          return;
+        }
+        busy.current = true;
+        setUi({ ...NO_UI, sheet: "check", check: { running: true, unavailable: false, rows: [], noted: [], credit: null } });
+        void runCheck()
+          .then((check) => {
+            if (sheetId.current === sent) setUi((u) => ({ ...u, check }));
+          })
+          .finally(() => {
+            busy.current = false;
+          });
+      },
+      useCheck: (row) => {
+        const cur = uiRef.current;
+        const ck = cur.check;
+        if (cur.sheet !== "check" || !ck || busy.current) return;
+        const picked = ck.rows.map((r, n) => ({ r, n })).filter((x) => (row === null || x.n === row) && !!x.r.token && x.r.changes.length > 0 && !x.r.used);
+        if (picked.length === 0) return;
+        const tokens = picked.map((x) => x.r.token!);
+        const sent = sheetId.current;
+        let res: Awaited<ReturnType<typeof runCheckUse>> | null = null;
+        setUi((u) => ({ ...u, busy: true, msg: "" }));
+        void press({
+          what: t("Using City data"), online: onlineRef.current, busy,
+          run: async () => {
+            res = await runCheckUse(tokens, keyFor(keys.current, "checkuse:" + tokens.join("|"), {}));
+            return res.failed ?? { done: true as const, notice: "" };
+          },
+        }).then((o) => {
+          if (!o) return;
+          const live = sheetId.current === sent;
+          if (!o.done) {
+            setUi((u) => afterAnswer(u, o, live));
+            if (o.reload) reload();
+            return;
+          }
+          const r = res!;
+          // The server numbers the tokens from 1; a number it skipped stays a line with its reason.
+          const skipped = new Set(r.skipped.map((x) => x.n));
+          const saved = new Set(picked.filter((_, i) => !skipped.has(i + 1)).map((x) => x.n));
+          if (live) setUi((u) => ({ ...u, busy: false, msg: r.skipped.map((x) => x.reason).join(" · "), check: u.check ? { ...u.check, rows: u.check.rows.map((x, n) => (saved.has(n) ? { ...x, used: true } : x)) } : u.check }));
+          if (r.saved > 0) {
+            say(r.saved === 1 ? t("Permit saved from the City.") : tp("{1} permits saved from the City.", r.saved));
+            reload();
+          }
+        });
+      },
     }),
-    [navigate, reload, say, today, jobId, role, me],
+    [navigate, reload, say, today, jobId, role, me, settle],
   );
   const v = useMemo(() => productionBag({ jobId, role, timeZone, data, now, online, act, ui, me, office }), [jobId, role, timeZone, data, now, online, act, ui, me, office]);
 

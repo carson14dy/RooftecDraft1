@@ -143,9 +143,7 @@ function loaded(i: CloseoutInput, head: Exclude<PageData["head"], string>, cl: P
   const o = typeof i.data.overview === "string" ? null : i.data.overview;
   const levels = i.data.levels;
   const mayOpen = (k: string): boolean => (levels ? (levels[k] ?? "full") !== "none" : k !== "payments");
-  const seg = encodeURIComponent(jobId);
-  // The shared frame still words the Closeout tab as the planned page (app/shell/ProjectFrame.tsx projectTabHref); this page leads to its own address.
-  const tabHref = (k: string) => (k === "closeout" ? `/projects/${seg}/closeout` : projectTabHref(k, jobId));
+  const tabHref = (k: string) => projectTabHref(k, jobId);
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   const retired = head.status === "retired";
   const today = i.now ? todayIn(i.now, zone) : null;

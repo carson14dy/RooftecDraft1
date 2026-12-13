@@ -452,7 +452,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgEntWhat: tp("Install entry: {1}", instWhen), pgKinds: opts(kinds, "kind"), pgStatOpts: opts([["tentative", t("Tentative")], ["confirmed", t("Confirmed")]], "stat"),
     pgEntCrew: crewName ?? t("Not assigned"), pgEntLabel: ui.busy ? t("Saving…") : ui.mode === "confirm" ? t("Confirm") : t("Add entry"), pgEntSave: act.save,
     pgFileAsk: noop, pgFileIn: () => act.warn("file", t("A file is not attached on this page yet. Confirm without one.")), pgFileName: "", pgFileHint: false,
-    pgPlWoDay: tomorrow, pgPlWoTime: "", pgPlWdDay: tomorrow,
+    pgPlWoDay: tomorrow, pgPlWoTime: "", pgPlWdDay: today ? dayText(today) : "",
     // PG-80
     pgWoNext: "v" + nextNo, pgWoBased: t("No prices or amounts belong in a work order. It is made from the contract as it stands now."), pgWoLabel: ui.busy ? t("Publishing…") : tp("Publish work order v{1}", nextNo), pgWoSave: act.save,
     // PG-81

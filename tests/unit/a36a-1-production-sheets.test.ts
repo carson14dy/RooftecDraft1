@@ -230,10 +230,10 @@ describe("the sheets' keys", () => {
     expect((v.pgCrews as Array<{ label: string; pressed: string }>).map((c) => `${c.label}:${c.pressed}`)).toEqual(["Sam Crew:true"]);
   });
 
-  it("fills the day placeholders from the clock, and leaves the permit ones empty", () => {
+  it("fills the day placeholders from the clock (the work order tomorrow, a work day today: the server takes no future day), and leaves the permit ones empty", () => {
     const v = live("owner_admin", {}, { now: new Date("2026-12-11T18:00:00Z") });
     expect(v.pgPlWoDay).toBe("Dec 12, 2026");
-    expect(v.pgPlWdDay).toBe("Dec 12, 2026");
+    expect(v.pgPlWdDay).toBe("Dec 11, 2026");
     for (const k of ["pgPlApplied", "pgPlIssued", "pgPlFinaled", "pgPlIReq", "pgPlIDay", "pgPlIWin", "pgPlWoTime"]) expect(v[k], k).toBe("");
   });
 

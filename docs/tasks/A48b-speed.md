@@ -30,7 +30,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `npm run typecheck` | Clean |
 | `npm test` | 307 files, 5770 tests passed |
 | E2E `tests/e2e/a48b-reports.spec.ts` | 11 passed (local PostgreSQL 16, `BETTER_AUTH_URL=http://127.0.0.1:3100`). Covers sections-pdf "Met" with "(1 quote)", draft-measured "0 of 1 logged", and the table's real cells |
-| CI on PR 205 | Not reported at write time (coordinator to fill in) |
+| CI on PR 205 | Green on a107947d (2026-12-13): Changed files, Checks (Node 26), End-to-end (Playwright) and the sample build smoke. The database, pixel gate and canvas jobs were skipped: the PR touches none of their file groups (`scripts/ci-changes.mjs`, planned from the merge commit against main) |
 
 Verify again: `npx vitest run tests/unit/reports-values.test.ts tests/unit/reports-parity.test.ts`, then `npm run typecheck`, then `npm test`. For the e2e: `npm run test:e2e -- tests/e2e/a48b-reports.spec.ts` with `DATABASE_URL` and `BETTER_AUTH_SECRET` set.
 

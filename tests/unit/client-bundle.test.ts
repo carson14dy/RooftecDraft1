@@ -120,9 +120,19 @@ function withoutInvoiceSentences(file: string, text: string): string {
   }
 }
 
+/** A38 (docs/changes/2026-12-12-A38.md, plan gate 2026-12-13): the generated Customer-Link board carries the design's pay button's text as a literal, which its bag never draws (no row has `pay`; a render test holds that no state or kind of the page shows "Pay now"). The one chunk that holds the board is the one chunk that holds this sentence, which only that board has. */
+const CUSTOMER_LINK_BOARD_MARKER = "Your documents are not ready to open yet.";
+/** The one literal the check lets through, and only in that chunk. */
+const CUSTOMER_LINK_PAY_LITERAL = "Pay now (bank or card)";
+
+/** A built file's text without the board's one pay literal, when (and only when) the file is the Customer-Link board's chunk. */
+function withoutBoardPayLiteral(file: string, text: string): string {
+  return /\.m?js$/.test(file) && text.includes(CUSTOMER_LINK_BOARD_MARKER) ? text.split(CUSTOMER_LINK_PAY_LITERAL).join("") : text;
+}
+
 function paymentServiceLeaks(files: Map<string, string>): string[] {
   return [...files].flatMap(([file, text]) => {
-    const hit = PAYMENT_SERVICE.exec(text) ?? PAY_BUTTON.exec(withoutInvoiceSentences(file, text));
+    const hit = PAYMENT_SERVICE.exec(text) ?? PAY_BUTTON.exec(withoutBoardPayLiteral(file, withoutInvoiceSentences(file, text)));
     return hit ? [`${file}: ${hit[0]}`] : [];
   });
 }
@@ -247,10 +257,38 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     expect(paymentServiceLeaks(words("en", { [how]: "see js.stripe.com" }))).toHaveLength(1);
   });
 
+  // A38: the exemption is one literal in one chunk. The chunk is found by a sentence only the Customer-Link board has, and there is exactly one.
+  it("the Customer-Link board's chunk is the one chunk that holds its marker and its pay literal, and /l loads it (A38)", () => {
+    const holders = [...sources].filter(([, text]) => text.includes(CUSTOMER_LINK_BOARD_MARKER)).map(([file]) => file);
+    expect(holders, "exactly one chunk holds the board").toHaveLength(1);
+    expect(sources.get(holders[0]!)).toContain(CUSTOMER_LINK_PAY_LITERAL);
+    // no other chunk holds the literal (the word files hold it only inside the two exempt invoice sentences)
+    const others = [...sources].filter(([file, text]) => file !== holders[0] && text.includes(CUSTOMER_LINK_PAY_LITERAL) && !/\/words\/[^/]+\.json$/.test(file)).map(([file]) => file);
+    expect(others).toEqual([]);
+    const manifest = readManifest(sources);
+    const root = (holders[0]!.match(/\/assets\/[^/]+$/) ?? [""])[0];
+    expect(chunkSet(sources, manifest, "routes/customer-link").has(root), "the link page loads the board's chunk").toBe(true);
+    for (const route of ["routes/crew", "routes/sign-in", "routes/set-password", "routes/_office", "routes/document"]) expect(chunkSet(sources, manifest, route).has(root), `${route} loads the board`).toBe(false);
+  });
+
+  it("the pay-button check lets through the board's one literal in its own chunk only, and catches the same literal in any other chunk, or anything else in the board's chunk (A38)", () => {
+    const board = (extra: string) => new Map([["build/client/assets/board.js", `const a="${CUSTOMER_LINK_BOARD_MARKER}",b="${CUSTOMER_LINK_PAY_LITERAL}"${extra};`]]);
+    expect(paymentServiceLeaks(board(""))).toEqual([]);
+    // the same literal anywhere else is a pay button
+    expect(paymentServiceLeaks(new Map([["build/client/assets/other.js", `const b="${CUSTOMER_LINK_PAY_LITERAL}";`]]))).toHaveLength(1);
+    expect(paymentServiceLeaks(new Map([["build/client/assets/board.js", `const b="${CUSTOMER_LINK_PAY_LITERAL}";`]]))).toHaveLength(1);
+    // the board's chunk exempts that literal only
+    for (const bad of ["Pay now", "Pay by card", "Pagar ahora", "Pagar con tarjeta"]) expect(paymentServiceLeaks(board(`,c="${bad}"`)), bad).toHaveLength(1);
+    expect(paymentServiceLeaks(board(',c="js.stripe.com"'))).toHaveLength(1);
+    expect(paymentServiceLeaks(board(',c="card-number"'))).toHaveLength(1);
+    // a word file is not exempted by holding the marker
+    expect(paymentServiceLeaks(new Map([["build/client/words/en.json", JSON.stringify({ a: CUSTOMER_LINK_BOARD_MARKER, b: CUSTOMER_LINK_PAY_LITERAL })]]))).toHaveLength(1);
+  });
+
   it("the chunks Crew and the customer link page /l load carry no money module, screen or route (F34)", () => {
     const manifest = readManifest(sources);
     const forbiddenRoutes = ["routes/project-payments", "routes/project-quote", "routes/project-measure", "routes/project-lead", "routes/project-studio-import", "routes/project-agreement", "routes/pricebook", "routes/project-overview", "routes/pipeline", "routes/document", "routes/reports"];
-    for (const route of ["routes/crew", "routes/link"]) {
+    for (const route of ["routes/crew", "routes/customer-link"]) {
       const set = chunkSet(sources, manifest, route);
       expect(set.size, route).toBeGreaterThan(2);
       for (const r of forbiddenRoutes) expect(set.has(manifest.routes[r]!.module), `${route} loads ${r}`).toBe(false);
@@ -258,6 +296,12 @@ describe("client bundle: no rate or customer price (FX02, permissions.md, T11 D8
     }
     // Each marker is real text in the bundle, so the check above is looking at something.
     for (const [what, re] of MONEY_MARKERS) expect([...sources.values()].some((t) => re.test(t)), what).toBe(true);
+  });
+
+  // A38: the customer link page draws the invoice's amount from the stored paper's cents; no figure is written in its chunks, and it loads no office shell.
+  it("no string literal in the customer link page's chunks is a dollar amount (A38)", () => {
+    const set = chunkSet(sources, readManifest(sources), "routes/customer-link");
+    expect(dollarLiterals(sources, set)).toEqual([]);
   });
 
   it("no string literal in the crew chunks is a dollar amount (F34)", () => {
@@ -446,7 +490,7 @@ describe("client bundle: the office shell stays off the phone and public pages (
     }
   });
 
-  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
+  for (const route of ["routes/crew", "routes/customer-link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
     it(`${route} loads no part of the office shell`, () => {
       const manifest = readManifest(sources);
       const set = chunkSet(sources, manifest, route);
@@ -518,14 +562,16 @@ describe("client bundle: the office shell stays off the phone and public pages (
     expect(shellLeaks(fake, set)).toEqual(["/assets/bar.js: the view-as bar"]);
   });
 
-  it("each of the four pages' sets holds its parent layout's chunk (the build's real trees)", () => {
+  it("each page's set holds its parent layout's chunk (the build's real trees)", () => {
     const manifest = readManifest(sources);
-    for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password"]) {
+    for (const route of ["routes/crew", "routes/sign-in", "routes/set-password"]) {
       const parent = manifest.routes[route]!.parentId;
       expect(parent, `${route} sits under a layout`).toBeDefined();
       expect(parent, route).not.toBe("root");
       expect(chunkSet(sources, manifest, route).has(manifest.routes[parent!]!.module), `${route}: ${parent}`).toBe(true);
     }
+    // A38: the customer's link is its own route module outside every layout, as the Document page is: its parent is the root.
+    expect(manifest.routes["routes/customer-link"]!.parentId).toBe("root");
   });
 });
 
@@ -578,7 +624,7 @@ describe("client bundle: Motion stays off the crew phone and the link page (A5)"
     expect(motionLeaks(sources, set).map((l) => l.replace(/^[^:]+: /, "")).sort()).toEqual(MOTION_MARKERS.map(([w]) => w).sort());
   });
 
-  for (const route of ["routes/crew", "routes/link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
+  for (const route of ["routes/crew", "routes/customer-link", "routes/sign-in", "routes/set-password", "routes/_paper"]) {
     it(`${route} loads no Motion code`, () => {
       const manifest = readManifest(sources);
       const set = chunkSet(sources, manifest, route);

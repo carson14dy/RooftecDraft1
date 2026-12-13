@@ -1,8 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
+// A38: /l is now the Customer-Link board (app/pages/customer-link/): the old page's logo and its 2 px outline colour are the old design's and are no longer asserted; the consent is the board's "I agree" button.
 // Design draft 1 (Cream), stage 6: the customer document page /l (template 23). The link API is mocked, as in
 // t13-review-link.spec.ts, so every state can be reached. At 1440 x 900, 390 x 844 and 320 x 568: no sideways scroll,
 // every control 48 x 48 or larger, text contrast, the 2 px focus outline, and the rule checks (no shell, the banner,
@@ -134,11 +135,27 @@ async function measure(page: Page, name: string, width: number) {
   await shot(page, `6-link-${name}-${width}`);
 }
 
+/** The board's focus rule: `.sv-f:focus-visible{outline:2px solid var(--ink)}` (app/styles/shell.css), --ink being #0F1B2A. */
+const BOARD_OUTLINE = "solid 2px rgb(15, 27, 42)";
+
+/** Presses Tab until the control holds keyboard focus, then reads the outline the board draws on it. */
+async function outlineAfterTab(page: Page, control: Locator) {
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press("Tab");
+    if (await control.evaluate((el) => el === document.activeElement)) {
+      return control.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`;
+      });
+    }
+  }
+  return "never focused by Tab";
+}
+
 async function rules(page: Page) {
   await expect(page.locator("#sidebar")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
   await expect(page.getByText("+ Project")).toHaveCount(0);
-  await expect(page.locator("main img").first()).toHaveAttribute("src", "/brand/rooftec-logo.png");
   const text = await page.locator("body").innerText();
   expect(text).not.toMatch(/LAB-|PRC-|MNY-|CLK-|internal|cost/i);
 }
@@ -153,7 +170,7 @@ test("the link page holds at every width in every state", async ({ browser }) =>
       const requests: string[] = [];
       page.on("request", (r) => requests.push(r.url()));
       await page.goto(`/l#t=${TOKEN}`);
-      await expect(page.getByTestId("consent")).toBeVisible();
+      await expect(page.getByRole("button", { name: "I agree" })).toBeVisible();
       await expect(page.getByTestId("simulated-banner")).toContainText("SIMULATED SIGNING: this page does not sign anything.");
       await expect(page.getByRole("form", { name: "Type your name" })).toHaveCount(0);
       await rules(page);
@@ -162,17 +179,15 @@ test("the link page holds at every width in every state", async ({ browser }) =>
       expect([...urls, ...requests].filter((u) => u.includes("CREAMTOKEN"))).toEqual([]);
       await measure(page, "before-consent", viewport.width);
 
-      // focus outline on tab
-      await page.keyboard.press("Tab");
-      const outline = await page.evaluate(() => {
-        const cs = getComputedStyle(document.activeElement!);
-        return `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`;
-      });
-      expect(outline).toBe("solid 2px rgb(122, 79, 16)");
+      // the board's focus outline on "I agree", reached by keyboard
+      expect(await outlineAfterTab(page, page.getByRole("button", { name: "I agree" }))).toBe(BOARD_OUTLINE);
 
       // after consent
-      await page.getByTestId("consent").click();
+      await page.getByRole("button", { name: "I agree" }).click();
       await expect(page.getByRole("form", { name: "Type your name" })).toBeVisible();
+      // and on a View button, reached by keyboard
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      expect(await outlineAfterTab(page, page.getByRole("button", { name: /^View / }).first())).toBe(BOARD_OUTLINE);
       await rules(page);
       await measure(page, "typed-name", viewport.width);
       await page.getByLabel("Your full name").focus();
@@ -197,11 +212,12 @@ test("the link page holds at every width in every state", async ({ browser }) =>
       page = await ctx.newPage();
       await mock(page, { fail: { status: 410, error: "link_expired" } });
       await page.goto(`/l#t=${TOKEN}`);
-      await expect(page.getByTestId("link-failure")).toHaveText("This link has expired. Ask your contractor for a new one.");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("This link has expired.");
+      await expect(page.locator(".pg-lead")).toHaveText("Ask your contractor for a new one.");
       await measure(page, "expired", viewport.width);
       page = await ctx.newPage();
       await page.goto("/l");
-      await expect(page.getByTestId("link-failure")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page opens from the link in your contractor's message.");
       await measure(page, "no-token", viewport.width);
     } finally {
       await ctx.close();

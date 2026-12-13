@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
+// A38: the page is the Customer-Link board (app/pages/customer-link/): the consent is the board's "I agree" button, a document row shows its fingerprint as the short line and opens with its View button.
 // T13 review F14, F28 and the client half of F46, on the real built page with the link API mocked. A second link opened
 // in the same tab replaces the first (token out of the address bar and history, nothing of link 1 left to sign with); an
 // executed copy's documents link says "keep it", a quote's says "print, sign and return"; no token is ever in a request URL.
@@ -70,20 +71,20 @@ async function historyUrls(page: Page): Promise<string[]> {
 async function secondLinkSwitchesTheView(page: Page, log: Logged[], open: () => Promise<void>) {
   await page.goto(`/l#t=${T1}`);
   await expect(page.getByText("LINK-ONE")).toBeVisible();
-  await page.getByTestId("consent").click();
+  await page.getByRole("button", { name: "I agree" }).click();
   await expect(page.getByLabel("Your full name")).toBeVisible();
   await open();
   await expect(page.getByText("LINK-TWO")).toBeVisible();
   await expect(page.getByText("LINK-ONE")).toHaveCount(0);
   // Link 2 starts over: its own consent step shows again, and the typed-name form is gone until it is consented.
-  await expect(page.getByTestId("consent")).toBeVisible();
+  await expect(page.getByRole("button", { name: "I agree" })).toBeVisible();
   await expect(page.getByLabel("Your full name")).toHaveCount(0);
-  await expect(page.getByTestId("fingerprint-contract")).toHaveText("b".repeat(64));
+  await expect(page.locator(".pg-row", { hasText: "Roof replacement agreement" })).toContainText("Fingerprint bbbb…bbbb");
   expect(page.url().endsWith("/l")).toBe(true);
   expect(await page.evaluate(() => location.hash)).toBe("");
   expect((await historyUrls(page)).filter((u) => u.includes("TOKEN"))).toEqual([]);
   const mark = log.length;
-  await page.getByTestId("consent").click();
+  await page.getByRole("button", { name: "I agree" }).click();
   await page.getByLabel("Your full name").fill("Second Person");
   await page.getByRole("button", { name: "Record my typed name" }).click();
   await expect(page.getByTestId("signed-note")).toBeVisible();
@@ -156,10 +157,9 @@ test("an executed copy's documents link says it is for keeping; a quote's says p
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your signed agreement");
   await expect(page.getByText("Your copy of the signed agreement. Keep it for your records - pending counsel.")).toBeVisible();
   await expect(page.locator("main")).not.toContainText("Print, sign and return");
-  // View PDF stays enabled without consent.
-  const view = page.locator('li[data-kind="contract"]').getByRole("button", { name: "View PDF" });
+  // View stays enabled without consent (a documents link asks for none).
+  const view = page.locator(".pg-row", { hasText: "Roof replacement agreement" }).getByRole("button", { name: /^View/ });
   await expect(view).toBeEnabled();
-  await expect(view).not.toHaveAttribute("aria-disabled", "true");
   const [file] = await Promise.all([page.waitForResponse((r) => r.url().includes("/api/public/link/files/")), view.click()]);
   expect(file.status()).toBe(200);
   expect(file.url()).not.toContain("TOKEN");
@@ -168,10 +168,9 @@ test("an executed copy's documents link says it is for keeping; a quote's says p
 test("a quote's documents link keeps the print, sign and return line", async ({ page }) => {
   await mockLinks(page, { purpose: "documents", files: [{ kind: "customer_quote", title: "Your quote" }] });
   await page.goto(`/l#t=${T1}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your documents");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your quote");
   await expect(page.getByText("Print, sign and return as your contractor asks - pending counsel.")).toBeVisible();
   await expect(page.locator("main")).not.toContainText("Your copy of the signed agreement");
-  const view = page.locator('li[data-kind="customer_quote"]').getByRole("button", { name: "View PDF" });
+  const view = page.locator(".pg-row", { hasText: "Your quote" }).getByRole("button", { name: /^View/ });
   await expect(view).toBeEnabled();
-  await expect(view).not.toHaveAttribute("aria-disabled", "true");
 });

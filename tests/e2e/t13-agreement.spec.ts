@@ -363,16 +363,18 @@ test("Prepare, send from Carson's phone, the simulated link, the signed return, 
     await expect(page.getByTestId("simulated-banner")).toContainText("pending counsel");
     expect(page.url()).not.toContain("#t=");
     const read = await ok("GET", `/api/projects/${main}/agreement`, undefined, 200);
-    await expect(page.getByTestId("fingerprint-contract")).toHaveText(read.agreement.hashes.contract);
-    await expect(page.getByTestId("contractor")).toContainText("Synthetic Roofing LLC");
-    await expect(page.getByTestId("contractor")).toContainText("not set");
+    // A38: the board shows the short fingerprint line (first and last four characters of the contract's hash) and the contractor in its header.
+    const hash = read.agreement.hashes.contract as string;
+    await expect(page.locator(".pg-row", { hasText: "Roof replacement agreement" })).toContainText(`Fingerprint ${hash.slice(0, 4)}…${hash.slice(-4)}`);
+    await expect(page.locator("header.pg-top")).toContainText("Synthetic Roofing LLC");
+    await expect(page.locator("header.pg-top")).toContainText("not set");
     await look(page, "04-link-consent");
-    await page.getByTestId("consent").click();
+    await page.getByRole("button", { name: "I agree" }).click();
     // After consent the documents open: fetched with the token in the header only, then shown from a blob in a new tab.
     page.on("popup", (viewer) => void viewer.close());
     const [file] = await Promise.all([
       page.waitForResponse((r) => r.url().includes("/api/public/link/files/")),
-      page.locator('li[data-kind="contract"]').getByRole("button", { name: "View PDF" }).click(),
+      page.locator(".pg-row", { hasText: "Roof replacement agreement" }).getByRole("button", { name: /^View/ }).click(),
     ]);
     expect(file.status()).toBe(200);
     expect(file.headers()["content-type"]).toBe("application/pdf");
@@ -408,7 +410,7 @@ test("Prepare, send from Carson's phone, the simulated link, the signed return, 
     try {
       const p2 = await customer2.newPage();
       await p2.goto(`/l#t=${token}`);
-      await expect(p2.getByTestId("link-failure")).toHaveText("This link was withdrawn by your contractor.");
+      await expect(p2.getByRole("heading", { level: 1 })).toHaveText("This link was withdrawn by your contractor.");
       await look(p2, "06-link-withdrawn", false);
     } finally {
       await customer2.close();

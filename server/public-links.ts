@@ -199,9 +199,21 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
         const expires = (await localTimes(c, l.time_zone, [l.expires_at]))[0]!;
         const shown = (v: string | null | undefined) => v ?? "not set";
         const signedAt = signed[0] ? (await localTimes(c, l.time_zone, [signed[0].at]))[0]! : null;
+        // A38 T1: an invoice link also says what its own invoice asked for now and whom it is payable to: the stored row of the file this link
+        // carries (never the job's latest invoice or the ledger). An unset figure stays null (unknown is not zero).
+        const invoiceFile = paper && l.files[0]!.kind === "invoice" ? l.files[0]! : null;
+        let invoice: { dueNowCents: string | null; payee: string } | undefined;
+        if (invoiceFile) {
+          const { rows: due } = await c.query<{ due: string | null }>(
+            "select due_now_cents::text as due from payment_document where agreement_id = $1 and kind::text = 'invoice' and sha256 = $2",
+            [l.agreement_id, invoiceFile.sha256],
+          );
+          invoice = { dueNowCents: due[0]?.due ?? null, payee: co[0]?.name ?? "" };
+        }
         return {
           purpose: l.purpose,
           simulated: l.purpose === "review_and_sign",
+          ...(invoice ? { invoice } : {}),
           contractor: printed
             ? { legalName: printed.legalName, address: printed.address, cityLicenseNo: printed.cityLicense, exciseLicenseNo: printed.exciseLicense }
             : {

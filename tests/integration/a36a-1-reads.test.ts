@@ -22,6 +22,7 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
   let job: ExecutedAt; // the Owner's job, sold by estimatorA
   let gone: { projectId: string }; // a job later deleted
   let crewMemberId: string;
+  let crewTwoId: string;
   let woV1: string;
   let woV2: string;
 
@@ -52,6 +53,10 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
     const ins = await w.send(w.ownerA, "POST", `/api/crew-members/${crewMemberId}/documents`, pdf("ins"), { "content-type": "application/pdf", "x-rooftec-idempotency-key": key("up"), "x-rooftec-kind": "insurance_certificate", "x-rooftec-expires-on": "2099-12-31" });
     expect(ins.status, JSON.stringify(ins.body)).toBe(201);
 
+    const crew2 = await w.request(w.ownerA, "POST", "/api/crew-members", { idempotencyKey: key("crew"), displayName: "Synthetic Crew Two", trades: ["shingle"], form1099: false });
+    expect(crew2.status, JSON.stringify(crew2.body)).toBe(201);
+    crewTwoId = crew2.body.crewMember.id;
+
     job = await executedAt(w, "9000.00");
     gone = await newProject(w, w.ownerA, "9 Synthetic Gone Way");
     expect((await w.request(w.ownerA, "POST", url(job.projectId, "crew"), { userId: w.crewA.userId })).status).toBe(201);
@@ -61,7 +66,7 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
     expect(first.status, JSON.stringify(first.body)).toBe(201);
     const move = await entry(job.projectId, { startsOn: "2027-03-08", endsOn: "2027-03-09", rescheduleReason: "weather", moveGroup: "5b1c2f0e-1111-4222-8333-444455556666" });
     expect(move.status, JSON.stringify(move.body)).toBe(201);
-    const conf = await entry(job.projectId, { startsOn: "2027-03-08", endsOn: "2027-03-09", status: "confirmed", confirmationNote: "Customer confirmed by phone" });
+    const conf = await entry(job.projectId, { startsOn: "2027-03-08", endsOn: "2027-03-09", status: "confirmed", confirmationNote: "Customer confirmed by phone", crewMemberId, rescheduleReason: "crew" });
     expect(conf.status, JSON.stringify(conf.body)).toBe(201);
     expect((await entry(job.projectId, { kind: "delivery", expectedHeadEntryId: null, startsOn: "2027-03-07", endsOn: "2027-03-07" })).status).toBe(201);
 
@@ -69,13 +74,16 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
     const v1 = await wo(job.projectId);
     expect(v1.status, JSON.stringify(v1.body)).toBe(201);
     woV1 = v1.body.workOrder.id;
-    const rej = await w.request(w.crewA, "POST", `/api/work-orders/${woV1}/decisions`, { idempotencyKey: key("dec"), decision: "rejected", typedName: "Synthetic Crew One", reason: "Dates clash, need $75 a square" });
+    const rej = await w.request(w.crewA, "POST", `/api/work-orders/${woV1}/decisions`, { idempotencyKey: key("dec"), decision: "rejected", typedName: "Typed Name One", reason: "Dates clash, need $75 a square" });
     expect(rej.status, JSON.stringify(rej.body)).toBe(201);
     const v2 = await wo(job.projectId);
     expect(v2.status, JSON.stringify(v2.body)).toBe(201);
     woV2 = v2.body.workOrder.id;
-    const acc = await w.request(w.crewA, "POST", `/api/work-orders/${woV2}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Crew One" });
+    const acc = await w.request(w.crewA, "POST", `/api/work-orders/${woV2}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Typed Name One" });
     expect(acc.status, JSON.stringify(acc.body)).toBe(201);
+    // the Owner decides for a second crew member on behalf, with a typed name that is not the member's display name
+    const behalf = await w.request(w.ownerA, "POST", `/api/work-orders/${woV2}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Typed Name Two", crewMemberId: crewTwoId });
+    expect(behalf.status, JSON.stringify(behalf.body)).toBe(201);
 
     expect((await entry(gone.projectId)).status).toBe(201);
     await w.pool.query("update project set status = 'retired', retirement_reason = 'no_response', retired_at = now(), deleted_at = now(), deleted_by = $2 where id = $1", [gone.projectId, w.ownerA.userId]);
@@ -99,6 +107,10 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
       expect(install[1]).toMatchObject({ rescheduleReason: "weather", moveGroup: "5b1c2f0e-1111-4222-8333-444455556666", supersedesId: install[2]!.id });
       expect(install[2]).toMatchObject({ rescheduleReason: null, supersedesId: null, startsOn: "2027-03-01" });
       expect(r.body.heads).toMatchObject({ install: install[0]!.id });
+      // a crew member's name comes with the entry (Sales and the Project manager have no other read that resolves the id); an entry with no crew has null
+      expect(install[0]).toMatchObject({ crewMemberId, crewMemberName: "Synthetic Crew One" });
+      expect(install[1]).toMatchObject({ crewMemberId: null, crewMemberName: null });
+      expect(install[0]!.createdByName).toBeTruthy();
       expect(typeof r.body.heads.delivery).toBe("string");
     });
 
@@ -149,11 +161,29 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
       expect(list.map((v) => [v.number, v.isHead])).toEqual([[2, true], [1, false]]);
       expect(list[0]!.content).toBeTruthy();
       expect(list[0]!.fixedLines).toBeTruthy();
-      expect(list[0]!.decisions).toHaveLength(1);
-      expect(list[0]!.decisions[0]).toMatchObject({ workOrderVersionId: woV2, decision: "accepted", typedName: "Synthetic Crew One", reason: null, onBehalf: false, crewMemberId });
+      expect(list[0]!.decisions).toHaveLength(2);
+      expect(list[0]!.decisions[0]).toMatchObject({ workOrderVersionId: woV2, decision: "accepted", typedName: "Typed Name One", reason: null, onBehalf: false, crewMemberId });
       expect(typeof list[0]!.decisions[0]!.createdAt).toBe("string");
-      expect(list[1]!.decisions[0]).toMatchObject({ workOrderVersionId: woV1, decision: "rejected", reason: "Dates clash, need $75 a square", typedName: "Synthetic Crew One", reasonHidden: false });
+      expect(list[1]!.decisions[0]).toMatchObject({ workOrderVersionId: woV1, decision: "rejected", reason: "Dates clash, need $75 a square", typedName: "Typed Name One", reasonHidden: false });
       expect(r.body.headId).toBe(woV2);
+    });
+
+    it("each version names who wrote it and the contract version it was made from; each decision names its crew member and who recorded it", async () => {
+      const r = await orders(w.ownerA, job.projectId);
+      const list = r.body.workOrders as Array<{ id: string; createdBy: string; createdByName: string; contractVersionId: string; decisions: Array<Record<string, unknown>> }>;
+      const contract = (await w.pool.query("select id, contract_version_id from work_order_version where project_id = $1 order by number", [job.projectId])).rows as Array<{ id: string; contract_version_id: string }>;
+      expect(contract).toHaveLength(2);
+      for (const v of list) {
+        expect(v.createdBy).toBe(w.ownerA.userId);
+        expect(typeof v.createdByName).toBe("string");
+        expect(v.createdByName).toBeTruthy();
+        expect(v.contractVersionId).toBe(contract.find((c) => c.id === v.id)!.contract_version_id);
+      }
+      const [first, behalf] = list[0]!.decisions;
+      expect(first).toMatchObject({ crewMemberId, crewMemberName: "Synthetic Crew One", onBehalf: false, createdBy: w.crewA.userId });
+      expect(typeof first!.createdByName).toBe("string");
+      expect(behalf).toMatchObject({ crewMemberId: crewTwoId, crewMemberName: "Synthetic Crew Two", onBehalf: true, typedName: "Typed Name Two", createdBy: w.ownerA.userId });
+      expect(behalf!.createdByName).toBe(list[0]!.createdByName);
     });
 
     it("a decline's reason and typed name go to the Owner, an Admin and the General contractor (crew.rate); Sales and the Project manager get null and reasonHidden", async () => {
@@ -161,8 +191,8 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
         const r = await orders(m, job.projectId);
         expect([name, r.status]).toEqual([name, 200]);
         const list = r.body.workOrders as Array<{ decisions: Array<Record<string, unknown>> }>;
-        expect([name, list[1]!.decisions[0]]).toEqual([name, expect.objectContaining({ decision: "rejected", reason: "Dates clash, need $75 a square", typedName: "Synthetic Crew One", reasonHidden: false })]);
-        expect([name, list[0]!.decisions[0]]).toEqual([name, expect.objectContaining({ decision: "accepted", typedName: "Synthetic Crew One", reasonHidden: false })]);
+        expect([name, list[1]!.decisions[0]]).toEqual([name, expect.objectContaining({ decision: "rejected", reason: "Dates clash, need $75 a square", typedName: "Typed Name One", reasonHidden: false })]);
+        expect([name, list[0]!.decisions[0]]).toEqual([name, expect.objectContaining({ decision: "accepted", typedName: "Typed Name One", reasonHidden: false })]);
       }
       for (const [name, m] of [["Project manager", pm], ["Sales, sold it", w.estimatorA], ["Sales, other seller", salesOther]] as Array<[string, Member]>) {
         const r = await orders(m, job.projectId);
@@ -171,8 +201,11 @@ describe.skipIf(!hasDatabase)("A36a-1 reads: schedule chain and work orders", ()
         for (const d of list.flatMap((v) => v.decisions)) {
           expect([name, d.reason, d.typedName, d.reasonHidden]).toEqual([name, null, null, true]);
           expect(["decision", "onBehalf", "crewMemberId", "createdAt"].every((k) => k in d)).toBe(true);
+          // the crew member's display name is not a typed text, so it is shown; the crew-typed text is not
+          expect(["crewMemberName", "createdByName"].every((k) => typeof d[k] === "string")).toBe(true);
         }
-        expect(JSON.stringify(r.body)).not.toMatch(/\$75|Synthetic Crew One|Dates clash/);
+        expect(list[0]!.decisions.map((d) => d.crewMemberName)).toEqual(["Synthetic Crew One", "Synthetic Crew Two"]);
+        expect(JSON.stringify(r.body)).not.toMatch(/\$75|Typed Name|Dates clash/);
       }
     });
 

@@ -216,12 +216,15 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
   api.get("/projects/:id/schedule-entries", route("permit.read", async (req, actor, c) => {
     const projectId = idParam(req);
     await jobFacts(c, actor, projectId);
-    const { rows } = await c.query<EntryRow & { is_head: boolean }>(
-      `select ${ENTRY_COLS}, (${ENTRY_HEAD}) as is_head from schedule_entry e where e.project_id = $1 order by e.created_at desc, e.created_xact desc, e.id desc`,
+    const { rows } = await c.query<EntryRow & { is_head: boolean; crew_member_name: string | null }>(
+      `select ${ENTRY_COLS}, (${ENTRY_HEAD}) as is_head, m.display_name as crew_member_name
+         from schedule_entry e left join crew_member m on m.company_id = e.company_id and m.id = e.crew_member_id
+        where e.project_id = $1 order by e.created_at desc, e.created_xact desc, e.id desc`,
       [projectId],
     );
     const names = await memberNames(c, rows.map((e) => e.created_by));
-    const entries = rows.map((e) => ({ ...entryView(e), isHead: e.is_head, createdByName: names.get(e.created_by) ?? null }));
+    // The crew member's name comes with the entry: a display name is not a rate, and Sales and the Project manager have no read that resolves the id.
+    const entries = rows.map((e) => ({ ...entryView(e), isHead: e.is_head, crewMemberName: e.crew_member_name, createdByName: names.get(e.created_by) ?? null }));
     const head = (kind: string) => entries.find((e) => e.isHead && e.kind === kind)?.id ?? null;
     return { body: { entries, heads: { install: head("install"), delivery: head("delivery") } } };
   }));

@@ -18,6 +18,7 @@ import type express from "express";
 import type pg from "pg";
 
 import type { Auth } from "./auth";
+import { memberNames } from "./agreements";
 import { type Action, can, HttpError } from "./authorize";
 import type { BlobStore } from "./blob";
 import { isUuid } from "./db";
@@ -137,21 +138,35 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
   api.get("/projects/:id/work-orders", route("permit.read", async (req, actor, c) => {
     const projectId = idParam(req);
     await jobFacts(c, actor, projectId);
-    const { rows: versions } = await c.query<VersionRow>(
-      "select id, number, content_json, request_sha256, created_at from work_order_version where project_id = $1 order by number desc, id desc",
+    // The list adds who wrote each version, the contract version it was made from (a head made from an older contract counts as no work order, readiness),
+    // and each decision's crew member name and recorder, joined here so the screen needs no second read. A crew member's display name is not a rate.
+    const { rows: versions } = await c.query<VersionRow & { created_by: string; contract_version_id: string }>(
+      "select id, number, content_json, request_sha256, created_at, created_by, contract_version_id from work_order_version where project_id = $1 order by number desc, id desc",
       [projectId],
     );
-    const { rows: decisions } = await c.query<AcceptanceRow>(
-      `select ${ACCEPTANCE_COLS} from work_order_acceptance where work_order_version_id = any($1) order by created_at, id`,
+    const { rows: decisions } = await c.query<AcceptanceRow & { created_by: string; crew_member_name: string | null }>(
+      `select ${ACCEPTANCE_COLS.split(", ").map((k) => `a.${k}`).join(", ")}, a.created_by, m.display_name as crew_member_name
+         from work_order_acceptance a left join crew_member m on m.company_id = a.company_id and m.id = a.crew_member_id
+        where a.work_order_version_id = any($1) order by a.created_at, a.id`,
       [versions.map((v) => v.id)],
     );
+    const names = await memberNames(c, [...versions.map((v) => v.created_by), ...decisions.map((d) => d.created_by)]);
     const head = await headOf(c, projectId);
     // A decline's reason and the typed name are crew-typed text with no money scan: only those who read a crew rate (Owner/Admin, the General contractor) see them.
     const crewText = can(actor, "crew.rate");
     return {
       body: {
         headId: head?.id ?? null,
-        workOrders: versions.map((v) => ({ ...versionView(v), isHead: v.id === head?.id, decisions: decisions.filter((d) => d.work_order_version_id === v.id).map((d) => decisionView(d, crewText)) })),
+        workOrders: versions.map((v) => ({
+          ...versionView(v),
+          createdBy: v.created_by,
+          createdByName: names.get(v.created_by) ?? null,
+          contractVersionId: v.contract_version_id,
+          isHead: v.id === head?.id,
+          decisions: decisions
+            .filter((d) => d.work_order_version_id === v.id)
+            .map((d) => ({ ...decisionView(d, crewText), crewMemberName: d.crew_member_name, createdBy: d.created_by, createdByName: names.get(d.created_by) ?? null })),
+        })),
       },
     };
   }));

@@ -288,7 +288,7 @@ test("the page says it is loading while the job head is read, and a failed compa
     await page.getByRole("button", { name: "Close the company identity" }).click();
     await alert.getByRole("button", { name: "Retry" }).click();
     await expect(alert).toHaveCount(0);
-    expect(companyReads).toBe(2);
+    await expect.poll(() => companyReads).toBe(2);
     await page.getByRole("button", { name: "Edit the company identity" }).click();
     await expect(page.getByText("The company record could not be read, so Save is held.")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();

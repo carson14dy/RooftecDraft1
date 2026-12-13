@@ -25,7 +25,7 @@ export function repinKeys(jobNumber = "", version: string | null = null, page: R
   return {
     pgZoneLine: page ? tp("Times are local time ({1})", page.zone) : "",
     pgPrepText: page && page.quoteNumber !== null
-      ? tp("The agreement is prepared from quote version {1}, the accepted one: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.", page.quoteNumber)
+      ? tp("The agreement is prepared from quote version {1}: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.", page.quoteNumber)
       : t("The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation."),
     pgStaleLine: "", pgDlgJob: jobNumber, pgOvrJob: jobNumber, pgExecLine: "", pgFileNote: t("(required, also for paper signed in person)"), pgMatHref: "", pgQuoteHref: "", pgSamLine: "", pgRulesLabel: version ? tp("Rules pack version {1}", version) : "" };
 }

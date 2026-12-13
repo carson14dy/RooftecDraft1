@@ -7790,7 +7790,7 @@
  "app.customer-amounts-need-the-owner-s-permission": "Los montos del cliente necesitan el permiso del propietario.",
  "app.the-owner-or-an-admin-hands-it-over-nothing-goes-to-the-customer-until-they-do": "El propietario o un administrador lo entrega. Nada llega al cliente hasta que lo haga.",
  "app.the-agreement-is-prepared-from-the-accepted-quote-version-who-signs-the-paper-of-record-an": "El acuerdo se prepara a partir de la versión de cotización aceptada: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
- "app.the-agreement-is-prepared-from-quote-version-x-the-accepted-one-who-signs-the-paper-of-rec": "El acuerdo se prepara a partir de la versión de cotización {1}, la aceptada: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
+ "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-own": "El acuerdo se prepara a partir de la versión de cotización {1}: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "No se pudo leer el registro de la empresa, así que la identidad de la empresa aún no se puede guardar.",
  "app.retry": "Reintentar"
 }

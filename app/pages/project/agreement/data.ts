@@ -69,6 +69,8 @@ export function useAgreementData(jobId: string, role: string): { data: PageData;
   const [data, setData] = useState<PageData>(LOADING);
   const [n, setN] = useState(0);
   const shown = useRef<string | null>(null);
+  // Each company read takes a number; only the newest one's answer is kept, so a Retry and a page reload never leave an older revision drawn.
+  const companySeq = useRef(0);
   useEffect(() => {
     const ctl = new AbortController();
     const set = (patch: Partial<PageData>) => !ctl.signal.aborted && setData((d) => ({ ...d, ...patch }));
@@ -91,7 +93,11 @@ export function useAgreementData(jobId: string, role: string): { data: PageData;
     void read(api<AgreementPage>("GET", `/api/projects/${jobId}/agreement`, undefined, ctl.signal)).then((agreement) => {
       set({ agreement });
       // The company record is the Owner's or an Admin's: the server's own flag decides, never the role.
-      if (typeof agreement !== "string" && agreement.can.manage) void read(api<CompanyBody>("GET", "/api/company", undefined, ctl.signal)).then((company) => set({ company }));
+      const seq = ++companySeq.current;
+      if (typeof agreement !== "string" && agreement.can.manage)
+        void read(api<CompanyBody>("GET", "/api/company", undefined, ctl.signal)).then((company) => {
+          if (seq === companySeq.current) set({ company });
+        });
       else set({ company: "skipped" });
     });
     return () => ctl.abort();
@@ -101,9 +107,10 @@ export function useAgreementData(jobId: string, role: string): { data: PageData;
   live.current = `${jobId}:${role}`;
   const reloadCompany = useCallback(() => {
     const at = `${jobId}:${role}`;
+    const seq = ++companySeq.current;
     setData((d) => (d.company === "unavailable" ? { ...d, company: "loading" } : d));
     void read(api<CompanyBody>("GET", "/api/company")).then((company) => {
-      if (live.current === at) setData((d) => (d.company === "skipped" ? d : { ...d, company }));
+      if (live.current === at && seq === companySeq.current) setData((d) => (d.company === "skipped" ? d : { ...d, company }));
     });
   }, [jobId, role]);
   return { data, reload: useCallback(() => setN((x) => x + 1), []), reloadCompany };

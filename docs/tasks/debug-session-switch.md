@@ -23,7 +23,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Review fix: `debug-session-switch.spec.ts`, mounts restored | 2 passed |
 | `npx vitest run tests/unit/session-watch.test.ts` | 6 passed (company-mismatch cases added) |
 | `npm run typecheck` | exit 0 |
-| `npm test` | 5,512 passed; `font-host.test.ts` fails locally (missing `@fontsource` files); a second failure on the first run did not repeat |
+| `npm test` (fixer's run, review round) | 2 failed, 5,514 passed: `font-host.test.ts` (the fixer's worktree lacked the `@fontsource` files) and `engine-seam.test.ts` (fails only under `NODE_ENV=production` from the e2e environment). Rerun in the main checkout without that environment: `font-host` 1 file passed, `engine-seam` 1 file passed. CI is the evidence of record |
+| Company switch and View as, production build (coordinator) | same-tab switch: 0 extra reloads; other-tab switch: 1 reload, then 0; View as in the same tab: 0 extra reloads |
 | `npm run secrets:check` | no credentials found |
 
 Local runs used a local PostgreSQL with PostGIS, not the pinned images, so CI is the evidence of record.

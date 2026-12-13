@@ -18,7 +18,7 @@
     - Both throw for a spec not on the list, or an n outside 0-255.
 
     RUN is now one per worker process. It still changes per run, so a local run against a reused server does not meet an earlier run's buckets.
-  - **All 58 specs** that send X-Forwarded-For now take it from the helper and keep their own n. This covers the inline cases too:
+  - **All 59 specs** that send X-Forwarded-For now take it from the helper and keep their own n. That count includes `a36a-1-production`, which reached main while this branch was open, on 10.98 again; the guard caught it in CI. This covers the inline cases too:
     - f12-wiring's `198.51.100.i`;
     - mx2-map and mx4-canvass;
     - a50b-notices;

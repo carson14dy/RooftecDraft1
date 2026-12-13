@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Browser, expect, request as apiRequest, test } from "@playwright/test";
 import pg from "pg";
 
+import { clientFor } from "./addresses";
+
 // A36a-1: /projects/:id/production on a seeded executed job. As the Owner the page draws the job's own readiness, schedule, work order and work days with no design sample, the sign-off is
 // held until every line is known, then signs; the install date moves with a reason (P-76) and a work order is published (PG-80). As the General contractor of a one-GC company he moves a
 // date, publishes a work order and proposes a work day (PG-WD); the Owner then sees the proposal. With two General contractors the one not assigned to the job gets no write control and the
@@ -14,8 +16,7 @@ test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts Po
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 test.use({ actionTimeout: 15_000 });
 
-const RUN = 1 + Math.floor(Math.random() * 250);
-const client = (n: number) => ({ "x-forwarded-for": `10.98.${n}.${RUN}` });
+const client = clientFor("a36a-1-production");
 const stamp = Date.now();
 
 interface Login {

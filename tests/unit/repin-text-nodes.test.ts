@@ -148,6 +148,14 @@ const BOARDS: Board[] = [
     holes: ["pgAsOfText", "pgStaleLine", "pgFuDue", "pgCloseNote", "pgTrioTitle", "pgWkTitle", "pgRvTitle", "pgClTitle", "pgRvTo", "pgCertNote", "pgFuNote", "pgCallTitle"],
     lone: [],
   },
+  {
+    // A36a-1b re-pin (coordinator, 2026-12-13): the sentences on the Payments board that name the Owner ("Carson"): the work-day proposal rule, the hand-over
+    // note and the hand-over sheet's draft note, beside the stale-edit line the board already held. The processing fee's aria-label is an attribute (key
+    // `feeAria` on the ledger row: no wrapper, so only the generated source shows it). The sheets and the work-day proposal rule (shown only for a proposed day) are not drawn in the sample; the hand-over note renders.
+    file: "Project-Payments",
+    holes: ["pgStaleLine", "pgHandNote", "pgHoNote", "pgWdPropRule"],
+    lone: ["Each hand-over starts as a draft Carson approves, then is marked handed. Reminders never go out by themselves."],
+  },
 ];
 
 describe.each(BOARDS)("every text hole in the $file board is one whole text node (A25a re-pin rule)", (B) => {

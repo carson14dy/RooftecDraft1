@@ -139,7 +139,7 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
     });
 
     it("GAP: the closeout read itself holds no lien field; the page takes its lien dates from the overview (company.read), not from GET closeout", async () => {
-      for (const [name, m] of lienRoles()) expect(Object.keys((await get(m, at(matrix.projectId, "/closeout"))).body), name).not.toContain("lien");
+      for (const [name, m] of lienRoles()) expect(JSON.stringify((await get(m, at(matrix.projectId, "/closeout"))).body), name).not.toMatch(/lien/i);
       // the lien history (work days and deliveries) is the payments read's, which only the money roles open
       expect((await get(w.ownerA, at(matrix.projectId, "/payments"))).body.lien.workDays).toHaveLength(1);
       for (const m of [allen, gabe, jaran, kai]) expect((await get(m, at(matrix.projectId, "/payments"))).status).toBe(403);
@@ -149,9 +149,27 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
   describe("the read per role (GET /projects/:id/closeout, /summary, /overview)", () => {
     const CODES = ["physical_missing", "paperwork_missing", "certificate_missing", "warranty_missing", "not_paid", "labor_years_not_set", "permit_final_not_passed"];
     const everyone = () => [["Owner", w.ownerA], ["Admin", admin], ["Project manager", allen], ["Sales (sold it)", gabe], ["Sales (did not)", eli], ["GC assigned", jaran], ["GC not assigned", kai]] as const;
+    let storedPhone = ""; // the phone as stored and shown to a person (605-555-01NN), not only its normalized digits
+    beforeAll(async () => {
+      const r = await w.pool.query<{ value: string }>("select cp.value from project_contact pc join contact_point cp on cp.contact_id = pc.contact_id and cp.kind = 'phone' where pc.project_id = $1", [matrix.projectId]);
+      expect(r.rows).toHaveLength(1);
+      storedPhone = r.rows[0]!.value;
+      expect(storedPhone).toMatch(/^605-555-01\d\d$/);
+    });
     const noContact = (name: string, body: unknown) => {
       const text = JSON.stringify(body);
-      for (const secret of ["Pat Payer", matrix.owner.phone, matrix.owner.email]) expect(text, `${name} holds ${secret}`).not.toContain(secret);
+      for (const secret of ["Pat Payer", matrix.owner.phone, storedPhone, matrix.owner.email]) expect(text, `${name} holds ${secret}`).not.toContain(secret);
+    };
+    /** Every string in the body that reads as money: a formatted amount ("10000.00", "10,000.00") or a dollar sign before a digit. */
+    const moneyText = (body: unknown): string[] => {
+      const found: string[] = [];
+      const walk = (v: unknown) => {
+        if (typeof v === "string") { if (/\$\s?\d|^-?\d[\d,]*\.\d{2}$/.test(v)) found.push(v); }
+        else if (Array.isArray(v)) v.forEach(walk);
+        else if (v && typeof v === "object") Object.values(v).forEach(walk);
+      };
+      walk(body);
+      return found;
     };
 
     it("Owner and Admin read the close reasons with their wording, the money and the W52 basis", async () => {
@@ -178,7 +196,7 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
         expect(money.message, name).toBe("A balance, a pending payment or a held payment remains.");
         expect(r.body.money, name).toBeNull();
         expect(r.body.commission, name).toBeNull();
-        expect(JSON.stringify(r.body), name).not.toMatch(/10,?000|\$\d/);
+        expect(moneyText(r.body), name).toEqual([]);
         noContact(name, r.body);
       }
       expect((await get(w.crewA, at(matrix.projectId, "/closeout"))).status).toBe(403);
@@ -201,7 +219,13 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
         expect(r.status, name).toBe(sales ? 403 : 200);
         if (sales) continue;
         const money = name === "Owner" || name === "Admin";
-        expect(/10,?000/.test(JSON.stringify(r.body)), name).toBe(money);
+        // the summary carries its amounts as integer cents under "money"; a role without the right gets no such block and no formatted amount anywhere
+        if (money) expect(r.body.summary.money.contract.value, name).toBe("1000000");
+        else {
+          expect(r.body.summary.money ?? null, name).toBeNull();
+          expect(moneyText(r.body), name).toEqual([]);
+          expect(JSON.stringify(r.body), name).not.toContain("1000000");
+        }
         noContact(name, r.body);
       }
       expect((await get(w.crewA, at(matrix.projectId, "/summary"))).status).toBe(403);
@@ -243,6 +267,21 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
   describe("who does what on the completion route (closeout.manage; paperwork needs closeout.paperwork; closed needs job.close)", () => {
     let e: ExecutedAt;
     const post = (m: Member, path: string, body: Record<string, unknown>) => w.request(m, "POST", at(e.projectId, path), body);
+    // Each test below sets up its own job into `e`, so none depends on another's run or order.
+    /** Paid, labor years set, assigned to Jaran, physical completion recorded by the Owner. */
+    async function physicalJob(): Promise<ExecutedAt> {
+      e = await paidJob();
+      await setYears(7);
+      await assign(e.projectId, jaran);
+      expect((await complete(e.projectId, "physical", w.ownerA)).status).toBe(201);
+      return e;
+    }
+    /** A physicalJob with the certificate and the warranty document stored: only paperwork and the close remain. */
+    async function readyJob(): Promise<ExecutedAt> {
+      await physicalJob();
+      await bothDocs(e);
+      return e;
+    }
 
     it("with two General contractors, the one assigned records physical completion, a punch item, a check and a callback; the other is refused on each", async () => {
       e = await paidJob();
@@ -266,6 +305,7 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
     });
 
     it("with two General contractors the assigned one creates a callback (201) and it is assigned to him; the other is refused; the Owner's callback is unassigned", async () => {
+      await physicalJob();
       const cb = await post(jaran, "/callbacks", { idempotencyKey: key("cb"), nextAction: "Check the ridge flashing" });
       expect(cb.status, JSON.stringify(cb.body)).toBe(201);
       const id = cb.body.callback.id as string;
@@ -280,6 +320,7 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
     });
 
     it("with one General contractor in the company, his callback on a job he holds is assigned to him; the Owner's callback stays unassigned", async () => {
+      await physicalJob();
       // The company has one General contractor while Kai is removed; restored at the end so the later tests see two.
       await w.pool.query("update membership set revoked_at = now() where id = $1", [kai.membershipId]);
       try {
@@ -296,7 +337,7 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
     });
 
     it("neither General contractor can record paperwork, close, or make the certificate or the warranty document, assigned or not; Crew is refused every route", async () => {
-      await bothDocs(e);
+      await readyJob();
       for (const [name, m] of [["GC assigned", jaran], ["GC not assigned", kai]] as const) {
         for (const kind of ["paperwork", "closed"]) {
           const r = await complete(e.projectId, kind, m);
@@ -309,29 +350,38 @@ describe.skipIf(!hasDatabase)("A37 proof: the closeout rules and the read per ro
       expect(await count("select count(*) as n from completion_record where project_id = $1 and kind in ('paperwork', 'closed')", [e.projectId])).toBe(0);
     });
 
-    it("an Admin records paperwork and closes the job, like the Owner; the close writes its one follow-up task", async () => {
+    it("an Admin records paperwork and closes the job, like the Owner; the close writes its one follow-up task and no delivery", async () => {
+      await readyJob();
       const paperwork = await complete(e.projectId, "paperwork", admin);
       expect(paperwork.status, JSON.stringify(paperwork.body)).toBe(201);
       expect((await get(admin, at(e.projectId, "/closeout"))).body.closeAllowed).toEqual({ ok: true });
+      const deliveriesBefore = await count("select count(*) as n from delivery where project_id = $1", [e.projectId]);
       const closed = await complete(e.projectId, "closed", admin);
       expect(closed.status, JSON.stringify(closed.body)).toBe(201);
       expect(closed.body.record).toMatchObject({ kind: "closed", by: admin.userId });
       expect(closed.body.followUp.title).toMatch(/^Follow Up: check in with /);
       expect(await count("select count(*) as n from tool_task where project_id = $1", [e.projectId])).toBe(1);
+      expect(await count("select count(*) as n from delivery where project_id = $1", [e.projectId])).toBe(deliveriesBefore);
       expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'closed'", [e.projectId])).toBe(1);
     });
 
     it("follow-up messages are drafts for a person to send: the close and the review request write a task and a stored draft, and no delivery, text or email", async () => {
+      await readyJob();
+      const deliveries = () => count("select count(*) as n from delivery where project_id = $1", [e.projectId]);
+      const before = await deliveries(); // taken ahead of the close, so the close is covered too
+      expect((await complete(e.projectId, "paperwork", admin)).status).toBe(201);
+      expect((await complete(e.projectId, "closed", admin)).status).toBe(201);
       const phone = (await w.pool.query<{ id: string }>(
         `select cp.id from project_contact pc join contact_point cp on cp.contact_id = pc.contact_id and cp.kind = 'phone' where pc.project_id = $1 order by pc.is_primary desc, cp.created_at, cp.id limit 1`, [e.projectId])).rows[0]!.id;
       const body = "Thanks again! Would you leave us a review? https://example.test/review";
-      const deliveries = () => count("select count(*) as n from delivery where project_id = $1", [e.projectId]);
-      const before = await deliveries();
       const made = await post(admin, "/review-request", { body, contactPointId: phone });
       expect(made.status, JSON.stringify(made.body)).toBe(201);
       expect(made.body.reviewRequest).toMatchObject({ body, result: null, handedBy: admin.membershipId });
       expect(made.body.reviewRequest.handedTo).toBeTruthy(); // a person is named to send it
       expect(await deliveries()).toBe(before);
+      // the request's own row stays a draft: one row, no result recorded, nothing marked sent
+      const row = await w.pool.query<{ result: string | null; result_at: string | null; body: string }>("select result, result_at, body from review_request where project_id = $1", [e.projectId]);
+      expect(row.rows).toEqual([{ result: null, result_at: null, body }]);
       expect(await count("select count(*) as n from tool_task where project_id = $1 and title like 'Follow Up:%'", [e.projectId])).toBe(1);
     });
 

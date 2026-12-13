@@ -28,6 +28,7 @@ Brief: [docs/briefs/a37-closeout-screen.md](../briefs/a37-closeout-screen.md) ("
 - The certificate and warranty PDFs open for every reader of the closeout page (`closeout.read`). The page holds them back from Sales and the Project manager; the route is open item `docs/plan/open-items.md:318`.
 - The A36a Production screens (A36a-1, A36a-2) are unbuilt and come before A36b.
 - The hand-over step of the follow-up chain (A46).
+- For Carson: accept the callback-assignment exception in permissions.md (migration 106).
 
 ### Checks
 CHECKS_PLACEHOLDER

@@ -390,7 +390,8 @@ function body(i: AgreementInput, page: AgreementPage): Bag {
     pgS50: s50,
     pgS51: {
       who: sig?.name ?? "", came: opts("came", CAME),
-      fps: a ? tp("Binds to the contract {1} and the notice of cancellation {2}.", a.hashes.contract.slice(0, 8), a.hashes.notice.slice(0, 8)) : "",
+      // The General contractor's read holds no contract fingerprint (the server strips it with the amount), and he opens no sheet; the line is then empty.
+      fps: a?.hashes?.contract && a.hashes.notice ? tp("Binds to the contract {1} and the notice of cancellation {2}.", a.hashes.contract.slice(0, 8), a.hashes.notice.slice(0, 8)) : "",
       ackB: F.ack === "true", ackGo: () => act.field("ack", F.ack === "true" ? "false" : "true"), label: busy ? t("Recording…") : t("Record"),
     },
     pgS53: { who: opts("who", signers.map((s) => s.name)), ch: opts("ch", [t("Email"), t("Text")]), how: opts("how", [t("In writing"), t("By voice")]), label: busy ? t("Recording…") : t("Record") },

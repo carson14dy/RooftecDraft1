@@ -21,6 +21,7 @@ export const SPECS = [
   "a30-measure",
   "a31a-quote",
   "a32-document",
+  "a33c-agreement",
   "a34c-payments",
   "a35a-materials",
   "a36a-1-production",

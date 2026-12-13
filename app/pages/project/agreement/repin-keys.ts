@@ -1,11 +1,13 @@
 // The re-pin of Project-Agreement.dc.html that A33c2 made (A34's precedent, app/pages/project/payments/repin-keys.ts): three holes where the design wrote a sentence about its own sample, so the live page never
 // draws it. `pgDlgJob` is the job number after the "·" in the four sheet titles (PG-50, PG-53, PG-54, PG-55; the design wrote the sample job's number); `pgStaleLine` is the stale-edit banner's sentence in
 // the page's own sheets (the design named a person and a time; empty live, the banner `kitStale` is never drawn); `pgRulesLabel` is the rail's rules-pack button, which the design wrote as a fixed version.
+// Five more holes close the sample text the production build must not hold (tests/unit/client-bundle.test.ts): the two links that named the design's jobs (`pgMatHref`, `pgQuoteHref`; never drawn here, empty), the
+// delivery log's sentence about the sample customer (`pgSamLine`, empty; `pgExecLine`, empty: the design's first-pass execution sentence naming its sample person, inside the region that stays off; its card is A33d's) and the Owner override's title (`pgOvrJob`, the live job number; A33d draws that sheet).
 // The design's logic still returns the old text for each, so the sample render is unchanged. Nothing else of the design changed.
 import type { Bag } from "../../../ui/runtime";
 import { tp } from "./words";
 
 /** The holes' live values. `version` is the rules pack the app holds (the agreement page's `rulesPack.version`); with none read the button says so and names no version. */
 export function repinKeys(jobNumber = "", version: string | null = null): Bag {
-  return { pgStaleLine: "", pgDlgJob: jobNumber, pgRulesLabel: version ? tp("Rules pack version {1}", version) : "" };
+  return { pgStaleLine: "", pgDlgJob: jobNumber, pgOvrJob: jobNumber, pgExecLine: "", pgMatHref: "", pgQuoteHref: "", pgSamLine: "", pgRulesLabel: version ? tp("Rules pack version {1}", version) : "" };
 }

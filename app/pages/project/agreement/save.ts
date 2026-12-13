@@ -227,7 +227,7 @@ export function planSheet(e: Env, as: "save" | "preview" = "save"): Plan {
         const kind = i === 1 ? "phone" : "email";
         const points = (page.contacts.find((c) => c.projectContactId === s.projectContactId)?.points ?? []).filter((p) => p.kind === kind);
         const point = points.find((p) => p.consent) ?? points[0];
-        if (!point) err["route:" + s.projectContactId] = tp("{1} has no {2} on file for the executed copy.", s.name, kind === "phone" ? t("phone number") : t("email address"));
+        if (!point) err["route:" + s.projectContactId] = kind === "phone" ? tp("{1} has no phone number on file for the executed copy.", s.name) : tp("{1} has no email address on file for the executed copy.", s.name);
         else copies.push({ projectContactId: s.projectContactId, channel: i === 1 ? "sms_carson_phone" : "email_carson_mailbox", contactPointId: point.id });
       }
       let last: string | null = null;

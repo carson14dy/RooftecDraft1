@@ -168,7 +168,7 @@ describe("the role states", () => {
   });
 
   it("the General contractor reads with no contract amount and no action", () => {
-    const b = bagOf(data(read_(noManage, agreement({ state: "executed", shown: "executed", version: { id: id(40), number: 2, validUntil: { known: true, value: "2026-12-30" } }, executed: { at: "Fri Dec 11, 2:10 pm", by: "u1", name: "Wren Tester" } }))), { role: "general_contractor" });
+    const b = bagOf(data(read_(noManage, agreement({ state: "executed", shown: "executed", version: { id: id(40), number: 2, validUntil: { known: true, value: "2026-12-30" } }, hashes: { quote: SHA, notice: SHA }, refund: undefined, executed: { at: "Fri Dec 11, 2:10 pm", by: "u1", name: "Wren Tester" } }))), { role: "general_contractor" });
     expect(b).toMatchObject({ pgGridCls: " is-gc", pgAll: false, pgAmts: [], pgCoEdit: false, pgIdMain: false, pgPayOn: false, pgVoidOn: false, pg41ExOn: false, pg41ConsOn: false, pg41OralOn: false, pgSignChip: false });
     const out = html(b);
     expect(text(b)).not.toMatch(/\$\d|9250|9,250/);

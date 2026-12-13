@@ -589,7 +589,7 @@ export async function rateOrigins(c: pg.PoolClient, snapshot: QuoteSnapshot, ver
 
 /**
  * Every price on a version that differs from its default (P-84), as the Approve sheet reads it: the same data the quote detail carries, derived
- * from the version's frozen snapshot, the defaults as of its preparation and the custom-price history. Costs are not yet withheld here.
+ * from the version's frozen snapshot, the defaults as of its preparation and the custom-price history. Costs are not withheld here; the route withholds them through `changedPricesSheet`.
  */
 export async function versionChangedPrices(c: pg.PoolClient, defaultsFor: DefaultsAsOf, versionId: string) {
   const v = await getVersion(c, versionId);

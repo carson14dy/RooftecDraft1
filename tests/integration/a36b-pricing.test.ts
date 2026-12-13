@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { HttpError } from "../../server/authorize";
+import { assertPriceable } from "../../server/change-requests";
 import { hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, paymentApiWorld, type ExecutedAt } from "./payment-api-helpers";
 import { CASH, key, prepare, type Pricing } from "./quote-helpers";
@@ -111,6 +113,64 @@ describe.skipIf(!hasDatabase)("A36b PR 2: pricing a change request", () => {
     expect([twice.status, twice.body.error]).toEqual([409, "change_request_closed"]);
     expect(await versions()).toBe(1);
     expect(await events(cr.id)).toHaveLength(2);
+  });
+
+  it("a price change that names a request is told it cannot carry one, not to prepare it with that kind", async () => {
+    const job = await executedAt(w, "10000.00");
+    const cr = await submit(job);
+    const r = await price(w.ownerA, job, cr.id, {}, "price");
+    expect([r.status, r.body.error]).toEqual([409, "change_request_kind"]);
+    expect(r.body.message ?? r.body.detail ?? JSON.stringify(r.body)).toMatch(/price change cannot carry a change request/i);
+    expect(JSON.stringify(r.body)).not.toMatch(/prepare it with that kind/);
+  });
+
+  it("the root guard: a request naming another agreement than the one in force is 409 change_needs_accepted_root, and writes nothing", async () => {
+    // Through the routes this cannot happen: a request is stored with the contract's root (the database guard 107 requires an accepted, executed root) and a
+    // job's contract is that same executed agreement, so the two always agree. The narrowest honest proof is the guard itself, asked for another root.
+    const job = await executedAt(w, "10000.00");
+    const cr = await submit(job);
+    const asked = async (rootId: string) => {
+      const c = await w.pool.connect();
+      try {
+        await c.query("begin");
+        try {
+          await assertPriceable(c, cr.id, { projectId: job.projectId, kind: "scope", rootId });
+          return null;
+        } catch (e) {
+          return e as HttpError;
+        } finally {
+          await c.query("rollback");
+        }
+      } finally {
+        c.release();
+      }
+    };
+    const other = await asked("00000000-0000-4000-8000-000000000000");
+    expect(other).toBeInstanceOf(HttpError);
+    expect([other!.status, other!.code]).toEqual([409, "change_needs_accepted_root"]);
+    const root = (await w.pool.query<{ root_version_id: string }>("select root_version_id from change_request where id = $1", [cr.id])).rows[0]!.root_version_id;
+    expect(root).toBe(job.versionId);
+    expect(await asked(root)).toBeNull(); // the request's own root passes the same guard
+    expect(await events(cr.id)).toHaveLength(1);
+  });
+
+  it("two Owner pricing requests on one change request with different keys, fired together: one version, one priced event, the other 409 change_request_closed", async () => {
+    const job = await executedAt(w, "10000.00");
+    const cr = await submit(job);
+    const versions = () => count("select count(*) as n from estimate_version where project_id = $1 and amends_id is not null", [job.projectId]);
+    const [a, b] = await Promise.all([
+      price(w.ownerA, job, cr.id, { idempotencyKey: key("race-a") }),
+      price(w.ownerA, job, cr.id, { idempotencyKey: key("race-b") }),
+    ]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses, JSON.stringify([a.body, b.body])).toEqual([201, 409]);
+    const won = a.status === 201 ? a : b;
+    const lost = a.status === 201 ? b : a;
+    expect(lost.body.error).toBe("change_request_closed");
+    expect(await versions()).toBe(1);
+    expect(await count("select count(*) as n from change_order where project_id = $1", [job.projectId])).toBe(1);
+    expect(await count("select count(*) as n from change_request_event where change_request_id = $1 and kind = 'priced'", [cr.id])).toBe(1);
+    expect(await events(cr.id)).toEqual([{ kind: "submitted", version_id: null }, { kind: "priced", version_id: won.body.version.id }]);
   });
 
   it("the General contractor reads {versionId, state} and no amount after pricing, and is refused on pricing, approve, accept, deliveries and the changed-price list", async () => {

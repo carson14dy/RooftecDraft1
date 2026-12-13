@@ -151,6 +151,7 @@ export async function assertPriceable(c: pg.PoolClient, requestId: string, want:
   if (!r) throw notFound();
   const { rows } = await c.query<{ kind: string }>("select kind from change_request_event where change_request_id = $1 and kind <> 'submitted' limit 1", [requestId]);
   if (rows[0]) throw new HttpError(409, "change_request_closed", `This request is ${rows[0].kind === "priced" ? "priced" : rows[0].kind}.`);
+  if (want.kind === "price") throw new HttpError(409, "change_request_kind", "A price change cannot carry a change request; a request is a scope, hidden condition or credit change.");
   if (r.kind !== want.kind) throw new HttpError(409, "change_request_kind", `This request is a ${r.kind.replace("_", " ")} change; prepare it with that kind.`);
   if (r.root_version_id !== want.rootId) throw new HttpError(409, "change_needs_accepted_root", "This request names another agreement than the one in force.");
 }

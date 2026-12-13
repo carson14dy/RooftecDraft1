@@ -18,7 +18,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Exit lines | T17 partly passed: the exit table's sections-to-PDF median now draws on the board from stored events. Coverage, on-roof minutes and the route-only stages stay open |
 
 ## What was built
-- **Sections to approved PDF (Quote group):** shows the engine's `medians.sectionsToApproval` as "N min (J quotes): Met" or "Not met", met at 5 minutes or less. With no events it reads "unknown: no events yet" with no median, never 0. The 5-minute threshold source is unchecked.
+- **Sections to approved PDF (Quote group):** shows the engine's `medians.sectionsToApproval` as "N min (J quotes): Met" or "Not met", met at 5 minutes or less. With no events it reads "unknown: no events yet" with no median, never 0. The 5-minute pass mark is the exit table's ("Sections-to-PDF time (median)", `docs/spec/c-asphalt.md`).
 - **Draft against measured, figure (Field group):** "N of M logged" over the non-excluded roofs with both areas known. No accuracy claim. A refused read shows "Owner only." (only Owner/Admin request it, since the page asks only at `may.reports` "full"). A failed read shows the part's cannot-be-shown wording.
 - **Draft table (`pgDraft`):** one line per in-scope roof. The difference is measured minus draft, signed, and "0.00" for zero. It reads "not measured" only when there is no measured area, and "unknown" when only the draft is missing.
 - Draft against measured is taken off REPORTS_UNDRAWN. Coverage stays off.

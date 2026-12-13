@@ -1,0 +1,108 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { NO_UI, type UiState } from "../../app/pages/project/closeout/bag";
+import type { CloseoutBody } from "../../app/pages/project/closeout/data";
+import { runSave, type SaveEnv, walkNote } from "../../app/pages/project/closeout/save";
+
+// A37 screen: what each sheet's Save sends. Synthetic data only. fetch is replaced, so no network is used.
+const JOB = "11111111-1111-1111-1111-111111111111";
+const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+function answer(status: number, json: unknown) {
+  vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: string }) => {
+    calls.push({ method: init.method, path, body: init.body ? JSON.parse(init.body) : {} });
+    return { ok: status < 400, status, text: async () => JSON.stringify(json) };
+  });
+}
+afterEach(() => {
+  calls.length = 0;
+  vi.unstubAllGlobals();
+});
+
+const closeout = (over: Partial<CloseoutBody> = {}): CloseoutBody => ({
+  flags: { physical: false, paperwork: false, paid: { known: true, value: true } }, callback: false, records: { physical: null, paperwork: null, closed: null }, stages: { present: [], missing: [] },
+  punch: [{ id: "p1", text: "Loose strap, north corner", status: "open", photoId: null }], checks: [], documents: [{ id: "d1", kind: "completion_certificate", contractVersionId: "v", sha256: "x", createdAt: "2026-12-10T00:00:00Z" }],
+  laborWarranty: { years: 5, display: "5 years" }, permit: null, warranty: null, callbacks: [], closeAllowed: { ok: true }, commission: null, money: null, note: "", ...over,
+});
+const env = (ui: Partial<UiState>, c: CloseoutBody = closeout()): SaveEnv => ({ jobId: JOB, ui: { ...NO_UI, ...ui }, c, today: "2026-12-11", key: "key-1", contact: "skipped", dayText: (d) => d });
+const path = (tail: string) => `/api/projects/${JOB}${tail}`;
+
+describe("what a sheet's Save sends", () => {
+  it("records physical completion with today's day and the sheet's idempotency key, and paperwork with no day", async () => {
+    answer(201, { record: {} });
+    expect(await runSave(env({ sheet: "rec", which: "physical" }))).toMatchObject({ done: true });
+    expect(await runSave(env({ sheet: "rec", which: "paperwork" }))).toMatchObject({ done: true });
+    expect(calls).toEqual([
+      { method: "POST", path: path("/completion"), body: { idempotencyKey: "key-1", kind: "physical", completedOn: "2026-12-11" } },
+      { method: "POST", path: path("/completion"), body: { idempotencyKey: "key-1", kind: "paperwork" } },
+    ]);
+  });
+
+  it("closes the job and says who follows up and when, from the server's answer", async () => {
+    answer(201, { record: {}, followUp: { assignee: { name: "Wren Tester" }, due: "2027-01-10" } });
+    const o = await runSave(env({ sheet: "close" }));
+    expect(o).toEqual({ done: true, notice: "Job closed and moved to Paid. Follow-up task for Wren Tester on 2027-01-10." });
+    expect(calls[0]).toEqual({ method: "POST", path: path("/completion"), body: { idempotencyKey: "key-1", kind: "closed" } });
+    answer(201, { record: {}, followUp: null, followUpReason: "No active member could take it." });
+    expect(await runSave(env({ sheet: "close" }))).toEqual({ done: true, notice: "Job closed and moved to Paid. No follow-up task was written." });
+  });
+
+  it("shows the server's own refusal under the sheet, and asks for a new read when the record moved", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: "not_paid", message: "A balance, a pending payment or a held payment remains." }) }));
+    expect(await runSave(env({ sheet: "close" }))).toEqual({ done: false, msg: "A balance, a pending payment or a held payment remains.", reload: true });
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    expect(await runSave(env({ sheet: "close" }))).toEqual({ done: false, msg: "There was no answer from the server. Nothing was saved." });
+  });
+
+  it("stores a document by kind, and a replacement names the stored one", async () => {
+    answer(201, { document: {} });
+    await runSave(env({ sheet: "doc", doc: "certificate", rep: false }));
+    await runSave(env({ sheet: "doc", doc: "certificate", rep: true }));
+    await runSave(env({ sheet: "doc", doc: "warranty", rep: false }));
+    expect(calls.map((c) => c.body)).toEqual([
+      { idempotencyKey: "key-1", kind: "completion_certificate" },
+      { idempotencyKey: "key-1", kind: "completion_certificate", supersedesId: "d1" },
+      { idempotencyKey: "key-1", kind: "warranty" },
+    ]);
+  });
+
+  it("marks a checklist line done with its note, and the walkthrough with who, when and what was said; an empty note is refused before any call", async () => {
+    answer(201, { check: {} });
+    expect(await runSave(env({ sheet: "md", line: "cleanup", lineName: "Cleanup", f: { note: "  " } }))).toEqual({ done: false, err: { note: "Write the note." } });
+    expect(calls).toEqual([]);
+    await runSave(env({ sheet: "md", line: "cleanup", lineName: "Cleanup", f: { note: " Magnet sweep done " } }));
+    await runSave(env({ sheet: "walk", f: { who: "customer,office", when: "Sat Nov 14, 3:00 pm", said: "Looks good" } }));
+    expect(calls[0]!.body).toEqual({ idempotencyKey: "key-1", lineKey: "cleanup", done: true, note: "Magnet sweep done" });
+    expect(calls[1]!.body).toEqual({ idempotencyKey: "key-1", lineKey: "customer_walkthrough", done: true, note: walkNote(["customer", "office"], "Sat Nov 14, 3:00 pm", "Looks good") });
+    expect(walkNote(["customer"], "Sat Nov 14, 3:00 pm", "")).toBe("There at the walkthrough: Customer · Sat Nov 14, 3:00 pm");
+    expect(await runSave(env({ sheet: "walk", f: { who: "", when: "later" } }))).toMatchObject({ done: false, err: { who: "Choose who was there.", when: "Enter when, like Sat Nov 14, 3:00 pm." } });
+  });
+
+  it("adds a punch item as open and resolves one as a new row that supersedes it", async () => {
+    answer(201, { item: {} });
+    await runSave(env({ sheet: "punch", f: { what: "Loose strap", where: "NE corner" } }));
+    await runSave(env({ sheet: "fix", punchId: "p1", f: { note: "Re-nailed" } }));
+    expect(calls[0]!.body).toEqual({ idempotencyKey: "key-1", text: "Loose strap, NE corner", status: "open" });
+    expect(calls[1]!.body).toEqual({ idempotencyKey: "key-1", text: "Loose strap, north corner · Re-nailed", status: "done", supersedesId: "p1" });
+    expect(await runSave(env({ sheet: "punch", f: { what: "", where: "" } }))).toMatchObject({ done: false, err: { what: "Say what needs doing.", where: "Say where it is." } });
+  });
+
+  it("opens a callback with what was reported and an optional day, and refuses a day that is not one", async () => {
+    answer(201, { callback: { id: "x" } });
+    await runSave(env({ sheet: "cb", f: { what: "Water at the chimney", date: "2026-12-14" } }));
+    await runSave(env({ sheet: "cb", f: { what: "Water at the chimney" } }));
+    expect(calls.map((c) => c.body)).toEqual([{ idempotencyKey: "key-1", nextAction: "Water at the chimney", nextActionDue: "2026-12-14" }, { idempotencyKey: "key-1", nextAction: "Water at the chimney" }]);
+    expect(await runSave(env({ sheet: "cb", f: { what: "x", date: "Tue Nov 17" } }))).toMatchObject({ done: false, err: { date: expect.any(String) } });
+  });
+
+  it("hands over the review request only with the customer's phone number read, no money in the text", async () => {
+    answer(201, { reviewRequest: { handedToName: "Wren Tester" } });
+    const withContact = { ...env({ sheet: "rev", f: { text: "Thank you." } }), contact: { name: "Synthetic Customer", phone: "(605) ***-0199", pointId: "pt-1" } };
+    expect((await runSave(withContact)).done).toBe(true);
+    expect(calls[0]).toEqual({ method: "POST", path: path("/review-request"), body: { body: "Thank you.", contactPointId: "pt-1" } });
+    expect(await runSave(env({ sheet: "rev", f: { text: "Thank you." } }))).toMatchObject({ done: false });
+    expect(await runSave({ ...withContact, ui: { ...withContact.ui, f: { text: "Take $20 off" } } })).toMatchObject({ done: false, err: { text: expect.stringContaining("amount") } });
+    expect(calls).toHaveLength(1);
+  });
+});

@@ -69,6 +69,79 @@ export function wallClockTimer(start: Date | null, end: Date | null): Timer {
   return { recorded: true, minutes: Math.floor((end.getTime() - start.getTime()) / 60_000) };
 }
 
+/** The median of minutes (the mean of the two middle values for an even count), or null for none: never 0 for nothing. */
+export function medianMinutes(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+}
+
+/** The median across jobs of one timer, over the jobs where it is recorded; `jobs` is how many fed it. None recorded: not recorded. */
+export function medianOfTimers(timers: readonly Timer[]): Timer | { readonly recorded: true; readonly minutes: number; readonly jobs: number } {
+  const minutes: number[] = [];
+  for (const t of timers) if (t.recorded) minutes.push(t.minutes);
+  const m = medianMinutes(minutes);
+  return m === null ? NOT_RECORDED : { recorded: true, minutes: m, jobs: minutes.length };
+}
+
+export interface PhotoStamps { readonly capturedAt: Date; readonly durableAt: Date | null }
+export type CaptureToDurable =
+  | { readonly recorded: true; readonly photos: number; readonly medianMinutes: number; readonly pending: number; readonly clockSkewed: number }
+  | { readonly recorded: false; readonly label: "not recorded"; readonly photos: 0; readonly pending: number; readonly clockSkewed: number };
+
+/**
+ * Photo capture to durable (W1), per job. A photo with no durable_at is pending; durable before captured is the phone's clock
+ * (counted as clockSkewed, never used as a negative or zero). The median is over the photos with both times running forward.
+ */
+export function captureToDurable(photos: readonly PhotoStamps[]): CaptureToDurable {
+  let pending = 0;
+  let clockSkewed = 0;
+  const minutes: number[] = [];
+  for (const p of photos) {
+    if (!p.durableAt) pending += 1;
+    else if (p.durableAt.getTime() < p.capturedAt.getTime()) clockSkewed += 1;
+    else minutes.push(Math.floor((p.durableAt.getTime() - p.capturedAt.getTime()) / 60_000));
+  }
+  const m = medianMinutes(minutes);
+  return m === null
+    ? { recorded: false, label: "not recorded", photos: 0, pending, clockSkewed }
+    : { recorded: true, photos: minutes.length, medianMinutes: m, pending, clockSkewed };
+}
+
+const hundredths = (s: string): bigint => {
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(s);
+  if (!m) throw new RangeError(`not a decimal: ${s}`);
+  const v = BigInt(m[2]!) * 100n + BigInt((m[3] ?? "").padEnd(2, "0") || "0");
+  return m[1] ? -v : v;
+};
+const fixed = (v: bigint, scale: bigint): string => {
+  const neg = v < 0n;
+  const a = neg ? -v : v;
+  const digits = scale === 100n ? 2 : 1;
+  const whole = a / scale;
+  const frac = (a % scale).toString().padStart(digits, "0");
+  return `${neg ? "-" : ""}${whole}.${frac}`;
+};
+
+/**
+ * Measured minus draft roof area in square feet, and as a percent of the draft (one decimal, halves away from zero). Both areas are
+ * decimal text (numeric(12,2)); a null (unknown) on either side leaves both answers null, and a draft of 0 leaves the percent null.
+ */
+export function areaDifference(draft: string | null, measured: string | null): { differenceSqFt: string | null; differencePercent: string | null } {
+  if (draft === null || measured === null) return { differenceSqFt: null, differencePercent: null };
+  const dr = hundredths(draft);
+  const diff = hundredths(measured) - dr;
+  if (dr === 0n) return { differenceSqFt: fixed(diff, 100n), differencePercent: null };
+  // percent in tenths: diff/dr*100*10 = diff*1000/dr, rounded half away from zero
+  const num = diff * 1000n;
+  const q = num / dr;
+  const r = num % dr;
+  const abs = (x: bigint) => (x < 0n ? -x : x);
+  const tenths = abs(r) * 2n >= abs(dr) ? q + (num < 0n !== dr < 0n ? -1n : 1n) : q;
+  return { differenceSqFt: fixed(diff, 100n), differencePercent: fixed(tenths, 10n) };
+}
+
 /**
  * The same shape in business minutes, by the function the caller passes (the Pipeline's own businessMinutesBetween with the
  * company's week and zone). A RangeError from an unusable zone reads "not recorded", as the Pipeline's wait does (null).

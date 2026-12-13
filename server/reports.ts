@@ -1,4 +1,4 @@
-import { actualDirectCost, businessMinutesBetween, businessTimer, cashEffect, costViews, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, type PaymentEventKind, toCsvRow, unknown, wallClockTimer } from "@rooftec/domain";
+import { actualDirectCost, areaDifference, businessMinutesBetween, businessTimer, captureToDurable, cashEffect, costViews, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, medianOfTimers, type PaymentEventKind, type PhotoStamps, toCsvRow, unknown, wallClockTimer } from "@rooftec/domain";
 import { randomUUID } from "node:crypto";
 import type express from "express";
 import type pg from "pg";
@@ -44,7 +44,15 @@ import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
  *     week and time zone (hoursOf, server/inquiries.ts), so the two screens cannot disagree.
  *   - arrivalToApproval: the job's first appointment.arrived_at to the approved_at of its first approved quote version (a change order, which
  *     names its root in amends_id, is not a quote version here), wall-clock minutes.
+ *   - sectionsToApproval (part 3): the latest roof_section.created_at at or before that first approval, to the approval. approvalToSent: the approval
+ *     to the first purpose 'quote' delivery.sent_at of that version. approvalToSigned: the approval to the first agreement.executed_at on the job.
+ *   - captureToDurable: per job, over its photos: { photos, medianMinutes, pending (no durable_at), clockSkewed (durable before captured: counted,
+ *     never used) }, not recorded when no photo is usable. medians (beside rows): the median across jobs of each timer, over the jobs where it
+ *     is recorded, with how many jobs fed it; firstContact's in business minutes. None recorded: not recorded, never 0.
  *   A timer with no stored start or end, or an end before its start, reads "not recorded", never 0.
+ * A48a part 3: GET /api/quality/draft-vs-measured (measurement.read): per job and per roof, the draft roof area (sum of section_draft_value roof_area)
+ * against the measured one (sum of the live roof_area measurements), each with its label; the difference in square feet and percent only when both
+ * are known. A studio import's own roof-area line is a separate "studio" source line. Internal: no customer document carries it.
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -235,24 +243,125 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
 
   api.get("/timers/by-job", route("project.read", async (_req, actor, c) => {
     const { week, timeZone } = await hoursOf(c);
-    const { rows } = await c.query<{ id: string; job_number: number; received: Date | null; contact: Date | null; arrived: Date | null; approved: Date | null }>(
+    const between = (from: Date, to: Date) => businessMinutesBetween(from, to, week, timeZone);
+    const { rows } = await c.query<{ id: string; job_number: number; received: Date | null; contact: Date | null; arrived: Date | null; approved: Date | null; sections: Date | null; sent: Date | null; signed: Date | null }>(
       `select p.id, p.job_number, p.inquiry_received_at as received, p.first_contact_at as contact,
               (select min(ap.arrived_at) from appointment ap where ap.project_id = p.id and ap.company_id = $1) as arrived,
-              (select min(v.approved_at) from estimate_version v where v.project_id = p.id and v.company_id = $1 and v.amends_id is null and v.approved_at is not null) as approved
+              fa.approved_at as approved,
+              (select max(rs.created_at) from roof_section rs
+                 join structure st on st.company_id = rs.company_id and st.id = rs.structure_id
+                where st.company_id = $1 and st.property_id = p.property_id and rs.created_at <= fa.approved_at) as sections,
+              (select min(d.sent_at) from delivery d where d.company_id = $1 and d.version_id = fa.id and d.purpose = 'quote') as sent,
+              (select min(ag.executed_at) from agreement ag where ag.company_id = $1 and ag.project_id = p.id) as signed
          from project p
+         left join lateral (select v.id, v.approved_at from estimate_version v
+                             where v.project_id = p.id and v.company_id = $1 and v.amends_id is null and v.approved_at is not null
+                             order by v.approved_at, v.id limit 1) fa on true
         where p.company_id = $1 and p.deleted_at is null
         order by p.job_number`,
       [actor.companyId],
     );
+    const photoRows = await c.query<{ project_id: string; captured_at: Date; durable_at: Date | null }>(
+      `select ph.project_id, ph.captured_at, ph.durable_at from photo ph join project p on p.company_id = ph.company_id and p.id = ph.project_id
+        where ph.company_id = $1 and p.deleted_at is null`,
+      [actor.companyId],
+    );
+    const photosOf = new Map<string, PhotoStamps[]>();
+    for (const ph of photoRows.rows) {
+      const list = photosOf.get(ph.project_id) ?? [];
+      list.push({ capturedAt: ph.captured_at, durableAt: ph.durable_at });
+      photosOf.set(ph.project_id, list);
+    }
+    const out = rows.map((r) => ({
+      jobId: r.id,
+      jobNumber: formatJobNumber(r.job_number),
+      firstContact: businessTimer(r.received, r.contact, between),
+      arrivalToApproval: wallClockTimer(r.arrived, r.approved),
+      sectionsToApproval: wallClockTimer(r.sections, r.approved),
+      approvalToSent: wallClockTimer(r.approved, r.sent),
+      approvalToSigned: wallClockTimer(r.approved, r.signed),
+      captureToDurable: captureToDurable(photosOf.get(r.id) ?? []),
+    }));
     return {
       body: {
-        rows: rows.map((r) => ({
-          jobId: r.id,
-          jobNumber: formatJobNumber(r.job_number),
-          firstContact: businessTimer(r.received, r.contact, (from, to) => businessMinutesBetween(from, to, week, timeZone)),
-          arrivalToApproval: wallClockTimer(r.arrived, r.approved),
-        })),
+        rows: out,
+        medians: {
+          firstContact: medianOfTimers(out.map((o) => o.firstContact)),
+          arrivalToApproval: medianOfTimers(out.map((o) => o.arrivalToApproval)),
+          sectionsToApproval: medianOfTimers(out.map((o) => o.sectionsToApproval)),
+          approvalToSent: medianOfTimers(out.map((o) => o.approvalToSent)),
+          approvalToSigned: medianOfTimers(out.map((o) => o.approvalToSigned)),
+        },
       },
     };
+  }));
+
+  // A48a part 3: draft against measured roof area, per job and per roof. Internal: draft and inferred values never reach a customer document.
+  api.get("/quality/draft-vs-measured", route("measurement.read", async (_req, actor, c) => {
+    const { rows } = await c.query<{
+      project_id: string; job_number: number; section_id: string | null; name: string | null; excluded: boolean | null;
+      draft_area: string | null; draft_inferred: boolean | null; draft_pitches: string[] | null; measured_area: string | null; measured_entered: boolean | null;
+    }>(
+      `select p.id as project_id, p.job_number, rs.id as section_id, rs.name, rs.excluded_from_scope as excluded,
+              (select sum(d.value)::text from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'roof_area') as draft_area,
+              (select bool_or(d.label = 'inferred') from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'roof_area') as draft_inferred,
+              (select array_agg(d.value::text) from section_draft_value d where d.company_id = $1 and d.section_id = rs.id and d.kind = 'pitch') as draft_pitches,
+              (select sum(m.value)::text from measurement m where m.company_id = $1 and m.section_id = rs.id and m.kind = 'roof_area' and not m.retracted
+                  and not exists (select 1 from measurement n where n.company_id = $1 and n.supersedes_id = m.id)) as measured_area,
+              (select bool_or(m.label = 'entered') from measurement m where m.company_id = $1 and m.section_id = rs.id and m.kind = 'roof_area' and not m.retracted
+                  and not exists (select 1 from measurement n where n.company_id = $1 and n.supersedes_id = m.id)) as measured_entered
+         from project p
+         left join structure st on st.company_id = p.company_id and st.property_id = p.property_id
+         left join roof_section rs on rs.company_id = st.company_id and rs.structure_id = st.id
+        where p.company_id = $1 and p.deleted_at is null
+        order by p.job_number, st.created_at, st.id, rs.created_at, rs.id`,
+      [actor.companyId],
+    );
+    const studio = await c.query<{ project_id: string; roof_area: string | null; label: string | null; imported_at: Date }>(
+      `select distinct on (i.project_id) i.project_id, l.value::text as roof_area, l.label::text as label, i.imported_at
+         from studio_import i left join studio_import_line l on l.company_id = i.company_id and l.import_id = i.id and l.kind = 'roof_area'
+        where i.company_id = $1 order by i.project_id, i.imported_at desc, i.id`,
+      [actor.companyId],
+    );
+    const studioOf = new Map(studio.rows.map((s) => [s.project_id, { roofAreaSqFt: s.roof_area, label: s.roof_area === null ? null : s.label, importedAt: s.imported_at }]));
+    // numeric(12,2) text always has two decimals
+    const sumOf = (xs: Array<string | null>): string | null => {
+      if (xs.length === 0 || xs.some((x) => x === null)) return null;
+      const t = xs.reduce((a, x) => a + BigInt(x!.replace(".", "")), 0n);
+      return `${t / 100n}.${(t % 100n).toString().padStart(2, "0")}`;
+    };
+    const jobs = new Map<string, { jobId: string; jobNumber: string; roofs: Array<Record<string, unknown> & { d: string | null; m: string | null; dl: string | null; ml: string | null; scoped: boolean }> }>();
+    for (const r of rows) {
+      const j = jobs.get(r.project_id) ?? { jobId: r.project_id, jobNumber: formatJobNumber(r.job_number), roofs: [] };
+      jobs.set(r.project_id, j);
+      if (r.section_id === null) continue;
+      const pitches = [...new Set(r.draft_pitches ?? [])];
+      j.roofs.push({
+        sectionId: r.section_id,
+        name: r.name,
+        excluded: r.excluded,
+        draft: { roofAreaSqFt: r.draft_area, label: r.draft_area === null ? null : r.draft_inferred ? "inferred" : "draft", pitch: pitches.length === 1 ? pitches[0]! : null },
+        measured: { roofAreaSqFt: r.measured_area, label: r.measured_area === null ? null : r.measured_entered ? "entered" : "measured" },
+        ...areaDifference(r.draft_area, r.measured_area),
+        d: r.draft_area, m: r.measured_area, dl: r.draft_area === null ? null : r.draft_inferred ? "inferred" : "draft", ml: r.measured_area === null ? null : r.measured_entered ? "entered" : "measured",
+        scoped: !r.excluded,
+      });
+    }
+    const body = [...jobs.values()].map((j) => {
+      const inScope = j.roofs.filter((r) => r.scoped);
+      const draft = sumOf(inScope.map((r) => r.d));
+      const measured = sumOf(inScope.map((r) => r.m));
+      const label = (key: "dl" | "ml", weak: string, strong: string) => (draft === null && key === "dl") || (measured === null && key === "ml") ? null : inScope.some((r) => r[key] === weak) ? weak : strong;
+      return {
+        jobId: j.jobId,
+        jobNumber: j.jobNumber,
+        draft: { roofAreaSqFt: draft, label: label("dl", "inferred", "draft") },
+        measured: { roofAreaSqFt: measured, label: label("ml", "entered", "measured") },
+        ...areaDifference(draft, measured),
+        roofs: j.roofs.map(({ d, m, dl, ml, scoped, ...roof }) => roof),
+        studio: studioOf.get(j.jobId) ?? null,
+      };
+    });
+    return { body: { jobs: body } };
   }));
 }

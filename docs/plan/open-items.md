@@ -435,7 +435,7 @@ Open items (for Carson unless noted):
 
 Open items (for Carson unless noted):
 
-1. **A43b engine gap:** there is no suppliers read or write route, so the Suppliers tab is held; there is no hidden-conditions read; the General contractor's add-product and full Suppliers rights are withheld (`server/authorize.ts:201`), though plan 1.4c gives him suppliers. Engine work is needed.
+1. **A43b split (2026-12-13): mostly stale, now split.** The routes `GET`, `POST` and `PATCH /suppliers` already existed (`server/materials.ts:1282-1349`), and the Hidden conditions tab (PRC-10 chips and the tarp standing price) was live. Suppliers are done (PR 203, see "A43b (2026-12-13)"). Hidden-condition values wait for C14 and PRC-10 (Carson). The General contractor's add-product stays parked (`server/authorize.ts:201`, Owner first).
 2. **A restored supplier price reads "unknown"** until Carson names defaults (plan:399).
 3. **The parked Sales proposal flow** for PRC-1 and PRC-2 (`claude/a43-sales-proposals`), as in the A43 list above.
 4. **LAB-5 is refused by the import** (the engine throws on a custom LAB-5; see the A43 list above).
@@ -504,3 +504,17 @@ Open items from the payment papers (docs/tasks/A34b.md, PR 199). Carson decides;
 - **Invoice length (Carson):** the template invoice runs to two pages (the old line paper was one); the footer counts "page n of N".
 - **Backstop case folding (coordinator, known limit):** the server's `/simulated/i` and PostgreSQL's `~*` can differ on non-ASCII case folding; an exotic spelling could still fail the database check. Not seen in practice.
 - **Typed value matches the backstop (Carson):** a typed value that matches the backstop (the word "simulated", or a constant-ID-shaped string such as "LAB-12") prints "not set" on a paper of record in its place. The printed-text backstop in `server/payment-documents.ts` (`printWithoutInternalText`) and migration 171 keep it so; Carson decides whether a typed value should be allowed to print as typed.
+
+## A43b (2026-12-13)
+
+Open items (for Carson unless noted):
+
+1. **Sales and Project manager without "Sees internal costs"** see no supplier list: the route refuses, while the design draws it for Sales (Carson).
+2. **Which supplier is the West store** with the MAT-4 chip (Carson).
+3. **A server rule for duplicate supplier names** (Carson). Today the duplicate check is client-side only, as Materials does.
+4. **C14 and PRC-10 values** for the hidden conditions (Carson).
+5. **Header on a suppliers-only view (coordinator):** a person who sees only suppliers sees "Import prices..." and "+ Add product" on the Suppliers tab, because the generated header shares `pgMayPrice`. Pressing them is refused.
+6. **A cost-granted Sales or Project manager without the read (coordinator):** sees neither the note nor the list, because the note is tied to `pgSales`.
+7. **Words without word-file rows (coordinator):** "Close edit supplier", "Supplier saved: ..." and "Saving a supplier".
+8. **The General contractor's add-product stays parked** (`server/authorize.ts:201`, Owner first).
+9. **The A43 row stays open** on "screen done" (not measured on the production page).

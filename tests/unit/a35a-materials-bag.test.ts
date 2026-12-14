@@ -112,6 +112,14 @@ describe("the Materials bag's keys", () => {
     expect(bagOf(data(body([])))).toMatchObject({ pgLoading: false, pgUnavail: false, pgFirst: true, pgFirstText: "No pick list yet.", pgT_picklist: false, pgFind: "No pick list yet." });
   });
 
+  it("reads an added or renamed lead source as the company's own word on the frame, a built-in one as before", () => {
+    const sub = (h: object) => plain(bagOf(data(body([]), { head: { ...head, ...h } }))).kitFrSub as string;
+    expect(sub({})).toContain("Source: Referral");
+    expect(sub({ leadSourceKey: "referral", leadSourceLabel: "Referral" })).toContain("Source: Referral");
+    expect(sub({ lead_source: "other", leadSourceKey: "custom_0123456789ab", leadSourceLabel: "Home and garden show" })).toContain("Source: Home and garden show");
+    expect(sub({ leadSourceKey: "referral", leadSourceLabel: "Word of mouth plus" })).toContain("Source: Word of mouth plus");
+  });
+
   it("draws the frame with Materials as the current tab, the job's own tab links and the pick list's two downloads", () => {
     const b = bagOf(data(body([boughtJob(false)])));
     // Nothing on this page leads to the planned page of its own tab, and the track's Materials step leads here.

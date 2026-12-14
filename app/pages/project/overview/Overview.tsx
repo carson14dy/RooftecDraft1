@@ -53,6 +53,10 @@ export function Overview({ office, jobId, userId, role, timeZone, openLogCall }:
         setUi((u) => ({ ...u, moreOpen: false }));
         setRetiring(true);
       },
+      importStudio: () => {
+        setUi((u) => ({ ...u, moreOpen: false }));
+        navigate(`/projects/${jobId}/studio-import`);
+      },
       exportJob: () => {
         setUi((u) => ({ ...u, moreOpen: false }));
         say(t("Preparing the export…"));

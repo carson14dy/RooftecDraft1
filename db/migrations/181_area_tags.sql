@@ -33,24 +33,29 @@ alter table project add column rule_set_key text check (rule_set_key is null or 
 grant select (area_id) on city_permit_export, city_export_upload to rooftec_app;
 
 -- ---------- backfill: every existing row belongs to the company's "Sioux Falls, SD" area ----------
--- The append-only guards, the audit triggers and the revision bump must not fire for a tagging: the rows were not changed, only
--- tagged. The user triggers of each table are off for its update (the migration runs as the table's owner) and back on after;
--- foreign-key checks are system triggers and still run.
+-- The rows were not changed, only tagged, and no trigger is switched off for it: the column is set by a table rewrite
+-- (alter column type ... using), which stores each row's new value without an UPDATE, so the append-only and immutability
+-- guards, the audit triggers and the revision bump never see it, and no guard function needs an exception. Foreign-key checks
+-- still run when the keys above are added. The rewrite runs before this file creates its own fill and pin triggers.
+create function area_backfill(p_company uuid) returns uuid
+  language sql stable set search_path = public, pg_temp
+  as $$ select a.id from area a where a.company_id = p_company and a.name = 'Sioux Falls, SD' $$;
+create function area_backfill_rule_set(p_company uuid, p_area uuid) returns text
+  language sql stable set search_path = public, pg_temp
+  as $$ select 'SD'::text where p_area is not null $$;
 do $$
 declare t text;
 begin
   foreach t in array array['property', 'project', 'photo', 'job_document', 'job_model_file', 'studio_import', 'watched_address',
                            'territory', 'canvass_event', 'city_refresh_run', 'city_tag_change', 'city_export_upload',
                            'city_permit_export', 'storm_day_notice_sent'] loop
-    execute format('alter table %I disable trigger user', t);
-    execute format('update %I x set area_id = a.id from area a where a.company_id = x.company_id and a.name = %L', t, 'Sioux Falls, SD');
-    if t = 'project' then
-      update project p set rule_set_key = 'SD' where area_id is not null;
-    end if;
-    execute format('alter table %I enable trigger user', t);
+    execute format('alter table %I alter column area_id type uuid using area_backfill(company_id)', t);
   end loop;
 end
 $$;
+alter table project alter column rule_set_key type text using area_backfill_rule_set(company_id, area_id);
+drop function area_backfill_rule_set(uuid, uuid);
+drop function area_backfill(uuid);
 
 -- ---------- fill and pin triggers ----------
 -- The company's area for a point: the smallest box that holds it, then name, then id; else the default area; else null.

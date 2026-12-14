@@ -13,12 +13,22 @@ import { syncModal, trapTab } from "../../../kit/Sheet";
 import { useOnline } from "../../../shell/hooks";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Lead";
 import type { Bag } from "../../../ui/runtime";
-import { type Actions, leadBag, NO_UI, type UiState } from "./bag";
+import { type Actions, type ContactEditUi, leadBag, NO_UI, type UiState } from "./bag";
 import { useLeadData } from "./data";
-import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, type Pop, refillFields, refusalAside, type Sheet, saveSheet, sheetBag } from "./sheets";
+import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, type Pop, pointsOf, refillFields, refusalAside, type Sheet, saveSheet, sheetBag, type Stale, staleText } from "./sheets";
 import { t } from "./words";
-import { type Channel, markArrived } from "./writes";
+import { type Channel, contactProblems, editContact, isStale, markArrived } from "./writes";
 import { StatusLine } from "../../../ui/StatusLine";
+
+/** The customer block's edit form: what is typed, what is wrong, a save running, and a 409 met. */
+interface CE {
+  open: boolean;
+  F: { name: string; phone: string; email: string };
+  E: Record<string, string>;
+  busy: boolean;
+  stale: Stale | null;
+}
+const NO_CE: CE = { open: false, F: { name: "", phone: "", email: "" }, E: {}, busy: false, stale: null };
 
 const DIALOG_FOCUS: Record<string, string> = { "PG-CONF": "pg-conf-h", "PG-LF": "pg-lf-h", "PG-LANG": "pg-lang-h", "PG-CONS": "pg-cons-p" };
 
@@ -39,6 +49,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
   const [sheet, setSheet] = useState<Sheet>(NO_SHEET);
   // A save and a press run once at a time: no lead route reads an idempotency key, so a second press before the first renders would be sent twice.
   const busy = useRef(false);
+  const [ce, setCe] = useState<CE>(NO_CE);
   const opener = useRef<HTMLElement | null>(null);
   const zone = timeZone || "America/Chicago";
   const seeing = viewing === true;
@@ -129,6 +140,64 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
     }
   }, [sheet, online, zone, closeSheet, fresh, toast]);
 
+  // ---- Edit the customer (Owner): Save sends only what changed; a changed or added phone or email starts with no consent, and the line says so.
+  const primaryOf = (h: NonNullable<typeof head>) => (h.contacts ?? []).find((x) => x.is_primary) ?? (h.contacts ?? [])[0] ?? null;
+  const fieldsOf = (h: NonNullable<typeof head>) => {
+    const c = primaryOf(h);
+    const { phone, email } = pointsOf(h);
+    return { name: c?.name ?? "", phone: phone?.value ?? "", email: email?.value ?? "" };
+  };
+  const saveContact = useCallback(async () => {
+    const h = headRef.current;
+    const c = h && primaryOf(h);
+    if (!h || !c || ce.busy || busy.current || !online) return;
+    const { phone, email } = pointsOf(h);
+    const E = contactProblems(ce.F, { phone: !!phone, email: !!email });
+    if (Object.keys(E).length) {
+      setCe((x) => ({ ...x, E }));
+      setTimeout(() => document.getElementById(`pg-ef-${Object.keys(E)[0]}`)?.focus(), 0);
+      return;
+    }
+    busy.current = true;
+    setCe((x) => ({ ...x, busy: true, E: {} }));
+    let r: Awaited<ReturnType<typeof editContact>>;
+    try {
+      r = await editContact(fetch, gateRef.current, h.id, { revision: c.revision, name: c.name, phone, email, phoneValue: phone?.value ?? "", emailValue: email?.value ?? "" }, ce.F);
+    } finally {
+      busy.current = false;
+    }
+    if (r.ok) {
+      const reset = r.body.consentReset ?? [];
+      setCe(NO_CE);
+      say(reset.includes("phone") && reset.includes("email") ? t("Customer saved. Consent for the new phone number and email address must be recorded again.")
+        : reset.includes("phone") ? t("Customer saved. Consent for the new phone number must be recorded again.")
+        : reset.includes("email") ? t("Customer saved. Consent for the new email address must be recorded again.") : t("Customer saved."));
+      await fresh();
+      setTimeout(() => document.getElementById("pg-edit-b")?.focus(), 0);
+    } else if (isStale(r)) setCe((x) => ({ ...x, busy: false, stale: { changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null } }));
+    else {
+      setCe((x) => ({ ...x, busy: false }));
+      (toast ?? say)(r.message);
+    }
+  }, [ce, online, fresh, toast]);
+  const edit: ContactEditUi = {
+    open: ce.open, F: ce.F, E: ce.E, staleText: ce.stale ? staleText(ce.stale, zone) : "",
+    setField: (k, v) => setCe((x) => ({ ...x, F: { ...x.F, [k]: v }, E: { ...x.E, [k]: "" } })),
+    go: () => {
+      const h = headRef.current;
+      if (h) setCe({ ...NO_CE, open: true, F: fieldsOf(h) });
+      setTimeout(() => document.getElementById("pg-ef-name")?.focus(), 0);
+    },
+    cancel: () => {
+      setCe(NO_CE);
+      setTimeout(() => document.getElementById("pg-edit-b")?.focus(), 0);
+    },
+    save: () => void saveContact(),
+    reload: () => void fresh().then((h) => setCe((x) => ({ ...x, stale: null, ...(h ? { F: fieldsOf(h), E: {} } : {}) }))),
+    // Keep my text: the job is read again, so the next Save carries the newer revisions; the typing stays.
+    keep: () => void fresh().then(() => setCe((x) => ({ ...x, stale: null }))),
+  };
+
   /** Reload (the typing dropped) or Keep my text (the typing stays): either way the next Save meets the latest revision. */
   const takeLatest = useCallback(
     async (keepText: boolean) => {
@@ -139,7 +208,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
     [fresh],
   );
 
-  const input = { jobId, role, timeZone, data, now, offline: !online, asOf: readAt, ui, act, office };
+  const input = { jobId, role, timeZone, data, now, offline: !online, asOf: readAt, ui, act, edit, office };
   const v = useMemo(() => {
     const base = leadBag(input);
     if (!head) return base;
@@ -147,7 +216,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
     const saves = { pgConfSave: () => void save(), pgConsSave: () => void save(), pgLfSave: () => void save(), pgSlSave: () => void save() };
     return sheet.pop ? { ...base, ...sh, ...saves, shp: { ...((base.shp as Bag | undefined) ?? {}), ...((sh.shp as Bag | undefined) ?? {}) } } : base;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, now, online, readAt, ui, act, office, role, timeZone, sheet, head, zone, save, takeLatest, closeSheet, setField]);
+  }, [data, now, online, readAt, ui, act, office, role, timeZone, sheet, head, zone, save, takeLatest, closeSheet, setField, ce]);
 
   // A dialog sheet is modal: Tab stays inside, the page behind is inert, Escape closes it. The consent popover closes on Escape or a press outside.
   const pop = sheet.pop;

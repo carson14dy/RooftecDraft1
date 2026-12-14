@@ -2,7 +2,7 @@
 // the gate (`allowed`): the server's `may` flag for that write, and never while the Owner is viewing as someone else; a refused write sends nothing. The routes read no
 // idempotency key (server/projects.ts, commission.ts, properties.ts), so none is sent: a write that changes a record sends the `revision` the person read (invariant 7),
 // and the page keeps a press in flight once (Lead.tsx). A 409 whose code is stale_revision is the stale alert; any other 409 (cancelled, deleted, arrived) is a refusal.
-// Held, each an open item in docs/briefs/a29-lead-screen.md: sending a text or an email, editing a contact, the visit kind and its outcomes, lifting an opt-out.
+// Held, each an open item in docs/briefs/a29-lead-screen.md: sending a text or an email, the visit kind and its outcomes, lifting an opt-out.
 import type { MemberRole } from "../../../lib/viewer";
 import type { MayV } from "./bag";
 import { t } from "./words";
@@ -166,6 +166,50 @@ export async function recordConsent(f: Fetch, g: Gate, point: PointRef, channel:
   if ((point.kind === "email") !== (channel === "email")) return refuse(t("That number or address does not hold this choice."));
   if (point.revision === undefined) return refuse(t("This contact could not be read. Reload the page."));
   return send(f, "POST", `/api/contact-points/${point.id}/consent`, { [CONSENT_KEY[channel]]: value, revision: point.revision });
+}
+
+/** What the contact write needs of the primary contact: the contact's id-less revision and each point the person read. */
+export interface ContactRef {
+  revision?: number;
+  phone: { revision?: number } | null;
+  email: { revision?: number } | null;
+}
+export interface ContactEdit {
+  name: string;
+  phone: string;
+  email: string;
+}
+export interface ContactSaved {
+  consentReset: string[];
+}
+const PHONE_RE = /^\d{10}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const phoneDigits = (s: string) => {
+  const d = s.replace(/\D/g, "");
+  return d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
+};
+/** What is wrong with the typed contact, per field, in the design's own words ({} when nothing is). A phone or email is never cleared here. */
+export function contactProblems(v: ContactEdit, has: { phone: boolean; email: boolean }): Record<string, string> {
+  const E: Record<string, string> = {};
+  if (!clean(v.name)) E.name = t("Enter the name.");
+  if (clean(v.phone) ? !PHONE_RE.test(phoneDigits(clean(v.phone))) : has.phone) E.phone = t("Enter a 10-digit phone, like (605) 555-0129.");
+  if (clean(v.email) ? !EMAIL_RE.test(clean(v.email)) : has.email) E.email = t("Enter an email like name@example.com.");
+  return E;
+}
+
+/** Edit the primary contact (Owner or Admin): only what changed is sent, each with the revision the person read. A changed or added phone or email starts with no consent. */
+export async function editContact(f: Fetch, g: Gate, jobId: string, cur: ContactRef & { name: string; phoneValue: string; emailValue: string }, v: ContactEdit): Promise<Done<ContactSaved>> {
+  if (!allowed(g, "consent")) return denied(g);
+  const E = contactProblems(v, { phone: !!cur.phone, email: !!cur.email });
+  const first = Object.values(E)[0];
+  if (first) return refuse(first);
+  const body: Record<string, unknown> = {};
+  if (clean(v.name) !== cur.name) Object.assign(body, { name: clean(v.name), revision: cur.revision });
+  if (clean(v.phone) && clean(v.phone) !== cur.phoneValue) Object.assign(body, { phone: clean(v.phone), ...(cur.phone ? { phoneRevision: cur.phone.revision } : {}) });
+  if (clean(v.email) && clean(v.email) !== cur.emailValue) Object.assign(body, { email: clean(v.email), ...(cur.email ? { emailRevision: cur.email.revision } : {}) });
+  if (!Object.keys(body).length) return { ok: true, body: { consentReset: [] } };
+  if (("name" in body && cur.revision === undefined) || ("phoneRevision" in body && body.phoneRevision === undefined) || ("emailRevision" in body && body.emailRevision === undefined)) return refuse(t("This contact could not be read. Reload the page."));
+  return send(f, "POST", `/api/projects/${jobId}/contact`, body);
 }
 
 /** The sales language (W40): a note is required, and the change is kept in the history. */

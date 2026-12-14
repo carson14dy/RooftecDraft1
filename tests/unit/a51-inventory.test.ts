@@ -58,13 +58,15 @@ describe("the A51 inventory", () => {
     const listed = [...items].filter(([, today]) => today.startsWith("Redirect")).map(([item]) => item).sort();
     expect(listed).toEqual(Object.keys(MOVED).sort());
     for (const [item, to] of Object.entries(MOVED)) expect(items.get(item), item).toContain(`\`${to}\``);
-    // What stays a Planned page: Aerial (no live page) and Team (A46 and A44b, parked).
-    expect([...items.keys()].filter((i) => !(i in MOVED)).sort()).toEqual(["aerial", "team"]);
+    // 2026-12-14: no item stays a Planned page; Aerial redirects to Maps and Team to the live Team Hub.
+    expect([...items.keys()].filter((i) => !(i in MOVED))).toEqual([]);
   });
 
   it("finds the old routes in app/routes.ts", () => {
-    // One route from each old-screens instance whose replacement is parked or not planned (office, phone, public).
-    expect(oldRoutes(routes as Node[])).toEqual(expect.arrayContaining(["/crew", "/*"]));
+    // One route from each old-screens instance whose replacement is parked or not planned (office, phone); the studio import and the 404 are no longer old screens.
+    expect(oldRoutes(routes as Node[])).toEqual(expect.arrayContaining(["/map", "/crew"]));
+    expect(oldRoutes(routes as Node[])).not.toEqual(expect.arrayContaining(["/projects/:id/studio-import"]));
+    expect(oldRoutes(routes as Node[])).not.toEqual(expect.arrayContaining(["/*"]));
   });
 
   it("has a row for every route under the old-screens layout", () => {

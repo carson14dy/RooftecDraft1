@@ -23,16 +23,17 @@ describe("old shell sidebar: Dashboard and Reports are live", () => {
     expect(entry("reports")!.current("/reports")).toBe(true);
     expect(entry("productivity")).toBeUndefined();
   });
-  it("Aerial stays Planned; Documents is live on the Index (A51 step 1)", () => {
-    expect(entry("aerial")!.planned).toBe(true);
+  it("Aerial leads to Maps and is not Planned (2026-12-14); Documents is live on the Index (A51 step 1)", () => {
+    expect(entry("aerial")).toMatchObject({ to: "/maps", planned: false });
+    expect(NAV.some((n) => n.planned)).toBe(false);
     expect(entry("documents")).toMatchObject({ to: "/index#tab=documents", label: "Documents", planned: false });
     expect(entry("documents")!.current("/index")).toBe(true);
   });
   it("old Planned bookmarks land on the live pages", () => {
     expect(target("dashboard")).toBe("/");
     expect(target("productivity")).toBe("/reports");
-    expect(target("aerial")).toBeNull();
-    expect(target("team")).toBeNull(); // A46 and A44b are parked
+    expect(target("aerial")).toBe("/maps");
+    expect(target("team")).toBe("/team");
   });
   it("A51 step 1: the job tabs' Planned pages go to the Pipeline (no job named), Documents to the Index's tab", () => {
     for (const item of ["inspection", "materials", "production", "closeout"]) expect(target(item), item).toBe("/pipeline");

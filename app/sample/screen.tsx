@@ -131,6 +131,13 @@ function wire(): void {
   });
 }
 
+/** Boards whose design logic moved from app/ui/legacy/ to ./<board>-design.ts and stands on the shared shell logic alone (logic moves, 2026-12-14). */
+const SHELL_DESIGN: Record<string, () => Promise<(shell: ShellModule) => LogicClass>> = {
+  TeamHub: () => import("./teamhub-design").then((m) => m.sampleTeamHub),
+  "TeamHub-Customers": () => import("./teamhub-customers-design").then((m) => m.sampleTeamHubCustomers),
+  CustomerDrawer: () => import("./customer-drawer-design").then((m) => m.sampleCustomerDrawer),
+};
+
 /**
  * The design's logic for a board, or, for a board whose logic was rewritten (tools/port REWRITTEN), the production
  * module on the sample's fixture client. Sign in loads nothing from app/ui/legacy; Settings loads only _shell.logic (its frame's base class, below).
@@ -161,6 +168,12 @@ async function logicFor(file: string): Promise<LogicModule> {
       import("./document-design"),
     ]);
     return { default: sampleDocument(shell, docs) };
+  }
+  const moved = SHELL_DESIGN[file];
+  if (moved) {
+    // Logic moves (2026-12-14): the design's own logic for the board, relocated to ./<board>-design.ts on A36b's pattern. It stands on the shared shell logic, loaded here.
+    const [shell, make] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, moved()]);
+    return { default: make(shell) };
   }
   return load(logics, `../ui/legacy/${file}.logic.ts`);
 }

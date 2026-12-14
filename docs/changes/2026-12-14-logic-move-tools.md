@@ -16,7 +16,7 @@ Task record: [docs/tasks/logic-move-tools.md](../tasks/logic-move-tools.md). Bra
 - The design logic is moved, not rewritten. Its only edits: the owner's name reads the registry (`person('owner').name`) in 13 Tools lines and one Index line, and the company's name (`COMPANY.name`) in the Tools web reply. In Tools, the regular expression that completes a bare "Carson" to the owner's full name is built from the registry's name, and matches exactly what the old literal matched. The Customer link page needed no edit inside its logic.
 
 ### Checks
-`npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check`, `secrets:check`, `licenses:check`, `constants:check`, `words:check` pass. CI on `ca6c2730`: pixel gate 375 cases at 0 different pixels; canvas checks 3 to 10 passed on Tools, Index and Customer-Link (check 8 included), 2 design detectors skipped; end-to-end and sample smoke passed.
+`npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check`, `secrets:check`, `licenses:check`, `constants:check`, `words:check` pass. CI on this move's code (the same code tree as the PR's head, run before the records commit; the head's own run is on the PR): pixel gate 375 cases at 0 different pixels; canvas checks 3 to 10 passed on Tools, Index and Customer-Link (check 8 included), 2 design detectors skipped; end-to-end and sample smoke passed.
 
 ### Open items for Carson
 - The sample boards are the design logic moved verbatim, not rewritten on the live builder (A36b's open item).

@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Icon } from "../components/Icon";
 import { api, ApiError } from "../lib/api";
-import { coldLaunchHome, isColdCrewLaunch, readLaunch } from "../lib/launch";
+import { coldLaunchHome, isColdCrewLaunch, ownerCrewHome, readLaunch } from "../lib/launch";
 import { forgetLaunchHome, registerServiceWorker, saveShell, setLaunchHome, type StorageState, storageState } from "../lib/offline";
 import { getMeta, type LocalPhoto, listPhotos, savePhoto, setMeta } from "../lib/photo-store";
 import { forgetWho } from "../shell/old-words";
@@ -91,6 +91,13 @@ export default function CrewPage() {
         if (home) {
           await setLaunchHome(fresh.role); // not crew: clear any crew marker before leaving
           window.location.replace(home);
+          return;
+        }
+        // Owner finish (2026-12-14): the crew phone is parked; the Owner goes to the office, never a dead end.
+        const ownerHome = ownerCrewHome(fresh.role, new URLSearchParams(window.location.search).get("job"));
+        if (ownerHome) {
+          await setLaunchHome(fresh.role);
+          window.location.replace(ownerHome);
           return;
         }
         await setLaunchHome(fresh.role);

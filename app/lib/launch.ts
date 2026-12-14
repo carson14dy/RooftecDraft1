@@ -26,6 +26,17 @@ export function coldLaunchHome(input: Launch & { role: string | undefined }): st
   return "/";
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Owner finish (Carson, 2026-12-14): the crew phone is parked, so the Owner who opens /crew goes to the office: the
+ * job's Production tab when the address carries a UUID-shaped ?job=, else the Dashboard. Null for every other role.
+ */
+export function ownerCrewHome(role: string | undefined, job: string | null): string | null {
+  if (role !== "owner_admin") return null;
+  return job && UUID.test(job) ? `/projects/${job}/production` : "/";
+}
+
 export function readLaunch(): Launch {
   if (typeof window === "undefined") return { standalone: false, loadedPath: "", navType: "", referrer: "" };
   const standalone =

@@ -84,7 +84,7 @@ const LOOSE = new Set([
 describe("the screens already on main have their words in both languages (the sweep over their source)", () => {
   it("every fixed word of the office old screens and the crew phone has a row, or reads the same on purpose", () => {
     const files = screenFiles();
-    expect(files.length).toBeGreaterThan(35); // A33d2: the agreement screen's ten components and the tab bar are retired; 2026-12-14: the old map and its panels too (39 files left)
+    expect(files.length).toBeGreaterThan(30); // A33d2: the agreement screen's ten components and the tab bar are retired; 2026-12-14: the old map, its panels and the old office shell too (35 files left)
     const left = new Map<string, string>();
     for (const f of files)
       for (const x of foundIn(join(ROOT, f))) {

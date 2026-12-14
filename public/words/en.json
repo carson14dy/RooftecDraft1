@@ -7809,6 +7809,7 @@
  "app.property-status": "Status:",
  "app.property-no-structures-yet": "No structures yet.",
  "app.property-loading-the-property": "Loading the property.",
+ "app.there-is-no-page-at-this-address": "There is no page at this address.",
  "app.customer-saved": "Customer saved.",
  "app.customer-saved-consent-for-the-new-phone-number-must-be-recorded-again": "Customer saved. Consent for the new phone number must be recorded again.",
  "app.customer-saved-consent-for-the-new-email-address-must-be-recorded-again": "Customer saved. Consent for the new email address must be recorded again.",

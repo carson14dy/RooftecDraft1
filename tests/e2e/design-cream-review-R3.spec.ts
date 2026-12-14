@@ -215,23 +215,22 @@ test("F26: the source-down panel names the source and says what failed in its me
   }
 });
 
-test("the Planned page's back link leads to the role's home (final check, 2026-11-08)", async ({ browser }) => {
-  // An Estimator is refused on /pipeline, so "Back to Pipeline" would send them to a locked panel.
-  for (const [who, n, href, name] of [
-    [estimator, 14, "/maps", "Back to Maps"],
-    [owner, 15, "/pipeline", "Back to Pipeline"],
+test("an old Planned address goes to its live page, or the 404 page with a way home (2026-12-14)", async ({ browser }) => {
+  // The Planned page is gone: Aerial leads to Maps; an item no table row names is the 404 page, whose link leads to the Dashboard for every role.
+  for (const [who, n] of [
+    [estimator, 14],
+    [owner, 15],
   ] as const) {
     const { ctx, page } = await signedIn(browser, who, n);
     try {
       await page.goto("/planned/aerial");
-      await expect(page.getByRole("heading", { level: 1, name: "Aerial Imagery" })).toBeVisible();
-      const back = page.getByTestId("planned-back");
-      await expect(back).toHaveAttribute("href", href);
-      await expect(back).toHaveText(name);
-      await page.goto("/planned/no-such-item");
-      await expect(page.getByTestId("planned-back")).toHaveAttribute("href", href);
+      await expect(page).toHaveURL(/\/maps$/);
+      expect((await page.goto("/planned/no-such-item"))?.status()).toBe(404);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("404 Not found");
+      await expect(page.getByRole("link", { name: "Back to the Dashboard" })).toHaveAttribute("href", "/");
     } finally {
       await ctx.close();
     }
   }
 });
+

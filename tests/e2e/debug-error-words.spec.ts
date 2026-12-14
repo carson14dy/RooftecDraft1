@@ -27,6 +27,9 @@ test("the 404 page reads in the member's language", async ({ browser, baseURL })
   await expect(visitor.locator("h1")).toHaveText("404 Not found");
   await visitor.waitForTimeout(500);
   await expect(visitor.locator("h1")).toHaveText("404 Not found");
+  // 2026-12-14: a sentence and a way home, on the new base styles (not the old ones).
+  await expect(visitor.getByText("There is no page at this address.")).toBeVisible();
+  await expect(visitor.getByRole("link", { name: "Back to the Dashboard" })).toHaveAttribute("href", "/");
   await signedOut.close();
 
   const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(2), viewport: { width: 1440, height: 900 } });

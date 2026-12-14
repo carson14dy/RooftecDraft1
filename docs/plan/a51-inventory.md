@@ -44,8 +44,8 @@ The items are `PLANNED` in `app/components/Planned.tsx` and the keys of `MOVED` 
 | `/planned/closeout` | Redirect to `/pipeline` (A51 step 1) | `/projects/:id/closeout`, A37 (same) |
 | `/planned/inspection` | Redirect to `/pipeline` (A51 step 1) | `/projects/:id/measure`, A30 ("Project: measure and inspect"; the checklist is drawn there, `app/pages/project/measure/writes-inspection.ts`) (same) |
 | `/planned/documents` | Redirect to `/index#tab=documents` (A51 step 1) | `/index`, Documents tab, A47. The Cream sidebar's Documents entry leads there too |
-| `/planned/aerial` | Planned page ("an internal draft panel from public aerial imagery", old-plan T16) | **No live page found.** `/maps` (A41b) shows the aerial photo for viewing only, which is not the draft panel. No app-plan task names the panel |
-| `/planned/team` | Planned page | Team Hub People, A46 (**parked**, Owner first). `/team` (A45) is live for Customers only |
+| `/planned/aerial` | Redirect to `/maps` (2026-12-14, Carson: no Planned pages for the Owner) | Was the Planned page for an internal draft panel from public aerial imagery (old-plan T16). **No live page for the panel.** `/maps` (A41b) shows the aerial photo for viewing only, which is not the draft panel. No app-plan task names the panel |
+| `/planned/team` | Redirect to `/team` (2026-12-14, Carson: no Planned pages for the Owner) | Team Hub People, A46 (**parked**, Owner first). `/team` (A45) is live for Customers only |
 
 ## Routes with no replacement yet
 

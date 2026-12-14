@@ -9,7 +9,6 @@ import { loader, shouldRevalidate } from "../../app/routes/_office";
 import { viewerSource, type ViewerRecord } from "../../app/lib/viewer";
 import { NAV, NAV_OF, navFor, newAddress, OLD, REPLACED, shellHref } from "../../app/shell/links";
 import { addressFor, FILES } from "../../app/sample/addresses";
-import { plannedItem } from "../../app/components/Planned";
 import { viewerRecord } from "../support/viewer-record";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -86,10 +85,13 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(shellHref("Pipeline", "#stage-install")).toBe("/pipeline#stage-install");
     expect(shellHref("Pipeline", "#step=quote")).toBe("/pipeline#step=quote");
     expect(OLD["Artboard-brj7"]).toBe("/"); // A51 step 1: a replaced file's old entry names its live page, not an old Planned page
-    // A51 step 1: no replaced file's old entry leads to an old Planned page or the old map any more, apart from TeamHub, whose
-    // conversation links (#chat=…) still reach its old entry until A44b (parked).
-    for (const file of REPLACED) if (file !== "TeamHub") expect(OLD[file] ?? "", file).not.toMatch(/^\/(planned\/|map(?![\w-]))/);
-    expect(OLD.TeamHub).toBe("/planned/team");
+    // A51 step 1: no replaced file's old entry leads to an old Planned page or the old map any more. 2026-12-14: no old entry at all leads to a Planned page;
+    // TeamHub's conversation links (#chat=…) reach the live Team Hub, /team, until A44b (parked). Field-Sales (A40, parked) is the one entry on an old screen, /map.
+    for (const file of REPLACED) expect(OLD[file] ?? "", file).not.toMatch(/^\/(planned\/|map(?![\w-]))/);
+    for (const [file, to] of Object.entries(OLD)) expect(to, file).not.toMatch(/^\/planned\//);
+    expect(OLD.TeamHub).toBe("/team");
+    expect(shellHref("TeamHub", "#chat=c-1")).toBe("/team");
+    expect(OLD["Field-Sales"]).toBe("/map");
     expect(shellHref("Canvass")).toBe("/canvass"); // A42b: the live Canvass page (Carson found the nav still led to the old map, 2026-12-12)
     expect(shellHref("Maps")).toBe("/maps"); // A41b: the live Maps page
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/maps#storms=2026-11-13");
@@ -104,7 +106,7 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(shellHref("Document")).toBe("/pipeline");
     expect(shellHref("Index")).toBe("/index"); // A47: the Index is replaced, its link leads to /index
     expect(shellHref("TeamHub-People")).toBe(OLD["TeamHub-People"]);
-    expect(OLD["TeamHub-People"]).toBe("/planned/team");
+    expect(OLD["TeamHub-People"]).toBe("/team");
     // A28: the Overview is replaced, so its link leads to /projects/:id; the other job tabs lead to the old screen of that job (a link without a job: the Pipeline).
     expect(shellHref("Survey2-Project", "#job=abc")).toBe("/projects/abc");
     expect(shellHref("Survey2-Project")).toBe("/pipeline");
@@ -139,11 +141,8 @@ describe("the address map (app/shell/links.ts)", () => {
     for (const file of FILES) if (file !== "_Shell") expect(OLD[file], file).toMatch(/^\//);
   });
 
-  it("names only planned items the old Planned page knows (it answers 200 for any item)", () => {
-    for (const [file, to] of Object.entries(OLD)) {
-      const item = /^\/planned\/([^/?#]+)/.exec(to)?.[1];
-      if (item) expect(plannedItem(item), `${file} -> ${to}`).toBeDefined();
-    }
+  it("names no Planned address (2026-12-14: the Owner reaches a live page from every link)", () => {
+    for (const [file, to] of Object.entries(OLD)) expect(to, file).not.toMatch(/^\/planned\//);
   });
 
 });

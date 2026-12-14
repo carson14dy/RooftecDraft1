@@ -687,9 +687,8 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   // The lead's primary contact: name, phone, email (Owner/Admin). Consent belongs to a number or address, so a changed or added phone/email starts with
   // no consent: the choices for that point go to false in the same UPDATE (never true, even briefly), and the point keeps its id so a delivery queued
   // to the old value fails its pre-send recheck (recipient_changed). Do-not-contact and opt-outs are untouched; clearing a value is not offered.
-  // LIMIT, for Carson: the stamp (who/when) cannot be cleared from here. Migration 057's trigger gives a non-owner role only two outcomes on an UPDATE:
-  // a changed choice stamps the caller and now() (a reset yes reads "no, recorded by the editor, now"), anything else keeps the old stamp. Ending with
-  // a null stamp needs a trigger change, which is a migration.
+  // The stamp: migration 190's trigger clears consent_recorded_by/at when the value changes (Carson, 2026-12-14), so the page reads "not recorded" for the new
+  // value; the audit trail still names who changed it. Recording consent later (the consent route) stamps afresh. Same number written differently keeps its stamp.
   api.post("/projects/:id/contact", route("project.manage", async (req, a, c) => {
     if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
     const id = idParam(req);

@@ -22,8 +22,15 @@ This is the G7 record. Only measured values appear; anything not measured says s
 ## What the live page read
 - Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. Inside the moved Canvass class only the owner's name in the assignee list changed (`'Carson DeYoung'` to `OWNER = person('owner').name`, the same text).
 
-## Checks
-- Local and CI numbers: see the PR.
+## Checks (local, final code)
+- `npm run typecheck`: clean.
+- `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
+- `npm run port:check`: the generated files match a fresh port.
+- `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass. `sample:build` and `sample:smoke` (on the top of the stack, `claude/logic-move-tools`): 798/798 design links.
+- CI on `c8188836`: every job passed or was skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 375 cases, every one 0 different pixels. Canvas checks on Canvass and Canvass-Phone (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
+
+## Agents
+- The lane built it directly (a scripted move and test re-points; no builder). One reviewer round over the Canvass, Dashboard and Tools PRs together: the code moves clean; one BLOCKER, a `node_modules` symlink from the lane's scratch worktree tracked in the Canvass commit, removed from every commit before this CI run (the stack was rebased on main after #231 merged); one NIT (two comments in `app/pages/tools/values.ts` name `Tools.logic.ts` by the design's name).
 
 ## Exit lines
 - None touched. F.8 $0 new spend: passed.

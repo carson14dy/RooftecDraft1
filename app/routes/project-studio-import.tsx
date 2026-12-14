@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 
-import { PageHead } from "../components/PageHead";
-import { StatePanel } from "../components/StatePanel";
-import { type Me, Shell } from "../components/Shell";
 import { ApiError, api } from "../lib/api";
 
 export function meta() {
@@ -11,13 +8,17 @@ export function meta() {
 }
 
 /**
- * Roof Layer Studio import, draft 1 (docs/briefs/studio-intake-draft1.md). A studio file is previewed, saved, and its lines
+ * Roof Layer Studio import, draft 1 (docs/briefs/studio-intake-draft1.md), an office page at /projects/:id/studio-import (docs/briefs/owner-reach-studio-import.md):
+ * the office frame around it reads the viewer, the page keeps its own kit body. A studio file is previewed, saved, and its lines
  * stay DRAFT (never priced) until a person confirms them one by one or all at once. Unknown is shown as "unknown", never 0.
+ * The root carries data-sh-words, so every fixed text reads in the person's language through the word files (app/shell/words.ts).
  */
 export default function StudioImportPage() {
   const { id = "" } = useParams();
-  return <Shell where="Roof Layer Studio import">{(me) => <StudioImport id={id} me={me} />}</Shell>;
+  return <StudioImport id={id} />;
 }
+
+const TABLE: React.CSSProperties = { width: "100%", borderCollapse: "collapse", fontSize: 13 };
 
 const MEDIA_TYPE = "application/vnd.rooftec-studio+json";
 
@@ -143,7 +144,7 @@ async function postFile(path: string, text: string): Promise<{ status: number; d
 function LinesPreview({ p }: { p: Preview }) {
   return (
     <div data-testid="studio-preview">
-      <dl className="meta">
+      <dl className="kit-p">
         <dt>Format</dt>
         <dd>{p.format} v{p.version}</dd>
         <dt>Name</dt>
@@ -161,7 +162,7 @@ function LinesPreview({ p }: { p: Preview }) {
         </ul>
       ) : null}
       <div className="studio-lines" style={{ overflowX: "auto" }}>
-        <table>
+        <table style={TABLE}>
           <caption>Lines in this file</caption>
           <thead>
             <tr>
@@ -194,7 +195,7 @@ function EstimateBox({ estimate }: { estimate: { totals?: EstimateTotal[] } | un
   // No box when the file holds no studio total (a measured-model detail file has none).
   if (!estimate || (estimate.totals ?? []).length === 0) return null;
   return (
-    <aside className="notice" data-testid="studio-estimate" aria-label="Studio estimate">
+    <aside className="kit-p" data-testid="studio-estimate" aria-label="Studio estimate">
       <strong>Studio estimate (internal reference only; Rooftec prices from its own pricebook)</strong>
       {(estimate.totals ?? []).length === 0 ? (
         <p>
@@ -260,7 +261,7 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
   const idp = `set-${set.id}`;
   const open = set.lines.some((l) => !l.confirmation && l.confirmable);
   return (
-    <section className="panel" aria-labelledby={`${idp}-h`} data-testid="studio-set">
+    <section className="sv-card sv-sf kit-panel" aria-labelledby={`${idp}-h`} data-testid="studio-set">
       <header>
         <div>
           <h2 id={`${idp}-h`}>{set.source}</h2>
@@ -278,12 +279,12 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
         </ul>
       ) : null}
       <EstimateBox estimate={set.estimate} />
-      <div className="form">
-        <div className="row2">
-          <div className="field">
+      <div className="kit-form">
+        <div className="kit-form">
+          <div className="kit-form">
             <label htmlFor={`${idp}-structure`}>Structure</label>
             <select
-              className="input"
+              className="sv-fld sv-f"
               id={`${idp}-structure`}
               value={structureId}
               onChange={(e) => {
@@ -299,9 +300,9 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
               ))}
             </select>
           </div>
-          <div className="field">
+          <div className="kit-form">
             <label htmlFor={`${idp}-section`}>Section (for the roof area)</label>
-            <select className="input" id={`${idp}-section`} value={sectionId} onChange={(e) => setSectionId(e.target.value)} disabled={!structureId}>
+            <select className="sv-fld sv-f" id={`${idp}-section`} value={sectionId} onChange={(e) => setSectionId(e.target.value)} disabled={!structureId}>
               <option value="">Choose a section</option>
               {sections.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -313,7 +314,7 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
         </div>
       </div>
       <div className="studio-lines" style={{ overflowX: "auto" }}>
-        <table>
+        <table style={TABLE}>
           <caption>Lines in this import</caption>
           <thead>
             <tr>
@@ -358,12 +359,12 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
                   {l.confirmation ? null : (
                     <>
                       {l.confirmable ? (
-                        <button className="btn" type="button" disabled={busy} id={`${idp}-${l.id}-c`} onClick={() => confirm({ lineIds: [l.id] }, l.kind === "roof_area")} aria-labelledby={`${idp}-${l.id}-c ${idp}-${l.id}-kind`}>
+                        <button className="sv-btn sv-f" type="button" disabled={busy} id={`${idp}-${l.id}-c`} onClick={() => confirm({ lineIds: [l.id] }, l.kind === "roof_area")} aria-labelledby={`${idp}-${l.id}-c ${idp}-${l.id}-kind`}>
                           Confirm
                         </button>
                       ) : null}
                       {l.studioZero && l.label === "draft" ? (
-                        <button className="btn" type="button" disabled={busy} id={`${idp}-${l.id}-z`} onClick={() => confirm({ asZero: [l.id] }, l.kind === "roof_area")} aria-labelledby={`${idp}-${l.id}-z ${idp}-${l.id}-kind`}>
+                        <button className="sv-btn sv-f" type="button" disabled={busy} id={`${idp}-${l.id}-z`} onClick={() => confirm({ asZero: [l.id] }, l.kind === "roof_area")} aria-labelledby={`${idp}-${l.id}-z ${idp}-${l.id}-kind`}>
                           Confirm as 0
                         </button>
                       ) : null}
@@ -376,33 +377,33 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
         </table>
       </div>
       {needsReplace || replace ? (
-        <div className="form">
-          <div className="field">
+        <div className="kit-form">
+          <div className="kit-form">
             <label>
               <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Replace current value
             </label>
           </div>
           {replace ? (
-            <div className="field">
+            <div className="kit-form">
               <label htmlFor={`${idp}-reason`}>Reason for replacing</label>
-              <input className="input" id={`${idp}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />
+              <input className="sv-fld sv-f" id={`${idp}-reason`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />
             </div>
           ) : null}
           <p>Then press Confirm again.</p>
         </div>
       ) : null}
       {doubleCount ? (
-        <p className="error" role="alert">
+        <p className="sv-err" role="alert">
           Another section already has a roof area. Enter areas section by section on the{" "}
           <Link to={`/projects/${projectId}/measure`}>Measurements page</Link>.
         </p>
       ) : null}
       {error ? (
-        <p className="error" role="alert">
+        <p className="sv-err" role="alert">
           {error}
         </p>
       ) : null}
-      {done ? <p role="status">{done}</p> : null}
+      {done ? <p className="kit-p" role="status">{done}</p> : null}
       {skipped.length > 0 ? (
         <div data-testid="studio-skipped">
           <p>Skipped:</p>
@@ -416,7 +417,7 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
         </div>
       ) : null}
       <div>
-        <button className="btn primary" type="button" disabled={busy || !open} onClick={() => confirm({ all: true }, false)}>
+        <button className="sv-btn sv-pri sv-f" type="button" disabled={busy || !open} onClick={() => confirm({ all: true }, false)}>
           Confirm all
         </button>
       </div>
@@ -424,10 +425,9 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
   );
 }
 
-function StudioImport({ id, me: _me }: { id: string; me: Me }) {
+function StudioImport({ id }: { id: string }) {
   const [sets, setSets] = useState<StudioSet[] | null>(null);
   const [structures, setStructures] = useState<Structure[]>([]);
-  const [address, setAddress] = useState("Project");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -442,10 +442,9 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
         setLoadError(null);
       })
       .catch((e) => setLoadError(e instanceof Error ? e.message : "Could not load."));
-    api<{ property: { addressLine: string | null }; structures: Structure[] }>("GET", `/api/projects/${id}/measurements`)
+    api<{ structures: Structure[] }>("GET", `/api/projects/${id}/measurements`)
       .then((m) => {
         setStructures(m.structures);
-        if (m.property.addressLine) setAddress(m.property.addressLine);
       })
       .catch(() => setStructures([]));
   }, [id]);
@@ -466,35 +465,25 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
     }
   };
 
-  if (!sets) {
-    return <main className="canvas">{loadError ? <p className="error" role="alert">{loadError}</p> : <StatePanel kind="loading" title="Loading" message="Loading the imports…" />}</main>;
-  }
-
   return (
-    <main className="canvas">
-      <div className="page measure-page">
-        <PageHead
-          crumbs={[{ label: "Pipeline" }, { typed: true, label: address }, { label: "Roof Layer Studio import" }]}
-          title="Roof Layer Studio import"
-          sub="Studio numbers stay draft until a person confirms them. Draft lines never price a quote."
-          actions={
-            <Link className="btn" to={`/projects/${id}/measure`}>
-              Measurements
-            </Link>
-          }
-        />
-        <section className="panel" aria-labelledby="studio-load-h">
+    <div className="kit-fr" data-sh-words="">
+      <h1 id="pg-h1" tabIndex={-1}>Roof Layer Studio import</h1>
+      <p className="kit-p"><Link to={`/projects/${id}/measure`}>Back to the Measure tab</Link></p>
+      <p className="kit-p">Studio numbers stay draft until a person confirms them. Draft lines never price a quote.</p>
+      {!sets ? (loadError ? <p className="sv-err" role="alert">{loadError}</p> : <p className="kit-p" role="status">Loading the imports…</p>) : (
+      <>
+        <section className="sv-card sv-sf kit-panel" aria-labelledby="studio-load-h">
           <header>
             <div>
               <h2 id="studio-load-h">Load a studio file</h2>
-              <p>Owner or Admin only. Choose a .json file, or paste its text.</p>
+              <p className="kit-p">Owner or Admin only. Choose a .json file, or paste its text.</p>
             </div>
           </header>
-          <div className="form">
-            <div className="field">
+          <div className="kit-form">
+            <div className="kit-form">
               <label htmlFor="studio-file">Studio file (.json)</label>
               <input
-                className="input"
+                className="sv-fld sv-f"
                 id="studio-file"
                 type="file"
                 accept=".json,application/json"
@@ -506,10 +495,10 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
                 }}
               />
             </div>
-            <div className="field">
+            <div className="kit-form">
               <label htmlFor="studio-text">Or paste the file's text</label>
               <textarea
-                className="input"
+                className="sv-fld sv-f"
                 id="studio-text"
                 rows={6}
                 value={text}
@@ -520,17 +509,17 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
               />
             </div>
             {error ? (
-              <p className="error" role="alert">
+              <p className="sv-err" role="alert">
                 {error}
               </p>
             ) : null}
-            {saved ? <p role="status">{saved}</p> : null}
+            {saved ? <p className="kit-p" role="status">{saved}</p> : null}
             <div>
-              <button className="btn" type="button" disabled={busy} onClick={() => send(`/api/projects/${id}/studio-imports/preview`, (r) => setPreview(r.data as Preview))}>
+              <button className="sv-btn sv-f" type="button" disabled={busy} onClick={() => send(`/api/projects/${id}/studio-imports/preview`, (r) => setPreview(r.data as Preview))}>
                 Preview
               </button>{" "}
               <button
-                className="btn primary"
+                className="sv-btn sv-pri sv-f"
                 type="button"
                 disabled={busy || !preview}
                 onClick={() =>
@@ -551,15 +540,16 @@ function StudioImport({ id, me: _me }: { id: string; me: Me }) {
 
         <h2 className="section-title">Imports on this Project</h2>
         {loadError ? (
-          <p className="error" role="alert">
+          <p className="sv-err" role="alert">
             {loadError}
           </p>
         ) : null}
-        {sets.length === 0 ? <p>No studio files have been imported yet.</p> : null}
+        {sets.length === 0 ? <p className="kit-p">No studio files have been imported yet.</p> : null}
         {sets.map((s) => (
           <SetCard key={s.id} set={s} structures={structures} projectId={id} onChanged={load} />
         ))}
-      </div>
-    </main>
+      </>
+      )}
+    </div>
   );
 }

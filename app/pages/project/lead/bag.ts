@@ -55,6 +55,8 @@ export interface ContactV {
   name: string;
   role: string | null;
   is_primary: boolean;
+  /** The contact's revision, read by the contact write. */
+  revision?: number;
   points: PointV[];
 }
 /** `note` is absent (not null) when the server withheld it from this reader. */
@@ -130,6 +132,21 @@ export interface UiState {
 }
 export const NO_UI: UiState = { moreOpen: false };
 
+/** The customer block's edit form (Owner): what is typed, what is wrong, and what its buttons do. The page keeps the state; the tests pass none. */
+export interface ContactEditUi {
+  open: boolean;
+  F: { name: string; phone: string; email: string };
+  E: Record<string, string>;
+  /** The stale sentence ("" when the contact has not changed under the person). */
+  staleText: string;
+  setField: (k: "name" | "phone" | "email", v: string) => void;
+  go: () => void;
+  cancel: () => void;
+  save: () => void;
+  reload: () => void;
+  keep: () => void;
+}
+
 /** What the page's controls do (the page wires them; the tests pass no-ops). */
 export interface Actions {
   go: (href: string) => void;
@@ -166,6 +183,8 @@ export interface LeadInput {
   asOf?: Date | null;
   ui: UiState;
   act: Actions;
+  /** The customer block's edit form; absent where nothing edits (the tests). */
+  edit?: ContactEditUi;
   /** The shell's own values (sh* keys). */
   office?: Bag;
 }
@@ -389,12 +408,25 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   const optedOut = (h.outcomes ?? []).some((o) => o.kind === "opt_out");
   const custEdit = may.consent && work;
   const editable = (ch: Channel) => custEdit && (ch === "email" ? !!mail : !!phone); // a channel with no point to answer for has nothing to edit
+  // Editing the customer is the Owner's (the consent right), on a lead that has a person to edit; a refused write shows the server's sentence.
+  const mayEditContact = custEdit && !!primary;
+  const ed = i.edit;
+  const editingContact = mayEditContact && !!ed?.open;
+  if (ed) {
+    const bad = (k: string) => (ed.E[k] ? "true" : "false");
+    Object.assign(out, {
+      pgEf: ed.F, pgEfErr: ed.E, pgEfBad: { name: bad("name"), phone: bad("phone"), email: bad("email") },
+      pgEfIn: Object.fromEntries((["name", "phone", "email"] as const).map((k) => [k, (e: { target?: { value?: string } } | string) => ed.setField(k, typeof e === "string" ? e : (e?.target?.value ?? ""))])),
+      pgEditGo: mayEditContact && !offline ? ed.go : noop, pgEditCancel: ed.cancel, pgEditSave: editingContact && !offline ? ed.save : noop,
+      pgEdStale: editingContact && !!ed.staleText, pgStaleText: ed.staleText, pgEdReload: ed.reload, pgEdKeep: ed.keep, pgEdOffOn: editingContact && offline,
+    });
+  }
   const howWe = (p: PointV | null) =>
     p?.consentRecordedAt ? (p.consentRecordedByName ? tp("How we know: recorded by {1}, {2}", p.consentRecordedByName, dayWord(p.consentRecordedAt, zone)) : tp("How we know: recorded {1}", dayWord(p.consentRecordedAt, zone))) : t("How we know: not recorded");
   Object.assign(out, {
     pgCu: {
       name: primary?.name ?? t("Not named yet"), phone: phone?.value ?? t("no phone on file"), email: mail?.value ?? t("no email on file"), href: "", link: false, plain: true,
-      canEdit: false, editing: false, readOnly: true, readT: t("Contact details are read here. Editing them is not built yet."), own: "", ownOn: false, open: true,
+      canEdit: mayEditContact && !editingContact, editing: editingContact, readOnly: !mayEditContact, readT: t("The Owner changes these."), own: "", ownOn: false, open: true,
     },
     pgCons: (["call", "text", "email"] as const).map((ch) => ({
       ch, label: MAY_LABEL[ch][cons[ch]]!, how: howWe(ch === "email" ? mail : phone), cls: "pg-cons is-" + cons[ch], ed: editable(ch), ro: !editable(ch),

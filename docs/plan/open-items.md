@@ -472,6 +472,7 @@ Open items (for Carson unless noted):
 - **Review figures (Carson):** confirm the five exit-review figures and "passed / not passed" (the design's sheet).
 - **Baseline needs all five numbers (Carson):** as the design's sheet does; a measure not taken would be typed as 0.
 - **Certificate and warranty (Carson):** a fix line names the job's quote, agreement, change order, cancellation notice or execution record; whether the certificate and the warranty count is open.
+  **Carson, 2026-12-14: build with the recommended option; he may change it later.** Built: the completion certificate and the warranty count (`SIGNED_DOCUMENT_KINDS`, `packages/domain/src/reports.ts`), so a fix line may name them and the Reports fix sheet offers them. Closed ([change note](../changes/2026-12-14-owner-open-fix-kinds.md)).
 - **Voided versions (Carson):** a voided quote or change-order version is not on the job's document list, so a fix against it is refused; a voided agreement's paper is listed, so a fix against it is taken. The rule follows the list.
 - **Purge (Carson):** a job with a fix line can never be deleted for good, as a job with a cost entry cannot.
 - **The Reports board (screen):** the fix log, the baseline and the review results draw and write since PR 187.
@@ -528,3 +529,39 @@ Open items (for Carson unless noted):
 9. **The A43 row stays open** on "screen done" (not measured on the production page).
 10. **The General contractor's Suppliers tab is read-only (Carson):** `docs/spec/permissions.md:107` holds back his full Suppliers tab until Carson decides, so the book's `suppliers` verb needs `pricebook.manage` as well as `material.manage`, and he gets the list with no Add or Edit. The `/suppliers` routes and Project Materials' P-75 still let him add a supplier there, as before (unchanged by A43b). Carson decides whether he works the Pricebook's Suppliers tab in full. The spec's "held back until A43b" wording (`docs/spec/permissions.md:107`) now dangles; Carson decides, and the rule text is left as is.
 11. **Generated line "Carson and Jaran add and edit suppliers." (coordinator):** `app/ui/generated/_pages/Pricebook.tsx:672`, drawn under `pgSales`, is slightly untrue while Jaran's Pricebook tab is read-only. It is a pinned design string, left.
+
+## Owner reach: your name and password in Settings (2026-12-14)
+
+1. **Name and password change.** Carson, 2026-12-14: build with the recommended option; he may change it later. Settings, Your profile, has "Your name" (Better Auth `update-user`, the account's `auth_user.name`, which the app shows) and "Change password" (Better Auth `change-password`: the current password required, the new one typed twice, 8 to 128 characters, every other sign-in of the person ended). Both stay refused while viewing as another role (`tests/integration/a16b-view-as.test.ts`).
+2. **Phone and sign-in email change stay off (Carson):** an email change needs a verification email, which needs a mail service the app does not have at $0.
+3. **A member of several companies (coordinator):** ending other sessions on a password change may give the new session the first company the person belongs to (`auth_first_company_id`); Carson has one company today.
+4. **The name's limits are the page's only (coordinator):** the page refuses an empty name or one over 100 characters, but Better Auth's `update-user` keeps any name it is sent directly. A server-side check is a `databaseHooks.user.update.before` in `server/auth.ts`, left out of this step (the brief keeps `server/auth.ts` as it is).
+5. **No audit row for a name or password change (Carson):** the auth tables have no audit trigger (`db/migrations/001_tenancy_auth_audit.sql:250-254`), so neither change is in `audit_event`; Better Auth sets only `updatedAt`. Adding one is a migration.
+
+## Owner reach: links and the 404 page (2026-12-14)
+
+Carson, 2026-12-14: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything ... dont focus on other roles." Choices made for him in this lane follow his standing rule ("just do recommended").
+
+1. **The 404 page** (`docs/plan/a51-inventory.md` question 3). Carson, 2026-12-14: build with the recommended option; he may change it later. It is the plain status line "404 Not found" on the new base styles, with one sentence and a link back to the Dashboard (`app/routes/not-found.tsx`, outside every layout, so a signed-out visitor still gets 404). The design draws no 404 page; if it ever does, the page follows the design.
+2. **Team Hub People and "Message team"** lead to the live Team Hub (`/team`, Customers) instead of the Planned page. Carson, 2026-12-14: build with the recommended option; he may change it later. The conversations (A44b) and People (A46) stay parked.
+3. **Aerial** (the old sidebar and `/planned/aerial`) leads to Maps, where the aerial photo view is. Carson, 2026-12-14: build with the recommended option; he may change it later. The internal aerial draft panel (old-plan T16) has no task.
+4. **"Open crew view"** on the old property page is not drawn for the Owner; the code stays. Carson, 2026-12-14: build with the recommended option; he may change it later.
+5. **Still an old screen (coordinator):** `Field-Sales` (the sales phone, A40 parked) leads to `/map`, which the map lane owns. No live page the Owner opens draws a `Field-Sales` link today (only the Document page's Back, when it was opened from the sales phone).
+
+## Owner reach: editing the lead's contact (2026-12-14)
+
+1. **Lead contact editing.** Carson, 2026-12-14: build with the recommended option; he may change it later. On the Lead page the Owner edits the customer's name, phone and email (`POST /api/projects/:id/contact`); a missing phone or email can be added; a value cannot be cleared here. The more protective consent rule: a changed or added phone or email goes back to no consent for that channel in the same update, and the page says consent must be recorded again. Do-not-contact and opt-outs are untouched, and a delivery queued to the old value fails its pre-send recheck.
+2. **The consent stamp after a reset (Carson):** migration 057's trigger cannot clear "who recorded it, when" from the app's role. After a reset the line reads "recorded by" the editor, now (when a yes was reset), or keeps the earlier stamp (when it was already no). Consent is "no" either way. Clearing the stamp needs a small trigger change (a migration), left for a lane that may add one.
+
+## Owner reach: Pricebook Retire and the Document's Send (2026-12-14)
+
+1. **The Document page's Send** (A32 decision 9 held it). Carson, 2026-12-14: build with the recommended option; he may change it later. Send by email / by text takes the Owner to the job tab whose send sheet already sends that kind through the delivery engine at $0 (his own mail or text app opens with the document's signed link, and the send is recorded): a quote to the Quote tab, an agreement to the Agreement tab, an invoice, receipt or credit memo to the Payments tab. The page builds no message and no link of its own. The tabs do not open their send sheet from the address, so Carson presses the tab's own Send once there.
+2. **Completion certificate and warranty stay held (coordinator, then Carson):** the engine accepts them (`completion_certificate`, `warranty`), but no screen sends them: the Closeout tab has no send, and a sheet on the Document page needs the agreement and the signer's contact points, which that page does not read. The press says so and sends nothing.
+3. **A cancellation notice on its own stays held:** the engine has no delivery purpose for it (it travels with the agreement). The press says so.
+4. **Pricebook Retire.** Carson, 2026-12-14: build with the recommended option; he may change it later. Retire sends `active: false` with the product's revision to the existing product route; a retired product is brought back with the Edit sheet's active switch (the page draws no Restore).
+5. **Spanish wording (Carson):** the five new rows' Spanish (the Closeout tab is "Cierre" in one of them) is the builder's wording; a native read is welcome.
+
+## Owner reach: Roof Layer Studio import (2026-12-14)
+
+1. **Where the studio import lives** (`docs/plan/a51-inventory.md` question 1: a control on the Measure tab, or a page of its own inside the office frame). Carson, 2026-12-14: build with the recommended option; he may change it later. It is a page of its own in the office frame at the same address (`/projects/:id/studio-import`), reached from the job Overview's More menu ("Import from Roof Layer Studio…", the Owner, not on a retired job), with a link back to the Measure tab. A control on the Measure tab would have drawn a More button the Measure board does not draw.
+2. **The Measure tab has no way to the import (coordinator):** only the Overview's More menu leads there. A link on Measure waits for the design.

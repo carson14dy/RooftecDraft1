@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -273,6 +273,35 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     expect(inv.status, JSON.stringify(inv.body)).toBe(201);
     const memo = await w.request(w.ownerA, "POST", `/api/payment-documents/${inv.body.document.id}/credit-memos`, { idempotencyKey: key("memo"), amount: "100.00", reason: "Synthetic goodwill" });
     expect(memo.status, JSON.stringify(memo.body)).toBe(201);
+    // the closeout papers (Carson, 2026-12-14: the completion certificate and the warranty count as fix kinds), seeded as the A32 document test seeds them
+    const permit = await w.request(w.ownerA, "POST", `/api/projects/${jobA}/permits`, {
+      idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "yes", status: "pulled", permitNumber: "SYN-PERMIT-48",
+      inspections: [{ name: "Final", on: "2026-11-02", result: "passed", note: "Synthetic note" }],
+    });
+    expect(permit.status, JSON.stringify(permit.body)).toBe(201);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
+    for (const kind of ["inspection_document", "receipt"]) {
+      const up = await w.send(w.ownerA, "POST", `/api/projects/${jobA}/job-documents`, jpeg, { "x-rooftec-kind": kind, "x-rooftec-idempotency-key": key("jdoc"), "content-type": "image/jpeg" });
+      expect(up.status, JSON.stringify(up.body)).toBe(201);
+    }
+    for (const stage of ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"]) {
+      const id = randomUUID();
+      const ev = await w.pool.query<{ id: string }>("insert into evidence (company_id, kind, capability_mode, subject_table, subject_id) values ($1, 'photo', 'manual', 'photo', $2) returning id", [w.companyA, id]);
+      await w.pool.query(
+        `insert into photo (id, company_id, project_id, stage, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state, blob_key, evidence_id, uploaded_by, synced_at)
+         values ($1, $2, $3, $4, $5, now(), 'image/jpeg', 10, $6, 10, 'synced', $7, $8, $5, now())`,
+        [id, w.companyA, jobA, stage, w.crewA.userId, createHash("sha256").update(id).digest("hex"), `blob/${id}`, ev.rows[0]!.id],
+      );
+    }
+    const day = await today(w);
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${jobA}/completion`, { idempotencyKey: key("phys"), kind: "physical", completedOn: day })).status).toBe(201);
+    const cert = await w.request(w.ownerA, "POST", `/api/projects/${jobA}/closeout-documents`, { idempotencyKey: key("cdoc"), kind: "completion_certificate" });
+    expect(cert.status, JSON.stringify(cert.body)).toBe(201);
+    const co = await w.request(w.ownerA, "GET", "/api/company");
+    expect((await w.request(w.ownerA, "PATCH", "/api/company", { name: co.body.name, revision: co.body.revision, laborWarrantyYears: 7 })).status).toBe(200);
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${jobA}/warranty-records`, { idempotencyKey: key("war"), product: "Synthetic Shingle", color: "Charcoal", startsOn: day })).status).toBe(201);
+    const war = await w.request(w.ownerA, "POST", `/api/projects/${jobA}/closeout-documents`, { idempotencyKey: key("cdoc"), kind: "warranty" });
+    expect(war.status, JSON.stringify(war.body)).toBe(201);
     const listed = (await w.request(w.ownerA, "GET", `/api/projects/${jobA}/documents`)).body.documents as Array<{ id: string; kind: string; title: string }>;
     const agreement = listed.find((d) => d.kind === "agreement")!;
     docA = agreement.id;
@@ -375,7 +404,7 @@ describe.skipIf(!hasDatabase)("A48a part 2: pilot record routes", () => {
     const listed = (await w.request(w.ownerA, "GET", `/api/projects/${jobA}/documents`)).body.documents as Array<{ id: string; kind: string; title: string }>;
     const kinds = new Set(listed.map((d) => d.kind));
     // the list is rich enough to mean something: it holds a quote and a payment paper, and every signed kind
-    for (const kind of ["quote", "agreement", "change_order", "cancellation_notice", "execution_record", "invoice", "receipt", "credit_memo", "work_order", "job_file"]) {
+    for (const kind of ["quote", "agreement", "change_order", "cancellation_notice", "execution_record", "certificate", "warranty", "invoice", "receipt", "credit_memo", "work_order", "job_file"]) {
       expect(kinds.has(kind), `the job lists a ${kind}`).toBe(true);
     }
     expect(SIGNED_DOCUMENT_KINDS.filter((kind) => !kinds.has(kind))).toEqual([]);

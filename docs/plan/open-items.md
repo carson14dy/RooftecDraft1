@@ -585,5 +585,5 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 
 ## Owner finish: /crew for the Owner (2026-12-14)
 
-1. **The crew phone for the Owner.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner who opens `/crew` goes to `/projects/<id>/production` (with `?job=<id>`) or to the Dashboard; the crew phone page and its code stay for Crew (A39 parked). The old property page's "Open crew view" was already hidden for him (owner-reach).
+1. **The crew phone for the Owner.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner who opens `/crew` goes to `/projects/<id>/production` (with `?job=<id>`) or to the Dashboard; the crew phone page and its code stay for Crew (A39 parked). He stays on `/crew` while the device holds photos not yet on the server, so photos kept on a crew phone are recovered under his sign-in (photo contract). The old property page's "Open crew view" was already hidden for him (owner-reach).
 2. **The old-screens layout (coordinator):** `/crew` still mounts under the `old-screens-phone` layout, so the layout is still used after the map lane's PRs; deleting it is A51's, not this lane's.

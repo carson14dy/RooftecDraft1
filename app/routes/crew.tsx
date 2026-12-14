@@ -94,7 +94,9 @@ export default function CrewPage() {
           return;
         }
         // Owner finish (2026-12-14): the crew phone is parked; the Owner goes to the office, never a dead end.
-        const ownerHome = ownerCrewHome(fresh.role, new URLSearchParams(window.location.search).get("job"));
+        // Photos kept on this phone (queued or failed) keep the page open so they upload under the Owner's sign-in.
+        const unsent = fresh.role === "owner_admin" ? (await listPhotos()).filter((p) => p.state !== "synced").length : 0;
+        const ownerHome = ownerCrewHome(fresh.role, new URLSearchParams(window.location.search).get("job"), unsent);
         if (ownerHome) {
           await setLaunchHome(fresh.role);
           window.location.replace(ownerHome);

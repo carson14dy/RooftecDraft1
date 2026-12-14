@@ -20,4 +20,9 @@ describe("ownerCrewHome", () => {
       expect(ownerCrewHome(r, JOB)).toBeNull();
     }
   });
+  it("keeps the Owner on the crew page while this device holds photos not yet on the server (recovery)", () => {
+    expect(ownerCrewHome("owner_admin", JOB, 1)).toBeNull();
+    expect(ownerCrewHome("owner_admin", null, 3)).toBeNull();
+    expect(ownerCrewHome("owner_admin", null, 0)).toBe("/");
+  });
 });

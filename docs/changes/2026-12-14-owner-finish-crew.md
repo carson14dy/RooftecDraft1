@@ -13,3 +13,6 @@ Branch `claude/owner-finish-crew`.
 
 ### Checks
 - See the task record. End-to-end specs not run locally; CI runs `pwa-launch.spec.ts`, `design-cream-5.spec.ts`, `design-cream-review-R4.spec.ts`, `t8-photos.spec.ts` (these four sign in as crew, unchanged) and the canvas gate (`Survey2-Crew`, `/crew`, sample build).
+
+### CI follow-up
+- `tests/e2e/t8-photos.spec.ts` ("photos left when access ends are kept and recovered") showed the Owner signing in on a crew phone to upload photos kept there (photo contract). The Owner now stays on `/crew` while this device holds any photo not yet on the server (queued, uploading or failed), so those photos upload under his sign-in; with none, he goes to the office.

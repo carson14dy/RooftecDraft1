@@ -22,6 +22,8 @@ import { JOBS } from "../../fixtures/canvas/registry";
 
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
+/** Boards whose design logic moved from app/ui/legacy/ to the sample build when the live page's logic was rewritten (tools/port REWRITTEN). */
+const SAMPLE_LOGIC: Record<string, string> = { "Project-Production": "app/sample/production-design.ts", "Project-Agreement": "app/sample/agreement-design.ts" };
 const PINNED = readdirSync(path.join(ROOT, "design/canvas/v1"))
   .filter((f) => f.endsWith(".dc.html"))
   .map((f) => f.slice(0, -8))
@@ -91,7 +93,7 @@ describe("sample test build addresses", () => {
 
   it("keeps the defaults the design logic uses", () => {
     for (const [file, job] of Object.entries(DEFAULT_JOB)) {
-      const page = /const PAGE = \{[^}]*defaultJob: '([^']*)'/.exec(read(file === "Project-Production" ? "app/sample/production-design.ts" : `app/ui/legacy/${file}.logic.ts`))?.[1];
+      const page = /const PAGE = \{[^}]*defaultJob: '([^']*)'/.exec(read(SAMPLE_LOGIC[file] ?? `app/ui/legacy/${file}.logic.ts`))?.[1];
       expect(page, file).toBe(job);
     }
     expect(Object.keys(DEFAULT_JOB).sort()).toEqual(Object.keys(PROJECT_TAB).sort());
@@ -110,6 +112,8 @@ describe("sample test build addresses", () => {
       ...readdirSync(path.join(ROOT, "app/ui/generated")).filter((f) => f.endsWith(".tsx")).map((f) => `app/ui/generated/${f}`),
       ...["_shell", "_panels"].flatMap((d) => readdirSync(path.join(ROOT, "app/ui/generated", d)).map((f) => `app/ui/generated/${d}/${f}`)),
       ...readdirSync(path.join(ROOT, "app/ui/legacy")).map((f) => `app/ui/legacy/${f}`),
+      // The design logic of boards whose live page was rewritten (tools/port REWRITTEN) lives on in the sample build.
+      ...readdirSync(path.join(ROOT, "app/sample")).filter((f) => f.endsWith("-design.ts")).map((f) => `app/sample/${f}`),
     ];
     const links = new Set<string>();
     for (const s of sources) {

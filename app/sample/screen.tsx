@@ -147,6 +147,11 @@ async function logicFor(file: string): Promise<LogicModule> {
     const [shell, { sampleProduction }] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, import("./production-design")]);
     return { default: sampleProduction(shell) };
   }
+  if (file === "Project-Agreement") {
+    // Logic rewrite (2026-12-13): the design's own logic for the board, relocated to ./agreement-design.ts on A36b's pattern. It stands on the shared shell logic, loaded here.
+    const [shell, { sampleAgreement }] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, import("./agreement-design")]);
+    return { default: sampleAgreement(shell) };
+  }
   return load(logics, `../ui/legacy/${file}.logic.ts`);
 }
 

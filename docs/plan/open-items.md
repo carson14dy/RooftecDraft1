@@ -524,6 +524,15 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 4. **Recovery is a server command, `node server/cli.js reset-password --email …`, printing a one-time token valid 24 hours.** Carson, 2026-12-14: build with the recommended option; he may change it later. It is free (no email provider). A new token cancels earlier ones, and using it ends every session of that account (the more protective option).
 5. **Open for Carson:** with adding people off, View as previews only members who already exist in the company. If none exist, View as has nobody to show.
 
+## Owner two-factor sign-in (2026-12-14)
+
+Change note: [2026-12-14-owner-two-factor.md](../changes/2026-12-14-owner-two-factor.md).
+
+1. **Stronger Owner sign-in is an opt-in authenticator-app code with backup codes (Better Auth's built-in `twoFactor` plugin).** Carson, 2026-12-14: build with the recommended option; he may change it later. It is free: no SMS or email provider. It is opt-in, not required, because with one user a forced second step and a lost phone would lock him out; the server command `two-factor-off` is the way back.
+2. **"Trust this device for 30 days" is offered and off by default.** Carson, 2026-12-14: build with the recommended option; he may change it later. The 30 days is Better Auth's default.
+3. **Open for Carson:** whether to require the second step for the Owner, and which actions count as sensitive (permissions.md open item 2).
+4. **Open for Carson:** the two new pages (`/sign-in/code`, `/account/two-factor`) are English only; no Spanish rows were added, and `words:check` does not require them.
+
 ## A43b (2026-12-13)
 
 Open items (for Carson unless noted):

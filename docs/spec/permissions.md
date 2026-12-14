@@ -147,6 +147,12 @@ An answer that carries a customer amount also needs the person's Customer amount
   - **Still works.** View as stays the Owner's preview.
   - **Turning it off.** Every rule above returns as written when the mode is off. Carson, 2026-12-14: build with the recommended option; he may change it later.
 - **Recovery** (open item 1, in part). `node server/cli.js reset-password --email …`, run on the server, prints a one-time set-password token valid 24 hours. A new token cancels the earlier ones, and using it ends every session of that account. No email provider is needed. Carson, 2026-12-14: build with the recommended option; he may change it later.
+- **Stronger Owner sign-in** (open item 1 and G11, in part; Carson, 2026-12-14: build with the recommended option; he may change it later).
+  - **What it is.** An opt-in second step with Better Auth's built-in `twoFactor` plugin: an authenticator app's code (TOTP) or one of ten one-time backup codes. It is free, with no SMS or email.
+  - **Turning it on.** The Owner or an Admin turns it on at `/account/two-factor`, linked from Settings. It is on only after a first code is verified.
+  - **Signing in.** With it on, the password alone makes no session; `/sign-in/code` asks for the code. "Trust this device for 30 days" is off unless ticked.
+  - **A lost phone.** `node server/cli.js two-factor-off --email …` on the server turns it off.
+  - **Still open for Carson.** Whether to require it for the Owner, and which actions count as sensitive (open item 2).
 
 ## Tests
 

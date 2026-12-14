@@ -27,7 +27,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
 - `npm run port:check`: the generated files match a fresh port.
 - `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass. `sample:build` and `sample:smoke` (on the top of the stack, `claude/logic-move-tools`): 798/798 design links.
-- CI on `46f383fc`: every job passed or was skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 375 cases, every one 0 different pixels. Canvas checks on Artboard-brj7, Pipeline and Reports (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
+- CI on this move's code (the same code tree as the PR's head, run before the records commit; the head's own run is on the PR): every job passed or was skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 375 cases, every one 0 different pixels. Canvas checks on Artboard-brj7, Pipeline and Reports (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
 
 ## Agents
 - The lane built it directly (a scripted move and test re-points; no builder). One reviewer round over the Canvass, Dashboard and Tools PRs together: the code moves clean; one BLOCKER, a `node_modules` symlink from the lane's scratch worktree tracked in the Canvass commit, removed from every commit before this CI run (the stack was rebased on main after #231 merged); one NIT (two comments in `app/pages/tools/values.ts` name `Tools.logic.ts` by the design's name).
@@ -37,6 +37,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## Gates
 - Advisor plan gate (2026-12-14, for the lane's four PRs): go, with the leftover-word, test-loader and e2e conditions, all met here.
+- Advisor done gate (2026-12-14): go, on CI green on the head, main re-fetched before the ready-mark, and these record lines.
 
 ## Decisions (2026-12-14, lane, "just do recommended")
 - `REWRITTEN` value `logic-move-dash`. File name `dashboard-design.ts` for `Artboard-brj7` (the design's title, "Rooftec dashboard", and the live page's folder `app/pages/dashboard/`).

@@ -7794,6 +7794,13 @@
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "The agreement is prepared from quote version {1}: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "The company record could not be read, so the company identity cannot be saved yet.",
  "app.retry": "Retry",
+ "app.x-retired-earlier-prices-stay-in-the-history": "{1} retired. Earlier prices stay in the history.",
+ "app.this-document-is-not-on-a-job-so-there-is-no-job-tab-to-send-it-from-nothing-was-sent": "This document is not on a job, so there is no job tab to send it from. Nothing was sent.",
+ "app.a-completion-certificate-or-warranty-is-not-sent-from-this-page-yet-and-the-closeout-tab-h": "A completion certificate or warranty is not sent from this page yet, and the Closeout tab has no send for it. Nothing was sent.",
+ "app.the-delivery-engine-has-no-way-to-send-a-cancellation-notice-so-it-is-not-sent-from-here-n": "The delivery engine has no way to send a cancellation notice, so it is not sent from here. Nothing was sent.",
+ "app.this-kind-of-document-is-not-sent-from-here-nothing-was-sent": "This kind of document is not sent from here. Nothing was sent.",
+ "app.this-changed-since-you-opened-it-the-list-is-up-to-date-now-try-again": "This changed since you opened it. The list is up to date now; try again.",
+ "app.retiring-a-product": "Retiring a product",
  "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} lines confirmed.",
  "app.x-line-confirmed": "{1} line confirmed."

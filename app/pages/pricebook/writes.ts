@@ -102,6 +102,11 @@ export function restoreProduct(f: Fetch, g: Gate, a: { id: string; key: string }
   if (!allowed(g, "restore")) return denied(g);
   return send(f, "POST", `/api/pricebook/products/${enc(a.id)}/restore`, { key: a.key });
 }
+/** Retire: the product goes inactive (the line then reads "No product"); its prices stay in the history. The route takes `active` alone with the revision read. */
+export function retireProduct(f: Fetch, g: Gate, a: { id: string; revision: number }): Promise<Done> | Done {
+  if (!allowed(g, "edit")) return denied(g);
+  return send(f, "PATCH", `/api/pricebook/products/${enc(a.id)}`, { active: false, revision: a.revision });
+}
 export function addProduct(f: Fetch, g: Gate, a: { recipeLine: string; packageUnit: string; name: string; sku: string; coverage: string; coverageSource: string; key: string }): Promise<Done> | Done {
   if (!allowed(g, "add")) return denied(g);
   return send(f, "POST", "/api/pricebook/products", {

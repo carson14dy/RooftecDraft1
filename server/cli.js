@@ -169,7 +169,7 @@ try {
       console.error(error instanceof Error ? error.message : String(error));
       process.exitCode = 1;
     }
-    if (out) console.log(`Two-factor sign-in is off for ${email}: ${out.removed} authenticator record${out.removed === 1 ? "" : "s"} removed. The next sign-in is email and password only.`);
+    if (out) console.log(`Two-factor sign-in is off for ${email}: ${out.removed} authenticator record${out.removed === 1 ? "" : "s"} removed. Devices it trusted and ${out.sessionsEnded} signed-in session${out.sessionsEnded === 1 ? "" : "s"} ended. The next sign-in is email and password only.`);
   } else {
     const company = flag("company");
     const email = flag("email");

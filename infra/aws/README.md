@@ -318,7 +318,8 @@ If the phone is lost and no backup code is at hand, turn the second step off on 
 cd /opt/siouxfallsapp/deploy && docker compose exec app node server/cli.js two-factor-off --email YOUR_EMAIL
 ```
 
-Then sign in with the password alone and turn it on again with the new phone. If the password is also forgotten, run
+It also forgets every device trusted for 30 days and signs out every device signed in to the account, the lost phone
+included. Then sign in with the password alone and turn it on again with the new phone. If the password is also forgotten, run
 `reset-password` above as well: the two commands together restore access.
 
 ## Step 12: Backups

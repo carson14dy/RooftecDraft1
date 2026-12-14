@@ -181,8 +181,11 @@ export async function twoFactorOff(input: { email: string }) {
     await client.query("begin");
     const removed = await client.query('delete from auth_two_factor where "userId" = $1', [userId]);
     await client.query('update auth_user set "twoFactorEnabled" = false where "id" = $1', [userId]);
+    // A lost phone: no device trusted earlier may skip the code once it is turned on again, and every signed-in device signs in again.
+    await client.query("delete from auth_verification where identifier like 'trust-device-%' and value = $1", [userId]);
+    const ended = await client.query('delete from auth_session where "userId" = $1', [userId]);
     await client.query("commit");
-    return { userId, removed: removed.rowCount ?? 0 };
+    return { userId, removed: removed.rowCount ?? 0, sessionsEnded: ended.rowCount ?? 0 };
   } catch (error) {
     await client.query("rollback").catch(() => {});
     throw error;

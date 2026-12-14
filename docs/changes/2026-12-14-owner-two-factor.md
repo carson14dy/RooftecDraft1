@@ -20,7 +20,7 @@ G11 asks for stronger Owner/Admin verification. Carson, 2026-12-14: finish block
   - It is on only after a first code is verified.
   - Turn off, or make new backup codes, with the password.
   - No QR library and no new dependency.
-- **Recovery.** `node server/cli.js two-factor-off --email …` removes the second step in one transaction. An unknown email is refused. Runbook: `infra/aws/README.md` step 11.
+- **Recovery.** `node server/cli.js two-factor-off --email …` removes the second step in one transaction. It also forgets the account's trusted devices (`trust-device-*` rows, which the plugin's own disable leaves) and ends every session, the lost phone's included. An unknown email is refused. Runbook: `infra/aws/README.md` step 11.
 - **Docs.** permissions.md (Authentication), open-items.md ("Owner two-factor sign-in"), CURRENT_STATE.md (decisions table).
 
 ### Choices made for Carson
@@ -41,7 +41,8 @@ An account without two-factor signs in exactly as before. No generated board, de
   - Turning it on shows the setup key and ten backup codes, and a first code finishes it.
   - The next sign-in goes to `/sign-in/code`. A wrong code shows "That code is not right." The right code lands on `/`.
   - `two-factor-off` from the bundle exits 1 for an unknown email, and for the Owner removes the record and clears the flag.
-- **CI.** The results are in the task record.
+- **CI on `5668ae41`** (before the last main merge and the `two-factor-off` hardening): every pull-request job passed, including the pixel gate (2 of 2), canvas checks (4 of 4), Playwright, the sample smoke and integration 3 of 3 on PostgreSQL 18. The final head's run is on the pull request.
+- **Done gate.** `two-factor-off` now also clears trusted devices and sessions; this is tested. `codeFailure` has a unit test (`tests/unit/two-factor-failure.test.ts`).
 
 ### Open items for Carson
 - Whether to require the second step for the Owner, and which actions count as sensitive (permissions.md open item 2).

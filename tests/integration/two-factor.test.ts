@@ -157,19 +157,31 @@ describe.skipIf(!hasDatabase)("owner two-factor sign-in", () => {
     expect(r2.body.code).toBe("OWNER_ONLY");
   });
 
-  it("two-factor-off restores the plain sign-in; an unknown email is refused", async () => {
+  it("two-factor-off restores the plain sign-in, forgets trusted devices and ends sessions; an unknown email is refused", async () => {
+    // A device trusted earlier and a signed-in session (the lost phone) must not outlive the command.
+    await w.pool.query(`insert into auth_verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values ($1, $2, $3, now() + interval '30 days', now(), now())`, [
+      "tf-off-trust-1",
+      "trust-device-synthetic-1",
+      o().userId,
+    ]);
+    const signedIn = new Jar();
+    await signIn(signedIn, o().email, o().password);
     const saved = process.env.DATABASE_URL;
     process.env.DATABASE_URL = w.dbUrl;
     try {
       await expect(twoFactorOff({ email: "nobody@nowhere.test" })).rejects.toThrow(/No account/);
       const out = await twoFactorOff({ email: o().email.toUpperCase() });
       expect(out.removed).toBe(1);
+      expect(out.sessionsEnded).toBeGreaterThan(0);
       expect((await twoFactorOff({ email: o().email })).removed).toBe(0);
     } finally {
       process.env.DATABASE_URL = saved;
     }
     expect((await w.pool.query(`select count(*) from auth_two_factor where "userId" = $1`, [o().userId])).rows[0].count).toBe("0");
     expect((await w.pool.query(`select "twoFactorEnabled" from auth_user where id = $1`, [o().userId])).rows[0].twoFactorEnabled).toBe(false);
+    expect((await w.pool.query(`select count(*) from auth_verification where identifier like 'trust-device-%' and value = $1`, [o().userId])).rows[0].count).toBe("0");
+    expect((await w.pool.query(`select count(*) from auth_session where "userId" = $1`, [o().userId])).rows[0].count).toBe("0");
+    expect(await me(signedIn)).toBe(401);
     const jar = new Jar();
     const r = await signIn(jar, o().email, o().password);
     expect(r.status).toBe(200);

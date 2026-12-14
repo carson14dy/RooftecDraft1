@@ -25,16 +25,17 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## Checks (local)
 - `npm run typecheck`: clean.
-- `npm test`: see the PR (run on the final code).
+- `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
 - `npm run port:check`: 120 generated files match. Port report: 22 to 19 `@ts-nocheck` files (legacy 21 to 18), and the Quote and Payments design-leftover lines gone.
-- Pixel gate, canvas checks (popup check 8 on Quote and Payments), end-to-end and the sample smoke: CI, see the PR.
+- CI on `7506d28a` (the move) and on `9449caae` (with PR 230's `shell-links` change merged in): 12 passed, 4 skipped by the changed-files rule (integration, stack, OpenTofu). On `9449caae`: pixel gate 376 cases, every one 0 different pixels but the gate's own self-test (which must differ); canvas checks (owner, depth top) 3 to 10 passed on Survey2-Quote (102 presses, 49 popups), Project-Payments (122 presses, 60 popups) and Pricebook (95 presses, 68 popups), check 8 (every popup closes on Esc, Close and an outside press) among them, and on the lane's other five boards; checks 1 and 2 (design detectors) skipped, as on main; end-to-end 297 passed; the sample build smoke 798/798. After the records commit: see the PR.
 
 ## Exit lines
 - None touched: no route, rule, money calculation, clock or document changed. F.8 $0 new spend: passed.
 
 ## Gates and agents
 - Advisor plan gate (2026-12-14, for the lane's three PRs): go, with this PR at tier L and the done gate before it is marked ready.
-- Advisor done gate: see the PR.
+- Reviewer (2026-12-14) on this PR's own commit (`d9cff3a9..7506d28a`): pass, no blocker, should-fix or NIT. It compared every changed line with the old files (only the owner-name swaps; no amount, rate, schedule, `usd()` or clock line), the imports, the live imports (none) and the byte counts.
+- Advisor done gate (2026-12-14): go on the code, with two conditions before ready: a review of PR 232's own commit (done: pass) and these records filled in by head commit. The stack is updated by merging, not rebasing, as PR 229 did.
 
 ## Open items
 - The sample boards are the design logic moved verbatim, not rewritten on the live builder (A36b's open item). Needs Carson's yes, or a rebuild on the live builder.

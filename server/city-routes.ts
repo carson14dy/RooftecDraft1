@@ -280,8 +280,8 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
   api.get("/city/status", route("city.refresh", async (_req, _a, c) => {
     const out: Record<string, unknown> = {};
     for (const layer of CITY_LAYERS) {
-      const store = (await c.query("select to_char(data_as_of, 'YYYY-MM-DD') as \"dataAsOf\", last_read_at as \"lastReadAt\", row_count::int as \"rowCount\", stored_rows::int as \"storedRows\" from city_store_status where layer = $1", [layer])).rows[0] ?? null;
-      const last = (await c.query<RunRow>(`select ${RUN_COLS} from city_refresh_run where layer = $1 order by started_at desc limit 1`, [layer])).rows[0] ?? null;
+      const store = (await c.query("select to_char(data_as_of, 'YYYY-MM-DD') as \"dataAsOf\", last_read_at as \"lastReadAt\", row_count::int as \"rowCount\", stored_rows::int as \"storedRows\" from city_store_status where layer = $1 and region_key = $2", [layer, deps.city.region])).rows[0] ?? null;
+      const last = (await c.query<RunRow>(`select ${RUN_COLS} from city_refresh_run where layer = $1 and region_key = $2 order by started_at desc limit 1`, [layer, deps.city.region])).rows[0] ?? null;
       const unavailable = last?.state === "failed";
       out[layer] = {
         store,
@@ -312,7 +312,7 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     return { status: 202, body: { run: await runOf(c, run.id) }, afterCommit: async () => void driveRun(deps.db, deps.city, tenantOf(a), run.id) };
   }));
 
-  api.post("/city/export-uploads", cityUploadRoute({ db: deps.db, auth: deps.auth }));
+  api.post("/city/export-uploads", cityUploadRoute({ db: deps.db, auth: deps.auth, region: deps.city.region }));
 
   api.get("/city/export-uploads", route("city.refresh", async (_req, _a, c) => {
     const { rows } = await c.query(
@@ -343,8 +343,8 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
       if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
     }
     const { rows } = await c.query<{ id: string; created_by: string; created_at: Date }>(
-      "insert into city_tag_change (company_id, permit_number, address_key, tag, note, created_by) values (app_company_id(), $1, $2, $3, $4, app_user_id()) returning id, created_by, created_at",
-      [req.params.number, addressKey, body.tag, note]);
+      "insert into city_tag_change (company_id, area_id, permit_number, address_key, tag, note, created_by) values (app_company_id(), (select a.id from area a where a.company_id = app_company_id() and a.data_region_key = $5 order by a.name, a.id limit 1), $1, $2, $3, $4, app_user_id()) returning id, created_by, created_at",
+      [req.params.number, addressKey, body.tag, note, deps.city.region]);
     return { status: 201, body: { id: rows[0]!.id, permitNumber: req.params.number, tag: body.tag, by: rows[0]!.created_by, at: rows[0]!.created_at.toISOString() } };
   }));
 }

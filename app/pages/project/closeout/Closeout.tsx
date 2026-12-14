@@ -35,7 +35,7 @@ const KitSheets = lazy(() =>
 /** The heading each sheet puts focus on when it opens. */
 const FOCUS: Record<string, string> = { md: "pg-md-h", walk: "pg-wk-h", rec: "pg-91-h", doc: "pg-92-h", rev: "pg-rv-h", reg: "pg-rg-h", close: "pg-cl-h", punch: "kit-sheet-s-h", fix: "kit-sheet-s-h", cb: "kit-sheet-s-h" };
 
-export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
+export function Closeout({ office, jobId, role, timeZone, viewing }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string; viewing?: boolean }) {
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload } = useCloseoutData(jobId, role);
@@ -127,7 +127,7 @@ export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId
   );
   const send = useCloseoutSend({ jobId, data, today, online, say, reload });
   sendOpen.current = send.open;
-  const v = useMemo(() => closeoutBag({ jobId, role, timeZone, data, now, online, ui, act, office, onStorm }), [jobId, role, timeZone, data, now, online, ui, act, office, onStorm]);
+  const v = useMemo(() => closeoutBag({ jobId, role, timeZone, data, now, online, ui, act, office, onStorm, viewing }), [jobId, role, timeZone, data, now, online, ui, act, office, onStorm, viewing]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
   const sheetKey = ui.sheet;

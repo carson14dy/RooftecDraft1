@@ -59,6 +59,12 @@ export function useCloseoutSend(i: SendPanelsInput): { open: (doc: SendKind, cha
   const docOf = (k: SendKind) => closeout?.documents.find((d) => d.kind === SEND_PURPOSE[k]);
   const read = data.send && data.send !== "skipped" ? data.send : null;
 
+  // Opening the form puts focus on its first field, so a press is seen to do something.
+  const asking = !!ask;
+  useEffect(() => {
+    if (asking) document.getElementById("pg-csend-day")?.focus();
+  }, [asking]);
+
   const open = useCallback((doc: SendKind, channel: SendChannel) => setAsk({ doc, channel, day: "", err: "", again: {}, skip: {} }), []);
 
   const handedOf = (docId: string, kind: SendKind, channel: SendChannel, offered: readonly SendRecipient[]): Set<string> | null => {

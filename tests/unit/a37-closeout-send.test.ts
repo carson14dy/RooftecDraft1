@@ -64,6 +64,10 @@ describe("the document rows", () => {
     // Nothing stored yet: nothing to send.
     expect(rows(bag("owner_admin", { send: READ, deliveries: [] }, [DOC(CERT, "completion_certificate")])).map((r) => r.canSend)).toEqual([true, false]);
   });
+  it("are off while the Owner is viewing as another person", () => {
+    const b = closeoutBag({ jobId: JOB, role: "owner_admin", viewing: true, data: { ...LOADING, head, overview: "denied", closeout: closeout([DOC(CERT, "completion_certificate")]), levels: LEVELS, contact: "skipped", send: READ, deliveries: [delivery({})] } as PageData, now: null, online: true, ui: NO_UI, act: NO_ACTIONS }) as Record<string, unknown>;
+    expect((b.pgDocs as Row[]).map((r) => [r.canSend, r.sent])).toEqual([[false, ""]]);
+  });
   it("a press asks the page to send that paper by that channel", () => {
     const send = vi.fn();
     const rows = bag("owner_admin", { send: READ, deliveries: [] }, undefined, { ...NO_ACTIONS, send }).pgDocs as Row[];

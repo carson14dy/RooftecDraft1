@@ -44,6 +44,7 @@ export interface Actions {
   toggleMore: () => void;
   openRetire: () => void;
   exportJob: () => void;
+  importStudio: () => void;
   openFile: () => void;
   closePop: () => void;
   pickFile: (f: File | null) => void;
@@ -60,7 +61,7 @@ export interface Actions {
 
 const noop = () => {};
 export const NO_ACTIONS: Actions = {
-  go: noop, patch: noop, toggleMore: noop, openRetire: noop, exportJob: noop, openFile: noop, closePop: noop, pickFile: noop, saveFile: noop, attachModel: noop,
+  go: noop, patch: noop, toggleMore: noop, openRetire: noop, exportJob: noop, importStudio: noop, openFile: noop, closePop: noop, pickFile: noop, saveFile: noop, attachModel: noop,
   addPhotos: noop, viewPhoto: noop, openModel: noop, retry: noop, menuKey: noop,
 };
 
@@ -215,6 +216,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     mayOpen, moreOpen: ui.moreOpen, moreToggle: act.toggleMore, menuKey: act.menuKey,
     moreItems: [
       ...(owner ? [{ label: t("Export this job"), pick: act.exportJob }] : []),
+      ...(owner && !retired ? [{ label: t("Import from Roof Layer Studio…"), pick: act.importStudio }] : []),
       ...(i.data.mayManage && !gc && !retired ? [{ label: t("Retire job…"), pick: act.openRetire }] : []),
     ],
   });

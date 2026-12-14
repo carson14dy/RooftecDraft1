@@ -7827,5 +7827,17 @@
  "app.retiring-a-product": "Retiring a product",
  "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} lines confirmed.",
- "app.x-line-confirmed": "{1} line confirmed."
+ "app.x-line-confirmed": "{1} line confirmed.",
+ "app.sent-to-x-by-x-on-x": "Sent to {1} by {2} on {3}",
+ "app.handed-to-x-by-x-on-x-awaiting-your-confirmation": "Handed to {1} by {2} on {3}. Awaiting your confirmation",
+ "app.failed-to-send-to-x-x": "Failed to send to {1}: {2}",
+ "app.not-handed-to-x-x": "Not handed to {1}: {2}",
+ "app.not-handed-over-yet-to-x": "Not handed over yet to {1}",
+ "app.choose-who-to-send-it-to": "Choose who to send it to.",
+ "app.send-the-warranty-by-email": "Send the warranty by email",
+ "app.send-the-warranty-by-text": "Send the warranty by text",
+ "app.send-the-completion-certificate-by-email": "Send the completion certificate by email",
+ "app.send-the-completion-certificate-by-text": "Send the completion certificate by text",
+ "app.send-it-to": "Send it to",
+ "app.a-change-order-is-a-practice-copy-until-counsel-answers-so-it-is-not-sent-nothing-was-sent": "A change order is a practice copy until counsel answers, so it is not sent. Nothing was sent."
 }

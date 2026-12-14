@@ -540,6 +540,16 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 - Carson, 2026-12-14: build with the recommended option; he may change it later. No territory rename or reassign control is built: the Canvass board draws none and reassigning serves other people. Saving and retiring a territory work on `/canvass`.
 - Census "not endorsed" notice (coordinator): `docs/spec/b1-slice.md:41` shows it with a Census geocoder answer; the live New lead sheet does not draw it (found 2026-12-14, not fixed).
 
+## Owner reach: links and the 404 page (2026-12-14)
+
+Carson, 2026-12-14: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything ... dont focus on other roles." Choices made for him in this lane follow his standing rule ("just do recommended").
+
+1. **The 404 page** (`docs/plan/a51-inventory.md` question 3). Carson, 2026-12-14: build with the recommended option; he may change it later. It is the plain status line "404 Not found" on the new base styles, with one sentence and a link back to the Dashboard (`app/routes/not-found.tsx`, outside every layout, so a signed-out visitor still gets 404). The design draws no 404 page; if it ever does, the page follows the design.
+2. **Team Hub People and "Message team"** lead to the live Team Hub (`/team`, Customers) instead of the Planned page. Carson, 2026-12-14: build with the recommended option; he may change it later. The conversations (A44b) and People (A46) stay parked.
+3. **Aerial** (the old sidebar and `/planned/aerial`) leads to Maps, where the aerial photo view is. Carson, 2026-12-14: build with the recommended option; he may change it later. The internal aerial draft panel (old-plan T16) has no task.
+4. **"Open crew view"** on the old property page is not drawn for the Owner; the code stays. Carson, 2026-12-14: build with the recommended option; he may change it later.
+5. **Still an old screen (coordinator):** `Field-Sales` (the sales phone, A40 parked) leads to `/map`, which the map lane owns. No live page the Owner opens draws a `Field-Sales` link today (only the Document page's Back, when it was opened from the sales phone).
+
 ## Owner reach: editing the lead's contact (2026-12-14)
 
 1. **Lead contact editing.** Carson, 2026-12-14: build with the recommended option; he may change it later. On the Lead page the Owner edits the customer's name, phone and email (`POST /api/projects/:id/contact`); a missing phone or email can be added; a value cannot be cleared here. The more protective consent rule: a changed or added phone or email goes back to no consent for that channel in the same update, and the page says consent must be recorded again. Do-not-contact and opt-outs are untouched, and a delivery queued to the old value fails its pre-send recheck.

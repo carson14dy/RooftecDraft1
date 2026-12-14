@@ -32,12 +32,10 @@ interface NavEntry {
   ownerOnly?: boolean;
 }
 
-/** The Planned page reached from inside the Settings hub marks that section current. (The project hub's Planned pages redirect to the Pipeline since A51 step 1.) */
-const SETTINGS_PLANNED = new Set(["/planned/team"]);
-
-const plannedEntry = (key: "aerial"): NavEntry => {
-  const p = plannedItem(key)!;
-  return { key, to: `/planned/${key}`, label: p.label, icon: p.icon, planned: true, current: (path) => path === `/planned/${key}` };
+/** Aerial Imagery leads to Maps, where the aerial photo is shown (2026-12-14: no Planned pages; Maps marks the current tab there). */
+const aerialEntry = (): NavEntry => {
+  const p = plannedItem("aerial")!;
+  return { key: "aerial", to: "/maps", label: p.label, icon: p.icon, planned: false, current: () => false };
 };
 
 /**
@@ -60,12 +58,12 @@ export const NAV: readonly NavEntry[] = [
   { key: "maps", to: "/maps", label: "Maps", icon: "map", planned: false, current: (p) => p === "/maps" },
   // A23: Calendar and Planner are the live Tools page (Calendar, Notes, Tasks, Activity, Website).
   { key: "tools", to: "/tools", label: "Tools", icon: "calendar", planned: false, current: (p) => p === "/tools" || p.startsWith("/tools/") },
-  plannedEntry("aerial"),
+  aerialEntry(),
   // A47 (moved here in A51 step 1): Documents is the live Index's Documents tab. /index is drawn in the office frame, so this sidebar never marks it current there.
   { key: "documents", to: "/index#tab=documents", label: "Documents", icon: plannedItem("documents")!.icon, planned: false, current: (p) => p === "/index" },
   // A48b: Reports is the live page; Productivity was its Planned predecessor.
   { key: "reports", to: "/reports", label: "Reports", icon: "bars", planned: false, current: (p) => p === "/reports" },
-  { key: "settings", to: "/settings", label: "Settings", icon: "gear", planned: false, current: (p) => p === "/settings" || p === "/pricebook" || p.startsWith("/pricebook/") || SETTINGS_PLANNED.has(p) },
+  { key: "settings", to: "/settings", label: "Settings", icon: "gear", planned: false, current: (p) => p === "/settings" || p === "/pricebook" || p.startsWith("/pricebook/") },
 ];
 
 const ROLE_NAME: Record<Me["role"], string> = { owner_admin: "Owner/Admin", project_manager: "Project manager", estimator: "Estimator", general_contractor: "General contractor", crew: "Crew" };

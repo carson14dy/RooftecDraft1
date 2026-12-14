@@ -91,17 +91,12 @@ test("F1 and F6: the Estimator's Pipeline item states why it does not open, and 
   }
 });
 
-test("F11: Planned pages reached from Settings and the project hub mark their section current", async ({ browser }) => {
+test("F11: the old Planned addresses of the Team Hub and the project hub lead to live pages", async ({ browser }) => {
   const own = await signedIn(browser, owner, 5);
   try {
-    const nav = own.page.getByRole("navigation", { name: "Main" });
-    for (const [path, item] of [["/planned/team", "settings"]] as const) {
-      await own.page.goto(path);
-      await ready(own.page);
-      const current = nav.locator('[aria-current="page"]');
-      await expect(current, `${path}: one current item`).toHaveCount(1);
-      await expect(current, path).toHaveAttribute("data-nav", item);
-    }
+    // 2026-12-14: the Team Hub's old Planned address goes to the live Team Hub (there is no Planned page left to mark Settings current).
+    await own.page.goto("/planned/team");
+    await expect(own.page).toHaveURL(/\/team(\/customers)?$/);
     // A51 step 1: the project hub's Planned pages are live job tabs now; with no job named, their old addresses go to the Pipeline.
     for (const path of ["/planned/inspection", "/planned/materials", "/planned/production", "/planned/closeout"]) {
       await own.page.goto(path);

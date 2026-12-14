@@ -9,8 +9,8 @@ import { clientFor } from "./addresses";
 
 // Design draft 1 (Cream), stage 0: the office shell from Carson's templates 1, 20 and 26 (design-system.md section 4;
 // restyle-plan.md "Playwright checks"). At 1440 x 900, 390 x 844 and 320 x 568: no sideways scroll and every visible
-// shell control 48 x 48 or larger. The right sidebar item is current on every route; the six Planned items lead to
-// /planned/<item>, which names its task; the collapsed rail survives a reload; the phone sheet opens and closes;
+// shell control 48 x 48 or larger. The right sidebar item is current on every route; no sidebar item is Planned (Aerial leads to Maps);
+// the collapsed rail survives a reload; the phone sheet opens and closes;
 // tabbing shows the 2 px focus outline; Crew lands on /crew with no office controls. With DESIGN_SHOTS_DIR set, each
 // screen is saved as a full-page screenshot. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
@@ -119,6 +119,7 @@ test("the shell holds at 1440, 390 and 320 px: no sideways scroll, every control
   try {
     for (const [name, path, scope] of [
       ["planned-aerial", "/planned/aerial", "#sidebar, #topbar, .app-head, main"],
+      ["map", "/map", "#sidebar, #topbar, .app-head"],
     ] as const) {
       for (const viewport of VIEWPORTS) {
         await page.setViewportSize(viewport);
@@ -166,7 +167,6 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
       [`/projects/${projectId}/quote`, "pipeline"],
       [`/projects/${projectId}/agreement`, "pipeline"],
       [`/projects/${projectId}/payments`, "pipeline"],
-      ["/planned/aerial", "aerial"],
     ] as const) {
       await page.goto(path);
       const current = nav.locator('[aria-current="page"]');
@@ -205,7 +205,7 @@ test("the right sidebar item is current on every route; Pricebook sits under Set
   }
 });
 
-test("each Planned item leads to /planned/<item>, which names its task and shows no mock data", async ({ browser }) => {
+test("no sidebar item is Planned: Aerial Imagery leads to Maps, and every old Planned address goes to a live page or answers 404", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 5);
   try {
     const nav = page.getByRole("navigation", { name: "Main" });
@@ -213,38 +213,34 @@ test("each Planned item leads to /planned/<item>, which names its task and shows
       aerial: ["Aerial Imagery", "Backed by T16"],
     };
     await page.goto("/planned/aerial");
+    await page.goto("/map");
     await ready(page);
-    for (const [key, [label, task]] of Object.entries(expected)) {
-      const link = nav.locator(`[data-nav=${key}]`);
-      await expect(link).toHaveAttribute("href", `/planned/${key}`);
-      await expect(link).toHaveClass(/planned/);
-      await expect(link.locator(".planned-chip")).toHaveText("Planned");
-      await link.click();
-      await expect(page).toHaveURL(new RegExp(`/planned/${key}$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(label);
-      await expect(page.getByTestId("planned-task")).toHaveText(task);
-      // An honest page: no table, no form control, no figure.
-      await expect(page.locator("main table, main input, main select, main textarea")).toHaveCount(0);
-      await expect(page.locator("main")).not.toContainText("$");
-    }
-    // The live items are not marked Planned.
-    for (const key of ["pipeline", "maps", "tools", "documents", "settings"]) await expect(nav.locator(`[data-nav=${key}] .planned-chip`)).toHaveCount(0);
+    // 2026-12-14 (Carson): no parked or "planned" pages for the Owner. The Aerial Imagery entry opens Maps, where the aerial photo is shown.
+    const aerial = nav.locator("[data-nav=aerial]");
+    await expect(aerial).toHaveAttribute("href", "/maps");
+    await expect(aerial).not.toHaveClass(/planned/);
+    await expect(nav.locator(".planned-chip")).toHaveCount(0);
+    await aerial.click();
+    await expect(page).toHaveURL(/\/maps$/);
     // A51 step 1: Documents is the live Index's Documents tab (A47), and its old Planned address goes there too.
+    await page.goto("/map");
+    await ready(page);
     await expect(nav.locator("[data-nav=documents]")).toHaveAttribute("href", "/index#tab=documents");
     await page.goto("/planned/documents");
     await expect(page).toHaveURL(/\/index#tab=documents$/);
-    await page.goto("/planned/nothing-here");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not found");
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-      await page.goto("/planned/aerial");
-      await ready(page);
-      await shot(page, `planned-aerial-${width}`);
-    }
+    await page.goto("/planned/aerial");
+    await expect(page).toHaveURL(/\/maps$/);
+    await page.goto("/planned/team");
+    await expect(page).toHaveURL(/\/team(\/customers)?$/);
+    // An item no table row names is the 404 page on the new base styles, with a way home.
+    expect((await page.goto("/planned/nothing-here"))?.status()).toBe(404);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("404 Not found");
+    await expect(page.getByRole("link", { name: "Back to the Dashboard" })).toHaveAttribute("href", "/");
   } finally {
     await ctx.close();
   }
 });
+
 
 test("the collapsed rail is remembered across a reload and every item keeps its name", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 6);
@@ -261,7 +257,7 @@ test("the collapsed rail is remembered across a reload and every item keeps its 
     await expect(page.locator(".app")).toHaveClass(/collapsed/);
     const nav = page.getByRole("navigation", { name: "Main" });
     for (const name of ["Pipeline", "Maps", "Settings"]) await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Aerial Imagery Planned" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Aerial Imagery", exact: true })).toBeVisible();
     await expect(nav.getByRole("button", { name: "Export records and photos" })).toBeVisible();
     const m = await layout(page, "#sidebar, .app-head");
     expect(m.small, "collapsed rail: controls under 48 px").toEqual([]);
@@ -301,17 +297,13 @@ test("on a phone the menu opens the sheet; Escape and a link close it", async ({
     await menu.click();
     await page.getByRole("button", { name: "Close menu" }).click();
     await expect(sidebar).toBeHidden();
-    // A link closes the sheet. The Maps entry now leaves the old shell (maps-retire step 1), so the link under test is the
-    // Aerial Imagery entry on its own planned page: the same old-shell page and the same path, so only the link's click can close the sheet.
-    await page.goto("/planned/aerial");
-    await ready(page);
-    await expect(sidebar).toBeHidden();
+    // A link leaves the sheet: the Aerial Imagery entry (2026-12-14: it leads to the new Maps page; it had its own Planned page) and the Maps entry both go to /maps.
     await menu.click();
     await expect(sidebar).toBeVisible();
     await sidebar.locator('[data-nav="aerial"]').click();
-    await expect(page).toHaveURL(/\/planned\/aerial$/);
-    await expect(sidebar).toBeHidden();
-    // And the Maps entry goes to the new Maps page.
+    await expect(page).toHaveURL(/\/maps$/);
+    await page.goBack();
+    await ready(page);
     await menu.click();
     await expect(sidebar).toBeVisible();
     await sidebar.getByRole("link", { name: "Maps", exact: true }).click();

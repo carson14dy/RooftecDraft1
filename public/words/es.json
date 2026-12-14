@@ -7809,6 +7809,7 @@
  "app.property-status": "Estado:",
  "app.property-no-structures-yet": "Aún no hay estructuras.",
  "app.property-loading-the-property": "Cargando la propiedad.",
+ "app.there-is-no-page-at-this-address": "No hay ninguna página en esta dirección.",
  "app.customer-saved": "Cliente guardado.",
  "app.customer-saved-consent-for-the-new-phone-number-must-be-recorded-again": "Cliente guardado. El consentimiento para el nuevo número de teléfono debe registrarse de nuevo.",
  "app.customer-saved-consent-for-the-new-email-address-must-be-recorded-again": "Cliente guardado. El consentimiento para la nueva dirección de correo debe registrarse de nuevo.",

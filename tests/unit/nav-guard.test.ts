@@ -90,6 +90,8 @@ describe("the route table", () => {
     expect(where("/planned/dashboard").kind).toBe("old");
     expect(where("/crew").kind).toBe("old");
     expect(where("/map?tab=canvass").kind).toBe("none"); // the old map was retired 2026-12-14
+    expect(where("/planned/dashboard").kind).toBe("new"); // redirect-only, outside every layout (2026-12-14)
+    expect(where("/map?tab=canvass").kind).toBe("old");
     expect(where("/no/such/page").kind).toBe("none");
   });
 });
@@ -122,7 +124,7 @@ describe("(d) the guard bites", () => {
   }
 });
 
-/** The Cream sidebar's problems (the guard's check (f)): a live entry must reach a new page, a Planned entry its old Planned page that has not moved. */
+/** The Cream sidebar's problems (the guard's check (f)): a live entry must reach a new page, and no Planned entry is left. */
 type NavItem = { key: string; to: string; planned: boolean };
 function navViolations(nav: readonly NavItem[], moved: Record<string, string>): string[] {
   const bad: string[] = [];
@@ -132,8 +134,8 @@ function navViolations(nav: readonly NavItem[], moved: Record<string, string>): 
       if (at.kind !== "new") bad.push(`${n.key}: a live entry leads to ${n.to}, which is ${at.kind === "old" ? "an old screen" : "a 404"} (${at.leaf})`);
       continue;
     }
-    if (n.key in moved) bad.push(`${n.key}: a Planned entry, but /planned/${n.key} now redirects to ${moved[n.key]}`);
-    if (n.to !== `/planned/${n.key}` || where(`/planned/${n.key}`).kind !== "old") bad.push(`${n.key}: a Planned entry that does not lead to its old Planned page /planned/${n.key} (${n.to})`);
+    // 2026-12-14: no Planned page is left (every /planned/<item> redirects), so a Planned entry leads nowhere real.
+    bad.push(`${n.key}: a Planned entry, but /planned/${n.key} ${n.key in moved ? `redirects to ${moved[n.key]}` : "is not a page any more"}`);
   }
   return bad;
 }
@@ -141,20 +143,20 @@ function navViolations(nav: readonly NavItem[], moved: Record<string, string>): 
 describe("(f) the Cream sidebar", () => {
   it("has no violation with the real NAV and MOVED", () => {
     expect(NAV.length).toBeGreaterThan(5);
-    expect(NAV.some((n) => n.planned)).toBe(true); // the scan sees both kinds
+    expect(NAV.some((n) => n.planned)).toBe(false); // 2026-12-14: no Planned entry is left
     expect(NAV.some((n) => !n.planned)).toBe(true);
     expect(navViolations(NAV, MOVED)).toEqual([]);
   });
 
-  it("bites: a live entry on an old screen, a live entry on a 404, a Planned entry that has moved, a Planned entry off its page", () => {
+  it("bites: a live entry on an old screen, a live entry on a 404, any Planned entry", () => {
     const real = [...NAV];
-    expect(navViolations([...real, { key: "x", to: "/planned/aerial", planned: false }], MOVED).some((b) => b.startsWith("x:"))).toBe(true);
+    expect(navViolations([...real, { key: "x", to: "/map", planned: false }], MOVED).some((b) => b.startsWith("x:"))).toBe(true);
     expect(navViolations([...real, { key: "x", to: "/no/such/page", planned: false }], MOVED).some((b) => b.startsWith("x:"))).toBe(true);
     // The old state of the sidebar: Dashboard as a Planned entry while /planned/dashboard redirects.
     expect(navViolations([...real, { key: "dashboard", to: "/planned/dashboard", planned: true }], MOVED).some((b) => b.startsWith("dashboard:"))).toBe(true);
     expect(navViolations([...real, { key: "aerial", to: "/maps", planned: true }], MOVED).some((b) => b.startsWith("aerial:"))).toBe(true);
-    // And without the move, that same old entry is fine: the check reads MOVED.
-    expect(navViolations([{ key: "dashboard", to: "/planned/dashboard", planned: true }], {})).toEqual([]);
+    // Even an item MOVED does not name has no Planned page to lead to.
+    expect(navViolations([{ key: "dashboard", to: "/planned/dashboard", planned: true }], {}).length).toBe(1);
   });
 });
 

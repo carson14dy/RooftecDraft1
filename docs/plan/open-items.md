@@ -582,3 +582,10 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 
 1. **Where the studio import lives** (`docs/plan/a51-inventory.md` question 1: a control on the Measure tab, or a page of its own inside the office frame). Carson, 2026-12-14: build with the recommended option; he may change it later. It is a page of its own in the office frame at the same address (`/projects/:id/studio-import`), reached from the job Overview's More menu ("Import from Roof Layer Studio…", the Owner, not on a retired job), with a link back to the Measure tab. A control on the Measure tab would have drawn a More button the Measure board does not draw.
 2. **The Measure tab has no way to the import (coordinator):** only the Overview's More menu leads there. A link on Measure waits for the design.
+
+## Owner finish: sending the notice of cancellation on its own (2026-12-14)
+
+1. **Notice send.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Agreement tab sends the stored notice of cancellation on its own, on an executed agreement only, through the delivery engine at $0; its wording, bytes and every clock are unchanged. Before signing, the notice travels with the agreement as before (the more protective reading). Closes item 3 of "Owner reach: Pricebook Retire and the Document's Send".
+2. **For counsel:** a copy sent after both cancellation windows end is allowed (no clock gate); the message reads "<Company>: your roof replacement notice of cancellation for <property>: <link>" and carries no date; the customer page still prints its "Works until the end of …" line beside the notice.
+3. **Protective choices (coordinator):** the link's last day is the typed day only (no cap from the long-past quote valid-until day); a notice is never simulated; a notice-only link stays open after a change order or a cancellation and closes only when the agreement is voided.
+4. **Document page for other roles (coordinator):** its Send on a notice still draws for Sales and the Project manager, who land on the Agreement tab with no notice send (owner-only use: not built).

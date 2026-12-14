@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured. CI billed minutes: not measured. |
 
 ## Legacy logic bytes
-- `app/ui/legacy/*.logic.ts` total: 1,164,486 B before, 1,055,542 B after.
+- `app/ui/legacy/*.logic.ts` total: 1,004,167 B before, 895,223 B after.
 
 ## What the live pages read
 - Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. The money and clock code in the moved files is byte-identical; only the owner's name literal (`'Carson DeYoung'`) became `OWNER = person('owner').name` (2 Dashboard lines, 7 Reports lines), which holds the same text.
@@ -27,7 +27,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
 - `npm run port:check`: the generated files match a fresh port.
 - `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass. `sample:build` and `sample:smoke` (on the top of the stack, `claude/logic-move-tools`): 798/798 design links.
-- CI on this move's code (the same code tree as the PR's head, run before the records commit; the head's own run is on the PR): every job passed or was skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 375 cases, every one 0 different pixels. Canvas checks on Artboard-brj7, Pipeline and Reports (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
+- CI on this move's code before its rebase onto the other lane's merged move (the head's own run is on the PR): every job passed or was skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 375 cases, every one 0 different pixels. Canvas checks on Artboard-brj7, Pipeline and Reports (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
 
 ## Agents
 - The lane built it directly (a scripted move and test re-points; no builder). One reviewer round over the Canvass, Dashboard and Tools PRs together: the code moves clean; one BLOCKER, a `node_modules` symlink from the lane's scratch worktree tracked in the Canvass commit, removed from every commit before this CI run (the stack was rebased on main after #231 merged); one NIT (two comments in `app/pages/tools/values.ts` name `Tools.logic.ts` by the design's name).

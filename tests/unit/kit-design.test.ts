@@ -7,7 +7,7 @@
 // check what is drawn; this checks what the rules do on presses, keys, drags and timers, and the values no picture shows.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { boardLogic, isRewritten } from "./rewritten-logic";
+import { boardLogic, onSampleShell } from "./rewritten-logic";
 import { boardProps, type BoardMeta, type LogicClass } from "../../app/ui/dc";
 import { DOCS, JOB_ORDER } from "../../fixtures/canvas/registry";
 
@@ -251,7 +251,7 @@ describe("the kit's rules do what the pinned design's logic does (A6)", () => {
   it("K15 page gate: the shell values' gate and panel words on every board, for every viewer", async () => {
     // shVals() itself, not the drawn values: a board may set the gate again after it (Reports does, for Sales'
     // replies), so neither a picture nor renderVals() holds the kit's decision on every board. 28 boards with a logic of the shell's own kind (SignIn's was rewritten in A24 and has none; Settings' stands on the shell logic, A50b), 5 viewers.
-    const names = Object.keys(screens).map((k) => k.replace(/^.*\/(.+)\.tsx$/, "$1")).filter((n) => logics[`../../app/ui/legacy/${n}.logic.ts`] || (n !== "SignIn" && isRewritten(n)));
+    const names = Object.keys(screens).map((k) => k.replace(/^.*\/(.+)\.tsx$/, "$1")).filter((n) => logics[`../../app/ui/legacy/${n}.logic.ts`] || onSampleShell(n));
     const gate = async (name: string, kit: boolean) => {
       vi.resetModules();
       vi.setSystemTime(T0);

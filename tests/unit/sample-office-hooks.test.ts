@@ -6,6 +6,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { withInstance } from "../../app/sample/office";
+import type { ShellModule } from "../../app/sample/settings-client";
+import { sampleTeamHubCustomers } from "../../app/sample/teamhub-customers-design";
 import type { LogicClass } from "../../app/ui/dc";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -13,7 +15,9 @@ afterEach(() => vi.unstubAllGlobals());
 describe("the sample frame's hooks for the Team Hub boards (A7d)", () => {
   it("scrolls a chat thread to its newest message only after the faces have loaded, and not after an unmount", async () => {
     const calls: unknown[][] = [];
-    const { default: Customers } = (await import("../../app/ui/legacy/TeamHub-Customers.logic")) as unknown as { default: LogicClass };
+    // The board's design logic moved to the sample build (logic move, 2026-12-14); it stands on the shared shell logic.
+    const shell = (await import("../../app/ui/legacy/_shell.logic")) as unknown as ShellModule;
+    const Customers = sampleTeamHubCustomers(shell);
     expect(typeof (Customers.prototype as unknown as { pgScrollEnd?: unknown }).pgScrollEnd, "the design's logic has pgScrollEnd").toBe("function");
     let loaded!: () => void;
     const ready = new Promise<void>((r) => (loaded = r));

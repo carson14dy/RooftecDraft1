@@ -131,6 +131,21 @@ function wire(): void {
   });
 }
 
+/** Boards whose design logic moved from app/ui/legacy/ to ./<board>-design.ts and stands on the shared shell logic alone (logic moves, 2026-12-14). */
+const SHELL_DESIGN: Record<string, () => Promise<(shell: ShellModule) => LogicClass>> = {
+  TeamHub: () => import("./teamhub-design").then((m) => m.sampleTeamHub),
+  "TeamHub-Customers": () => import("./teamhub-customers-design").then((m) => m.sampleTeamHubCustomers),
+  CustomerDrawer: () => import("./customer-drawer-design").then((m) => m.sampleCustomerDrawer),
+  "Survey2-Project": () => import("./overview-design").then((m) => m.sampleOverview),
+  "Project-Lead": () => import("./lead-design").then((m) => m.sampleLead),
+  "Project-Measure": () => import("./measure-design").then((m) => m.sampleMeasure),
+  "Project-Materials": () => import("./materials-design").then((m) => m.sampleMaterials),
+  "Project-Closeout": () => import("./closeout-design").then((m) => m.sampleCloseout),
+  "Survey2-Quote": () => import("./quote-design").then((m) => m.sampleQuote),
+  "Project-Payments": () => import("./payments-design").then((m) => m.samplePayments),
+  "Pricebook": () => import("./pricebook-design").then((m) => m.samplePricebook),
+};
+
 /**
  * The design's logic for a board, or, for a board whose logic was rewritten (tools/port REWRITTEN), the production
  * module on the sample's fixture client. Sign in loads nothing from app/ui/legacy; Settings loads only _shell.logic (its frame's base class, below).
@@ -162,26 +177,14 @@ async function logicFor(file: string): Promise<LogicModule> {
     ]);
     return { default: sampleDocument(shell, docs) };
   }
-  const onShell = SHELL_BOARDS[file];
-  if (onShell) {
-    // Logic move (2026-12-14): the design's own logic for the job-tab boards, relocated to ./<tab>-design.ts on A36b's pattern. Each stands on the shared shell logic, loaded here.
-    const [shell, make] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, onShell()]);
+  const moved = SHELL_DESIGN[file];
+  if (moved) {
+    // Logic moves (2026-12-14): the design's own logic for the board, relocated to ./<board>-design.ts on A36b's pattern. It stands on the shared shell logic, loaded here.
+    const [shell, make] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, moved()]);
     return { default: make(shell) };
   }
   return load(logics, `../ui/legacy/${file}.logic.ts`);
 }
-
-/** The boards whose design logic moved to the sample build (tools/port REWRITTEN) and stands on the shared shell logic alone: the module's builder, loaded on demand. */
-const SHELL_BOARDS: Record<string, () => Promise<(shell: ShellModule) => LogicModule["default"]>> = {
-  "Survey2-Project": async () => (await import("./overview-design")).sampleOverview,
-  "Project-Lead": async () => (await import("./lead-design")).sampleLead,
-  "Project-Measure": async () => (await import("./measure-design")).sampleMeasure,
-  "Project-Materials": async () => (await import("./materials-design")).sampleMaterials,
-  "Project-Closeout": async () => (await import("./closeout-design")).sampleCloseout,
-  "Survey2-Quote": async () => (await import("./quote-design")).sampleQuote,
-  "Project-Payments": async () => (await import("./payments-design")).samplePayments,
-  "Pricebook": async () => (await import("./pricebook-design")).samplePricebook,
-};
 
 async function start(el: HTMLElement, routePath: string, routeFile: string, params: Record<string, string | undefined>): Promise<void> {
   wire();

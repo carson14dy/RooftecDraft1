@@ -1,6 +1,6 @@
 // The customer panel (A45): the `cp` object and the popup keys the generated _panels/PanelCustomer.tsx and PanelCustomerPopups.tsx read, built from
 // what GET /customers/:id answers for the viewer (server/customers.ts). A pure builder: no request, no hook, no DOM, no clock. The sample build
-// keeps drawing the design's own logic (app/ui/legacy/TeamHub-Customers.logic.ts, cpVals); key names and item shapes follow it (copied here, not
+// keeps drawing the design's own logic (once app/ui/legacy/TeamHub-Customers.logic.ts, now the sample board's app/sample/teamhub-customers-design.ts, cpVals); key names and item shapes follow it (copied here, not
 // imported), and tests/unit/customers-parity.test.ts keeps the two from drifting.
 //
 // What the panel shows is what the server returned for this viewer and nothing else. Consent that is null stays "Unknown" (invariant 6); a

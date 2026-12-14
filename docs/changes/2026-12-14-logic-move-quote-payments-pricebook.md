@@ -8,7 +8,7 @@ Task record: [docs/tasks/logic-move-quote-payments-pricebook.md](../tasks/logic-
 - Tests: the A43 parity test reads the sample module; `rewritten-logic`, `sample-addresses` and `signin-logic` list the boards. No test dropped.
 
 ### Legacy logic bytes
-1,123,973 B before (after the Materials and Closeout move), 946,221 B after (`du -cb app/ui/legacy/*`).
+1,123,973 B before (after the Materials and Closeout move), 946,221 B after (`du -cb app/ui/legacy/*`). After PR 231 (Team Hub) merged into main and main into the stack: 956,458 B (after PR 232) to 778,706 B.
 
 ### Unchanged
 - The live Quote, Payments and Pricebook pages and every money calculation: they never imported the legacy files. Three comments now name the sample files.

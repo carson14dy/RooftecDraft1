@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured. CI billed minutes: not measured. |
 
 ## Legacy logic bytes
-- `app/ui/legacy/*` total (`du -cb`): 1,123,973 B before (after PR 232), 946,221 B after. From main `c9f528b0` across the lane's three PRs: 1,377,983 B to 946,221 B.
+- `app/ui/legacy/*` total (`du -cb`): 1,123,973 B before (after PR 232), 946,221 B after. From main `c9f528b0` across the lane's three PRs: 1,377,983 B to 946,221 B. After PR 231 (Team Hub) merged into main and main into the stack: 956,458 B (after PR 232) to 778,706 B.
 
 ## What the live pages read
 - Nothing from these files. `app/pages/project/quote/`, `payments/` and `app/pages/pricebook/` cite the design's logic in comments only ("read and not imported"), and no file under `app/pages`, `app/routes`, `app/shell` or `server` imports `app/ui/legacy/`. The live money code (`packages/domain`, the server's pricing, ledger and invoice routes, the live bags) is untouched; the live side changes by three comments.
@@ -28,6 +28,9 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
 - `npm run port:check`: 120 generated files match. Port report: 22 to 19 `@ts-nocheck` files (legacy 21 to 18), and the Quote and Payments design-leftover lines gone.
 - CI on `7506d28a` (the move) and on `9449caae` (with PR 230's `shell-links` change merged in): 12 passed, 4 skipped by the changed-files rule (integration, stack, OpenTofu). On `9449caae`: pixel gate 376 cases, every one 0 different pixels but the gate's own self-test (which must differ); canvas checks (owner, depth top) 3 to 10 passed on Survey2-Quote (102 presses, 49 popups), Project-Payments (122 presses, 60 popups) and Pricebook (95 presses, 68 popups), check 8 (every popup closes on Esc, Close and an outside press) among them, and on the lane's other five boards; checks 1 and 2 (design detectors) skipped, as on main; end-to-end 297 passed; the sample build smoke 798/798. After the records commit: see the PR.
+
+## Merge with main (PR 231, 2026-12-14)
+- Main (PR 231, Team Hub) came in through the stack (PR 230's branch, then PR 232's). The shared helpers take main's names: this PR's three boards are rows in the `SHELL_DESIGN` tables of `tests/unit/rewritten-logic.ts` and `app/sample/screen.tsx`; `REWRITTEN` and the `signin-logic` list keep every lane's entries; the port report was regenerated (16 `@ts-nocheck` files, legacy 15). After the merge: typecheck clean; `npm test` 319 files, 6,091 passed; `port:check` 117 match.
 
 ## Exit lines
 - None touched: no route, rule, money calculation, clock or document changed. F.8 $0 new spend: passed.

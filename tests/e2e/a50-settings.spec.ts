@@ -137,7 +137,7 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   await expect(main.getByRole("switch").first()).toBeVisible();
   for (const s of NOTICES_OFF) expect(await domText(page), `notices: ${s}`).not.toContain(s);
 
-  // Getting ready, Lists and Storm and map data: each draws, with no peddler row, no retire reasons and no alert settings; Lists' writes are disabled.
+  // Getting ready, Lists and Storm and map data: each draws, with no peddler row, no retire reasons and no alert settings; Lists' writes are live for the Owner (owner-finish lead sources, 2026-12-14).
   await page.goto("/settings/ready");
   await expect(main.getByRole("heading", { name: "Getting ready", exact: true })).toBeVisible();
   await expect(main.getByText("City contractor license", { exact: true })).toBeVisible();
@@ -145,14 +145,16 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   await expect(main.getByRole("button", { name: "Not required" })).toHaveCount(0);
   await page.goto("/settings/lists");
   await expect(main.getByRole("heading", { name: "Lists", exact: true })).toBeVisible();
-  // The lead sources are the app's fixed list (packages/domain LEAD_SOURCES), none retired; task lists are each person's own and are not drawn.
+  // The lead sources: the built-in list (packages/domain LEAD_SOURCES) with the Owner's changes, none retired in this world; task lists are each person's own and are not drawn.
   await expect(main.getByRole("heading", { name: /^Lead sources/ })).toBeVisible();
   await expect(main.getByText("Phone call", { exact: true })).toBeVisible();
   await expect(main.getByText("Retired", { exact: true })).toHaveCount(0);
   await expect(main.getByRole("heading", { name: /^Task lists/ })).toHaveCount(0);
   const writes = main.getByRole("button", { name: /^(Add a value|Rename|Retire|Restore)/ });
   expect(await writes.count()).toBeGreaterThan(1);
-  expect(await writes.evaluateAll((els) => els.filter((e) => !(e as HTMLButtonElement).disabled).length)).toBe(0);
+  // The Owner adds, renames and retires ("Other" alone cannot be retired, so its Retire may be off).
+  await expect(main.getByRole("button", { name: /^Rename Phone call/ })).toBeEnabled();
+  expect(await writes.evaluateAll((els) => els.filter((e) => !(e as HTMLButtonElement).disabled).length)).toBeGreaterThan(1);
   await page.goto("/settings/storm");
   await expect(main.getByRole("heading", { name: "Storm and map data", exact: true })).toBeVisible();
   await expect(main.locator("#pg-alert")).toHaveCount(0);

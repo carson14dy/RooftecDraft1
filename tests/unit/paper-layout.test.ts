@@ -14,11 +14,12 @@ describe("the paper layout (A8a, app/routes/_paper.tsx)", () => {
   it("is in the production route table, in the public tree, holding sign in and set password (A24; the front door at / is the Dashboard in the office layout since A25a)", () => {
     const routes = code("app/routes.ts");
     expect(routes).toContain('layout("routes/_paper.tsx", [route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")])');
-    // After the phones' layout and before the old public screens: tree 3 of plan 1.1.
+    // After the phones' layout and before the catch-all 404, which is its own module outside every layout (2026-12-14): tree 3 of plan 1.1.
+    expect(routes).not.toContain("old-screens-public");
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeGreaterThan(routes.indexOf("old-screens-phone"));
-    expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeLessThan(routes.indexOf("old-screens-public"));
+    expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeLessThan(routes.indexOf('route("*", "routes/not-found.tsx")'));
     // The customer's link page is no old screen since A38 (its own route module, outside every layout); sign in and set password are no longer old screens either.
-    const old = routes.slice(routes.indexOf("old-screens-public"));
+    const old = routes.slice(routes.indexOf('route("*"'));
     expect(routes).toContain('route("l", "routes/customer-link.tsx")');
     expect(old).not.toContain('route("l"');
     expect(old).not.toMatch(/sign-in|set-password|routes\/index/);

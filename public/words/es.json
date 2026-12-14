@@ -7792,5 +7792,22 @@
  "app.the-agreement-is-prepared-from-the-accepted-quote-version-who-signs-the-paper-of-record-an": "El acuerdo se prepara a partir de la versión de cotización aceptada: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "El acuerdo se prepara a partir de la versión de cotización {1}: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "No se pudo leer el registro de la empresa, así que la identidad de la empresa aún no se puede guardar.",
- "app.retry": "Reintentar"
+ "app.retry": "Reintentar",
+ "app.could-not-save-check-the-connection-and-try-again": "No se pudo guardar. Revisa la conexión e inténtalo de nuevo.",
+ "app.your-sign-in": "Tu inicio de sesión",
+ "app.your-name": "Tu nombre",
+ "app.name-shown": "Nombre que se muestra",
+ "app.change-password": "Cambiar contraseña",
+ "app.current-password": "Contraseña actual",
+ "app.new-password": "Contraseña nueva",
+ "app.new-password-again": "Repite la contraseña nueva",
+ "app.saving-signs-you-out-everywhere-else": "Al guardar, se cierra tu sesión en todos los demás dispositivos.",
+ "app.phone-and-sign-in-email-cannot-be-changed-here-yet": "El teléfono y el correo de inicio de sesión aún no se pueden cambiar aquí.",
+ "app.type-the-name-to-show": "Escribe el nombre que se mostrará.",
+ "app.the-name-is-at-most-100-characters": "El nombre tiene como máximo 100 caracteres.",
+ "app.type-your-current-password": "Escribe tu contraseña actual.",
+ "app.the-new-password-needs-at-least-8-characters": "La contraseña nueva necesita al menos 8 caracteres.",
+ "app.the-new-password-is-at-most-128-characters": "La contraseña nueva tiene como máximo 128 caracteres.",
+ "app.the-two-new-passwords-do-not-match": "Las dos contraseñas nuevas no coinciden.",
+ "app.your-change-is-saved": "Tu cambio quedó guardado."
 }

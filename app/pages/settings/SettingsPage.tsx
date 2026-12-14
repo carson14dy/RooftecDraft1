@@ -11,6 +11,7 @@ import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Settings";
 import { Sheets } from "../../ui/generated/_shell/Sheets";
+import { ProfileBlock } from "./ProfileBlock";
 
 // Settings, part 1 (A49): the first live office page. It sits inside the office layout (routes/_office.tsx), reads the
 // frame bag and the one popup manager through useOffice(), reads and writes through the same /api calls the shell uses
@@ -528,6 +529,7 @@ export function SettingsPage() {
     <>
     <div {...wordsRead} style={{ display: "contents" }}>
       {Page(values)}
+      {values.pgIs?.profile ? <ProfileBlock key={viewer.userId} name={viewer.name} online={online} previewing={!!viewer.viewingAs} /> : null}
       {showCustom ? (
         <section id="st-custom" data-testid="settings-custom" aria-label="Custom prices">
           <h3 className="kit-h3">Custom prices</h3>

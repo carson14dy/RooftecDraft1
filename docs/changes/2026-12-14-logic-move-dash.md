@@ -15,6 +15,9 @@ Task record: [docs/tasks/logic-move-dash.md](../tasks/logic-move-dash.md). Branc
 - The live Dashboard, Pipeline and Reports pages never imported the legacy files; four comments now name the sample files. The paperwork clocks and every money figure on the live pages come from the server, as before.
 - The design logic is moved, not rewritten. Its only edits: the owner's name reads the registry (`person('owner').name`, the same text) in two Dashboard lines and seven Reports lines, because the design-leftovers test scans `app/sample/`. The Pipeline needed no edit inside its logic.
 
+### Checks
+`npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check`, `secrets:check`, `licenses:check`, `constants:check`, `words:check` pass. CI on `46f383fc`: pixel gate 375 cases at 0 different pixels; canvas checks 3 to 10 passed on Artboard-brj7, Pipeline and Reports (check 8 included), 2 design detectors skipped; end-to-end and sample smoke passed.
+
 ### Open items for Carson
 - The sample boards are the design logic moved verbatim, not rewritten on the live builder (A36b's open item).
 - `draft/main.ts` has no logic for moved boards.

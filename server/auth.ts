@@ -138,10 +138,20 @@ export async function ownsCompany(auth: Auth, userId: string, companyId: string)
   return rows[0]?.owns === true;
 }
 
-/** Owner-only mode: true when the request holds a live session and the mode is on. Call it only after resolveActor answered null. */
-export async function refusedAsNotOwner(auth: Auth, headers: Headers): Promise<boolean> {
+/**
+ * Owner-only mode: when the request holds a live session whose user does not own the session's company (or whose session has no
+ * company), the session is deleted through Better Auth's own adapter and true is returned. Sessions made before the mode was
+ * switched on end here, at their next request. False when the mode is off, there is no session, or the person is the Owner.
+ */
+export async function endNonOwnerSession(auth: Auth, headers: Headers): Promise<boolean> {
   if (!isOwnerOnly(auth)) return false;
-  return (await auth.api.getSession({ headers })) !== null;
+  const found = await auth.api.getSession({ headers });
+  if (!found) return false;
+  const companyId = (found.session as { activeCompanyId?: string | null }).activeCompanyId;
+  if (companyId && (await ownsCompany(auth, found.user.id, companyId))) return false;
+  const ctx = await auth.$context;
+  await ctx.internalAdapter.deleteSession(found.session.token);
+  return true;
 }
 
 /**

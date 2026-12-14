@@ -6,7 +6,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { registerMapRoutes } from "./map/routes";
 import { defaultsAsOf, effectiveEngineSettings, registerSettingsRoutes, seamDefaultsAsOf, seamSettingsFor, type DefaultsAsOf, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
-import { type Auth, hasEndedAccess, inviteUser, isOwnerOnly, OWNER_ONLY_MESSAGE, refusedAsNotOwner, resolveActor, revokeSessions } from "./auth";
+import { type Auth, hasEndedAccess, inviteUser, endNonOwnerSession, isOwnerOnly, OWNER_ONLY_MESSAGE, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, latestDisk, recentBackups, recentRestoreChecks } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
@@ -110,6 +110,17 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // View as (A16b): while the Owner or an Admin previews someone, every change is refused first, Better Auth's own routes included
   // (update-user, change-password, revoke-sessions); only sign-out and stopping the preview pass (server/view-as.ts).
   api.use(refuseWritesWhileViewing(auth, db));
+  // Owner-only mode: Better Auth's own routes (get-session, change-password, update-user, list-sessions) refuse a non-Owner session too, and end it.
+  const OPEN_AUTH_PATHS = new Set(["/auth/sign-in/email", "/auth/sign-out", "/auth/reset-password"]);
+  api.use("/auth", async (req: Request, _res: Response, next: NextFunction) => {
+    try {
+      if (!isOwnerOnly(auth) || OPEN_AUTH_PATHS.has(`/auth${req.path}`.replace(/\/+$/, ""))) return next();
+      if (await endNonOwnerSession(auth, headersOf(req))) throw new HttpError(401, "unauthenticated", OWNER_ONLY_MESSAGE, { reason: "owner_only" });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
   api.all("/auth/*splat", toNodeHandler(auth));
   // The customer's public link (T13): its own 4 kB JSON parser and headers, so it comes before the API's parser. It
   // never resolves a session; a live link's own signed context is its only access.
@@ -138,7 +149,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
         // A24: a revoked member with the right password is told access ended; every other 401 stays the same.
         if (!found && (await hasEndedAccess(auth, headers))) throw new HttpError(401, "unauthenticated", "Sign in first.", { reason: "access_ended" });
         // Owner-only mode: a live session that is not the Owner's is refused with its own reason (the screens show "Access ended").
-        if (!found && (await refusedAsNotOwner(auth, headers))) throw new HttpError(401, "unauthenticated", OWNER_ONLY_MESSAGE, { reason: "owner_only" });
+        if (!found && (await endNonOwnerSession(auth, headers))) throw new HttpError(401, "unauthenticated", OWNER_ONLY_MESSAGE, { reason: "owner_only" });
         const actor = authorize(found, action);
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
           const scope = await jobScopeFor(c, actor, action, req, "strip"); // A15: own jobs and assigned jobs, before the handler runs

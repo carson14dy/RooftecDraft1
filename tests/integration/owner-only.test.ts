@@ -77,6 +77,31 @@ describe.skipIf(!hasDatabase)("owner-only mode", () => {
     expect((await withCookie(w.crewA, "POST", "/api/view-as", { membershipId: w.estimatorA.membershipId })).status).toBe(401);
   });
 
+  const oldSession = async (email: string) => {
+    const m = await w.addMember(w.companyA, "project_manager", email); // signed in on the mode-off runtime
+    const live = async () => Number((await w.pool.query(`select count(*) from auth_session where "userId" = $1`, [m.userId])).rows[0].count);
+    expect(await live()).toBe(1);
+    return { m, live };
+  };
+  const withCookie = (cookie: string, method: string, path: string) =>
+    fetch(`${on.baseURL}${path}`, { method, headers: { origin: on.baseURL, cookie } }).then(async (r) => ({ status: r.status, body: (await r.json().catch(() => null)) as any }));
+
+  it("a session made before the mode was on is refused on Better Auth's own routes and deleted", async () => {
+    const { m, live } = await oldSession("pm-old-1@company-a.test");
+    const r = await withCookie(m.cookie, "GET", "/api/auth/get-session");
+    expect(r.status).toBe(401);
+    expect(r.body.reason).toBe("owner_only");
+    expect(await live()).toBe(0);
+  });
+
+  it("the same session's /api/me answer deletes its row", async () => {
+    const { m, live } = await oldSession("pm-old-2@company-a.test");
+    const r = await withCookie(m.cookie, "GET", "/api/me");
+    expect(r.status).toBe(401);
+    expect(r.body.reason).toBe("owner_only");
+    expect(await live()).toBe(0);
+  });
+
   it("POST /members and POST /companies are refused 403 owner_only", async () => {
     const a = await on.request(w.ownerA, "POST", "/api/members", { email: "new@company-a.test", name: "New", role: "crew" });
     expect(a.status).toBe(403);

@@ -8,19 +8,21 @@ import { customersValues, type Board } from "../../app/pages/team/customers/valu
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
+import { rewrittenLogic } from "./rewritten-logic";
 
 // A45 T2: the Customers values builder gives the same keys, with the same item field names, as the design's own logic (TeamHub-Customers and
 // CustomerDrawer, the Owner). The sample render stays on the design logic; this test keeps the two from drifting.
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>(["../../app/ui/generated/TeamHub-Customers.tsx", "../../app/ui/generated/CustomerDrawer.tsx"]);
-const logics = import.meta.glob<{ default: LogicClass }>(["../../app/ui/legacy/TeamHub-Customers.logic.ts", "../../app/ui/legacy/CustomerDrawer.logic.ts"]);
+// The design logic of both boards moved to the sample build (logic move, 2026-12-14: app/sample/teamhub-customers-design.ts and customer-drawer-design.ts).
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 const FILE = { list: "TeamHub-Customers", drawer: "CustomerDrawer" } as const;
 
 async function design(board: Board): Promise<Bag> {
   vi.resetModules();
   const s = await screens[`../../app/ui/generated/${FILE[board]}.tsx`]!();
-  const l = await logics[`../../app/ui/legacy/${FILE[board]}.logic.ts`]!();
-  const host = new DcHost({ file: FILE[board], Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) });
+  const L = await rewrittenLogic(FILE[board], logics);
+  const host = new DcHost({ file: FILE[board], Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) });
   const { bag, error } = host.bag();
   expect(error, "renderVals").toBeNull();
   return bag as Bag;

@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured. CI billed minutes: not measured. |
 
 ## Legacy logic bytes
-- `app/ui/legacy/*` total (`du -cb`): 1,217,664 B before (after PR 230), 1,123,973 B after. From main `c9f528b0`: 1,377,983 B to 1,123,973 B.
+- `app/ui/legacy/*` total (`du -cb`): 1,217,664 B before (after PR 230), 1,123,973 B after. From main `c9f528b0`: 1,377,983 B to 1,123,973 B. After PR 231 (Team Hub) merged into main and main into the stack: 1,050,149 B (after PR 230) to 956,458 B.
 
 ## What the live pages read
 - Nothing from these files: `app/pages/project/materials/` and `closeout/` cite the design's logic in comments only, and no live file imports `app/ui/legacy/`. The live side changes by two comments.
@@ -34,6 +34,9 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## Gates and agents
 - Advisor plan gate (2026-12-14, for the lane's three PRs): go. The tests needed no new helper: `boardLogic` (PR 230) already loads these boards for `popups`, `kit-design`, `shell-bag` and `repin-text-nodes`.
+
+## Merge with main (PR 231, 2026-12-14)
+- Main (PR 231, Team Hub) came in through PR 230's branch. The shared helpers take main's names: this PR's two boards are rows in the `SHELL_DESIGN` tables of `tests/unit/rewritten-logic.ts` and `app/sample/screen.tsx`; `REWRITTEN` and the `signin-logic` list keep every lane's entries; the port report was regenerated (19 `@ts-nocheck` files, legacy 18). After the merge: typecheck clean; `npm test` 319 files, 6,091 passed; `port:check` 120 match.
 
 ## Review
 - Reviewer (2026-12-14) on this PR's own commit (`d1b2a7bd..d9cff3a9`): pass, no blocker or should-fix. It checked every changed line in full (the eight owner-name swaps in Materials, Closeout's recipient list and review draft) for identical text, the imports, the literal-path loads and the byte counts. NITs: a count in this record (fixed) and `docs/tasks/A35b.md:34`, a historical record that still calls the legacy Materials logic needed (left as history).

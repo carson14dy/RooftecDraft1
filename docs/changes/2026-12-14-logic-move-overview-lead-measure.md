@@ -9,7 +9,7 @@ Task record: [docs/tasks/logic-move-overview-lead-measure.md](../tasks/logic-mov
 - Tests: a `boardLogic` helper (`tests/unit/rewritten-logic.ts`) replaces the board-name lists in `kit-design`, `shell-bag`, `popups` and `repin-text-nodes`; the A29 and A30 parity tests read the sample modules. No test dropped. `shell-links` reads each moved board's `PAGE.nav` from `app/sample/*-design.ts` too, so moved boards stay in the tab check (the same hunk as PR 231).
 
 ### Legacy logic bytes
-1,377,983 B before, 1,217,664 B after (`du -cb app/ui/legacy/*`).
+1,377,983 B before, 1,217,664 B after (`du -cb app/ui/legacy/*`). After PR 231 (Team Hub) merged, measured on the merge with main `e9d99a72`: 1,210,468 B to 1,050,149 B.
 
 ### Unchanged
 - The live Overview, Lead and Measure pages: they never imported the legacy files. Five comments now name the sample files.

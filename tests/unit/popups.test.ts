@@ -35,6 +35,7 @@ const SLOW_MS = 30_000;
 async function load(name: string) {
   vi.resetModules();
   const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
+  // A board whose logic was rewritten (tools/port REWRITTEN) mounts the sample build's module (./rewritten-logic.ts).
   return { s, L: await boardLogic(name, logics) };
 }
 

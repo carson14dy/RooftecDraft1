@@ -8,7 +8,7 @@ Task record: [docs/tasks/logic-move-materials-closeout.md](../tasks/logic-move-m
 - Tests: the A35a parity test reads the sample module; `rewritten-logic`, `sample-addresses` and `signin-logic` list the boards. No test dropped.
 
 ### Legacy logic bytes
-1,217,664 B before (after the Overview, Lead and Measure move), 1,123,973 B after (`du -cb app/ui/legacy/*`).
+1,217,664 B before (after the Overview, Lead and Measure move), 1,123,973 B after (`du -cb app/ui/legacy/*`). After PR 231 (Team Hub) merged into main and main into the stack: 1,050,149 B (after PR 230) to 956,458 B.
 
 ### Unchanged
 - The live Materials and Closeout pages: they never imported the legacy files. Two comments now name the sample files.

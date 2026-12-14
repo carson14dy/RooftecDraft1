@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured. CI billed minutes: not measured. |
 
 ## Legacy logic bytes
-- `app/ui/legacy/*` total (`du -cb`): 1,377,983 B before, 1,217,664 B after.
+- `app/ui/legacy/*` total (`du -cb`): 1,377,983 B before, 1,217,664 B after. After PR 231 (Team Hub) merged, measured on the merge with main `e9d99a72`: 1,210,468 B to 1,050,149 B.
 
 ## What the live pages read
 - Nothing from these files. `app/pages/project/overview/`, `lead/` and `measure/` cite the design's logic in comments ("read and not imported"); no file under `app/pages`, `app/routes`, `app/shell` or `server` imports `app/ui/legacy/`. The live side changes by five comments.
@@ -39,6 +39,10 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## Exit lines
 - None touched: no route, rule, money, clock or document changed. F.8 $0 new spend: passed (nothing paid added).
+
+## Merge with main (PR 231, 2026-12-14)
+- PR 231 (the parallel lane, Team Hub) merged first with the same kind of helpers. The merge takes main's names: `boardLogic` and `onSampleShell` with a `SHELL_DESIGN` table in `tests/unit/rewritten-logic.ts`, and a `SHELL_DESIGN` table in `app/sample/screen.tsx`; this PR's three boards are rows in both tables, and its own `isRewritten` and `SHELL_BOARDS` are gone. `REWRITTEN` and the `signin-logic` list keep both lanes' entries; the port report was regenerated (21 `@ts-nocheck` files, legacy 20). The `shell-links` hunk was the same on both sides.
+- After the merge: `npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check` 122 match.
 
 ## Gates and agents
 - Advisor plan gate (2026-12-14): go for three stacked PRs (this one; Materials and Closeout; Quote, Payments and Pricebook at tier L). The mission skill's "wait for a go" was not held: no one watches this lane, and Carson approved running the plan's tasks without stopping (2026-11-06).

@@ -7792,5 +7792,18 @@
  "app.the-agreement-is-prepared-from-the-accepted-quote-version-who-signs-the-paper-of-record-an": "The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.",
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "The agreement is prepared from quote version {1}: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "The company record could not be read, so the company identity cannot be saved yet.",
- "app.retry": "Retry"
+ "app.retry": "Retry",
+ "app.settings-areas-areas": "Areas",
+ "app.settings-areas-centre": "Centre",
+ "app.settings-areas-box": "Box",
+ "app.settings-areas-rule-set": "Rule set",
+ "app.settings-areas-default": "Default",
+ "app.settings-areas-add": "Add an area",
+ "app.settings-areas-edit": "Edit an area",
+ "app.settings-areas-set-default": "Set as default",
+ "app.settings-areas-east": "East",
+ "app.settings-areas-intro": "The areas this company works in. An area holds its map centre and zoom, its box, its time zone and the rule set its jobs follow.",
+ "app.settings-areas-none": "No area has been added yet.",
+ "app.settings-areas-unavailable": "Areas are unavailable.",
+ "app.settings-areas-saved": "The area is saved."
 }

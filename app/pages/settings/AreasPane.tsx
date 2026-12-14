@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useState } from "react";
+
+import { api, ApiError } from "../../lib/api";
+
+// Settings, Areas (A60a, docs/briefs/a60a-areas-foundation.md): the company's service areas, for the Owner/Admin only (area.manage; the API
+// enforces it, and values.ts never lists the pane for another role). The design has no such pane, so it is built from the kit's own classes.
+// A null rule set is unknown (invariant 6): it reads "unknown", never a blank or a default.
+
+/** One area as GET /api/areas answers the Owner/Admin (server/areas.ts: AreaView and its rowCount). */
+export interface AreaItem {
+  id: string;
+  name: string;
+  state: string;
+  timeZone: string;
+  centre: { lon: number; lat: number };
+  zoom: number;
+  bbox: [number, number, number, number];
+  isDefault: boolean;
+  ruleSetKey: string | null;
+  revision: number;
+  rowCount?: number;
+}
+
+const FIELDS = ["name", "state", "timeZone", "lon", "lat", "zoom", "west", "south", "east", "north"] as const;
+type Field = (typeof FIELDS)[number];
+type Form = Record<Field, string>;
+const LABELS: Record<Field, string> = { name: "Name", state: "State", timeZone: "Time zone", lon: "Longitude", lat: "Latitude", zoom: "Zoom", west: "West", south: "South", east: "East", north: "North" };
+const BLANK: Form = { name: "", state: "", timeZone: "", lon: "", lat: "", zoom: "", west: "", south: "", east: "", north: "" };
+const formOf = (a: AreaItem): Form => ({ name: a.name, state: a.state, timeZone: a.timeZone, lon: String(a.centre.lon), lat: String(a.centre.lat), zoom: String(a.zoom), west: String(a.bbox[0]), south: String(a.bbox[1]), east: String(a.bbox[2]), north: String(a.bbox[3]) });
+
+const message = (e: unknown) => (e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.");
+
+/** The request body for a form, or the first field that is not a number. */
+function bodyOf(f: Form): { body: Record<string, unknown> } | { bad: Field } {
+  const n = (k: Field) => (f[k].trim() === "" ? Number.NaN : Number(f[k]));
+  for (const k of ["lon", "lat", "zoom", "west", "south", "east", "north"] as const) if (Number.isNaN(n(k))) return { bad: k };
+  return { body: { name: f.name.trim(), state: f.state.trim(), timeZone: f.timeZone.trim(), centre: { lon: n("lon"), lat: n("lat") }, zoom: n("zoom"), bbox: [n("west"), n("south"), n("east"), n("north")] } };
+}
+
+export function AreasPane({ online, toast }: { online: boolean; toast: (text: string) => void }) {
+  const [areas, setAreas] = useState<AreaItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  /** null: no form; "new": adding; an id: editing that area. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [form, setForm] = useState<Form>(BLANK);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setAreas((await api<{ areas: AreaItem[] }>("GET", "/api/areas")).areas);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const open = (a: AreaItem | null) => {
+    setEditing(a ? a.id : "new");
+    setForm(a ? formOf(a) : BLANK);
+    setErr("");
+  };
+  const close = () => {
+    setEditing(null);
+    setErr("");
+  };
+
+  const save = async () => {
+    if (busy || !online || !editing) return;
+    const out = bodyOf(form);
+    if ("bad" in out) return setErr(`${LABELS[out.bad]} is a number.`);
+    setBusy(true);
+    setErr("");
+    try {
+      if (editing === "new") await api("POST", "/api/areas", out.body);
+      else await api("PATCH", `/api/areas/${editing}`, { ...out.body, revision: areas?.find((a) => a.id === editing)?.revision });
+      close();
+      setNotice("");
+      await load();
+      toast("The area is saved.");
+    } catch (e) {
+      setErr(message(e));
+      if (e instanceof ApiError && e.code === "stale_revision") await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const makeDefault = (a: AreaItem) => {
+    if (!online) return setNotice("Saving needs a connection. Nothing was saved.");
+    setNotice("");
+    api("POST", `/api/areas/${a.id}/default`).then(load, (e) => setNotice(message(e)));
+  };
+  const remove = (a: AreaItem) => {
+    if (!online) return setNotice("Saving needs a connection. Nothing was saved.");
+    setNotice("");
+    api("DELETE", `/api/areas/${a.id}`).then(load, async (e) => {
+      setNotice(message(e));
+      await load();
+    });
+  };
+
+  return (
+    <section id="st-areas" data-testid="settings-areas" aria-label="Areas">
+      <p className="kit-p kit-muted">The areas this company works in. An area holds its map centre and zoom, its box, its time zone and the rule set its jobs follow.</p>
+      {failed ? <p className="pg-warn" role="alert">Areas are unavailable.</p> : null}
+      {notice ? <p className="pg-warn" role="alert" data-testid="settings-areas-notice">{notice}</p> : null}
+      {areas === null ? (
+        failed ? null : <p className="kit-p kit-muted">unknown</p>
+      ) : areas.length === 0 ? (
+        <p className="kit-p kit-muted">No area has been added yet.</p>
+      ) : (
+        <ul className="pg-rows" data-testid="settings-areas-list">
+          {areas.map((a) => (
+            <li key={a.id} data-area={a.name}>
+              <div className="pg-rl">
+                <span className="pg-rn">
+                  <b>{a.name}</b>
+                </span>
+                <span className="pg-rv">{a.isDefault ? <span className="pg-ns" data-testid="area-default">Default</span> : null}</span>
+              </div>
+              <dl className="kit-p kit-muted" style={{ margin: 0 }}>
+                <div><dt style={{ display: "inline" }}>State</dt>: <dd style={{ display: "inline", margin: 0 }}>{a.state}</dd></div>
+                <div><dt style={{ display: "inline" }}>Time zone</dt>: <dd style={{ display: "inline", margin: 0 }}>{a.timeZone}</dd></div>
+                <div><dt style={{ display: "inline" }}>Centre</dt>: <dd style={{ display: "inline", margin: 0 }}>{a.centre.lon}, {a.centre.lat}</dd></div>
+                <div><dt style={{ display: "inline" }}>Zoom</dt>: <dd style={{ display: "inline", margin: 0 }}>{a.zoom}</dd></div>
+                <div><dt style={{ display: "inline" }}>Box</dt>: <dd style={{ display: "inline", margin: 0 }}>{a.bbox.join(", ")}</dd></div>
+                <div><dt style={{ display: "inline" }}>Rule set</dt>: <dd style={{ display: "inline", margin: 0 }}>{a.ruleSetKey ?? "unknown"}</dd></div>
+              </dl>
+              <div className="kit-row">
+                <button type="button" className="kit-act sv-f" aria-label={`Edit ${a.name}`} onClick={() => open(a)}>Edit</button>
+                {a.isDefault ? null : (
+                  <button type="button" className="kit-act sv-f" aria-label={`Set ${a.name} as default`} disabled={!online} onClick={() => makeDefault(a)}>Set as default</button>
+                )}
+                {!a.isDefault && a.rowCount === 0 ? (
+                  <button type="button" className="kit-act sv-f" aria-label={`Delete ${a.name}`} disabled={!online} onClick={() => remove(a)}>Delete</button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing ? (
+        <form data-testid="settings-areas-form" aria-label={editing === "new" ? "Add an area" : "Edit an area"} onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <h3 className="kit-h3">{editing === "new" ? "Add an area" : "Edit an area"}</h3>
+          <div className="kit-grid">
+            {FIELDS.map((k) => (
+              <label key={k} className="sv-lab">
+                {LABELS[k]}
+                <input id={`area-f-${k}`} className="sv-fld sv-f" type="text" autoComplete="off" inputMode={k === "name" || k === "state" || k === "timeZone" ? "text" : "decimal"} value={form[k]} onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, [k]: v })); setErr(""); }} />
+              </label>
+            ))}
+          </div>
+          {err ? <p className="pg-warn" role="alert" data-testid="settings-areas-error">{err}</p> : null}
+          <div className="kit-row">
+            <button type="submit" className="kit-act sv-f" disabled={busy || !online}>{busy ? "Saving…" : "Save"}</button>
+            <button type="button" className="kit-act sv-f" onClick={close}>Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <div className="kit-row">
+          <button type="button" className="kit-act sv-f" onClick={() => open(null)}>Add an area</button>
+        </div>
+      )}
+    </section>
+  );
+}

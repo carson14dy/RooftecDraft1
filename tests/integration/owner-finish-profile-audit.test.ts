@@ -61,6 +61,17 @@ describe.skipIf(!hasDatabase)("Your profile: name limits and audit rows", () => 
     expect((await signIn(w, lone.email, lone.password)).status).toBe(200);
   });
 
+  it("with no session at all, Better Auth's own 401 answers (sign in again), not the audit refusal, and nothing changes", async () => {
+    const start = (await rows()).length;
+    const before = await nameOf();
+    const named = await call("", "/api/auth/update-user", { name: "No Session" });
+    expect(named.status).toBe(401);
+    const changed = await call("", "/api/auth/change-password", { currentPassword: pm.password, newPassword: "Another-new-password-2" });
+    expect(changed.status).toBe(401);
+    expect(await nameOf()).toBe(before);
+    expect(await rows()).toHaveLength(start);
+  });
+
   it("a good name change stores the trimmed name and writes exactly one audit row, before and after", async () => {
     const own = (await signIn(w, pm.email, pm.password)).cookie;
     const old = await nameOf();

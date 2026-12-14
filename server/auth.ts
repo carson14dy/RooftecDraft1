@@ -110,8 +110,10 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
         if (!options.auditPool || (ctx.path !== "/update-user" && ctx.path !== "/change-password") || !ctx.request) return;
         const found = await getSessionFromCtx(ctx).catch(() => null);
         const companyId = (found?.session as { activeCompanyId?: string | null } | undefined)?.activeCompanyId;
-        // No session, or one with no company: the change could not be audited, so it is refused rather than made unaudited.
-        if (!found || !companyId) {
+        // No session: Better Auth answers its own 401 (sign in again). A session with no company: the change could not be audited, so
+        // it is refused rather than made unaudited.
+        if (!found) return;
+        if (!companyId) {
           throw new APIError("FORBIDDEN", { code: "AUDIT_UNAVAILABLE", message: "This change cannot be recorded for your account, so it was not made. Sign in again and retry." });
         }
         profileChanges.set(ctx.request, { userId: found.user.id, companyId, oldName: found.user.name });

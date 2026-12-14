@@ -15,3 +15,8 @@ Brief: [docs/briefs/owner-finish-profile-audit.md](../briefs/owner-finish-profil
 
 ### Checks
 - `tests/integration/owner-finish-profile-audit.test.ts` (new, 5 tests), `profile-sign-in`, `table-guard`, `a16b-view-as`: pass on local PostgreSQL 16 + PostGIS.
+
+### Done-gate follow-up
+- A request with no session gets Better Auth's own 401 (sign in again); only a session with no active company gets the 403 refusal. Both are tested.
+- Every `audit_event` reader was checked: the Activity feed lists mapped tables only, the Dashboard's "worked on last" keeps project ids only, and the export copies the row as text.
+

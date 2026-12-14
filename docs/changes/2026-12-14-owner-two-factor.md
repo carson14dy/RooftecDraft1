@@ -36,6 +36,11 @@ An account without two-factor signs in exactly as before. No generated board, de
 - **Static checks.** `npm run typecheck` is clean. `npm test`: 6,106 tests passed. `words:check`, `secrets:check`, `licenses:check` and `constants:check` pass.
 - **Integration, local PostgreSQL 16:** 88 tests in 8 files pass: `two-factor` (7), `owner-only`, `a24-sign-in`, `table-guard`, `f12-db-logins`, `t12-schema`, `t4-auth-audit-tenancy` and `hotfix-invite-existing-account`.
 - **Reviewer.** Pass. Its NITs are fixed: a nested landmark, a rate-limit message that ended the challenge, `two-factor-off` in one transaction, the owner-only answer at the code step, and a stale comment.
+- **Production smoke, local** (built bundle, owner-only mode on, a browser):
+  - The Owner's Settings shows the "Two-factor sign-in" link.
+  - Turning it on shows the setup key and ten backup codes, and a first code finishes it.
+  - The next sign-in goes to `/sign-in/code`. A wrong code shows "That code is not right." The right code lands on `/`.
+  - `two-factor-off` from the bundle exits 1 for an unknown email, and for the Owner removes the record and clears the flag.
 - **CI.** The results are in the task record.
 
 ### Open items for Carson

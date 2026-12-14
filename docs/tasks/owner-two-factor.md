@@ -30,7 +30,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
   - The secret scan flagged two synthetic wrong passwords in the test. They are marked as allowed.
   - Two exact route-list tests (`paper-layout`, `client-bundle`) needed the new paper route.
 - **Reviewer.** Pass, with five NITs, all fixed.
-- **CI:** not measured yet. It runs after 237 merges and main is merged in.
+- **Production smoke (local build, browser).** Enrolling from Settings, the code step, a wrong code, the right code and `two-factor-off` from the bundle behave as written (change note).
+- **CI.** It runs on the head after 237 merged and main was merged in; it is green before this pull request is marked ready.
 
 ## Exit lines
 - G11 (stronger Owner/Admin verification): built as opt-in. Required or optional is still Carson's call (open item 2).

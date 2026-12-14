@@ -127,6 +127,107 @@ test("a City match keeps only its source id, and the Census point is stored as a
   expect(detail).toMatchObject({ city_source_id: "77001", location_source: "census_geocoder", location_label: "draft", lat: 43.5401, lng: -96.7401 });
 });
 
+// The property page on the new frame (owner-map part 1, 2026-12-14): /properties/:id opens in the office frame, and the Owner can read it and do
+// everything the old page let him do: add an entry, add another source, select a source (with a reason), add a structure and add a section.
+test.describe("the property page", () => {
+  const makeProperty = async (page: Page, addressLine: string) => {
+    const res = await page.request.post("/api/projects", {
+      data: {
+        idempotencyKey: randomUUID(),
+        workType: "replacement",
+        leadSource: "referral",
+        nextAction: "Inspect",
+        nextActionDue: "2026-11-12",
+        property: { addressLine, city: "Sioux Falls", lat: 43.541, lng: -96.731, locationSource: "manual_pin" },
+      },
+      headers: { origin: new URL(page.url()).origin },
+    });
+    expect(res.ok()).toBe(true);
+    return (await res.json()).project.property_id as string;
+  };
+
+  test("reads inside the office frame: roof age stays unknown, the way back is Maps, and a missing property says so", async ({ page }) => {
+    await signIn(page, 7);
+    const line = `400 Frame St ${Date.now()}`;
+    const id = await makeProperty(page, line);
+    await page.goto(`/properties/${id}`);
+    await expect(page.getByTestId("property-address")).toHaveText(line);
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Maps" })).toHaveAttribute("href", `/maps#property=${id}`);
+    await expect(page.getByText("Manual pin (entered)")).toBeVisible();
+    // The office frame is around it, not the old Cream screen.
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    await expect(page.locator(".canvas.property-page")).toHaveCount(0);
+    const age = page.getByLabel("Roof age and evidence");
+    await expect(age).toContainText("Unknown");
+    await expect(age).toContainText("No roof evidence on file");
+    expect(await age.innerText()).not.toMatch(/\b(19|20)\d{2}\b|\byears?\b/i);
+    await expect(page.getByText("No entries yet.")).toBeVisible();
+    await expect(page.getByText("A missing permit never means no work.").first()).toBeVisible();
+
+    await page.goto(`/properties/${randomUUID()}`);
+    await expect(page.getByRole("heading", { name: "Property unavailable" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Back to Maps" })).toHaveAttribute("href", "/maps");
+  });
+
+  test("the Owner adds an entry, adds another source, selects one with a reason, adds a structure and a section", async ({ page }) => {
+    await signIn(page, 8);
+    const id = await makeProperty(page, `500 Write Ave ${Date.now()}`);
+    await page.goto(`/properties/${id}`);
+
+    await page.getByText("+ Add an entry").click();
+    await page.getByLabel("Year", { exact: true }).fill("2009");
+    await page.getByLabel("Work", { exact: true }).fill("Reroof");
+    await page.getByLabel("Source", { exact: true }).fill("Homeowner statement");
+    await page.getByLabel("Source given by", { exact: true }).fill("Owner");
+    await page.getByLabel("Source says", { exact: true }).fill("2008");
+    await page.getByRole("button", { name: "Add entry" }).click();
+    const entry = page.getByTestId("history-entry");
+    await expect(entry).toHaveCount(1);
+    await expect(entry).toContainText("Reroof");
+    await expect(entry).toContainText("Homeowner statement");
+    // Roof age stays unknown, and says the entry is not confirmed.
+    await expect(page.getByLabel("Roof age and evidence")).toContainText("Entries are contractor-entered and not confirmed");
+
+    await entry.getByText("+ Add another source").click();
+    await entry.getByLabel("Another source: kind").fill("Rooftec inspection");
+    await entry.getByLabel("Given by", { exact: true }).fill("Crew lead");
+    await entry.getByLabel("What it says").fill("2009");
+    await entry.getByRole("button", { name: "Add source" }).click();
+    await expect(entry.getByText("Sources disagree")).toBeVisible();
+
+    // Selecting a source asks why, in a field on the page; nothing is sent without a reason.
+    await entry.getByText("Select this source").first().click();
+    // Each unselected source has its own closed form; only the one just opened is in play.
+    const picked = entry.locator("details[open]").filter({ has: page.getByRole("button", { name: "Select source" }) });
+    await picked.getByLabel("Why this source? Both stay on file.").fill("Receipt on file");
+    await picked.getByRole("button", { name: "Select source" }).click();
+    await expect(entry.getByText("Receipt on file")).toBeVisible();
+    await expect(entry.getByText("Selected", { exact: true })).toBeVisible();
+
+    await page.getByLabel("New structure").fill("Detached garage");
+    await page.getByLabel("Kind", { exact: true }).selectOption("detached_garage");
+    await page.getByRole("button", { name: "Add structure" }).click();
+    const garage = page.locator('[data-testid="structure"][data-structure="Detached garage"]');
+    await expect(garage).toBeVisible();
+    await expect(garage.getByText("No sections yet.")).toBeVisible();
+
+    await garage.getByText("+ Add a section").click();
+    await garage.getByLabel("Section name").fill("A · Garage");
+    await garage.getByLabel("Pitch, rise per 12").fill("6.00");
+    await garage.getByLabel("Stories").selectOption("2");
+    await garage.getByRole("button", { name: "Add section" }).click();
+    const line = garage.getByTestId("section-line");
+    await expect(line).toHaveCount(1);
+    await expect(line).toContainText("6.00/12");
+    await expect(line).toContainText("2 stories");
+    await expect(line).toContainText("layers not recorded");
+
+    await page.reload();
+    await expect(page.getByTestId("history-entry")).toHaveCount(1);
+    await expect(page.getByTestId("section-line")).toHaveCount(1);
+  });
+});
+
 // Software WebGL, so MapLibre starts here as it does on a phone: when WebGL is missing, MapLibre takes its class back
 // off and draws nothing. Each of these tests opens a browser of its own (launch options in test.use would force a new
 // worker), with its own client address, as behind the production proxy, so the sign-in rate limit never couples these

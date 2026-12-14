@@ -468,22 +468,18 @@ test("Crew on /map lands on /crew, with no office controls", async ({ browser })
   }
 });
 
+// owner-map part 1 (2026-12-14): the property page is on the office frame and draws no crew panel (crew is assigned on the job's Production tab).
+// What stays from the old crew-panel case: no "Open crew view" for the Owner, and the page fits its width.
 for (const viewport of VIEWPORTS.slice(0, 2)) {
-  test(`the project's crew panel at ${viewport.width} px: a card, and no "Open crew view" for the Owner (2026-12-14)`, async ({ browser }) => {
+  test(`the property page at ${viewport.width} px: no "Open crew view" for the Owner, and no sideways scroll`, async ({ browser }) => {
     const { ctx, page } = await signedIn(browser, owner, viewport.width === 1440 ? 41 : 42, viewport);
     try {
       await page.goto(`/properties/${propertyId}`);
-      const panel = page.locator(".project-crew").first();
-      await expect(panel).toBeVisible({ timeout: 20_000 });
-      // Carson, 2026-12-14: the Owner is not sent to the old crew phone, so the link is not drawn.
-      await expect(panel.getByRole("link", { name: /Open crew view/ })).toHaveCount(0);
-      await expect(panel.getByText("Cream Five Crew")).toBeVisible();
+      await expect(page.getByTestId("property-address")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByRole("link", { name: /Open crew view/ })).toHaveCount(0);
       await page.waitForTimeout(200);
-      const m = await layout(page, ".project-crew");
+      const m = await layout(page, ".kit-fr");
       expect(m.scrollWidth, `property page at ${viewport.width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
-      expect(m.small, `crew panel at ${viewport.width} px: controls under 48 px`).toEqual([]);
-      await panel.scrollIntoViewIfNeeded();
-      await shot(page, `5-projectcrew-${viewport.width}`);
     } finally {
       await ctx.close();
     }

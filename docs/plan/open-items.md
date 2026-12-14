@@ -538,6 +538,11 @@ Open items (for Carson unless noted):
 4. **The name's limits are the page's only (coordinator):** the page refuses an empty name or one over 100 characters, but Better Auth's `update-user` keeps any name it is sent directly. A server-side check is a `databaseHooks.user.update.before` in `server/auth.ts`, left out of this step (the brief keeps `server/auth.ts` as it is).
 5. **No audit row for a name or password change (Carson):** the auth tables have no audit trigger (`db/migrations/001_tenancy_auth_audit.sql:250-254`), so neither change is in `audit_event`; Better Auth sets only `updatedAt`. Adding one is a migration.
 
+## Owner reach: editing the lead's contact (2026-12-14)
+
+1. **Lead contact editing.** Carson, 2026-12-14: build with the recommended option; he may change it later. On the Lead page the Owner edits the customer's name, phone and email (`POST /api/projects/:id/contact`); a missing phone or email can be added; a value cannot be cleared here. The more protective consent rule: a changed or added phone or email goes back to no consent for that channel in the same update, and the page says consent must be recorded again. Do-not-contact and opt-outs are untouched, and a delivery queued to the old value fails its pre-send recheck.
+2. **The consent stamp after a reset (Carson):** migration 057's trigger cannot clear "who recorded it, when" from the app's role. After a reset the line reads "recorded by" the editor, now (when a yes was reset), or keeps the earlier stamp (when it was already no). Consent is "no" either way. Clearing the stamp needs a small trigger change (a migration), left for a lane that may add one.
+
 ## Owner reach: Pricebook Retire and the Document's Send (2026-12-14)
 
 1. **The Document page's Send** (A32 decision 9 held it). Carson, 2026-12-14: build with the recommended option; he may change it later. Send by email / by text takes the Owner to the job tab whose send sheet already sends that kind through the delivery engine at $0 (his own mail or text app opens with the document's signed link, and the send is recorded): a quote to the Quote tab, an agreement to the Agreement tab, an invoice, receipt or credit memo to the Payments tab. The page builds no message and no link of its own. The tabs do not open their send sheet from the address, so Carson presses the tab's own Send once there.

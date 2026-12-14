@@ -131,9 +131,8 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, job_number,
             inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by, sales_language,
-            deleted_at, deleted_by, delete_note,
+            deleted_at, deleted_by, delete_note, area_id, rule_set_key,
             coalesce((select pls.source_key from project_lead_source pls where pls.company_id = project.company_id and pls.project_id = project.id), lead_source::text) as lead_source_key
-            deleted_at, deleted_by, delete_note, area_id, rule_set_key
           from project order by created_at, id`,
   },
   { table: "project_contact", sql: "select id, company_id, project_id, contact_id, role, is_primary, created_at from project_contact order by created_at, id" },

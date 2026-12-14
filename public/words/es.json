@@ -7809,5 +7809,8 @@
  "app.the-new-password-needs-at-least-8-characters": "La contraseña nueva necesita al menos 8 caracteres.",
  "app.the-new-password-is-at-most-128-characters": "La contraseña nueva tiene como máximo 128 caracteres.",
  "app.the-two-new-passwords-do-not-match": "Las dos contraseñas nuevas no coinciden.",
- "app.your-change-is-saved": "Tu cambio quedó guardado."
+ "app.your-change-is-saved": "Tu cambio quedó guardado.",
+ "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
+ "app.x-lines-confirmed": "{1} líneas confirmadas.",
+ "app.x-line-confirmed": "{1} línea confirmada."
 }

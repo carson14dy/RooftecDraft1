@@ -110,7 +110,11 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
         if (!options.auditPool || (ctx.path !== "/update-user" && ctx.path !== "/change-password") || !ctx.request) return;
         const found = await getSessionFromCtx(ctx).catch(() => null);
         const companyId = (found?.session as { activeCompanyId?: string | null } | undefined)?.activeCompanyId;
-        if (found && companyId) profileChanges.set(ctx.request, { userId: found.user.id, companyId, oldName: found.user.name });
+        // No session, or one with no company: the change could not be audited, so it is refused rather than made unaudited.
+        if (!found || !companyId) {
+          throw new APIError("FORBIDDEN", { code: "AUDIT_UNAVAILABLE", message: "This change cannot be recorded for your account, so it was not made. Sign in again and retry." });
+        }
+        profileChanges.set(ctx.request, { userId: found.user.id, companyId, oldName: found.user.name });
       }),
       after: createAuthMiddleware(async (ctx) => {
         if (!options.auditPool || (ctx.path !== "/update-user" && ctx.path !== "/change-password") || !ctx.request) return;
@@ -121,9 +125,16 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
         if (named && body.name === undefined) return;
         const before = named ? { name: who.oldName } : null;
         const after = named ? { name: String(body.name).trim() } : { password: "changed", otherSessionsEnded: body.revokeOtherSessions === true };
-        await withTenant(options.auditPool, { companyId: who.companyId, userId: who.userId }, (c) =>
-          c.query("insert into audit_event (company_id, actor_user_id, action, table_name, record_id, before, after) values (app_company_id(), app_user_id(), 'update', 'auth_user', $1, $2, $3)", [who.userId, before, after]),
-        );
+        // Better Auth has already saved the change, so the two are not one transaction. A failed audit write is not swallowed: it is
+        // logged (the error only, never the request body) and rethrown, so the caller gets an error and the lost row is visible.
+        try {
+          await withTenant(options.auditPool, { companyId: who.companyId, userId: who.userId }, (c) =>
+            c.query("insert into audit_event (company_id, actor_user_id, action, table_name, record_id, before, after) values (app_company_id(), app_user_id(), 'update', 'auth_user', $1, $2, $3)", [who.userId, before, after]),
+          );
+        } catch (error) {
+          console.error(`profile audit row not written for user ${who.userId} (${ctx.path}); the change itself was saved: ${(error as Error).message}`);
+          throw error;
+        }
       }),
     },
     databaseHooks: {
@@ -131,7 +142,8 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
         update: {
           // Whoever calls update-user: a blank or over-long name is refused, and the trimmed name is what is stored.
           before: async (data) => {
-            if (data.name === undefined) return;
+            // Only an update that carries a name is checked; any other user update passes through untouched.
+            if (!("name" in data) || data.name === undefined) return;
             const checked = checkedName(data.name);
             if ("message" in checked) throw new APIError("BAD_REQUEST", { code: "NAME_INVALID", message: checked.message });
             return { data: { ...data, name: checked.name } };

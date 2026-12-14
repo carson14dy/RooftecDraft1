@@ -580,3 +580,4 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 
 1. **Audit rows and server limits.** Carson, 2026-12-14: build with the recommended option; he may change it later. A name or password change writes an audit row with no password material; the server checks the name's limits (1 to 100 characters after trimming). Closes items 4 and 5 of "Owner reach: your name and password in Settings".
 2. **An audit write that fails after the change (coordinator):** the change has already been saved by Better Auth, and the caller gets an error; the row is not silently lost. A command-line change (`server/cli.js`) writes no audit row.
+3. **Password reset by recovery (coordinator):** a password set through a recovery or reset route (owner-only PR 237) writes no audit row; only Settings' change does.

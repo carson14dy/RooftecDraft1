@@ -11,6 +11,9 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Effort, provider wait, user wait, wall clock | Not measured |
 | Cost | $0: no paid service, no package added. |
 
+## Tier and review
+Tier L (authentication and audit). It went to a builder before a plan-gate call. It was then reviewed: the reviewer pass gave two SHOULD-FIX findings (an update without a name must pass through untouched; a session with no company must be refused, not left unaudited), both fixed here. It goes to the done gate next.
+
 ## Checks and defects
 
 | Check | Result |

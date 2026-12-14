@@ -36,6 +36,31 @@ describe.skipIf(!hasDatabase)("Your profile: name limits and audit rows", () => 
     expect(await rows()).toHaveLength(0);
   });
 
+  it("an update that carries no name passes through untouched: no refusal, no name change, no audit row", async () => {
+    const own = (await signIn(w, pm.email, pm.password)).cookie;
+    const before = await nameOf();
+    const start = (await rows()).length;
+    const r = await call(own, "/api/auth/update-user", { image: "https://example.test/pat.png" });
+    expect(r.status).toBe(200);
+    expect(await nameOf()).toBe(before);
+    expect((await w.pool.query<{ image: string }>("select image from auth_user where id = $1", [pm.userId])).rows[0]!.image).toBe("https://example.test/pat.png");
+    expect(await rows()).toHaveLength(start);
+  });
+
+  it("a session with no company is refused on both routes, with a sentence, and nothing changes", async () => {
+    const lone = await w.addMember(w.companyA, "project_manager", "audit-lone@company-a.test");
+    const own = (await signIn(w, lone.email, lone.password)).cookie;
+    await w.pool.query(`update auth_session set "activeCompanyId" = null where "userId" = $1`, [lone.userId]);
+    const nameBefore = (await w.pool.query<{ name: string }>("select name from auth_user where id = $1", [lone.userId])).rows[0]!.name;
+    const named = await call(own, "/api/auth/update-user", { name: "Nobody Audited" });
+    expect(named.status).toBe(403);
+    expect(typeof named.body.message).toBe("string");
+    const changed = await call(own, "/api/auth/change-password", { currentPassword: lone.password, newPassword: "Another-new-password-1" });
+    expect(changed.status).toBe(403);
+    expect((await w.pool.query<{ name: string }>("select name from auth_user where id = $1", [lone.userId])).rows[0]!.name).toBe(nameBefore);
+    expect((await signIn(w, lone.email, lone.password)).status).toBe(200);
+  });
+
   it("a good name change stores the trimmed name and writes exactly one audit row, before and after", async () => {
     const own = (await signIn(w, pm.email, pm.password)).cookie;
     const old = await nameOf();

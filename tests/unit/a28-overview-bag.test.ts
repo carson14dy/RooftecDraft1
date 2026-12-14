@@ -361,11 +361,12 @@ describe("the frame on a real job", () => {
 
   it("offers Retire job… only to a role that holds the Pipeline's Full cell, never to the General contractor, and never on a retired job", () => {
     const labels = (b: Record<string, unknown>) => (b.kitFrMore as Array<{ label: string }>).map((m) => m.label);
-    expect(labels(bag())).toEqual(["Export this job", "Retire job…"]);
+    expect(labels(bag())).toEqual(["Export this job", "Import from Roof Layer Studio…", "Retire job…"]);
     expect(labels(bag({ role: "project_manager" }))).toEqual(["Retire job…"]);
     expect(labels(bag({ role: "project_manager", data: data({ mayManage: false }) }))).toEqual([]);
     expect(labels(bag({ role: "general_contractor" }))).toEqual([]);
     expect(labels(bag({ data: data({ head: { ...head, status: "retired" } }) }))).toEqual(["Export this job"]);
+    for (const role of ["project_manager", "estimator", "general_contractor"]) expect(labels(bag({ role: role as never })), role).not.toContain("Import from Roof Layer Studio…");
     expect(bag({ data: data({ head: { ...head, status: "retired" } }) }).kitFrTrack).toMatchObject([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { word: "Here now", fact: "retired" }]);
   });
 

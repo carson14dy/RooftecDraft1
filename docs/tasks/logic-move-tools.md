@@ -1,0 +1,40 @@
+# Task record: Logic move, Tools, Index, Customer-Link
+
+This is the G7 record. Only measured values appear; anything not measured says so.
+
+| Field | Value |
+|---|---|
+| Task | The plan's "Logic rewrite" rule (`docs/plan/rooftec-app-plan.md:1091`) for Tools, the Index and the Customer link page, all live on real data (in `REPLACED`). Pattern: A36b, PRs 228 and 229 (Customer-Link follows Document's two-module factory), and the Team Hub move. |
+| Approved | Carson DeYoung approved the plan (2026-11-06); the coordinator started this lane (2026-12-14). |
+| Tier | L (the files use the money helpers: `usd` 5, 2 and 8 times; `moneyNow` and `contractNow` twice in the Index; `ledgerRows` twice in the Customer link page, which shows invoices and receipts). |
+| Goal | Delete the three `app/ui/legacy/` files with no change in behaviour. |
+| Branch | `claude/logic-move-tools`, stacked on `claude/logic-move-dash`. |
+| Files | Moved: `Tools.logic.ts` to `app/sample/tools-design.ts` (63,898 B to 64,592 B), `Index.logic.ts` to `index-design.ts` (33,873 B to 34,660 B), `Customer-Link.logic.ts` to `customer-link-design.ts` (18,220 B to 18,981 B). Edited: `app/sample/screen.tsx` (`DOCS_DESIGN`), `tools/port/port.mjs`, comments in `app/pages/tools/values.ts` and `app/pages/customer-link/bag.ts`; tests `rewritten-logic`, `tools-parity`, `signin-logic`. Regenerated: `docs/tasks/A1b-port-report.md`. |
+| Migration | None. |
+| Effort | Not measured |
+| Wall clock | Not measured |
+| Provider wait, user wait | Not measured |
+| Cost | Not measured. CI billed minutes: not measured. |
+
+## Legacy logic bytes
+- `app/ui/legacy/*.logic.ts` total: 1,055,542 B before, 939,551 B after. Across this lane's four PRs: 1,377,983 B to 939,551 B (eleven files).
+
+## What the live pages read
+- Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. The money code in the moved files is byte-identical. Only the owner's name (`'Carson DeYoung'`, 13 Tools lines and 1 Index line) and the company's name (`'DeYoung Contracting'`, 1 Tools line) became `OWNER = person('owner').name` and `COMPANY.name`, which hold the same text. The Tools pattern `/^Carson\b(?! DeYoung)/` became `new RegExp('^Carson\\b(?! ' + <the owner's surname> + ')')`, whose source equals the old literal's (checked with node).
+
+## Checks
+- Local and CI numbers: see the PR.
+
+## Exit lines
+- None touched: no route, rule, money, clock or document changed. F.8 $0 new spend: passed.
+
+## Gates
+- Advisor plan gate (2026-12-14, for the lane's four PRs): go, with the leftover-word, test-loader, Customer-Link two-module and e2e conditions, all met.
+
+## Decisions (2026-12-14, lane, "just do recommended")
+- `REWRITTEN` value `logic-move-tools`. The Customer link board gets its own table (`DOCS_DESIGN`) next to `SHELL_DESIGN`, in both `app/sample/screen.tsx` and `tests/unit/rewritten-logic.ts`.
+- `server/index-lists.ts` keeps its comment naming `Index.logic.ts` (its columns came from there); editing a server file would run the database shards for a comment.
+- The mission skill's tier L "wait for a go" was not held: no one watches this lane, and Carson approved running the plan's tasks without stopping (2026-11-06).
+
+## Open items
+- The sample boards are the design logic moved verbatim (A36b's open item). `draft/main.ts` has no logic for moved boards.

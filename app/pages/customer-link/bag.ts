@@ -1,5 +1,5 @@
 // The customer link page's bag (A38 T2): every value the generated Customer-Link board (app/ui/generated/Customer-Link.tsx) reads, from the public answer (./data.ts).
-// Pure: no I/O, no clock, no sample data. The meaning of each key follows the design's logic (app/ui/legacy/Customer-Link.logic.ts, pageVals), read and not imported.
+// Pure: no I/O, no clock, no sample data. The meaning of each key follows the design's logic (once app/ui/legacy/Customer-Link.logic.ts, now the sample board's app/sample/customer-link-design.ts, pageVals), read and not imported.
 //
 // What this bag does that the design does not (docs/changes/2026-12-12-A38.md, the 2026-12-13 plan-gate lines):
 //   * The failure sentences are the old link page's own (the design's two-part form: a heading and a line). The page's own state "Opening your documents." is the busy heading.

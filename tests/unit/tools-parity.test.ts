@@ -7,18 +7,20 @@ import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
+import { rewrittenLogic } from "./rewritten-logic";
 
 // A21 T3: the Tools page's values builder gives the same Notes and Tasks keys, with the same item field names, as the design's own logic
 // (the Owner, a fresh story). The sample render stays on the design logic; this test keeps the two from drifting.
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Tools.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Tools.logic.ts");
+// The board's design logic moved to the sample build (logic move, 2026-12-14: app/sample/tools-design.ts); it stands on the shared shell logic.
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 async function design(tool: "cal" | "notes" | "tasks" | "inbox" | "stats", state: Record<string, unknown> = {}): Promise<Bag> {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Tools.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Tools.logic.ts"]!();
-  const host = new DcHost({ file: "Tools", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) });
+  const L = await rewrittenLogic("Tools", logics);
+  const host = new DcHost({ file: "Tools", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) });
   host.logic.state = { ...host.logic.state, pgTool: tool, ...state };
   if (host.logic.state.pgEv === "FIRST") host.logic.state = { ...host.logic.state, pgEv: (host.logic as unknown as { pgEvents(): { id: string }[] }).pgEvents()[0]!.id };
   const { bag, error } = host.bag();

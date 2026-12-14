@@ -22,6 +22,9 @@ import { sampleCanvassPhone } from "../../app/sample/canvass-phone-design";
 import { sampleDashboard } from "../../app/sample/dashboard-design";
 import { samplePipeline } from "../../app/sample/pipeline-design";
 import { sampleReports } from "../../app/sample/reports-design";
+import { sampleTools } from "../../app/sample/tools-design";
+import { sampleIndex } from "../../app/sample/index-design";
+import { sampleCustomerLink } from "../../app/sample/customer-link-design";
 import type { LogicClass } from "../../app/ui/dc";
 // @ts-expect-error the port tool is plain JavaScript
 import { REWRITTEN } from "../../tools/port/port.mjs";
@@ -44,6 +47,13 @@ const SHELL_DESIGN: Record<string, (shell: ShellModule) => LogicClass> = {
   "Artboard-brj7": sampleDashboard,
   Pipeline: samplePipeline,
   Reports: sampleReports,
+  Tools: sampleTools,
+  Index: sampleIndex,
+};
+
+/** Moved boards that stand on the shared shell logic and the design's document logic (logic moves, 2026-12-14). */
+const DOCS_DESIGN: Record<string, (shell: ShellModule, docs: DocsModule) => LogicClass> = {
+  "Customer-Link": sampleCustomerLink,
 };
 
 /** A board whose logic is the sample build's (tools/port REWRITTEN) and stands on the design's shared shell logic: every rewritten board but Sign in. */
@@ -59,6 +69,10 @@ export async function rewrittenLogic(name: string, logics: Record<string, () => 
     return sampleDocument(shell, (await logics["../../app/ui/legacy/_docs.logic.ts"]!()) as DocsModule);
   }
   if (Object.hasOwn(SHELL_DESIGN, name)) return SHELL_DESIGN[name]!((await logics["../../app/ui/legacy/_shell.logic.ts"]!()) as ShellModule);
+  if (Object.hasOwn(DOCS_DESIGN, name)) {
+    const shell = (await logics["../../app/ui/legacy/_shell.logic.ts"]!()) as ShellModule;
+    return DOCS_DESIGN[name]!(shell, (await logics["../../app/ui/legacy/_docs.logic.ts"]!()) as DocsModule);
+  }
   throw new Error(`no rewritten logic for ${name}`);
 }
 

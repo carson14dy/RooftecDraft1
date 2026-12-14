@@ -175,7 +175,8 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
     // Move one property into the spare area as the migration owner: the count sees it, and the database's own key holds as well.
     const { propertyId } = await newProject(w, w.ownerA, "3 Synthetic Area Way");
     await w.pool.query("update property set area_id = $2 where id = $1", [propertyId, spare.id]);
-    await expect(w.pool.query("delete from area where id = $1", [spare.id])).rejects.toMatchObject({ code: "23503" });
+    // ON DELETE RESTRICT: PostgreSQL 18 reports restrict_violation (23001), earlier versions foreign_key_violation (23503).
+    await expect(w.pool.query("delete from area where id = $1", [spare.id])).rejects.toMatchObject({ code: expect.stringMatching(/^23(001|503)$/) });
     const r = await w.request(w.ownerA, "DELETE", `/api/areas/${spare.id}`);
     expect(r.status).toBe(409);
     expect(r.body.error).toBe("area_in_use");

@@ -84,6 +84,11 @@ create function property_area_fill() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$
 begin
+  -- On an update, only a changed location or state is looked at again. The comparison lives here, not in the trigger's WHEN:
+  -- pg_restore re-creates triggers with an empty search_path, where a geometry comparison cannot find its operator.
+  if tg_op = 'UPDATE' and new.location::geometry is not distinct from old.location::geometry and new.state is not distinct from old.state then
+    return new;
+  end if;
   new.area_id := area_at(new.company_id, new.location::geometry, new.state);
   return new;
 end
@@ -92,8 +97,7 @@ create trigger area_fill before insert on property for each row when (new.area_i
 -- A property saved without a location (or a state) that is later located gets its area then. Only a null is filled: a tagged
 -- property never moves.
 create trigger area_fill_update before update on property for each row
-  when (old.area_id is null and new.area_id is null
-        and (new.location::geometry is distinct from old.location::geometry or new.state is distinct from old.state))
+  when (old.area_id is null and new.area_id is null)
   execute function property_area_fill();
 
 create function project_area_fill() returns trigger

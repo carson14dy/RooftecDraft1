@@ -311,11 +311,12 @@ import { SIGNED_DOCUMENT_KINDS } from "../../packages/domain/src/reports";
 import { documentTitle, type ListedKind } from "../../server/document-rows";
 
 describe("pilot records: the signed document kinds", () => {
-  it("are exactly the quote, agreement, change order, cancellation notice and execution record, each a kind of the document list", () => {
-    expect([...SIGNED_DOCUMENT_KINDS].sort()).toEqual(["agreement", "cancellation_notice", "change_order", "execution_record", "quote"]);
+  // Carson, 2026-12-14: build with the recommended option (the certificate and the warranty count); he may change it later.
+  it("are exactly the quote, agreement, change order, cancellation notice, execution record, certificate and warranty, each a kind of the document list", () => {
+    expect([...SIGNED_DOCUMENT_KINDS].sort()).toEqual(["agreement", "cancellation_notice", "certificate", "change_order", "execution_record", "quote", "warranty"]);
     for (const kind of SIGNED_DOCUMENT_KINDS) expect(documentTitle(kind as ListedKind), kind).toBeTruthy();
   });
-  it("leave out uploaded files, internal prints, payment papers, the certificate and the warranty", () => {
-    for (const kind of ["job_file", "work_order", "pick_list", "inspection_report", "invoice", "receipt", "credit_memo", "certificate", "warranty"]) expect(SIGNED_DOCUMENT_KINDS, kind).not.toContain(kind);
+  it("leave out uploaded files, internal prints and payment papers", () => {
+    for (const kind of ["job_file", "work_order", "pick_list", "inspection_report", "invoice", "receipt", "credit_memo"]) expect(SIGNED_DOCUMENT_KINDS, kind).not.toContain(kind);
   });
 });

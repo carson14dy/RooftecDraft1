@@ -1,6 +1,6 @@
 // Tools, Notes and Tasks (A21): the values the generated board's Page(v) and PageAfter(v) read for the tab strip, the Notes panel and
 // the Tasks panel, built from the server's own answers. A pure builder: no request, no hook, no DOM, no clock. The route fetches the
-// data and supplies the actions; the sample build keeps drawing from app/ui/legacy/Tools.logic.ts, and nothing here reads that file's
+// data and supplies the actions; the sample build keeps drawing from app/sample/tools-design.ts (once app/ui/legacy/Tools.logic.ts), and nothing here reads that file's
 // sample rows. Key names and item shapes follow that file's pageVals (copied here, not imported); tests/unit/tools-parity.test.ts keeps
 // the two from drifting.
 //

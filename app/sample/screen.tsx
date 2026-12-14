@@ -149,6 +149,13 @@ const SHELL_DESIGN: Record<string, () => Promise<(shell: ShellModule) => LogicCl
   "Artboard-brj7": () => import("./dashboard-design").then((m) => m.sampleDashboard),
   Pipeline: () => import("./pipeline-design").then((m) => m.samplePipeline),
   Reports: () => import("./reports-design").then((m) => m.sampleReports),
+  Tools: () => import("./tools-design").then((m) => m.sampleTools),
+  Index: () => import("./index-design").then((m) => m.sampleIndex),
+};
+
+/** Moved boards that stand on the shared shell logic and the design's document logic (logic moves, 2026-12-14). */
+const DOCS_DESIGN: Record<string, () => Promise<(shell: ShellModule, docs: DocsModule) => LogicClass>> = {
+  "Customer-Link": () => import("./customer-link-design").then((m) => m.sampleCustomerLink),
 };
 
 /**
@@ -187,6 +194,16 @@ async function logicFor(file: string): Promise<LogicModule> {
     // Logic moves (2026-12-14): the design's own logic for the board, relocated to ./<board>-design.ts on A36b's pattern. It stands on the shared shell logic, loaded here.
     const [shell, make] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, moved()]);
     return { default: make(shell) };
+  }
+  const movedDocs = DOCS_DESIGN[file];
+  if (movedDocs) {
+    // Logic moves (2026-12-14): as above, for a board that extends the design's document logic, loaded here too.
+    const [shell, docs, make] = await Promise.all([
+      load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>,
+      load(logics, "../ui/legacy/_docs.logic.ts") as unknown as Promise<DocsModule>,
+      movedDocs(),
+    ]);
+    return { default: make(shell, docs) };
   }
   return load(logics, `../ui/legacy/${file}.logic.ts`);
 }

@@ -39,7 +39,7 @@ const frame = (v: Bag) => strip(renderToStaticMarkup(createElement(Fragment, nul
 async function load(name: string) {
   vi.resetModules();
   const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
-  // A board whose logic was rewritten (tools/port REWRITTEN; Settings in A50b, the job-tab boards since) mounts the sample build's class, which stands on the design's shared shell logic.
+  // Settings' logic was rewritten (tools/port REWRITTEN, A50b): the sample build's class stands on the design's shared shell logic.
   const L = await boardLogic(name, logics);
   return { s, L };
 }

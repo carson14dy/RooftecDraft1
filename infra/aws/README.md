@@ -291,8 +291,22 @@ There is no public sign-up. In the server's terminal, once:
 cd /opt/siouxfallsapp/deploy && docker compose exec app node server/cli.js bootstrap --company "DeYoung Technologies LLC" --email YOUR_EMAIL --name "YOUR NAME"
 ```
 
-It prints a one-time token, valid for 24 hours. Use it on the app's set-password screen. Everyone else is invited from
-inside the app by an Owner/Admin.
+It prints a one-time token, valid for 24 hours. Use it on the app's set-password screen (`/set-password?token=…`).
+
+The app runs in owner-only mode: `ROOFTEC_OWNER_ONLY` is `on` in `deploy/docker-compose.yml` (Carson, 2026-12-14). Only the Owner signs in.
+Adding people and adding companies are off, and any other member sees "Access ended". To let the team in later, set
+`ROOFTEC_OWNER_ONLY=off` in `deploy/.env` and restart the app (`docker compose up -d app`).
+
+### Forgot the Owner password
+
+There is no email reset, so recovery runs on the server:
+
+```bash
+cd /opt/siouxfallsapp/deploy && docker compose exec app node server/cli.js reset-password --email YOUR_EMAIL
+```
+
+It prints a new one-time token, valid for 24 hours. Open `https://app.rooftecstudio.com/set-password?token=THE_TOKEN` and choose a new
+password. A new token cancels any earlier one. Setting the password signs out every device signed in to that account.
 
 ## Step 12: Backups
 

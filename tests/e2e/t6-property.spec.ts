@@ -144,7 +144,8 @@ test("a City match keeps only its source id, and the Census point is stored as a
   await page.goto("/maps?new=lead");
   const dialog = page.getByRole("dialog", { name: "New lead" });
   await dialog.locator("#kit-f-addr").fill(line);
-  await dialog.getByRole("list", { name: "Address matches" }).getByRole("button", { name: new RegExp(line) }).first().click();
+  // The City record's own row ("…, Sioux Falls"), not "Use “…” as typed", which is listed first while the search is still out.
+  await dialog.getByRole("list", { name: "Address matches" }).getByRole("button", { name: new RegExp(`^${line}, Sioux Falls`) }).click();
   await dialog.locator("#kit-f-source").selectOption("referral");
   await dialog.locator("#kit-f-next").fill("Call the customer");
   await dialog.locator("#kit-f-due").fill("tomorrow");

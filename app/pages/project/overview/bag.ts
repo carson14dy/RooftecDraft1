@@ -1,6 +1,6 @@
 // The Overview's page bag (A28): every value the generated page (app/ui/generated/_pages/Survey2-Project.tsx, PageBody and PageAfter, and the
 // project frame it draws first) reads, from the job's own data. Pure: no I/O, no clock of its own, no design logic and no sample data. The
-// meaning of each key follows the design's logic (app/ui/legacy/Survey2-Project.logic.ts, pageVals), read and not imported; only its data-driven
+// meaning of each key follows the design's logic (once app/ui/legacy/Survey2-Project.logic.ts, now the sample board's app/sample/overview-design.ts, pageVals), read and not imported; only its data-driven
 // paths are here:
 //   * `pgShow` is always false (it is the design's drawn sample job); `pgRich` is true, `pgCompact` is true on the Summary tab, `pgOther` is false.
 //   * Claim details are A34's (`pgClaimOn` false); messages and draft replies are A44a's, so the activity feed holds the job's history rows only.

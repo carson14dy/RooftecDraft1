@@ -6,23 +6,24 @@ import { leadBag, NO_ACTIONS, NO_UI, type LeadHead, type MayV } from "../../app/
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
+import { rewrittenLogic } from "./rewritten-logic";
 
 // A29 T2: the Project-Lead bag, fed the response the engine gives for the design's sample lead, gives the same page keys as the design's own logic
-// (app/ui/legacy/Project-Lead.logic.ts) for the Owner, the Project manager, Gabe (Sales, his job), Eli (Sales, not his job) and Jaran (General contractor), on P-1045,
+// (the sample board's app/sample/lead-design.ts, once app/ui/legacy/Project-Lead.logic.ts) for the Owner, the Project manager, Gabe (Sales, his job), Eli (Sales, not his job) and Jaran (General contractor), on P-1045,
 // and for the first-use panel (P-1046, no call, no visit). The sample render stays on the design logic; this test keeps the production page bag and the design from drifting.
 //
 // What the live data cannot say, or what the brief holds (docs/briefs/a29-lead-screen.md, decisions 1 and 5 to 8), is listed in DIFFERENCES with the reason. Every key
 // the page reads is accounted for (the last test): compared, listed in DIFFERENCES, a sheet key (the sheets are closed in T2), a function, or a shell or frame key.
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Project-Lead.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Project-Lead.logic.ts");
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 type Who = "owner" | "pm" | "sales-gabe" | "sales-eli" | "gc";
 async function design(who: Who, job: string, panelState = "ready") {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Project-Lead.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Project-Lead.logic.ts"]!();
-  const host = new DcHost({ file: "Project-Lead", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: who, panelState }) });
+  const L = await rewrittenLogic("Project-Lead", logics);
+  const host = new DcHost({ file: "Project-Lead", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs: who, panelState }) });
   host.logic.state = { ...host.logic.state, kitJob: job };
   const { bag, error } = host.bag();
   expect(error, "renderVals").toBeNull();

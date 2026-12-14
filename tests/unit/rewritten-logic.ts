@@ -9,6 +9,9 @@ import { sampleDocument, type DocsModule } from "../../app/sample/document-desig
 import { sampleTeamHub } from "../../app/sample/teamhub-design";
 import { sampleTeamHubCustomers } from "../../app/sample/teamhub-customers-design";
 import { sampleCustomerDrawer } from "../../app/sample/customer-drawer-design";
+import { sampleOverview } from "../../app/sample/overview-design";
+import { sampleLead } from "../../app/sample/lead-design";
+import { sampleMeasure } from "../../app/sample/measure-design";
 import type { LogicClass } from "../../app/ui/dc";
 // @ts-expect-error the port tool is plain JavaScript
 import { REWRITTEN } from "../../tools/port/port.mjs";
@@ -18,6 +21,9 @@ const SHELL_DESIGN: Record<string, (shell: ShellModule) => LogicClass> = {
   TeamHub: sampleTeamHub,
   "TeamHub-Customers": sampleTeamHubCustomers,
   CustomerDrawer: sampleCustomerDrawer,
+  "Survey2-Project": sampleOverview,
+  "Project-Lead": sampleLead,
+  "Project-Measure": sampleMeasure,
 };
 
 /** A board whose logic is the sample build's (tools/port REWRITTEN) and stands on the design's shared shell logic: every rewritten board but Sign in. */

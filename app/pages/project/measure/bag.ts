@@ -1,6 +1,6 @@
 // The Measure tab's page bag (A30): every value the generated page (app/ui/generated/_pages/Project-Measure.tsx, PageBody and PageAfter, and the project frame it
 // draws first) reads, from the job's own data. Pure: no I/O, no clock of its own, no design logic and no sample data. The meaning of each key follows the
-// design's logic (app/ui/legacy/Project-Measure.logic.ts, pageVals), read and not imported; tests/unit/a30-measure-parity.test.ts holds the two together.
+// design's logic (once app/ui/legacy/Project-Measure.logic.ts, now the sample board's app/sample/measure-design.ts, pageVals), read and not imported; tests/unit/a30-measure-parity.test.ts holds the two together.
 //
 // What this bag does that the design does not:
 //   * It never computes or adds money. A price, a total and a materials total are the server's strings; a price the server leaves out is a column that is

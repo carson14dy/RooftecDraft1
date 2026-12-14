@@ -136,6 +136,9 @@ const SHELL_DESIGN: Record<string, () => Promise<(shell: ShellModule) => LogicCl
   TeamHub: () => import("./teamhub-design").then((m) => m.sampleTeamHub),
   "TeamHub-Customers": () => import("./teamhub-customers-design").then((m) => m.sampleTeamHubCustomers),
   CustomerDrawer: () => import("./customer-drawer-design").then((m) => m.sampleCustomerDrawer),
+  "Survey2-Project": () => import("./overview-design").then((m) => m.sampleOverview),
+  "Project-Lead": () => import("./lead-design").then((m) => m.sampleLead),
+  "Project-Measure": () => import("./measure-design").then((m) => m.sampleMeasure),
 };
 
 /**

@@ -1,6 +1,6 @@
 // The Measure page's sheets (A30 T4a): what the board's popups (PG-SEC, PG-COR, PG-RET, PG-STR, PG-EDGE and the row menu PG-RM) read, and what Save does,
 // from the job's own data. Pure: no I/O of its own (a save is a function of an injected `fetch`, ./writes-measure.ts), no clock, no design logic imported (the
-// meaning of each key follows app/ui/legacy/Project-Measure.logic.ts pgSheetVals, read and not imported).
+// meaning of each key follows the sample board's app/sample/measure-design.ts, once app/ui/legacy/Project-Measure.logic.ts, pgSheetVals, read and not imported).
 //
 // A sheet never accepts a field the server drops (decision 5, docs/briefs/a30-measure-screen.md). What the board draws and the server has no place for:
 //   * Note (a section's free note, "Source note" on the Add section sheet): no column and no server field. Its input is drawn and reads blank; typing in it changes nothing.

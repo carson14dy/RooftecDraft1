@@ -7,9 +7,10 @@ import type { JobHead } from "../../app/pages/project/overview/data";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
+import { rewrittenLogic } from "./rewritten-logic";
 
 // A30 T2: the Measure bag, fed an inspection response equal to the design's sample jobs, gives the same page keys as the design's own logic
-// (app/ui/legacy/Project-Measure.logic.ts) for the Owner, Gabe (Sales on his own job), Eli (Sales, not his job) and Jaran (General contractor). The sample
+// (the sample board's app/sample/measure-design.ts, once app/ui/legacy/Project-Measure.logic.ts) for the Owner, Gabe (Sales on his own job), Eli (Sales, not his job) and Jaran (General contractor). The sample
 // render stays on the design logic; this test is what keeps the production page bag and the design from drifting.
 //
 // What the live data cannot say (the design reads it from its own registry, or computes money the client must not) is listed in DIFFERENCES with the
@@ -17,14 +18,14 @@ import type { Bag } from "../../app/ui/runtime";
 // sheets are closed in T2), a function, or a shell or frame key.
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Project-Measure.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Project-Measure.logic.ts");
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 type Who = "owner" | "sales-gabe" | "sales-eli" | "gc";
 async function design(who: Who, job: string, panelState = "ready") {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Project-Measure.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Project-Measure.logic.ts"]!();
-  const host = new DcHost({ file: "Project-Measure", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: who, panelState }) });
+  const L = await rewrittenLogic("Project-Measure", logics);
+  const host = new DcHost({ file: "Project-Measure", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs: who, panelState }) });
   host.logic.state = { ...host.logic.state, kitJob: job };
   const { bag, error } = host.bag();
   expect(error, "renderVals").toBeNull();

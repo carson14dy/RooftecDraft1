@@ -45,6 +45,8 @@ export interface QuoteVersionHead {
   stateReason: string | null;
   withdrawn: boolean;
   superseded: boolean;
+  /** Advisory: the version no longer matches the live measurements, prices or products. Null for a version that gets no flag; absent on a mutation's reply. */
+  outOfDate?: { known: true; value: boolean; reasons: string[] } | null;
   expired: MaybeView<boolean>;
   pricing: { mode: PricingMode; basis: "cash" | "insurance" | null };
   total?: MaybeView<string>;

@@ -511,6 +511,35 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
     });
     afterAll(async () => w?.close());
 
+    it("flags a draft or approved version out of date after a section is measured again, and reads null once it is accepted", async () => {
+      const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+      const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+      const read = async () => (await w.request(w.ownerA, "GET", `/api/quote-versions/${v.version.id}`)).body.version.outOfDate;
+      const listed = async () => (await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/quote`)).body.versions[0].outOfDate;
+      expect(await read()).toEqual({ known: true, value: false, reasons: [] });
+      expect(await listed()).toEqual({ known: true, value: false, reasons: [] });
+      const again = await w.request(w.ownerA, "POST", `/api/projects/${built.projectId}/measurements`, {
+        sectionId: Object.values(built.sections)[0],
+        kind: "roof_area",
+        value: "2600",
+        method: "sloped_area_on_roof",
+        source: "synthetic tape on the roof, measured again",
+      });
+      expect(again.status, JSON.stringify(again.body)).toBe(201);
+      expect(await read()).toEqual({ known: true, value: true, reasons: ["measurements"] });
+      expect(await listed()).toEqual({ known: true, value: true, reasons: ["measurements"] });
+      // The stored version is untouched (invariant 2): the flag is read, never written.
+      const stored = await w.pool.query("select snapshot_sha256 from estimate_version where id = $1", [v.version.id]);
+      expect(stored.rows[0].snapshot_sha256).toBe(v.version.snapshotSha256);
+      // Approved is still flagged; accepted gets no flag.
+      await approved(w, w.ownerA, v.version.id);
+      expect((await read()).value).toBe(true);
+      const ok = await accept(w, w.ownerA, v.version.id);
+      expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+      expect(await read()).toBeNull();
+      expect(await listed()).toBeNull();
+    });
+
     it("answers 409 expired once the company's local day is past valid_until, and accepts while it is not", async () => {
       const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
       const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });

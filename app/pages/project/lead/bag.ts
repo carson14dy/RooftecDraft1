@@ -1,6 +1,6 @@
 // The Project-Lead page's bag (A29): every value the generated page (app/ui/generated/_pages/Project-Lead.tsx, PageBody and PageAfter, and the project frame it
 // draws first) reads, from the job's own data. Pure: no I/O, no clock of its own, no design logic and no sample data. The meaning of each key follows the
-// design's logic (app/ui/legacy/Project-Lead.logic.ts, pageVals), read and not imported; tests/unit/a29-lead-parity.test.ts holds the two together.
+// design's logic (once app/ui/legacy/Project-Lead.logic.ts, now the sample board's app/sample/lead-design.ts, pageVals), read and not imported; tests/unit/a29-lead-parity.test.ts holds the two together.
 //
 // What this bag does that the design does not:
 //   * What a person may do comes from the server's `may` block (GET /projects/:id), never from the role here. With no `may` every control is off.

@@ -1,6 +1,6 @@
 // The Lead page's sheets (A29 T3, T4): what the board's popups PG-CONF (confirm the visit), PG-CONS (consent for a channel), PG-LF (Lead from) and PG-LANG (Sales
 // language) read, and what Save does, from the job's own data. Pure: no I/O of its own (a save is a function of an injected `fetch`, ./writes.ts), no clock and no
-// design logic imported (the meaning of each key follows app/ui/legacy/Project-Lead.logic.ts pgSheetVals, read and not imported).
+// design logic imported (the meaning of each key follows the sample board's app/sample/lead-design.ts, once app/ui/legacy/Project-Lead.logic.ts, pgSheetVals, read and not imported).
 //
 // A sheet never accepts a field the server drops:
 //   * Confirm the visit: the server keeps one note, so "How they confirmed" leads it ("By text: ...").

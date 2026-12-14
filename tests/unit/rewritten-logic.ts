@@ -5,6 +5,11 @@ import { sampleSettings, type ShellModule } from "../../app/sample/settings-clie
 import { sampleProduction } from "../../app/sample/production-design";
 import { sampleAgreement } from "../../app/sample/agreement-design";
 import { sampleDocument, type DocsModule } from "../../app/sample/document-design";
+import { sampleOverview } from "../../app/sample/overview-design";
+import { sampleLead } from "../../app/sample/lead-design";
+import { sampleMeasure } from "../../app/sample/measure-design";
+// @ts-expect-error the port tool is plain JavaScript
+import { REWRITTEN } from "../../tools/port/port.mjs";
 import type { LogicClass } from "../../app/ui/dc";
 
 export async function rewrittenLogic(name: string, logics: Record<string, () => Promise<unknown>>): Promise<LogicClass> {
@@ -16,5 +21,17 @@ export async function rewrittenLogic(name: string, logics: Record<string, () => 
     const shell = (await logics["../../app/ui/legacy/_shell.logic.ts"]!()) as ShellModule;
     return sampleDocument(shell, (await logics["../../app/ui/legacy/_docs.logic.ts"]!()) as DocsModule);
   }
+  // Logic move (2026-12-14): the design's own logic for the job-tab boards, relocated to app/sample/<tab>-design.ts; each stands on the shared shell logic.
+  const onShell: Record<string, (shell: ShellModule) => LogicClass> = { "Survey2-Project": sampleOverview, "Project-Lead": sampleLead, "Project-Measure": sampleMeasure };
+  if (onShell[name]) return onShell[name]((await logics["../../app/ui/legacy/_shell.logic.ts"]!()) as ShellModule);
   throw new Error(`no rewritten logic for ${name}`);
+}
+
+/** Whether the sample build mounts a rewritten module for the board (tools/port REWRITTEN) instead of its design logic in app/ui/legacy/. */
+export const isRewritten = (name: string): boolean => Object.hasOwn(REWRITTEN, name);
+
+/** A board's logic as the sample build mounts it: its rewritten module (tools/port REWRITTEN) or its design logic in app/ui/legacy/. */
+export async function boardLogic(name: string, logics: Record<string, () => Promise<unknown>>): Promise<LogicClass> {
+  if (Object.hasOwn(REWRITTEN, name)) return rewrittenLogic(name, logics);
+  return ((await logics[`../../app/ui/legacy/${name}.logic.ts`]!()) as { default: LogicClass }).default;
 }

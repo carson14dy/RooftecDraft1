@@ -162,8 +162,21 @@ async function logicFor(file: string): Promise<LogicModule> {
     ]);
     return { default: sampleDocument(shell, docs) };
   }
+  const onShell = SHELL_BOARDS[file];
+  if (onShell) {
+    // Logic move (2026-12-14): the design's own logic for the job-tab boards, relocated to ./<tab>-design.ts on A36b's pattern. Each stands on the shared shell logic, loaded here.
+    const [shell, make] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, onShell()]);
+    return { default: make(shell) };
+  }
   return load(logics, `../ui/legacy/${file}.logic.ts`);
 }
+
+/** The boards whose design logic moved to the sample build (tools/port REWRITTEN) and stands on the shared shell logic alone: the module's builder, loaded on demand. */
+const SHELL_BOARDS: Record<string, () => Promise<(shell: ShellModule) => LogicModule["default"]>> = {
+  "Survey2-Project": async () => (await import("./overview-design")).sampleOverview,
+  "Project-Lead": async () => (await import("./lead-design")).sampleLead,
+  "Project-Measure": async () => (await import("./measure-design")).sampleMeasure,
+};
 
 async function start(el: HTMLElement, routePath: string, routeFile: string, params: Record<string, string | undefined>): Promise<void> {
   wire();

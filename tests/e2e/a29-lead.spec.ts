@@ -243,18 +243,6 @@ test("New lead (P-15): the duplicate warning shows while typing, a double Create
   }
 });
 
-test("the old shell's + Project opens the New lead sheet through the Pipeline", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 8);
-  try {
-    await page.goto("/planned/aerial");
-    await page.getByRole("link", { name: "+ Project" }).filter({ visible: true }).click();
-    await expect(page.getByRole("dialog", { name: "New lead" })).toBeVisible();
-    await expect(page).toHaveURL(/\/pipeline$/);
-  } finally {
-    await ctx.close();
-  }
-});
-
 test("New lead opens on the page the person is on (/maps?new=lead) with the building's point placed, and drops the question but keeps the hash", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 9);
   try {

@@ -8,7 +8,8 @@ import { strFromU8, unzipSync } from "fflate";
 import { clientFor } from "./addresses";
 
 // T9 (FX13, A11/S45): Owner/Admin is told when backups are missing, and downloads the records export with the
-// photo originals from the sidebar; the zip opens without Rooftec. Needs DATABASE_URL.
+// photo originals; the zip opens without Rooftec. The notice is on Settings > Data and backups; the export button is on Reports > Exports
+// (the old sidebar's note and button went with the old office shell, 2026-12-14). Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 const client = clientFor("t9-export")(1); // its own sign-in rate-limit bucket (see tests/e2e/addresses.ts)
@@ -27,7 +28,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   await anon.dispose();
 });
 
-test("the Owner sees the backup notice and downloads the records with the photo originals", async ({ browser }) => {
+test("the Owner sees the backup notice on Settings and downloads the records with the photo originals from Reports", async ({ browser }) => {
   const ctx = await browser.newContext({ extraHTTPHeaders: client, acceptDownloads: true });
   try {
     const page = await ctx.newPage();
@@ -36,13 +37,12 @@ test("the Owner sees the backup notice and downloads the records with the photo 
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    // A26: the Owner/Admin signs in to the Dashboard at /; the backup note is in the old shell (any old page: /planned/aerial).
+    // A26: the Owner/Admin signs in to the Dashboard at /; the backup notice is on Settings, in Data and backups (A49).
     await expect(page).toHaveURL(/:\d+\/$/);
-    // A27a: the Pipeline is in the office shell, which does not carry the backup note or the export button yet; a Planned page is still under the old shell (the old map is retired).
-    await page.goto("/planned/aerial");
+    await page.goto("/settings/st-backup");
     // No backup has run on this test server: the Owner is told, and that photos stay on the phones.
-    await expect(page.getByTestId("backup-note")).toContainText("No backup has run on this server yet");
-    await expect(page.getByTestId("backup-note")).toContainText("Photos stay on the crew phones");
+    await expect(page.getByTestId("settings-backup-note")).toContainText("No backup has run on this server yet");
+    await expect(page.getByTestId("settings-backup-note")).toContainText("Photos stay on the crew phones");
 
     // A Project with one synthetic photo.
     const origin = new URL(page.url()).origin;
@@ -58,7 +58,10 @@ test("the Owner sees the backup notice and downloads the records with the photo 
     const up = await page.request.put(`/api/photos/${photoId}/content`, { headers: { origin, "content-type": "application/octet-stream", "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` }, data: bytes });
     expect((await up.json()).state).toBe("synced");
 
-    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export records and photos" }).click()]);
+    // The records export is on Reports > Exports (A48b); its first part holds the photo original.
+    await page.goto("/reports#exports");
+    await expect(page.getByRole("heading", { name: "Exports", level: 2 })).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export records and photos…" }).click()]);
     expect(download.suggestedFilename()).toMatch(/^rooftec-export-e2e-export-roofing-\d{4}-\d{2}-\d{2}\.zip$/);
     const files = unzipSync(new Uint8Array(readFileSync((await download.path())!)));
     const manifest = JSON.parse(strFromU8(files["manifest.json"]!));

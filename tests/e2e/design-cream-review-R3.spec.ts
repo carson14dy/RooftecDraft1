@@ -183,28 +183,6 @@ test("F23: the job page's panels carry the page's one h1 (A28: the Overview's pe
   }
 });
 
-test("the Planned page's back link leads to the role's home (final check, 2026-11-08)", async ({ browser }) => {
-  // An Estimator is refused on /pipeline, so "Back to Pipeline" would send them to a locked panel.
-  for (const [who, n, href, name] of [
-    [estimator, 14, "/maps", "Back to Maps"],
-    [owner, 15, "/pipeline", "Back to Pipeline"],
-test("F26: the source-down panel names the source and says what failed in its message", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 13);
-  try {
-    await page.route("https://tiles.openfreemap.org/planet", (r) => r.abort()); // the built-in style's tile source (its TileJSON) cannot be reached
-    await page.goto("/map");
-    const down = page.locator(".map-down");
-    await expect(down.getByRole("heading", { name: "Source unavailable" })).toBeVisible({ timeout: 20000 });
-    await expect(down.locator(".state-message")).toHaveText("Map preview unavailable");
-    const detail = down.locator(".map-down-detail");
-    await expect(detail).toContainText("The property list still works");
-    expect(await detail.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
-    await shot(page, "R3-map-down-1440");
-  } finally {
-    await ctx.close();
-  }
-});
-
 test("an old Planned address goes to its live page, or the 404 page with a way home (2026-12-14)", async ({ browser }) => {
   // The Planned page is gone: Aerial leads to Maps; an item no table row names is the 404 page, whose link leads to the Dashboard for every role.
   for (const [who, n] of [

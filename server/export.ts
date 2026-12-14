@@ -41,6 +41,11 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revoked_at, revision, created_at, updated_at, language, team_id, is_owner
           from membership order by created_at`,
   },
+  // Service areas (A60a, migration 180): the company's own list, with each box as GeoJSON. data_region is a global list and is not exported.
+  {
+    table: "area",
+    sql: `select id, company_id, name, state, country, time_zone, centre_lon, centre_lat, zoom, st_asgeojson(bbox, 6) as bbox, is_default, rule_set_key, data_region_key, revision, created_at, updated_at from area order by created_at, id`,
+  },
   // The permission store (A14): a role's stored changes and the permissions added for one person, with their whole history.
   { table: "role_permission", sql: "select seq, id, company_id, role, area, level, created_by, created_at from role_permission order by seq" },
   { table: "member_permission", sql: "select seq, id, company_id, membership_id, area, level, created_by, created_at from member_permission order by seq" },
@@ -84,13 +89,13 @@ const TABLES: TableSpec[] = [
     table: "property",
     sql: `select id, company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit,
             st_y(location::geometry) as latitude, st_x(location::geometry) as longitude, location_source, location_label,
-            city_source_id, city_source_at, building_id, revision, created_at, updated_at, retain_until
+            city_source_id, city_source_at, building_id, area_id, revision, created_at, updated_at, retain_until
           from property order by created_at, id`,
   },
   // Watched past-customer addresses, their append-only events and the storm-day notices sent (A41, migration 150); no name, contact or amount.
-  { table: "watched_address", sql: "select id, company_id, property_id, created_at from watched_address order by created_at, id" },
+  { table: "watched_address", sql: "select id, company_id, property_id, created_at, area_id from watched_address order by created_at, id" },
   { table: "watched_address_event", sql: "select seq, id, company_id, watched_address_id, kind, by_user, at, reason from watched_address_event order by seq" },
-  { table: "storm_day_notice_sent", sql: "select id, company_id, storm_day, watched_count, sent_at from storm_day_notice_sent order by storm_day, id" },
+  { table: "storm_day_notice_sent", sql: "select id, company_id, storm_day, watched_count, sent_at, area_id from storm_day_notice_sent order by storm_day, id" },
   { table: "structure", sql: "select id, company_id, property_id, name, kind, idempotency_key, revision, created_at, updated_at from structure order by created_at, id" },
   {
     table: "roof_section",
@@ -122,7 +127,7 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, job_number,
             inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by, sales_language,
-            deleted_at, deleted_by, delete_note
+            deleted_at, deleted_by, delete_note, area_id, rule_set_key
           from project order by created_at, id`,
   },
   { table: "project_contact", sql: "select id, company_id, project_id, contact_id, role, is_primary, created_at from project_contact order by created_at, id" },
@@ -151,7 +156,7 @@ const TABLES: TableSpec[] = [
   {
     table: "photo",
     sql: `select id, company_id, project_id, stage, section_id, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state,
-            blob_key, evidence_id, uploaded_by, synced_at, durable_at, created_at from photo order by captured_at, id`,
+            blob_key, evidence_id, uploaded_by, synced_at, durable_at, created_at, area_id from photo order by captured_at, id`,
   },
   { table: "appointment", sql: "select id, company_id, project_id, starts_at, ends_at, state, rescheduled_from, cancel_reason, arrived_at, arrived_by, confirm_note, revision, created_at from appointment order by created_at, id" },
   { table: "encounter_outcome", sql: "select id, company_id, project_id, appointment_id, kind, note, at, by_user_id from encounter_outcome order by at, id" },
@@ -258,8 +263,8 @@ const TABLES: TableSpec[] = [
   { table: "material_day", sql: `select id, company_id, agreement_id, kind, to_char(occurred_on, 'YYYY-MM-DD') as occurred_on, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_at, entered_xact from material_day order by entered_at, id` },
   // A10: the crew and its documents, production records and work orders. The job documents' bytes are in job-documents/.
   // The model file of a job (A28, migration 100): every row, the ended ones too. The bytes are in model-files/ (read by row, like job documents).
-  { table: "job_model_file", sql: `select id, company_id, project_id, blob_key, sha256, byte_size, file_name, media_type, attached_by, attached_at, ended_by, ended_at, revision, created_at, updated_at from job_model_file order by attached_at, id` },
-  { table: "job_document", sql: `select id, company_id, project_id, crew_member_id, kind, blob_key, sha256, media_type, byte_size, file_name, idempotency_key, request_sha256, created_by, created_at, created_xact from job_document order by created_at, id` },
+  { table: "job_model_file", sql: `select id, company_id, project_id, blob_key, sha256, byte_size, file_name, media_type, attached_by, attached_at, ended_by, ended_at, revision, created_at, updated_at, area_id from job_model_file order by attached_at, id` },
+  { table: "job_document", sql: `select id, company_id, project_id, crew_member_id, kind, blob_key, sha256, media_type, byte_size, file_name, idempotency_key, request_sha256, created_by, created_at, created_xact, area_id from job_document order by created_at, id` },
   { table: "crew_member", sql: `select id, company_id, display_name, trades, user_id, pay_to, payment_terms, rate_override_cents, form_1099, active, revision, idempotency_key, request_sha256, created_by, created_at, updated_at from crew_member order by created_at, id` },
   { table: "crew_document", sql: `select id, company_id, crew_member_id, kind, job_document_id, to_char(expires_on, 'YYYY-MM-DD') as expires_on, supersedes_id, idempotency_key, request_sha256, created_by, created_at, created_xact from crew_document order by created_at, id` },
   { table: "schedule_entry", sql: `select id, company_id, project_id, kind, to_char(starts_on, 'YYYY-MM-DD') as starts_on, to_char(ends_on, 'YYYY-MM-DD') as ends_on, status, crew_member_id, supersedes_id, reschedule_reason, move_group, confirmation_note, confirmation_document_id, idempotency_key, request_sha256, created_by, created_at, created_xact from schedule_entry order by created_at, id` },
@@ -304,22 +309,22 @@ const TABLES: TableSpec[] = [
   { table: "project_waste", sql: `select id, company_id, project_id, percent, reason, idempotency_key, created_by, created_at from project_waste order by created_at, id` },
   // Roof Layer Studio intake (migration 140): the saved file's record, its draft lines, who confirmed what, and the studio's own price totals.
   // The estimate is read through its view (the app role cannot select the base table): the export is the Owner's or an Admin's, who hold cost.read.
-  { table: "studio_import", sql: `select id, company_id, project_id, property_id, blob_key, sha256, byte_size, file_name, studio_format, studio_version, studio_name, studio_saved_at, house_source, studio_tier, notes, imported_by, imported_at from studio_import order by imported_at, id` },
+  { table: "studio_import", sql: `select id, company_id, project_id, property_id, blob_key, sha256, byte_size, file_name, studio_format, studio_version, studio_name, studio_saved_at, house_source, studio_tier, notes, imported_by, imported_at, area_id from studio_import order by imported_at, id` },
   { table: "studio_import_line", sql: `select id, company_id, import_id, seq, kind, value, studio_value, unit, label, studio_zero, uncertainty, note from studio_import_line order by import_id, seq, id` },
   { table: "studio_import_confirmation", sql: `select id, company_id, line_id, measurement_id, as_zero, confirmed_by, confirmed_at from studio_import_confirmation order by confirmed_at, id` },
   { table: "studio_import_estimate", sql: `select id, company_id, import_id, store, amount_cents, status, saved_on from studio_import_estimate_visible order by import_id, store, id` },
   // Canvassing (MX4): statuses, notes and assignments per building of the shared index, canvassers' peddler licences
   // (W6) and territories. Coordinates come from the shared index, credited in the canvass CSV; no contact data exists.
-  { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, dnk_reason, note, assigned_to, idempotency_key, request_sha256, actor, at, seq from canvass_event order by seq` },
+  { table: "canvass_event", sql: `select id, company_id, building_id, kind, status, dnk_reason, note, assigned_to, idempotency_key, request_sha256, actor, at, seq, area_id from canvass_event order by seq` },
   { table: "canvasser_licence", sql: `select id, company_id, membership_id, licence_number, to_char(expires_on, 'YYYY-MM-DD') as expires_on, recorded_by, recorded_at, seq from canvasser_licence order by seq` },
-  { table: "territory", sql: `select id, company_id, name, st_asgeojson(area, 6) as area, assigned_to, to_char(storm_day, 'YYYY-MM-DD') as storm_day, created_by, created_at, retired_at, revision, updated_at from territory order by created_at, id` },
+  { table: "territory", sql: `select id, company_id, name, st_asgeojson(area, 6) as area, area_id, assigned_to, to_char(storm_day, 'YYYY-MM-DD') as storm_day, created_by, created_at, retired_at, revision, updated_at from territory order by created_at, id` },
   // The City's records (A15c): the company's tag changes, refresh runs and export uploads. The City permit and parcel stores themselves are shared
   // reference tables, the same for every company: they are not exported here (see manifest.json, leftOut) and are in every backup.
-  { table: "city_tag_change", sql: "select seq, id, company_id, permit_number, address_key, tag, note, created_by, created_at from city_tag_change order by seq" },
+  { table: "city_tag_change", sql: "select seq, id, company_id, permit_number, address_key, tag, note, created_by, created_at, area_id from city_tag_change order by seq" },
   // The export lines (description and contractor) are read through the Owner/Admin view: a request role has no grant on those columns.
-  { table: "city_permit_export", sql: "select seq, company_id, upload_id, line, permit_number, description, contractor, source from city_permit_export_log order by seq" },
-  { table: "city_refresh_run", sql: "select id, company_id, layer, started_by, started_at, state, pages, rows_read, rows_new, rows_changed, resume_offset, resume_after, to_char(data_as_of, 'YYYY-MM-DD') as data_as_of, finished_at, failure, resumed_by, resumed_at from city_refresh_run order by started_at, id" },
-  { table: "city_export_upload", sql: "select seq, id, company_id, uploaded_by, uploaded_at, file_name, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows from city_export_upload_log order by seq" },
+  { table: "city_permit_export", sql: "select l.seq, l.company_id, l.upload_id, l.line, l.permit_number, l.description, l.contractor, l.source, x.area_id from city_permit_export_log l join city_permit_export x on x.seq = l.seq order by l.seq" },
+  { table: "city_refresh_run", sql: "select id, company_id, layer, started_by, started_at, state, pages, rows_read, rows_new, rows_changed, resume_offset, resume_after, to_char(data_as_of, 'YYYY-MM-DD') as data_as_of, finished_at, failure, resumed_by, resumed_at, area_id from city_refresh_run order by started_at, id" },
+  { table: "city_export_upload", sql: "select l.seq, l.id, l.company_id, l.uploaded_by, l.uploaded_at, l.file_name, l.file_sha256, l.rows_in_file, l.matched, l.unmatched, l.has_contractor_column, l.unmatched_rows, x.area_id from city_export_upload_log l join city_export_upload x on x.seq = l.seq order by l.seq" },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },
   { table: "evidence", sql: "select id, company_id, kind, capability_mode, captured_at, captured_by, subject_table, subject_id, detail from evidence order by captured_at, id" },

@@ -162,6 +162,25 @@ export async function resetPassword(input: { email: string }) {
   return { userId, setPasswordToken: token, expiresAt };
 }
 
+/**
+ * The Owner's recovery from a lost phone (cli two-factor-off): deletes the account's two-factor rows and turns "twoFactorEnabled" off, so
+ * the next sign-in is email and password only. An unknown email is refused. It runs on the owner pool, like resetPassword, sends no email,
+ * and does not touch the person's sessions or password.
+ */
+export async function twoFactorOff(input: { email: string }) {
+  const pool = getOwnerPool();
+  if (!pool) throw new Error("Set DATABASE_URL first.");
+  await migrate(pool);
+  const auth = createAuth(pool, authOptionsFromEnv());
+  const ctx = await auth.$context;
+  const found = await ctx.internalAdapter.findUserByEmail(input.email.trim().toLowerCase());
+  if (!found?.user) throw new Error(`No account has the email ${input.email.trim()}.`);
+  const userId = found.user.id;
+  const removed = await pool.query('delete from auth_two_factor where "userId" = $1', [userId]);
+  await pool.query('update auth_user set "twoFactorEnabled" = false where "id" = $1', [userId]);
+  return { userId, removed: removed.rowCount ?? 0 };
+}
+
 /** A database name on the same server as DATABASE_URL, or a full connection URL, as a URL. */
 function databaseUrl(target: string): string {
   const source = process.env.DATABASE_URL;

@@ -11,9 +11,9 @@ const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
 const code = (f: string) => read(f).replace(/^\s*\/\/.*$/gm, "");
 
 describe("the paper layout (A8a, app/routes/_paper.tsx)", () => {
-  it("is in the production route table, in the public tree, holding sign in and set password (A24; the front door at / is the Dashboard in the office layout since A25a)", () => {
+  it("is in the production route table, in the public tree, holding sign in, its second step (migration 131) and set password (A24; the front door at / is the Dashboard in the office layout since A25a)", () => {
     const routes = code("app/routes.ts");
-    expect(routes).toContain('layout("routes/_paper.tsx", [route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")])');
+    expect(routes).toContain('layout("routes/_paper.tsx", [route("sign-in", "routes/sign-in.tsx"), route("sign-in/code", "routes/sign-in-code.tsx"), route("set-password", "routes/set-password.tsx")])');
     // After the phones' layout and before the old public screens: tree 3 of plan 1.1.
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeGreaterThan(routes.indexOf("old-screens-phone"));
     expect(routes.indexOf('layout("routes/_paper.tsx"')).toBeLessThan(routes.indexOf("old-screens-public"));
@@ -23,7 +23,7 @@ describe("the paper layout (A8a, app/routes/_paper.tsx)", () => {
     expect(old).not.toContain('route("l"');
     expect(old).not.toMatch(/sign-in|set-password|routes\/index/);
     // Nothing else is in the paper layout.
-    expect([...routes.slice(routes.indexOf('layout("routes/_paper.tsx"')).split("\n")[0]!.matchAll(/route\("([^"]+)"/g)].map((m) => m[1])).toEqual(["sign-in", "set-password"]);
+    expect([...routes.slice(routes.indexOf('layout("routes/_paper.tsx"')).split("\n")[0]!.matchAll(/route\("([^"]+)"/g)].map((m) => m[1])).toEqual(["sign-in", "sign-in/code", "set-password"]);
   });
 
   it("each paper page loads its own sheets, the layout none", () => {

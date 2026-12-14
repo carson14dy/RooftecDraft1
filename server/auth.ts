@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
+import { twoFactor } from "better-auth/plugins/two-factor";
 import type pg from "pg";
 
 import type { Level } from "@rooftec/domain";
@@ -87,6 +88,9 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
     account: { modelName: "auth_account" },
     verification: { modelName: "auth_verification" },
     telemetry: { enabled: false },
+    // Opt-in second step (migration 131): an authenticator-app code (TOTP) and one-time backup codes, free, no SMS or email provider.
+    // Defaults otherwise: 10 backup codes, a trusted device lasts 30 days. A lost phone is recovered on the server (cli two-factor-off).
+    plugins: [twoFactor({ issuer: "Rooftec", schema: { twoFactor: { modelName: "auth_two_factor" } } })],
     // Behind Caddy the client's address arrives in X-Forwarded-For; sign-in rate limits key on it.
     advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"] } },
     databaseHooks: {

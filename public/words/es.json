@@ -7800,6 +7800,13 @@
  "app.enter-the-name": "Escriba el nombre.",
  "app.enter-a-10-digit-phone-like-605-555-0129": "Escriba un teléfono de 10 dígitos, como (605) 555-0129.",
  "app.enter-an-email-like-name-example-com": "Escriba un correo como name@example.com.",
+ "app.x-retired-earlier-prices-stay-in-the-history": "{1} retirado. Los precios anteriores quedan en el historial.",
+ "app.this-document-is-not-on-a-job-so-there-is-no-job-tab-to-send-it-from-nothing-was-sent": "Este documento no está en un trabajo, así que no hay pestaña del trabajo desde la cual enviarlo. No se envió nada.",
+ "app.a-completion-certificate-or-warranty-is-not-sent-from-this-page-yet-and-the-closeout-tab-h": "Un certificado de finalización o una garantía todavía no se envía desde esta página, y la pestaña Cierre no tiene envío para ellos. No se envió nada.",
+ "app.the-delivery-engine-has-no-way-to-send-a-cancellation-notice-so-it-is-not-sent-from-here-n": "El motor de entregas no puede enviar un aviso de cancelación, así que no se envía desde aquí. No se envió nada.",
+ "app.this-kind-of-document-is-not-sent-from-here-nothing-was-sent": "Este tipo de documento no se envía desde aquí. No se envió nada.",
+ "app.this-changed-since-you-opened-it-the-list-is-up-to-date-now-try-again": "Esto cambió desde que lo abrió. La lista ya está al día; inténtelo de nuevo.",
+ "app.retiring-a-product": "Retirar un producto",
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
  "app.x-line-confirmed": "{1} línea confirmada."

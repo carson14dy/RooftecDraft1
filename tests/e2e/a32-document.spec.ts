@@ -91,14 +91,16 @@ test("the Owner opens a stored quote: the paper's own lines, the Stored chip, th
   const fp = page.getByRole("button", { name: /^Copy the full fingerprint, [0-9a-f]{64}$/ });
   await expect(fp).toBeVisible();
   await expect(fp).toContainText(/[0-9a-f]{4}…[0-9a-f]{4}/);
-  // The customer link is not drawn here; Left off this document opens the design's list; Send is drawn and held.
+  // The customer link is not drawn here; Left off this document opens the design's list; Send is drawn and goes to the job tab that sends the kind.
   await expect(page.getByText("See what the customer sees")).toHaveCount(0);
   await page.getByRole("button", { name: "Left off this document" }).click();
   await expect(page.getByRole("dialog", { name: "Left off this document" })).toContainText("Cost and overhead");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Left off this document" })).toHaveCount(0);
+  // The fixture document is a quote: Send by email goes to the job's Quote tab, where the delivery engine's send sheet is.
   await page.getByRole("button", { name: "Send by email" }).click();
-  await expect(page.locator(".sh-toast")).toContainText("This sheet is not built yet. Nothing was changed.");
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/quote`));
+  await page.goBack();
   // Back leads to the job.
   await page.getByRole("link", { name: /^Back to the Overview of / }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}`));

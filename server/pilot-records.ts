@@ -125,7 +125,7 @@ export function registerPilotRecords(api: express.Router, route: Route): void {
     const doc = await documentOfJob(c, actor, projectId, documentId); // by id, so a job with a long list still finds an old signed paper (review round 3)
     if (!doc) throw new HttpError(400, "invalid", "documentId is not one of this job's documents.", { field: "documentId" });
     if (!SIGNED_DOCUMENT_KINDS.includes(doc.kind)) {
-      throw new HttpError(400, "invalid", "A fix line names a signed paper: the job's quote, agreement, change order, cancellation notice or execution record.", { field: "documentId" });
+      throw new HttpError(400, "invalid", "A fix line names a signed paper: the job's quote, agreement, change order, cancellation notice, execution record, completion certificate or warranty.", { field: "documentId" });
     }
     const { rows } = await c.query<{ id: string }>(
       `insert into paperwork_fix (company_id, project_id, document_kind, document_id, document_label, what, minutes, idempotency_key, request_sha256)

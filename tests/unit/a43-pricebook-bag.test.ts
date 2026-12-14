@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NO_ACTIONS, NO_SHEET, NO_UI, parseHash, pricebookBag, rowsOf, type Actions, type SheetState, type UiState } from "../../app/pages/pricebook/bag";
 import type { BookMay, BookV, LineV, PricebookData, ProductV, RateHistoryRow, RateLine } from "../../app/pages/pricebook/data";
 import { Pricebook } from "../../app/pages/pricebook/Pricebook";
-import { addProduct, addSupplier, dollarsOf, editProduct, editSupplier, enterPrice, flagProduct, pitchOf, restoreProduct, restoreRate, setRate, type Gate } from "../../app/pages/pricebook/writes";
+import { addProduct, addSupplier, dollarsOf, editProduct, editSupplier, enterPrice, flagProduct, pitchOf, restoreProduct, restoreRate, retireProduct, setRate, type Gate } from "../../app/pages/pricebook/writes";
 import { wordKey } from "../../app/pages/pricebook/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Pricebook";
 import type { Bag } from "../../app/ui/runtime";
@@ -190,6 +190,14 @@ describe("Products and prices, by role", () => {
     const owner = bag({ viewing: true, data: data({ book: book({}, ALL) }) });
     expect(owner).toMatchObject({ pgSeePrice: true, pgMayPrice: true });
     expect(renderToString(createElement("div", null, Page(owner)))).toContain("Import prices");
+  });
+
+  it("Retire's press asks the page to retire the open product, and the write sends { active: false, revision } to its PATCH", async () => {
+    const act = spies();
+    const b = bag({ data: data({ book: book({}, ALL) }), sheet: { pop: "PGHIST", sel: "p-shingles" }, act });
+    (b.pgHRetire as () => void)();
+    expect(act.retire).toHaveBeenCalledWith("p-shingles");
+    expect(act.held).not.toHaveBeenCalled();
   });
 
   it("the General contractor sees prices and flags, not the product's edit or add", () => {
@@ -479,6 +487,17 @@ describe("the writes", () => {
     // Dollars still take the sign and the groups; the two parsers are not the same rule.
     expect(dollarsOf("$7.00")).toBe("7.00");
   });
+
+  it("Retire sends { active: false, revision } to the product's PATCH and nothing else; a refused write sends nothing", async () => {
+    const f = calls();
+    await retireProduct(f, gate(), { id: "p-shingles", revision: 3 });
+    expect(sent(f, 0)).toMatchObject({ method: "PATCH", url: "/api/pricebook/products/p-shingles", body: { active: false, revision: 3 } });
+    expect(Object.keys(sent(f, 0).body).sort()).toEqual(["active", "revision"]);
+    const g = calls();
+    expect(await retireProduct(g, gate(NONE), { id: "p1", revision: 1 })).toMatchObject({ ok: false, status: 403 });
+    expect(await retireProduct(g, gate(ALL, true), { id: "p1", revision: 1 })).toMatchObject({ ok: false, code: "viewing" });
+  });
+
 
   it("every POST carries the body key it was given, and a refused write sends nothing", async () => {
     const f = calls();

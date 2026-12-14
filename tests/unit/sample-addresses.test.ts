@@ -97,7 +97,7 @@ describe("sample test build addresses", () => {
       expect(page, file).toBe(job);
     }
     expect(Object.keys(DEFAULT_JOB).sort()).toEqual(Object.keys(PROJECT_TAB).sort());
-    expect(read("app/ui/legacy/Document.logic.ts")).toContain(`o.doc === undefined ? '${DEFAULT_DOC}'`);
+    expect(read("app/sample/document-design.ts")).toContain(`o.doc === undefined ? '${DEFAULT_DOC}'`);
   });
 
   it("opens the customer panel over exactly the office and project-frame screens", () => {

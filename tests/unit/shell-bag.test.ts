@@ -40,7 +40,7 @@ async function load(name: string) {
   vi.resetModules();
   const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
   // Settings' logic was rewritten (tools/port REWRITTEN, A50b): the sample build's class stands on the design's shared shell logic.
-  const L = name === "Settings" || name === "Project-Production" || name === "Project-Agreement" ? await rewrittenLogic(name, logics) : (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default;
+  const L = name === "Settings" || name === "Project-Production" || name === "Project-Agreement" || name === "Document" ? await rewrittenLogic(name, logics) : (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default;
   return { s, L };
 }
 

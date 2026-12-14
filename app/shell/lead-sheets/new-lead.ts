@@ -266,6 +266,12 @@ export async function openProjects(f: Fetch): Promise<ProjectRow[]> {
   const r = await send(f, "GET", "/api/projects");
   return r.ok && Array.isArray(r.body) ? r.body : [];
 }
+/** The sources a new lead may pick (GET /api/lead-sources, not retired); null when the server did not answer, and the sheet keeps the built-in list. */
+export async function openLeadSources(f: Fetch): Promise<{ key: string; label: string }[] | null> {
+  const r = await send(f, "GET", "/api/lead-sources");
+  if (!r.ok || !Array.isArray(r.body?.sources)) return null;
+  return r.body.sources.filter((x: { retired?: boolean }) => !x.retired).map((x: { key: string; label: string }) => ({ key: x.key, label: x.label }));
+}
 export async function searchAddress(f: Fetch, q: string): Promise<Geocode | null> {
   const r = await send(f, "GET", `/api/geocode?q=${encodeURIComponent(q)}`);
   return r.ok ? r.body : null;
@@ -297,6 +303,8 @@ export interface LeadView {
   results: Place[];
   dup: Dup | null;
   dupNote: string;
+  /** The company's active sources; none read yet means the built-in list. */
+  sources?: { key: string; label: string }[] | null;
   /** Sales find their own leads; every other role's are company leads. */
   found: boolean;
 }
@@ -331,7 +339,7 @@ export function leadValues(v: LeadView, a: LeadActs): Bag {
       hasPin: place?.kind === "pin", pinDist: place?.kind === "pin" ? t("Distance to the nearest building: unknown.") : "", pinWarn: "", wide: false, narrow: false,
       dup: !!v.dup && !v.F.dupOk && !v.F.repeat, dupWhy: v.dup?.why ?? "", dupText: v.dup?.text ?? "", dupHref: v.dup ? `/projects/${v.dup.job.id}` : "",
       works: WORK_KEYS.map((k) => ({ v: WORK_LABEL[k] })), langs: [{ v: "English" }, { v: "Spanish" }],
-      sources: [{ v: "", label: "Choose a source" }, ...SOURCE_KEYS.map((k) => ({ v: k, label: LEAD_SOURCES[k] }))],
+      sources: [{ v: "", label: "Choose a source" }, ...(v.sources ?? SOURCE_KEYS.map((k) => ({ key: k as string, label: LEAD_SOURCES[k] as string }))).map((x) => ({ v: x.key, label: x.label }))],
       sentOn: false, sentOpts: [], stormDay: "", otherOn: v.F.source === "other", tarp: false, pickWho: false,
       leadFrom: v.found ? t("Lead from: found by you. The Owner or an Admin can change this.") : t("Lead from: company lead."),
       why: v.msg || v.errs.name || v.errs.repeat || (v.offline ? t("New lead needs a connection.") : why || v.dupNote || t("Ready to create.")),

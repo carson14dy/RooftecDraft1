@@ -7844,5 +7844,19 @@
  "app.retiring-a-product": "Retirar un producto",
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
- "app.x-line-confirmed": "{1} línea confirmada."
+ "app.x-line-confirmed": "{1} línea confirmada.",
+ "app.enter-a-name": "Escriba un nombre.",
+ "app.not-saved-enter-a-name": "No se guardó. Escriba un nombre.",
+ "app.add-a-value-lead-sources": "Agregar un valor · Fuentes de clientes potenciales",
+ "app.rename-a-value-lead-sources": "Cambiar el nombre de un valor · Fuentes de clientes potenciales",
+ "app.the-lead-source-is-added": "La fuente de clientes potenciales está agregada.",
+ "app.the-lead-source-is-renamed": "La fuente de clientes potenciales tiene un nombre nuevo.",
+ "app.the-lead-source-is-retired-records-that-use-it-keep-it": "La fuente de clientes potenciales está retirada. Los registros que la usan la conservan.",
+ "app.the-lead-source-is-back-in-use": "La fuente de clientes potenciales vuelve a estar en uso.",
+ "app.enter-a-name-for-the-lead-source": "Escriba un nombre para la fuente de clientes potenciales.",
+ "app.a-lead-source-name-is-60-characters-or-fewer": "El nombre de una fuente de clientes potenciales tiene 60 caracteres o menos.",
+ "app.that-name-is-already-in-the-list": "Ese nombre ya está en la lista.",
+ "app.that-lead-source-is-retired-pick-one-that-is-in-use": "Esa fuente de clientes potenciales está retirada. Elija una que esté en uso.",
+ "app.other-stays-in-the-list-it-is-where-a-source-with-no-name-of-its-own-goes": "Otra se queda en la lista: es donde va una fuente sin nombre propio.",
+ "app.this-list-changed-since-you-read-it-reload-and-try-again": "Esta lista cambió desde que la leyó. Vuelva a cargarla e intente de nuevo."
 }

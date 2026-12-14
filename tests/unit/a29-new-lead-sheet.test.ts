@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { blankLead, checkDuplicates, dupQuery, errorsOf, jobHref, leadBody, leadSession, leadValues, parseDue, prefillOf, readDuplicates, type LeadForm } from "../../app/shell/lead-sheets/new-lead";
+import { LEAD_SOURCES } from "@rooftec/domain";
 import type { Place } from "../../app/shell/lead-sheets/place";
 import { Sheets } from "../../app/ui/generated/_shell/Sheets";
 import { wordKey } from "../../app/shell/lead-sheets/words";
@@ -189,5 +190,16 @@ describe("New lead: a pin, the address keeps its name, and where Create goes", (
     expect(q("lat=abc&lng=1")).toEqual({});
     expect(q("lat=43.5")).toEqual({});
     expect(q("building=not-a-uuid")).toEqual({});
+  });
+
+  it("offers the company's active sources (owner-finish-lead-sources) and the built-in list until they are read", () => {
+    const acts = { set: () => {}, toggle: () => {}, pick: () => {}, change: () => {}, anyway: () => {}, repeat: () => {}, create: () => {} };
+    const view = (sources?: { key: string; label: string }[] | null) => ({ F: form(), place: typed, errs: {}, msg: "", busy: false, offline: false, results: [], dup: null, dupNote: "", found: false, sources });
+    const pick = (v: ReturnType<typeof view>) => (leadValues(v, acts).kitL as { sources: { v: string; label: string }[] }).sources;
+    expect(pick(view()).map((o) => o.v)).toEqual(["", ...Object.keys(LEAD_SOURCES)]);
+    expect(pick(view(null)).length).toBe(14);
+    expect(pick(view([{ key: "ad", label: "Advertising" }, { key: "custom_0123456789ab", label: "Home show" }]))).toEqual([
+      { v: "", label: "Choose a source" }, { v: "ad", label: "Advertising" }, { v: "custom_0123456789ab", label: "Home show" },
+    ]);
   });
 });

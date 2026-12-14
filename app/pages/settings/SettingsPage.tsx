@@ -5,7 +5,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError, newKey } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { NOTICE_LABELS } from "../../shell/notice-labels";
-import { companyErrorField, companyErrorText, companySheetShown, formatHint, historyLines, lineValueText, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
+import { companyErrorField, companyErrorText, companySheetShown, formatHint, historyLines, lineValueText, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type LeadSourceRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
@@ -70,6 +70,17 @@ interface WordSheet {
   busy: boolean;
   intent: string;
 }
+/** The sheet the Lists pane keeps while a lead source is added (key null) or renamed: the name as typed, and the revision it was read at. */
+interface ListSheet {
+  key: string | null;
+  name: string;
+  revision: number;
+  err: string;
+  msg: string;
+  busy: boolean;
+  /** One key for the add: a press repeated after a lost answer makes one source. */
+  newKey: string;
+}
 /** One stored change of a word (GET /api/words/history). */
 interface WordRow { id: string; text: string; note: string | null; createdAt: string; language: "en" | "es" }
 /** The history sheet (PG-WHIST): every stored change of the word, in both languages, newest first. */
@@ -98,7 +109,7 @@ async function readBooking(): Promise<SettingsPageData["booking"]> {
 }
 
 async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsPageData> {
-  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm, booking] = await Promise.all([
+  const [company, legal, settings, rates, backups, laborWarranty, me, city, notices, wordFileEn, wordFileEs, storm, booking, leadSources] = await Promise.all([
     read<Record<string, unknown>>("/api/company"),
     read<{ values: any; contacts: any }>("/api/company/legal"),
     read<{ settings: SettingsLine[] }>("/api/settings"),
@@ -115,6 +126,8 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     owner ? read<Record<string, string>>("/words/es.json") : Promise.resolve(null),
     owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
     owner ? readBooking() : Promise.resolve(undefined),
+    // The lead sources, with the retired ones (Lists pane): read for the Owner/Admin, who changes them.
+    owner ? read<{ sources: LeadSourceRow[] }>("/api/lead-sources") : Promise.resolve(null),
   ]);
   // Not asked: the lines the settings answer itself marks custom (it hides a price the role may not see).
   // A role without rates.read gets a 403 (a Project manager or Sales member with the internal-cost grant reads it, and the page cannot tell
@@ -127,9 +140,9 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     if (h) history[id] = h.history;
   }));
   const words = me && wordFileEn && wordFileEs ? { files: { en: wordFileEn, es: wordFileEs }, changes: me.changes } : null;
-  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates: ratesRead, history, backups, laborWarranty, booking,
+  return { failed: !settings, company: company as SettingsPageData["company"], legal, settings, rates: ratesRead, history, backups, laborWarranty, booking, leadSourceList: leadSources?.sources ?? null,
     city, notices, storm, noticeLabels: NOTICE_LABELS, me: me ? { language: me.language } : null, words: owner ? words : null,
-    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, storm: !storm } : {}) } };
+    unavailable: { company: !company, legal: !legal, notices: !notices, me: !me, ...(owner ? { leadSourceList: !leadSources, backups: !backups, laborWarranty: !laborWarranty, city: !city, words: !words, storm: !storm } : {}) } };
 }
 
 export function SettingsPage() {
@@ -149,6 +162,7 @@ export function SettingsPage() {
   const [co, setCo] = useState<CoSheet | null>(null);
   const [wordSheet, setWordSheet] = useState<WordSheet | null>(null);
   const [hist, setHist] = useState<WordHist | null>(null);
+  const [listSheet, setListSheet] = useState<ListSheet | null>(null);
   const [up, setUp] = useState<Upload>(NO_UPLOAD);
   const [srcErr, setSrcErr] = useState("");
   const [mounted, setMounted] = useState(false);
@@ -291,6 +305,46 @@ export function SettingsPage() {
     await refresh();
     toast("The word is saved. It shows at once wherever it is used.");
   };
+  // Lists: add and rename open the design's sheet (PG-LIST); retire and restore are one press. Every write is fetched again after.
+  const addLeadSource = (e?: unknown) => {
+    setListSheet({ key: null, name: "", revision: 0, err: "", msg: "", busy: false, newKey: `custom_${[...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("")}` });
+    m.open("PG-LIST", triggerOf(e));
+  };
+  const renameLeadSource = (key: string, e?: unknown) => {
+    const s = data.leadSourceList?.find((x) => x.key === key);
+    if (!s) return;
+    setListSheet({ key, name: s.label, revision: s.revision, err: "", msg: "", busy: false, newKey: "" });
+    m.open("PG-LIST", triggerOf(e));
+  };
+  const saveListSheet = async () => {
+    const ls = listSheet;
+    if (!ls || ls.busy || !online) return;
+    const name = ls.name.trim();
+    if (!name) return setListSheet({ ...ls, err: "Enter a name.", msg: "Not saved. Enter a name." });
+    setListSheet({ ...ls, busy: true, err: "", msg: "" });
+    try {
+      if (ls.key === null) await api("POST", "/api/lead-sources", { label: name, key: ls.newKey });
+      else await api("PATCH", `/api/lead-sources/${encodeURIComponent(ls.key)}`, { label: name, revision: ls.revision });
+    } catch (x) {
+      return setListSheet({ ...ls, busy: false, err: message(x), msg: "Not saved. " + message(x) });
+    }
+    m.close();
+    setListSheet(null);
+    await refresh();
+    toast(ls.key === null ? "The lead source is added." : "The lead source is renamed.");
+  };
+  const setLeadSourceRetired = (key: string, retired: boolean) => {
+    if (!online) return toast(OFFLINE_SAVE);
+    const s = data.leadSourceList?.find((x) => x.key === key);
+    if (!s) return;
+    api("PATCH", `/api/lead-sources/${encodeURIComponent(key)}`, { retired, revision: s.revision }).then(async () => {
+      await refresh();
+      toast(retired ? "The lead source is retired. Records that use it keep it." : "The lead source is back in use.");
+    }, async (x) => {
+      toast(message(x));
+      await refresh();
+    });
+  };
   const wordBack = (key: string) => {
     if (!online) return toast(OFFLINE_SAVE);
     void (async () => {
@@ -331,7 +385,7 @@ export function SettingsPage() {
   };
 
   const actions: SettingsActions = {
-    refreshCity, uploadCityExport, setNotice, setLanguage, editWord, wordBack,
+    refreshCity, uploadCityExport, setNotice, setLanguage, editWord, wordBack, addLeadSource, renameLeadSource, setLeadSourceRetired,
     go: (p) => navigate(`/settings/${p}`),
     notice: toast,
     retry: () => setTries((n) => n + 1),
@@ -489,6 +543,16 @@ export function SettingsPage() {
       pgWordSave: () => void saveWord(),
       pgWH: { title: hist?.title ?? "", now: hist?.now ?? "", rows: (hist?.rows ?? []).map((r) => ({ t: `${r.createdAt.slice(0, 10)} · ${LANG_NAME[r.language]}: ${r.text}${r.note ? ` · Note: ${r.note}` : ""}`, restore: () => restoreWord(r, hist!.key) })) },
     };
+    // Lists: the add and rename sheet (PG-LIST) reads the same name field keys as the other sheets (pgF, pgFld, pgFerr, pgFbad).
+    const listOpen = !!bag.shp?.PGLIST;
+    const lsh = listSheet;
+    const listBag = {
+      pgLsS: { title: lsh ? (lsh.key === null ? "Add a value · Lead sources" : "Rename a value · Lead sources") : "", btn: lsh?.busy ? "Saving…" : lsh?.key === null ? "Add" : "Rename" },
+      pgListSave: () => void saveListSheet(),
+      pgFld: { name: (e: { target?: { value?: string } }) => setListSheet((x) => (x ? { ...x, name: e?.target?.value ?? "", err: "", msg: "" } : x)) },
+      pgFbad: { name: lsh?.err ? "true" : "false" },
+      pgFerr: { name: lsh?.err ?? "" },
+    };
     // Data sources: the upload's own state (a refusal, the name chosen, the result) over what the last upload on record says.
     const srcU = v.pgSrcU as Record<string, unknown>;
     const city = owner && v.pgIs?.sources ? {
@@ -500,6 +564,7 @@ export function SettingsPage() {
       ...v,
       ...(v.pgIs?.words || bag.shp?.PGWORD || bag.shp?.PGWHIST ? wordBag : {}),
       ...city,
+      ...(v.pgIs?.lists || listOpen ? listBag : {}),
       // Notifications: the one column is the viewer's own choices, so it carries the viewer's role, not the design's Owner column.
       ...(v.pgIs?.notices ? { pgMxCols: [{ name: viewer.roleName, who: "" }] } : {}),
       // Drawn on any pane that opened it (a licence row on Getting ready too), and only while its draft exists.
@@ -507,12 +572,12 @@ export function SettingsPage() {
       shPageOk: true,
       shPageDenied: false,
       pgS: { title: sl ? `${sl.customizable ? "Custom price" : "Set"}: ${sl.name}` : "", code: sl?.id ?? "", now: sl && sl.value !== undefined && sl.value !== null ? lineValueText(sl) : "Unknown", who: sl?.setters.join(" and ") ?? "", valLabel: sl?.customizable ? "Custom price" : "Value", format: sl ? formatHint(sl) : "", effLabel: "Applies to", isSet: false, isAns: false, fileName: "", foot: "The signed value stays in the history, and Restore brings it back.", save: sheet?.busy ? "Saving…" : "Save" },
-      pgF: { value: sheet?.value ?? "", eff: "New quotes and clocks", who: "", note: wordSheet?.note ?? "", en: wordSheet?.en ?? "", es: wordSheet?.es ?? "" },
+      pgF: { name: lsh?.name ?? "", value: sheet?.value ?? "", eff: "New quotes and clocks", who: "", note: wordSheet?.note ?? "", en: wordSheet?.en ?? "", es: wordSheet?.es ?? "" },
       pgBad: { value: sheet?.err ? "true" : "false" },
       pgErr: { value: sheet?.err ?? "" },
       pgIn: { value: (e: { target?: { value?: string } }) => setSheet((s) => (s ? { ...s, value: e?.target?.value ?? "", err: "", msg: "" } : s)), eff: () => {}, who: () => {}, note: () => {} },
-      pgMsg: wordOpen ? wordSheet?.msg ?? "" : sheet?.msg ?? "",
-      pgHold: wordOpen ? !!wordSheet?.busy || !online : !!sheet?.busy || !online,
+      pgMsg: listOpen ? lsh?.msg ?? "" : wordOpen ? wordSheet?.msg ?? "" : sheet?.msg ?? "",
+      pgHold: listOpen ? !!lsh?.busy || !online : wordOpen ? !!wordSheet?.busy || !online : !!sheet?.busy || !online,
       pgSetSave: () => void saveSheet(),
       pgStaleReload: () => {},
       pgD: { name: dl?.name ?? "", code: dl?.id ?? "", value: dl && dl.value !== undefined && dl.value !== null ? lineValueText(dl) : "Unknown", status: dl?.word ?? "", who: dl?.setters.join(" and ") ?? "", format: "", drives: [], holds: "", hist: [], hasAct: false, canSet: false, canAnswer: false, noneText: "", pb: false },

@@ -10,7 +10,6 @@
 // groups, the Time zone row, the other seats' pane list) are data the caller passes in `layout`; every default is what the live
 // page drew before, so passing nothing changes nothing. `layout.panes` says which panes are drawn (default: A49's six and the
 // app's own Data section). Every new field of the input, the data and the actions is optional.
-import { LEAD_SOURCES } from "@rooftec/domain";
 import { settingChip, type SettingRow } from "../../kit/SettingChip";
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
@@ -40,7 +39,7 @@ export type HistoryRow =
   | { value: string | null; created_at?: string };
 
 /** What a source's read is: arrived, not arrived yet, or failed. A null answer is never "none" (invariant 6). */
-export type SourceName = "company" | "legal" | "laborWarranty" | "backups" | "city" | "notices" | "storm" | "words" | "me";
+export type SourceName = "leadSourceList" | "company" | "legal" | "laborWarranty" | "backups" | "city" | "notices" | "storm" | "words" | "me";
 
 /** GET /api/system/backups' `disk` (server/backups.ts DiskFigures): null when unknown, never 0. */
 export interface BackupDisk { freeBytes: number; totalBytes: number; usedPct: number }
@@ -94,6 +93,8 @@ export interface SettingsPageData {
   laborWarranty: { years: number | null; display: string; suggestion: { defaultYears: number; otherYears: number } } | null;
   /** The booking contact (A22, GET /api/tools/booking-contact), read for the Owner and Admin only. Absent: not read, so no row is drawn. */
   booking?: { email: string | null; phone: string | null } | null;
+  /** GET /api/lead-sources (the Owner's Lists pane): the company's list, retired sources included. Absent or null: not read. */
+  leadSourceList?: LeadSourceRow[] | null;
   /** A50 panes. Each is null or absent until read; `unavailable` says a read failed. */
   city?: CityStatus | null;
   notices?: NoticeChoices | null;
@@ -103,6 +104,9 @@ export interface SettingsPageData {
   words?: WordsData | null;
   me?: { language: "en" | "es" } | null;
 }
+
+/** One source of GET /api/lead-sources. */
+export interface LeadSourceRow { key: string; label: string; builtIn: boolean; retired: boolean; revision: number; projects: number }
 
 export interface SettingsActions {
   go(pane: string): void;
@@ -121,6 +125,10 @@ export interface SettingsActions {
   setNotice?(kind: string, on: boolean): void;
   setLanguage?(language: "en" | "es"): void;
   editWord?(key: string, e?: unknown): void;
+  /** Lists (owner-finish-lead-sources): the Add and Rename sheets, and Retire and Restore. */
+  addLeadSource?(e?: unknown): void;
+  renameLeadSource?(key: string, e?: unknown): void;
+  setLeadSourceRetired?(key: string, retired: boolean): void;
   wordBack?(key: string): void;
 }
 
@@ -579,12 +587,19 @@ export function settingsValues(i: SettingsInput): Bag {
     hasQuestionLists: false, pgQc: [], pgQa: [], pgQcN: "", pgQaN: "",
   });
 
-  // Lists: the lead sources are the fixed list the app stores (LEAD_SOURCES in packages/domain: the database enum), read only, none retired.
-  // GET /api/sources is the public-data source list, not this one, and a task list is each person's own: neither is drawn. Every write on
-  // the pane is drawn but disabled until a route stands behind it. Retire reasons and the default person for new leads have no source.
-  const leadItems = Object.values(LEAD_SOURCES).map((t) => ({ t, retired: false, live: true, renA: "Rename " + t, retA: "Retire " + t, resA: "Restore " + t, dis: true, ren: () => {}, ret: () => {} }));
+  // Lists: the lead sources, from GET /api/lead-sources (owner-finish-lead-sources). The Owner adds, renames, retires and restores; a retired source
+  // reads as retired and stays on the records that have it. GET /api/sources is the public-data source list, not this one, and a task list is each
+  // person's own: neither is drawn. Retire reasons and the default person for new leads have no source.
+  const ls = data.leadSourceList ?? null;
+  const lsOff = offline || !ls;
+  const leadItems = (ls ?? []).map((e) => ({
+    t: e.label, retired: e.retired, live: !e.retired, renA: "Rename " + e.label, retA: "Retire " + e.label, resA: "Restore " + e.label,
+    // Other is the name-it fallback: it may be renamed, never retired (the server says so when it is pressed).
+    dis: lsOff, ren: (ev?: unknown) => { if (!lsOff) actions.renameLeadSource?.(e.key, ev); }, ret: () => { if (!lsOff) actions.setLeadSourceRetired?.(e.key, !e.retired); },
+  }));
+  const lsRetired = leadItems.filter((x) => x.retired).length;
   Object.assign(out, {
-    pgLists: !is.lists ? [] : [{ key: "sources", name: "Lead sources", n: `${leadItems.length} in use`, dis: true, add: () => {}, items: leadItems }],
+    pgLists: !is.lists ? [] : [{ key: "sources", name: "Lead sources", n: ls ? `${leadItems.length - lsRetired} in use${lsRetired ? `, ${lsRetired} retired` : ""}` : state("leadSourceList") ?? "unknown", dis: lsOff, add: (ev?: unknown) => { if (!lsOff) actions.addLeadSource?.(ev); }, items: leadItems }],
     hasRetireReasons: false, hasRetireNote: false, hasDefaultLeadPerson: false, pgLeadOpts: [], pgLsS: { title: "", btn: "Add" }, pgListSave: () => {},
   });
 

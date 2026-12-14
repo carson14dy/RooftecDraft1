@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { pipelineBag, type Chip, type InquiryIn, type PipelineInput } from "../../app/pages/pipeline/bag";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
+import { rewrittenLogic } from "./rewritten-logic";
 import type { Bag } from "../../app/ui/runtime";
 import type { PipelineListBody, PipelineRow } from "../../server/pipeline";
 
@@ -26,7 +27,8 @@ import type { PipelineListBody, PipelineRow } from "../../server/pipeline";
 // blocker, next action or money wording, which A27a words from the job's own facts), the chip counts and the sort names.
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Pipeline.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Pipeline.logic.ts");
+// The board's design logic moved to the sample build (logic move, 2026-12-14: app/sample/pipeline-design.ts); it stands on the shared shell logic.
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 const NOW = new Date("2026-11-14T16:12:00Z"); // the design's own day: Saturday Nov 14, 10:12 am Central
 const CHIPS: Chip[] = ["all", "mine", "wait", "overdue", "held"];
@@ -34,9 +36,9 @@ const CHIPS: Chip[] = ["all", "mine", "wait", "overdue", "held"];
 async function design(extra: Bag = {}) {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Pipeline.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Pipeline.logic.ts"]!();
+  const L = await rewrittenLogic("Pipeline", logics);
   const registry = (await import("../../fixtures/canvas/registry")) as unknown as Record<string, any>;
-  const host = new DcHost({ file: "Pipeline", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: "owner", ...extra }) });
+  const host = new DcHost({ file: "Pipeline", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs: "owner", ...extra }) });
   /** The design's bag with some of its page state set (the chip, the sort, the step, the highlighted group). */
   const initial = { ...host.logic.state };
   const bagWith = (state: Bag = {}) => {

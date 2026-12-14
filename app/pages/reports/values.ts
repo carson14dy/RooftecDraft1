@@ -1,7 +1,7 @@
 // Reports (A48b): the values the generated Reports board's Page(v) and PageAfter(v) read, built from the server's own answers
 // (GET /home/paperwork, /receivables/by-job, /receivables/unpaid-by-age, /margin/by-job, /timers/by-job and GET /me/access `may.reports`).
 // A pure builder: no request, no hook, no DOM, no clock (`today` comes in). The route fetches the data and supplies the actions; the sample build
-// keeps drawing from app/ui/legacy/Reports.logic.ts, and nothing here reads that file's sample rows. Key names and item shapes follow its pageVals
+// keeps drawing from app/sample/reports-design.ts (once app/ui/legacy/Reports.logic.ts), and nothing here reads that file's sample rows. Key names and item shapes follow its pageVals
 // (copied here, not imported); tests/unit/reports-parity.test.ts keeps them from drifting.
 //
 // Money comes as a Maybe: cents as a string, or null with a reason. Unknown is drawn "unknown", never $0 (invariant 6); nothing is added up here

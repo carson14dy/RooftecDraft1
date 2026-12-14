@@ -146,6 +146,9 @@ const SHELL_DESIGN: Record<string, () => Promise<(shell: ShellModule) => LogicCl
   "Pricebook": () => import("./pricebook-design").then((m) => m.samplePricebook),
   Canvass: () => import("./canvass-design").then((m) => m.sampleCanvass),
   "Canvass-Phone": () => import("./canvass-phone-design").then((m) => m.sampleCanvassPhone),
+  "Artboard-brj7": () => import("./dashboard-design").then((m) => m.sampleDashboard),
+  Pipeline: () => import("./pipeline-design").then((m) => m.samplePipeline),
+  Reports: () => import("./reports-design").then((m) => m.sampleReports),
 };
 
 /**

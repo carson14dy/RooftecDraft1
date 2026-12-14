@@ -41,7 +41,7 @@ function designSample(): { words: string[]; money: string[] } {
   const block = reg.slice(at, reg.indexOf("];", at));
   const regNames = [...block.matchAll(/name: '([^']+)'/g)].map((m) => m[1]!).filter((n) => n !== "DeYoung Contracting");
   const jobs = (reg.match(/P-10\d\d/g) ?? []).filter((id) => id !== "P-1001");
-  const logic = readFileSync(new URL("../../app/ui/legacy/Pipeline.logic.ts", import.meta.url), "utf8");
+  const logic = readFileSync(new URL("../../app/sample/pipeline-design.ts", import.meta.url), "utf8");
   const page = readFileSync(new URL("../../design/canvas/v1/Pipeline.dc.html", import.meta.url), "utf8");
   const money = [...new Set([...(reg.match(/\$\d[\d,]*(?:\.\d\d)?/g) ?? []), ...(logic.match(/\$\d[\d,]*(?:\.\d\d)?/g) ?? []), ...(page.match(/\$\d[\d,]*(?:\.\d\d)?/g) ?? [])])];
   const words = [

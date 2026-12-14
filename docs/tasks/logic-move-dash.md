@@ -1,0 +1,40 @@
+# Task record: Logic move, Artboard-brj7, Pipeline, Reports
+
+This is the G7 record. Only measured values appear; anything not measured says so.
+
+| Field | Value |
+|---|---|
+| Task | The plan's "Logic rewrite" rule (`docs/plan/rooftec-app-plan.md:1091`) for the Dashboard (`Artboard-brj7`), the Pipeline and Reports, all live on real data (in `REPLACED`). Pattern: A36b, PRs 228 and 229, and the Team Hub move. |
+| Approved | Carson DeYoung approved the plan (2026-11-06); the coordinator started this lane (2026-12-14). |
+| Tier | L (the three files use the money and clock helpers: `usd` 9, 5 and 6 times, `moneyNow` 2, 2 and 4, `contractNow` 5 and 2 in the Dashboard and the Pipeline; the Dashboard draws the paperwork clocks). |
+| Goal | Delete the three `app/ui/legacy/` files with no change in behaviour. |
+| Branch | `claude/logic-move-dash`, stacked on `claude/logic-move-canvass`. |
+| Files | Moved: `Artboard-brj7.logic.ts` to `app/sample/dashboard-design.ts` (45,812 B to 46,620 B), `Pipeline.logic.ts` to `pipeline-design.ts` (26,631 B to 27,328 B), `Reports.logic.ts` to `reports-design.ts` (36,501 B to 37,250 B). Edited: `app/sample/screen.tsx`, `tools/port/port.mjs`, comments in `app/pages/dashboard/bag.ts`, `paperwork.ts`, `app/pages/pipeline/bag.ts`, `app/pages/reports/values.ts`; tests `rewritten-logic`, `dashboard-parity`, `pipeline-parity`, `reports-parity`, `signin-logic`, e2e `a27a-pipeline`, `a27b-pipeline`. Regenerated: `docs/tasks/A1b-port-report.md`. |
+| Migration | None. |
+| Effort | Not measured |
+| Wall clock | Not measured |
+| Provider wait, user wait | Not measured |
+| Cost | Not measured. CI billed minutes: not measured. |
+
+## Legacy logic bytes
+- `app/ui/legacy/*.logic.ts` total: 1,164,486 B before, 1,055,542 B after.
+
+## What the live pages read
+- Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. The money and clock code in the moved files is byte-identical; only the owner's name literal (`'Carson DeYoung'`) became `OWNER = person('owner').name` (2 Dashboard lines, 7 Reports lines), which holds the same text.
+
+## Checks
+- Local and CI numbers: see the PR.
+
+## Exit lines
+- None touched: no route, rule, money, clock or document changed. F.8 $0 new spend: passed.
+
+## Gates
+- Advisor plan gate (2026-12-14, for the lane's four PRs): go, with the leftover-word, test-loader and e2e conditions, all met here.
+
+## Decisions (2026-12-14, lane, "just do recommended")
+- `REWRITTEN` value `logic-move-dash`. File name `dashboard-design.ts` for `Artboard-brj7` (the design's title, "Rooftec dashboard", and the live page's folder `app/pages/dashboard/`).
+- `server/dashboard-cards.ts` keeps its comment naming `Artboard-brj7.logic.ts` (where its readings came from on 2026-12-09); editing a server file would run the database shards for a comment.
+- The mission skill's tier L "wait for a go" was not held: no one watches this lane, and Carson approved running the plan's tasks without stopping (2026-11-06).
+
+## Open items
+- The sample boards are the design logic moved verbatim (A36b's open item). `draft/main.ts` has no logic for moved boards.

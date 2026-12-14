@@ -125,7 +125,7 @@ export function Closeout({ office, jobId, role, timeZone, viewing }: { office: B
     },
     [stormRead, online, say, reload],
   );
-  const send = useCloseoutSend({ jobId, data, today, online, say, reload });
+  const send = useCloseoutSend({ jobId, data, today, online, say, reload, viewing });
   sendOpen.current = send.open;
   const v = useMemo(() => closeoutBag({ jobId, role, timeZone, data, now, online, ui, act, office, onStorm, viewing }), [jobId, role, timeZone, data, now, online, ui, act, office, onStorm, viewing]);
 

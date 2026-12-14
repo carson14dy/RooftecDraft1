@@ -1,6 +1,7 @@
 ## 2026-12-14: The Closeout tab sends the completion certificate and the warranty
 
 Branch `claude/owner-finish-closeout-send`.
+Brief: [docs/briefs/owner-finish-closeout-send.md](../briefs/owner-finish-closeout-send.md).
 
 ### Scope
 - Closeout tab (`app/pages/project/closeout/`): "Send by email" and "Send by text" on a stored, current completion certificate or warranty, for the Owner or an Admin (role `owner_admin`, and not while viewing as another person), when the job's agreement is executed and someone is offered (an owner or signer contact with the customer's consent and the e-records consent on file for the channel). The page asks for the link's last day and who it goes to (`SendPanels.tsx`), then queues `POST /api/deliveries` (purpose `completion_certificate` or `warranty`, `agreementId`, `closeoutDocumentId`, mode manual, one idempotency key per intent), approves the draft at once, and hands off (`runSend`, the Payments tab's own function, now taking a closeout document too). The hand-off's `mailto:` or `sms:` link is shown once for the person to open in their own app; the page opens nothing and the app sends nothing. A hand-off the pre-send check stops shows the server's reason. "Mark sent now" and "Mark failed" record the outcome. The row's sent line shows the latest hand-over of that paper.

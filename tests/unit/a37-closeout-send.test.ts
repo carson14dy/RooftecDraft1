@@ -1,7 +1,10 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { closeoutBag, NO_ACTIONS, NO_UI } from "../../app/pages/project/closeout/bag";
 import { type CloseoutBody, LOADING, type PageData, type SendRead, sendReadOf } from "../../app/pages/project/closeout/data";
+import { useCloseoutSend } from "../../app/pages/project/closeout/SendPanels";
 import { awaitingOutcome, sendOffers, sendOn, sentLine } from "../../app/pages/project/closeout/send";
 import type { DeliveryView } from "../../app/pages/project/payments/data";
 import { handedTo, runSend, sendBody } from "../../app/pages/project/payments/save";
@@ -117,5 +120,17 @@ describe("the hand-overs", () => {
     expect(out.done).toBe(false);
     expect(out.links).toEqual([]);
     expect(out.msg).toMatch(/^Not handed over to Send Example: /);
+  });
+});
+
+describe("the hand-overs to confirm panel", () => {
+  const page = (viewing: boolean) => {
+    const data = { ...LOADING, head, overview: "denied", closeout: closeout([DOC(CERT, "completion_certificate")]), levels: LEVELS, contact: "skipped", send: READ, deliveries: [delivery({})] } as PageData;
+    const Probe = () => useCloseoutSend({ jobId: JOB, data, today: "2026-12-14", online: true, say: () => undefined, reload: () => undefined, viewing }).panels;
+    return renderToStaticMarkup(createElement(Probe));
+  };
+  it("is drawn for the Owner, and not while the Owner is viewing as another person", () => {
+    expect(page(false)).toContain("closeout-followups");
+    expect(page(true)).toBe("");
   });
 });

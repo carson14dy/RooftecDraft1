@@ -28,11 +28,13 @@ export interface SendPanelsInput {
   online: boolean;
   say: (text: string) => void;
   reload: () => void;
+  /** The Owner is viewing as another person: no send panel and no hand-over to confirm is drawn. */
+  viewing?: boolean;
 }
 
 /** The send state of the page and the panels it draws (nothing while idle). `open` is the document row's button. */
 export function useCloseoutSend(i: SendPanelsInput): { open: (doc: SendKind, channel: SendChannel) => void; panels: ReactNode } {
-  const { jobId, data, today, online, say, reload } = i;
+  const { jobId, data, today, online, say, reload, viewing } = i;
   const [ask, setAsk] = useState<Ask | null>(null);
   const [links, setLinks] = useState<{ doc: string; items: SendLink[] } | null>(null);
   const [fu, setFu] = useState<{ busy: string; msg: Record<string, string> }>({ busy: "", msg: {} });
@@ -135,7 +137,7 @@ export function useCloseoutSend(i: SendPanelsInput): { open: (doc: SendKind, cha
       .finally(() => (fuBusy.current = false));
   };
 
-  const panels = (
+  const panels = viewing ? null : (
     <>
       {waiting.length ? (
         <div className="kit-panel" data-testid="closeout-followups" role="group" aria-label={t("Hand-overs to confirm")}>

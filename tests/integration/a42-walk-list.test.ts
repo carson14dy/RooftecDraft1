@@ -29,8 +29,8 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
 
   async function building(name: string, p: { lat: number; lng: number }, parcel?: { address: string | null; second?: boolean }) {
     const { rows } = await w.pool.query<{ id: string }>(
-      `insert into building_index (source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
-       values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326),
+      `insert into building_index (region_key, source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
+       values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326),
                st_multi(st_makeenvelope($3 - 0.0001, $2 - 0.0001, $3 + 0.0001, $2 + 0.0001, 4326)), 'synthetic', now()) returning id`,
       [randomUUID(), p.lat, p.lng],
     );
@@ -38,8 +38,8 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     if (parcel) {
       for (const [n, pad] of (parcel.second ? [[1, 0.00015], [2, 0.00018]] : [[1, 0.00015]]) as Array<[number, number]>) {
         await w.pool.query(
-          `insert into city_parcel (object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, outline, raw, data_as_of, source_line)
-           values ($1, $2, $3, 'SYNTHETIC OWNER WALK', 'SYNTHETIC OWNER WALK TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied',
+          `insert into city_parcel (region_key, object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, outline, raw, data_as_of, source_line)
+           values ('us-sd-sioux-falls', $1, $2, $3, 'SYNTHETIC OWNER WALK', 'SYNTHETIC OWNER WALK TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied',
                    st_multi(st_makeenvelope($6::float8 - $4::float8, $5::float8 - $4::float8, $6::float8 + $4::float8, $5::float8 + $4::float8, 4326)), '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
           [4200000 + Object.keys(ids).length * 10 + n, `SYN-P-${name}-${n}`, parcel.address, pad, p.lat, p.lng],
         );
@@ -52,8 +52,8 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
   async function permit(address: string, status: string, workClass: string, finalizedMs: number | null, point?: { lat: number; lng: number }) {
     permitNo++;
     await w.pool.query(
-      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, point, raw, data_as_of, source_line)
-       values ($1, $2, 'Residential Building', $3, $4, $5, 'SYNTHETIC ROOFING WALK CO', 5000, $6, $6,
+      `insert into city_permit (region_key, object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, point, raw, data_as_of, source_line)
+       values ('us-sd-sioux-falls', $1, $2, 'Residential Building', $3, $4, $5, 'SYNTHETIC ROOFING WALK CO', 5000, $6, $6,
                case when $7::float8 is null then null else st_setsrid(st_makepoint($8::float8, $7::float8), 4326)::geography end, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
       [permitNo, `SYN-WALK-${permitNo}`, workClass, status, address, finalizedMs, point?.lat ?? null, point?.lng ?? null],
     );
@@ -61,8 +61,8 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
 
   async function report(kind: "hail" | "wind", magnitude: number | null, lat: number, lng: number, when = `${DAY}T22:00:00Z`) {
     await w.pool.query(
-      `insert into storm_report (source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
-       values ('spc_daily', $1, $2, $3, $4, $5, st_setsrid(st_makepoint($7, $6), 4326)::geography, true)`,
+      `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
+       values ('us-sd-sioux-falls', 'spc_daily', $1, $2, $3, $4, $5, st_setsrid(st_makepoint($7, $6), 4326)::geography, true)`,
       [`walk-${randomUUID()}`, kind, when, magnitude, kind === "hail" ? "in" : "mph", lat, lng],
     );
   }
@@ -74,7 +74,7 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     admin = await w.addMember(w.companyA, "owner_admin", "admin-walk@company-a.test");
 
     // Company A has read the whole City permits layer (a completed run); company B has not. Only A's roof parts can be "no City roof record".
-    await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($1, 'permits', $2, 'done', 1, 1, 1, '2026-12-01', now())", [w.companyA, w.ownerA.userId]);
+    await w.pool.query("insert into city_refresh_run (region_key, company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ('us-sd-sioux-falls', $1, 'permits', $2, 'done', 1, 1, 1, '2026-12-01', now())", [w.companyA, w.ownerA.userId]);
 
     await report("hail", 1.75, HAIL.lat, HAIL.lng);
     // Within the same day: a report of unknown size (never read as 0) and a small one elsewhere.
@@ -111,8 +111,8 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     // A radar-only building (a 30 mm cell, 1.18 in), far from every report.
     await building("radar", { lat: 43.6, lng: -96.7 }, { address: "1500 Walk Ave" });
     await w.pool.query(
-      `insert into storm_grid (source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
-       values ('mrms_mesh_max_1440', $1, 'synthetic/walk-grid.grib2', 43.61, -96.71, 3, 3, 0.01, 0.01, $2, 30)`,
+      `insert into storm_grid (region_key, source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
+       values ('us-sd-sioux-falls', 'mrms_mesh_max_1440', $1, 'synthetic/walk-grid.grib2', 43.61, -96.71, 3, 3, 0.01, 0.01, $2, 30)`,
       [`${DAY}T00:00:00Z`.replace(DAY, "2026-06-11").replace("T00", "T12"), [-1, -1, -1, -1, 30, -1, -3, -1, -1]],
     );
 
@@ -200,7 +200,7 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
       expect(row.parts[1]).toMatchObject({ points: null, label: "roof record unknown: City permits not loaded" });
     }
     // A run that is only running or failed is not a search either.
-    await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, failure) values ($1, 'permits', $2, 'failed', 'synthetic')", [w.companyB, w.ownerB.userId]);
+    await w.pool.query("insert into city_refresh_run (region_key, company_id, layer, started_by, state, failure) values ('us-sd-sioux-falls', $1, 'permits', $2, 'failed', 'synthetic')", [w.companyB, w.ownerB.userId]);
     expect((await get(w.ownerB)).body.permitsSearched).toBe(false);
   });
 
@@ -288,8 +288,8 @@ describe.skipIf(!hasDatabase)("the storm walk list (A42a-2)", () => {
     const radar = { lat: 43.39, lng: -96.39 };
     const noEcho = { lat: 43.4002, lng: -96.4002 };
     await w.pool.query(
-      `insert into storm_grid (source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
-       values ('mrms_mesh_max_1440', '2026-06-19T12:00:00Z', 'synthetic/walk-grid-2.grib2', 43.40, -96.40, 3, 3, 0.01, 0.01, $1, 30)`,
+      `insert into storm_grid (region_key, source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
+       values ('us-sd-sioux-falls', 'mrms_mesh_max_1440', '2026-06-19T12:00:00Z', 'synthetic/walk-grid-2.grib2', 43.40, -96.40, 3, 3, 0.01, 0.01, $1, 30)`,
       [[-1, -1, -1, -1, 30, -1, -1, -1, -1]],
     );
     await report("wind", 65, 43.4002, -96.4002, `${DAY5}T22:00:00Z`);

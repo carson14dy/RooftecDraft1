@@ -293,6 +293,27 @@ Three append-only tables, Owner/Admin only, company RLS, audit, no update or del
 - `pilot_baseline`: one row per entry of the five baseline measures (paperwork fixes per job, minutes from arrival to approved quote, minutes on the roof, office minutes per job, photos and documents per job), each 0 to 9,999; the latest row is current.
 - `pilot_review_result`: one row per recorded exit-review result: the figure (`wipe`, `restore`, `export`, `unaided`, `teachback`), passed or not, the day checked (not after today in the company's zone), who checked it, an optional note; the latest per figure is current.
 
+### Service areas (A60a, migrations 180 to 182, 2026-12-14)
+
+Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and records are "Tagged by area". This task adds the tag and the table. Nothing reads the area yet (the later lanes in the change note do).
+- **DataRegion (`data_region`).** Global, like `city_source`: the same for every company, written only by migrations, read-only to requests. `key` (for example `us-sd-sioux-falls`, `us-mt-missoula`), `name`, `bbox` (a valid polygon).
+- **Area (`area`).** A company table under row-level security, audited, with a revision. `name` (unique per company, any letter case), `state` (two capitals), `country` (US), `time_zone` (an IANA name, checked against `pg_timezone_names`), `centre_lon`, `centre_lat`, `zoom`, `bbox`, `is_default`, `rule_set_key` and `data_region_key`.
+  - One default area per company, where a new map opens. The default is never a guess for where a record belongs.
+  - `rule_set_key` is null when the area's legal and money rules are unknown (invariant 6). There is no fall-back to South Dakota. The API does not write it or `data_region_key`.
+  - An area that still has tagged rows cannot be deleted. A time zone or state change is refused (409 `area_in_use`) once a project uses the area. Delete and set-default take a lock, so they cannot race.
+  - Every existing company got "Sioux Falls, SD" (rule set SD, region `us-sd-sioux-falls`) and "Missoula, MT" (rule set unknown, region `us-mt-missoula`, the default). The Missoula box and zoom are estimates; Owner/Admin can change them in Settings.
+- **The tag (`area_id`).** Nullable, on the 14 tagged company tables: `property`, `project`, `photo`, `job_document`, `job_model_file`, `studio_import`, `watched_address`, `territory`, `canvass_event`, `city_refresh_run`, `city_tag_change`, `city_export_upload`, `city_permit_export` and `storm_day_notice_sent`. The key is `(company_id, area_id)`, so a row cannot point at another company's area (invariant 8). Null means unknown. Records that hang off a project read their area through `project.area_id`.
+- **Project pin.** `project.rule_set_key` (null = unknown) is copied from the project's area when the project is created. A project's area and rule set never change after that (the database refuses it), so a job keeps its rules when the default area or an area's rules change. Read a job's rules from the project, never from the default area.
+- **Fill rule for a property** (a trigger, when the writer leaves `area_id` null): the smallest area box that holds the point (then name, then id); else the one area of the company whose state equals the property's state; else null. Never the default area. A property whose area is null is filled once when a location or a state is later set; a tagged property never moves. A project takes its property's area. A photo, document, model file or studio import takes its project's area. A watched address takes its property's area. A territory and a canvass event take the box that holds the territory's centre or the building.
+- **Shared stores by region.** `region_key` (references `data_region`) is on `city_permit`, `city_parcel`, `city_source`, `storm_report`, `storm_grid`, `storm_source_check`, `building_index`, `building_source` and `city_refresh_run`. Their keys lead with it, for example `city_permit (region_key, object_id)` and `storm_report (region_key, source_key)`. One region can be refreshed or deleted alone. The column has no default: a writer names its region on every insert.
+- **Backfill.** Every existing row is tagged "Sioux Falls, SD" and every existing store row `us-sd-sioux-falls`. New City-store records get no fill: their writers pass the area.
+- **Blob keys.** A new photo, document, model or studio key is `companies/<company>/areas/<area>/photos/<aa>/<sha>` when the area is known. Existing keys are unchanged and still resolve.
+- **Decisions (2026-12-14).**
+  - Index by region, not partitions: a new region would need DDL the app role cannot run.
+  - Shared stores carry `region_key`, not `area_id`, because they have no `company_id`. This differs from the brief's literal wording ("area_id on every store"); recorded here.
+  - The backfill rewrites the column (`alter column ... type ... using`), because the repository forbids switching triggers off. No UPDATE runs, so the append-only guards never see it.
+  - Not tagged: `inquiry` and `booking_request` carry addresses but become a property and project when taken up.
+
 ## Open items
 
 | # | Item | Settled in | Owner |

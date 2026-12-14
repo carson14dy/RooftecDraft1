@@ -8,8 +8,8 @@ import { createWorld, hasDatabase, type Member, type World } from "./helpers";
 
 async function building(w: World, lat: number, lng: number) {
   const { rows } = await w.pool.query<{ id: string }>(
-    `insert into building_index (source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
-     values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326),
+    `insert into building_index (region_key, source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
+     values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326),
              st_multi(st_makeenvelope($3 - 0.0001, $2 - 0.0001, $3 + 0.0001, $2 + 0.0001, 4326)), 'synthetic', now())
      returning id`,
     [randomUUID(), lat, lng],
@@ -19,8 +19,8 @@ async function building(w: World, lat: number, lng: number) {
 let parcelSeq = 4_300_000;
 async function parcel(w: World, lat: number, lng: number, address: string, pad = 0.0003) {
   await w.pool.query(
-    `insert into city_parcel (object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, outline, raw, data_as_of, source_line)
-     values ($1, $2, $3, 'SYNTHETIC OWNER PHONE', 'SYNTHETIC OWNER PHONE TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied',
+    `insert into city_parcel (region_key, object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, outline, raw, data_as_of, source_line)
+     values ('us-sd-sioux-falls', $1, $2, $3, 'SYNTHETIC OWNER PHONE', 'SYNTHETIC OWNER PHONE TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied',
              st_multi(st_makeenvelope($6::float8 - $4::float8, $5::float8 - $4::float8, $6::float8 + $4::float8, $5::float8 + $4::float8, 4326)), '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
     [++parcelSeq, `SYN-P-PHONE-${parcelSeq}`, address, pad, lat, lng],
   );

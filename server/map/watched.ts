@@ -9,6 +9,7 @@ import { jobFacts } from "../job-scope";
 import { getProjectRef } from "../measurements";
 import { notify, recipientsOf } from "../notifications";
 import { storedValues } from "../settings";
+import { SERVICE_AREA_REGION } from "../storm/import";
 
 /**
  * A41 Maps, T2: the watched ring and the storm-day notice (docs/briefs/a41-maps.md; migration 150).
@@ -229,8 +230,8 @@ export async function noticeStormDay(pool: pg.Pool, day: string): Promise<number
           await c.query("savepoint notice");
           // The marker and the notices commit together or not at all: a crash cannot mark the day sent without a notice, or send it twice.
           const first = await c.query(
-            "insert into storm_day_notice_sent (company_id, storm_day, watched_count) values (app_company_id(), $1::date, $2) on conflict (company_id, storm_day) do nothing returning id",
-            [day, ring.addresses.length],
+            "insert into storm_day_notice_sent (company_id, area_id, storm_day, watched_count) values (app_company_id(), (select a.id from area a where a.company_id = app_company_id() and a.data_region_key = $3 order by a.name, a.id limit 1), $1::date, $2) on conflict (company_id, storm_day) do nothing returning id",
+            [day, ring.addresses.length, SERVICE_AREA_REGION],
           );
           if (first.rows[0]) {
             const delivered = await notify(c, { companyId, kind: "storm_day", recipients: to, payload: { day, count: ring.addresses.length, km: ring.km } });

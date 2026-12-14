@@ -137,13 +137,13 @@ describe.skipIf(!hasDatabase)("A32 Document screen: the one-document read and fi
     // The City's three private fields at this job's own address: an owner of record, his mailing address and a permit's contractor (synthetic).
     const address = (await w.pool.query<{ a: string }>("select pr.address_line as a from project p join property pr on pr.id = p.property_id where p.id = $1", [job.projectId])).rows[0]!.a;
     await w.pool.query(
-      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
-       values (990101, 'SYN-B-A32DOC', 'Residential Building', 'Reshingle', 'Finaled', $1, 'SYNTHETIC ROOFING A32DOC CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
+      `insert into city_permit (region_key, object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
+       values ('us-sd-sioux-falls', 990101, 'SYN-B-A32DOC', 'Residential Building', 'Reshingle', 'Finaled', $1, 'SYNTHETIC ROOFING A32DOC CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
       [address],
     );
     await w.pool.query(
-      `insert into city_parcel (object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)
-       values (990102, 'SYN-P-A32DOC', $1, 'SYNTHETIC OWNER A32DOC ONE', 'SYNTHETIC OWNER A32DOC TWO', '1 Example Mailing Rd A32DOC', 'Samplecity', 'ZZ', '00000', 'Owner Occupied', '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
+      `insert into city_parcel (region_key, object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)
+       values ('us-sd-sioux-falls', 990102, 'SYN-P-A32DOC', $1, 'SYNTHETIC OWNER A32DOC ONE', 'SYNTHETIC OWNER A32DOC TWO', '1 Example Mailing Rd A32DOC', 'Samplecity', 'ZZ', '00000', 'Owner Occupied', '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
       [address],
     );
   }, 600_000);

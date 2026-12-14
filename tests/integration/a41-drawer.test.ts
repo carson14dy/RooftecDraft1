@@ -48,8 +48,8 @@ describe.skipIf(!hasDatabase)("A41 T3: the building drawer", () => {
   async function building(k: keyof typeof AT) {
     const { lng, lat } = AT[k];
     const { rows } = await w.pool.query<{ id: string }>(
-      `insert into building_index (source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
-       values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326),
+      `insert into building_index (region_key, source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
+       values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326),
                st_multi(st_makeenvelope($3 - 0.0001, $2 - 0.0001, $3 + 0.0001, $2 + 0.0001, 4326)), 'synthetic', now()) returning id`, [randomUUID(), lat, lng]);
     return rows[0]!.id;
   }
@@ -117,8 +117,8 @@ describe.skipIf(!hasDatabase)("A41 T3: the building drawer", () => {
     // Storms: reports near b1 (5 km) and one far away. A storm day runs 12:00 UTC to 12:00 UTC.
     const report = (key: string, source: string, kind: string, at: string, mag: number | null, lng = AT.b1.lng + 0.01, lat = AT.b1.lat) =>
       w.pool.query(
-        `insert into storm_report (source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
-         values ($1, $2, $3, $4, $5, $6, st_setsrid(st_makepoint($7, $8), 4326)::geography, $9)`,
+        `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
+         values ('us-sd-sioux-falls', $1, $2, $3, $4, $5, $6, st_setsrid(st_makepoint($7, $8), 4326)::geography, $9)`,
         [source, `syn-${key}-0000`, kind, at, mag, kind === "hail" ? "in" : kind === "wind" ? "mph" : null, lng, lat, source === "spc_daily"]);
     await report("h1", "spc_daily", "hail", "2024-06-10T20:00:00Z", 1.5);
     await report("h2", "spc_daily", "hail", "2024-06-10T21:00:00Z", null);
@@ -127,8 +127,8 @@ describe.skipIf(!hasDatabase)("A41 T3: the building drawer", () => {
     await report("w2", "spc_database", "wind", "2021-07-01T20:00:00Z", 58);
     await report("far", "spc_daily", "hail", "2024-09-01T20:00:00Z", 2, AT.b1.lng + 0.5);
     await w.pool.query(
-      `insert into storm_source_check (source, checked_at, ok, holds_from, holds_to) values
-         ('spc_database', now(), true, '2015-01-01', '2023-12-31'), ('spc_daily', now(), true, '2024-01-01', '2026-12-08')`);
+      `insert into storm_source_check (region_key, source, checked_at, ok, holds_from, holds_to) values
+         ('us-sd-sioux-falls', 'spc_database', now(), true, '2015-01-01', '2023-12-31'), ('us-sd-sioux-falls', 'spc_daily', now(), true, '2024-01-01', '2026-12-08')`);
   }, 180_000);
   afterAll(async () => w?.close());
 

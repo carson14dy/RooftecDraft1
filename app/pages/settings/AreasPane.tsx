@@ -83,8 +83,12 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
       await load();
       toast("The area is saved.");
     } catch (e) {
-      setErr(message(e));
-      if (e instanceof ApiError && e.code === "stale_revision") await load();
+      if (e instanceof ApiError && e.code === "stale_revision") {
+        // Someone else saved this area: close the form so a second Save cannot write the old typing over their change.
+        close();
+        setNotice(message(e));
+        await load();
+      } else setErr(message(e));
     } finally {
       setBusy(false);
     }

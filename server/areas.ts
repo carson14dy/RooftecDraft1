@@ -226,6 +226,9 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
     const rev = revision(b);
     const sent = checked(b);
     if (Object.keys(sent).length === 0) throw bad("Send at least one field to change.");
+    // FOR UPDATE conflicts with the key-share lock a new project's foreign key takes on this row: a job made meanwhile is either
+    // counted below or pinned after this change commits, never between the count and the change.
+    await c.query("select 1 from area where company_id = app_company_id() and id = $1 for update", [id]);
     const current = await getArea(c, id);
     if (!current) throw new HttpError(404, "not_found", "Not found.");
     if (current.revision !== rev) throw new HttpError(409, "stale_revision", `This area changed since you read it; it is now at revision ${current.revision}.`);
@@ -276,7 +279,9 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
       if (gone.rowCount === 0) throw new HttpError(409, "area_in_use", "This is the default area. Make another area the default first.");
     } catch (error) {
       // A table missing from the list above still stops the delete here (foreign key, on delete restrict).
-      if ((error as { code?: string }).code === "23503") {
+      // PostgreSQL 18 reports ON DELETE RESTRICT as restrict_violation (23001); earlier versions as foreign_key_violation (23503).
+      const code = (error as { code?: string }).code;
+      if (code === "23503" || code === "23001") {
         await c.query("rollback to savepoint area_delete");
         throw inUse(0);
       }

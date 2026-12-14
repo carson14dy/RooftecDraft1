@@ -6,21 +6,22 @@ import type { BookV, BookMay, PricebookData, RateLine } from "../../app/pages/pr
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
+import { rewrittenLogic } from "./rewritten-logic";
 
 // A43b: the production Pricebook bag, fed the answers the engine gives for the design's sample book, gives the same keys as the design's own logic
-// (app/ui/legacy/Pricebook.logic.ts, pageVals) for the Owner, the Project manager, Gabe and Eli (Sales) and Jaran (General contractor), and for the empty company (first use).
+// (once app/ui/legacy/Pricebook.logic.ts, now the sample board's app/sample/pricebook-design.ts, pageVals) for the Owner, the Project manager, Gabe and Eli (Sales) and Jaran (General contractor), and for the empty company (first use).
 // The sample is read through the design's own bag and put in the server's shapes (the products by recipe line, the settings lines), so the two cannot drift apart.
 // What the live data cannot say, or the engine does not serve, is in DIFFERENCES with the reason.
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Pricebook.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Pricebook.logic.ts");
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 type Who = "owner" | "pm" | "sales-gabe" | "sales-eli" | "gc";
 async function design(who: Who, panelState = "ready", tab = ""): Promise<Bag> {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Pricebook.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Pricebook.logic.ts"]!();
-  const host = new DcHost({ file: "Pricebook", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: who, panelState }) });
+  const L = await rewrittenLogic("Pricebook", logics);
+  const host = new DcHost({ file: "Pricebook", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs: who, panelState }) });
   if (tab) host.logic.state = { ...host.logic.state, pgTab: tab };
   const { bag, error } = host.bag();
   expect(error, "renderVals").toBeNull();

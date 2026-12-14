@@ -264,7 +264,7 @@ describe("the module stays clean", () => {
 
 describe("the port tool's rewritten list", () => {
   it("names SignIn, cites A24, and its legacy logic is gone", () => {
-    expect(REWRITTEN).toEqual({ SignIn: "A24", Settings: "A50b", "Project-Production": "A36b", "Project-Agreement": "logic-rewrite-agreement", Document: "logic-rewrite-document", TeamHub: "logic-move-team", "TeamHub-Customers": "logic-move-team", CustomerDrawer: "logic-move-team", "Survey2-Project": "logic-move-overview-lead-measure", "Project-Lead": "logic-move-overview-lead-measure", "Project-Measure": "logic-move-overview-lead-measure", "Project-Materials": "logic-move-materials-closeout", "Project-Closeout": "logic-move-materials-closeout" });
+    expect(REWRITTEN).toEqual({ SignIn: "A24", Settings: "A50b", "Project-Production": "A36b", "Project-Agreement": "logic-rewrite-agreement", Document: "logic-rewrite-document", TeamHub: "logic-move-team", "TeamHub-Customers": "logic-move-team", CustomerDrawer: "logic-move-team", "Survey2-Project": "logic-move-overview-lead-measure", "Project-Lead": "logic-move-overview-lead-measure", "Project-Measure": "logic-move-overview-lead-measure", "Project-Materials": "logic-move-materials-closeout", "Project-Closeout": "logic-move-materials-closeout", "Survey2-Quote": "logic-move-quote-payments-pricebook", "Project-Payments": "logic-move-quote-payments-pricebook", "Pricebook": "logic-move-quote-payments-pricebook" });
     expect(existsSync("app/ui/legacy/SignIn.logic.ts")).toBe(false);
   });
 });

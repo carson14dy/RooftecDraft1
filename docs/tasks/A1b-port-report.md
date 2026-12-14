@@ -134,7 +134,7 @@ Each `sc-if` on a first-use value (the panel state "first use" of the tweaks, `p
 ## Type checking of the generated files
 
 - `npm run typecheck` checks all 66 files under `app/ui/generated/` (no `@ts-nocheck`): literal numeric attributes are number literals, every `sc-for` row and index is typed, and each screen takes `v: Bag` (`app/ui/runtime.ts`). The bag's fields are not named yet, so a field reads as `any` until A3 types each screen's bag.
-- 19 files keep `// @ts-nocheck` and are not typechecked: the design logic in `app/ui/legacy/` (18, plain JavaScript from the pin, retired in Stage 2) and the sample registry `fixtures/canvas/registry.ts` (1, test builds only).
+- 16 files keep `// @ts-nocheck` and are not typechecked: the design logic in `app/ui/legacy/` (15, plain JavaScript from the pin, retired in Stage 2) and the sample registry `fixtures/canvas/registry.ts` (1, test builds only).
 
 ## Template words in the generated files
 
@@ -151,9 +151,7 @@ Each `sc-if` on a first-use value (the panel state "first use" of the tweaks, `p
 - `app/ui/legacy/Artboard-brj7.logic.ts`: DeYoung 2
 - `app/ui/legacy/Canvass.logic.ts`: DeYoung 1
 - `app/ui/legacy/Index.logic.ts`: DeYoung 1
-- `app/ui/legacy/Project-Payments.logic.ts`: DeYoung 1
 - `app/ui/legacy/Reports.logic.ts`: DeYoung 7
-- `app/ui/legacy/Survey2-Quote.logic.ts`: DeYoung 1
 - `app/ui/legacy/TeamHub-People.logic.ts`: DeYoung 1
 - `app/ui/legacy/Tools.logic.ts`: DeYoung Contracting 1; DeYoung 13
 - `app/ui/legacy/_Shell.logic.ts`: DeYoung 1

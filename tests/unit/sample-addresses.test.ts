@@ -23,7 +23,7 @@ import { JOBS } from "../../fixtures/canvas/registry";
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 /** Boards whose design logic moved from app/ui/legacy/ to the sample build when the live page's logic was rewritten (tools/port REWRITTEN). */
-const SAMPLE_LOGIC: Record<string, string> = { "Project-Production": "app/sample/production-design.ts", "Project-Agreement": "app/sample/agreement-design.ts", "Survey2-Project": "app/sample/overview-design.ts", "Project-Lead": "app/sample/lead-design.ts", "Project-Measure": "app/sample/measure-design.ts", "Project-Materials": "app/sample/materials-design.ts", "Project-Closeout": "app/sample/closeout-design.ts" };
+const SAMPLE_LOGIC: Record<string, string> = { "Project-Production": "app/sample/production-design.ts", "Project-Agreement": "app/sample/agreement-design.ts", "Survey2-Project": "app/sample/overview-design.ts", "Project-Lead": "app/sample/lead-design.ts", "Project-Measure": "app/sample/measure-design.ts", "Project-Materials": "app/sample/materials-design.ts", "Project-Closeout": "app/sample/closeout-design.ts", "Survey2-Quote": "app/sample/quote-design.ts", "Project-Payments": "app/sample/payments-design.ts", "Pricebook": "app/sample/pricebook-design.ts" };
 const PINNED = readdirSync(path.join(ROOT, "design/canvas/v1"))
   .filter((f) => f.endsWith(".dc.html"))
   .map((f) => f.slice(0, -8))

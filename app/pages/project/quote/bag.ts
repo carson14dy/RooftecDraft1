@@ -1,6 +1,6 @@
 // The Quote page's bag (A31a P1): every value the generated page (app/ui/generated/_pages/Survey2-Quote.tsx, PageBody and PageAfter, the project frame it
 // draws first, and the approve sheet P-40 from app/ui/generated/_shell/Sheets.tsx) reads in its live branch, from the job's own data. Pure: no I/O, no
-// clock of its own, no design logic and no sample data. The meaning of each key follows the design's logic (app/ui/legacy/Survey2-Quote.logic.ts,
+// clock of its own, no design logic and no sample data. The meaning of each key follows the design's logic (once app/ui/legacy/Survey2-Quote.logic.ts, now the sample board's app/sample/quote-design.ts,
 // pageVals), read and not imported; only its data-driven paths are here:
 //   * `pgFull` is true (the drawn P-1041 branch is the only one that holds history, compare and accept) and `pgOther` is false (its buttons are fixed
 //     disabled). A job with no version yet is still `pgFull`, with empty lists and "Prepare version 1…"; `pgEmpty` only links away.

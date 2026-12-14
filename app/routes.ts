@@ -14,9 +14,10 @@ export default [
   route("documents/:id", "routes/document.tsx"),
   // The customer's link (A38, routes/customer-link.tsx) at /l: the design's bare Customer-Link board, outside every layout. The token rides in the fragment, never the path.
   route("l", "routes/customer-link.tsx"),
+  // The old Planned addresses (routes/planned.tsx) only redirect to the live pages: their own route module, outside every layout.
+  route("planned/:item", "routes/planned.tsx"),
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
-    route("planned/:item", "routes/planned.tsx"),
     route("map", "routes/map.tsx"),
     route("properties/:id", "routes/property.tsx"),
   ]),
@@ -27,9 +28,7 @@ export default [
   layout("routes/_old-screens.tsx", { id: "old-screens-phone" }, [route("crew", "routes/crew.tsx")]),
   // 3. Public and paper: no shell. The paper layout (A8a, routes/_paper.tsx) draws no shell, loads no shell or kit sheet
   // and reads no viewer. The front door, sign in and set password (A24) are its first pages; each loads its own sheets. The customer's
-  // link is no longer an old screen (A38). Every other address: 404, with the old styles (A2).
+  // link is no longer an old screen (A38). Every other address: 404, on the new base styles (routes/not-found.tsx, its own module outside every layout).
   layout("routes/_paper.tsx", [route("sign-in", "routes/sign-in.tsx"), route("set-password", "routes/set-password.tsx")]),
-  layout("routes/_old-screens.tsx", { id: "old-screens-public" }, [
-    route("*", "routes/not-found.tsx"),
-  ]),
+  route("*", "routes/not-found.tsx"),
 ] satisfies RouteConfig;

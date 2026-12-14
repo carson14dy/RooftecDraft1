@@ -51,8 +51,8 @@ export const NAV_OF: Readonly<Record<string, NavKey | null>> = {
  * Where no old screen exists, the nearest one: the old shell's own "Planned" page for that item, or the page that
  * holds the part (Index's export is on the old Settings page). Carson may move any of these (open question in A4.md).
  * A51 step 1 (2026-12-13): a replaced file never reaches its entry here, so the entries that named an old Planned page or
- * the old map now name the live page instead; only Field-Sales (A40) and the Team Hub's People and conversations
- * (A46, A44b), all parked, still lead to an old screen.
+ * the old map now name the live page instead. 2026-12-14 (Carson: the Owner reaches every screen, no Planned pages): the Team Hub's
+ * People and conversations lead to the live Team Hub, /team. Only Field-Sales (A40, parked) still leads to an old screen, /map.
  */
 export const OLD: Readonly<Record<string, string>> = {
   "Artboard-brj7": "/",
@@ -78,9 +78,9 @@ export const OLD: Readonly<Record<string, string>> = {
   "Canvass-Phone": "/canvass/phone",
   Pricebook: "/pricebook",
   Tools: "/tools",
-  TeamHub: "/planned/team",
+  TeamHub: "/team",
   "TeamHub-Customers": "/pipeline",
-  "TeamHub-People": "/planned/team",
+  "TeamHub-People": "/team",
   CustomerDrawer: "/pipeline",
   Index: "/settings#st-backup",
 };
@@ -176,8 +176,8 @@ export function newAddress(file: string, hash: string): string | null {
  * storm tab is kept).
  */
 export function shellHref(file: string, hash = "", replaced: ReadonlySet<string> = REPLACED): string {
-  // A45: the Team Hub is live for its Customers tab only; a link into a conversation (#chat=…, the Dashboard's "Message team") keeps its old
-  // address until the conversations land (A44b), rather than opening the customer list.
+  // A45: the Team Hub is live for its Customers tab only; a link into a conversation (#chat=…, the Dashboard's "Message team") leads to
+  // the live Team Hub page, /team (OLD.TeamHub), until the conversations land (A44b), rather than opening the customer list.
   const chatLink = file === "TeamHub" && hashParams(hash).has("chat");
   if (replaced.has(file) && !chatLink) {
     const to = newAddress(file, hash);

@@ -24,8 +24,15 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - The design logic was moved, not rewritten. Inside the class only the owner's name (`'Carson DeYoung'`, 5, 5 and 2 times) and the company's name (`'DeYoung Contracting'`, 2 times in each Team Hub file) changed, to `OWNER = person('owner').name` and `COMPANY.name`, which hold the same text.
 
 ## Checks (local, final code)
-- See the PR for the numbers of this run: `npm run typecheck`, `npm test`, `npm run port:check`, `secrets:check`, `licenses:check`, `constants:check`, `words:check`.
-- CI (pixel gate, canvas checks 3 to 10 with check 8, end-to-end, sample build smoke): see the PR.
+- `npm run typecheck`: clean.
+- `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
+- `npm run port:check`: 125 generated files match. The port report goes from 27 to 24 `@ts-nocheck` files, and legacy from 26 to 23.
+- `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass.
+- `npm run sample:build` and `npm run sample:smoke`: 798/798 design links.
+- CI on `70f0ac5f`: 12 passed, 4 skipped (integration, stack and OpenTofu, by the changed-files rule). Pixel gate: 375 cases, every one 0 different pixels, among them `teamhub-1440x900`, `teamhub-390x844`, `teamhub-customers-1440x900` and the Team popups. Canvas checks on TeamHub, TeamHub-Customers and CustomerDrawer (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
+
+## Agents
+- The lane built it directly (a scripted move of three files and test re-points; no builder). One reviewer round: pass, no blocker or should-fix; two NITs (the draft host, already an open item; `SAMPLE_LOGIC` in `sample-addresses` lists project tabs only, and none of these boards is one).
 
 ## Exit lines
 - None touched: no route, rule, money, clock or document changed. F.8 $0 new spend: passed (nothing paid added).

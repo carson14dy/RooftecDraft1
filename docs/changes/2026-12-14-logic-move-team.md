@@ -15,6 +15,9 @@ Task record: [docs/tasks/logic-move-team.md](../tasks/logic-move-team.md). Branc
 - The live Team Hub and Customers pages (`app/pages/team/`): they never imported the legacy files. Two comments now name the sample files.
 - The design logic is moved, not rewritten. Its only edits: the owner's name and the company's name read from the registry (`person('owner').name`, `COMPANY.name`), because the design-leftovers test scans `app/sample/`. Both give the same text as the literals they replace.
 
+### Checks
+`npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check` 125 match; `secrets:check`, `licenses:check`, `constants:check`, `words:check` pass; `sample:build` and `sample:smoke` 798/798. CI on `70f0ac5f`: 12 passed, 4 skipped by the changed-files rule; pixel gate 375 cases at 0 different pixels; canvas checks 3 to 10 passed on the three boards (check 8 included), 2 design detectors skipped. Reviewer: pass.
+
 ### Open items for Carson
 - The sample boards are the design logic moved verbatim, not rewritten on the live builder (A36b's open item).
 - `draft/main.ts` has no logic for moved boards (as for SignIn, Settings, Production, Agreement and Document).

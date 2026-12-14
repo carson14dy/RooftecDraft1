@@ -8,8 +8,8 @@ import { clientAddress } from "./addresses";
 
 // MX4 (2026-11-08), re-pointed to /canvass on 2026-12-14 when the old Cream map (/map) was retired: a door-knock outcome waits for the
 // canvasser's peddler licence (W6); Do not knock is permanent (LP3). Synthetic buildings only. Needs DATABASE_URL.
-// The old Canvass tab's status filter, selection list and assign, territory, licence and CSV tools are a42-canvass.spec.ts's (A42b); the old
-// drawer's note box and Apple Maps link had no counterpart in the /canvass drawer (the note is on the canvass phone: a42c-canvass-phone.spec.ts).
+// The old Canvass tab's status filter, selection list and assign, territory, licence and CSV tools are a42-canvass.spec.ts's (A42b). The drawer's
+// note box ("Note", "Save note", P-101) and its Directions button are on /canvass too, and are checked below.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
@@ -85,7 +85,7 @@ async function onCanvass(
   }
 }
 
-test("a door result waits for the peddler licence; then the status shows in the drawer and on the building", async ({ playwright, baseURL }) => {
+test("a door result waits for the peddler licence; then the status, a note and Directions follow in the drawer", async ({ playwright, baseURL }) => {
   await onCanvass({ playwright, baseURL }, 1, { width: 1440, height: 900 }, "owner", async (page) => {
     await page.goto(`/canvass#building=${knockHouse}`);
     const drawer = page.locator("#kit-p101");
@@ -103,6 +103,20 @@ test("a door result waits for the peddler licence; then the status shows in the 
     await expect(drawer.getByRole("button", { name: "Interested", exact: true })).toBeEnabled();
     await drawer.getByRole("button", { name: "Interested", exact: true }).click();
     await expect(drawer.getByRole("list").last()).toContainText("Interested");
+    // A note: saved through the drawer's own box and read back in its history list.
+    await drawer.getByLabel("Note", { exact: true }).fill("Side gate locked; try after five.");
+    await drawer.getByRole("button", { name: "Save note" }).click();
+    await expect(drawer.getByRole("list").last()).toContainText("Side gate locked; try after five.");
+    await expect(drawer.getByRole("list").last()).toContainText("Interested");
+    // Directions opens the maps app in a new tab (window.open), never a call or text; the page's window.open is stood in for to read where it points.
+    await page.evaluate(() => {
+      (window as unknown as { __opened: string[] }).__opened = [];
+      window.open = (url) => { (window as unknown as { __opened: string[] }).__opened.push(String(url)); return null; };
+    });
+    await drawer.getByRole("button", { name: "Directions", exact: true }).click();
+    const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatch(/^https:\/\/(www\.google\.com\/maps\/dir\/\?api=1&destination=43\.\d{6},-96\.752000|maps\.apple\.com\/\?daddr=43\.\d{6},-96\.752000)$/);
     expect((await (await page.request.get(`/api/canvass/buildings/${knockHouse}`)).json()).status).toBe("interested");
   });
 });

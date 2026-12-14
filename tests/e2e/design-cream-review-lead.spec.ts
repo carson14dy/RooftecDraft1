@@ -112,11 +112,11 @@ test("F11: Planned pages reached from Settings and the project hub mark their se
   }
 });
 
-// A27a: /pipeline is in the office shell now (its header and sheet are checked by the shell's own tests); this checks the old shell, on the map (A49 moved Settings into the office shell too).
+// A27a: /pipeline is in the office shell now (its header and sheet are checked by the shell's own tests); this checks the old shell, on a planned page (A49 moved Settings into the office shell too).
 test("F15: the header carries the account chip, which opens the account menu", async ({ browser }) => {
   const own = await signedIn(browser, owner, 6);
   try {
-    await own.page.goto("/planned/aerial"); // A27a, A49: /pipeline and /settings are in the office shell now; the map is still under the old one
+    await own.page.goto("/planned/aerial");
     await ready(own.page);
     const head = own.page.locator(".app-head");
     const chip = head.getByRole("group").or(head.locator("details.account-chip"));

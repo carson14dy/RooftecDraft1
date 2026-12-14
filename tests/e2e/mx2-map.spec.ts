@@ -153,11 +153,17 @@ test.describe("building dots (MX2)", () => {
     await onMap({ playwright, baseURL }, 1, { width: 1440, height: 900 }, "owner", async (page) => {
       await zoomToDots(page);
       await tapCentre(page);
-      // The drawer opens in the column beside the map (a41-maps.spec.ts holds its owner, mailing and contractor lines).
-      const drawer = page.locator("aside").filter({ hasText: "Single Family Dwelling" });
-      await expect(drawer.first()).toBeVisible();
-      await expect(drawer.first()).not.toContainText("hail likely");
-      await expect(drawer.first()).not.toContainText("roof was hit");
+      // The drawer opens beside the map (a41-maps.spec.ts holds its owner, mailing and contractor lines). /maps' drawer (#pg-prop) never prints the
+      // source's class ("Single Family Dwelling"); for a building the company has no property at it prints "Address unknown" and the jobs line.
+      const drawer = page.locator("#pg-prop");
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByRole("heading", { name: "Saved property" })).toBeVisible();
+      await expect(drawer).toContainText("Address unknown");
+      await expect(drawer.getByRole("list").first()).toContainText("No open job");
+      await expect(drawer).not.toContainText("hail likely");
+      await expect(drawer).not.toContainText("roof was hit");
+      // The page's foot names the building index's release, read from the same drawer answer (the seed's release).
+      await expect(page.getByText("The building index: release synthetic e2e.")).toBeVisible();
     });
   });
 
@@ -180,14 +186,20 @@ test.describe("building dots (MX2)", () => {
       expect(body.project.property_id).toBe(created.project.property_id);
       // The building's link now opens its drawer on /maps.
       await page.goto(`/maps#building=${houseId}`);
-      await expect(page.locator("aside").filter({ hasText: "Single Family Dwelling" }).first()).toBeVisible();
+      const drawer = page.locator("#pg-prop");
+      await expect(drawer).toBeVisible();
+      // The Owner's property now stands at the building: its job is listed and the drawer opens it.
+      await expect(drawer.getByRole("link", { name: "Open job" })).toBeVisible();
+      await expect(drawer).not.toContainText("No open job");
     });
   });
 
   test("Sales open a building link: the drawer comes to the building, and Sales may start a lead from it (lead.create)", async ({ playwright, baseURL }) => {
     await onMap({ playwright, baseURL }, 3, { width: 1440, height: 900 }, "estimator", async (page) => {
       await page.goto(`/maps#building=${quietHouseId}`);
-      await expect(page.locator("aside").filter({ hasText: "Single Family Dwelling" }).first()).toBeVisible();
+      const drawer = page.locator("#pg-prop");
+      await expect(drawer).toBeVisible();
+      await expect(drawer).toContainText("Address unknown");
       await expect(page.getByRole("button", { name: "New lead", exact: true })).toBeVisible();
     });
   });

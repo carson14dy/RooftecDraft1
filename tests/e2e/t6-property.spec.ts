@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 import { expect, type Page, type PlaywrightWorkerArgs, test } from "@playwright/test";
+import pg from "pg";
 
 import { clientAddress } from "./addresses";
 
@@ -70,9 +71,30 @@ test("a pin-only lead saves with address search down, and the property survives 
   await expect(page.getByTestId("property-address")).toHaveText("Pin at 43.55123, -96.70123");
 });
 
-test("a late answer for the previous property never replaces the current one", async ({ page }) => {
+test("a late building answer never replaces the current one", async ({ page }) => {
   await signIn(page, 5);
-  const make =async (addressLine: string, lat: number) => {
+  // /maps reads a building's drawer (GET /api/maps/buildings/:id/drawer) when a building is selected; an earlier selection's slower answer must not
+  // overwrite the later one (the page's `live` guard in useMapsData, app/pages/maps/client.ts). Two synthetic buildings, each with a property of its own.
+  const building = async (db: pg.Pool, lat: number) =>
+    (
+      await db.query<{ id: string }>(
+        `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+         values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', 1400, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
+                 st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e', now())
+         returning id`,
+        [randomUUID(), lat, -96.72],
+      )
+    ).rows[0]!.id;
+  const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  let slowBuilding = "";
+  let fastBuilding = "";
+  try {
+    slowBuilding = await building(db, 43.631);
+    fastBuilding = await building(db, 43.632);
+  } finally {
+    await db.end();
+  }
+  const make = async (addressLine: string, buildingId: string, lat: number) => {
     const res = await page.request.post("/api/projects", {
       data: {
         idempotencyKey: randomUUID(),
@@ -80,27 +102,30 @@ test("a late answer for the previous property never replaces the current one", a
         leadSource: "referral",
         nextAction: "Inspect",
         nextActionDue: "2026-11-12",
-        property: { addressLine, city: "Sioux Falls", lat, lng: -96.72, locationSource: "manual_pin" },
+        property: { addressLine, city: "Sioux Falls", buildingId, lat, lng: -96.72, locationSource: "manual_pin" },
       },
       headers: { origin: new URL(page.url()).origin },
     });
-    expect(res.ok()).toBe(true);
-    return (await res.json()).project.property_id as string;
+    expect(res.ok(), await res.text()).toBe(true);
   };
-  const slow = await make(`100 Slow St ${Date.now()}`, 43.531);
-  const fast = await make(`200 Fast St ${Date.now()}`, 43.532);
-  await page.route(`**/api/properties/${slow}`, async (r) => {
+  await make(`100 Slow St ${Date.now()}`, slowBuilding, 43.631);
+  await make(`200 Fast St ${Date.now()}`, fastBuilding, 43.632);
+  await page.route(`**/api/maps/buildings/${slowBuilding}/drawer**`, async (r) => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await r.continue();
   });
-  // /maps selects a property by its link (#property=<id>): the slow one first, then the fast one while the slow answer is still out.
-  await page.goto(`/maps#property=${slow}`);
-  await page.evaluate((id) => { window.location.hash = `property=${id}`; }, fast);
-  const drawer = page.locator("aside").filter({ hasText: /200 Fast St/ });
-  await expect(drawer.first()).toBeVisible();
-  await page.waitForTimeout(2000);
-  await expect(drawer.first()).toBeVisible();
-  expect(page.url()).toContain(fast);
+  const slowAnswer = page.waitForResponse((r) => r.url().includes(`/api/maps/buildings/${slowBuilding}/drawer`));
+  // The slow building first, then the fast one while the slow answer is still out.
+  await page.goto(`/maps#building=${slowBuilding}`);
+  await page.evaluate((id) => { window.location.hash = `building=${id}`; }, fastBuilding);
+  const drawer = page.locator("#pg-prop");
+  await expect(drawer).toContainText("200 Fast St");
+  // The slow answer arrives after the fast one is on screen, and changes nothing.
+  await slowAnswer;
+  await page.waitForTimeout(500);
+  await expect(drawer).toContainText("200 Fast St");
+  await expect(drawer).not.toContainText("100 Slow St");
+  expect(page.url()).toContain(fastBuilding);
 });
 
 test("a City match keeps only its source id, and the Census point is stored as a draft", async ({ page }) => {
@@ -255,8 +280,8 @@ async function withWebGL(
 // on every screen while every other test passed.
 test.describe("the map fills its panel", () => {
   const screens = [
-    { name: "a desktop", viewport: { width: 1280, height: 800 } },
-    { name: "a phone", viewport: { width: 390, height: 844 } },
+    { name: "a desktop", viewport: { width: 1280, height: 800 }, minPanel: 418 },
+    { name: "a phone", viewport: { width: 390, height: 844 }, minPanel: 318 },
   ];
   for (const [n, screen] of screens.entries()) {
     test(`on ${screen.name} screen`, async ({ playwright, baseURL }) => {
@@ -267,7 +292,9 @@ test.describe("the map fills its panel", () => {
         await expect(map).toHaveClass(/maplibregl-map/);
         await expect(page.getByText("The map could not start")).toHaveCount(0);
         const panel = (await page.getByTestId("maphost").locator(".map-wrap").boundingBox())!;
-        expect(panel.height).toBeGreaterThanOrEqual(200); // the board's map box (it was 320 in the old map's own panel)
+        // The host fills the board's map box (#kit-map, .kit-mbox): 320 px high on a phone (kit.css:281, Maps.css:59) and max(420px, 100vh - 260px) from
+        // 601 px wide (Maps.css:50), less its 1 px border if the box is border-box (kit.css:240). The old map's own panel was 320.
+        expect(panel.height).toBeGreaterThanOrEqual(screen.minPanel);
         // The map, and the canvas MapLibre draws on, take the whole panel.
         await expect.poll(async () => (await map.boundingBox())?.height ?? 0).toBeCloseTo(panel.height, 0);
         expect((await map.boundingBox())!.width).toBeCloseTo(panel.width, 0);
@@ -303,7 +330,9 @@ test.describe("the aerial photo view", () => {
       await expect(street).toHaveAttribute("aria-pressed", "true");
       for (const button of [street, aerial]) {
         const box = (await button.boundingBox())!;
-        expect(box.height).toBeGreaterThanOrEqual(32); // the map host's own control size on /maps (HOST_CSS)
+        // /maps draws these two buttons at the map host's own size: `.pg-maphost .map-mode button{min-width:32px;min-height:32px}` (app/pages/maps/MapHost.tsx:103).
+        // The old map's 48 px touch target is not drawn on this page.
+        expect(box.height).toBeGreaterThanOrEqual(32);
         expect(box.width).toBeGreaterThanOrEqual(32);
       }
       await page.waitForTimeout(1500);

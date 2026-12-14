@@ -219,6 +219,13 @@ describe("the Studio import", () => {
       expect(T(s), s).not.toBe(s);
     }
   });
+  it("the page is an office page: no old Cream piece, and its confirm count reads in Español", () => {
+    expect(src).not.toMatch(/components\/(Shell|PageHead|StatePanel)|styles\/old/);
+    expect(src).toContain("data-sh-words");
+    expect(T("3 lines confirmed.")).toBe("3 líneas confirmadas.");
+    expect(T("1 line confirmed.")).toBe("1 línea confirmada.");
+    expect(T("Import from Roof Layer Studio…")).not.toBe("Import from Roof Layer Studio…");
+  });
   it("the notes the intake writes read in Español", () => {
     const notes = [
       "The source writes 0 for a line it has not measured; Rooftec keeps it unknown until a person confirms it.",

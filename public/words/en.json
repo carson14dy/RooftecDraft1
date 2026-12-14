@@ -7793,5 +7793,8 @@
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "The agreement is prepared from quote version {1}: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "The company record could not be read, so the company identity cannot be saved yet.",
  "app.retry": "Retry",
- "app.there-is-no-page-at-this-address": "There is no page at this address."
+ "app.there-is-no-page-at-this-address": "There is no page at this address.",
+ "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
+ "app.x-lines-confirmed": "{1} lines confirmed.",
+ "app.x-line-confirmed": "{1} line confirmed."
 }

@@ -63,8 +63,10 @@ describe("the A51 inventory", () => {
   });
 
   it("finds the old routes in app/routes.ts", () => {
-    // One route from each old-screens instance whose replacement is parked or not planned (office, phone).
-    expect(oldRoutes(routes as Node[])).toEqual(expect.arrayContaining(["/projects/:id/studio-import", "/crew"]));
+    // One route from each old-screens instance whose replacement is parked or not planned (office, phone); the studio import and the 404 are no longer old screens.
+    expect(oldRoutes(routes as Node[])).toEqual(expect.arrayContaining(["/map", "/crew"]));
+    expect(oldRoutes(routes as Node[])).not.toEqual(expect.arrayContaining(["/projects/:id/studio-import"]));
+    expect(oldRoutes(routes as Node[])).not.toEqual(expect.arrayContaining(["/*"]));
   });
 
   it("has a row for every route under the old-screens layout", () => {

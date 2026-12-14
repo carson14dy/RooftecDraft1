@@ -472,6 +472,7 @@ Open items (for Carson unless noted):
 - **Review figures (Carson):** confirm the five exit-review figures and "passed / not passed" (the design's sheet).
 - **Baseline needs all five numbers (Carson):** as the design's sheet does; a measure not taken would be typed as 0.
 - **Certificate and warranty (Carson):** a fix line names the job's quote, agreement, change order, cancellation notice or execution record; whether the certificate and the warranty count is open.
+  **Carson, 2026-12-14: build with the recommended option; he may change it later.** Built: the completion certificate and the warranty count (`SIGNED_DOCUMENT_KINDS`, `packages/domain/src/reports.ts`), so a fix line may name them and the Reports fix sheet offers them. Closed ([change note](../changes/2026-12-14-owner-open-fix-kinds.md)).
 - **Voided versions (Carson):** a voided quote or change-order version is not on the job's document list, so a fix against it is refused; a voided agreement's paper is listed, so a fix against it is taken. The rule follows the list.
 - **Purge (Carson):** a job with a fix line can never be deleted for good, as a job with a cost entry cannot.
 - **The Reports board (screen):** the fix log, the baseline and the review results draw and write since PR 187.
@@ -538,3 +539,8 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 3. **Aerial** (the old sidebar and `/planned/aerial`) leads to Maps, where the aerial photo view is. Carson, 2026-12-14: build with the recommended option; he may change it later. The internal aerial draft panel (old-plan T16) has no task.
 4. **"Open crew view"** on the old property page is not drawn for the Owner; the code stays. Carson, 2026-12-14: build with the recommended option; he may change it later.
 5. **Still an old screen (coordinator):** `Field-Sales` (the sales phone, A40 parked) leads to `/map`, which the map lane owns. No live page the Owner opens draws a `Field-Sales` link today (only the Document page's Back, when it was opened from the sales phone).
+
+## Owner reach: Roof Layer Studio import (2026-12-14)
+
+1. **Where the studio import lives** (`docs/plan/a51-inventory.md` question 1: a control on the Measure tab, or a page of its own inside the office frame). Carson, 2026-12-14: build with the recommended option; he may change it later. It is a page of its own in the office frame at the same address (`/projects/:id/studio-import`), reached from the job Overview's More menu ("Import from Roof Layer Studio…", the Owner, not on a retired job), with a link back to the Measure tab. A control on the Measure tab would have drawn a More button the Measure board does not draw.
+2. **The Measure tab has no way to the import (coordinator):** only the Overview's More menu leads there. A link on Measure waits for the design.

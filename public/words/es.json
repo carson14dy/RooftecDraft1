@@ -7793,5 +7793,8 @@
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "El acuerdo se prepara a partir de la versión de cotización {1}: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "No se pudo leer el registro de la empresa, así que la identidad de la empresa aún no se puede guardar.",
  "app.retry": "Reintentar",
- "app.there-is-no-page-at-this-address": "No hay ninguna página en esta dirección."
+ "app.there-is-no-page-at-this-address": "No hay ninguna página en esta dirección.",
+ "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
+ "app.x-lines-confirmed": "{1} líneas confirmadas.",
+ "app.x-line-confirmed": "{1} línea confirmada."
 }

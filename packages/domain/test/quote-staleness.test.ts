@@ -55,6 +55,13 @@ describe("quoteOutOfDate", () => {
     expect(quoteOutOfDate(f, at([{ id: "e2" }, { id: "e1" }]))).toEqual({ outOfDate: false, reasons: [] });
     expect(quoteOutOfDate(f, at([{ id: "e1" }, { id: "e2" }, { id: "e3" }])).reasons).toEqual(["products"]);
   });
+  it("products: read only for a cost-derived version; a direct-rate or typed price never moves with a product or supplier price", () => {
+    const with_ = (mode: string) => frozen({ choices: { pricing: { mode } }, products: { shingle: { revision: 3, events: [{ id: "e1" }] } } });
+    const changed = live({ products: { shingle: { revision: 4, events: [{ id: "e1" }, { id: "e2" }] } } as never });
+    expect(quoteOutOfDate(with_("cost-derived"), changed).reasons).toEqual(["products"]);
+    expect(quoteOutOfDate(with_("direct-rate"), changed)).toEqual({ outOfDate: false, reasons: [] });
+    expect(quoteOutOfDate(with_("final-entered"), changed)).toEqual({ outOfDate: false, reasons: [] });
+  });
   it("lists every reason that applies", () => {
     const r = quoteOutOfDate(frozen(), live({ sections: [{ id: "s1", revision: 9 }], settings: settings({ waste: 5n }), products: {} }));
     expect(r.reasons).toEqual(["measurements", "sections", "rates", "products"]);

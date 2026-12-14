@@ -52,14 +52,22 @@ function compareRoof(frozen: readonly Part[], live: readonly Part[]) {
   return { idsDiffer, revisionDiffers };
 }
 
-export function quoteOutOfDate(snapshot: Pick<QuoteSnapshot, "settings" | "sections" | "structures" | "products">, live: LiveQuoteInputs): OutOfDate {
+/**
+ * A product or a supplier price moves only a cost-derived price: a direct-rate or typed customer price never reads them, so a price
+ * import does not tell the Owner to prepare a new version of one. A snapshot read without its choices is compared in full.
+ */
+export function quoteOutOfDate(
+  snapshot: Pick<QuoteSnapshot, "settings" | "sections" | "structures" | "products"> & { readonly choices?: { readonly pricing: { readonly mode: string } } },
+  live: LiveQuoteInputs,
+): OutOfDate {
   const reasons: OutOfDateReason[] = [];
   const sec = compareRoof(snapshot.sections, live.sections);
   const str = compareRoof(snapshot.structures, live.structures);
   if (sec.revisionDiffers || str.revisionDiffers) reasons.push("measurements");
   if (sec.idsDiffer || str.idsDiffer) reasons.push("sections");
   if (!same(snapshot.settings, live.settings)) reasons.push("rates");
-  const lines = new Set([...Object.keys(snapshot.products), ...Object.keys(live.products)]) as Set<RecipeLineKey>;
+  const pricedFromProducts = snapshot.choices === undefined || snapshot.choices.pricing.mode === "cost-derived";
+  const lines = new Set(pricedFromProducts ? [...Object.keys(snapshot.products), ...Object.keys(live.products)] : []) as Set<RecipeLineKey>;
   for (const line of lines) {
     const a = snapshot.products[line];
     const b = live.products[line];

@@ -16,11 +16,6 @@ export default [
   route("l", "routes/customer-link.tsx"),
   // The old Planned addresses (routes/planned.tsx) only redirect to the live pages: their own route module, outside every layout.
   route("planned/:item", "routes/planned.tsx"),
-  // The old office screens (design draft 1, Cream), until each is replaced.
-  layout("routes/_old-screens.tsx", [
-    route("planned/:item", "routes/planned.tsx"),
-    route("map", "routes/map.tsx"),
-  ]),
   // 2. Phones: no office shell. The phone layout (A8b, routes/_phone.tsx) draws no shell, loads no shell or kit sheet and
   // reads no viewer. No phone page is replaced yet (A8b: no production address changes), so it holds only the canvass phone (A42c): the crew phone
   // stays the old screen until A39 and the sales phone is built by A40.

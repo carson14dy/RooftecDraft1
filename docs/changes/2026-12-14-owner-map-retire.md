@@ -22,8 +22,12 @@ Carson, 2026-12-14: a private app for the Owner, every screen reachable, no dead
 - Carson, 2026-12-14: build with the recommended option; he may change it later. **No territory rename or reassign control was built.** The Canvass board draws none, reassigning serves other people (Owner only, 2026-12-14), and the old tab never had one (`docs/changes/2026-12-13-a42-territory-link.md`). Saving and retiring a territory work on `/canvass`.
 - 2026-12-14. **No design file, migration, role, server or product rule changed.** No golden fixture value and no pixel reference changed.
 
-### Open
-- **The Census "not endorsed" notice** (for the coordinator): `docs/spec/b1-slice.md:41` says the notice is shown with a Census geocoder answer; the live New lead sheet never draws `geo.notice` (`app/shell/lead-sheets/new-lead.ts`; only `place.ts` types it). The old map's lead form did. Found while re-pointing `t6`; not fixed here (a sheet change).
+- 2026-12-14. **The Census notice** ("This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.", `docs/spec/b1-slice.md:41`): the old map's lead form was the last screen that showed it, so the New lead sheet now shows it, word for word from the server, whenever an address search answer carries it (a licence term: the more protective option).
+- Carson, 2026-12-14: build with the recommended option; he may change it later. **Crew and photos:** the old property page's crew panel is not rebuilt. Crew is assigned and unassigned on the job's Production tab; the job Overview's Photos tab shows each photo's stage and state and opens the original.
+
+### Open for Carson
+- The old crew panel's finer photo states (upload percent, "waiting for backup", "original missing on the server") have no live screen.
+- The aerial buttons on `/maps` are 32 px tall as the Maps page draws them, under the old 48 px touch floor the old map's test held; `t6` now checks 32.
 - `app/styles/old/map.css` stays (loaded by the old layout's sheet for every old screen); it goes with A51's last old screen.
 
 ### Exit lines

@@ -538,7 +538,8 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 - Carson, 2026-12-14: build with the recommended option; he may change it later. The property page draws its controls for the Owner only; the Estimator's "may confirm roof history" grant has no button there (the server still accepts it).
 - Carson, 2026-12-14: build with the recommended option; he may change it later. The old office map `/map` is retired; Sales' front door (`Field-Sales`, A40 parked) falls back to `/maps` ([change note](../changes/2026-12-14-owner-map-retire.md)).
 - Carson, 2026-12-14: build with the recommended option; he may change it later. No territory rename or reassign control is built: the Canvass board draws none and reassigning serves other people. Saving and retiring a territory work on `/canvass`.
-- Census "not endorsed" notice (coordinator): `docs/spec/b1-slice.md:41` shows it with a Census geocoder answer; the live New lead sheet does not draw it (found 2026-12-14, not fixed).
+- Carson, 2026-12-14: build with the recommended option; he may change it later. The old crew panel's finer photo states (upload percent, "waiting for backup", "original missing on the server") are not rebuilt; crew is assigned on the Production tab and photos show on the job Overview with their stage and state.
+- Question for Carson (2026-12-14): the aerial buttons on `/maps` are 32 px tall as the page draws them, under the 48 px touch floor the old map held.
 
 ## Owner reach: your name and password in Settings (2026-12-14)
 

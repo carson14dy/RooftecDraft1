@@ -41,3 +41,8 @@ Carson, 2026-12-14: a private app for the Owner, every screen reachable, no dead
 - [ ] `grep -rnP "[\"'\x60]/map(?![s\w])" tests` shows nothing that loads `/map` as a page.
 - [ ] `npx vitest run tests/unit/nav-guard.test.ts tests/unit/shell-links.test.ts tests/unit/words-screens.test.ts tests/unit/map-layers.test.ts` pass.
 - [ ] e2e re-pointed specs run in CI (no database locally).
+
+## Update 2026-12-14 (during the build)
+- Main made `/planned/:item` redirect-only (PR 240), so with `/map` gone no route drew the old Cream office shell: `Shell.tsx`, `Planned.tsx`, `PageHead.tsx` and `ExportRecords.tsx` were deleted with their old-look test cases. `/crew` is the one old screen left.
+- `ExportRecords.tsx` was the only place that offered parts 2..N of a large export, so Reports and Settings now draw them.
+- The old map's lead form was the last screen to show the Census "not endorsed" line; the New lead sheet now shows it with a Census answer (the more protective option for a licence term).

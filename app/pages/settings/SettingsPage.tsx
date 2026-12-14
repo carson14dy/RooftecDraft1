@@ -368,9 +368,9 @@ export function SettingsPage() {
     },
     exportRecords: () => {
       void (async () => {
+        setExportPlan(null); // a new export clears the last one's part buttons, even if this one cannot be planned
         const x = await read<{ asOf: string; parts: number }>("/api/exports/parts");
         if (!x) return toast("The export could not be planned. Try again.");
-        setExportPlan(null);
         const form = document.createElement("form");
         form.method = "post";
         form.hidden = true;

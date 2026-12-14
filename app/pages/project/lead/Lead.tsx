@@ -194,7 +194,8 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
     },
     save: () => void saveContact(),
     reload: () => void fresh().then((h) => setCe((x) => ({ ...x, stale: null, ...(h ? { F: fieldsOf(h), E: {} } : {}) }))),
-    keep: () => setCe((x) => ({ ...x, stale: null })),
+    // Keep my text: the job is read again, so the next Save carries the newer revisions; the typing stays.
+    keep: () => void fresh().then(() => setCe((x) => ({ ...x, stale: null }))),
   };
 
   /** Reload (the typing dropped) or Keep my text (the typing stays): either way the next Save meets the latest revision. */

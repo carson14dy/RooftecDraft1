@@ -427,7 +427,9 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
                                -- or number on any job of the company (058).
                                'mayText', contact_point_may_contact(cp.id, 'text', $1),
                                -- Null for a point made before the record existed: the page reads "not recorded".
-                               'consentRecordedAt', cp.consent_recorded_at, 'consentRecordedBy', cp.consent_recorded_by)) filter (where cp.id is not null), '[]') as points
+                               'consentRecordedAt', cp.consent_recorded_at, 'consentRecordedBy', cp.consent_recorded_by)
+                               -- Oldest first, the order POST /projects/:id/contact edits in, so the page's first phone or email is the one the route changes.
+                               order by cp.created_at, cp.id) filter (where cp.id is not null), '[]') as points
                            from project_contact pc join contact ct on ct.id = pc.contact_id
                            left join contact_point cp on cp.contact_id = ct.id
                            where pc.project_id = $1 group by ct.id, ct.name, ct.revision, pc.role, pc.is_primary`);

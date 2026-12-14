@@ -7809,6 +7809,7 @@
  "app.the-new-password-is-at-most-128-characters": "La contraseña nueva tiene como máximo 128 caracteres.",
  "app.the-two-new-passwords-do-not-match": "Las dos contraseñas nuevas no coinciden.",
  "app.your-change-is-saved": "Tu cambio quedó guardado.",
+ "app.there-is-no-page-at-this-address": "No hay ninguna página en esta dirección.",
  "app.customer-saved": "Cliente guardado.",
  "app.customer-saved-consent-for-the-new-phone-number-must-be-recorded-again": "Cliente guardado. El consentimiento para el nuevo número de teléfono debe registrarse de nuevo.",
  "app.customer-saved-consent-for-the-new-email-address-must-be-recorded-again": "Cliente guardado. El consentimiento para la nueva dirección de correo debe registrarse de nuevo.",

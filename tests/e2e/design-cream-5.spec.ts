@@ -11,7 +11,7 @@ import { clientFor } from "./addresses";
 // 390 x 844 and 320 x 568, on /crew with no job, a job list, a job picked, photos queued offline, uploading, synced and
 // failed: no sideways scroll, every visible control 48 x 48 or more, text contrast 4.5:1 (3:1 for large text), the 2 px
 // focus outline, and no money on the page (no "$", no price, cost or balance). The rail has its four items at 1440; Crew
-// on /map lands on /crew; the Owner's crew panel on the property page has "Open crew view". With DESIGN_SHOTS_DIR set,
+// on /map lands on /crew; the Owner's crew panel on the property page draws no "Open crew view" (2026-12-14). With DESIGN_SHOTS_DIR set,
 // each state is saved as a full-page screenshot. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial" });
@@ -469,13 +469,14 @@ test("Crew on /map lands on /crew, with no office controls", async ({ browser })
 });
 
 for (const viewport of VIEWPORTS.slice(0, 2)) {
-  test(`the project's crew panel at ${viewport.width} px: a card, with "Open crew view" for the Owner`, async ({ browser }) => {
+  test(`the project's crew panel at ${viewport.width} px: a card, and no "Open crew view" for the Owner (2026-12-14)`, async ({ browser }) => {
     const { ctx, page } = await signedIn(browser, owner, viewport.width === 1440 ? 41 : 42, viewport);
     try {
       await page.goto(`/properties/${propertyId}`);
       const panel = page.locator(".project-crew").first();
       await expect(panel).toBeVisible({ timeout: 20_000 });
-      await expect(panel.getByRole("link", { name: /Open crew view/ })).toHaveAttribute("href", "/crew");
+      // Carson, 2026-12-14: the Owner is not sent to the old crew phone, so the link is not drawn.
+      await expect(panel.getByRole("link", { name: /Open crew view/ })).toHaveCount(0);
       await expect(panel.getByText("Cream Five Crew")).toBeVisible();
       await page.waitForTimeout(200);
       const m = await layout(page, ".project-crew");

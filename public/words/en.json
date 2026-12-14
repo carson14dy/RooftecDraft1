@@ -7809,6 +7809,7 @@
  "app.the-new-password-is-at-most-128-characters": "The new password is at most 128 characters.",
  "app.the-two-new-passwords-do-not-match": "The two new passwords do not match.",
  "app.your-change-is-saved": "Your change is saved.",
+ "app.there-is-no-page-at-this-address": "There is no page at this address.",
  "app.customer-saved": "Customer saved.",
  "app.customer-saved-consent-for-the-new-phone-number-must-be-recorded-again": "Customer saved. Consent for the new phone number must be recorded again.",
  "app.customer-saved-consent-for-the-new-email-address-must-be-recorded-again": "Customer saved. Consent for the new email address must be recorded again.",

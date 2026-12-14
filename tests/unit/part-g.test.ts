@@ -6,11 +6,15 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { boardProps, type LogicClass } from "../../app/ui/dc";
 import { DOOR_TOAST_TAIL, partGClass } from "../../draft/part-g";
+import { boardLogic } from "./rewritten-logic";
+
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 type Logic = Record<string, any>;
 
 async function load(file: string): Promise<{ Base: LogicClass; meta: never }> {
-  const Base = (await import(`../../app/ui/legacy/${file}.logic.ts`)).default as unknown as LogicClass;
+  // A board whose logic was rewritten (tools/port REWRITTEN) mounts the sample build's module (./rewritten-logic.ts).
+  const Base = await boardLogic(file, logics);
   const meta = (await import(`../../app/ui/generated/${file}.tsx`)).meta as never;
   return { Base, meta };
 }

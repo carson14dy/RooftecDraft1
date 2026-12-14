@@ -5,6 +5,7 @@ import type { CanvassActions, CanvassData, CanvassState, CanvassStatus, Licences
 import { canvassValues } from "../../app/pages/canvass/values";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
+import { rewrittenLogic } from "./rewritten-logic";
 
 // A42b T1: the Canvass values builder, fed the design registry's own values for the keys the live page can know, gives the same keys as the design's own
 // logic (the Owner, Sales and the General contractor, on the registry's three territories). The sample render stays on the design logic; this test is what
@@ -30,7 +31,8 @@ import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from
 //  - the sh* and kit* frame keys, kitMapShow (the design's is always true), pgWdDo, pgAsgIn, pgTerIn, pgDayIn (page-side).
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Canvass.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Canvass.logic.ts");
+// The board's design logic moved to the sample build (logic move, 2026-12-14: app/sample/canvass-design.ts); it stands on the shared shell logic.
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 const NOW = new Date("2026-11-14T16:12:00Z"); // the design's own day: Saturday Nov 14, 10:12 am Central
 type Any = Record<string, any>;
@@ -40,9 +42,9 @@ async function design(patch: Any = {}, viewAs = "owner") {
   vi.resetModules();
   vi.stubGlobal("window", { location: { hash: "" }, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, addEventListener() {}, removeEventListener() {} });
   const s = await screens["../../app/ui/generated/Canvass.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Canvass.logic.ts"]!();
+  const L = await rewrittenLogic("Canvass", logics);
   const registry = await import("../../fixtures/canvas/registry");
-  const host = new DcHost({ file: "Canvass", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs }) });
+  const host = new DcHost({ file: "Canvass", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs }) });
   host.logic.state = { ...host.logic.state, ...patch };
   const { bag, error } = host.bag();
   vi.unstubAllGlobals();

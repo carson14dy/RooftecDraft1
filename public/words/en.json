@@ -7792,6 +7792,7 @@
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "The agreement is prepared from quote version {1}: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "The company record could not be read, so the company identity cannot be saved yet.",
  "app.retry": "Retry",
+ "app.there-is-no-page-at-this-address": "There is no page at this address.",
  "app.customer-saved": "Customer saved.",
  "app.customer-saved-consent-for-the-new-phone-number-must-be-recorded-again": "Customer saved. Consent for the new phone number must be recorded again.",
  "app.customer-saved-consent-for-the-new-email-address-must-be-recorded-again": "Customer saved. Consent for the new email address must be recorded again.",

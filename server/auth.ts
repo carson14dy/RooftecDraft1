@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import type pg from "pg";
 
 import type { Level } from "@rooftec/domain";
@@ -16,7 +17,20 @@ import { withTenant } from "./db";
 export interface AuthOptions {
   secret: string;
   baseURL: string;
+  /** Owner-only mode: only a company's Owner may hold a session. Absent means off, so a caller that builds its own options keeps every role. */
+  ownerOnly?: boolean;
 }
+
+/** ROOFTEC_OWNER_ONLY: `on` or `off`; unset or empty means on (fails closed). Any other value is a mistake and stops the start. */
+export function ownerOnlyFromEnv(value: string | undefined): boolean {
+  const v = (value ?? "").trim().toLowerCase();
+  if (v === "" || v === "on") return true;
+  if (v === "off") return false;
+  throw new Error(`ROOFTEC_OWNER_ONLY is "${value}": set it to on or off.`);
+}
+
+/** The plain sentence for a refused non-Owner (401 reason owner_only, sign-in 403 OWNER_ONLY). */
+export const OWNER_ONLY_MESSAGE = "Rooftec is private to its Owner for now. Only the Owner signs in.";
 
 /** How long an invite's set-password link stays valid. Provisional: recovery policy is Carson's (permissions.md, open item 1). */
 export const INVITE_TTL_MS = 24 * 3600 * 1000;
@@ -28,7 +42,7 @@ export function authOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthOp
     if (env.NODE_ENV === "production") throw new Error("Set BETTER_AUTH_SECRET (openssl rand -hex 32) before starting in production.");
     secret = randomBytes(32).toString("hex"); // development only: sessions end when the process restarts
   }
-  return { secret, baseURL };
+  return { secret, baseURL, ownerOnly: ownerOnlyFromEnv(env.ROOFTEC_OWNER_ONLY) };
 }
 
 /**
@@ -37,6 +51,12 @@ export function authOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthOp
  */
 async function firstCompanyId(db: pg.Pool, userId: string): Promise<string | null> {
   const { rows } = await db.query<{ company_id: string | null }>("select auth_first_company_id($1) as company_id", [userId]);
+  return rows[0]?.company_id ?? null;
+}
+
+/** Owner-only mode (migration 130): the user's oldest company where they are the active Owner, or null. */
+async function ownerCompanyId(db: pg.Pool, userId: string): Promise<string | null> {
+  const { rows } = await db.query<{ company_id: string | null }>("select auth_owner_company_id($1) as company_id", [userId]);
   return rows[0]?.company_id ?? null;
 }
 
@@ -51,7 +71,8 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
     secret: options.secret,
     baseURL: options.baseURL,
     basePath: "/api/auth",
-    emailAndPassword: { enabled: true, disableSignUp: true },
+    // A new password ends every session of that person: the Owner's recovery token (cli reset-password) signs out old devices.
+    emailAndPassword: { enabled: true, disableSignUp: true, revokeSessionsOnPasswordReset: true },
     user: { modelName: "auth_user" },
     session: {
       modelName: "auth_session",
@@ -71,18 +92,29 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
     databaseHooks: {
       session: {
         create: {
-          before: async (session) => ({ data: { ...session, activeCompanyId: await firstCompanyId(db, session.userId) } }),
+          before: async (session) => {
+            if (!options.ownerOnly) return { data: { ...session, activeCompanyId: await firstCompanyId(db, session.userId) } };
+            // Owner-only mode: the session acts for the company the person owns; anyone else gets no session at all.
+            const owned = await ownerCompanyId(db, session.userId);
+            if (!owned) throw new APIError("FORBIDDEN", { code: "OWNER_ONLY", message: OWNER_ONLY_MESSAGE });
+            return { data: { ...session, activeCompanyId: owned } };
+          },
         },
       },
     },
   });
   signInPools.set(auth, db);
+  ownerOnlyModes.set(auth, options.ownerOnly === true);
   return auth;
 }
 
 export type Auth = ReturnType<typeof createAuth>;
 
 const signInPools = new WeakMap<object, pg.Pool>();
+const ownerOnlyModes = new WeakMap<object, boolean>();
+
+/** True when this Auth was built in owner-only mode. */
+export const isOwnerOnly = (auth: Auth): boolean => ownerOnlyModes.get(auth) === true;
 
 /**
  * A24: true only when the request holds a live session (so the password was right) whose user once belonged and no longer
@@ -96,6 +128,30 @@ export async function hasEndedAccess(auth: Auth, headers: Headers): Promise<bool
   if (!found) return false;
   const { rows } = await db.query<{ ended: boolean }>("select auth_has_ended_access($1) as ended", [found.user.id]);
   return rows[0]?.ended === true;
+}
+
+/** Owner-only mode (migration 130): is this user the active Owner of this company? Asked through the sign-in pool. */
+export async function ownsCompany(auth: Auth, userId: string, companyId: string): Promise<boolean> {
+  const db = signInPools.get(auth);
+  if (!db) return false;
+  const { rows } = await db.query<{ owns: boolean }>("select auth_owns_company($1, $2) as owns", [userId, companyId]);
+  return rows[0]?.owns === true;
+}
+
+/**
+ * Owner-only mode: when the request holds a live session whose user does not own the session's company (or whose session has no
+ * company), the session is deleted through Better Auth's own adapter and true is returned. Sessions made before the mode was
+ * switched on end here, at their next request. False when the mode is off, there is no session, or the person is the Owner.
+ */
+export async function endNonOwnerSession(auth: Auth, headers: Headers): Promise<boolean> {
+  if (!isOwnerOnly(auth)) return false;
+  const found = await auth.api.getSession({ headers });
+  if (!found) return false;
+  const companyId = (found.session as { activeCompanyId?: string | null }).activeCompanyId;
+  if (companyId && (await ownsCompany(auth, found.user.id, companyId))) return false;
+  const ctx = await auth.$context;
+  await ctx.internalAdapter.deleteSession(found.session.token);
+  return true;
 }
 
 /**
@@ -113,6 +169,8 @@ export async function resolveActor(auth: Auth, db: pg.Pool, headers: Headers, op
   return withTenant(db, { companyId, userId }, async (c) => {
     const real = await memberActor(c, userId, companyId, "m.user_id = app_user_id() and m.revoked_at is null", []);
     if (!real) return null;
+    // Owner-only mode: the real member must be the Owner, tested before any View as narrowing (which keeps working for the Owner).
+    if (isOwnerOnly(auth) && !real.isOwner) return null;
     // View as (A16b): the answer is the previewed person's own actor, so every read is theirs. It narrows only: the viewer must be an
     // active Owner/Admin and the person an active Project manager, Sales or General contractor of this company; any other flag is ignored.
     if (!viewId || real.role !== "owner_admin") return real;

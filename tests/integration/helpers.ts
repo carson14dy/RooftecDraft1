@@ -240,12 +240,12 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
  * A second runtime on the same database (a restart, or a different seam set): its own listener on port 0, API pools and
  * Better Auth. request() signs the member in on that runtime once and sends its own origin. close() ends its listener and pools.
  */
-export async function runtimeOn(w: World, apiOptions: ApiOptions = {}) {
+export async function runtimeOn(w: World, apiOptions: ApiOptions = {}, authExtra: { ownerOnly?: boolean } = {}) {
   const app = express();
   const listener = app.listen(0);
   await new Promise<void>((resolve) => listener.once("listening", () => resolve()));
   const baseURL = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
-  const runtime = await startRuntime(w.pool, w.dbUrl, TEST_LOGIN_SECRET, { secret: TEST_AUTH_SECRET, baseURL }, { blobs: localDiskStore(w.blobDir), ...apiOptions });
+  const runtime = await startRuntime(w.pool, w.dbUrl, TEST_LOGIN_SECRET, { secret: TEST_AUTH_SECRET, baseURL, ...authExtra }, { blobs: localDiskStore(w.blobDir), ...apiOptions });
   app.use("/api", runtime.router);
   const cookies = new Map<string, string>();
   const cookieOf = async (m: Member): Promise<string> => {

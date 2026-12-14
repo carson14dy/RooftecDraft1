@@ -88,7 +88,7 @@ const LOOSE = new Set([
 describe("the screens already on main have their words in both languages (the sweep over their source)", () => {
   it("every fixed word of the office old screens and the crew phone has a row, or reads the same on purpose", () => {
     const files = screenFiles();
-    expect(files.length).toBeGreaterThan(40); // A33d2: the agreement screen's ten components and the tab bar are retired
+    expect(files.length).toBeGreaterThan(30); // A33d2: the agreement screen's ten components and the tab bar are retired; 2026-12-14: the old map and its panels too (39 files left)
     const left = new Map<string, string>();
     for (const f of files)
       for (const x of foundIn(join(ROOT, f))) {
@@ -220,7 +220,7 @@ describe("who is signed in, for a page with no viewer", () => {
 
   it("leaves the public pages alone", () => {
     for (const p of ["/sign-in", "/set-password", "/l", "/l/abc"]) expect(PUBLIC_PATH.test(p), p).toBe(true);
-    for (const p of ["/crew", "/pipeline", "/projects/p1/quote", "/pricebook", "/settings", "/map"]) expect(PUBLIC_PATH.test(p), p).toBe(false);
+    for (const p of ["/crew", "/pipeline", "/projects/p1/quote", "/pricebook", "/settings", "/maps"]) expect(PUBLIC_PATH.test(p), p).toBe(false);
   });
 });
 

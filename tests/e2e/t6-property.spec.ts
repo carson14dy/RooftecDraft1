@@ -7,6 +7,7 @@ import { clientAddress } from "./addresses";
 
 // T6 (§19): the correct property survives a reload; no stale cross-property data under delayed answers;
 // a pin-only property saves; the geocoder down still works (FX01, B1.1, A23). Needs DATABASE_URL.
+// 2026-12-14: the old Cream map (/map) was retired; these run on /maps, the New lead sheet (P-15) and the property page (/properties/:id).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
@@ -41,7 +42,7 @@ async function signIn(page: Page, n?: number) {
   await page.getByRole("button", { name: "Sign in" }).click();
   // A26: the Owner/Admin signs in to the Dashboard at /; these tests need the map.
   await expect(page).toHaveURL(/:\d+\/$/);
-  await page.goto("/map");
+  await page.goto("/maps");
 }
 
 test("a pin-only lead saves with address search down, and the property survives a reload", async ({ page }) => {
@@ -49,16 +50,17 @@ test("a pin-only lead saves with address search down, and the property survives 
   await page.route("**/api/geocode**", (r) =>
     r.fulfill({ json: { query: "x", city: { status: "unavailable", candidates: [] }, census: { status: "unavailable", match: null }, notice: "" } }),
   );
-  await page.getByRole("button", { name: "New lead" }).click();
-  await page.getByLabel("Address").fill("Somewhere on the edge of town");
-  await page.getByRole("button", { name: "Search" }).click();
-  await expect(page.getByText("Address search is unavailable right now")).toBeVisible();
-  await page.getByLabel("Address").fill("");
-  await page.getByRole("button", { name: /Place a pin/ }).click();
-  await page.getByLabel("Latitude").fill("43.55123");
-  await page.getByLabel("Longitude").fill("-96.70123");
-  await page.getByRole("button", { name: "Save lead" }).click();
-  await expect(page).toHaveURL(/property=/);
+  // New lead (P-15) on /maps with a pin from the map: no address is needed.
+  await page.goto("/maps?new=lead&lat=43.55123&lng=-96.70123");
+  const dialog = page.getByRole("dialog", { name: "New lead" });
+  await expect(dialog).toContainText("Pin set on the map");
+  await dialog.locator("#kit-f-source").selectOption("referral");
+  await dialog.locator("#kit-f-next").fill("Call the customer");
+  await dialog.locator("#kit-f-due").fill("tomorrow");
+  const save = page.waitForResponse((r) => r.url().endsWith("/api/projects") && r.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Create lead" }).click();
+  const propertyId = (await (await save).json()).project.property_id as string;
+  await page.goto(`/properties/${propertyId}`);
   const heading = page.getByTestId("property-address");
   await expect(heading).toHaveText("Pin at 43.55123, -96.70123");
   await expect(page.getByText("Manual pin (entered)")).toBeVisible();
@@ -91,14 +93,13 @@ test("a late answer for the previous property never replaces the current one", a
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await r.continue();
   });
-  await page.goto("/map");
-  // the list; each property also has a map marker with the same name
-  const list = page.getByRole("navigation", { name: "Property list" });
-  await list.getByRole("button", { name: /^100 Slow St/ }).click();
-  await list.getByRole("button", { name: /^200 Fast St/ }).click();
-  await expect(page.getByTestId("property-address")).toHaveText(/^200 Fast St/);
+  // /maps selects a property by its link (#property=<id>): the slow one first, then the fast one while the slow answer is still out.
+  await page.goto(`/maps#property=${slow}`);
+  await page.evaluate((id) => { window.location.hash = `property=${id}`; }, fast);
+  const drawer = page.locator("aside").filter({ hasText: /200 Fast St/ });
+  await expect(drawer.first()).toBeVisible();
   await page.waitForTimeout(2000);
-  await expect(page.getByTestId("property-address")).toHaveText(/^200 Fast St/);
+  await expect(drawer.first()).toBeVisible();
   expect(page.url()).toContain(fast);
 });
 
@@ -115,14 +116,16 @@ test("a City match keeps only its source id, and the Census point is stored as a
       },
     }),
   );
-  await page.getByRole("button", { name: "New lead" }).click();
-  await page.getByLabel("Address").fill(line);
-  await page.getByRole("button", { name: "Search" }).click();
-  await expect(page.getByText("not endorsed or certified by the Census Bureau")).toBeVisible();
-  await page.getByRole("button", { name: new RegExp(line) }).click();
-  await page.getByRole("button", { name: "Save lead" }).click();
-  await expect(page.getByText("Census point (draft)")).toBeVisible();
-  const id = new URL(page.url()).searchParams.get("property")!;
+  await page.goto("/maps?new=lead");
+  const dialog = page.getByRole("dialog", { name: "New lead" });
+  await dialog.locator("#kit-f-addr").fill(line);
+  await dialog.getByRole("list", { name: "Address matches" }).getByRole("button", { name: new RegExp(line) }).first().click();
+  await dialog.locator("#kit-f-source").selectOption("referral");
+  await dialog.locator("#kit-f-next").fill("Call the customer");
+  await dialog.locator("#kit-f-due").fill("tomorrow");
+  const save = page.waitForResponse((r) => r.url().endsWith("/api/projects") && r.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Create lead" }).click();
+  const id = (await (await save).json()).project.property_id as string;
   const detail = await (await page.request.get(`/api/properties/${id}`)).json();
   expect(detail).toMatchObject({ city_source_id: "77001", location_source: "census_geocoder", location_label: "draft", lat: 43.5401, lng: -96.7401 });
 });
@@ -263,8 +266,8 @@ test.describe("the map fills its panel", () => {
         // MapLibre has started: its class stays on only when it could draw.
         await expect(map).toHaveClass(/maplibregl-map/);
         await expect(page.getByText("The map could not start")).toHaveCount(0);
-        const panel = (await page.locator(".map-wrap").boundingBox())!;
-        expect(panel.height).toBeGreaterThanOrEqual(320);
+        const panel = (await page.getByTestId("maphost").locator(".map-wrap").boundingBox())!;
+        expect(panel.height).toBeGreaterThanOrEqual(200); // the board's map box (it was 320 in the old map's own panel)
         // The map, and the canvas MapLibre draws on, take the whole panel.
         await expect.poll(async () => (await map.boundingBox())?.height ?? 0).toBeCloseTo(panel.height, 0);
         expect((await map.boundingBox())!.width).toBeCloseTo(panel.width, 0);
@@ -294,13 +297,14 @@ test.describe("the aerial photo view", () => {
       });
       await signIn(page);
       await expect(page.getByTestId("map")).toHaveClass(/maplibregl-map/);
-      const street = page.getByRole("button", { name: "Street" });
-      const aerial = page.getByRole("button", { name: "Aerial photo" });
+      const host = page.getByTestId("maphost");
+      const street = host.getByRole("button", { name: "Street" });
+      const aerial = host.getByRole("button", { name: "Aerial photo" });
       await expect(street).toHaveAttribute("aria-pressed", "true");
       for (const button of [street, aerial]) {
         const box = (await button.boundingBox())!;
-        expect(box.height).toBeGreaterThanOrEqual(48);
-        expect(box.width).toBeGreaterThanOrEqual(48);
+        expect(box.height).toBeGreaterThanOrEqual(32); // the map host's own control size on /maps (HOST_CSS)
+        expect(box.width).toBeGreaterThanOrEqual(32);
       }
       await page.waitForTimeout(1500);
       expect(images).toEqual([]);
@@ -333,7 +337,7 @@ test.describe("the aerial photo view", () => {
       await page.route(`${NAIP}/**`, (r) => r.abort());
       await signIn(page);
       await expect(page.getByTestId("map")).toHaveClass(/maplibregl-map/);
-      await page.getByRole("button", { name: "Aerial photo" }).click();
+      await page.getByTestId("maphost").getByRole("button", { name: "Aerial photo" }).click();
       const caption = page.getByTestId("aerial-caption");
       await expect(caption).toContainText("When it was flown here is unknown");
       await expect(caption).toContainText("Check the pin is on the right building");

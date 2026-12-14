@@ -455,10 +455,10 @@ test("the rail at 1440 px has Assigned jobs, Photos, Sync status and Sign out, a
   }
 });
 
-test("Crew on /map lands on /crew, with no office controls", async ({ browser }) => {
+test("Crew on /planned/aerial lands on /crew, with no office controls", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, crew, 31, VIEWPORTS[1]);
   try {
-    await page.goto("/map");
+    await page.goto("/planned/aerial");
     await expect(page).toHaveURL(/\/crew$/);
     await expect(page.locator(".crew-app")).toBeVisible();
     await expect(page.getByRole("link", { name: "+ Project" })).toHaveCount(0);

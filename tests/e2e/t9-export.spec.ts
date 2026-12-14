@@ -36,10 +36,10 @@ test("the Owner sees the backup notice and downloads the records with the photo 
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    // A26: the Owner/Admin signs in to the Dashboard at /; the backup note is in the old shell on the map.
+    // A26: the Owner/Admin signs in to the Dashboard at /; the backup note is in the old shell (any old page: /planned/aerial).
     await expect(page).toHaveURL(/:\d+\/$/);
-    // A27a: the Pipeline is in the office shell, which does not carry the backup note or the export button yet; Maps is still under the old shell.
-    await page.goto("/map");
+    // A27a: the Pipeline is in the office shell, which does not carry the backup note or the export button yet; a Planned page is still under the old shell (the old map is retired).
+    await page.goto("/planned/aerial");
     // No backup has run on this test server: the Owner is told, and that photos stay on the phones.
     await expect(page.getByTestId("backup-note")).toContainText("No backup has run on this server yet");
     await expect(page.getByTestId("backup-note")).toContainText("Photos stay on the crew phones");

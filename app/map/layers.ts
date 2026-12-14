@@ -294,3 +294,10 @@ export function opportunityFeatures(rows: ReadonlyArray<{ building: number; at: 
     .map(([b, x]) => ({ type: "Feature" as const, id: b, properties: { b, days: [...x.days].sort().join(","), s: STORM_LETTER }, geometry: { type: "Point" as const, coordinates: [x.at[0], x.at[1]] as [number, number] } }));
   return { type: "FeatureCollection" as const, features };
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "Storm day Jul 9, 2025": a storm day is named by the day it starts. */
+export function stormDayWords(day: string) {
+  const [y, m, d] = day.split("-").map(Number);
+  return `Storm day ${MONTHS[(m ?? 1) - 1]} ${d}, ${y}`;
+}

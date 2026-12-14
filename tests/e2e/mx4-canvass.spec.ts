@@ -6,8 +6,10 @@ import pg from "pg";
 
 import { clientAddress } from "./addresses";
 
-// MX4 (2026-11-08): canvassing in the building drawer and the Canvass tab. A door-knock outcome waits for the
+// MX4 (2026-11-08), re-pointed to /canvass on 2026-12-14 when the old Cream map (/map) was retired: a door-knock outcome waits for the
 // canvasser's peddler licence (W6); Do not knock is permanent (LP3). Synthetic buildings only. Needs DATABASE_URL.
+// The old Canvass tab's status filter, selection list and assign, territory, licence and CSV tools are a42-canvass.spec.ts's (A42b); the old
+// drawer's note box and Apple Maps link had no counterpart in the /canvass drawer (the note is on the canvass phone: a42c-canvass-phone.spec.ts).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
@@ -58,7 +60,7 @@ test.beforeAll(async ({ request, baseURL }) => {
   }
 });
 
-async function onMap(
+async function onCanvass(
   { playwright, baseURL }: { playwright: PlaywrightWorkerArgs["playwright"]; baseURL: string | undefined },
   n: number,
   viewport: { width: number; height: number },
@@ -83,13 +85,14 @@ async function onMap(
   }
 }
 
-test("a knock waits for the peddler licence; then the status, a note and the Canvass tab's list follow", async ({ playwright, baseURL }) => {
-  await onMap({ playwright, baseURL }, 1, { width: 1440, height: 900 }, "owner", async (page) => {
-    await page.goto(`/map?building=${knockHouse}`);
-    const section = page.getByTestId("canvass-section");
-    await expect(section).toContainText("Not visited");
-    await expect(section.getByRole("button", { name: "Interested", exact: true })).toHaveAttribute("aria-disabled", "true");
-    await expect(section).toContainText("peddler licence on file first");
+test("a door result waits for the peddler licence; then the status shows in the drawer and on the building", async ({ playwright, baseURL }) => {
+  await onCanvass({ playwright, baseURL }, 1, { width: 1440, height: 900 }, "owner", async (page) => {
+    await page.goto(`/canvass#building=${knockHouse}`);
+    const drawer = page.locator("#kit-p101");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("group", { name: "Door result" })).toBeVisible();
+    await expect(drawer).toContainText("A door result needs your peddler license on file.");
+    await expect(drawer.getByRole("button", { name: "Interested", exact: true })).toBeDisabled();
     // The Owner/Admin records their own licence (W6) under Canvass.
     const me = await (await page.request.get("/api/me")).json();
     const members = (await (await page.request.get("/api/members")).json()) as Array<{ id: string; user_id: string }>;
@@ -97,51 +100,35 @@ test("a knock waits for the peddler licence; then the status, a note and the Can
     const lic = await page.request.post("/api/canvass/licences", { data: { membershipId: mine.id, licenceNumber: `PL-E2E-${RUN}`, expiresOn: null }, headers: { origin: baseURL! } });
     expect(lic.status()).toBe(201);
     await page.reload();
-    await section.getByRole("button", { name: "Interested", exact: true }).click();
-    await expect(section.locator(".canvass-now")).toContainText("Interested");
-    await section.getByLabel("Note").fill("Side gate locked; try after five.");
-    await section.getByRole("button", { name: "Save note" }).click();
-    await expect(section.getByRole("list", { name: "Canvass history" })).toContainText("Side gate locked; try after five.");
-    await expect(section.getByRole("list", { name: "Canvass history" })).toContainText("Interested");
-    await expect(section.getByRole("link", { name: "Apple Maps" })).toHaveAttribute("href", /^https:\/\/maps\.apple\.com\/\?daddr=/);
-    // The map asks for the company's statuses in view, for the dots.
-    const statuses = page.waitForResponse((r) => r.url().includes("/api/canvass?west=") && r.status() === 200);
-    await page.getByRole("button", { name: /Back to the list/ }).click();
-    await page.getByRole("tab", { name: "Canvass" }).click();
-    await page.getByRole("button", { name: "Zoom out" }).click();
-    await statuses;
-    const panel = page.getByTestId("canvass-panel");
-    await panel.getByRole("group", { name: "Status" }).getByRole("button", { name: /^Interested/ }).click();
-    const rows = panel.getByRole("list", { name: "Selected buildings" });
-    await expect(rows.getByRole("button", { name: /Interested/ })).toHaveCount(1);
-    await expect(panel).toContainText("never creates leads");
-    // Owner/Admin tools: assign, territory, licences, export.
-    await expect(panel.getByRole("link", { name: "Download the canvass CSV" })).toHaveAttribute("href", "/api/canvass/export.csv");
-    await rows.getByRole("button", { name: /Interested/ }).click();
-    await expect(page).toHaveURL(new RegExp(`building=${knockHouse}`));
-    await expect(page.getByTestId("canvass-section")).toContainText("Interested");
+    await expect(drawer.getByRole("button", { name: "Interested", exact: true })).toBeEnabled();
+    await drawer.getByRole("button", { name: "Interested", exact: true }).click();
+    await expect(drawer.getByRole("list").last()).toContainText("Interested");
+    expect((await (await page.request.get(`/api/canvass/buildings/${knockHouse}`)).json()).status).toBe("interested");
   });
 });
 
 test("an Estimator records Do not knock without a licence, it stays for good, and assigning is not offered", async ({ playwright, baseURL }) => {
-  await onMap({ playwright, baseURL }, 2, { width: 1440, height: 900 }, "estimator", async (page) => {
-    page.on("dialog", (d) => void d.accept());
-    await page.goto(`/map?building=${signHouse}`);
-    const section = page.getByTestId("canvass-section");
-    await expect(section).toContainText("Not visited");
-    await expect(section.getByLabel("Assigned to")).toHaveCount(0);
+  await onCanvass({ playwright, baseURL }, 2, { width: 1440, height: 900 }, "estimator", async (page) => {
+    await page.goto(`/canvass#building=${signHouse}`);
+    const drawer = page.locator("#kit-p101");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByLabel("Assigned to")).toHaveCount(0);
     // Come back is offered as a result beside the others (A42a-1, W19).
-    await expect(section.getByRole("button", { name: "Come back" })).toBeVisible();
-    await section.getByRole("button", { name: "Do not knock" }).click();
+    await expect(drawer.getByRole("button", { name: "Come back", exact: true })).toBeVisible();
+    await drawer.getByRole("button", { name: "Do not knock", exact: true }).click();
     // Do not knock asks why first (W20): the two reasons, and nothing is recorded until one is picked.
-    await expect(section.getByRole("button", { name: "Sign posted" })).toBeVisible();
-    await expect(section.getByRole("button", { name: "Asked not to return" })).toBeVisible();
-    await expect(section.locator(".canvass-now")).not.toContainText("Do not knock");
-    await section.getByRole("button", { name: "Sign posted" }).click();
-    await expect(section.locator(".canvass-now")).toContainText("Do not knock");
-    await expect(section.locator(".canvass-now")).toContainText("Sign posted");
-    await expect(section).toContainText("Do not knock is permanent");
-    await expect(section.getByRole("group", { name: "Set the canvass status" })).toHaveCount(0);
+    const sheet = page.locator('[data-sh-pop="P-100"]');
+    await expect(sheet).toContainText("Do not knock is permanent for this building.");
+    await expect(sheet.getByRole("button", { name: "Sign posted", exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Asked not to return", exact: true })).toBeVisible();
+    await sheet.getByRole("button", { name: "Mark do not knock", exact: true }).click();
+    await expect(sheet).toContainText("Pick why: Sign posted or Asked not to return.");
+    await sheet.getByRole("button", { name: "Sign posted", exact: true }).click();
+    await sheet.getByRole("button", { name: "Mark do not knock", exact: true }).click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText("Do not knock is permanent.");
+    await expect(drawer).toContainText("Reason: Sign posted.");
+    await expect(drawer.getByRole("group", { name: "Door result" })).toHaveCount(0);
     // Even straight through the API it stays.
     const again = await page.request.post(`/api/canvass/buildings/${signHouse}/events`, { data: { idempotencyKey: randomUUID(), kind: "status", status: "not_visited" }, headers: { origin: baseURL! } });
     expect(again.status()).toBe(409);
@@ -149,16 +136,11 @@ test("an Estimator records Do not knock without a licence, it stays for good, an
   });
 });
 
-test("on a phone the Canvass tab fits the screen with finger-sized tiles", async ({ playwright, baseURL }) => {
-  await onMap({ playwright, baseURL }, 3, { width: 390, height: 844 }, "owner", async (page) => {
-    await page.goto(`/map?tab=canvass&building=${knockHouse}`);
-    await page.getByRole("button", { name: /Back to canvassing/ }).click();
-    const panel = page.getByTestId("canvass-panel");
-    await expect(panel).toBeVisible();
-    for (const name of ["This map view", "Not visited", "Do not knock"]) {
-      const box = (await panel.getByRole("button", { name: new RegExp(`^${name}`) }).first().boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(48);
-    }
+test("on a phone the Canvass page and its drawer fit the screen", async ({ playwright, baseURL }) => {
+  await onCanvass({ playwright, baseURL }, 3, { width: 390, height: 844 }, "owner", async (page) => {
+    await page.goto(`/canvass#building=${knockHouse}`);
+    await expect(page.getByRole("heading", { name: "Canvass", level: 1 })).toBeVisible();
+    await expect(page.locator("#kit-p101")).toBeVisible();
     const scroll = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(scroll).toBeLessThanOrEqual(0);
   });

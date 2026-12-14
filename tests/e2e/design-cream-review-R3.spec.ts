@@ -7,9 +7,8 @@ import { type Browser, expect, type Page, request as apiRequest, test } from "@p
 
 import { clientFor } from "./addresses";
 
-// Design draft 1 (Cream), review fixes R3: the front door, sign-in, the four new screens, the forms and the map's down
-// panel. F1 landing by role, F13 sign-in words, F14 page h1s, F9 New lead is a section heading, F8 aria-invalid on the
-// checked fields, F23 one h1 on the hub's panels, F27 tracker connectors, F26 the source-down panel.
+// Design draft 1 (Cream), review fixes R3: the front door, sign-in, the four new screens, and the forms. F1 landing by role, F13 sign-in words, F14 page h1s, F8 aria-invalid on the
+// checked fields, F23 one h1 on the hub's panels, F27 tracker connectors.
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
@@ -140,20 +139,6 @@ test("F14: the Pipeline and Settings h1s follow the templates", async ({ browser
   }
 });
 
-test("F9: the map's New lead form heading is a section heading", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 7);
-  try {
-    await page.goto("/map");
-    await ready(page);
-    await page.getByRole("button", { name: "New lead" }).click();
-    await expect(page.getByRole("heading", { level: 2, name: "New lead" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Map and properties");
-  } finally {
-    await ctx.close();
-  }
-});
-
 // A29: the typed-pin half of F8 tested /projects/new (retired); New lead (P-15) takes an address, and its fields are covered by tests/e2e/a29-lead.spec.ts.
 test("F8: the password match marks its field invalid and points at the message", async ({ browser }) => {
   const anon = await browser.newContext({ baseURL, extraHTTPHeaders: client(9) });
@@ -195,23 +180,6 @@ test("F23: the job page's panels carry the page's one h1 (A28: the Overview's pe
     await expect(o.page.getByRole("heading", { level: 1 })).toHaveCount(1);
   } finally {
     await o.ctx.close();
-  }
-});
-
-test("F26: the source-down panel names the source and says what failed in its message", async ({ browser }) => {
-  const { ctx, page } = await signedIn(browser, owner, 13);
-  try {
-    await page.route("https://tiles.openfreemap.org/planet", (r) => r.abort()); // the built-in style's tile source (its TileJSON) cannot be reached
-    await page.goto("/map");
-    const down = page.locator(".map-down");
-    await expect(down.getByRole("heading", { name: "Source unavailable" })).toBeVisible({ timeout: 20000 });
-    await expect(down.locator(".state-message")).toHaveText("Map preview unavailable");
-    const detail = down.locator(".map-down-detail");
-    await expect(detail).toContainText("The property list still works");
-    expect(await detail.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
-    await shot(page, "R3-map-down-1440");
-  } finally {
-    await ctx.close();
   }
 });
 

@@ -134,7 +134,7 @@ test("the Owner: chooses the map view, assigns, saves a territory, adds a licenc
     await expect(page.getByTestId("maphost")).toBeVisible();
     // No link leads back to the old map tab: it never renamed or reassigned a territory either (A42 follow-up, 2026-12-13).
     await expect(page.getByRole("link", { name: "Rename or reassign a territory" })).toHaveCount(0);
-    await expect(page.locator('a[href^="/map?tab=canvass"]')).toHaveCount(0);
+    await expect(page.locator('a[href*="tab=canvass"]')).toHaveCount(0);
 
     // Assign what is in view to the Owner.
     await page.locator("#pg-asg").selectOption({ label: names.owner });

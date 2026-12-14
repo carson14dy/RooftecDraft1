@@ -68,7 +68,7 @@ test("F1 and F6: the Estimator's Pipeline item states why it does not open, and 
   const est = await signedIn(browser, estimator, 3);
   const own = await signedIn(browser, owner, 4);
   try {
-    await est.page.goto("/map");
+    await est.page.goto("/planned/aerial");
     await ready(est.page);
     const nav = est.page.getByRole("navigation", { name: "Main" });
     // Eight items stay (A23 screen: Calendar and Planner became the one Tools item); Pipeline is not a link the Estimator could follow
@@ -81,7 +81,7 @@ test("F1 and F6: the Estimator's Pipeline item states why it does not open, and 
     await expect(est.page.getByRole("link", { name: "+ Project" })).toHaveCount(0);
     await shot(est.page, "lead-estimator-nav-1440");
 
-    await own.page.goto("/map");
+    await own.page.goto("/planned/aerial");
     await ready(own.page);
     await expect(own.page.getByRole("navigation", { name: "Main" }).locator('a[href="/pipeline"][data-nav="pipeline"]')).toHaveCount(1);
     await expect(own.page.getByRole("link", { name: "+ Project" }).filter({ visible: true })).toHaveCount(1);
@@ -116,7 +116,7 @@ test("F11: Planned pages reached from Settings and the project hub mark their se
 test("F15: the header carries the account chip, which opens the account menu", async ({ browser }) => {
   const own = await signedIn(browser, owner, 6);
   try {
-    await own.page.goto("/map"); // A27a, A49: /pipeline and /settings are in the office shell now; the map is still under the old one
+    await own.page.goto("/planned/aerial"); // A27a, A49: /pipeline and /settings are in the office shell now; the map is still under the old one
     await ready(own.page);
     const head = own.page.locator(".app-head");
     const chip = head.getByRole("group").or(head.locator("details.account-chip"));
@@ -140,7 +140,7 @@ for (const width of [390, 320]) {
   test(`F2 and F24: at ${width} px the open sheet keeps keyboard focus, and each ring stays inside its scroll edge`, async ({ browser }) => {
     const own = await signedIn(browser, owner, width === 390 ? 7 : 8, { width, height: width === 390 ? 844 : 568 });
     try {
-      await own.page.goto("/map"); // A27a: the old shell's sheet, on a route still under it
+      await own.page.goto("/planned/aerial"); // A27a: the old shell's sheet, on a route still under it
       await ready(own.page);
       await own.page.getByRole("button", { name: "Open menu" }).click();
       await expect(own.page.getByRole("button", { name: "Close menu" })).toBeFocused();
@@ -171,7 +171,7 @@ for (const width of [390, 320]) {
 test("F4: input hints use the muted colour, at 4.5:1 or more on the card and the raised fill", async ({ browser }) => {
   const own = await signedIn(browser, owner, 9);
   try {
-    await own.page.goto("/map");
+    await own.page.goto("/planned/aerial");
     await ready(own.page);
     const result = await own.page.evaluate(() => {
       const probe = document.createElement("input");

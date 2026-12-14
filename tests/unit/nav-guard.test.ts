@@ -88,7 +88,8 @@ describe("the route table", () => {
   it("tells new pages from old screens", () => {
     expect(where("/pricebook")).toEqual({ kind: "new", leaf: "routes/pricebook.tsx" });
     expect(where("/planned/dashboard").kind).toBe("old");
-    expect(where("/map?tab=canvass").kind).toBe("old");
+    expect(where("/crew").kind).toBe("old");
+    expect(where("/map?tab=canvass").kind).toBe("none"); // the old map was retired 2026-12-14
     expect(where("/no/such/page").kind).toBe("none");
   });
 });

@@ -17,7 +17,6 @@ export default [
   // The old office screens (design draft 1, Cream), until each is replaced.
   layout("routes/_old-screens.tsx", [
     route("planned/:item", "routes/planned.tsx"),
-    route("map", "routes/map.tsx"),
     route("projects/:id/studio-import", "routes/project-studio-import.tsx"),
   ]),
   // 2. Phones: no office shell. The phone layout (A8b, routes/_phone.tsx) draws no shell, loads no shell or kit sheet and

@@ -537,6 +537,14 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 - Carson, 2026-12-14: build with the recommended option; he may change it later. The property page lives at `/properties/:id` as a plain page in the office frame (Maps "Open property", the building drawer and the header search lead there), not in the Maps board's "Saved property" panel, which draws no write controls ([change note](../changes/2026-12-14-owner-property-page.md)).
 - Carson, 2026-12-14: build with the recommended option; he may change it later. The property page draws its controls for the Owner only; the Estimator's "may confirm roof history" grant has no button there (the server still accepts it).
 
+## Owner reach: your name and password in Settings (2026-12-14)
+
+1. **Name and password change.** Carson, 2026-12-14: build with the recommended option; he may change it later. Settings, Your profile, has "Your name" (Better Auth `update-user`, the account's `auth_user.name`, which the app shows) and "Change password" (Better Auth `change-password`: the current password required, the new one typed twice, 8 to 128 characters, every other sign-in of the person ended). Both stay refused while viewing as another role (`tests/integration/a16b-view-as.test.ts`).
+2. **Phone and sign-in email change stay off (Carson):** an email change needs a verification email, which needs a mail service the app does not have at $0.
+3. **A member of several companies (coordinator):** ending other sessions on a password change may give the new session the first company the person belongs to (`auth_first_company_id`); Carson has one company today.
+4. **The name's limits are the page's only (coordinator):** the page refuses an empty name or one over 100 characters, but Better Auth's `update-user` keeps any name it is sent directly. A server-side check is a `databaseHooks.user.update.before` in `server/auth.ts`, left out of this step (the brief keeps `server/auth.ts` as it is).
+5. **No audit row for a name or password change (Carson):** the auth tables have no audit trigger (`db/migrations/001_tenancy_auth_audit.sql:250-254`), so neither change is in `audit_event`; Better Auth sets only `updatedAt`. Adding one is a migration.
+
 ## Owner reach: links and the 404 page (2026-12-14)
 
 Carson, 2026-12-14: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything ... dont focus on other roles." Choices made for him in this lane follow his standing rule ("just do recommended").

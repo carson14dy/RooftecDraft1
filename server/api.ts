@@ -36,6 +36,7 @@ import { registerPaperworkRoutes } from "./paperwork-dates";
 import { registerProjectOverviewRoutes } from "./project-overview";
 import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
+import { registerAreaRoutes } from "./areas";
 import { registerWordRoutes } from "./words";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerApprovalRoutes } from "./approvals";
@@ -180,6 +181,9 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- words and each person's language (A39a) ----------
   registerWordRoutes(api, route);
+
+  // ---------- service areas (A60a) ----------
+  registerAreaRoutes(api, route);
 
   // ---------- settings and custom prices (A18) ----------
   registerSettingsRoutes(api, route);

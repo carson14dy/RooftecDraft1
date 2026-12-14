@@ -183,6 +183,7 @@ export const FIXED_LOCKS: readonly FixedLock[] = [
   { id: "commission-manage", line: "Approve a commission line, mark it paid out, set the two rates, change a job's lead type: the Owner or an Admin (rows W35, W51)", actions: ["commission.manage"], areas: [], allowed: OWNER },
   { id: "city-private", line: "An owner's mailing address and a permit's contractor name, and refreshing the City's records: the Owner or an Admin", actions: ["city.private", "city.refresh"], areas: ["cityMailingContractor", "cityRefresh"], allowed: OWNER },
   { id: "city-owner-names", line: "Owner names on record: never the General contractor or Crew", actions: [], areas: ["cityOwnerNames"], allowed: ["owner_admin", "project_manager", "estimator"] },
+  { id: "service-areas", line: "Create, edit, set the default and delete a service area: the Owner or an Admin", actions: ["area.manage"], areas: [], allowed: OWNER, builtBy: "A60a" },
   { id: "words", line: "Change a word or approve a paperwork version: the Owner or an Admin", actions: [], areas: ["words"], allowed: OWNER, builtBy: "A39a" },
 ];
 

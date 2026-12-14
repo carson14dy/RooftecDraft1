@@ -125,6 +125,12 @@ export function registerProjectModelRoutes(api: express.Router, route: Route, de
     return actor;
   }
 
+  /** The job's area (A60a), which its new file's key carries; null when the job has none. */
+  async function areaOf(c: pg.PoolClient, projectId: string): Promise<string | null> {
+    const { rows } = await c.query<{ area_id: string | null }>("select area_id from project where id = $1", [projectId]);
+    return rows[0]?.area_id ?? null;
+  }
+
   interface Meta {
     sha256: string;
     sizeBytes: number;
@@ -142,8 +148,14 @@ export function registerProjectModelRoutes(api: express.Router, route: Route, de
     await c.query("select pg_advisory_xact_lock(hashtextextended('model-file:' || $1::text, 0))", [projectId]);
     const current = await live(c, projectId);
     if (current && current.sha256 === m.sha256) return { status: 200, body: { modelFile: viewOf(current), created: false } };
-    const key = photoKey(actor.companyId, m.sha256);
-    const found = await storeCall(() => blobs.stat(key));
+    // The key with the job's area, then the older key without it (a link issued before areas).
+    const areaId = await areaOf(c, projectId);
+    let key = photoKey(actor.companyId, m.sha256, areaId);
+    let found = await storeCall(() => blobs.stat(key));
+    if (!found && areaId) {
+      key = photoKey(actor.companyId, m.sha256);
+      found = await storeCall(() => blobs.stat(key));
+    }
     if (!found) throw new HttpError(409, "not_uploaded", "The store does not hold this file yet. Send it again from the start.");
     if (found.size !== m.sizeBytes) throw new HttpError(422, "size_mismatch", `The file in the store is ${found.size} bytes, not ${m.sizeBytes}. Nothing was saved.`);
     if (found.sha256 !== m.sha256) throw new HttpError(422, "hash_mismatch", "The bytes in the store do not match the file's fingerprint. Nothing was saved.");
@@ -188,7 +200,8 @@ export function registerProjectModelRoutes(api: express.Router, route: Route, de
           await liveJob(c, projectId);
           const current = await live(c, projectId);
           if (current && current.sha256 === m.sha256) return { status: 200, body: { modelFile: viewOf(current), created: false } };
-          const upload: UploadLink = await storeCall(() => blobs.uploadLink!({ companyId: actor.companyId, sha256: m.sha256, sizeBytes: m.sizeBytes, mime: m.mime }));
+          const areaId = await areaOf(c, projectId);
+          const upload: UploadLink = await storeCall(() => blobs.uploadLink!({ companyId: actor.companyId, sha256: m.sha256, sizeBytes: m.sizeBytes, mime: m.mime, areaId }));
           return { status: 200, body: { upload, created: false } };
         });
         res.status(out.status).json(out.body);
@@ -217,7 +230,7 @@ export function registerProjectModelRoutes(api: express.Router, route: Route, de
         // Written the way a job document is: a partial, then moved into place under the content-addressed key.
         const uploadId = randomUUID();
         await blobs.writePartial(actor.companyId, uploadId, 0, bytes);
-        await blobs.commitPartial(actor.companyId, uploadId, sha256);
+        await blobs.commitPartial(actor.companyId, uploadId, sha256, await areaOf(c, projectId));
         return attach(c, actor, projectId, { sha256, sizeBytes: bytes.length, fileName: cleanName(name), mime: mime as ModelMedia });
       });
       res.status(out.status).json(out.body);

@@ -22,8 +22,15 @@ This is the G7 record. Only measured values appear; anything not measured says s
 ## What the live pages read
 - Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. The money code in the moved files is byte-identical. Only the owner's name (`'Carson DeYoung'`, 13 Tools lines and 1 Index line) and the company's name (`'DeYoung Contracting'`, 1 Tools line) became `OWNER = person('owner').name` and `COMPANY.name`, which hold the same text. The Tools pattern `/^Carson\b(?! DeYoung)/` became `new RegExp('^Carson\\b(?! ' + <the owner's surname> + ')')`, whose source equals the old literal's (checked with node).
 
-## Checks
-- Local and CI numbers: see the PR.
+## Checks (local, final code)
+- `npm run typecheck`: clean.
+- `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
+- `npm run port:check`: the generated files match a fresh port.
+- `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass. `sample:build` and `sample:smoke` (on the top of the stack, `claude/logic-move-tools`): 798/798 design links.
+- CI on `ca6c2730`: every job passed or was skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 375 cases, every one 0 different pixels. Canvas checks on Tools, Index and Customer-Link (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
+
+## Agents
+- The lane built it directly (a scripted move and test re-points; no builder). One reviewer round over the Canvass, Dashboard and Tools PRs together: the code moves clean; one BLOCKER, a `node_modules` symlink from the lane's scratch worktree tracked in the Canvass commit, removed from every commit before this CI run (the stack was rebased on main after #231 merged); one NIT (two comments in `app/pages/tools/values.ts` name `Tools.logic.ts` by the design's name).
 
 ## Exit lines
 - None touched: no route, rule, money, clock or document changed. F.8 $0 new spend: passed.

@@ -295,6 +295,8 @@ export interface LeadView {
   busy: boolean;
   offline: boolean;
   results: Place[];
+  /** The geocoder's own notice (the Census terms line), word for word; "" when the answer carries none. Drawn under the address matches (LeadSheets), not by the pinned block. */
+  notice?: string;
   dup: Dup | null;
   dupNote: string;
   /** Sales find their own leads; every other role's are company leads. */
@@ -327,7 +329,7 @@ export function leadValues(v: LeadView, a: LeadActs): Bag {
     kitMsg: "", kitBusy: v.busy || v.offline, kitOffline: false, kitStale: false, kitStaleReload: noop, kitStaleKeep: noop, kitChips: {}, kitPeople: [],
     kitL: {
       results: v.results.map((p) => ({ label: p.kind === "typed" ? tp("Use “{1}” as typed", p.text) : p.text + ", Sioux Falls", kind: resultKind(p), pick: () => a.pick(p) })),
-      hasResults: !place && v.results.length > 0, place: place ? `${place.text} · ${kindOf(place)}` : "", hasPlace: !!place, searchOn: !place, areaOn: false,
+      hasResults: !place && v.results.length > 0, notice: !place && v.results.length > 0 ? (v.notice ?? "").trim() : "", place: place ? `${place.text} · ${kindOf(place)}` : "", hasPlace: !!place, searchOn: !place, areaOn: false,
       hasPin: place?.kind === "pin", pinDist: place?.kind === "pin" ? t("Distance to the nearest building: unknown.") : "", pinWarn: "", wide: false, narrow: false,
       dup: !!v.dup && !v.F.dupOk && !v.F.repeat, dupWhy: v.dup?.why ?? "", dupText: v.dup?.text ?? "", dupHref: v.dup ? `/projects/${v.dup.job.id}` : "",
       works: WORK_KEYS.map((k) => ({ v: WORK_LABEL[k] })), langs: [{ v: "English" }, { v: "Spanish" }],

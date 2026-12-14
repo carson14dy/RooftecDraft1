@@ -5,11 +5,11 @@ Task record: [docs/tasks/logic-move-dash.md](../tasks/logic-move-dash.md). Branc
 ### What changed
 - `app/ui/legacy/Artboard-brj7.logic.ts`, `Pipeline.logic.ts` and `Reports.logic.ts` are deleted. Their design logic moved to `app/sample/dashboard-design.ts`, `pipeline-design.ts` and `reports-design.ts`, behind `sampleDashboard(shell)`, `samplePipeline(shell)` and `sampleReports(shell)`, on the pattern of the Team Hub move. The sample frame mounts them from its `SHELL_DESIGN` table.
 - The three boards are in `REWRITTEN` (`tools/port/port.mjs`, value `logic-move-dash`).
-- Port report regenerated (`docs/tasks/A1b-port-report.md`): 19 to 16 `@ts-nocheck` files, legacy 18 to 15.
+- Port report regenerated (`docs/tasks/A1b-port-report.md`): 3 fewer `@ts-nocheck` files, all of them legacy logic.
 - Tests: `dashboard-parity`, `pipeline-parity` and `reports-parity` read the sample modules through `rewrittenLogic`; the two Pipeline end-to-end specs (`a27a`, `a27b`) read the design's dollar figures from `app/sample/pipeline-design.ts`. The tests that load every board's logic already follow `REWRITTEN`. No test dropped.
 
 ### Legacy logic bytes
-1,004,167 B before (after the Canvass move), 895,223 B after (`cat app/ui/legacy/*.logic.ts | wc -c`).
+108,944 B removed: `Artboard-brj7.logic.ts` 45,812 B, `Pipeline.logic.ts` 26,631 B and `Reports.logic.ts` 36,501 B. The totals before and after, for main at the last rebase, are in the PR.
 
 ### Unchanged
 - The live Dashboard, Pipeline and Reports pages never imported the legacy files; four comments now name the sample files. The paperwork clocks and every money figure on the live pages come from the server, as before.

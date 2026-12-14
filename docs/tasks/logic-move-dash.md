@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured. CI billed minutes: not measured. |
 
 ## Legacy logic bytes
-- `app/ui/legacy/*.logic.ts` total: 1,004,167 B before, 895,223 B after.
+- This PR removes 108,944 B from `app/ui/legacy/*.logic.ts`: `Artboard-brj7.logic.ts` 45,812 B, `Pipeline.logic.ts` 26,631 B and `Reports.logic.ts` 36,501 B. The totals before and after depend on what else has merged first; the PR states them for main at its last rebase (`cat app/ui/legacy/*.logic.ts | wc -c`).
 
 ## What the live pages read
 - Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. The money and clock code in the moved files is byte-identical; only the owner's name literal (`'Carson DeYoung'`) became `OWNER = person('owner').name` (2 Dashboard lines, 7 Reports lines), which holds the same text.

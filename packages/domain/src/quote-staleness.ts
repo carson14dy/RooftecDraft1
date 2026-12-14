@@ -11,13 +11,13 @@ export type OutOfDateReason = "measurements" | "sections" | "rates" | "products"
 /**
  * What a new prepare would read now: each section's and structure's revision and the measurement rows it would pin (a new
  * measurement of a section changes those rows without changing the section's revision), the settings and each active
- * product's revision.
+ * product's revision and price event ids (a new price observation keeps the revision).
  */
 export interface LiveQuoteInputs {
   readonly sections: readonly { readonly id: string; readonly revision: number; readonly measurementIds?: readonly string[] }[];
   readonly structures: readonly { readonly id: string; readonly revision: number; readonly measurementIds?: Readonly<Record<string, string | undefined>> | readonly string[] }[];
   readonly settings: EngineSettings;
-  readonly products: Partial<Record<RecipeLineKey, { readonly revision: number }>>;
+  readonly products: Partial<Record<RecipeLineKey, { readonly revision: number; readonly events?: readonly { readonly id: string }[] }>>;
 }
 
 export interface OutOfDate {
@@ -40,6 +40,8 @@ function same(a: unknown, b: unknown): boolean {
 type Part = { readonly id: string; readonly revision: number; readonly measurementIds?: Readonly<Record<string, string | undefined>> | readonly string[] };
 const pinned = (x: Part): string => JSON.stringify(Object.values(x.measurementIds ?? {}).filter((v) => v !== undefined).sort());
 
+const eventIds = (events: readonly { readonly id: string }[] | undefined): string => JSON.stringify((events ?? []).map((e) => e.id).sort());
+
 function compareRoof(frozen: readonly Part[], live: readonly Part[]) {
   const now = new Map(live.map((x) => [x.id, x]));
   const idsDiffer = frozen.length !== live.length || frozen.some((f) => !now.has(f.id));
@@ -61,7 +63,8 @@ export function quoteOutOfDate(snapshot: Pick<QuoteSnapshot, "settings" | "secti
   for (const line of lines) {
     const a = snapshot.products[line];
     const b = live.products[line];
-    if (a === undefined || b === undefined || a.revision !== b.revision) {
+    // A new price observation on a pinned product leaves its revision alone, so the pinned event ids are compared too.
+    if (a === undefined || b === undefined || a.revision !== b.revision || (b.events !== undefined && eventIds(a.events) !== eventIds(b.events))) {
       reasons.push("products");
       break;
     }

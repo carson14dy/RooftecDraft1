@@ -518,12 +518,21 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       const listed = async () => (await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/quote`)).body.versions[0].outOfDate;
       expect(await read()).toEqual({ known: true, value: false, reasons: [] });
       expect(await listed()).toEqual({ known: true, value: false, reasons: [] });
+      // A second measurement of the same section is a correction: it names the current head (supersedes) and a reason.
+      const sectionId = Object.values(built.sections)[0];
+      const head = await w.pool.query(
+        "select m.id from measurement m where m.section_id = $1 and m.kind = 'roof_area' and not exists (select 1 from measurement n where n.supersedes_id = m.id)",
+        [sectionId],
+      );
+      expect(head.rows).toHaveLength(1);
       const again = await w.request(w.ownerA, "POST", `/api/projects/${built.projectId}/measurements`, {
-        sectionId: Object.values(built.sections)[0],
+        sectionId,
         kind: "roof_area",
         value: "2600",
         method: "sloped_area_on_roof",
         source: "synthetic tape on the roof, measured again",
+        supersedes: head.rows[0].id,
+        reason: "Synthetic: measured again",
       });
       expect(again.status, JSON.stringify(again.body)).toBe(201);
       expect(await read()).toEqual({ known: true, value: true, reasons: ["measurements"] });

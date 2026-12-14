@@ -49,6 +49,12 @@ describe("quoteOutOfDate", () => {
     expect(quoteOutOfDate(frozen(), live({ products: {} })).reasons).toEqual(["products"]);
     expect(quoteOutOfDate(frozen(), live({ products: { shingle: { revision: 3 }, underlayment: { revision: 1 } } as never })).reasons).toEqual(["products"]);
   });
+  it("products: a new price event on a pinned product, its revision unchanged", () => {
+    const f = frozen({ products: { shingle: { revision: 3, events: [{ id: "e1" }, { id: "e2" }] } } });
+    const at = (events: { id: string }[]) => live({ products: { shingle: { revision: 3, events } } as never });
+    expect(quoteOutOfDate(f, at([{ id: "e2" }, { id: "e1" }]))).toEqual({ outOfDate: false, reasons: [] });
+    expect(quoteOutOfDate(f, at([{ id: "e1" }, { id: "e2" }, { id: "e3" }])).reasons).toEqual(["products"]);
+  });
   it("lists every reason that applies", () => {
     const r = quoteOutOfDate(frozen(), live({ sections: [{ id: "s1", revision: 9 }], settings: settings({ waste: 5n }), products: {} }));
     expect(r.reasons).toEqual(["measurements", "sections", "rates", "products"]);

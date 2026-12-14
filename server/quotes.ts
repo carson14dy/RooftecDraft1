@@ -500,6 +500,22 @@ async function outOfDateFlags(c: pg.PoolClient, rows: readonly VersionRow[], set
   return flags;
 }
 
+/**
+ * The advisory flags, or none when the live load fails: the flag is a hint, so a failure to compute it leaves every flag null and
+ * never fails the read. A savepoint keeps the read's transaction usable after a failed query. Nothing else is caught here.
+ */
+async function outOfDateFlagsOrNone(c: pg.PoolClient, rows: readonly VersionRow[], settingsFor: SettingsFor): Promise<Map<string, OutOfDateFlag>> {
+  await c.query("savepoint out_of_date_flags");
+  try {
+    const flags = await outOfDateFlags(c, rows, settingsFor);
+    await c.query("release savepoint out_of_date_flags");
+    return flags;
+  } catch {
+    await c.query("rollback to savepoint out_of_date_flags");
+    return new Map();
+  }
+}
+
 /** The version's header with its advisory out-of-date flag: null for a version that gets none. */
 const withFlag = (r: VersionRow, flags: ReadonlyMap<string, OutOfDateFlag>) => ({ ...versionHeader(r), outOfDate: flags.get(r.id) ?? null });
 
@@ -668,7 +684,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       [project.id],
     );
     const { rows } = await c.query<VersionRow>(`${VERSION_SELECT} where v.project_id = $1 order by o.position, v.number`, [project.id]);
-    const flags = await outOfDateFlags(c, rows, settingsFor);
+    // The General contractor sees no costs, so no rates or prices reason reaches that role: null, never a flag.
+    const flags = actor.role === "general_contractor" ? new Map<string, OutOfDateFlag>() : await outOfDateFlagsOrNone(c, rows, settingsFor);
     return {
       body: {
         project: { id: project.id, propertyId: project.property_id, addressLine: project.address_line, unit: project.unit, city: project.city },
@@ -998,7 +1015,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       prepared: { by: v.prepared_name, at: v.created_at.toISOString() },
     });
     return {
-      version: withFlag(v, await outOfDateFlags(c, [v], settingsFor)),
+      version: withFlag(v, actor.role === "general_contractor" ? new Map() : await outOfDateFlagsOrNone(c, [v], settingsFor)),
       changedPrices: costs ? changed : withoutCostAmounts(changed),
       view: costWarnings ? row.view : withoutCostWarnings(row.view),
       warnings: costWarnings ? row.warnings : withoutCostWarnings({ warnings: row.warnings }).warnings,

@@ -62,7 +62,7 @@ async function ownerCompanyId(db: pg.Pool, userId: string): Promise<string | nul
 }
 
 /**
- * Better Auth on `db`, the sign-in pool: in the server it logs in as rooftec_auth, which may use only the four auth_*
+ * Better Auth on `db`, the sign-in pool: in the server it logs in as rooftec_auth, which may use only the five auth_*
  * tables and auth_first_company_id() (server/db-logins.ts). The CLI's bootstrap passes the owner's pool.
  */
 export function createAuth(db: pg.Pool, options: AuthOptions) {

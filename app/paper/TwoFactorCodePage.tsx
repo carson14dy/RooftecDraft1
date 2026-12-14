@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { SignInPage } from "./SignInPage";
 import { submitCode, TF, type CodeFailure } from "./two-factor-live";
 
-const MESSAGE: Record<Exclude<CodeFailure, "ended">, string> = { wrong: TF.wrong, limited: TF.limited, expired: TF.expired, unavailable: TF.unavailable };
+const MESSAGE: Record<Exclude<CodeFailure, "ended">, string> = { wrong: TF.wrong, slow: TF.slow, limited: TF.limited, expired: TF.expired, unavailable: TF.unavailable };
 
 export function TwoFactorCodePage({ next }: { next: string | null }) {
   const navigate = useNavigate();

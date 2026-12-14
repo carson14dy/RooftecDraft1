@@ -176,9 +176,19 @@ export async function twoFactorOff(input: { email: string }) {
   const found = await ctx.internalAdapter.findUserByEmail(input.email.trim().toLowerCase());
   if (!found?.user) throw new Error(`No account has the email ${input.email.trim()}.`);
   const userId = found.user.id;
-  const removed = await pool.query('delete from auth_two_factor where "userId" = $1', [userId]);
-  await pool.query('update auth_user set "twoFactorEnabled" = false where "id" = $1', [userId]);
-  return { userId, removed: removed.rowCount ?? 0 };
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const removed = await client.query('delete from auth_two_factor where "userId" = $1', [userId]);
+    await client.query('update auth_user set "twoFactorEnabled" = false where "id" = $1', [userId]);
+    await client.query("commit");
+    return { userId, removed: removed.rowCount ?? 0 };
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /** A database name on the same server as DATABASE_URL, or a full connection URL, as a URL. */

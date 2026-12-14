@@ -41,7 +41,7 @@ export function TwoFactorPage() {
     }
   };
   const refuse = (status: number, body: any) =>
-    setProblem(body?.code === "INVALID_PASSWORD" ? TF.wrongPassword : status === 429 ? TF.limited : body?.code === "INVALID_CODE" ? TF.wrong : TF.unavailable);
+    setProblem(body?.code === "INVALID_PASSWORD" ? TF.wrongPassword : status === 429 ? (body?.code === "ACCOUNT_TEMPORARILY_LOCKED" ? TF.limited : TF.slow) : body?.code === "INVALID_CODE" ? TF.wrong : TF.unavailable);
 
   const turnOn = (e: Submit) =>
     run(e, async () => {
@@ -92,7 +92,7 @@ export function TwoFactorPage() {
   ) : null;
 
   return (
-    <main style={{ maxWidth: 560, padding: "24px 16px", display: "grid", gap: 16 }}>
+    <div style={{ maxWidth: 560, padding: "24px 16px", display: "grid", gap: 16 }}>
       <h1 style={{ fontSize: 22, margin: 0 }}>{TF.setupTitle}</h1>
       <p style={{ margin: 0 }}>{TF.setupLead}</p>
       {note ? <p role="status" style={{ margin: 0 }}>{note}</p> : null}
@@ -138,6 +138,6 @@ export function TwoFactorPage() {
           <p style={{ margin: 0 }}>{TF.lost}</p>
         </>
       ) : null}
-    </main>
+    </div>
   );
 }

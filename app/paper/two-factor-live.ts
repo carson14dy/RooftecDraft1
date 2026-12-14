@@ -40,6 +40,7 @@ export const TF = {
   need: "Enter the code.",
   wrong: "That code is not right. Check the code and try again.",
   wrongBackup: "That backup code is not right, or it was already used.",
+  slow: "Too many tries. Wait a few seconds and try again.",
   limited: "Too many tries. Wait a few minutes, then sign in again.",
   expired: "This sign-in step has timed out. Go back to sign in and start again.",
   unavailable: "The code could not be checked right now. Try again in a minute.",
@@ -68,12 +69,13 @@ export const TF = {
 } as const;
 
 /** What the person is told after a code was refused, by what Better Auth answered. */
-export type CodeFailure = "wrong" | "limited" | "expired" | "ended" | "unavailable";
+export type CodeFailure = "wrong" | "slow" | "limited" | "expired" | "ended" | "unavailable";
 
 export function codeFailure(status: number, body: any): CodeFailure {
   const code = body?.code;
-  if (status === 403 && code === "OWNER_ONLY") return "ended";
-  if (status === 429 || code === "ACCOUNT_TEMPORARILY_LOCKED") return "limited";
+  if (code === "OWNER_ONLY" || ((status === 401 || status === 403) && body?.reason === "owner_only")) return "ended";
+  if (code === "ACCOUNT_TEMPORARILY_LOCKED") return "limited";
+  if (status === 429) return "slow";
   if (code === "INVALID_TWO_FACTOR_COOKIE" || code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") return "expired";
   if (status >= 500) return "unavailable";
   return "wrong";

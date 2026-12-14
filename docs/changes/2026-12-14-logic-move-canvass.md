@@ -5,11 +5,11 @@ Task record: [docs/tasks/logic-move-canvass.md](../tasks/logic-move-canvass.md).
 ### What changed
 - `app/ui/legacy/Canvass.logic.ts` and `Canvass-Phone.logic.ts` are deleted. Their design logic moved to `app/sample/canvass-design.ts` and `canvass-phone-design.ts`, behind `sampleCanvass(shell)` and `sampleCanvassPhone(shell)`, on the pattern of the Team Hub move. The sample frame mounts them from its `SHELL_DESIGN` table.
 - Both boards are in `REWRITTEN` (`tools/port/port.mjs`, value `logic-move-canvass`).
-- Port report regenerated (`docs/tasks/A1b-port-report.md`): 21 to 19 `@ts-nocheck` files, legacy 20 to 18.
+- Port report regenerated (`docs/tasks/A1b-port-report.md`): 2 fewer `@ts-nocheck` files, all of them legacy logic.
 - Tests: `canvass-parity` reads the sample module through `rewrittenLogic`; `part-g` loads Pipeline and Canvass through `boardLogic`. The tests that load every board's logic already follow `REWRITTEN`. No test dropped.
 
 ### Legacy logic bytes
-1,050,149 B before (after the Team Hub move and the other lane's Overview, Lead and Measure move), 1,004,167 B after (`cat app/ui/legacy/*.logic.ts | wc -c`).
+45,982 B removed: `Canvass.logic.ts` 24,141 B and `Canvass-Phone.logic.ts` 21,841 B. The totals before and after, for main at the last rebase, are in the PR.
 
 ### Unchanged
 - The live Canvass page (`app/pages/canvass/`) never imported the legacy file; one comment in `values.ts` now names the sample file.

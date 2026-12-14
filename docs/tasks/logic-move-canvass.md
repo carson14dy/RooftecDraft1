@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured. CI billed minutes: not measured. |
 
 ## Legacy logic bytes
-- `app/ui/legacy/*.logic.ts` total: 1,050,149 B before, 1,004,167 B after.
+- This PR removes 45,982 B from `app/ui/legacy/*.logic.ts`: `Canvass.logic.ts` 24,141 B and `Canvass-Phone.logic.ts` 21,841 B. The totals before and after depend on what else has merged first; the PR states them for main at its last rebase (`cat app/ui/legacy/*.logic.ts | wc -c`).
 
 ## What the live page read
 - Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. Inside the moved Canvass class only the owner's name in the assignee list changed (`'Carson DeYoung'` to `OWNER = person('owner').name`, the same text).

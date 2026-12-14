@@ -1,6 +1,6 @@
 // The Document page's bag (A32): every value the generated board (app/ui/generated/Document.tsx: the slim bar, the paper, the panels and the left-off popover) reads, from
 // the server's one-document answer (./data.ts) and the viewer's role. Pure: no I/O, no clock, no design logic and no sample data. The meaning of each key follows the
-// design's logic (app/ui/legacy/Document.logic.ts, pageVals), read and not imported; tests/unit/a32-document-parity.test.ts holds the two together.
+// design's logic (once app/ui/legacy/Document.logic.ts, now the sample board's app/sample/document-design.ts, pageVals), read and not imported; tests/unit/a32-document-parity.test.ts holds the two together.
 //
 // What this bag does that the design does not (docs/briefs/a32-document-screen.md):
 //   * Who may open a document is the server's answer (403 with a reason), never a role table here. The role is read in exactly two places, both of which only

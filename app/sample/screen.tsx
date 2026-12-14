@@ -14,6 +14,7 @@ import type { Bag } from "../ui/runtime";
 import { addressFor, boardInPath, pickBoard, ROUTES, routeId } from "./addresses";
 import { mark, overviewFor, takeMark } from "./memory";
 import type { ShellModule } from "./settings-client";
+import type { DocsModule } from "./document-design";
 
 type ScreenModule = { default: ScreenFn; meta: BoardMeta; Page?: (v: Bag) => ReactNode; PageBody?: (v: Bag) => ReactNode; PageAfter?: (v: Bag) => ReactNode };
 type LogicModule = { default: LogicClass };
@@ -151,6 +152,15 @@ async function logicFor(file: string): Promise<LogicModule> {
     // Logic rewrite (2026-12-13): the design's own logic for the board, relocated to ./agreement-design.ts on A36b's pattern. It stands on the shared shell logic, loaded here.
     const [shell, { sampleAgreement }] = await Promise.all([load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>, import("./agreement-design")]);
     return { default: sampleAgreement(shell) };
+  }
+  if (file === "Document") {
+    // Logic rewrite (2026-12-13): the design's own logic for the board, relocated to ./document-design.ts. It stands on the shared shell logic and the document logic, loaded here.
+    const [shell, docs, { sampleDocument }] = await Promise.all([
+      load(logics, "../ui/legacy/_shell.logic.ts") as unknown as Promise<ShellModule>,
+      load(logics, "../ui/legacy/_docs.logic.ts") as unknown as Promise<DocsModule>,
+      import("./document-design"),
+    ]);
+    return { default: sampleDocument(shell, docs) };
   }
   return load(logics, `../ui/legacy/${file}.logic.ts`);
 }

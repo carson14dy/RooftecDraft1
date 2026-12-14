@@ -6,14 +6,15 @@ import { withInstance } from "../../app/sample/office";
 import { shellHref } from "../../app/shell/links";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
+import { rewrittenLogic } from "./rewritten-logic";
 
-// A32 T2: the Document bag, fed what the server answers, gives the same bar, panels and left-off list as the design's own logic (app/ui/legacy/Document.logic.ts) for the
+// A32 T2: the Document bag, fed what the server answers, gives the same bar, panels and left-off list as the design's own logic (the sample board's app/sample/document-design.ts, once app/ui/legacy/Document.logic.ts) for the
 // Owner, the Project manager, Gabe (Sales), Eli (Sales) and Jaran (General contractor). Who may open a document is the server's answer, not a table in the bag: where the
 // design refuses, the bag is fed the matching 403 reason and must draw the design's panel; where the design opens the document, the bag is fed the document.
 // The differences are listed in DIFFERENCES, each with its reason (docs/briefs/a32-document-screen.md).
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Document.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Document.logic.ts");
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 type Who = "owner" | "pm" | "sales-gabe" | "sales-eli" | "gc";
 const ROLE = { owner: "owner_admin", pm: "project_manager", "sales-gabe": "estimator", "sales-eli": "estimator", gc: "general_contractor" } as const;
@@ -21,8 +22,8 @@ const ROLE = { owner: "owner_admin", pm: "project_manager", "sales-gabe": "estim
 async function design(who: Who, doc: string, from = "") {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Document.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Document.logic.ts"]!();
-  const host = new DcHost({ file: "Document", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: who }) });
+  const L = await rewrittenLogic("Document", logics);
+  const host = new DcHost({ file: "Document", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs: who }) });
   host.logic.state = { ...host.logic.state, kitHash: { raw: `doc=${doc}${from ? `&from=${encodeURIComponent(from)}` : ""}` } };
   const { bag, error } = host.bag();
   expect(error, "renderVals").toBeNull();

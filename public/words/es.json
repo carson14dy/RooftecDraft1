@@ -7799,5 +7799,8 @@
  "app.the-owner-changes-these": "El propietario cambia estos datos.",
  "app.enter-the-name": "Escriba el nombre.",
  "app.enter-a-10-digit-phone-like-605-555-0129": "Escriba un teléfono de 10 dígitos, como (605) 555-0129.",
- "app.enter-an-email-like-name-example-com": "Escriba un correo como name@example.com."
+ "app.enter-an-email-like-name-example-com": "Escriba un correo como name@example.com.",
+ "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
+ "app.x-lines-confirmed": "{1} líneas confirmadas.",
+ "app.x-line-confirmed": "{1} línea confirmada."
 }

@@ -10,6 +10,9 @@ import { sampleLead } from "../../app/sample/lead-design";
 import { sampleMeasure } from "../../app/sample/measure-design";
 import { sampleMaterials } from "../../app/sample/materials-design";
 import { sampleCloseout } from "../../app/sample/closeout-design";
+import { sampleQuote } from "../../app/sample/quote-design";
+import { samplePayments } from "../../app/sample/payments-design";
+import { samplePricebook } from "../../app/sample/pricebook-design";
 // @ts-expect-error the port tool is plain JavaScript
 import { REWRITTEN } from "../../tools/port/port.mjs";
 import type { LogicClass } from "../../app/ui/dc";
@@ -24,7 +27,7 @@ export async function rewrittenLogic(name: string, logics: Record<string, () => 
     return sampleDocument(shell, (await logics["../../app/ui/legacy/_docs.logic.ts"]!()) as DocsModule);
   }
   // Logic move (2026-12-14): the design's own logic for the job-tab boards, relocated to app/sample/<tab>-design.ts; each stands on the shared shell logic.
-  const onShell: Record<string, (shell: ShellModule) => LogicClass> = { "Survey2-Project": sampleOverview, "Project-Lead": sampleLead, "Project-Measure": sampleMeasure, "Project-Materials": sampleMaterials, "Project-Closeout": sampleCloseout };
+  const onShell: Record<string, (shell: ShellModule) => LogicClass> = { "Survey2-Project": sampleOverview, "Project-Lead": sampleLead, "Project-Measure": sampleMeasure, "Project-Materials": sampleMaterials, "Project-Closeout": sampleCloseout, "Survey2-Quote": sampleQuote, "Project-Payments": samplePayments, "Pricebook": samplePricebook };
   if (onShell[name]) return onShell[name]((await logics["../../app/ui/legacy/_shell.logic.ts"]!()) as ShellModule);
   throw new Error(`no rewritten logic for ${name}`);
 }

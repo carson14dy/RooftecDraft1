@@ -1,6 +1,6 @@
 // The Pricebook page's bag (A43b): every value the generated page (app/ui/generated/_pages/Pricebook.tsx, Page and PageAfter) reads, from the book (GET /api/pricebook) and
 // the rate lines (GET /api/settings). Pure: no I/O, no clock of its own, no design logic and no sample data. The meaning of each key follows the design's logic
-// (app/ui/legacy/Pricebook.logic.ts, pageVals), read and not imported; tests/unit/a43-pricebook-parity.test.ts holds the two together.
+// (once app/ui/legacy/Pricebook.logic.ts, now the sample board's app/sample/pricebook-design.ts, pageVals), read and not imported; tests/unit/a43-pricebook-parity.test.ts holds the two together.
 //
 // What this bag does that the design does not:
 //   * What a person may do comes from the server's `may` (the book's and each rate line's), never from the role here (decision 1). With no `may` every control is off.

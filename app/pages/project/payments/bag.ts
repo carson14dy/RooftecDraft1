@@ -1,7 +1,7 @@
 // The Payments page's bag (A34c, the first part): every value the generated page (app/ui/generated/_pages/Project-Payments.tsx, PageBody and PageAfter, and the
 // project frame it draws first) reads for the schedule, the ledger and its money states, Record payment, invoices, receipts and credit memos, the documents,
 // the hand-overs and the role states, from the payments read (GET /api/projects/:id/payments) or, for a role that is not the Owner's office, the balance read.
-// Pure: no I/O, no clock of its own, no design logic and no sample data. The meaning of each key follows the design's logic (app/ui/legacy/Project-Payments.logic.ts,
+// Pure: no I/O, no clock of its own, no design logic and no sample data. The meaning of each key follows the design's logic (once app/ui/legacy/Project-Payments.logic.ts, now the sample board's app/sample/payments-design.ts,
 // pageVals), read and not imported. Role views come from the server's answers: the Owner and an Admin read the ledger (payment.read, theirs alone); Sales on an own
 // job and the Project manager read the schedule's amounts and the balance word; the General contractor reads the word and no amount; the Crew role has no page.
 //   * Unknown is not zero: a figure the server sent as unknown reads "unknown", and a figure a role was not sent is not drawn.

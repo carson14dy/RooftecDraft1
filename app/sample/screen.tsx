@@ -178,6 +178,9 @@ const SHELL_BOARDS: Record<string, () => Promise<(shell: ShellModule) => LogicMo
   "Project-Measure": async () => (await import("./measure-design")).sampleMeasure,
   "Project-Materials": async () => (await import("./materials-design")).sampleMaterials,
   "Project-Closeout": async () => (await import("./closeout-design")).sampleCloseout,
+  "Survey2-Quote": async () => (await import("./quote-design")).sampleQuote,
+  "Project-Payments": async () => (await import("./payments-design")).samplePayments,
+  "Pricebook": async () => (await import("./pricebook-design")).samplePricebook,
 };
 
 async function start(el: HTMLElement, routePath: string, routeFile: string, params: Record<string, string | undefined>): Promise<void> {

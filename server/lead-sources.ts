@@ -59,6 +59,8 @@ export function labelOf(list: readonly LeadSourceEntry[], key: string): string {
   return list.find((x) => x.key === key)?.label ?? (LEAD_SOURCES as Record<string, string>)[key] ?? key;
 }
 
+/** The unique index on (company, lower(label)) in migration 191. */
+const LABEL_INDEX = "company_lead_source_label";
 const stale = () => new HttpError(409, "stale_revision", "This list changed since you read it. Reload and try again.");
 
 export function registerLeadSourceRoutes(api: express.Router, route: Route): void {
@@ -86,12 +88,18 @@ export function registerLeadSourceRoutes(api: express.Router, route: Route): voi
       return { status: 200, body: { source: same, replayed: true } };
     }
     if (!checked.ok) throw new HttpError(400, "invalid", checked.message, { field: "label" });
+    await c.query("savepoint lead_source_add");
     try {
-      await c.query("savepoint lead_source_add");
       await c.query("insert into company_lead_source (company_id, key, label, created_by) values (app_company_id(), $1, $2, app_user_id())", [key, checked.label]);
     } catch (e) {
       if ((e as { code?: string }).code !== "23505") throw e;
       await c.query("rollback to savepoint lead_source_add");
+      // Another press of the same key won the insert (primary key): answer as a sequential repeat would. Otherwise the name is taken (label index).
+      const won = (await loadLeadSources(c)).find((x) => x.key === key);
+      if (won) {
+        if (won.label !== checked.label) throw new HttpError(409, "key_reused", "That key was already used for a different source.");
+        return { status: 200, body: { source: won, replayed: true } };
+      }
       throw new HttpError(400, "invalid", "That name is already in the list.", { field: "label" });
     }
     const added = (await loadLeadSources(c)).find((e) => e.key === key)!;
@@ -120,8 +128,8 @@ export function registerLeadSourceRoutes(api: express.Router, route: Route): voi
     const current = entry.revision;
     if (wanted !== current) throw stale();
     if (label === entry.label && retired === entry.retired) return { body: { source: entry, unchanged: true } };
+    await c.query("savepoint lead_source_set");
     try {
-      await c.query("savepoint lead_source_set");
       if (entry.revision === 0) {
         // A built-in's first change stores its row. A restore of an unchanged built-in is not a change (handled above).
         await c.query(
@@ -139,6 +147,8 @@ export function registerLeadSourceRoutes(api: express.Router, route: Route): voi
     } catch (e) {
       if ((e as { code?: string }).code !== "23505") throw e;
       await c.query("rollback to savepoint lead_source_set");
+      // Only the label's unique index means "name taken". The primary key means another tab stored this built-in's row first (two tabs at revision 0).
+      if ((e as { constraint?: string }).constraint !== LABEL_INDEX) throw stale();
       throw new HttpError(400, "invalid", "That name is already in the list.", { field: "label" });
     }
     return { body: { source: (await loadLeadSources(c)).find((e) => e.key === key)! } };

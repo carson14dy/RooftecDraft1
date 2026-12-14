@@ -16,3 +16,8 @@ Brief: [docs/briefs/owner-finish-lead-sources.md](../briefs/owner-finish-lead-so
 
 ### Checks
 `npm run typecheck`: exit 0. `npm run port:check`: 109 generated files match. `npm run words:check`: 7860 keys in each language. `npm test`: 6134 passed. Database tests (local PostgreSQL 16 with PostGIS): the new `owner-finish-lead-sources` file and the neighbours named in the task record passed; CI runs PostgreSQL 18.
+
+### Review follow-up
+- `PATCH /api/lead-sources/:key`: only a violation of the label's unique index (`company_lead_source_label`) answers 400 "That name is already in the list"; a primary-key violation on the first change of an unchanged built-in (two tabs at revision 0) answers 409 `stale_revision`.
+- `POST /api/lead-sources`: two presses at once with the same key and name: the loser rolls back to its savepoint, re-reads and answers the same 200 replay as a sequential repeat; the same key with another name stays 409 `key_reused`. Both races are in the integration test.
+- Overview and Quote frames read `Source:` from the project head's `leadSourceLabel` when the source is added or renamed (`headSourceWord` in `app/pages/project/overview/data.ts`), else the old word, so an added source no longer reads "Other". Materials, Payments, Closeout, Agreement, Production and Measure frames still use the old word (not in this follow-up).

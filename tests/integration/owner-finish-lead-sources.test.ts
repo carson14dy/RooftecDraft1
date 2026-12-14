@@ -52,6 +52,29 @@ describe.skipIf(!hasDatabase)("Owner finish: lead sources", () => {
     expect(await auditRows(key)).toEqual(["insert"]);
   });
 
+  it("two presses at once: the same key and name answers 200 replayed for the loser, the same key with another name stays 409", async () => {
+    const key = newKey();
+    const [a, b] = await Promise.all([add("Open house", key), add("Open house", key)]);
+    expect([a.status, b.status].sort(), JSON.stringify([a.body, b.body])).toEqual([200, 201]);
+    expect([a, b].find((r) => r.status === 200)!.body).toMatchObject({ replayed: true, source: { key, label: "Open house" } });
+    const key2 = newKey();
+    const [c, d] = await Promise.all([add("Billboard", key2), add("Billboard two", key2)]);
+    expect([c.status, d.status].sort(), JSON.stringify([c.body, d.body])).toEqual([201, 409]);
+    expect((await list()).filter((e) => e.key === key || e.key === key2)).toHaveLength(2);
+  });
+
+  it("two tabs at revision 0 renaming the same built-in: one stores it, the other answers 409 stale_revision (not a name clash)", async () => {
+    const before = await entry("referral");
+    expect(before.revision).toBe(0);
+    const [a, b] = await Promise.all([
+      patch("referral", { label: "Friend tip", revision: 0 }),
+      patch("referral", { label: "Neighbour tip", revision: 0 }),
+    ]);
+    expect([a.status, b.status].sort(), JSON.stringify([a.body, b.body])).toEqual([200, 409]);
+    expect([a, b].find((r) => r.status === 409)!.body.error).toBe("stale_revision");
+    expect((await entry("referral")).revision).toBe(1);
+  });
+
   it("refuses a blank, too long or duplicate name (any case, built-ins included) and a made-up key", async () => {
     for (const label of ["", "   ", undefined, "x".repeat(61), "home SHOW", "phone call", "Other"]) {
       const r = await add(label);

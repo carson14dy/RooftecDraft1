@@ -24,6 +24,7 @@ import { dayText, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, word
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import { asOfText } from "../../pipeline/bag";
+import { headSourceWord } from "../overview/data";
 import { ACCEPT_WAYS, type DeliveryView, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, currentOf } from "./data";
 import { repinKeys } from "./repin-keys";
 import { t, tp } from "./words";
@@ -251,7 +252,7 @@ function frame(i: QuoteInput, head: Exclude<QuoteData["head"], string>): Bag {
   const retired = head.status === "retired";
   const f = frameValues({
     jobId: i.jobId, jobNumber: head.jobNumber, address,
-    sub: [head.jobNumber, wordOf(head.work_type), ov?.funding ? `Funding: ${ov.funding}` : "", head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
+    sub: [head.jobNumber, wordOf(head.work_type), ov?.funding ? `Funding: ${ov.funding}` : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: retired ? "lost-dead" : ov?.step.id ?? "quote", label: retired ? "Lost & Dead" : ov?.step.label ?? "Quote" },
     accountable: ov?.step.accountable?.name ?? null,
     next: ov?.step.due?.text ?? null,

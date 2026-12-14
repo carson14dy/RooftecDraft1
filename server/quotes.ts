@@ -507,7 +507,12 @@ async function outOfDateFlags(c: pg.PoolClient, rows: readonly VersionRow[], set
 async function outOfDateFlagsOrNone(c: pg.PoolClient, rows: readonly VersionRow[], settingsFor: SettingsFor): Promise<Map<string, OutOfDateFlag>> {
   await c.query("savepoint out_of_date_flags");
   try {
+    // A hint never waits behind a table lock (a migration, or a test holding price_event): after 500 ms the read gives up and the
+    // flags read null. The timeout is local to this savepoint: a rollback undoes it, and the success path puts the old value back.
+    const { rows: prior } = await c.query<{ v: string }>("select current_setting('lock_timeout') as v");
+    await c.query("select set_config('lock_timeout', '500ms', true)");
     const flags = await outOfDateFlags(c, rows, settingsFor);
+    await c.query("select set_config('lock_timeout', $1, true)", [prior[0]!.v]);
     await c.query("release savepoint out_of_date_flags");
     return flags;
   } catch {

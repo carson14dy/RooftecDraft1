@@ -1,7 +1,7 @@
 // The Dashboard's page bag (A25a): every value the generated screen (app/ui/generated/Artboard-brj7.tsx, Page and PageAfter) reads.
 // Pure: no I/O, no design logic, no sample data. The pipeline strip, Projects and Opportunity leads come from /api/home/*; every other
 // card shows the design's own first-use or empty state until A25b and A26 give it data. Shapes and wording follow the design logic
-// (app/ui/legacy/Artboard-brj7.logic.ts, pageVals), copied here and not imported.
+// (once app/ui/legacy/Artboard-brj7.logic.ts, now the sample board's app/sample/dashboard-design.ts, pageVals), copied here and not imported.
 import { STEP_LABELS, type Step } from "@rooftec/domain";
 
 import type { Bag } from "../../ui/runtime";

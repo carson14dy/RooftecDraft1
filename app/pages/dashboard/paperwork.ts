@@ -1,5 +1,5 @@
 // The Dashboard's Approvals card, Paperwork dates card and clock banner (A26), from GET /api/home/approvals and /api/home/paperwork.
-// Pure: no I/O, no sample data. Shapes follow the design logic (app/ui/legacy/Artboard-brj7.logic.ts, pgAp, the date rows, pgClockBanner), copied and not imported.
+// Pure: no I/O, no sample data. Shapes follow the design logic (app/sample/dashboard-design.ts, once app/ui/legacy/Artboard-brj7.logic.ts; pgAp, the date rows, pgClockBanner), copied and not imported.
 // A group the server left out is not shown (the person may not act on it); an empty one shows the design's empty text; a read that failed or is
 // still running never says "Nothing waits" or "No legal clock is running" (an unknown is not none). Every time is in the company's zone.
 import type { Bag } from "../../ui/runtime";

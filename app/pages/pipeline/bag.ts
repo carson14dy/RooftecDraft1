@@ -2,7 +2,7 @@
 // Pure: no I/O, no design logic, no sample data. The stage strip, the chip counts and the jobs list come from GET /api/pipeline
 // (server/pipeline.ts). A27b adds the List/Board switch and the board, the lead work list (opportunity leads from GET /api/inquiries and the jobs
 // in the Leads steps), the Archive (retired jobs, GET /api/pipeline?archive=1: the Follow Up and Lost & Dead steps) and the row menu. Shapes and wording follow the design logic
-// (app/ui/legacy/Pipeline.logic.ts, pageVals), copied here and not imported. Every date is formatted from the data; the design's own
+// (once app/ui/legacy/Pipeline.logic.ts, now the sample board's app/sample/pipeline-design.ts, pageVals), copied here and not imported. Every date is formatted from the data; the design's own
 // sample strings (day names, times, blocker lines) are not copied.
 //
 // The date line under the title (pgDateLine) and "As of 10:12 am" (pgAsOfText) are holes of the page (A27a re-pin). This bag fills the

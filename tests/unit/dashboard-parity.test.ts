@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { dashBag } from "../../app/pages/dashboard/bag";
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
+import { rewrittenLogic } from "./rewritten-logic";
 import type { Bag } from "../../app/ui/runtime";
 import type { HomeProject, LeadsBody, PipelineBody, ProductivityBody, ProjectsBody } from "../../server/dashboard-cards";
 import type { CalendarFeedBody, CalendarFeedEvent } from "../../server/tools/calendar";
@@ -14,7 +15,8 @@ import type { CalendarFeedBody, CalendarFeedEvent } from "../../server/tools/cal
 // words as the job's own contract figure), and the two Opportunity-leads counts.
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Artboard-brj7.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Artboard-brj7.logic.ts");
+// The board's design logic moved to the sample build (logic move, 2026-12-14: app/sample/dashboard-design.ts); it stands on the shared shell logic.
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 
 const NOW = new Date("2026-11-14T16:12:00Z"); // the design's own day: Saturday Nov 14, 10:12 am Central
 
@@ -25,9 +27,9 @@ async function design(opts: { week?: boolean; viewAs?: string } = {}) {
   const kv = new Map<string, string>(opts.week ? [["rooftec.dash.view", "week"]] : []);
   vi.stubGlobal("window", { localStorage: { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k) } });
   const s = await screens["../../app/ui/generated/Artboard-brj7.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Artboard-brj7.logic.ts"]!();
+  const L = await rewrittenLogic("Artboard-brj7", logics);
   const registry = await import("../../fixtures/canvas/registry");
-  const host = new DcHost({ file: "Artboard-brj7", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: opts.viewAs ?? "owner" }) });
+  const host = new DcHost({ file: "Artboard-brj7", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs: opts.viewAs ?? "owner" }) });
   const { bag, error } = host.bag();
   vi.unstubAllGlobals();
   expect(error, "renderVals").toBeNull();

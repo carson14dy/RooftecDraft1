@@ -83,9 +83,9 @@ async function storedPermit(status: "Issued" | "Finaled") {
     await c.query("begin");
     await c.query("set local session_replication_role = replica");
     await c.query(
-      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, applied_ms, issued_ms, finalized_ms, raw, data_as_of, source_line)
-       values ($1, $2, 'Building', 'Reshingle', $3, $4, $5, $6, $7, '{}', current_date, 'Synthetic City permit layer for the end-to-end test')
-       on conflict (object_id) do update set status = excluded.status, finalized_ms = excluded.finalized_ms`,
+      `insert into city_permit (region_key, object_id, permit_number, permit_type, work_class, status, address, applied_ms, issued_ms, finalized_ms, raw, data_as_of, source_line)
+       values ('us-sd-sioux-falls', $1, $2, 'Building', 'Reshingle', $3, $4, $5, $6, $7, '{}', current_date, 'Synthetic City permit layer for the end-to-end test')
+       on conflict (region_key, object_id) do update set status = excluded.status, finalized_ms = excluded.finalized_ms`,
       [900_000_000 + (stamp % 1_000_000), permitNumber, status, address.toUpperCase().replace(" AVE", " AVENUE"), Date.UTC(2026, 11, 1, 18), Date.UTC(2026, 11, 5, 18), status === "Finaled" ? Date.UTC(2026, 11, 9, 18) : null],
     );
     await c.query("commit");

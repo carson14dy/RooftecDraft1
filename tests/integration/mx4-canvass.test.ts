@@ -8,8 +8,8 @@ import { createWorld, hasDatabase, type World } from "./helpers";
 
 async function building(w: World, lat: number, lng: number, residential = true) {
   const { rows } = await w.pool.query<{ id: string }>(
-    `insert into building_index (source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
-     values ('usa_structures', $1, $4, $5, st_setsrid(st_makepoint($3, $2), 4326),
+    `insert into building_index (region_key, source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
+     values ('us-sd-sioux-falls', 'usa_structures', $1, $4, $5, st_setsrid(st_makepoint($3, $2), 4326),
              st_multi(st_makeenvelope($3 - 0.0001, $2 - 0.0001, $3 + 0.0001, $2 + 0.0001, 4326)), 'synthetic', now())
      returning id`,
     [randomUUID(), lat, lng, residential ? "Residential" : "Commercial", residential ? "Single Family Dwelling" : "Retail"],
@@ -128,8 +128,8 @@ describe.skipIf(!hasDatabase)("canvassing (MX4)", () => {
     expect((await w.request(w.estimatorA, "GET", `/api/canvass/selection?territory=${t.body.id}`)).body.total).toBe(2);
     // Near a storm day's hail report (storm day 2025-07-09: a report at 05:42 UTC on July 10).
     await w.pool.query(
-      `insert into storm_report (source, source_key, kind, occurred_at, location, magnitude, unit, preliminary)
-       values ('spc_daily', $1, 'hail', '2025-07-10T05:42:00Z', st_setsrid(st_makepoint(-96.6005, 43.6005), 4326)::geography, 1.25, 'in', true)`,
+      `insert into storm_report (region_key, source, source_key, kind, occurred_at, location, magnitude, unit, preliminary)
+       values ('us-sd-sioux-falls', 'spc_daily', $1, 'hail', '2025-07-10T05:42:00Z', st_setsrid(st_makepoint(-96.6005, 43.6005), 4326)::geography, 1.25, 'in', true)`,
       [`mx4-${randomUUID()}`],
     );
     const storm = await w.request(w.estimatorA, "GET", "/api/canvass/selection?stormDay=2025-07-09&km=1");

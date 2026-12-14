@@ -35,6 +35,7 @@ let owner: Login;
 let crew: Login;
 let idle: Login; // a crew member with no job
 let ownerApi: APIRequestContext;
+let propertyId = "";
 const projectIds: string[] = [];
 let stamp = 0;
 
@@ -122,6 +123,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   for (const label of ["Alpha", "Bravo"]) {
     const p = await newProject(label);
     projectIds.push(p.id);
+    propertyId = p.property;
     expect(
       (
         await ownerApi.post(`/api/projects/${p.id}/crew`, {

@@ -21,19 +21,22 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## What the live pages read
 - Nothing from these files: `app/pages/project/materials/` and `closeout/` cite the design's logic in comments only, and no live file imports `app/ui/legacy/`. The live side changes by two comments.
-- The design logic was moved, not rewritten (`git diff -M`: two renames). Besides the header and the factory, only typed names changed, read from the registry (same text): "Carson DeYoung" is `person('owner').name` (Materials: five stale-edit lines and two order-timeline rows; Closeout: the review-request recipient list) and "DeYoung Contracting" is `COMPANY.name` (Closeout's review-request draft).
+- The design logic was moved, not rewritten (`git diff -M`: two renames). Besides the header and the factory, only typed names changed, read from the registry (same text): "Carson DeYoung" is `person('owner').name` (Materials: five stale-edit lines and three entries in two order-timeline rows; Closeout: the review-request recipient list) and "DeYoung Contracting" is `COMPANY.name` (Closeout's review-request draft).
 
 ## Checks (local)
 - `npm run typecheck`: clean.
 - `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
 - `npm run port:check`: 123 generated files match. Port report: 24 to 22 `@ts-nocheck` files (legacy 23 to 21), and the two boards' design-leftover lines gone.
-- Pixel gate, canvas checks, end-to-end and the sample smoke: CI, see the PR.
+- CI on `d9cff3a9` (the move) and on `f9031622` (with PR 230's `shell-links` change merged in): 12 passed, 4 skipped by the changed-files rule (integration, stack, OpenTofu). On `f9031622`: pixel gate 376 cases, every one 0 different pixels but the gate's own self-test (which must differ), among them `page-materials`, `page-closeout` and `project-closeout` at 1440x900 and 390x844; canvas checks (owner, depth top) 3 to 10 passed on Project-Materials (99 presses, 49 popups) and Project-Closeout (107 presses, 50 popups), check 8 (every popup closes on Esc, Close and an outside press) among them; checks 1 and 2 (design detectors) skipped, as on main; end-to-end and the sample build smoke (798/798) passed. After the records commit: see the PR.
 
 ## Exit lines
 - None touched: no route, rule, money, clock or document changed. F.8 $0 new spend: passed.
 
 ## Gates and agents
 - Advisor plan gate (2026-12-14, for the lane's three PRs): go. The tests needed no new helper: `boardLogic` (PR 230) already loads these boards for `popups`, `kit-design`, `shell-bag` and `repin-text-nodes`.
+
+## Review
+- Reviewer (2026-12-14) on this PR's own commit (`d1b2a7bd..d9cff3a9`): pass, no blocker or should-fix. It checked every changed line in full (the eight owner-name swaps in Materials, Closeout's recipient list and review draft) for identical text, the imports, the literal-path loads and the byte counts. NITs: a count in this record (fixed) and `docs/tasks/A35b.md:34`, a historical record that still calls the legacy Materials logic needed (left as history).
 
 ## Open items
 - The sample boards are the design logic moved verbatim, not rewritten on the live builder (A36b's open item). Needs Carson's yes, or a rebuild on the live builder.

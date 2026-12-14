@@ -254,7 +254,7 @@ test("the collapsed rail is remembered across a reload and every item keeps its 
     await expect(page.locator(".app")).toHaveClass(/collapsed/);
     const nav = page.getByRole("navigation", { name: "Main" });
     for (const name of ["Pipeline", "Maps", "Settings"]) await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Aerial Imagery Planned" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Aerial Imagery", exact: true })).toBeVisible();
     await expect(nav.getByRole("button", { name: "Export records and photos" })).toBeVisible();
     const m = await layout(page, "#sidebar, .app-head");
     expect(m.small, "collapsed rail: controls under 48 px").toEqual([]);

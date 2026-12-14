@@ -21,6 +21,7 @@ import { recordBackupFinish } from "./notifications";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
 import { daysBetween, importMeshDay, importSpcDay, importSpcYear, SERVICE_AREA } from "./storm/import";
+import { areaFields, insertArea } from "./areas";
 import { importStructures } from "./buildings/import";
 import { noticeStormDay } from "./map/watched";
 import { type Runtime, startRuntime } from "./runtime";
@@ -110,10 +111,13 @@ export async function migrateDatabase(): Promise<string> {
  * set-password token for a new owner; an email that already has an account gets none (existingAccount) and signs in
  * with its own password. There is no public sign-up (G11).
  */
-export async function bootstrapOwner(input: { company: string; email: string; name: string; devSeed?: boolean }) {
+export async function bootstrapOwner(input: { company: string; email: string; name: string; devSeed?: boolean; area?: Record<string, unknown> }) {
   const pool = getOwnerPool();
   if (!pool) throw new Error("Set DATABASE_URL first.");
+  // A60a: the optional first area, checked before anything is made. Without one the company has none.
+  const area = input.area ? areaFields(input.area) : null;
   await migrate(pool);
+  if (area && !(await pool.query("select 1 from pg_timezone_names where name = $1", [area.timeZone])).rows[0]) throw new Error(`area time zone: ${area.timeZone} is not an IANA time zone name.`);
   const auth = createAuth(pool, authOptionsFromEnv());
   const invite = await inviteUser(auth, input.email, input.name);
   const client = await pool.connect();
@@ -122,6 +126,7 @@ export async function bootstrapOwner(input: { company: string; email: string; na
     const { rows } = await client.query<{ id: string }>("insert into company (name) values ($1) returning id", [input.company.trim()]);
     const companyId = rows[0]!.id;
     await client.query("insert into membership (company_id, user_id, role) values ($1, $2, 'owner_admin')", [companyId, invite.userId]);
+    if (area) await insertArea(client, companyId, area, true);
     // The development seed (A18b, 1.4j): test data. The legal name is generated, not a fact. No licence number.
     if (input.devSeed) {
       const s = DEV_LEGAL_SEED;

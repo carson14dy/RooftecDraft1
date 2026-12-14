@@ -9,6 +9,7 @@ import { companyErrorField, companyErrorText, companySheetShown, formatHint, his
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
+import { AreasPane } from "./AreasPane";
 import { PageAfter, Page } from "../../ui/generated/_pages/Settings";
 import { Sheets } from "../../ui/generated/_shell/Sheets";
 import { ProfileBlock } from "./ProfileBlock";
@@ -42,7 +43,7 @@ interface CoSheet {
  * and Your profile (values.ts drops the Owner/Admin-only panes whatever is listed here). The board's fixed parts with no source (the
  * device-alerts switch, the role notice, the storm alert settings, the Applies to date) are wrapped by the port gate and left off by values.ts.
  */
-const LAYOUT: SettingsLayout = { panes: [...PANES.map((p) => p[0]), "sources", "ready", "lists", "notices", "storm", "words", "profile"], mine: ["company", "profile"] };
+const LAYOUT: SettingsLayout = { panes: [...PANES.map((p) => p[0]), "sources", "ready", "lists", "notices", "storm", "areas", "words", "profile"], mine: ["company", "profile"] };
 
 /** The one line every write says when the connection is down (values.ts draws the same words under a sheet's Save). */
 const OFFLINE_SAVE = "Saving needs a connection. Nothing was saved.";
@@ -554,6 +555,7 @@ export function SettingsPage() {
           </ul>
         </section>
       ) : null}
+      {owner && values.pgIs?.areas ? <AreasPane online={online} toast={toast} /> : null}
       {showBackup ? (
         // The app's own section, not the design's Data block (A49: the design's sample lines never reach the page). A source that has not
         // arrived draws "unknown" and one that failed "unavailable" (values.pgCopies); the notice shows only once it has arrived.

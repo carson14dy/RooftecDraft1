@@ -109,7 +109,9 @@ const CHUNK = 1000;
  * permit row. A line whose permit the store does not hold yet is kept and applies when a refresh brings the permit in. The unmatched rows kept on
  * the upload record hold the permit number and the description, never the contractor.
  */
-export async function applyExport(c: pg.PoolClient, bytes: Buffer, fileName: string | null, today: string): Promise<UploadResult> {
+export async function applyExport(c: pg.PoolClient, bytes: Buffer, fileName: string | null, today: string, region: string): Promise<UploadResult> {
+  // The upload belongs to the company's area for the City source's region; none, and the area stays unknown (null), never the default area.
+  const areaId = (await c.query<{ id: string }>("select id from area where company_id = app_company_id() and data_region_key = $1 order by name, id limit 1", [region])).rows[0]?.id ?? null;
   const sha = createHash("sha256").update(bytes).digest("hex");
   const parsed = readExport(bytes.toString("utf8"));
   const matchedNumbers = new Set<string>();
@@ -125,18 +127,18 @@ export async function applyExport(c: pg.PoolClient, bytes: Buffer, fileName: str
   const added = parsed.rows.filter((r) => hit(r) && r.description !== "").length;
   const id = randomUUID();
   await c.query(
-    `insert into city_export_upload (id, company_id, uploaded_by, file_name, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows)
-     values ($1, app_company_id(), app_user_id(), $2, $3, $4, $5, $6, $7, $8::jsonb)`,
-    [id, fileName, sha, parsed.rows.length, matched, unmatchedRows.length, parsed.hasContractorColumn, JSON.stringify(unmatchedRows)],
+    `insert into city_export_upload (id, company_id, area_id, uploaded_by, file_name, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows)
+     values ($1, app_company_id(), $9, app_user_id(), $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+    [id, fileName, sha, parsed.rows.length, matched, unmatchedRows.length, parsed.hasContractorColumn, JSON.stringify(unmatchedRows), areaId],
   );
   const source = `City Building Permit Database export, uploaded ${today}`;
   for (let i = 0; i < keyed.length; i += CHUNK) {
     const part = keyed.slice(i, i + CHUNK);
     await c.query(
-      `insert into city_permit_export (company_id, upload_id, line, permit_number, description, contractor, source)
-       select app_company_id(), $1, l, n, nullif(d, ''), nullif(k, ''), $6
+      `insert into city_permit_export (company_id, area_id, upload_id, line, permit_number, description, contractor, source)
+       select app_company_id(), $7, $1, l, n, nullif(d, ''), nullif(k, ''), $6
          from unnest($2::int[], $3::text[], $4::text[], $5::text[]) with ordinality as t (l, n, d, k, o) order by o`,
-      [id, part.map((r) => r.line), part.map((r) => r.permit_number), part.map((r) => r.description), part.map((r) => r.contractor), source],
+      [id, part.map((r) => r.line), part.map((r) => r.permit_number), part.map((r) => r.description), part.map((r) => r.contractor), source, areaId],
     );
   }
   return {
@@ -156,7 +158,7 @@ export async function applyExport(c: pg.PoolClient, bytes: Buffer, fileName: str
  * POST /city/export-uploads: the CSV as the request body (text/csv), authorized as city.refresh before the body is read. An optional
  * x-rooftec-file-name names it; x-rooftec-sha256, when sent, must match the bytes.
  */
-export function cityUploadRoute(deps: { db: pg.Pool; auth: Auth }): express.RequestHandler {
+export function cityUploadRoute(deps: { db: pg.Pool; auth: Auth; region: string }): express.RequestHandler {
   const parse = express.raw({ type: ["text/csv", "text/plain", "application/csv", "application/vnd.ms-excel"], limit: MAX_UPLOAD_BYTES });
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -171,7 +173,7 @@ export function cityUploadRoute(deps: { db: pg.Pool; auth: Auth }): express.Requ
       const claimed = req.headers["x-rooftec-sha256"];
       if (claimed !== undefined && claimed !== createHash("sha256").update(bytes).digest("hex")) throw new HttpError(400, "hash_mismatch", "x-rooftec-sha256 must be the SHA-256 of the bytes sent.");
       const name = typeof req.headers["x-rooftec-file-name"] === "string" ? String(req.headers["x-rooftec-file-name"]).slice(0, 200) : null;
-      const out = await withTenant(deps.db, { companyId: actor.companyId, userId: actor.userId }, (c) => applyExport(c, bytes, name, new Date().toISOString().slice(0, 10)));
+      const out = await withTenant(deps.db, { companyId: actor.companyId, userId: actor.userId }, (c) => applyExport(c, bytes, name, new Date().toISOString().slice(0, 10), deps.region));
       res.status(201).json(out);
     } catch (error) {
       next(error);

@@ -282,7 +282,8 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
       const { rows: company } = await c.query<{ id: string }>("select app_company_id() as id");
       const uploadId = randomUUID();
       await blobs.writePartial(company[0]!.id, uploadId, 0, file.bytes);
-      const blobKey = await blobs.commitPartial(company[0]!.id, uploadId, sha256);
+      const areaId = (await c.query<{ area_id: string | null }>("select area_id from project where id = $1", [project.id])).rows[0]?.area_id ?? null;
+      const blobKey = await blobs.commitPartial(company[0]!.id, uploadId, sha256, areaId);
 
       const p = file.parsed;
       const { rows } = await c.query<{ id: string }>(

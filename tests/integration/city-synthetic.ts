@@ -100,7 +100,7 @@ export function recordedLayers(permits: Feature[], parcels: Feature[]): Recorded
     failAfterQueries: null,
     outage: false,
     lastEdit: Date.UTC(2026, 10, 20),
-    deps: { layers: SYNTHETIC_LAYERS, fetch: undefined as unknown as typeof fetch },
+    deps: { region: "us-sd-sioux-falls", layers: SYNTHETIC_LAYERS, fetch: undefined as unknown as typeof fetch },
   };
   state.deps.fetch = (async (input: unknown) => {
     const url = String(input);

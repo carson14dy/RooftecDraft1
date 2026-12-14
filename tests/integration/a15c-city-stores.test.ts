@@ -202,7 +202,7 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     await expect(
       (async () => {
         const { withTenant } = await import("../../server/db");
-        return withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) => startRun(c, { fetch, layers: { permits: undefined, parcels: undefined } }, "permits"));
+        return withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) => startRun(c, { fetch, region: "us-sd-sioux-falls", layers: { permits: undefined, parcels: undefined } }, "permits"));
       })(),
     ).rejects.toMatchObject({ status: 409 });
   });
@@ -374,8 +374,8 @@ describe.skipIf(!hasDatabase)("A15c: the City permit store and the parcel store"
     let oid = 800_000;
     const ins = (n: string, type: string, units: number | null) =>
       w.pool.query(
-        `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, dwelling_units, issued_ms, finalized_ms, raw, data_as_of, source_line)
-         values ($5, $1, $2, 'New', 'Finaled', $3, $4, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`, [n, type, addr, units, (oid += 1)]);
+        `insert into city_permit (region_key, object_id, permit_number, permit_type, work_class, status, address, dwelling_units, issued_ms, finalized_ms, raw, data_as_of, source_line)
+         values ('us-sd-sioux-falls', $5, $1, $2, 'New', 'Finaled', $3, $4, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`, [n, type, addr, units, (oid += 1)]);
     const age = async () => (await w.request(w.ownerA, "GET", `/api/city/roof-age?address=${encodeURIComponent(addr)}`)).body.roofAge;
     await ins("SYN-N-GARAGE", "Residential Building", 0);
     await ins("SYN-N-SHED", "Residential Shed", 1);

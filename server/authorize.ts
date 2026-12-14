@@ -36,6 +36,7 @@ export interface Actor {
 export const ACTIONS = [
   "company.read",
   "company.configure",
+  "area.manage", // A60a (docs/briefs/a60a-areas-foundation.md): create, edit, set the default and delete a service area: Owner/Admin only (fixed lock); every member reads the list with company.read
   "member.read",
   "member.manage",
   "rates.read", // Carson's recorded labor and selling rates: money, never shown to Crew (FX02)

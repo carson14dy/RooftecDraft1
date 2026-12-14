@@ -21,14 +21,19 @@ export type CityLayer = "permits" | "parcels";
 export const CITY_LAYERS: readonly CityLayer[] = ["permits", "parcels"];
 export const PAGE_SIZE = 1000;
 
+/** The data region of the City's layers: today's permit and parcel layers are the City of Sioux Falls'. Named here beside the layer addresses, never a column default (A60a). */
+export const CITY_REGION = "us-sd-sioux-falls";
+
 export interface CityDeps {
   fetch: typeof fetch;
+  /** The data region the layers below belong to (a key of data_region). */
+  region: string;
   /** The layer's query endpoint, from CITY_PERMITS_LAYER_URL and CITY_PARCELS_LAYER_URL (Carson sets them; tests pass a synthetic address). */
   layers: Readonly<Record<CityLayer, string | undefined>>;
 }
 
 export function cityDepsFromEnv(env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): CityDeps {
-  return { fetch: fetchImpl, layers: { permits: env.CITY_PERMITS_LAYER_URL, parcels: env.CITY_PARCELS_LAYER_URL } };
+  return { fetch: fetchImpl, region: CITY_REGION, layers: { permits: env.CITY_PERMITS_LAYER_URL, parcels: env.CITY_PARCELS_LAYER_URL } };
 }
 
 // ---------- mapping a feature to a row ----------
@@ -289,9 +294,13 @@ const failedWords = (reason: string): string => reason.slice(0, 480);
 /** Starts a run for the layer: refused when its address is not set or a run of the layer is already running. Returns the new run. */
 export async function startRun(c: pg.PoolClient, deps: CityDeps, layer: CityLayer): Promise<RunRow> {
   if (!deps.layers[layer]) throw new HttpError(409, "not_configured", `The City's ${layer} layer address is not set (CITY_${layer.toUpperCase()}_LAYER_URL).`);
-  const running = await c.query<{ id: string }>("select id from city_refresh_run where layer = $1 and state = 'running'", [layer]);
+  const running = await c.query<{ id: string }>("select id from city_refresh_run where layer = $1 and region_key = $2 and state = 'running'", [layer, deps.region]);
   if (running.rows[0]) throw new HttpError(409, "already_running", `A ${layer} refresh is already running.`, { runId: running.rows[0].id });
-  const { rows } = await c.query<RunRow>(`insert into city_refresh_run (company_id, layer, started_by) values (app_company_id(), $1, app_user_id()) returning ${RUN_COLS}`, [layer]);
+  const { rows } = await c.query<RunRow>(`insert into city_refresh_run (company_id, layer, region_key, area_id, started_by)
+     values (app_company_id(), $1, $2, (select a.id from area a where a.company_id = app_company_id() and a.data_region_key = $2 order by a.name, a.id limit 1), app_user_id())
+     returning ${RUN_COLS}`,
+    [layer, deps.region],
+  );
   return rows[0]!;
 }
 

@@ -2,7 +2,9 @@
 // (through Vite, like `npm run dev`) or against the production build.
 //
 //   node server/cli.js migrate
-//   node server/cli.js bootstrap --company "DeYoung Contracting" --email you@example.org --name "Your Name" [--dev-seed]
+//   node server/cli.js bootstrap --company "DeYoung Contracting" --email you@example.org --name "Your Name" [--dev-seed] [area]
+//       area (optional, makes the company's one default area; without --area the company has none):
+//         --area "Missoula, MT" --area-state MT --area-time-zone America/Denver --area-centre -113.994,46.872 --area-zoom 11.5 --area-box -114.75,45.95,-113.65,48.45
 //   node server/cli.js reconcile <restored database name or URL>
 //
 // The nightly backup (ops/backup/backup.sh) and the restore drill (ops/backup/restore-check.sh) use:
@@ -160,7 +162,22 @@ try {
       console.error("bootstrap needs --company, --email and --name");
       process.exit(2);
     }
-    const out = await mod.bootstrapOwner({ company, email, name, devSeed: rest.includes("--dev-seed") });
+    let area;
+    if (flag("area") !== undefined) {
+      const list = (name, n) => {
+        const parts = String(flag(name) ?? "").split(",").map((x) => (x.trim() === "" ? Number.NaN : Number(x)));
+        return parts.length === n ? parts : null;
+      };
+      const centre = list("area-centre", 2);
+      const box = list("area-box", 4);
+      const zoom = Number(flag("area-zoom"));
+      if (!flag("area-state") || !flag("area-time-zone") || !centre || !box || flag("area-zoom") === undefined || Number.isNaN(zoom)) {
+        console.error('--area needs --area-state, --area-time-zone, --area-centre lon,lat, --area-zoom and --area-box west,south,east,north (for example --area "Missoula, MT" --area-state MT --area-time-zone America/Denver --area-centre -113.994,46.872 --area-zoom 11.5 --area-box -114.75,45.95,-113.65,48.45)');
+        process.exit(2);
+      }
+      area = { name: flag("area"), state: flag("area-state"), timeZone: flag("area-time-zone"), centre: { lon: centre[0], lat: centre[1] }, zoom, bbox: box };
+    }
+    const out = await mod.bootstrapOwner({ company, email, name, devSeed: rest.includes("--dev-seed"), ...(area ? { area } : {}) });
     console.log(`Company ${out.companyId} created with its Owner/Admin (${email}).`);
     if (out.existingAccount) {
       console.log("This email already has an account: sign in with its existing password.");

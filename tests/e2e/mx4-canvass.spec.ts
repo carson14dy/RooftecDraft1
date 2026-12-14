@@ -42,8 +42,8 @@ test.beforeAll(async ({ request, baseURL }) => {
     const add = async (lat: number, lng: number) =>
       (
         await db.query<{ id: string }>(
-          `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
-           values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', 1500, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
+          `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+           values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', 1500, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
                    st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e', now())
            returning id`,
           [randomUUID(), lat, lng],
@@ -52,8 +52,8 @@ test.beforeAll(async ({ request, baseURL }) => {
     knockHouse = await add(AT.lat + (RUN % 50) * 0.0001, AT.lng);
     signHouse = await add(AT.lat + (RUN % 50) * 0.0001, AT.lng + 0.0004);
     await db.query(
-      `insert into building_source (source, release, checked_at, ok, stored, refused, credit) values ('usa_structures', 'synthetic e2e', now(), true, 2, 0, 'Buildings: synthetic e2e credit (CC BY 4.0).')
-       on conflict (source) do nothing`,
+      `insert into building_source (region_key, source, release, checked_at, ok, stored, refused, credit) values ('us-sd-sioux-falls', 'usa_structures', 'synthetic e2e', now(), true, 2, 0, 'Buildings: synthetic e2e credit (CC BY 4.0).')
+       on conflict (region_key, source) do nothing`,
     );
   } finally {
     await db.end();

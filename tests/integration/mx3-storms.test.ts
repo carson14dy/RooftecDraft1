@@ -23,23 +23,23 @@ describe.skipIf(!hasDatabase)("the storm API (MX3)", () => {
     ];
     for (const r of rows) {
       await w.pool.query(
-        `insert into storm_report (source, source_key, kind, occurred_at, magnitude, unit, f_scale, location, preliminary, office)
-         values ('spc_daily', $1, $2, $3, $4, $5, $6, st_setsrid(st_makepoint($8, $7), 4326)::geography, true, 'FSD')`,
+        `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, f_scale, location, preliminary, office)
+         values ('us-sd-sioux-falls', 'spc_daily', $1, $2, $3, $4, $5, $6, st_setsrid(st_makepoint($8, $7), 4326)::geography, true, 'FSD')`,
         [`spc_daily:${r.key}`, r.kind, r.at, r.magnitude, r.unit, r.fScale, r.lat, r.lon],
       );
     }
     // A 3 × 3 grid at 0.01°, north-west cell centre 43.56 N, 96.74 W: an estimate, a real zero, −1 and −3 among them.
     await w.pool.query(
-      `insert into storm_grid (source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
-       values ('mrms_mesh_max_1440', '2025-07-10T12:00:00Z', 'CONUS/MESH_Max_1440min_00.50/20250710/x.grib2.gz', 43.56, -96.74, 3, 3, 0.01, 0.01,
+      `insert into storm_grid (region_key, source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
+       values ('us-sd-sioux-falls', 'mrms_mesh_max_1440', '2025-07-10T12:00:00Z', 'CONUS/MESH_Max_1440min_00.50/20250710/x.grib2.gz', 43.56, -96.74, 3, 3, 0.01, 0.01,
                '{34.4, 0, -1, -3, 12.5, 0, 0, 0, 0}', 34.4)`,
     );
     await w.pool.query(
-      `insert into storm_grid (source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
-       values ('mrms_mesh_max_1440', '2025-07-11T12:00:00Z', 'CONUS/MESH_Max_1440min_00.50/20250711/x.grib2.gz', 43.56, -96.74, 3, 3, 0.01, 0.01,
+      `insert into storm_grid (region_key, source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
+       values ('us-sd-sioux-falls', 'mrms_mesh_max_1440', '2025-07-11T12:00:00Z', 'CONUS/MESH_Max_1440min_00.50/20250711/x.grib2.gz', 43.56, -96.74, 3, 3, 0.01, 0.01,
                '{0, 0, 0, 0, 0, 0, 0, 0, 0}', 0)`,
     );
-    await w.pool.query(`insert into storm_source_check (source, checked_at, ok, reason) values ('spc_daily', now(), false, 'SPC hail file answered 503')`);
+    await w.pool.query(`insert into storm_source_check (region_key, source, checked_at, ok, reason) values ('us-sd-sioux-falls', 'spc_daily', now(), false, 'SPC hail file answered 503')`);
   }, 120_000);
   afterAll(async () => w?.close());
 
@@ -117,10 +117,10 @@ describe.skipIf(!hasDatabase)("the storm API (MX3)", () => {
     const before = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-09&to=2025-07-09&kinds=hail`);
     expect(before.body.reports.map((r: { source: string }) => r.source)).toEqual(["spc_daily", "spc_daily"]);
     await w.pool.query(
-      `insert into storm_report (source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
-       values ('spc_database', 'spc_database:hail:2025:1', 'hail', '2025-07-10T05:42:00Z', 1.0, 'in', st_setsrid(st_makepoint(-96.84, 43.53), 4326)::geography, false)`,
+      `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
+       values ('us-sd-sioux-falls', 'spc_database', 'spc_database:hail:2025:1', 'hail', '2025-07-10T05:42:00Z', 1.0, 'in', st_setsrid(st_makepoint(-96.84, 43.53), 4326)::geography, false)`,
     );
-    await w.pool.query(`insert into storm_source_check (source, checked_at, ok, holds_from, holds_to) values ('spc_database', now(), true, '2025-01-01', '2025-12-31')`);
+    await w.pool.query(`insert into storm_source_check (region_key, source, checked_at, ok, holds_from, holds_to) values ('us-sd-sioux-falls', 'spc_database', now(), true, '2025-01-01', '2025-12-31')`);
     const after = await w.request(w.ownerA, "GET", `/api/storms/reports?${box}&from=2025-07-09&to=2025-07-09&kinds=hail`);
     expect(after.body.reports.map((r: { source: string; preliminary: boolean }) => [r.source, r.preliminary])).toEqual([["spc_database", false]]);
     // 2026 is after the database's last year: the daily rows still stand there.
@@ -144,7 +144,7 @@ describe.skipIf(!hasDatabase)("the storm API (MX3)", () => {
     const codes = await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, async (c) => {
       const out: string[] = [];
       for (const sql of [
-        "insert into storm_report (source, source_key, kind, occurred_at, location, preliminary) values ('spc_daily', 'spc_daily:forged', 'hail', now(), 'SRID=4326;POINT(-96.7 43.5)', true)",
+        "insert into storm_report (region_key, source, source_key, kind, occurred_at, location, preliminary) values ('us-sd-sioux-falls', 'spc_daily', 'spc_daily:forged', 'hail', now(), 'SRID=4326;POINT(-96.7 43.5)', true)",
         "update storm_grid set max_mm = 99",
         "delete from storm_source_check",
       ]) {

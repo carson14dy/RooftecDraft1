@@ -50,21 +50,21 @@ test.beforeAll(async ({ baseURL }) => {
 
   buildingId = (
     await db.query<{ id: string }>(
-      `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, location, footprint, release, seen_at)
-       values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', 1500, st_setsrid(st_makepoint($3, $2), 4326),
+      `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, location, footprint, release, seen_at)
+       values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', 1500, st_setsrid(st_makepoint($3, $2), 4326),
                st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e', now()) returning id`,
       [randomUUID(), AT.lat, AT.lng],
     )
   ).rows[0]!.id;
   // The City's parcel and permit rows, invented: the store is filled by hand here because a refresh reaches the City's own service.
   await db.query(
-    `insert into city_parcel (object_id, parcel_id, address, owner_name1, own_address, own_city, own_state, own_zip, owner_occ_status, outline, raw, data_as_of, source_line)
-     values ($1, $2, $3, 'Invented Owner', '77 Invented Rd', 'Elsewhere', 'SD', '57000', 'Owner', st_multi(st_makeenvelope($5 - 0.0003, $4 - 0.0003, $5 + 0.0003, $4 + 0.0003, 4326)), '{}', current_date, 'Invented parcel row for a test')`,
+    `insert into city_parcel (region_key, object_id, parcel_id, address, owner_name1, own_address, own_city, own_state, own_zip, owner_occ_status, outline, raw, data_as_of, source_line)
+     values ('us-sd-sioux-falls', $1, $2, $3, 'Invented Owner', '77 Invented Rd', 'Elsewhere', 'SD', '57000', 'Owner', st_multi(st_makeenvelope($5 - 0.0003, $4 - 0.0003, $5 + 0.0003, $4 + 0.0003, 4326)), '{}', current_date, 'Invented parcel row for a test')`,
     [9_000_000 + stamp % 1_000_000, `E2E-${stamp}`, ADDRESS, AT.lat, AT.lng],
   );
   await db.query(
-    `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, issued_ms, finalized_ms, point, raw, data_as_of, source_line)
-     values ($1, $2, 'Residential', 'Reshingle', 'Finaled', $3, 'Invented Roofing Co', $6, $6, st_setsrid(st_makepoint($5 + 0.00002, $4 + 0.00002), 4326)::geography, '{}', current_date, 'Invented permit row for a test')`,
+    `insert into city_permit (region_key, object_id, permit_number, permit_type, work_class, status, address, contractor_name, issued_ms, finalized_ms, point, raw, data_as_of, source_line)
+     values ('us-sd-sioux-falls', $1, $2, 'Residential', 'Reshingle', 'Finaled', $3, 'Invented Roofing Co', $6, $6, st_setsrid(st_makepoint($5 + 0.00002, $4 + 0.00002), 4326)::geography, '{}', current_date, 'Invented permit row for a test')`,
     [8_000_000 + stamp % 1_000_000, `E2E-P-${stamp}`, ADDRESS, AT.lat, AT.lng, Date.UTC(2016, 5, 1, 18)],
   );
   const own = await api.post("/api/projects", {
@@ -79,8 +79,8 @@ test.beforeAll(async ({ baseURL }) => {
   const day = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
   stormDay = day;
   await db.query(
-    `insert into storm_report (source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
-     values ('spc_daily', $1, 'hail', $2, 1.25, 'in', st_setsrid(st_makepoint($4, $3), 4326)::geography, true)`,
+    `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
+     values ('us-sd-sioux-falls', 'spc_daily', $1, 'hail', $2, 1.25, 'in', st_setsrid(st_makepoint($4, $3), 4326)::geography, true)`,
     [`e2e-a41-${stamp}-hail`, `${day}T20:00:00Z`, AT.lat, AT.lng + 0.01],
   );
 });

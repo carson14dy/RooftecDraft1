@@ -34,8 +34,8 @@ async function tile(w: World, member: World["ownerA"], z: number, lat: number, l
 const insertBuilding = (w: World, b: { lat: number; lng: number; occupancy: string; primaryUse?: string; half?: number }) => {
   const h = b.half ?? 0.00008;
   return w.pool.query<{ id: string }>(
-    `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
-     values ('usa_structures', $1, $2, $3, 1200, 'Manual', st_setsrid(st_makepoint($5, $4), 4326),
+    `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+     values ('us-sd-sioux-falls', 'usa_structures', $1, $2, $3, 1200, 'Manual', st_setsrid(st_makepoint($5, $4), 4326),
              st_multi(st_makeenvelope($5 - $6, $4 - $6, $5 + $6, $4 + $6, 4326)), 'synthetic', now())
      returning id`,
     [randomUUID(), b.occupancy, b.primaryUse ?? null, b.lat, b.lng, h],
@@ -52,7 +52,7 @@ describe.skipIf(!hasDatabase)("the shared building index (MX1)", () => {
     house = (await insertBuilding(w, { lat: 43.5, lng: -96.7, occupancy: "Residential", primaryUse: "Single Family Dwelling" })).rows[0]!.id;
     shop = (await insertBuilding(w, { lat: 43.4998, lng: -96.7008, occupancy: "Commercial", primaryUse: "Retail Trade" })).rows[0]!.id;
     await insertBuilding(w, { lat: 43.5005, lng: -96.7005, occupancy: "Residential", primaryUse: "Multi - Family Dwelling" });
-    await w.pool.query(`insert into building_source (source, release, checked_at, ok, stored, refused, credit) values ('usa_structures', 'synthetic', now(), true, 3, 0, 'Buildings: synthetic test credit (CC BY 4.0).')`);
+    await w.pool.query(`insert into building_source (region_key, source, release, checked_at, ok, stored, refused, credit) values ('us-sd-sioux-falls', 'usa_structures', 'synthetic', now(), true, 3, 0, 'Buildings: synthetic test credit (CC BY 4.0).')`);
   }, 120_000);
   afterAll(async () => w?.close());
 
@@ -138,7 +138,7 @@ describe.skipIf(!hasDatabase)("the shared building index (MX1)", () => {
     const codes = await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, async (c) => {
       const out: string[] = [];
       for (const sql of [
-        `insert into building_index (source, source_id, location, release, seen_at) values ('usa_structures', '${randomUUID()}', st_setsrid(st_makepoint(-96.7, 43.5), 4326), 'x', now())`,
+        `insert into building_index (region_key, source, source_id, location, release, seen_at) values ('us-sd-sioux-falls', 'usa_structures', '${randomUUID()}', st_setsrid(st_makepoint(-96.7, 43.5), 4326), 'x', now())`,
         "update building_index set occupancy = 'Commercial'",
         "delete from building_source",
       ]) {
@@ -160,8 +160,8 @@ describe.skipIf(!hasDatabase)("the shared building index (MX1)", () => {
   it("serves tiles and the list quickly at city scale: 100,000 buildings", async () => {
     // A 0.4° × 0.3° grid around Sioux Falls, nine in ten residential.
     await w.pool.query(
-      `insert into building_index (source, source_id, occupancy, primary_use, location, release, seen_at)
-       select 'usa_structures', gen_random_uuid()::text, case when i % 10 = 0 then 'Commercial' else 'Residential' end,
+      `insert into building_index (region_key, source, source_id, occupancy, primary_use, location, release, seen_at)
+       select 'us-sd-sioux-falls', 'usa_structures', gen_random_uuid()::text, case when i % 10 = 0 then 'Commercial' else 'Residential' end,
               'Synthetic', st_setsrid(st_makepoint(-96.95 + (i % 400) * 0.001, 43.40 + (i / 400) * 0.0012), 4326), 'synthetic', now()
        from generate_series(0, 99999) as i`,
     );

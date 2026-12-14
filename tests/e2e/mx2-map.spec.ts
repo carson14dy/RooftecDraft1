@@ -48,8 +48,8 @@ test.beforeAll(async ({ request, baseURL }) => {
   const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   try {
     const house = await db.query<{ id: string }>(
-      `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, image_date, location, footprint, release, seen_at)
-       values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', 1450, 'Manual', '2025-05-03', st_setsrid(st_makepoint($3, $2), 4326),
+      `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, image_date, location, footprint, release, seen_at)
+       values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', 1450, 'Manual', '2025-05-03', st_setsrid(st_makepoint($3, $2), 4326),
                st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e', now())
        returning id`,
       [randomUUID(), CENTRE.lat, CENTRE.lng],
@@ -57,8 +57,8 @@ test.beforeAll(async ({ request, baseURL }) => {
     houseId = house.rows[0]!.id;
     quietHouseId = (
       await db.query<{ id: string }>(
-        `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
-         values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', 1300, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
+        `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+         values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', 1300, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
                  st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e', now())
          returning id`,
         [randomUUID(), CENTRE.lat - 0.003, CENTRE.lng + 0.003],
@@ -67,31 +67,31 @@ test.beforeAll(async ({ request, baseURL }) => {
     // Neighbours a block away, so the opening view shows a cluster.
     for (let i = 1; i <= 12; i++) {
       await db.query(
-        `insert into building_index (source, source_id, occupancy, primary_use, location, release, seen_at)
-         values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326), 'synthetic e2e', now())`,
+        `insert into building_index (region_key, source, source_id, occupancy, primary_use, location, release, seen_at)
+         values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326), 'synthetic e2e', now())`,
         [randomUUID(), CENTRE.lat + 0.0015 * (i % 4), CENTRE.lng + 0.0015 * Math.floor(i / 4)],
       );
     }
     await db.query(
-      `insert into building_source (source, release, checked_at, ok, stored, refused, credit) values ('usa_structures', 'synthetic e2e', now(), true, 13, 0, 'Buildings: synthetic e2e credit (CC BY 4.0).')
-       on conflict (source) do nothing`,
+      `insert into building_source (region_key, source, release, checked_at, ok, stored, refused, credit) values ('us-sd-sioux-falls', 'usa_structures', 'synthetic e2e', now(), true, 13, 0, 'Buildings: synthetic e2e credit (CC BY 4.0).')
+       on conflict (region_key, source) do nothing`,
     );
     // One storm day: a hail report near the house at 06:00 UTC, and the radar grid ending 12:00 UTC that morning, with
     // an estimate over it. Both fall on the storm day that started the day before (12:00 to 12:00 UTC).
     await db.query(
-      `insert into storm_report (source, source_key, kind, occurred_at, magnitude, unit, location, place, office, preliminary)
-       values ('spc_daily', $1, 'hail', date_trunc('day', now() - interval '2 days') + interval '6 hours', 1.25, 'in', st_setsrid(st_makepoint($3, $2), 4326)::geography, '2 W Sample Town', 'FSD', true)
+      `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, place, office, preliminary)
+       values ('us-sd-sioux-falls', 'spc_daily', $1, 'hail', date_trunc('day', now() - interval '2 days') + interval '6 hours', 1.25, 'in', st_setsrid(st_makepoint($3, $2), 4326)::geography, '2 W Sample Town', 'FSD', true)
        on conflict do nothing`,
       [`spc_daily:e2e:${randomUUID()}`, CENTRE.lat + 0.004, CENTRE.lng - 0.004],
     );
     await db.query(
-      `insert into storm_grid (source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
-       values ('mrms_mesh_max_1440', date_trunc('day', now() - interval '2 days') + interval '12 hours', 'CONUS/MESH_Max_1440min_00.50/e2e/synthetic.grib2.gz', $1, $2, 3, 3, 0.01, 0.01,
+      `insert into storm_grid (region_key, source, valid_at, file_key, north, west, rows, cols, di, dj, values_mm, max_mm)
+       values ('us-sd-sioux-falls', 'mrms_mesh_max_1440', date_trunc('day', now() - interval '2 days') + interval '12 hours', 'CONUS/MESH_Max_1440min_00.50/e2e/synthetic.grib2.gz', $1, $2, 3, 3, 0.01, 0.01,
                '{30, 30, 0, 30, 30, -1, 0, -3, 0}', 30)
-       on conflict (source, valid_at) do nothing`,
+       on conflict (region_key, source, valid_at) do nothing`,
       [CENTRE.lat + 0.01, CENTRE.lng - 0.01],
     );
-    await db.query(`insert into storm_source_check (source, checked_at, ok) values ('spc_daily', now(), true) on conflict (source) do nothing`);
+    await db.query(`insert into storm_source_check (region_key, source, checked_at, ok) values ('us-sd-sioux-falls', 'spc_daily', now(), true) on conflict (region_key, source) do nothing`);
   } finally {
     await db.end();
   }

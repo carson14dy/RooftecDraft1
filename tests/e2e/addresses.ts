@@ -70,6 +70,7 @@ export const SPECS = [
   "t8-photos",
   "t9-export",
   "a36a-2-permit-site",
+  "a60a-areas",
 ] as const;
 
 export type Spec = (typeof SPECS)[number];

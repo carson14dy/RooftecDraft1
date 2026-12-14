@@ -35,11 +35,25 @@ Each choice is "Carson, 2026-12-14: build with the recommended option; he may ch
 Legal clocks, cancellation rights, the agreement gate, invariants and the customer link (it never resolves a session). Sign-up stays off. The multi-role code paths stay.
 
 ### Checks
-- `npm run typecheck`: clean.
-- Integration on local PostgreSQL 16 with PostGIS: `owner-only` (9 tests), `a24-sign-in`, `a13-people`, `a16b-view-as`, `a14-roles`, `table-guard` and `f12-db-logins` pass.
-- `secrets:check`: pass.
-- CI on `ab9edfa5`: every job passed, the three integration shards on PostgreSQL 18 included. The one-command stack is skipped (main only).
-- Reviewer: pass. Its one SHOULD-FIX (end pre-existing non-Owner sessions, Better Auth routes included) is fixed and tested.
+- **Static checks.** `npm run typecheck` is clean. `npm test`: 320 files passed, 1 skipped; 6,095 tests passed. `constants:check`, `licenses:check` and `secrets:check` pass.
+- **Integration, local PostgreSQL 16 with PostGIS 3.4.**
+  - Full suite: 199 of 201 files passed.
+  - Two owner-only tests failed only in that run, which overlapped the session fix while it was being written. They pass on reruns (9 of 9, twice) and in CI.
+  - `t14-work-day` fails only locally: the local superuser appears in its grant list. It passes on PostgreSQL 18 in CI.
+- **Production smoke, local** (`npm run build`, `node server/index.js`, `ROOFTEC_OWNER_ONLY` unset, a Project manager added while the mode was off):
+  - The Project manager's old session gets 401 `owner_only` and is deleted. His sign-in gets 403 `OWNER_ONLY` with no cookie, and the browser shows "Access ended".
+  - The Owner signs in and lands on `/`. His adding a member or a company gets 403.
+  - `node server/cli.js reset-password` from the built bundle:
+    - an unknown email exits 1 and creates nothing;
+    - the Owner's token sets a new password and ends his old session;
+    - the old password then fails, and the token cannot be used twice.
+- **CI on `99c806b6`.** Every pull-request job passed, the three integration shards on PostgreSQL 18 included. The one-command stack job is main only; its sign-in check uses a non-member, which is refused either way.
+- **Reviewer.** Pass. Its one SHOULD-FIX (end pre-existing non-Owner sessions, Better Auth routes included) is fixed and tested.
+
+### Notes for the deploy
+- **Who must be the Owner.** Carson's membership must be the company's Owner row (`is_owner`, set by bootstrap) or he is refused. If that ever goes wrong, `ROOFTEC_OWNER_ONLY=off` in `deploy/.env` and an app restart turn the mode off.
+- **Turning the mode off is not exactly today's behaviour.** A used set-password token now ends every session of that account in both modes (`revokeSessionsOnPasswordReset`). An invite's first password has no sessions to end.
+- **Development.** `npm run dev` and `npm run stack` read the same flag, so it is on there too unless `ROOFTEC_OWNER_ONLY=off` is set.
 
 ### Open items for Carson
 - With adding people off, View as previews only members who already exist in the company.

@@ -79,7 +79,8 @@ export function ProjectCrew({ projectId }: { projectId: string }) {
           <Icon name="user" size={22} />
         </span>
         <h3>Crew and photos</h3>
-        {isOwner ? (
+        {/* Carson, 2026-12-14: the Owner is not sent to the old crew phone. The link stays in the code (other roles may use it again). */}
+        {false && isOwner ? (
           <Link className="text-link pc-open" to="/crew">
             Open crew view <span aria-hidden="true">→</span>
           </Link>

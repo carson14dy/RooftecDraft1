@@ -24,7 +24,11 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - **First build defect.** Migration 130's grants were not in `AUTH_GRANTS`, so the server refused to start ("sign-in holds more than sign-in needs"). Fixed in `server/db-logins.ts` and the table guard.
 - **Sign-in refusal, observed.** 403 `{"code":"OWNER_ONLY","message":"Rooftec is private to its Owner for now. Only the Owner signs in."}`, with no `Set-Cookie` header and no `auth_session` row.
 - **Reviewer.** Pass. One SHOULD-FIX: a non-Owner session from before the mode stayed usable on Better Auth's own routes. Fixed: the session is deleted at its next request. Two tests cover it.
-- **CI on `ab9edfa5`.** Every pull-request job passed: Node 26 checks, Playwright, sample smoke, integration 3 of 3 on PostgreSQL 18, pixel gate, canvas checks and OpenTofu.
+- **Full local runs.** `npm test`: 6,095 tests passed. Integration: 199 of 201 files passed.
+  - The two owner-only tests failed only in a run that overlapped the session fix, and pass on reruns.
+  - `t14-work-day` fails only locally, because the superuser appears in its grant list.
+- **Production smoke (local build).** The refusals, the "Access ended" page, the Owner landing on `/`, and the `reset-password` CLI from the built bundle all behave as written. Details are in the change note.
+- **CI on `99c806b6`.** Every pull-request job passed: Node 26 checks, Playwright, sample smoke, integration 3 of 3 on PostgreSQL 18, pixel gate, canvas checks and OpenTofu.
 
 ## Exit lines
 - G11 (revocable sessions; a revoked session is denied at its next connection): passed for the owner-only refusal. MFA is not built here.

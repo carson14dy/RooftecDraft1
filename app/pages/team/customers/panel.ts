@@ -165,6 +165,7 @@ export const DOCUMENT_PURPOSES: Record<string, string> = {
   quote: "Quote",
   agreement: "Agreement",
   executed_copy: "Executed copy",
+  cancellation_notice: "Notice of cancellation",
   change_order: "Change order",
   completion_certificate: "Completion certificate",
   warranty: "Warranty",

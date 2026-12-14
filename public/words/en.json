@@ -7844,5 +7844,12 @@
  "app.retiring-a-product": "Retiring a product",
  "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} lines confirmed.",
- "app.x-line-confirmed": "{1} line confirmed."
+ "app.x-line-confirmed": "{1} line confirmed.",
+ "app.send-the-door-to-door-notice-of-cancellation": "Send the door-to-door notice of cancellation",
+ "app.last-sent-on-its-own-to-x-x": "Last sent on its own: to {1}, {2}",
+ "app.send-the-notice-of-cancellation": "Send the notice of cancellation",
+ "app.the-stored-notice-of-cancellation-goes-on-its-own-as-it-was-stored-it-changes-no-date-and": "The stored notice of cancellation goes on its own, as it was stored. It changes no date and no deadline.",
+ "app.the-notice-of-cancellation-goes-on-its-own-only-on-an-executed-agreement-nothing-was-sent": "The notice of cancellation goes on its own only on an executed agreement. Nothing was sent.",
+ "app.the-notice-of-cancellation-is-a-recorded-send-never-a-practice-one-nothing-was-sent": "The notice of cancellation is a recorded send, never a practice one. Nothing was sent.",
+ "app.enter-the-last-day-the-link-works-there-is-no-default-lifetime": "Enter the last day the link works. There is no default lifetime."
 }

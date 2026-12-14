@@ -144,7 +144,7 @@ describe("the controls the design draws by role (the only two places the bag rea
     expect(sendDrawn("owner_admin", { kind: "invoice", stored: true })).toBe(true);
     expect(sendDrawn("general_contractor", { kind: "quote", stored: true })).toBe(false);
     expect(sendDrawn("owner_admin", { kind: "pick_list", stored: false })).toBe(false);
-    const tabs: Record<string, string> = { quote: "quote", agreement: "agreement", invoice: "payments", receipt: "payments", credit_memo: "payments" };
+    const tabs: Record<string, string> = { quote: "quote", agreement: "agreement", cancellation_notice: "agreement", invoice: "payments", receipt: "payments", credit_memo: "payments" };
     for (const [kind, tab] of Object.entries(tabs)) {
       const go = vi.fn();
       const held = vi.fn();
@@ -154,7 +154,7 @@ describe("the controls the design draws by role (the only two places the bag rea
       expect(go, kind).toHaveBeenCalledWith(`/projects/p%201/${tab}`);
       expect(held, kind).not.toHaveBeenCalled();
     }
-    const heldKinds: Record<string, RegExp> = { certificate: /Closeout tab has no send/, warranty: /Closeout tab has no send/, cancellation_notice: /no way to send a cancellation notice/, change_order: /not sent from here/ };
+    const heldKinds: Record<string, RegExp> = { certificate: /Closeout tab has no send/, warranty: /Closeout tab has no send/, change_order: /not sent from here/ };
     for (const [kind, re] of Object.entries(heldKinds)) {
       const go = vi.fn();
       const held = vi.fn();

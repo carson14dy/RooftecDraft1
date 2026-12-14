@@ -237,10 +237,26 @@ export function cancelKeys(c: Ctx): Bag {
 // ---------- the delivery log ----------
 
 const PURPOSE: Record<string, string> = {
-  agreement: t("Agreement for signing"), executed_copy: t("Executed copy"), reminder: t("Reminder"), change_order: t("Change order"), completion_certificate: t("Completion certificate"), warranty: t("Warranty"),
+  agreement: t("Agreement for signing"), executed_copy: t("Executed copy"), cancellation_notice: t("Notice of cancellation"), reminder: t("Reminder"), change_order: t("Change order"), completion_certificate: t("Completion certificate"), warranty: t("Warranty"),
   quote: t("Quote"), invoice: t("Invoice"), receipt: t("Receipt"), credit_memo: t("Credit memo"), payment_reminder: t("Payment reminder"),
 };
 const PILL: Record<string, string> = { sent: "kit-pill is-sent", failed: "kit-pill is-failed", suppressed: "kit-pill is-failed" };
+
+/**
+ * The notice row's "Send…" (the stored door-to-door notice of cancellation on its own): the Owner or an Admin (the role that sends, never the General contractor), on an
+ * executed agreement only. It opens the Send panel with purpose cancellation_notice. The row's `sent` line is the latest such delivery, from the log already read.
+ */
+export function noticeRowSend(c: Pick<Ctx, "page" | "a" | "gc" | "act" | "online">, deliveries: unknown): { sendOn: boolean; send: () => void; sendAria: string; sent: string } {
+  const sendOn = c.page.can.send && !c.gc && !!c.a && c.a.state === "executed" && c.a.documents.some((d) => d.kind === "notice");
+  const all = deliveries && typeof deliveries === "object" && Array.isArray((deliveries as { deliveries?: unknown }).deliveries) ? (deliveries as { deliveries: DeliveryView[] }).deliveries : [];
+  const latest = all.filter((d) => d.purpose === "cancellation_notice").sort((x, y) => (x.created?.at ?? "").localeCompare(y.created?.at ?? "")).pop();
+  return {
+    sendOn,
+    send: () => c.act.openSend("cancellation_notice"),
+    sendAria: t("Send the door-to-door notice of cancellation"),
+    sent: latest && !c.gc ? tp("Last sent on its own: to {1}, {2}", latest.contactName, statusText(latest).toLowerCase()) : "",
+  };
+}
 
 /** The Agreement page's own deliveries: quotes belong to the Quote page and money papers to the Payments page (T14). */
 export const isAgreementDelivery = (d: Pick<DeliveryView, "purpose">): boolean => d.purpose !== "quote" && !isMoneyPurpose(d.purpose);
@@ -259,7 +275,7 @@ export function deliveryKeys(c: Ctx, deliveries: unknown, shown: Readonly<Record
   const send = page.can.send && !gc;
   // A role that may hand over but not send (Sales, the Project manager) queues an agreement delivery; the Owner or an Admin approves and hands it off.
   const handover = !send && !gc && !!page.can.handover;
-  const base: Bag = { pgSendOn: (send || handover) && !!a && a.state === "approved", pgSendGo: act.openSend, pgDels: [], pgDelReady: false, pgDelNone: false, pgDelNotMine: false, pgDelLoading: false, pgDelUnavail: false, pgDelRetry: act.retry };
+  const base: Bag = { pgSendOn: (send || handover) && !!a && a.state === "approved", pgSendGo: () => act.openSend(), pgDels: [], pgDelReady: false, pgDelNone: false, pgDelNotMine: false, pgDelLoading: false, pgDelUnavail: false, pgDelRetry: act.retry };
   if (deliveries === "loading") return { ...base, pgDelLoading: true };
   if (deliveries === "denied") return { ...base, pgDelNotMine: true, pgDelReady: true };
   if (typeof deliveries === "string" || !deliveries) return { ...base, pgDelUnavail: true };

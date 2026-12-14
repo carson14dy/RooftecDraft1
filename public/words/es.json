@@ -7844,5 +7844,12 @@
  "app.retiring-a-product": "Retirar un producto",
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
- "app.x-line-confirmed": "{1} línea confirmada."
+ "app.x-line-confirmed": "{1} línea confirmada.",
+ "app.send-the-door-to-door-notice-of-cancellation": "Enviar el aviso de cancelación de puerta en puerta",
+ "app.last-sent-on-its-own-to-x-x": "Último envío por separado: a {1}, {2}",
+ "app.send-the-notice-of-cancellation": "Enviar el aviso de cancelación",
+ "app.the-stored-notice-of-cancellation-goes-on-its-own-as-it-was-stored-it-changes-no-date-and": "El aviso de cancelación guardado se envía por separado, tal como se guardó. No cambia ninguna fecha ni ningún plazo.",
+ "app.the-notice-of-cancellation-goes-on-its-own-only-on-an-executed-agreement-nothing-was-sent": "El aviso de cancelación se envía por separado solo en un acuerdo ejecutado. No se envió nada.",
+ "app.the-notice-of-cancellation-is-a-recorded-send-never-a-practice-one-nothing-was-sent": "El aviso de cancelación es un envío registrado, nunca de práctica. No se envió nada.",
+ "app.enter-the-last-day-the-link-works-there-is-no-default-lifetime": "Escriba el último día en que funciona el enlace. No hay duración predeterminada."
 }

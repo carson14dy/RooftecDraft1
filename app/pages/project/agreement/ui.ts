@@ -95,7 +95,7 @@ export interface Actions {
   openMessage: (id: string) => void;
   requeue: (id: string) => void;
   /** Open the Send form under the log. */
-  openSend: () => void;
+  openSend: (purpose?: "cancellation_notice") => void;
   /** Open the Retire dialog (Move to Lost & Dead). */
   openRetire: () => void;
   /** Dismiss the page-level refusal. */

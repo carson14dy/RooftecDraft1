@@ -55,8 +55,8 @@ const FILE_TITLES: Record<DeliveryFile["kind"], string> = {
   warranty: "Warranty",
 };
 
-/** A38a: the file kinds that are one stored paper of an agreement, not the quote or the agreement's own papers. */
-const PAPER_KINDS: ReadonlySet<string> = new Set(["change_order", "completion_certificate", "warranty", "invoice", "receipt", "credit_memo"]);
+/** A38a: the file kinds that are one stored paper of an agreement, not the quote or the agreement's own papers. A link carrying the notice alone (a cancellation_notice delivery) is one: it stays while the agreement is not voided. */
+const PAPER_KINDS: ReadonlySet<string> = new Set(["change_order", "completion_certificate", "warranty", "invoice", "receipt", "credit_memo", "notice"]);
 const isPaperLink = (l: LinkRead) => l.files.length === 1 && PAPER_KINDS.has(l.files[0]!.kind);
 
 interface LinkRead {

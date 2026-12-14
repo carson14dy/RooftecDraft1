@@ -13,6 +13,7 @@ export type DeliveryPurpose =
   | "quote"
   | "agreement"
   | "executed_copy"
+  | "cancellation_notice"
   | "reminder"
   | "change_order"
   | "completion_certificate"
@@ -24,7 +25,7 @@ export type DeliveryPurpose =
 export type DeliveryChannel = "sms_carson_phone" | "email_carson_mailbox" | "in_person";
 export type DeliveryStatus = "draft" | "queued" | "handed" | "sent" | "failed" | "suppressed";
 
-export const DELIVERY_PURPOSES: readonly DeliveryPurpose[] = ["quote", "agreement", "executed_copy", "reminder", "change_order", "completion_certificate", "warranty", "invoice", "receipt", "payment_reminder", "credit_memo"];
+export const DELIVERY_PURPOSES: readonly DeliveryPurpose[] = ["quote", "agreement", "executed_copy", "cancellation_notice", "reminder", "change_order", "completion_certificate", "warranty", "invoice", "receipt", "payment_reminder", "credit_memo"];
 
 /**
  * The T15 documents (migration 033): a change order, a completion certificate and a warranty. Each starts as a draft for
@@ -39,6 +40,12 @@ export const isT15Purpose = (p: DeliveryPurpose): boolean => T15_PURPOSES.includ
  */
 export const MONEY_PURPOSES: readonly DeliveryPurpose[] = ["invoice", "receipt", "payment_reminder", "credit_memo"];
 export const isMoneyPurpose = (p: DeliveryPurpose): boolean => MONEY_PURPOSES.includes(p);
+
+/**
+ * The stored notice of cancellation on its own (migration 193): sent by the Owner or an Admin on an executed agreement, as a documents link or in
+ * person, at $0. It carries the stored notice only and nothing else; it starts, stops and moves no clock, and nothing reads it as "notice given".
+ */
+export const isNoticePurpose = (p: DeliveryPurpose): boolean => p === "cancellation_notice";
 export const DELIVERY_CHANNELS: readonly DeliveryChannel[] = ["sms_carson_phone", "email_carson_mailbox", "in_person"];
 
 /**
@@ -76,7 +83,7 @@ export interface DeliveryFile {
 
 /**
  * The files a delivery must carry, from the bound documents only (never the request): the quote's document for
- * a quote; the contract and notice for an agreement or a reminder; plus the execution record for an executed copy;
+ * a quote; the notice alone for a cancellation notice; the contract and notice for an agreement or a reminder; plus the execution record for an executed copy;
  * the stored invoice for an invoice or a payment reminder (a reminder binds its invoice), the receipt for a receipt, the credit memo for a credit memo; the
  * change-order document for a change order, the stored closeout document of its own kind for a certificate or warranty.
  */
@@ -102,9 +109,11 @@ export function boundFiles(
   const list: (DeliveryFile | null)[] =
     purpose === "quote"
       ? [need("customer_quote", docs.quoteSha256)]
-      : purpose === "executed_copy"
-        ? [need("contract", docs.contractSha256), need("notice", docs.noticeSha256), need("execution_record", docs.executionRecordSha256)]
-        : [need("contract", docs.contractSha256), need("notice", docs.noticeSha256)];
+      : purpose === "cancellation_notice"
+        ? [need("notice", docs.noticeSha256)]
+        : purpose === "executed_copy"
+          ? [need("contract", docs.contractSha256), need("notice", docs.noticeSha256), need("execution_record", docs.executionRecordSha256)]
+          : [need("contract", docs.contractSha256), need("notice", docs.noticeSha256)];
   if (list.some((f) => f === null)) return unknown(`a ${purpose} delivery has no stored document to carry`);
   return known(list.filter((f): f is DeliveryFile => f !== null));
 }
@@ -224,7 +233,7 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
     } else if (t15) {
       // An executed agreement only; a change order also only on a version that amends one.
       if (a !== "executed" || (i.purpose === "change_order" && i.versionAmends !== true)) return no("approval_revoked");
-    } else if (i.purpose === "executed_copy" ? a !== "executed" : a !== "approved") return no(a === "executed" ? "already_executed" : "approval_revoked");
+    } else if (i.purpose === "executed_copy" || i.purpose === "cancellation_notice" ? a !== "executed" : a !== "approved") return no(a === "executed" ? "already_executed" : "approval_revoked");
   }
   if (i.linkExpiresOn !== undefined && i.linkExpiresOn !== null) {
     if (!isIsoDay(i.linkExpiresOn)) throw new RangeError("Days are YYYY-MM-DD");
@@ -248,7 +257,7 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
 export function linkExpiryDay(i: { readonly validUntil: IsoDay | null; readonly enteredDay: IsoDay | null; readonly today: IsoDay; readonly purpose: DeliveryPurpose }): Maybe<IsoDay> {
   for (const d of [i.validUntil, i.enteredDay, i.today]) if (d !== null && !isIsoDay(d)) throw new RangeError("Days are YYYY-MM-DD");
   if (i.enteredDay !== null && i.enteredDay < i.today) return unknown("the link expiry day is before today");
-  if (i.purpose === "executed_copy" || isMoneyPurpose(i.purpose) || isT15Purpose(i.purpose)) return i.enteredDay === null ? unknown("enter a link expiry day for the executed copy (no default lifetime)") : known(i.enteredDay);
+  if (i.purpose === "executed_copy" || isNoticePurpose(i.purpose) || isMoneyPurpose(i.purpose) || isT15Purpose(i.purpose)) return i.enteredDay === null ? unknown("enter a link expiry day for the executed copy (no default lifetime)") : known(i.enteredDay);
   if (i.validUntil === null) return i.enteredDay === null ? unknown("valid-until is not set (CLK-10): enter a link expiry day") : known(i.enteredDay);
   if (i.validUntil < i.today) return unknown("the quote's valid-until day has passed");
   if (i.enteredDay === null) return known(i.validUntil);
@@ -332,6 +341,7 @@ const PURPOSE_TEXT: Readonly<Record<DeliveryPurpose, string>> = {
   quote: "your roof replacement quote",
   agreement: "your roof replacement agreement and notice of cancellation",
   executed_copy: "your copy of the signed roof replacement agreement",
+  cancellation_notice: "your roof replacement notice of cancellation",
   reminder: "a reminder: your roof replacement agreement and notice of cancellation",
   change_order: "your change order",
   completion_certificate: "your certificate of completion",
@@ -365,7 +375,8 @@ export function composeHandoffMessage(i: {
   const compose = (property: string): string => {
     const where = property === "" ? "" : ` for ${property}`;
     const body = link === null ? ` is ready. Your contractor will share it with you.` : `: ${link}`;
-    const until = link !== null && expires !== null ? ` (link works until ${expires})` : "";
+    // A date beside a notice of cancellation could be read as a cancellation deadline: the notice's message gives none (counsel to confirm).
+    const until = link !== null && expires !== null && i.purpose !== "cancellation_notice" ? ` (link works until ${expires})` : "";
     return `${prefix}${company}: ${PURPOSE_TEXT[i.purpose]}${where}${body}${until}`;
   };
   let property = ascii("propertyLine", "The property line", i.propertyLine);
@@ -383,7 +394,7 @@ export function composeHandoffMessage(i: {
  * ("your quote", "your agreement"); a paper that could only go in person before (A38a) gets its own words, the same map the body uses.
  */
 export function composeHandoffSubject(i: { readonly companyName: string; readonly purpose: DeliveryPurpose }): string {
-  const text = i.purpose === "quote" ? "your quote" : i.purpose === "agreement" || i.purpose === "reminder" || i.purpose === "executed_copy" ? "your agreement" : PURPOSE_TEXT[i.purpose];
+  const text = i.purpose === "quote" ? "your quote" : i.purpose === "cancellation_notice" ? "your notice of cancellation" : i.purpose === "agreement" || i.purpose === "reminder" || i.purpose === "executed_copy" ? "your agreement" : PURPOSE_TEXT[i.purpose];
   return `${i.companyName}: ${text}`;
 }
 

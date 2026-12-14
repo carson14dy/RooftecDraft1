@@ -12,6 +12,8 @@ import { sampleCustomerDrawer } from "../../app/sample/customer-drawer-design";
 import { sampleOverview } from "../../app/sample/overview-design";
 import { sampleLead } from "../../app/sample/lead-design";
 import { sampleMeasure } from "../../app/sample/measure-design";
+import { sampleMaterials } from "../../app/sample/materials-design";
+import { sampleCloseout } from "../../app/sample/closeout-design";
 import type { LogicClass } from "../../app/ui/dc";
 // @ts-expect-error the port tool is plain JavaScript
 import { REWRITTEN } from "../../tools/port/port.mjs";
@@ -24,6 +26,8 @@ const SHELL_DESIGN: Record<string, (shell: ShellModule) => LogicClass> = {
   "Survey2-Project": sampleOverview,
   "Project-Lead": sampleLead,
   "Project-Measure": sampleMeasure,
+  "Project-Materials": sampleMaterials,
+  "Project-Closeout": sampleCloseout,
 };
 
 /** A board whose logic is the sample build's (tools/port REWRITTEN) and stands on the design's shared shell logic: every rewritten board but Sign in. */

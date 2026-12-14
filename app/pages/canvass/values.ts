@@ -1,7 +1,7 @@
 // Canvass (A42b): the values the generated board's Page(v) and PageAfter(v) read (app/ui/generated/_pages/Canvass.tsx, with the KitMap box it embeds),
 // built from the server's own answers. A pure builder: no request, no hook, no DOM, no clock of its own (the page passes `state.now`). It never imports
 // app/ui/legacy, fixtures/canvas or draft/; the key table is docs/tasks/A42-canvass-keys.md, the shapes are types.ts. Wording follows the design logic
-// (app/ui/legacy/Canvass.logic.ts, pageVals), copied here and not imported; tests/unit/canvass-parity.test.ts keeps the two from drifting.
+// (once app/ui/legacy/Canvass.logic.ts, now the sample board's app/sample/canvass-design.ts, pageVals), copied here and not imported; tests/unit/canvass-parity.test.ts keeps the two from drifting.
 //
 // A part with no server source sets its has-flag false and draws no sample rows. Unknown is never zero or blank: it reads "unknown".
 // Roles: the Owner or an Admin manages (assign up to 500, save the map view as a territory, retire a territory, licences, the CSV); the Project manager and

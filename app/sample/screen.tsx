@@ -144,6 +144,8 @@ const SHELL_DESIGN: Record<string, () => Promise<(shell: ShellModule) => LogicCl
   "Survey2-Quote": () => import("./quote-design").then((m) => m.sampleQuote),
   "Project-Payments": () => import("./payments-design").then((m) => m.samplePayments),
   "Pricebook": () => import("./pricebook-design").then((m) => m.samplePricebook),
+  Canvass: () => import("./canvass-design").then((m) => m.sampleCanvass),
+  "Canvass-Phone": () => import("./canvass-phone-design").then((m) => m.sampleCanvassPhone),
 };
 
 /**

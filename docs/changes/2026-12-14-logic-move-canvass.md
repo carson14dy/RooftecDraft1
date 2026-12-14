@@ -1,0 +1,20 @@
+## 2026-12-14: Logic move, Canvass and the canvass phone
+
+Task record: [docs/tasks/logic-move-canvass.md](../tasks/logic-move-canvass.md). Branch `claude/logic-move-canvass` (stacked on `claude/logic-move-team`).
+
+### What changed
+- `app/ui/legacy/Canvass.logic.ts` and `Canvass-Phone.logic.ts` are deleted. Their design logic moved to `app/sample/canvass-design.ts` and `canvass-phone-design.ts`, behind `sampleCanvass(shell)` and `sampleCanvassPhone(shell)`, on the pattern of the Team Hub move. The sample frame mounts them from its `SHELL_DESIGN` table.
+- Both boards are in `REWRITTEN` (`tools/port/port.mjs`, value `logic-move-canvass`).
+- Port report regenerated (`docs/tasks/A1b-port-report.md`): 24 to 22 `@ts-nocheck` files, legacy 23 to 21.
+- Tests: `canvass-parity` reads the sample module through `rewrittenLogic`; `part-g` loads Pipeline and Canvass through `boardLogic`. The tests that load every board's logic already follow `REWRITTEN`. No test dropped.
+
+### Legacy logic bytes
+1,210,468 B before (after the Team Hub move), 1,164,486 B after (`cat app/ui/legacy/*.logic.ts | wc -c`).
+
+### Unchanged
+- The live Canvass page (`app/pages/canvass/`) never imported the legacy file; one comment in `values.ts` now names the sample file.
+- The design logic is moved, not rewritten. Its only edit: the owner's name in the Canvass assignee list reads the registry (`person('owner').name`, the same text), because the design-leftovers test scans `app/sample/`. The canvass phone needed no edit inside its logic.
+
+### Open items for Carson
+- The sample boards are the design logic moved verbatim, not rewritten on the live builder (A36b's open item).
+- `draft/main.ts` has no logic for moved boards.

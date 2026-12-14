@@ -7792,5 +7792,22 @@
  "app.the-agreement-is-prepared-from-the-accepted-quote-version-who-signs-the-paper-of-record-an": "The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.",
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "The agreement is prepared from quote version {1}: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "The company record could not be read, so the company identity cannot be saved yet.",
- "app.retry": "Retry"
+ "app.retry": "Retry",
+ "app.property-roof-age-and-evidence": "Roof age and evidence",
+ "app.property-source": "Source:",
+ "app.property-select-source": "Select source",
+ "app.property-selected": "Selected",
+ "app.property-reviewer-s-reason": "Reviewer's reason:",
+ "app.property-pitch-measured": "Pitch measured",
+ "app.property-pitch-entered": "Pitch entered",
+ "app.property-asphalt-shingle": "Asphalt shingle",
+ "app.property-low-slope": "Low slope",
+ "app.property-metal": "Metal",
+ "app.property-top-excluded": "top excluded",
+ "app.property-system-not-recorded": "system not recorded",
+ "app.property-plus-add-a-section": "+ Add a section",
+ "app.property-add-a-section": "Add a section",
+ "app.property-status": "Status:",
+ "app.property-no-structures-yet": "No structures yet.",
+ "app.property-loading-the-property": "Loading the property."
 }

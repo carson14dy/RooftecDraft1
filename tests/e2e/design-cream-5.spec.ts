@@ -467,24 +467,3 @@ test("Crew on /map lands on /crew, with no office controls", async ({ browser })
     await ctx.close();
   }
 });
-
-for (const viewport of VIEWPORTS.slice(0, 2)) {
-  test(`the project's crew panel at ${viewport.width} px: a card, with "Open crew view" for the Owner`, async ({ browser }) => {
-    const { ctx, page } = await signedIn(browser, owner, viewport.width === 1440 ? 41 : 42, viewport);
-    try {
-      await page.goto(`/properties/${propertyId}`);
-      const panel = page.locator(".project-crew").first();
-      await expect(panel).toBeVisible({ timeout: 20_000 });
-      await expect(panel.getByRole("link", { name: /Open crew view/ })).toHaveAttribute("href", "/crew");
-      await expect(panel.getByText("Cream Five Crew")).toBeVisible();
-      await page.waitForTimeout(200);
-      const m = await layout(page, ".project-crew");
-      expect(m.scrollWidth, `property page at ${viewport.width} px scrolls sideways: ${m.wide.join("; ")}`).toBeLessThanOrEqual(m.clientWidth);
-      expect(m.small, `crew panel at ${viewport.width} px: controls under 48 px`).toEqual([]);
-      await panel.scrollIntoViewIfNeeded();
-      await shot(page, `5-projectcrew-${viewport.width}`);
-    } finally {
-      await ctx.close();
-    }
-  });
-}

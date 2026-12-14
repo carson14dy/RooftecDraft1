@@ -7792,5 +7792,22 @@
  "app.the-agreement-is-prepared-from-the-accepted-quote-version-who-signs-the-paper-of-record-an": "El acuerdo se prepara a partir de la versión de cotización aceptada: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "El acuerdo se prepara a partir de la versión de cotización {1}: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "No se pudo leer el registro de la empresa, así que la identidad de la empresa aún no se puede guardar.",
- "app.retry": "Reintentar"
+ "app.retry": "Reintentar",
+ "app.property-roof-age-and-evidence": "Edad del techo y evidencia",
+ "app.property-source": "Fuente:",
+ "app.property-select-source": "Elegir fuente",
+ "app.property-selected": "Elegida",
+ "app.property-reviewer-s-reason": "Motivo de quien revisó:",
+ "app.property-pitch-measured": "Pendiente medida",
+ "app.property-pitch-entered": "Pendiente anotada",
+ "app.property-asphalt-shingle": "Teja asfáltica",
+ "app.property-low-slope": "Pendiente baja",
+ "app.property-metal": "Metal",
+ "app.property-top-excluded": "extremo superior excluido",
+ "app.property-system-not-recorded": "sistema no registrado",
+ "app.property-plus-add-a-section": "+ Agregar una sección",
+ "app.property-add-a-section": "Agregar una sección",
+ "app.property-status": "Estado:",
+ "app.property-no-structures-yet": "Aún no hay estructuras.",
+ "app.property-loading-the-property": "Cargando la propiedad."
 }

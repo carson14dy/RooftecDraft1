@@ -51,6 +51,7 @@ describe("the address map (app/shell/links.ts)", () => {
       expect(navFor(to.split("?")[0]!), `${file} at ${to}`).toBe(NAV_OF[file]);
     }
     expect(navFor("/team/customers")).toBe("teamhub");
+    expect(navFor("/properties/p1")).toBe("maps");
     expect(navFor("/settings/rates")).toBeNull();
   });
 

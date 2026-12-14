@@ -528,3 +528,10 @@ Open items (for Carson unless noted):
 9. **The A43 row stays open** on "screen done" (not measured on the production page).
 10. **The General contractor's Suppliers tab is read-only (Carson):** `docs/spec/permissions.md:107` holds back his full Suppliers tab until Carson decides, so the book's `suppliers` verb needs `pricebook.manage` as well as `material.manage`, and he gets the list with no Add or Edit. The `/suppliers` routes and Project Materials' P-75 still let him add a supplier there, as before (unchanged by A43b). Carson decides whether he works the Pricebook's Suppliers tab in full. The spec's "held back until A43b" wording (`docs/spec/permissions.md:107`) now dangles; Carson decides, and the rule text is left as is.
 11. **Generated line "Carson and Jaran add and edit suppliers." (coordinator):** `app/ui/generated/_pages/Pricebook.tsx:672`, drawn under `pgSales`, is slightly untrue while Jaran's Pricebook tab is read-only. It is a pinned design string, left.
+
+## Owner-only build (Carson, 2026-12-14)
+
+Carson, 2026-12-14: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything ... dont focus on other roles." Each choice below was made for him with the recommended option.
+
+- Carson, 2026-12-14: build with the recommended option; he may change it later. The property page lives at `/properties/:id` as a plain page in the office frame (Maps "Open property", the building drawer and the header search lead there), not in the Maps board's "Saved property" panel, which draws no write controls ([change note](../changes/2026-12-14-owner-property-page.md)).
+- Carson, 2026-12-14: build with the recommended option; he may change it later. The property page draws its controls for the Owner only; the Estimator's "may confirm roof history" grant has no button there (the server still accepts it).

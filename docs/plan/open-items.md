@@ -575,3 +575,9 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 
 1. **Where the studio import lives** (`docs/plan/a51-inventory.md` question 1: a control on the Measure tab, or a page of its own inside the office frame). Carson, 2026-12-14: build with the recommended option; he may change it later. It is a page of its own in the office frame at the same address (`/projects/:id/studio-import`), reached from the job Overview's More menu ("Import from Roof Layer Studio…", the Owner, not on a retired job), with a link back to the Measure tab. A control on the Measure tab would have drawn a More button the Measure board does not draw.
 2. **The Measure tab has no way to the import (coordinator):** only the Overview's More menu leads there. A link on Measure waits for the design.
+
+## Owner finish: sending the certificate and the warranty (2026-12-14)
+
+1. **Closeout sends.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Closeout tab sends the completion certificate and the warranty through the delivery engine at $0; the Owner's own approval is recorded and no second person is waited on. Closes item 2 of "Owner reach: Pricebook Retire and the Document's Send".
+2. **Change orders stay unsent.** Carson, 2026-12-14: build with the recommended option; he may change it later. A change order stays a practice copy until counsel answers (questions 35 and 47), so no send is offered (the more protective option); the Document page says so.
+3. **A delivery left in draft or queued (coordinator):** if the approve or the hand-off is refused, the Closeout tab has no control to finish that delivery; a new send makes a new one.

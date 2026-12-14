@@ -209,18 +209,70 @@ describe.skipIf(!hasDatabase)("A60a: areas", () => {
       const mtProject = await makeProject(a, inMt.id, "pin-key-0002");
       expect(mtProject).toMatchObject({ area_id: mt, rule_set_key: null });
 
-      // Outside every box, and with no location at all: the default area, and its unknown rules.
+      // Outside every box, and with no location and no state: unknown, never the default area (Missoula here). The project is pinned unknown too.
       const outside = await makeProperty(a, -100.0, 40.0, "30 far st");
-      expect(outside.area_id).toBe(mt);
+      expect(outside.area_id).toBeNull();
       const outsideProject = await makeProject(a, outside.id, "pin-key-0003");
-      expect(outsideProject).toMatchObject({ area_id: mt, rule_set_key: null });
+      expect(outsideProject).toMatchObject({ area_id: null, rule_set_key: null });
       const noPoint = await makeProperty(a, null, null, "40 nowhere st");
-      expect(noPoint.area_id).toBe(mt);
+      expect(noPoint.area_id).toBeNull();
 
       // A passed rule set is ignored: it comes from the area.
       const passed = await makeProperty(a, -96.73, 43.545, "50 sd st");
       const forced = await makeProject(a, passed.id, "pin-key-0004", "rule_set_key='MT'");
       expect(forced).toMatchObject({ area_id: sf, rule_set_key: "SD" });
+    });
+
+    it("no fallback: a property with no point takes the one area of its state, else stays unknown, and a later location fills a null (never moves a tag)", async () => {
+      const sf = await areaId(a, "Sioux Falls, SD");
+      const mt = await areaId(a, "Missoula, MT");
+      // Missoula is the default here. A property with no location whose state is SD is Sioux Falls, and its job runs SD rules.
+      const insertWith = (company: string, address: string, state: string | null, lon: number | null = null, lat: number | null = null) =>
+        as(company, async (c) =>
+          (await c.query(
+            `insert into property (company_id, normalized_address, state, location, location_source, location_label)
+             values ($1, $2, $3, case when $4::float8 is null then null else st_setsrid(st_makepoint($4::float8, $5::float8), 4326)::geography end,
+                     case when $4::float8 is null then 'none' else 'manual_pin' end::location_source, case when $4::float8 is null then null else 'entered' end::location_label)
+             returning id, area_id`,
+            [company, address, state, lon, lat],
+          )).rows[0] as { id: string; area_id: string | null },
+        );
+      const sd = await insertWith(a, "70 state sd st", " sd ");
+      expect(sd.area_id).toBe(sf);
+      expect(await makeProject(a, sd.id, "pin-key-0006")).toMatchObject({ area_id: sf, rule_set_key: "SD" });
+      // Company A also holds the extra Montana area the zone test added, so MT alone does not choose.
+      expect((await insertWith(a, "71 state mt st", "MT")).area_id).toBeNull();
+      // The point wins over the state: a pin in the Missoula box with state SD is Missoula.
+      expect((await insertWith(a, "72 pin beats state st", "SD", -113.994, 46.872)).area_id).toBe(mt);
+      // An unknown state (or none) stays unknown.
+      const zz = await insertWith(a, "73 state zz st", "ZZ");
+      expect(zz.area_id).toBeNull();
+      expect(await makeProject(a, zz.id, "pin-key-0007")).toMatchObject({ area_id: null, rule_set_key: null });
+      const none = await insertWith(a, "74 no state st", null);
+      expect(none.area_id).toBeNull();
+
+      // Two areas of one state: the state does not choose between them.
+      const c = await newCompany("Synthetic C");
+      await db.pool.query(
+        `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default, rule_set_key)
+         values ($1, 'Rapid City, SD', 'SD', 'America/Denver', -103.2, 44.08, 11, st_makeenvelope(-103.5, 43.9, -103.0, 44.3, 4326), false, 'SD')`,
+        [c],
+      );
+      expect((await insertWith(c, "75 two sd areas st", "SD")).area_id).toBeNull();
+      expect((await insertWith(c, "75b one mt area st", "MT")).area_id).toBe(await areaId(c, "Missoula, MT"));
+      expect((await insertWith(c, "76 rapid pin st", "SD", -103.2, 44.08)).area_id).toBe(await areaId(c, "Rapid City, SD"));
+
+      // A later geocode gives the null property its area: from a pin inside the SD box, and (state added later) from the state alone.
+      await as(a, (x) => x.query("update property set location = st_setsrid(st_makepoint(-96.73, 43.545), 4326)::geography, location_source = 'manual_pin', location_label = 'entered' where id = $1", [zz.id]));
+      expect((await db.pool.query("select area_id from property where id = $1", [zz.id])).rows[0].area_id).toBe(sf);
+      await as(a, (x) => x.query("update property set state = 'sd' where id = $1", [none.id]));
+      expect((await db.pool.query("select area_id from property where id = $1", [none.id])).rows[0].area_id).toBe(sf);
+      // An update that changes neither leaves a null alone; a tagged property never moves when its location or state changes.
+      const stay = await insertWith(a, "77 stays null st", "ZZ");
+      await as(a, (x) => x.query("update property set unit = '2' where id = $1", [stay.id]));
+      expect((await db.pool.query("select area_id from property where id = $1", [stay.id])).rows[0].area_id).toBeNull();
+      await as(a, (x) => x.query("update property set state = 'MT', location = st_setsrid(st_makepoint(-113.994, 46.872), 4326)::geography, location_source = 'manual_pin', location_label = 'entered' where id = $1", [zz.id]));
+      expect((await db.pool.query("select area_id from property where id = $1", [zz.id])).rows[0].area_id).toBe(sf);
     });
 
     it("the records of a project take its area; a property tag cannot cross companies; an area with rows cannot be deleted", async () => {

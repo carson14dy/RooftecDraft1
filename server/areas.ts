@@ -12,7 +12,8 @@ import { idParam, revision } from "./http";
  *
  *   GET    /api/areas                 every member: the company's areas (rowCount, the tagged rows, only for area.manage)
  *   POST   /api/areas                 create one; area.manage. The first area of a company becomes its default
- *   PATCH  /api/areas/:id             edit name, state, timeZone, centre, zoom, bbox (with revision); area.manage
+ *   PATCH  /api/areas/:id             edit name, state, timeZone, centre, zoom, bbox (with revision); area.manage.
+ *                                      timeZone and state are refused 409 area_in_use once a project uses the area
  *   POST   /api/areas/:id/default     make this the company's default (the old default is unset in the same transaction)
  *   DELETE /api/areas/:id             refused 409 area_in_use for the default area and for any area a record still carries
  *
@@ -230,6 +231,13 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
     if (current.revision !== rev) throw new HttpError(409, "stale_revision", `This area changed since you read it; it is now at revision ${current.revision}.`);
     const f = whole({ name: current.name, state: current.state, timeZone: current.timeZone, centre: current.centre, zoom: current.zoom, bbox: current.bbox, ...sent });
     if (sent.timeZone !== undefined) await checkZone(c, f.timeZone);
+    // A job keeps the rules it was pinned with, and a later clock reads this area's zone: neither the zone nor the state moves under a job.
+    if (f.timeZone !== current.timeZone || f.state !== current.state) {
+      const { rows: used } = await c.query<{ n: number }>("select count(*)::int as n from project where company_id = app_company_id() and area_id = $1", [id]);
+      if (used[0]!.n > 0) {
+        throw new HttpError(409, "area_in_use", `${used[0]!.n} project${used[0]!.n === 1 ? "" : "s"} use this area, so its time zone and state stay as they are. Add a new area instead.`);
+      }
+    }
     const { rows } = await c.query<AreaRow>(
       `update area set name = $2, state = $3, time_zone = $4, centre_lon = $5, centre_lat = $6, zoom = $7, bbox = st_makeenvelope($8, $9, $10, $11, 4326)
         where company_id = app_company_id() and id = $1 and revision = $12 returning ${COLS}`,
@@ -254,6 +262,8 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
 
   api.delete("/areas/:id", route("area.manage", async (req, _a, c) => {
     const id = idParam(req);
+    // The lock the default route takes: a delete and a change of default cannot cross, so the company never ends with no default.
+    await c.query("select pg_advisory_xact_lock(hashtextextended('areas:' || app_company_id()::text, 0))");
     const area = await getArea(c, id);
     if (!area) throw new HttpError(404, "not_found", "Not found.");
     if (area.isDefault) throw new HttpError(409, "area_in_use", "This is the default area. Make another area the default first.");
@@ -261,7 +271,9 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
     if (used > 0) throw inUse(used);
     try {
       await c.query("savepoint area_delete");
-      await c.query("delete from area where company_id = app_company_id() and id = $1", [id]);
+      // `not is_default` holds the rule in the statement itself: no row deleted means the area became the default or is gone.
+      const gone = await c.query("delete from area where company_id = app_company_id() and id = $1 and not is_default", [id]);
+      if (gone.rowCount === 0) throw new HttpError(409, "area_in_use", "This is the default area. Make another area the default first.");
     } catch (error) {
       // A table missing from the list above still stops the delete here (foreign key, on delete restrict).
       if ((error as { code?: string }).code === "23503") {

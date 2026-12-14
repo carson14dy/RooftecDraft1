@@ -54,7 +54,7 @@ describe.skipIf(!hasDatabase)("A60a: disk store, a world with an area", () => {
   afterAll(async () => w?.close());
 
   it("stores a photo and a model file under areas/<id>/, and a company with no area keeps the older shape", async () => {
-    const p = await newProject(w, w.ownerA, "1 Synthetic Key Way");
+    const p = await newProject(w, w.ownerA, "1 Synthetic Key Way", { lat: 46.872, lng: -113.994 });
     expect((await w.pool.query("select area_id from project where id = $1", [p.projectId])).rows[0].area_id).toBe(areaId);
     await w.request(w.ownerA, "POST", `/api/projects/${p.projectId}/crew`, { userId: w.crewA.userId });
     const bytes = jpeg(5000);
@@ -113,7 +113,7 @@ describe.skipIf(!hasDatabase)("A60a: S3 store, a world with an area", () => {
   const photoMeta = (projectId: string, bytes: Uint8Array) => ({ id: randomUUID(), projectId, stage: "before_work", capturedAt: new Date(Date.now() - 60_000).toISOString(), mime: "image/jpeg", sizeBytes: bytes.length, sha256: sha(bytes) });
 
   it("signs the link for the area key and confirms there; confirm still finds an upload made to the older key", async () => {
-    const p = await newProject(w, w.ownerA, "1 Synthetic Link Way");
+    const p = await newProject(w, w.ownerA, "1 Synthetic Link Way", { lat: 46.872, lng: -113.994 });
     const owner: Member = w.ownerA;
 
     const fresh = jpeg(6000);
@@ -146,7 +146,7 @@ describe.skipIf(!hasDatabase)("A60a: S3 store, a world with an area", () => {
   });
 
   it("a model file's link names the area key, and its confirm finds an older-key upload", async () => {
-    const p = await newProject(w, w.ownerA, "2 Synthetic Link Way");
+    const p = await newProject(w, w.ownerA, "2 Synthetic Link Way", { lat: 46.872, lng: -113.994 });
     const bytes = png(1200);
     const body = { mime: "image/png", sizeBytes: bytes.length, sha256: sha(bytes), fileName: "house.png" };
     const link = await w.request(w.ownerA, "POST", `/api/projects/${p.projectId}/model-file`, body);

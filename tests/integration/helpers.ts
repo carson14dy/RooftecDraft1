@@ -299,14 +299,15 @@ export async function signIn(world: World, email: string, password: string): Pro
 }
 
 /** A new Project (and Property) for company A or B, made by its Owner/Admin. */
-export async function newProject(world: World, owner: Member, addressLine: string): Promise<{ projectId: string; propertyId: string }> {
+export async function newProject(world: World, owner: Member, addressLine: string, where: { state?: string; lat?: number; lng?: number } = {}): Promise<{ projectId: string; propertyId: string }> {
   const r = await world.request(owner, "POST", "/api/projects", {
     idempotencyKey: `project-${randomBytes(8).toString("hex")}`,
     workType: "replacement",
     leadSource: "phone_call",
     nextAction: "Measure the roof",
     nextActionDue: "2026-11-12",
-    property: { addressLine, city: "Sioux Falls" },
+    // A60a: a property with no point and no state has no area (unknown); a test that needs one says where the property is.
+    property: { addressLine, city: "Sioux Falls", ...where },
   });
   if (r.status !== 201) throw new Error(`project: ${r.status} ${JSON.stringify(r.body)}`);
   // A15: the world's Sales member sold the jobs these helpers build, so his quote and agreement reads open (own job); tests of the scope name other sellers.

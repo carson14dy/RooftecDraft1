@@ -8,6 +8,8 @@ import { createWorld, hasDatabase, type Member, newProject, type World } from ".
 // Every value is synthetic.
 const MISSOULA = { name: "Missoula, MT", state: "MT", timeZone: "America/Denver", centre: { lon: -113.994, lat: 46.872 }, zoom: 11.5, bbox: [-114.75, 45.95, -113.65, 48.45] };
 const BILLINGS = { name: "Billings, MT", state: "MT", timeZone: "America/Denver", centre: { lon: -108.5, lat: 45.78 }, zoom: 11, bbox: [-109, 45.5, -108, 46] };
+const IN_MISSOULA = { lat: 46.872, lng: -113.994 };
+const IN_BILLINGS = { lat: 45.78, lng: -108.5 };
 
 describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
   let w: World;
@@ -126,7 +128,7 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
   it("a project keeps its area and rule set when the default moves, and the pin is held by the database", async () => {
     // The first area has rules unknown; give the second a rule set as the migration owner (the API never does), then default it.
     await w.pool.query("update area set rule_set_key = 'SD' where id = $1", [second.id]);
-    const { projectId, propertyId } = await newProject(w, w.ownerA, "1 Synthetic Area Way");
+    const { projectId, propertyId } = await newProject(w, w.ownerA, "1 Synthetic Area Way", IN_MISSOULA);
     const before = (await w.pool.query("select area_id, rule_set_key from project where id = $1", [projectId])).rows[0];
     expect(before).toEqual({ area_id: first.id, rule_set_key: null });
 
@@ -140,9 +142,11 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
     const after = (await w.pool.query("select area_id, rule_set_key from project where id = $1", [projectId])).rows[0];
     expect(after).toEqual(before);
     await expect(w.pool.query("update project set rule_set_key = 'SD' where id = $1", [projectId])).rejects.toMatchObject({ code: "RT409" });
-    // A job made now takes the new default's area and rules.
-    const later = await newProject(w, w.ownerA, "2 Synthetic Area Way");
+    // A job made now takes the area that holds its pin, not the default's; with no pin and no single area of its state, it has none (unknown).
+    const later = await newProject(w, w.ownerA, "2 Synthetic Area Way", IN_BILLINGS);
     expect((await w.pool.query("select area_id, rule_set_key from project where id = $1", [later.projectId])).rows[0]).toEqual({ area_id: second.id, rule_set_key: "SD" });
+    const nowhere = await newProject(w, w.ownerA, "2b Synthetic Area Way");
+    expect((await w.pool.query("select area_id, rule_set_key from project where id = $1", [nowhere.projectId])).rows[0]).toEqual({ area_id: null, rule_set_key: null });
     for (const m of [pm, w.estimatorA, gc, w.crewA]) expect((await w.request(m, "POST", `/api/areas/${first.id}/default`, {})).status, m.email).toBe(403);
     expect(propertyId).toBeTruthy();
   });
@@ -175,6 +179,50 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
     const r = await w.request(w.ownerA, "DELETE", `/api/areas/${spare.id}`);
     expect(r.status).toBe(409);
     expect(r.body.error).toBe("area_in_use");
+  });
+
+  it("a delete racing a change of default never leaves the company without a default", async () => {
+    const defaults = async () => (await w.pool.query("select id from area where company_id = $1 and is_default", [w.companyA])).rows.map((r) => r.id as string);
+    const keep = (await defaults())[0]!;
+    for (let i = 0; i < 6; i++) {
+      const racer = (await create(w.ownerA, { ...BILLINGS, name: `Racer ${i}, MT` })).body.area;
+      const [d, del] = await Promise.all([w.request(w.ownerA, "POST", `/api/areas/${racer.id}/default`, {}), w.request(w.ownerA, "DELETE", `/api/areas/${racer.id}`)]);
+      expect([200, 404], `default ${d.status} ${JSON.stringify(d.body)}`).toContain(d.status);
+      expect([200, 404, 409], `delete ${del.status} ${JSON.stringify(del.body)}`).toContain(del.status);
+      const now = await defaults();
+      expect(now, `round ${i}`).toHaveLength(1);
+      // Either the racer became the default and kept its row, or it was deleted first and the old default stands.
+      const racerStill = (await w.pool.query("select 1 from area where id = $1", [racer.id])).rowCount === 1;
+      expect(now[0] === racer.id ? racerStill : true).toBe(true);
+      if (now[0] !== keep) expect((await w.request(w.ownerA, "POST", `/api/areas/${keep}/default`, {})).status).toBe(200);
+      if (racerStill) expect((await w.request(w.ownerA, "DELETE", `/api/areas/${racer.id}`)).status).toBe(200);
+    }
+    expect(await defaults()).toEqual([keep]);
+  });
+
+  it("refuses a new time zone or state while a project uses the area; the name, centre, zoom and box stay editable", async () => {
+    const fresh = async (id: string) => (await get(w.ownerA, "/api/areas")).body.areas.find((a: any) => a.id === id);
+    const patch = async (id: string, change: Record<string, unknown>) => w.request(w.ownerA, "PATCH", `/api/areas/${id}`, { revision: (await fresh(id)).revision, ...change });
+    // `first` (Missoula) carries the first project.
+    expect((await w.pool.query("select count(*)::int as n from project where area_id = $1", [first.id])).rows[0].n).toBeGreaterThan(0);
+    for (const change of [{ timeZone: "America/Boise" }, { state: "WY" }, { timeZone: "America/Boise", state: "WY" }]) {
+      const r = await patch(first.id, change);
+      expect(r.status, JSON.stringify(change)).toBe(409);
+      expect(r.body.error).toBe("area_in_use");
+      expect(JSON.stringify(r.body)).toMatch(/time zone and state/);
+    }
+    const before = await fresh(first.id);
+    expect(before).toMatchObject({ state: "MT", timeZone: "America/Denver" });
+    // The same value again is not a change; the other fields edit freely.
+    const ok = await patch(first.id, { timeZone: "America/Denver", state: "MT", name: "Missoula, Montana", zoom: 12, centre: { lon: -113.99, lat: 46.87 }, bbox: [-114.8, 45.9, -113.6, 48.5] });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.area).toMatchObject({ name: "Missoula, Montana", zoom: 12, state: "MT", timeZone: "America/Denver" });
+    // An area no project uses can change its zone and state.
+    const spare = (await create(w.ownerA, { ...BILLINGS, name: "Zone, MT" })).body.area;
+    const moved = await patch(spare.id, { timeZone: "America/Boise", state: "ID" });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body.area).toMatchObject({ timeZone: "America/Boise", state: "ID" });
+    expect((await w.request(w.ownerA, "DELETE", `/api/areas/${spare.id}`)).status).toBe(200);
   });
 
   it("the list of counted tables is every table that carries area_id", async () => {

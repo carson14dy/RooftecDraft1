@@ -8,9 +8,12 @@
 -- through project.area_id and are not tagged again.
 --
 -- Fill triggers set area_id on insert when the writer leaves it null, so the existing server insert sites stay as they are:
---   property       the company's area whose box holds the point (smallest box, then name, then id), else the default area;
+--   property       the company's area whose box holds the point (smallest box, then name, then id); else the one area of its state
+--                  when the company has exactly one; else null (unknown). Never the default area. A later update that gives a
+--                  null-area property a location or a state fills it the same way;
 --   project        its property's area, and rule_set_key from that area; both are pinned at create and never change;
---   the records of a project, a property, a territory or a building take that one's area.
+--   a territory or a canvass event take the box that holds its centre or building, else null;
+--   the records of a project or a property take that one's area.
 -- The City-store records get no fill: another ticket makes their writers pass the area (the default area is Missoula, and these
 -- rows are Sioux Falls data).
 
@@ -58,28 +61,40 @@ drop function area_backfill_rule_set(uuid, uuid);
 drop function area_backfill(uuid);
 
 -- ---------- fill and pin triggers ----------
--- The company's area for a point: the smallest box that holds it, then name, then id; else the default area; else null.
-create function area_at(p_company uuid, p_point geometry) returns uuid
+-- The company's area for a point and, when given, a state. No fallback: unknown stays unknown (invariant 6), and the default area
+-- (which is only where a new map opens) is never a guess for where a record belongs.
+--   1. the smallest box that holds the point, then name, then id;
+--   2. else the one area whose state is the given state (trimmed, upper case), when exactly one of the company's areas has it;
+--   3. else null.
+create function area_at(p_company uuid, p_point geometry, p_state text default null) returns uuid
   language sql stable set search_path = public, pg_temp
   as $$
     select coalesce(
       (select a.id from area a
         where a.company_id = p_company and p_point is not null and st_contains(a.bbox, p_point)
         order by st_area(a.bbox), a.name, a.id limit 1),
-      (select a.id from area a where a.company_id = p_company and a.is_default))
+      (select a.id from area a
+        where a.company_id = p_company and p_state is not null and a.state = upper(trim(p_state))
+          and (select count(*) from area o where o.company_id = p_company and o.state = a.state) = 1))
   $$;
-revoke all on function area_at(uuid, geometry) from public;
-grant execute on function area_at(uuid, geometry) to rooftec_app;
+revoke all on function area_at(uuid, geometry, text) from public;
+grant execute on function area_at(uuid, geometry, text) to rooftec_app;
 
 create function property_area_fill() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$
 begin
-  new.area_id := area_at(new.company_id, new.location::geometry);
+  new.area_id := area_at(new.company_id, new.location::geometry, new.state);
   return new;
 end
 $$;
 create trigger area_fill before insert on property for each row when (new.area_id is null) execute function property_area_fill();
+-- A property saved without a location (or a state) that is later located gets its area then. Only a null is filled: a tagged
+-- property never moves.
+create trigger area_fill_update before update on property for each row
+  when (old.area_id is null and new.area_id is null
+        and (new.location::geometry is distinct from old.location::geometry or new.state is distinct from old.state))
+  execute function property_area_fill();
 
 create function project_area_fill() returns trigger
   language plpgsql set search_path = public, pg_temp

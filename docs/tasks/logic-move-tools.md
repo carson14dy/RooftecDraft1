@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured. CI billed minutes: not measured. |
 
 ## Legacy logic bytes
-- `app/ui/legacy/*.logic.ts` total: 895,223 B before, 779,232 B after. Across this lane's four PRs: 1,377,983 B to 779,232 B (eleven files).
+- This PR removes 115,991 B from `app/ui/legacy/*.logic.ts`: `Tools.logic.ts` 63,898 B, `Index.logic.ts` 33,873 B and `Customer-Link.logic.ts` 18,220 B. The totals before and after depend on what else has merged first; the PR states them for main at its last rebase (`cat app/ui/legacy/*.logic.ts | wc -c`). Across this lane's four PRs, eleven files and 438,432 B leave `app/ui/legacy/`.
 
 ## What the live pages read
 - Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. The money code in the moved files is byte-identical. Only the owner's name (`'Carson DeYoung'`, 13 Tools lines and 1 Index line) and the company's name (`'DeYoung Contracting'`, 1 Tools line) became `OWNER = person('owner').name` and `COMPANY.name`, which hold the same text. The Tools pattern `/^Carson\b(?! DeYoung)/` became `new RegExp('^Carson\\b(?! ' + <the owner's surname> + ')')`, whose source equals the old literal's (checked with node).

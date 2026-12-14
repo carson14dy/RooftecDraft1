@@ -25,6 +25,8 @@ This is the G7 record. Only measured values appear; anything not measured says s
 
 ## Tests
 - `boardLogic(name, logics)` (`tests/unit/rewritten-logic.ts`) loads a board's logic as the sample build mounts it: the rewritten module for a board in `REWRITTEN`, else the design logic in `app/ui/legacy/`. `kit-design`, `shell-bag`, `popups` and `repin-text-nodes` use it instead of lists of board names, so a later move needs no edit there. No test dropped.
+- `shell-links` (the tab each page marks) reads the design's `PAGE.nav` from `app/sample/*-design.ts` as well as `app/ui/legacy/`, so the moved boards stay checked (Production, Agreement and Document had dropped out of it). The hunk is the one the parallel lane's PR 231 carries, word for word.
+- Reviewer (2026-12-14): pass, no blocker or should-fix; NITs: the draft host has no logic for moved boards (an open item below) and `SHELL_BOARDS` is a plain object (keys come from the route table).
 
 ## Checks (local)
 - `npm run typecheck`: clean.

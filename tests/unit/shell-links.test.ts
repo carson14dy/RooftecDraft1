@@ -31,9 +31,11 @@ describe("the address map (app/shell/links.ts)", () => {
   });
 
   it("marks the tab the design marks on every page (the design's PAGE.nav, read from each logic file)", () => {
-    const dir = path.join(ROOT, "app/ui/legacy");
-    for (const f of readdirSync(dir).filter((n) => /^[A-Z_].*\.logic\.ts$/.test(n) && n !== "_shell.logic.ts" && n !== "_docs.logic.ts")) {
-      const m = /const PAGE = \{ file: '([^']+)\.dc\.html'[^}]*nav: (null|'[a-z]+')/.exec(readFileSync(path.join(dir, f), "utf8"));
+    // The design logic of a board whose live page was rewritten (tools/port REWRITTEN) lives on in the sample build, app/sample/*-design.ts.
+    const legacy = readdirSync(path.join(ROOT, "app/ui/legacy")).filter((n) => /^[A-Z_].*\.logic\.ts$/.test(n) && n !== "_shell.logic.ts" && n !== "_docs.logic.ts").map((n) => `app/ui/legacy/${n}`);
+    const moved = readdirSync(path.join(ROOT, "app/sample")).filter((n) => n.endsWith("-design.ts")).map((n) => `app/sample/${n}`).filter((f) => readFileSync(path.join(ROOT, f), "utf8").includes("const PAGE = {"));
+    for (const f of [...legacy, ...moved]) {
+      const m = /const PAGE = \{ file: '([^']+)\.dc\.html'[^}]*nav: (null|'[a-z]+')/.exec(readFileSync(path.join(ROOT, f), "utf8"));
       expect(m, f).not.toBeNull();
       const file = m![1]!;
       const nav = m![2] === "null" ? null : m![2]!.slice(1, -1);

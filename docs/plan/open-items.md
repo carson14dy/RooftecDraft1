@@ -473,6 +473,7 @@ Open items (for Carson unless noted):
 - **Review figures (Carson):** confirm the five exit-review figures and "passed / not passed" (the design's sheet).
 - **Baseline needs all five numbers (Carson):** as the design's sheet does; a measure not taken would be typed as 0.
 - **Certificate and warranty (Carson):** a fix line names the job's quote, agreement, change order, cancellation notice or execution record; whether the certificate and the warranty count is open.
+  **Carson, 2026-12-14: build with the recommended option; he may change it later.** Built: the completion certificate and the warranty count (`SIGNED_DOCUMENT_KINDS`, `packages/domain/src/reports.ts`), so a fix line may name them and the Reports fix sheet offers them. Closed ([change note](../changes/2026-12-14-owner-open-fix-kinds.md)).
 - **Voided versions (Carson):** a voided quote or change-order version is not on the job's document list, so a fix against it is refused; a voided agreement's paper is listed, so a fix against it is taken. The rule follows the list.
 - **Purge (Carson):** a job with a fix line can never be deleted for good, as a job with a cost entry cannot.
 - **The Reports board (screen):** the fix log, the baseline and the review results draw and write since PR 187.

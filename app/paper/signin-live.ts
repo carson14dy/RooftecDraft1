@@ -31,9 +31,11 @@ export function liveSignInClient(next: string | null): SignInClient {
       const r = await call("POST", "/api/auth/sign-in/email", { email, password });
       if (r.status === 429) return { kind: "limited" };
       if (r.status >= 500) return { kind: "unavailable" };
+      // Owner-only mode: the right password of someone who is not the Owner is refused with 403 OWNER_ONLY and holds no session.
+      if (r.status === 403 && r.body?.code === "OWNER_ONLY") return { kind: "ended" };
       if (r.status < 200 || r.status >= 300) return { kind: "wrong" };
       const me = await call("GET", "/api/me");
-      if (me.status === 401 && me.body?.reason === "access_ended") return { kind: "ended" };
+      if (me.status === 401 && (me.body?.reason === "access_ended" || me.body?.reason === "owner_only")) return { kind: "ended" };
       if (me.status === 401) return { kind: "wrong" };
       if (me.status < 200 || me.status >= 300) return { kind: "unavailable" };
       return { kind: "ok", go: safeNext(next) ?? landingFor(me.body?.role) };

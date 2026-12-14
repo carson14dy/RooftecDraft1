@@ -514,6 +514,16 @@ Open items from the payment papers (docs/tasks/A34b.md, PR 199). Carson decides;
 - **Backstop case folding (coordinator, known limit):** the server's `/simulated/i` and PostgreSQL's `~*` can differ on non-ASCII case folding; an exotic spelling could still fail the database check. Not seen in practice.
 - **Typed value matches the backstop (Carson):** a typed value that matches the backstop (the word "simulated", or a constant-ID-shaped string such as "LAB-12") prints "not set" on a paper of record in its place. The printed-text backstop in `server/payment-documents.ts` (`printWithoutInternalText`) and migration 171 keep it so; Carson decides whether a typed value should be allowed to print as typed.
 
+## Owner-only mode (2026-12-14)
+
+Carson, 2026-12-14: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything ... dont focus on other roles." The choices below were made for him under that direction; each is "Carson, 2026-12-14: build with the recommended option; he may change it later". Change note: [2026-12-14-owner-only.md](../changes/2026-12-14-owner-only.md).
+
+1. **The mode is an environment flag, `ROOFTEC_OWNER_ONLY`, on unless set to `off`.** Carson, 2026-12-14: build with the recommended option; he may change it later. It is a deployment setting, not a rate, so it is a dated note in constants.md and not a line of the machine-readable block. Unset means on (fails closed). Test runtimes and the Playwright server set it off, so every role's tests keep running.
+2. **Under the mode only the company's Owner signs in or keeps a session.** Carson, 2026-12-14: build with the recommended option; he may change it later. Any other member with the right password sees the existing "Access ended" view; an existing session of another member is answered 401 `owner_only`. View as keeps working for the Owner.
+3. **Adding people and adding companies are refused under the mode; switching to a company where he is not the Owner is refused.** Carson, 2026-12-14: build with the recommended option; he may change it later. Changing or removing an existing member still works for the Owner. The multi-role code stays and returns when the flag is `off`.
+4. **Recovery is a server command, `node server/cli.js reset-password --email …`, printing a one-time token valid 24 hours.** Carson, 2026-12-14: build with the recommended option; he may change it later. It is free (no email provider). A new token cancels earlier ones, and using it ends every session of that account (the more protective option).
+5. **Open for Carson:** with adding people off, View as previews only members who already exist in the company. If none exist, View as has nobody to show.
+
 ## A43b (2026-12-13)
 
 Open items (for Carson unless noted):
@@ -529,6 +539,13 @@ Open items (for Carson unless noted):
 9. **The A43 row stays open** on "screen done" (not measured on the production page).
 10. **The General contractor's Suppliers tab is read-only (Carson):** `docs/spec/permissions.md:107` holds back his full Suppliers tab until Carson decides, so the book's `suppliers` verb needs `pricebook.manage` as well as `material.manage`, and he gets the list with no Add or Edit. The `/suppliers` routes and Project Materials' P-75 still let him add a supplier there, as before (unchanged by A43b). Carson decides whether he works the Pricebook's Suppliers tab in full. The spec's "held back until A43b" wording (`docs/spec/permissions.md:107`) now dangles; Carson decides, and the rule text is left as is.
 11. **Generated line "Carson and Jaran add and edit suppliers." (coordinator):** `app/ui/generated/_pages/Pricebook.tsx:672`, drawn under `pgSales`, is slightly untrue while Jaran's Pricebook tab is read-only. It is a pinned design string, left.
+
+## Owner-only build (Carson, 2026-12-14)
+
+Carson, 2026-12-14: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything ... dont focus on other roles." Each choice below was made for him with the recommended option.
+
+- Carson, 2026-12-14: build with the recommended option; he may change it later. The property page lives at `/properties/:id` as a plain page in the office frame (Maps "Open property", the building drawer and the header search lead there), not in the Maps board's "Saved property" panel, which draws no write controls ([change note](../changes/2026-12-14-owner-property-page.md)).
+- Carson, 2026-12-14: build with the recommended option; he may change it later. The property page draws its controls for the Owner only; the Estimator's "may confirm roof history" grant has no button there (the server still accepts it).
 
 ## Owner reach: your name and password in Settings (2026-12-14)
 

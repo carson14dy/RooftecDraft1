@@ -192,7 +192,7 @@ export function navFor(pathname: string): NavKey | null {
   const p = pathname.replace(/\/+$/, "") || "/";
   if (p === "/") return "dashboard";
   if (p === "/pipeline" || p.startsWith("/projects/")) return "pipeline";
-  if (p === "/maps" || p.startsWith("/maps/")) return "maps";
+  if (p === "/maps" || p.startsWith("/maps/") || p.startsWith("/properties/")) return "maps"; // the property page sits under Maps (owner-map, 2026-12-14)
   if (p === "/canvass") return "canvass";
   if (p === "/pricebook") return "pricebook";
   if (p === "/tools" || p.startsWith("/tools/")) return "tools";

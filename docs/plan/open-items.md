@@ -528,3 +528,9 @@ Open items (for Carson unless noted):
 9. **The A43 row stays open** on "screen done" (not measured on the production page).
 10. **The General contractor's Suppliers tab is read-only (Carson):** `docs/spec/permissions.md:107` holds back his full Suppliers tab until Carson decides, so the book's `suppliers` verb needs `pricebook.manage` as well as `material.manage`, and he gets the list with no Add or Edit. The `/suppliers` routes and Project Materials' P-75 still let him add a supplier there, as before (unchanged by A43b). Carson decides whether he works the Pricebook's Suppliers tab in full. The spec's "held back until A43b" wording (`docs/spec/permissions.md:107`) now dangles; Carson decides, and the rule text is left as is.
 11. **Generated line "Carson and Jaran add and edit suppliers." (coordinator):** `app/ui/generated/_pages/Pricebook.tsx:672`, drawn under `pgSales`, is slightly untrue while Jaran's Pricebook tab is read-only. It is a pinned design string, left.
+
+## Owner reach: your name and password in Settings (2026-12-14)
+
+1. **Name and password change.** Carson, 2026-12-14: build with the recommended option; he may change it later. Settings, Your profile, has "Your name" (Better Auth `update-user`, the account's `auth_user.name`, which the app shows) and "Change password" (Better Auth `change-password`: the current password required, the new one typed twice, 8 to 128 characters, every other sign-in of the person ended). Both stay refused while viewing as another role (`tests/integration/a16b-view-as.test.ts`).
+2. **Phone and sign-in email change stay off (Carson):** an email change needs a verification email, which needs a mail service the app does not have at $0.
+3. **A member of several companies (coordinator):** ending other sessions on a password change may give the new session the first company the person belongs to (`auth_first_company_id`); Carson has one company today.

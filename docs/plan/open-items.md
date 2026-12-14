@@ -539,3 +539,8 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 3. **Adding people and adding companies are refused under the mode; switching to a company where he is not the Owner is refused.** Carson, 2026-12-14: build with the recommended option; he may change it later. Changing or removing an existing member still works for the Owner. The multi-role code stays and returns when the flag is `off`.
 4. **Recovery is a server command, `node server/cli.js reset-password --email …`, printing a one-time token valid 24 hours.** Carson, 2026-12-14: build with the recommended option; he may change it later. It is free (no email provider). A new token cancels earlier ones, and using it ends every session of that account (the more protective option).
 5. **Open for Carson:** with adding people off, View as previews only members who already exist in the company. If none exist, View as has nobody to show.
+
+## Owner reach: Roof Layer Studio import (2026-12-14)
+
+1. **Where the studio import lives** (`docs/plan/a51-inventory.md` question 1: a control on the Measure tab, or a page of its own inside the office frame). Carson, 2026-12-14: build with the recommended option; he may change it later. It is a page of its own in the office frame at the same address (`/projects/:id/studio-import`), reached from the job Overview's More menu ("Import from Roof Layer Studio…", the Owner, not on a retired job), with a link back to the Measure tab. A control on the Measure tab would have drawn a More button the Measure board does not draw.
+2. **The Measure tab has no way to the import (coordinator):** only the Overview's More menu leads there. A link on Measure waits for the design.

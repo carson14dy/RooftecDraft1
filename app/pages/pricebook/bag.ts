@@ -98,9 +98,11 @@ export interface Actions {
   flag: (kind: "stale" | "unavailable") => void;
   staleReload: () => void;
   staleKeep: () => void;
-  /** The press of a control that does nothing. With no reason it says "not built yet" (the engine has no route: Retire, adding a product for the General
+  /** The press of a control that does nothing. With no reason it says "not built yet" (the engine has no route: adding a product for the General
    * contractor). With a reason it says why the control is off for this person: "viewing" (the Owner views as someone else) or "role" (the server's `may` says no). */
   held: (why?: HeldWhy) => void;
+  /** Retire the product on this line (PATCH active false). */
+  retire: (id: string) => void;
   /** The price import sheet (./import.ts): open it, choose the file, read it (the preview), Confirm. */
   openImport: (e?: unknown) => void;
   impPick: () => void;
@@ -109,7 +111,7 @@ export interface Actions {
 }
 export const NO_ACTIONS: Actions = {
   go: noop, retry: noop, setFilter: noop, toggleRateHist: noop, openHist: noop, openPrice: noop, openAdd: noop, openTarp: noop, openSupAdd: noop, openSupEdit: noop, openEdit: noop, openRate: noop, close: noop, setField: noop, setFields: noop,
-  save: noop, restoreRate: noop, restoreProduct: noop, flag: noop, staleReload: noop, staleKeep: noop, held: noop, openImport: noop, impPick: noop, impRead: noop, impGo: noop,
+  save: noop, restoreRate: noop, restoreProduct: noop, flag: noop, staleReload: noop, staleKeep: noop, held: noop, retire: noop, openImport: noop, impPick: noop, impRead: noop, impGo: noop,
 };
 
 export interface PricebookInput {
@@ -403,7 +405,7 @@ function loaded(i: PricebookInput, book: Load<BookV>): Bag {
   const hist = histBag({
     sel: sheet.pop === "PGHIST" ? rowSel : null, offLine: msgOf("PGHIST", t("Restoring the default")),
     act: {
-      held: act.held, enter: () => rowSel && act.openPrice(rowSel.id), edit: () => (rowSel?.may?.edit === true ? act.openEdit(rowSel.id) : no()),
+      held: act.held, retire: () => (rowSel?.may?.edit === true ? act.retire(rowSel.id) : no()), enter: () => rowSel && act.openPrice(rowSel.id), edit: () => (rowSel?.may?.edit === true ? act.openEdit(rowSel.id) : no()),
       flag: act.flag, restore: () => rowSel && act.restoreProduct(rowSel.id),
     },
   });

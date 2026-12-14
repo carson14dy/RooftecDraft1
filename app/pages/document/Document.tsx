@@ -3,6 +3,8 @@
 // Toasts and the left-off popover are this page's own: the board's popups block draws the toast from the popup manager's store, the popover from the bag.
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { useNavigate } from "react-router";
+
 import type { MemberRole } from "../../lib/viewer";
 import { useOfficePopups } from "../../shell/popups/usePopups";
 import { useShellWords } from "../../shell/words";
@@ -14,6 +16,7 @@ import { t } from "./words";
 
 export function DocumentPage({ id, from, role, language, companyId }: { id: string; from: string | null; role: MemberRole; language: Language; companyId: string }) {
   const { data } = useDocumentData(id);
+  const navigate = useNavigate();
   const { m } = useOfficePopups(id);
   m.opts = { keysOn: () => false };
   useShellWords(language, companyId);
@@ -46,9 +49,10 @@ export function DocumentPage({ id, from, role, language, companyId }: { id: stri
         });
       },
       closeLeft,
-      held: () => m.toast.show(t("This sheet is not built yet. Nothing was changed.")),
+      held: (sentence) => m.toast.show(sentence),
+      go: (href) => navigate(href),
     }),
-    [m, closeLeft],
+    [m, closeLeft, navigate],
   );
 
   // The popover closes on Escape or a press outside it, and takes focus when it opens.

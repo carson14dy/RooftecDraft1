@@ -16,7 +16,10 @@ Task record: [docs/tasks/logic-rewrite-agreement.md](../tasks/logic-rewrite-agre
 - The cancellation clocks: `pgT`, `pgClk` and `pgNow` are byte-identical in the moved file. In `PAGE:LOGIC` only two lines changed, the owner's name read from the registry instead of typed.
 
 ### Checks
-`npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check` 129 match; `secrets:check`, `licenses:check`, `constants:check`, `words:check` pass; `sample:build` and `sample:smoke` 798/798.
+`npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check` 129 match; `secrets:check`, `licenses:check`, `constants:check`, `words:check` pass; `sample:build` and `sample:smoke` 798/798. CI on `92277375`: 12 passed, 4 skipped by the changed-files rule; pixel gate `page-agreement` 1440 and 390 0 different pixels; canvas checks on Project-Agreement 8 passed (check 8 included; 95 presses, 50 popups), 2 design detectors skipped.
+
+### Review and gates
+- Reviewer: pass, no blocker or should-fix. Advisor plan gate and done gate: go. The done gate added the design-link scan of `app/sample/*-design.ts` in `tests/unit/sample-addresses.test.ts`, which A36b's move had left out.
 
 ### Open items for Carson
 - The sample board is the design logic moved verbatim, not rewritten on the live builder (A36b's open item).

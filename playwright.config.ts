@@ -8,6 +8,8 @@ const PORT = 3100;
 // F12). Unless one is set, a random one is made for this run, before the webServer starts (it and the workers inherit
 // it). The logins are cluster-wide: a server on the same PostgreSQL with another secret loses its new connections.
 process.env.ROOFTEC_DB_LOGIN_SECRET ??= randomBytes(32).toString("hex");
+// The screen tests sign in as every role, so the owner-only mode (server/auth.ts) is off for them; the server defaults to on.
+process.env.ROOFTEC_OWNER_ONLY ??= "off";
 
 export default defineConfig({
   testDir: "tests/e2e",

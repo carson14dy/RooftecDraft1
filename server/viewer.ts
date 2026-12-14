@@ -3,7 +3,7 @@ import type pg from "pg";
 import type { ViewerRecord } from "../app/lib/viewer";
 import type { Auth } from "./auth";
 import { withTenant } from "./db";
-import { viewableMembers } from "./auth";
+import { isOwnerOnly, viewableMembers } from "./auth";
 import { readPerson, viewerRecordOf } from "./people";
 
 /**
@@ -23,6 +23,8 @@ export async function readViewer(auth: Auth, db: pg.Pool, headers: Headers): Pro
   return withTenant(db, { companyId, userId }, async (c) => {
     const p = await readPerson(c, userId, companyId);
     if (!p) return null;
+    // Owner-only mode: the same gate as resolveActor, on the real person, before any View as.
+    if (isOwnerOnly(auth) && !p.isOwner) return null;
     const own = viewerRecordOf({ ...p, name: p.name || found.user.name || "" });
     if (p.role !== "owner_admin") return own;
     // View as (A16b): an Owner/Admin sees the people they may preview; while previewing, the record is the previewed person's own,

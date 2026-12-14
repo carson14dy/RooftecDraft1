@@ -6,7 +6,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { registerMapRoutes } from "./map/routes";
 import { defaultsAsOf, effectiveEngineSettings, registerSettingsRoutes, seamDefaultsAsOf, seamSettingsFor, type DefaultsAsOf, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
-import { type Auth, hasEndedAccess, inviteUser, resolveActor, revokeSessions } from "./auth";
+import { type Auth, hasEndedAccess, inviteUser, isOwnerOnly, OWNER_ONLY_MESSAGE, refusedAsNotOwner, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, latestDisk, recentBackups, recentRestoreChecks } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
@@ -137,6 +137,8 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
         const found = await resolveActor(auth, db, headers);
         // A24: a revoked member with the right password is told access ended; every other 401 stays the same.
         if (!found && (await hasEndedAccess(auth, headers))) throw new HttpError(401, "unauthenticated", "Sign in first.", { reason: "access_ended" });
+        // Owner-only mode: a live session that is not the Owner's is refused with its own reason (the screens show "Access ended").
+        if (!found && (await refusedAsNotOwner(auth, headers))) throw new HttpError(401, "unauthenticated", OWNER_ONLY_MESSAGE, { reason: "owner_only" });
         const actor = authorize(found, action);
         const out = await withTenant(db, { companyId: actor.companyId, userId: actor.userId }, async (c) => {
           const scope = await jobScopeFor(c, actor, action, req, "strip"); // A15: own jobs and assigned jobs, before the handler runs
@@ -282,6 +284,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
     return { body: rows };
   }));
   api.post("/members", route("member.manage", async (req, _a, c) => {
+    if (isOwnerOnly(auth)) throw new HttpError(403, "owner_only", "Rooftec is private to its Owner for now: adding people is off.");
     const role = oneOf(req.body, "role", ROLES);
     // An existing account gets the membership and no token: the person signs in with their own password. There is
     // no consent step yet (open item for Carson).

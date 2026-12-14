@@ -7793,6 +7793,13 @@
  "app.the-agreement-is-prepared-from-quote-version-x-who-signs-the-paper-of-record-and-the-owner": "El acuerdo se prepara a partir de la versión de cotización {1}: quién firma, el papel de registro y la verificación de propiedad. Al prepararlo se guardan el contrato y el aviso de cancelación.",
  "app.the-company-record-could-not-be-read-so-the-company-identity-cannot-be-saved-yet": "No se pudo leer el registro de la empresa, así que la identidad de la empresa aún no se puede guardar.",
  "app.retry": "Reintentar",
+ "app.x-retired-earlier-prices-stay-in-the-history": "{1} retirado. Los precios anteriores quedan en el historial.",
+ "app.this-document-is-not-on-a-job-so-there-is-no-job-tab-to-send-it-from-nothing-was-sent": "Este documento no está en un trabajo, así que no hay pestaña del trabajo desde la cual enviarlo. No se envió nada.",
+ "app.a-completion-certificate-or-warranty-is-not-sent-from-this-page-yet-and-the-closeout-tab-h": "Un certificado de finalización o una garantía todavía no se envía desde esta página, y la pestaña Cierre no tiene envío para ellos. No se envió nada.",
+ "app.the-delivery-engine-has-no-way-to-send-a-cancellation-notice-so-it-is-not-sent-from-here-n": "El motor de entregas no puede enviar un aviso de cancelación, así que no se envía desde aquí. No se envió nada.",
+ "app.this-kind-of-document-is-not-sent-from-here-nothing-was-sent": "Este tipo de documento no se envía desde aquí. No se envió nada.",
+ "app.this-changed-since-you-opened-it-the-list-is-up-to-date-now-try-again": "Esto cambió desde que lo abrió. La lista ya está al día; inténtelo de nuevo.",
+ "app.retiring-a-product": "Retirar un producto",
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
  "app.x-line-confirmed": "{1} línea confirmada."

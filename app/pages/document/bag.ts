@@ -9,7 +9,8 @@
 //     shows the fingerprint only when the server sent one, and "Page i of n".
 //   * "Stored" is the only chip; a printed-on-request kind has no chip and no fingerprint (decision 5). "See what the customer sees" is never drawn (no customer link).
 //   * A file that is not the app's own text PDF has no paper: the panel offers Download (decision 6).
-//   * Send by email / by text are drawn by the design's rule and held: a press says so and sends nothing (decision 9).
+//   * Send by email / by text are drawn by the design's rule. A press goes to the job tab whose send sheet sends that kind through the delivery engine (sendRoute); a kind the
+//     engine or the tabs cannot send says so in a true sentence and sends nothing. This page builds no message and no address of its own.
 //   * Loading draws the bar with Back only. "Could not be read" is not "not on file": it has its own words.
 import type { MemberRole } from "../../lib/viewer";
 import { shellHref } from "../../shell/links";
@@ -23,11 +24,13 @@ export interface Actions {
   copyFingerprint: (full: string) => void;
   toggleLeft: (e: unknown) => void;
   closeLeft: () => void;
-  /** Send by email / by text: held until the send sheet exists. */
-  held: () => void;
+  /** Send by email / by text on a kind that has no send to go to: says why (a true sentence) and sends nothing. */
+  held: (sentence: string) => void;
+  /** Send by email / by text on a kind the job's tab sends: go to that tab (the delivery engine's own send sheet lives there). */
+  go: (href: string) => void;
 }
 const noop = () => {};
-export const NO_ACTIONS: Actions = { open: noop, copyFingerprint: noop, toggleLeft: noop, closeLeft: noop, held: noop };
+export const NO_ACTIONS: Actions = { open: noop, copyFingerprint: noop, toggleLeft: noop, closeLeft: noop, held: noop, go: noop };
 
 export interface UiState {
   leftOpen: boolean;
@@ -81,6 +84,19 @@ export function sendDrawn(role: MemberRole, doc: Pick<DocumentBody, "kind" | "st
   const seat = SEAT[role];
   if (!doc.stored || seat === "gc") return false;
   return /^(quote|agreement|cancellation_notice)$/.test(doc.kind) || (seat === "owner" && /^(invoice|receipt|credit_memo|certificate|warranty)$/.test(doc.kind));
+}
+
+/** The job tab whose send sheet sends each kind, through the delivery engine (server/deliveries.ts): the Quote tab sends a quote, the Agreement tab an agreement,
+ * the Payments tab an invoice, a receipt and a credit memo. A change order has no send sheet on any tab (the Agreement tab sends an agreement or a reminder only), so it is held. */
+const SEND_TAB: Readonly<Record<string, string>> = { quote: "quote", agreement: "agreement", invoice: "payments", receipt: "payments", credit_memo: "payments" };
+
+/** Where a press of Send by email / by text goes: the job tab that sends this kind, or the true sentence for a kind nothing sends yet. */
+export function sendRoute(doc: Pick<DocumentBody, "kind" | "projectId">): { href: string } | { held: string } {
+  const tab = Object.hasOwn(SEND_TAB, doc.kind) ? SEND_TAB[doc.kind] : undefined;
+  if (tab) return doc.projectId ? { href: `/projects/${encodeURIComponent(doc.projectId)}/${tab}` } : { held: t("This document is not on a job, so there is no job tab to send it from. Nothing was sent.") };
+  if (doc.kind === "certificate" || doc.kind === "warranty") return { held: t("A completion certificate or warranty is not sent from this page yet, and the Closeout tab has no send for it. Nothing was sent.") };
+  if (doc.kind === "cancellation_notice") return { held: t("The delivery engine has no way to send a cancellation notice, so it is not sent from here. Nothing was sent.") };
+  return { held: t("This kind of document is not sent from here. Nothing was sent.") };
 }
 
 /** The design's constant list of what never prints, with the lines the design adds for a receipt, a pick list and a work order. */
@@ -149,7 +165,12 @@ export function documentBag(i: DocumentInput): Bag {
     pgFpOn: fp !== null, pgFp: fp ? fp.short : "", pgFpAria: fp ? tp("Copy the full fingerprint, {1}", fp.full) : "", pgFpCopy: () => fp && i.act.copyFingerprint(fp.full),
     pgLink: false, pgLinkHref: "",
     pgLeftOn: left, pgLeftExp: left && i.ui.leftOpen ? "true" : "false", pgLeftOpen: i.act.toggleLeft, pgLeft: shown && left ? leftOff(shown.kind).map((x) => ({ t: x })) : [],
-    pgSendOn: shown !== null && sendDrawn(i.role, shown), pgSendExp: "false", pgSend: i.act.held, pgSent: "",
+    pgSendOn: shown !== null && sendDrawn(i.role, shown), pgSendExp: "false", pgSend: () => {
+      if (!shown) return;
+      const r = sendRoute(shown);
+      if ("href" in r) i.act.go(r.href);
+      else i.act.held(r.held);
+    }, pgSent: "",
     pgPreview: false, pgBanner: "", pgWait: false, pgWaitText: "", pgNoDl: !paper, pgSave: () => doc && i.act.open(doc.file), pgSuper: false, pgCurHref: "",
     pgNone: d === "none",
     pgDeny: deny !== null, pgDenyH: deny?.h ?? "", pgDenyP: deny?.p ?? "", pgDenyLink: deny?.link ?? false, pgDenyHref: deny?.href ?? "", pgDenyLabel: deny?.label ?? "",

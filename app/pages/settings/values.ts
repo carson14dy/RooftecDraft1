@@ -186,10 +186,11 @@ export const PANES: readonly (readonly [id: string, label: string])[] = [
 /**
  * The design's other pane ids: its own Data block, A50's panes and the design's `access`. Every `pgIs.<id>` below is false, always, so the
  * board's blocks for them are never drawn (A49, coordinator 2026-12-09): a URL naming one opens Company instead.
+ * `areas` (A60a) is the live page's own pane, for the Owner/Admin: not in PANES and not in the sample's layout, so the sample build never draws it.
  */
 const REGISTRY: readonly (readonly [id: string, label: string])[] = [
   ...PANES, ["data", "Data and backups"], ["sources", "Data sources"], ["website", "Website"], ["ready", "Getting ready"], ["lists", "Lists"], ["notices", "Notifications"],
-  ["storm", "Storm and map data"], ["words", "Words"], ["profile", "Your profile"], ["access", "Your access"],
+  ["storm", "Storm and map data"], ["areas", "Areas"], ["words", "Words"], ["profile", "Your profile"], ["access", "Your access"],
 ];
 /** Never drawn, whatever the input lists: the Website pane is A23's, and the Owner has no `access` pane. */
 const NEVER_OWNER = ["website", "access"];
@@ -198,7 +199,7 @@ export const BACKUP: readonly [id: string, label: string] = ["st-backup", "Data 
 /** The addresses that open that section: /settings/st-backup (the Index link, with /settings#st-backup) and the old /settings/data, unless the design's Data block is drawn. */
 const BACKUP_IDS = ["st-backup", "data"];
 /** Panes only the Owner or an Admin gets: a viewer who is not the Owner never draws them, whatever `layout.mine` lists. */
-const OWNER_ONLY = ["data", "sources", "words"];
+const OWNER_ONLY = ["data", "sources", "words", "areas"];
 /** A viewer who is not the Owner sees the company's name and contacts, as the server lets them read it. */
 const OTHER_SEATS: readonly string[] = ["company"];
 
@@ -393,7 +394,8 @@ export function settingsValues(i: SettingsInput): Bag {
   // A pane that is not drawn (an A50 address the input does not enable, website, any unknown one) opens the first pane (Company).
   const pane = panes.some((p) => p[0] === i.pane) ? (i.pane as string) : panes[0]![0];
   const is: Record<string, boolean> = {};
-  for (const p of REGISTRY) is[p[0]] = !backup && panes.some((q) => q[0] === p[0]) && p[0] === pane;
+  // `areas` (A60a) has a key only when the layout draws it, so the bag of a layout without it (the design's, the sample build's) is unchanged, key for key.
+  for (const p of REGISTRY) if (p[0] !== "areas" || panes.some((q) => q[0] === "areas")) is[p[0]] = !backup && panes.some((q) => q[0] === p[0]) && p[0] === pane;
   const out: Record<string, unknown> = {
     pgSub: owner ? "Company facts, access and every setting with its code, value and who sets it." : "What you can see about the company.",
     pgNav: [...panes.map((p) => ({ label: p[1], cur: !backup && p[0] === pane ? "page" : null, go: () => actions.go(p[0]) })),

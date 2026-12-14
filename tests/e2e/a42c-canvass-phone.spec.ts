@@ -35,8 +35,8 @@ const short = (id: string) => id.slice(0, 8);
 async function building(lat: number, lng: number): Promise<string> {
   return (
     await db.query<{ id: string }>(
-      `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
-       values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', 1500, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
+      `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+       values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', 1500, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
                st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e a42c', now()) returning id`,
       [randomUUID(), lat, lng],
     )

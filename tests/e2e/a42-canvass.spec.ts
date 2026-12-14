@@ -34,8 +34,8 @@ const ids = { first: "", second: "", comeBack: "", dnk: "", read: "", big: "" };
 async function building(lat: number, lng: number): Promise<string> {
   return (
     await db.query<{ id: string }>(
-      `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
-       values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', 1500, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
+      `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+       values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', 1500, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
                st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e', now()) returning id`,
       [randomUUID(), lat, lng],
     )
@@ -67,8 +67,8 @@ test.beforeAll(async ({ baseURL }) => {
   ids.read = await building(AT.lat, AT.lng + 0.0012);
   // 501 buildings in a 23 by 22 grid, one insert.
   await db.query(
-    `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
-     select 'usa_structures', gen_random_uuid()::text, 'Residential', 'Single Family Dwelling', 1500, 'Manual',
+    `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+     select 'us-sd-sioux-falls', 'usa_structures', gen_random_uuid()::text, 'Residential', 'Single Family Dwelling', 1500, 'Manual',
             st_setsrid(st_makepoint($2 + (g % 23) * 0.00018, $1 + (g / 23) * 0.00018), 4326),
             st_multi(st_makeenvelope($2 + (g % 23) * 0.00018 - 0.00008, $1 + (g / 23) * 0.00018 - 0.00006, $2 + (g % 23) * 0.00018 + 0.00008, $1 + (g / 23) * 0.00018 + 0.00006, 4326)), 'synthetic e2e', now()
        from generate_series(0, 500) g`,
@@ -80,8 +80,8 @@ test.beforeAll(async ({ baseURL }) => {
     [BIG.lat + 11 * 0.00018, BIG.lng + 11 * 0.00018],
   )).rows[0]!.id;
   await db.query(
-    `insert into building_source (source, release, checked_at, ok, stored, refused, credit) values ('usa_structures', 'synthetic e2e', now(), true, 2, 0, 'Buildings: synthetic e2e credit (CC BY 4.0).')
-     on conflict (source) do nothing`,
+    `insert into building_source (region_key, source, release, checked_at, ok, stored, refused, credit) values ('us-sd-sioux-falls', 'usa_structures', 'synthetic e2e', now(), true, 2, 0, 'Buildings: synthetic e2e credit (CC BY 4.0).')
+     on conflict (region_key, source) do nothing`,
   );
 });
 

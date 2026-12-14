@@ -59,10 +59,17 @@ interface PhotoRow {
   evidence_id: string | null;
   synced_at: Date | null;
   durable_at: Date | null;
+  area_id: string | null;
 }
 
+/**
+ * The area a photo's original is keyed under (A60a): its own area, unless an original already stored under the older key shape
+ * (a photo made before areas) is meant, which keeps that shape.
+ */
+const keyAreaOf = (row: PhotoRow): string | null => (row.blob_key !== null && !row.blob_key.includes("/areas/") ? null : row.area_id);
+
 const PHOTO_COLS = `id, project_id, stage, section_id, captured_by, captured_at, mime, size_bytes, sha256, bytes_received, state,
-  blob_key, evidence_id, synced_at, durable_at`;
+  blob_key, evidence_id, synced_at, durable_at, area_id`;
 
 export interface PhotoStatus {
   id: string;
@@ -134,7 +141,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
     const photo = await statusOf(actor.companyId, row);
     const done = photo.state === "synced" && photo.originalStored !== false;
     if (!blobs.uploadLink || done) return { photo, created };
-    const upload = await blobs.uploadLink({ companyId: actor.companyId, sha256: row.sha256, sizeBytes: Number(row.size_bytes), mime: row.mime });
+    const upload = await blobs.uploadLink({ companyId: actor.companyId, sha256: row.sha256, sizeBytes: Number(row.size_bytes), mime: row.mime, areaId: keyAreaOf(row) });
     return { photo, created, upload };
   }
 
@@ -415,7 +422,7 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
     // The last chunk: check the fingerprint, then place the original.
     let key: string;
     try {
-      key = await blobs.commitPartial(actor.companyId, id, row.sha256);
+      key = await blobs.commitPartial(actor.companyId, id, row.sha256, keyAreaOf(row));
     } catch (error) {
       if (!(error instanceof HashMismatchError)) throw error;
       await blobs.discardPartial(actor.companyId, id);
@@ -510,9 +517,11 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
     const size = Number(row.size_bytes);
     if (row.state === "synced") return { body: await statusOf(actor.companyId, row) };
 
-    const key = photoKey(actor.companyId, row.sha256);
+    // The key with the photo's area, and the older key without it (a link issued before areas, or a photo made before them).
+    const areaKey = photoKey(actor.companyId, row.sha256, row.area_id);
+    const legacyKey = photoKey(actor.companyId, row.sha256);
     if (actor.role === "crew") {
-      const { rows: other } = await c.query<{ captured_by: string }>("select captured_by from photo where blob_key = $1 and id <> $2", [key, id]);
+      const { rows: other } = await c.query<{ captured_by: string }>("select captured_by from photo where blob_key = any($1) and id <> $2", [[areaKey, legacyKey], id]);
       if (other.some((o) => o.captured_by !== actor.userId)) {
         return {
           status: 409,
@@ -520,7 +529,12 @@ export function registerPhotoRoutes(api: express.Router, route: Route, deps: { d
         };
       }
     }
-    const found = await storeCall(() => blobs.stat(key));
+    let key = areaKey;
+    let found = await storeCall(() => blobs.stat(key));
+    if (!found && legacyKey !== areaKey) {
+      key = legacyKey;
+      found = await storeCall(() => blobs.stat(key));
+    }
     if (!found) {
       return { status: 409, body: { error: "not_uploaded", message: `The bucket does not hold this photo yet. ${recover} Send it again from the start.`, offset: 0 } };
     }

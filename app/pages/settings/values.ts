@@ -628,7 +628,7 @@ export function settingsValues(i: SettingsInput): Bag {
     pgWS: { btn: "Save", title: "", where: "", built: "", marks: "" }, pgWordSave: () => {}, pgWH: { title: "", rows: [], now: "" },
   });
 
-  // Your profile: the name and role the session knows, and the language. Name, phone, sign-in email and password have no route: off.
+  // Your profile: the name and role the session knows, and the language. The name and password are changed by the block the page draws under this pane (ProfileBlock.tsx, Better Auth's own routes); phone and sign-in email have no route: off.
   const meL = data.me?.language;
   Object.assign(out, {
     pgMe: [["Name", viewer.name], ["Role", viewer.roleName]].map((r) => ({ k: r![0], v: r![1] })), pgMeName: viewer.name, pgMeRole: viewer.roleName, hasProfileContact: false,

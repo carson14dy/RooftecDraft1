@@ -16,7 +16,11 @@ Task record: [docs/tasks/A60a.md](../tasks/A60a.md). Branch `claude/a60a-areas-f
 - Reviewer finding, 2026-12-14: no fall-back to the default area. A property with no box and no single state match stays unknown.
 
 ### Checks
-Filled at the done gate (see the task record).
+- CI on `d1afc3d2` (PR #247): every job green. Checks (Node 26), End-to-end (Playwright), End-to-end sample build smoke, Integration 1–3 of 3 (PostgreSQL 18 + PostGIS), Pixel gate 1–2 of 2 and Canvas checks 1–4 of 4 (pinned browser image) passed; the stack and OpenTofu jobs skipped (main only / untouched).
+- Local, after the last merge of main: `npm run typecheck` clean; `npm test` 325 files passed, 6130 tests passed (1 skipped file, 1 expected fail, 5 skipped, 1 todo); `node scripts/words-check.mjs` 7859 keys in each language; `npx playwright test tests/e2e/a49-settings.spec.ts tests/e2e/a50-settings.spec.ts tests/e2e/a60a-areas.spec.ts --trace off` 4 passed.
+- New tests: `tests/integration/a60a-areas.test.ts` (backfill tags every row Sioux Falls / `SD`; RLS on `area`; one default per company; the project pin holds when the default changes; property fill by box, then state, else unknown), `a60a-areas-api.test.ts` (rights by role, validation, guarded delete, the delete/default race, zone and state locked once used), `a60a-store-regions.test.ts` (a second region neither overwrites nor deletes the first), `a60a-blob-keys.test.ts` (area keys, legacy fallback), `tests/unit/a60a-areas-settings.test.ts`, `tests/e2e/a60a-areas.spec.ts` (Owner lists Missoula, MT as default and Sioux Falls, SD; adds, edits, sets default, deletes; Sales and Crew see no pane; Español).
+- `npm run secrets:check`, `npm run constants:check` and `npm run licenses:check` passed (docs ticket run; CI Checks job on the final head).
+- Pixel gate and canvas checks: no new differences (the pane is live-only; the sample build is unchanged).
 
 ### Open items for Carson
 - The Areas pane has no design; built from kit.

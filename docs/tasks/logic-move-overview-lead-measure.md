@@ -33,7 +33,9 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
 - `npm run port:check`: 125 generated files match. Port report: 27 to 24 `@ts-nocheck` files (legacy 26 to 23), and the three boards' design-leftover lines gone.
 - `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass.
-- `npm run sample:build`: built. `sample:smoke`, the pixel gate, the canvas checks and end-to-end: CI, see the PR.
+- `npm run sample:build` and `npm run sample:smoke`: 798/798 visible design links end on the board the design ends on (28 boards x 2 sizes).
+- CI on `d1b2a7bd` (the move): 12 passed, 4 skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 376 cases, every one 0 different pixels but the gate's own self-test (which must differ), among them `page-overview`, `page-lead` and `page-measure` at 1440x900 and 390x844. Canvas checks (owner, depth top): checks 3 to 10 passed on Survey2-Project (130 presses, 51 popups), Project-Lead (99 presses, 48 popups) and Project-Measure (133 presses, 69 popups), check 8 (every popup closes on Esc, Close and an outside press) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
+- CI on `5219882c` (with the `shell-links` change): 12 passed, 4 skipped. After the records commit: see the PR.
 
 ## Exit lines
 - None touched: no route, rule, money, clock or document changed. F.8 $0 new spend: passed (nothing paid added).

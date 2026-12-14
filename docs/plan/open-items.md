@@ -538,6 +538,14 @@ Open items (for Carson unless noted):
 4. **The name's limits are the page's only (coordinator):** the page refuses an empty name or one over 100 characters, but Better Auth's `update-user` keeps any name it is sent directly. A server-side check is a `databaseHooks.user.update.before` in `server/auth.ts`, left out of this step (the brief keeps `server/auth.ts` as it is).
 5. **No audit row for a name or password change (Carson):** the auth tables have no audit trigger (`db/migrations/001_tenancy_auth_audit.sql:250-254`), so neither change is in `audit_event`; Better Auth sets only `updatedAt`. Adding one is a migration.
 
+## Owner reach: Pricebook Retire and the Document's Send (2026-12-14)
+
+1. **The Document page's Send** (A32 decision 9 held it). Carson, 2026-12-14: build with the recommended option; he may change it later. Send by email / by text takes the Owner to the job tab whose send sheet already sends that kind through the delivery engine at $0 (his own mail or text app opens with the document's signed link, and the send is recorded): a quote to the Quote tab, an agreement to the Agreement tab, an invoice, receipt or credit memo to the Payments tab. The page builds no message and no link of its own. The tabs do not open their send sheet from the address, so Carson presses the tab's own Send once there.
+2. **Completion certificate and warranty stay held (coordinator, then Carson):** the engine accepts them (`completion_certificate`, `warranty`), but no screen sends them: the Closeout tab has no send, and a sheet on the Document page needs the agreement and the signer's contact points, which that page does not read. The press says so and sends nothing.
+3. **A cancellation notice on its own stays held:** the engine has no delivery purpose for it (it travels with the agreement). The press says so.
+4. **Pricebook Retire.** Carson, 2026-12-14: build with the recommended option; he may change it later. Retire sends `active: false` with the product's revision to the existing product route; a retired product is brought back with the Edit sheet's active switch (the page draws no Restore).
+5. **Spanish wording (Carson):** the five new rows' Spanish (the Closeout tab is "Cierre" in one of them) is the builder's wording; a native read is welcome.
+
 ## Owner reach: Roof Layer Studio import (2026-12-14)
 
 1. **Where the studio import lives** (`docs/plan/a51-inventory.md` question 1: a control on the Measure tab, or a page of its own inside the office frame). Carson, 2026-12-14: build with the recommended option; he may change it later. It is a page of its own in the office frame at the same address (`/projects/:id/studio-import`), reached from the job Overview's More menu ("Import from Roof Layer Studio…", the Owner, not on a retired job), with a link back to the Measure tab. A control on the Measure tab would have drawn a More button the Measure board does not draw.

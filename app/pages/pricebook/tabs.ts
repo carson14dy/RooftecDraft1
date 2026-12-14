@@ -35,7 +35,7 @@ export interface TabsInput {
   /** The sheet's own message (offline or a refusal). */
   offLine: string;
   /** What the sheet's buttons do. `held` is the "not built yet" press. */
-  act: { held: () => void; enter: () => void; edit: () => void; flag: (kind: "stale" | "unavailable") => void; restore: () => void };
+  act: { held: () => void; retire: () => void; enter: () => void; edit: () => void; flag: (kind: "stale" | "unavailable") => void; restore: () => void };
 }
 
 export function histBag(i: TabsInput): Bag {
@@ -52,7 +52,7 @@ export function histBag(i: TabsInput): Bag {
       canRestore: may?.restore === true && h.hasLast, offR: i.offLine,
       owner: (may?.flag === true || may?.edit === true) && !h.retired, retired: h.retired,
     },
-    pgHEnter: i.act.enter, pgHRestore: i.act.restore, pgHStale: () => i.act.flag("stale"), pgHUnav: () => i.act.flag("unavailable"), pgHRetire: i.act.held, pgHEdit: i.act.edit,
+    pgHEnter: i.act.enter, pgHRestore: i.act.restore, pgHStale: () => i.act.flag("stale"), pgHUnav: () => i.act.flag("unavailable"), pgHRetire: i.act.retire, pgHEdit: i.act.edit,
   };
 }
 

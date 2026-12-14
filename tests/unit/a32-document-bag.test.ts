@@ -138,16 +138,36 @@ describe("the controls the design draws by role (the only two places the bag rea
     expect(leftOff("receipt")).toEqual([...base, "The check number of this payment"]);
   });
 
-  it("Send by email / by text: drawn by the design's rule and held, never live (decision 9)", () => {
+  it("Send by email / by text: drawn by the design's rule; a press goes to the job tab that sends the kind, or says why nothing is sent", () => {
     expect(sendDrawn("estimator", { kind: "quote", stored: true })).toBe(true);
     expect(sendDrawn("estimator", { kind: "invoice", stored: true })).toBe(false);
     expect(sendDrawn("owner_admin", { kind: "invoice", stored: true })).toBe(true);
     expect(sendDrawn("general_contractor", { kind: "quote", stored: true })).toBe(false);
     expect(sendDrawn("owner_admin", { kind: "pick_list", stored: false })).toBe(false);
+    const tabs: Record<string, string> = { quote: "quote", agreement: "agreement", invoice: "payments", receipt: "payments", credit_memo: "payments" };
+    for (const [kind, tab] of Object.entries(tabs)) {
+      const go = vi.fn();
+      const held = vi.fn();
+      const b = bag({ doc: doc({ kind, projectId: "p 1" }) }, { act: { ...NO_ACTIONS, go, held } });
+      expect(b.pgSendOn, kind).toBe(true);
+      (b.pgSend as () => void)();
+      expect(go, kind).toHaveBeenCalledWith(`/projects/p%201/${tab}`);
+      expect(held, kind).not.toHaveBeenCalled();
+    }
+    const heldKinds: Record<string, RegExp> = { certificate: /Closeout tab has no send/, warranty: /Closeout tab has no send/, cancellation_notice: /no way to send a cancellation notice/, change_order: /not sent from here/ };
+    for (const [kind, re] of Object.entries(heldKinds)) {
+      const go = vi.fn();
+      const held = vi.fn();
+      (bag({ doc: doc({ kind }) }, { act: { ...NO_ACTIONS, go, held } }).pgSend as () => void)();
+      expect(go, kind).not.toHaveBeenCalled();
+      expect(held, kind).toHaveBeenCalledWith(expect.stringMatching(re));
+      expect(held.mock.calls[0]![0], kind).not.toMatch(/not built yet/);
+    }
+    // A sendable kind with no job has no tab to go to.
+    const go = vi.fn();
     const held = vi.fn();
-    const b = bag({ doc: doc() }, { act: { ...NO_ACTIONS, held } });
-    expect(b.pgSendOn).toBe(true);
-    (b.pgSend as () => void)();
+    (bag({ doc: doc({ projectId: null }) }, { act: { ...NO_ACTIONS, go, held } }).pgSend as () => void)();
+    expect(go).not.toHaveBeenCalled();
     expect(held).toHaveBeenCalledTimes(1);
   });
 

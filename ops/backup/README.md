@@ -4,7 +4,7 @@ T9 ([docs/spec/backup-restore.md](../../docs/spec/backup-restore.md)), for Carso
 
 | What | Where |
 |---|---|
-| Photo originals | In the S3 photo bucket (`PHOTO_BUCKET` set), or until then on the server in `/var/lib/rooftec/photos`; either way content-addressed: `companies/<company>/photos/<aa>/<sha256>` |
+| Photo originals | In the S3 photo bucket (`PHOTO_BUCKET` set), or until then on the server in `/var/lib/rooftec/photos`; either way content-addressed: `companies/<company>/photos/<aa>/<sha256>`, or `companies/<company>/areas/<area>/photos/<aa>/<sha256>` for a job with an area |
 | Backups | `/var/lib/rooftec/backups`: `db/` (dumps), `photos/` (the encrypted photo mirror), `recipients.txt`, `backup.env` (copy `backup.env.example`) |
 | The nightly job | `ops/backup/backup.sh`, run by the systemd timer `rooftec-backup.timer` at 03:17 Sioux Falls time |
 | The restore drill | `ops/backup/restore-check.sh` |

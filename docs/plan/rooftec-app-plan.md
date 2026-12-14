@@ -1888,6 +1888,14 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Tests: `backup_run` status "ok" with an offsite copy; `restore-check.sh` passes; exit line B1.6 recorded.
 - Done when: a real backup has been restored and checked. Real customer work can begin after this, not before. The first real job is then entered: P-1001, 1601 S Discovery Ave, Sioux Falls, SD 57106 (Carson, 2026-11-17), and you upload the price import file from your own copy (A43; 1.3, rule 4). By your default of 2026-11-18 it is entered as the company's own building at the Leads step, and its customer papers are a practice run until you name an outside customer. You then press "Refresh City permits" and "Refresh City parcels" for the first time (A15c). Real customer work also waits for the go-live checklist below.
 
+### Stage 13. Service areas
+
+**A60a · Areas foundation** — new on 2026-12-14 (Carson, moving to Missoula); built, in review (PR #247)
+- Depends on: A50a, A15c. Ports: none (the Areas pane has no design; it is built from the kit).
+- Builds: the `area` table and the global `data_region` list; `area_id` on the 14 tagged company tables and `project.rule_set_key` (pinned at create); `region_key` on the shared stores; the area API (`GET /api/areas` for every member, writes by `area.manage`); an Areas pane in Settings; `--area` flags on bootstrap. Migrations 180 to 182. The full account is in [the change note](../changes/2026-12-14-a60a-areas-foundation.md) and [the data model](../spec/data-model.md).
+- Done when: every existing row is tagged Sioux Falls, SD; a new property takes its area by its point, else by its one area of that state, else stays unknown; a job keeps its area and rule set; nothing falls back to South Dakota.
+- Later lanes, not started (A60b and after): the map centre, geocoder, lead-sheet defaults and storm box read the area; the clock engine's time zone; the Montana rule set (Missoula's rule set stays unknown until then); Montana and Missoula public data sources; document renames.
+
 ### The go-live checklist (for a real company; nothing here is raised during the build)
 
 Carson, 2026-11-18: "We dont need to worry about the city until selling to customers" and "this is all testing for development. DeYoung contracting isn't even a company right now." These are the steps a real company takes before it sells to real customers. They are kept here and nowhere else. No session acts on one, contacts anyone or spends anything for it, and none is a task or an open item of the build. Each is yours to start when that day comes.

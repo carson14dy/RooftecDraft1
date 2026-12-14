@@ -1,22 +1,22 @@
 ## 2026-12-14: Logic move, Canvass and the canvass phone
 
-Task record: [docs/tasks/logic-move-canvass.md](../tasks/logic-move-canvass.md). Branch `claude/logic-move-canvass` (stacked on `claude/logic-move-team`).
+Task record: [docs/tasks/logic-move-canvass.md](../tasks/logic-move-canvass.md). Branch `claude/logic-move-canvass`.
 
 ### What changed
 - `app/ui/legacy/Canvass.logic.ts` and `Canvass-Phone.logic.ts` are deleted. Their design logic moved to `app/sample/canvass-design.ts` and `canvass-phone-design.ts`, behind `sampleCanvass(shell)` and `sampleCanvassPhone(shell)`, on the pattern of the Team Hub move. The sample frame mounts them from its `SHELL_DESIGN` table.
 - Both boards are in `REWRITTEN` (`tools/port/port.mjs`, value `logic-move-canvass`).
-- Port report regenerated (`docs/tasks/A1b-port-report.md`): 24 to 22 `@ts-nocheck` files, legacy 23 to 21.
+- Port report regenerated (`docs/tasks/A1b-port-report.md`): 21 to 19 `@ts-nocheck` files, legacy 20 to 18.
 - Tests: `canvass-parity` reads the sample module through `rewrittenLogic`; `part-g` loads Pipeline and Canvass through `boardLogic`. The tests that load every board's logic already follow `REWRITTEN`. No test dropped.
 
 ### Legacy logic bytes
-1,210,468 B before (after the Team Hub move), 1,164,486 B after (`cat app/ui/legacy/*.logic.ts | wc -c`).
+1,050,149 B before (after the Team Hub move and the other lane's Overview, Lead and Measure move), 1,004,167 B after (`cat app/ui/legacy/*.logic.ts | wc -c`).
 
 ### Unchanged
 - The live Canvass page (`app/pages/canvass/`) never imported the legacy file; one comment in `values.ts` now names the sample file.
 - The design logic is moved, not rewritten. Its only edit: the owner's name in the Canvass assignee list reads the registry (`person('owner').name`, the same text), because the design-leftovers test scans `app/sample/`. The canvass phone needed no edit inside its logic.
 
 ### Checks
-`npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check`, `secrets:check`, `licenses:check`, `constants:check`, `words:check` pass. CI on `c8188836`: pixel gate 375 cases at 0 different pixels; canvas checks 3 to 10 passed on Canvass and Canvass-Phone (check 8 included), 2 design detectors skipped; end-to-end and sample smoke passed.
+`npm run typecheck` clean; `npm test` 319 files, 6,091 passed; `port:check`, `secrets:check`, `licenses:check`, `constants:check`, `words:check` pass. CI on this move's code before its rebase onto the other lane's merged move (the head's own run is on the PR): pixel gate 375 cases at 0 different pixels; canvas checks 3 to 10 passed on Canvass and Canvass-Phone (check 8 included), 2 design detectors skipped; end-to-end and sample smoke passed.
 
 ### Open items for Carson
 - The sample boards are the design logic moved verbatim, not rewritten on the live builder (A36b's open item).

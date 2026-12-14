@@ -8,7 +8,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Approved | Carson DeYoung approved the plan (2026-11-06); the coordinator started this lane (2026-12-14). |
 | Tier | M (neither file uses a money, clock or quote helper: no `usd`, `moneyNow`, `ledgerRows`, `contractNow`, `PRICE_HOLD` or `HOLIDAYS`). |
 | Goal | Delete the two `app/ui/legacy/` files with no change in behaviour. |
-| Branch | `claude/logic-move-canvass`, stacked on `claude/logic-move-team` (both edit `REWRITTEN`, `rewritten-logic.ts`, `screen.tsx`, the port report and `CURRENT_STATE.md`). |
+| Branch | `claude/logic-move-canvass`, from main after #231 and the Overview, Lead and Measure move (both lanes edit `REWRITTEN`, `rewritten-logic.ts`, `screen.tsx`, the port report and `CURRENT_STATE.md`; the rebase kept both lanes' entries). |
 | Files | Moved: `Canvass.logic.ts` to `app/sample/canvass-design.ts` (24,141 B to 24,934 B), `Canvass-Phone.logic.ts` to `canvass-phone-design.ts` (21,841 B to 22,552 B). Edited: `app/sample/screen.tsx`, `tools/port/port.mjs`, `app/pages/canvass/values.ts` (a comment), tests `rewritten-logic`, `canvass-parity`, `part-g`, `signin-logic`. Regenerated: `docs/tasks/A1b-port-report.md`. |
 | Migration | None. |
 | Effort | Not measured |
@@ -17,7 +17,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Cost | Not measured. CI billed minutes: not measured. |
 
 ## Legacy logic bytes
-- `app/ui/legacy/*.logic.ts` total: 1,210,468 B before, 1,164,486 B after.
+- `app/ui/legacy/*.logic.ts` total: 1,050,149 B before, 1,004,167 B after.
 
 ## What the live page read
 - Nothing: no import of these files in `app/pages`, `app/routes`, `app/shell` or `server`. Inside the moved Canvass class only the owner's name in the assignee list changed (`'Carson DeYoung'` to `OWNER = person('owner').name`, the same text).
@@ -27,7 +27,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - `npm test`: 319 files passed, 1 skipped; 6,091 tests passed.
 - `npm run port:check`: the generated files match a fresh port.
 - `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass. `sample:build` and `sample:smoke` (on the top of the stack, `claude/logic-move-tools`): 798/798 design links.
-- CI on `c8188836`: every job passed or was skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 375 cases, every one 0 different pixels. Canvas checks on Canvass and Canvass-Phone (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
+- CI on this move's code before its rebase onto the other lane's merged move (the head's own run is on the PR): every job passed or was skipped by the changed-files rule (integration, stack, OpenTofu). Pixel gate: 375 cases, every one 0 different pixels. Canvas checks on Canvass and Canvass-Phone (owner): checks 3 to 10 passed on each, check 8 (every popup closes on Esc, Close and an outside click) among them; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
 
 ## Agents
 - The lane built it directly (a scripted move and test re-points; no builder). One reviewer round over the Canvass, Dashboard and Tools PRs together: the code moves clean; one BLOCKER, a `node_modules` symlink from the lane's scratch worktree tracked in the Canvass commit, removed from every commit before this CI run (the stack was rebased on main after #231 merged); one NIT (two comments in `app/pages/tools/values.ts` name `Tools.logic.ts` by the design's name).

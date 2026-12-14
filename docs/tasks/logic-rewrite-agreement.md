@@ -9,7 +9,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | Tier | L (the board carries the South Dakota and FTC cancellation clocks; the lane brief set tier L). |
 | Goal | Delete `app/ui/legacy/Project-Agreement.logic.ts` with no change in behaviour: the live page keeps its own bag, and the sample board keeps the design's logic under `app/sample/`. |
 | Branch | `claude/logic-rewrite-agreement`, from main `2496914f`. |
-| Files | Moved: `app/ui/legacy/Project-Agreement.logic.ts` to `app/sample/agreement-design.ts` (61,075 B to 61,929 B: the header, the `sampleAgreement(shell)` factory, and three owner-name literals read from the registry). Edited: `app/sample/screen.tsx`, `tools/port/port.mjs` (`REWRITTEN`), `app/pages/project/agreement/bag.ts` (a comment only), tests `rewritten-logic`, `kit-design`, `shell-bag`, `sample-addresses`, `signin-logic`. Regenerated: `docs/tasks/A1b-port-report.md` (`npm run port`). |
+| Files | Moved: `app/ui/legacy/Project-Agreement.logic.ts` to `app/sample/agreement-design.ts` (61,075 B to 61,929 B: the header, the `sampleAgreement(shell)` factory, and three owner-name literals read from the registry). Edited: `app/sample/screen.tsx`, `tools/port/port.mjs` (`REWRITTEN`), `app/pages/project/agreement/bag.ts` (a comment only), tests `rewritten-logic`, `kit-design`, `shell-bag`, `sample-addresses` (also: its design-link scan now reads `app/sample/*-design.ts`, so Production's, Settings' and this board's sample logic stay scanned; A36b had dropped Production from it), `signin-logic`. Regenerated: `docs/tasks/A1b-port-report.md` (`npm run port`). |
 | Migration | None. |
 | Effort | Not measured |
 | Wall clock | Not measured |
@@ -29,14 +29,18 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - `npm run port:check`: 129 generated files match. The port report goes from 29 to 28 `@ts-nocheck` files, and legacy from 28 to 27.
 - `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass.
 - `npm run sample:build` and `npm run sample:smoke`: 798/798 design links.
-- Pixel gate, canvas checks (popup pictures, check 8), end-to-end: CI (see the change note).
+- CI on `92277375`: 12 passed, 4 skipped (integration, stack and OpenTofu, by the changed-files rule). Pixel gate: `page-agreement-1440x900` and `page-agreement-390x844` 0 different pixels; `customer-link-agreement-1041-390x844` 0. Canvas checks on Project-Agreement (owner, depth top): checks 3 to 10 passed, check 8 (every popup closes on Esc, Close and an outside press) among them, 95 presses and 50 popups; checks 1 and 2 (design detectors) skipped, as on main. End-to-end and the sample build smoke passed.
+- After the records commit (the link-scan widening): `npx vitest run tests/unit/sample-addresses.test.ts` 7 passed; CI on the new head, see the PR.
 
 ## Exit lines
 - None touched: no route, rule, money, clock or document changed. F.8 $0 new spend: passed (nothing paid added).
 
+## Agents
+- The lane built it directly (a move of one file and test re-points; no builder, checker or scribe). One reviewer round: pass, no blocker or should-fix; one NIT (the draft host), already an open item.
+
 ## Gates
 - Advisor plan gate (2026-12-13): go. The live side is a comment-only change, the PRs are stacked (Document from Agreement's head), and the sample logic is moved, not rewritten (A36b's open item, carried).
-- Advisor done gate: see the change note.
+- Advisor done gate (2026-12-14): go, with this records commit: the CI and canvas numbers above, the agents line, and the design-link scan widened to `app/sample/*-design.ts`. No "screen done" claim: the A33 open items stay.
 
 ## Decisions (2026-12-13, lane, "just do recommended")
 - `REWRITTEN` value `logic-rewrite-agreement` (the task's name, as A36b used its own).

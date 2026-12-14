@@ -112,6 +112,8 @@ describe("sample test build addresses", () => {
       ...readdirSync(path.join(ROOT, "app/ui/generated")).filter((f) => f.endsWith(".tsx")).map((f) => `app/ui/generated/${f}`),
       ...["_shell", "_panels"].flatMap((d) => readdirSync(path.join(ROOT, "app/ui/generated", d)).map((f) => `app/ui/generated/${d}/${f}`)),
       ...readdirSync(path.join(ROOT, "app/ui/legacy")).map((f) => `app/ui/legacy/${f}`),
+      // The design logic of boards whose live page was rewritten (tools/port REWRITTEN) lives on in the sample build.
+      ...readdirSync(path.join(ROOT, "app/sample")).filter((f) => f.endsWith("-design.ts")).map((f) => `app/sample/${f}`),
     ];
     const links = new Set<string>();
     for (const s of sources) {

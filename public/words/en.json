@@ -7809,5 +7809,8 @@
  "app.property-add-a-section": "Add a section",
  "app.property-status": "Status:",
  "app.property-no-structures-yet": "No structures yet.",
- "app.property-loading-the-property": "Loading the property."
+ "app.property-loading-the-property": "Loading the property.",
+ "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
+ "app.x-lines-confirmed": "{1} lines confirmed.",
+ "app.x-line-confirmed": "{1} line confirmed."
 }

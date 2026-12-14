@@ -254,7 +254,8 @@ export function noticeRowSend(c: Pick<Ctx, "page" | "a" | "gc" | "act" | "online
     sendOn,
     send: () => c.act.openSend("cancellation_notice"),
     sendAria: t("Send the door-to-door notice of cancellation"),
-    sent: latest && !c.gc ? tp("Last sent on its own: to {1}, {2}", latest.contactName, statusText(latest).toLowerCase()) : "",
+    // Only a delivery that was sent says "sent"; any other state is said as the log says it.
+    sent: !latest || c.gc ? "" : latest.status === "sent" ? tp("Notice sent on its own to {1}", latest.contactName) : tp("Notice send to {1}: {2}", latest.contactName, statusText(latest).toLowerCase()),
   };
 }
 

@@ -257,7 +257,7 @@ export function deliveryRecheck(i: RecheckInput): RecheckResult {
 export function linkExpiryDay(i: { readonly validUntil: IsoDay | null; readonly enteredDay: IsoDay | null; readonly today: IsoDay; readonly purpose: DeliveryPurpose }): Maybe<IsoDay> {
   for (const d of [i.validUntil, i.enteredDay, i.today]) if (d !== null && !isIsoDay(d)) throw new RangeError("Days are YYYY-MM-DD");
   if (i.enteredDay !== null && i.enteredDay < i.today) return unknown("the link expiry day is before today");
-  if (i.purpose === "executed_copy" || isNoticePurpose(i.purpose) || isMoneyPurpose(i.purpose) || isT15Purpose(i.purpose)) return i.enteredDay === null ? unknown("enter a link expiry day for the executed copy (no default lifetime)") : known(i.enteredDay);
+  if (i.purpose === "executed_copy" || isNoticePurpose(i.purpose) || isMoneyPurpose(i.purpose) || isT15Purpose(i.purpose)) return i.enteredDay === null ? unknown(`enter a link expiry day for the ${isNoticePurpose(i.purpose) ? "notice" : "executed copy"} (no default lifetime)`) : known(i.enteredDay);
   if (i.validUntil === null) return i.enteredDay === null ? unknown("valid-until is not set (CLK-10): enter a link expiry day") : known(i.enteredDay);
   if (i.validUntil < i.today) return unknown("the quote's valid-until day has passed");
   if (i.enteredDay === null) return known(i.validUntil);

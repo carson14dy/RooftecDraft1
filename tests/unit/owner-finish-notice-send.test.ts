@@ -72,8 +72,12 @@ describe("the notice row's Send", () => {
 
   it("says how the latest send of the notice stands", () => {
     const r = rows(bagOf(data(read({}, agreement()), [delivery(1, { status: "sent" }), delivery(2, { status: "suppressed", created: { userId: "u1", name: "Wren Tester", at: "2026-12-11T10:00:00Z" } })])));
-    expect(r[1]!.sent).toBe("Last sent on its own: to Wren Example, suppressed: no reason recorded");
+    expect(r[1]!.sent).toBe("Notice send to Wren Example: suppressed: no reason recorded");
     expect(r[0]!.sent).toBe("");
+    // Only a send that happened says "sent".
+    const sent = rows(bagOf(data(read({}, agreement()), [delivery(1, { status: "sent" })])));
+    expect(sent[1]!.sent).toBe("Notice sent on its own to Wren Example");
+    expect(rows(bagOf(data(read({}, agreement()), [delivery(1, { status: "queued" })])))[1]!.sent).not.toMatch(/sent/i);
   });
 
   it("lists the notice delivery in the log with its own name", () => {

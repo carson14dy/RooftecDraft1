@@ -235,12 +235,17 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
       restoreProduct: (id) => setAsk({ kind: "restore", id }),
       retire: (id) => {
         const r = rowOf(id);
-        if (!r?.p || busy.current || !navigator.onLine) return;
+        if (!r?.p || busy.current) return;
+        if (!navigator.onLine) return say(tp("{1} needs a connection. Nothing was saved.", t("Retiring a product")));
         busy.current = true;
         void Promise.resolve(retireProduct(fetch, gateRef.current, { id: r.p.id, revision: r.p.revision }))
           .then(async (d: Done) => {
             if (d.ok) await after(tp("{1} retired. Earlier prices stay in the history.", r.p!.name));
-            else say(isStale(d) ? t("This changed since you opened it. Reload to see it, then try again.") : refusalText(d));
+            else if (isStale(d)) {
+              // The list is read again, so the next press carries the product's new revision.
+              await fresh();
+              say(t("This changed since you opened it. The list is up to date now; try again."));
+            } else say(refusalText(d));
           })
           .finally(() => {
             busy.current = false;

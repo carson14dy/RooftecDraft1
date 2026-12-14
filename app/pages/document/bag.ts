@@ -86,9 +86,9 @@ export function sendDrawn(role: MemberRole, doc: Pick<DocumentBody, "kind" | "st
   return /^(quote|agreement|cancellation_notice)$/.test(doc.kind) || (seat === "owner" && /^(invoice|receipt|credit_memo|certificate|warranty)$/.test(doc.kind));
 }
 
-/** The job tab whose send sheet sends each kind, through the delivery engine (server/deliveries.ts): the Quote tab sends a quote, the Agreement tab an agreement and a change order,
- * the Payments tab an invoice, a receipt and a credit memo. */
-const SEND_TAB: Readonly<Record<string, string>> = { quote: "quote", agreement: "agreement", change_order: "agreement", invoice: "payments", receipt: "payments", credit_memo: "payments" };
+/** The job tab whose send sheet sends each kind, through the delivery engine (server/deliveries.ts): the Quote tab sends a quote, the Agreement tab an agreement,
+ * the Payments tab an invoice, a receipt and a credit memo. A change order has no send sheet on any tab (the Agreement tab sends an agreement or a reminder only), so it is held. */
+const SEND_TAB: Readonly<Record<string, string>> = { quote: "quote", agreement: "agreement", invoice: "payments", receipt: "payments", credit_memo: "payments" };
 
 /** Where a press of Send by email / by text goes: the job tab that sends this kind, or the true sentence for a kind nothing sends yet. */
 export function sendRoute(doc: Pick<DocumentBody, "kind" | "projectId">): { href: string } | { held: string } {

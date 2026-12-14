@@ -4,7 +4,7 @@ Brief: [docs/briefs/owner-reach-retire-send.md](../briefs/owner-reach-retire-sen
 
 ### Scope
 - Pricebook (`app/pages/pricebook/`): Retire calls `PATCH /api/pricebook/products/:id` with `{ active: false, revision }`, reloads the list and shows the toast; the server's refusal sentence shows as the other writes' do.
-- Document (`app/pages/document/`): Send by email / by text goes to the job tab that sends the kind through `server/deliveries.ts` (`sendRoute`): quote to Quote, agreement and change order to Agreement, invoice, receipt and credit memo to Payments. Certificate, warranty, a standalone cancellation notice, any other kind, and a document on no job are held with a true sentence ending "Nothing was sent." `sendDrawn` (who sees the buttons) is unchanged. No server change, no message or link built on the page.
+- Document (`app/pages/document/`): Send by email / by text goes to the job tab that sends the kind through `server/deliveries.ts` (`sendRoute`): quote to Quote, agreement to Agreement, invoice, receipt and credit memo to Payments. Certificate, warranty, change order (no tab sends one), a standalone cancellation notice, any other kind, and a document on no job are held with a true sentence ending "Nothing was sent." `sendDrawn` (who sees the buttons) is unchanged. No server change, no message or link built on the page.
 - Words: five rows in English and Spanish.
 
 ### Decisions

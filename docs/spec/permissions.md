@@ -141,6 +141,12 @@ An answer that carries a customer amount also needs the person's Customer amount
 - **Sign-in.** Email and password, or a magic link.
 - **Verification.** Stronger verification for Owner/Admin.
 - **Sessions.** Server sessions can be revoked, and the crew mobile session lasts longer.
+- **Owner-only mode** (Carson, 2026-12-14: "a private app for just me as the owner"). Set by `ROOFTEC_OWNER_ONLY`, which is on unless it is `off` ([constants.md](constants.md), dated note).
+  - **Sign-in.** Only the company's Owner creates a session. Any other member with the right password sees "Access ended" (sign-in answers 403 `OWNER_ONLY`). An existing session of another member is answered 401 `owner_only` at its next request.
+  - **Refused.** Adding people (`POST /api/members`), adding companies (`POST /api/companies`), and switching to a company where the person is not the Owner.
+  - **Still works.** View as stays the Owner's preview.
+  - **Turning it off.** Every rule above returns as written when the mode is off. Carson, 2026-12-14: build with the recommended option; he may change it later.
+- **Recovery** (open item 1, in part). `node server/cli.js reset-password --email …`, run on the server, prints a one-time set-password token valid 24 hours. A new token cancels the earlier ones, and using it ends every session of that account. No email provider is needed. Carson, 2026-12-14: build with the recommended option; he may change it later.
 
 ## Tests
 

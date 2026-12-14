@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { DEV_LEGAL_SEED } from "@rooftec/domain";
 import { createRequestHandler } from "@react-router/express";
 import express from "express";
@@ -6,7 +8,7 @@ import { RouterContextProvider } from "react-router";
 
 import { viewerSource } from "../app/lib/viewer";
 
-import { authOptionsFromEnv, createAuth, inviteUser } from "./auth";
+import { authOptionsFromEnv, createAuth, INVITE_TTL_MS, inviteUser } from "./auth";
 import { type BackupOutcome, holdSnapshot, markDurable, startBackupRun } from "./backups";
 import { createPool, getOwnerPool } from "./db";
 import { ownerReadsAllCompanies } from "./owner-reach";
@@ -137,6 +139,27 @@ export async function bootstrapOwner(input: { company: string; email: string; na
   } finally {
     client.release();
   }
+}
+
+/**
+ * The Owner's password recovery (server/cli.js reset-password): a fresh one-time set-password token for an account that exists. The
+ * user's earlier outstanding reset tokens are deleted first, so only the newest works. Using it sets the password and ends that
+ * user's sessions (revokeSessionsOnPasswordReset). It runs on the owner pool, like bootstrapOwner, and sends no email.
+ */
+export async function resetPassword(input: { email: string }) {
+  const pool = getOwnerPool();
+  if (!pool) throw new Error("Set DATABASE_URL first.");
+  await migrate(pool);
+  const auth = createAuth(pool, authOptionsFromEnv());
+  const ctx = await auth.$context;
+  const found = await ctx.internalAdapter.findUserByEmail(input.email.trim().toLowerCase());
+  if (!found?.user) throw new Error(`No account has the email ${input.email.trim()}.`);
+  const userId = found.user.id;
+  await pool.query("delete from auth_verification where identifier like 'reset-password:%' and value = $1", [userId]);
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+  await ctx.internalAdapter.createVerificationValue({ identifier: `reset-password:${token}`, value: userId, expiresAt });
+  return { userId, setPasswordToken: token, expiresAt };
 }
 
 /** A database name on the same server as DATABASE_URL, or a full connection URL, as a URL. */

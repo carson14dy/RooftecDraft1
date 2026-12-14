@@ -4,7 +4,7 @@ import type pg from "pg";
 
 import { DEFAULT_LANGUAGE, FIRST_TEAM, type Language, checkName, sameName } from "../app/lib/people";
 import type { CompanyChoice, RevenueSwitch, TeamChoice, ViewerRecord } from "../app/lib/viewer";
-import type { Auth } from "./auth";
+import { type Auth, isOwnerOnly, OWNER_ONLY_MESSAGE, ownsCompany } from "./auth";
 import { type Action, HttpError, type Role } from "./authorize";
 import { type Handler, headersOf, idParam, revision, staleOrMissing } from "./http";
 import { revenueSwitches, revenueTotalsOn } from "./visibility";
@@ -176,6 +176,7 @@ export function registerPeopleRoutes(api: express.Router, route: Route, deps: { 
   }));
   // Adds a company and switches this session to it ("You switch to it right away. It starts empty."). Owner/Admin only.
   api.post("/companies", route("company.configure", async (req, a, c) => {
+    if (isOwnerOnly(auth)) throw new HttpError(403, "owner_only", "Rooftec is private to its Owner for now: adding companies is off.");
     const name = nameFrom(req.body, "company");
     const sessionId = await sessionIdOf(auth, req);
     await refuseDuplicateCompany(c, name, null);
@@ -209,10 +210,12 @@ export function registerPeopleRoutes(api: express.Router, route: Route, deps: { 
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "company", a.companyId);
   }));
   // Moves this session to another company the person belongs to. Anyone's own companies; nobody else's (404).
-  api.post("/companies/:id/switch", route("company.read", async (req, _a, c) => {
+  api.post("/companies/:id/switch", route("company.read", async (req, a, c) => {
     const id = idParam(req);
     const { rows } = await c.query("select 1 from my_companies() where id = $1", [id]);
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    // Owner-only mode: a company where the person is not the Owner would end the session's access, so it is refused.
+    if (isOwnerOnly(auth) && !(await ownsCompany(auth, a.userId, id))) throw new HttpError(403, "owner_only", OWNER_ONLY_MESSAGE);
     await setActiveCompany(auth, await sessionIdOf(auth, req), id);
     return { body: { id, switched: true } };
   }));

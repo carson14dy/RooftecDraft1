@@ -20,6 +20,13 @@ The one versioned table of rates, thresholds, clocks and settings (B8). Every mi
 
 **Canvass storm walk list, dated note (A42a-2, 2026-12-10).** A42a-2 adds the CNV-1 to CNV-10 rows below and their machine-readable lines. They are Storm Atlas's numbers (Carson's own app, storm_leads.py), marked Provisional for Carson to confirm; the score code reads them from CONSTANTS. No other value and no version change (the version stays 0.6); the block's hash pins in `tests/unit/a1a-records.test.ts` and `tests/unit/access.test.ts` move with these lines, as they did for PHO-6.
 
+**Owner-only mode, dated note (2026-12-14).** 2026-12-14, Carson: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything ... dont focus on other roles." This is a deployment setting, not a rate. It lives in the server's environment as `ROOFTEC_OWNER_ONLY`:
+- `on`, or unset: only the company's Owner signs in or keeps a session. The mode fails closed.
+- `off`: every member signs in as before.
+- Any other value stops the server at start.
+
+Under the mode, adding people and adding companies are refused, and View as stays the Owner's preview of the roles. Carson, 2026-12-14: build with the recommended option; he may change it later. No row, machine-readable line or version change comes with this note: the version stays 0.6, and the hash pins do not move.
+
 ## Statuses
 
 | Status | Meaning |

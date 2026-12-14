@@ -1,6 +1,6 @@
 // The Closeout page's bag (A37 screen): every value the generated page (app/ui/generated/_pages/Project-Closeout.tsx, PageBody and PageAfter, and the project frame it draws
 // first) reads, from the job's own closeout read. Pure: no I/O, no clock of its own, no design logic and no sample data. The meaning of each key follows the design's logic
-// (app/ui/legacy/Project-Closeout.logic.ts, pageVals), read and not imported. On A35a's pattern (app/pages/project/materials/bag.ts):
+// (once app/ui/legacy/Project-Closeout.logic.ts, now the sample board's app/sample/closeout-design.ts, pageVals), read and not imported. On A35a's pattern (app/pages/project/materials/bag.ts):
 //   * What the server says is what shows: the close gate's reasons are the server's own list (`closeAllowed`), by code; the money figure shows only when the server sent
 //     `money` (the Owner or an Admin); the seller line (W52) only when the server sent `commission.hasSeller`. A fact the server did not send reads "unknown".
 //   * Controls are gated by the role and by the server's permission for the call each makes (closeout.manage: the Owner, Admins and the General contractor; closeout.paperwork

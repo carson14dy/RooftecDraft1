@@ -264,7 +264,7 @@ describe("the module stays clean", () => {
 
 describe("the port tool's rewritten list", () => {
   it("names SignIn, cites A24, and its legacy logic is gone", () => {
-    expect(REWRITTEN).toEqual({ SignIn: "A24", Settings: "A50b", "Project-Production": "A36b", "Project-Agreement": "logic-rewrite-agreement", Document: "logic-rewrite-document", "Survey2-Project": "logic-move-overview-lead-measure", "Project-Lead": "logic-move-overview-lead-measure", "Project-Measure": "logic-move-overview-lead-measure" });
+    expect(REWRITTEN).toEqual({ SignIn: "A24", Settings: "A50b", "Project-Production": "A36b", "Project-Agreement": "logic-rewrite-agreement", Document: "logic-rewrite-document", "Survey2-Project": "logic-move-overview-lead-measure", "Project-Lead": "logic-move-overview-lead-measure", "Project-Measure": "logic-move-overview-lead-measure", "Project-Materials": "logic-move-materials-closeout", "Project-Closeout": "logic-move-materials-closeout" });
     expect(existsSync("app/ui/legacy/SignIn.logic.ts")).toBe(false);
   });
 });

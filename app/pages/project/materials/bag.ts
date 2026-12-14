@@ -1,6 +1,6 @@
 // The Materials page's bag (A35a, part 1: the read-only page): every value the generated page (app/ui/generated/_pages/Project-Materials.tsx,
 // PageBody and PageAfter, and the project frame it draws first) reads, from the job's own orders. Pure: no I/O, no clock of its own, no design
-// logic and no sample data. The meaning of each key follows the design's logic (app/ui/legacy/Project-Materials.logic.ts, pageVals), read and not
+// logic and no sample data. The meaning of each key follows the design's logic (once app/ui/legacy/Project-Materials.logic.ts, now the sample board's app/sample/materials-design.ts, pageVals), read and not
 // imported. On A28's pattern (app/pages/project/overview/bag.ts):
 //   * One order per job is the design's; the engine has the execution order, change-order orders and reorder orders (the brief's fold rule).
 //     The Order card is the execution order's. Change-order lines are rows of the pick list with their own tag and mode. A reorder line is no

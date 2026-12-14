@@ -8,6 +8,7 @@ import type { EventView, Figures, LineView, MaterialsBody, MaterialsData, OrderV
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
 import type { Bag } from "../../app/ui/runtime";
+import { rewrittenLogic } from "./rewritten-logic";
 
 // A35a P1: the Materials page's bag, fed the design's facts for P-1036, gives the same Order card, tiles, supplier card, timeline and Pick list
 // keys as the design's own logic (the Owner; a fresh story, then the same job part delivered and short, delivered in full, and a pickup). The
@@ -16,18 +17,18 @@ import type { Bag } from "../../app/ui/runtime";
 // neither list, so an exclusion cannot grow silently.
 type ScreenModule = { default: Screen; meta: BoardMeta };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/Project-Materials.tsx");
-const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/Project-Materials.logic.ts");
+const logics = import.meta.glob("../../app/ui/legacy/*.logic.ts");
 const read = (rel: string) => readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
 async function design(viewAs = "owner") {
   vi.resetModules();
   const s = await screens["../../app/ui/generated/Project-Materials.tsx"]!();
-  const l = await logics["../../app/ui/legacy/Project-Materials.logic.ts"]!();
+  const L = await rewrittenLogic("Project-Materials", logics);
   const registry = (await import("../../fixtures/canvas/registry")) as unknown as Record<string, any>;
   // The design reads who is viewing from the registry's store (the sample build's own switch), not from a prop.
   if (viewAs === "owner") registry.storeSet("rooftec.viewAs", null);
   else registry.viewAsSet(viewAs);
-  const host = new DcHost({ file: "Project-Materials", Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs }) });
+  const host = new DcHost({ file: "Project-Materials", Logic: withInstance(L), screen: s.default, props: boardProps(s.meta, { viewAs }) });
   const initial = { ...host.logic.state };
   /** The design's bag with some of its page state set (what was delivered, the events, the pickup or delivery choice). */
   const bagWith = (state: Bag = {}, viewAs?: string) => {

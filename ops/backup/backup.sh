@@ -235,6 +235,7 @@ if [ "$encrypted" = "yes" ]; then
   while read -r id key sha; do
     case "$key" in
       companies/*/photos/??/*) ;;
+      companies/*/areas/*/photos/??/*) ;;
       *) problems="$problems; photo $id has an unexpected key"; continue ;;
     esac
     case "$key" in *..*) problems="$problems; photo $id has an unexpected key"; continue ;; esac

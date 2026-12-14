@@ -13,7 +13,7 @@ export interface BlobStore {
   /** Writes a chunk at an offset of a partial upload, dropping anything after it. */
   writePartial(companyId: string, uploadId: string, offset: number, bytes: Buffer): Promise<void>;
   /** Checks the partial's SHA-256 and moves it into place under its hash. Returns the blob key. */
-  commitPartial(companyId: string, uploadId: string, sha256: string): Promise<string>;
+  commitPartial(companyId: string, uploadId: string, sha256: string, areaId?: string | null): Promise<string>;
   discardPartial(companyId: string, uploadId: string): Promise<void>;
   /** The stored size of a blob, or null when it is missing. */
   size(key: string): Promise<number | null>;
@@ -26,7 +26,7 @@ export interface BlobStore {
    * An upload link for exactly one original (S3 store only; the disk store has none). The company comes from the
    * session, so a link can only name that company's folder.
    */
-  uploadLink?(input: { companyId: string; sha256: string; sizeBytes: number; mime: string }): Promise<UploadLink>;
+  uploadLink?(input: { companyId: string; sha256: string; sizeBytes: number; mime: string; areaId?: string | null }): Promise<UploadLink>;
 }
 
 export interface BlobStat {
@@ -58,16 +58,20 @@ export class HashMismatchError extends Error {
 }
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const KEY = /^companies\/[0-9a-f-]{36}\/photos\/[0-9a-f]{2}\/[0-9a-f]{64}$/;
+export const KEY = /^companies\/[0-9a-f-]{36}\/(?:areas\/[0-9a-f-]{36}\/)?photos\/[0-9a-f]{2}\/[0-9a-f]{64}$/;
 
 export function checkId(kind: string, id: string): string {
   if (!UUID.test(id)) throw new Error(`blob store: ${kind} must be a UUID`);
   return id.toLowerCase();
 }
 
-/** The key an original is stored under: the company's namespace, then its SHA-256. */
-export function photoKey(companyId: string, sha256: string): string {
+/**
+ * The key an original is stored under: the company's namespace, then the area's when it is known (A60a), then its SHA-256.
+ * With no area the key is the older shape, `companies/<company>/photos/<aa>/<sha256>`.
+ */
+export function photoKey(companyId: string, sha256: string, areaId?: string | null): string {
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error("blob store: sha256 must be 64 hex characters");
-  return `companies/${checkId("company id", companyId)}/photos/${sha256.slice(0, 2)}/${sha256}`;
+  const area = areaId ? `areas/${checkId("area id", areaId)}/` : "";
+  return `companies/${checkId("company id", companyId)}/${area}photos/${sha256.slice(0, 2)}/${sha256}`;
 }
 

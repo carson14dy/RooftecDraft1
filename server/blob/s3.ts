@@ -13,7 +13,7 @@ import { type BlobStat, type BlobStore, photoKey, UnsupportedOnStoreError, type 
  * through to the server's own instance role, and an upload link is signed with that role's short-lived credentials.
  *
  *   * The phone asks the app for a link (the app has already checked the person's right, the type, PHO-3 and PHO-1).
- *   * The link is a presigned PUT for exactly one object key, `companies/<company>/photos/<aa>/<sha256>`, with the
+ *   * The link is a presigned PUT for exactly one object key, `companies/<company>/photos/<aa>/<sha256>` (`companies/<company>/areas/<area>/photos/<aa>/<sha256>` when the job has an area, A60a), with the
  *     size (content-length), the type (content-type), the SHA-256 (x-amz-checksum-sha256) and if-none-match: * among
  *     its signed headers, so the bucket refuses other bytes and never stores a second version of an original. It lasts PHO-5 (15 minutes).
  *   * Afterwards the app reads the object's size and SHA-256 from the bucket (stat) before it marks the photo synced.
@@ -129,9 +129,9 @@ export function s3Store(options: S3StoreOptions): BlobStore {
       for await (const part of read(key, { start: 0, end: Math.max(0, bytes - 1) })) chunks.push(part as Buffer);
       return Buffer.concat(chunks);
     },
-    async uploadLink({ companyId, sha256, sizeBytes, mime }): Promise<UploadLink> {
+    async uploadLink({ companyId, sha256, sizeBytes, mime, areaId }): Promise<UploadLink> {
       // The key is built here from the company the session names, never from anything the phone sent.
-      const key = photoKey(companyId, sha256);
+      const key = photoKey(companyId, sha256, areaId);
       const checksum = sha256ToBase64(sha256);
       const expiresIn = uploadLinkLifeSeconds();
       const url = await getSignedUrl(

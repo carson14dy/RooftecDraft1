@@ -25,6 +25,7 @@ const GLOBAL_TABLES: Record<string, string> = {
   city_parcel: "the City's parcel layer with the owner on record, the same for every company (A15c, migration 051); written only through city_store_parcel_page, read only through the role-limited views",
   city_source: "when each City layer was last read completely and its \"data as of\" date (A15c, migration 051); written by the refresh, read through city_store_status (Owner/Admin)",
   canvass_result: "the door results and what each does (A42a-1, migration 152), the same for every company; written only by migrations, read-only to requests",
+  data_region: "the public-data regions an area may name (A60a, migration 180), the same for every company; written only by migrations, read-only to requests",
   building_source: "each building source's release, counts and credit (MX1, migration 022); read-only to requests",
 };
 

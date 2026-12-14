@@ -136,6 +136,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     pipeline: "project", appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
     refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import", "work-day-proposals": "work_day_proposal", "change-requests": "change_request",
+    areas: "area", // A60a: its own line
     watched: "watched_address", // A41: its own line, so other lanes' edits to the lines above do not conflict with it
   };
   const hasProject = new Set<string>();
@@ -324,31 +325,37 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     expect((await w.request(w.ownerA, "POST", "/api/sources", { namespace: "synthetic.sweep", name: "Synthetic source", capabilityMode: "manual" })).status).toBe(201);
     expect((await w.request(w.ownerA, "POST", "/api/evidence", { kind: "note", capabilityMode: "manual" })).status).toBeLessThan(300);
     await w.pool.query(
-      `insert into building_index (source, source_id, occupancy, sq_feet, validation, location, footprint, release, seen_at)
-       values ('usa_structures', $1, 'Single Family', 1200, 'Manual', st_setsrid(st_makepoint(-96.7, 43.5), 4326), st_multi(st_makeenvelope(-96.70008, 43.49992, -96.69992, 43.50008, 4326)), 'synthetic', now())`,
+      `insert into building_index (region_key, source, source_id, occupancy, sq_feet, validation, location, footprint, release, seen_at)
+       values ('us-sd-sioux-falls', 'usa_structures', $1, 'Single Family', 1200, 'Manual', st_setsrid(st_makepoint(-96.7, 43.5), 4326), st_multi(st_makeenvelope(-96.70008, 43.49992, -96.69992, 43.50008, 4326)), 'synthetic', now())`,
       [randomUUID()],
+    );
+    // A60a: one invented service area (rules unknown), so the areas routes have a record to fill :id.
+    await w.pool.query(
+      `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default)
+       values ($1, 'Synthetic Sweep, MT', 'MT', 'America/Denver', -113.994, 46.872, 11.5, st_makeenvelope(-114.75, 45.95, -113.65, 48.45, 4326), false)`,
+      [w.companyA],
     );
     // A15c: one invented permit, one invented parcel (owners, a mailing address, a contractor) and a finished refresh run, so every City route has a record.
     await w.pool.query(
-      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
-       values (990001, 'SYN-B-SWEEP', 'Residential Building', 'Reshingle', 'Finaled', '1 Synthetic Ave', 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
+      `insert into city_permit (region_key, object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
+       values ('us-sd-sioux-falls', 990001, 'SYN-B-SWEEP', 'Residential Building', 'Reshingle', 'Finaled', '1 Synthetic Ave', 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
     );
     await w.pool.query(
-      `insert into city_parcel (object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)
-       values (990002, 'SYN-P-SWEEP', '1 Synthetic Ave', 'SYNTHETIC OWNER SWEEP ONE', 'SYNTHETIC OWNER SWEEP TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied', '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
+      `insert into city_parcel (region_key, object_id, parcel_id, address, owner_name1, owner_name2, own_address, own_city, own_state, own_zip, owner_occ_status, raw, data_as_of, source_line)
+       values ('us-sd-sioux-falls', 990002, 'SYN-P-SWEEP', '1 Synthetic Ave', 'SYNTHETIC OWNER SWEEP ONE', 'SYNTHETIC OWNER SWEEP TWO', '1 Example Mailing Rd', 'Samplecity', 'ZZ', '00000', 'Owner Occupied', '{}', current_date, 'City of Sioux Falls parcel layer, read synthetic')`,
     );
     // A15d: a stored permit at the job's own address (with an invented contractor), so the permit history and the lookup have a row to give each role.
     const gabesAddress = (await w.pool.query<{ a: string }>("select pr.address_line as a from project p join property pr on pr.id = p.property_id where p.id = $1", [gabes.projectId])).rows[0]!.a;
     await w.pool.query(
-      `insert into city_permit (object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
-       values (990003, 'SYN-B-SWEEP-JOB', 'Residential Building', 'Reshingle', 'Finaled', $1, 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
+      `insert into city_permit (region_key, object_id, permit_number, permit_type, work_class, status, address, contractor_name, valuation, issued_ms, finalized_ms, raw, data_as_of, source_line)
+       values ('us-sd-sioux-falls', 990003, 'SYN-B-SWEEP-JOB', 'Residential Building', 'Reshingle', 'Finaled', $1, 'SYNTHETIC ROOFING SWEEP CO', 5000, 1420502400000, 1420545600000, '{}', current_date, 'City of Sioux Falls Building Permits layer, read synthetic')`,
       [gabesAddress],
     );
     // A41: one watched address (the job's own property, started), so POST /maps/watched/:id/stop has a record to reach.
     const watched = await w.pool.query<{ id: string }>("insert into watched_address (company_id, property_id) values ($1, $2) returning id", [w.companyA, propertyId]);
     await w.pool.query("insert into watched_address_event (company_id, watched_address_id, kind) values ($1, $2, 'started')", [w.companyA, watched.rows[0]!.id]);
-    await w.pool.query("insert into city_source (layer, data_as_of, last_read_at, row_count, source_line) values ('permits', current_date, now(), 1, 'synthetic'), ('parcels', current_date, now(), 1, 'synthetic')");
-    await w.pool.query("insert into city_refresh_run (company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($1, 'permits', $2, 'done', 1, 1, 1, current_date, now())", [w.companyA, w.ownerA.userId]);
+    await w.pool.query("insert into city_source (region_key, layer, data_as_of, last_read_at, row_count, source_line) values ('us-sd-sioux-falls', 'permits', current_date, now(), 1, 'synthetic'), ('us-sd-sioux-falls', 'parcels', current_date, now(), 1, 'synthetic')");
+    await w.pool.query("insert into city_refresh_run (region_key, company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ('us-sd-sioux-falls', $1, 'permits', $2, 'done', 1, 1, 1, current_date, now())", [w.companyA, w.ownerA.userId]);
     await w.pool.query("insert into city_export_upload (company_id, uploaded_by, file_sha256, rows_in_file, matched, unmatched, has_contractor_column) values ($1, $2, repeat('a', 64), 1, 1, 0, false)", [w.companyA, w.ownerA.userId]);
     // A15c: the export path too: an upload record with unmatched rows, and the company's export lines with an invented contractor.
     await w.pool.query("insert into city_export_upload (company_id, uploaded_by, file_sha256, rows_in_file, matched, unmatched, has_contractor_column, unmatched_rows) values ($1, $2, repeat('b', 64), 2, 1, 1, true, $3::jsonb)", [w.companyA, w.ownerA.userId, JSON.stringify([{ line: 3, permitNumber: "SYN-B-NOPE", description: "A permit the store does not hold" }])]);

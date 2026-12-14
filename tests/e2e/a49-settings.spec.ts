@@ -86,7 +86,7 @@ test("the Owner reads Company, changes and restores a custom price, and sees Pay
     // The nav shows A49's six panes, A50a's panes (tests/e2e/a50-settings.spec.ts reads them) and Data and backups.
     const SIX = ["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments"];
     await page.goto("/settings");
-    await expect(page.getByRole("navigation", { name: "Settings panes" }).getByRole("button")).toHaveText([...SIX, "Data sources", "Getting ready", "Lists", "Notifications", "Storm and map data", "Words", "Your profile", "Data and backups"]);
+    await expect(page.getByRole("navigation", { name: "Settings panes" }).getByRole("button")).toHaveText([...SIX, "Data sources", "Getting ready", "Lists", "Notifications", "Storm and map data", "Areas", "Words", "Your profile", "Data and backups"]);
 
     // Every line pinned in tests/unit/design-leftovers.test.ts, and the design's two sample backup lines, never reach the DOM (hidden or not):
     // not on any of the six panes, the backup section (its three addresses), P-60 or an address of a pane that is still off.

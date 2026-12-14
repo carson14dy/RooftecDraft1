@@ -1,5 +1,7 @@
 import type pg from "pg";
 
+import { SERVICE_AREA_REGION } from "../storm/import";
+
 /**
  * The shared building index (MX1; docs/plan/map-storm-expansion.md §4.1): FEMA / ORNL USA Structures, CC BY 4.0,
  * credited "Oak Ridge National Laboratory (ORNL); Federal Emergency Management Agency (FEMA) Geospatial Response
@@ -104,7 +106,7 @@ type Fetch = typeof fetch;
  * Imports every structure in the box, page by page, then marks rows the source no longer returns as gone (they are
  * kept, so a company's link to one still resolves, but no longer drawn). Returns counts for the audit.
  */
-export async function importStructures(pool: pg.Pool, box: Box, release: string, fetchImpl: Fetch = fetch, log: (line: string) => void = () => {}) {
+export async function importStructures(pool: pg.Pool, box: Box, release: string, fetchImpl: Fetch = fetch, log: (line: string) => void = () => {}, region: string = SERVICE_AREA_REGION) {
   const started = new Date();
   let offset = 0;
   let stored = 0;
@@ -124,9 +126,9 @@ export async function importStructures(pool: pg.Pool, box: Box, release: string,
     }
     if (rows.length) {
       await pool.query(
-        `insert into building_index (source, source_id, build_id, occupancy, primary_use, secondary_use, sq_feet, image_date,
+        `insert into building_index (region_key, source, source_id, build_id, occupancy, primary_use, secondary_use, sq_feet, image_date,
                                      production_date, validation, location, footprint, release, seen_at, gone_at)
-         select 'usa_structures', r.source_id, r.build_id, r.occupancy, r.primary_use, r.secondary_use, r.sq_feet, r.image_date,
+         select $4, 'usa_structures', r.source_id, r.build_id, r.occupancy, r.primary_use, r.secondary_use, r.sq_feet, r.image_date,
                 r.production_date, r.validation, st_setsrid(st_makepoint(r.lon, r.lat), 4326),
                 case when r.footprint is null then null
                      else st_multi(st_collectionextract(st_makevalid(st_setsrid(st_geomfromgeojson(r.footprint), 4326)), 3)) end,
@@ -134,7 +136,7 @@ export async function importStructures(pool: pg.Pool, box: Box, release: string,
          from jsonb_to_recordset($1::jsonb) as r(source_id text, build_id bigint, occupancy text, primary_use text, secondary_use text,
                                                   sq_feet integer, image_date date, production_date date, validation text,
                                                   lat double precision, lon double precision, footprint text)
-         on conflict (source, source_id) do update set build_id = excluded.build_id, occupancy = excluded.occupancy,
+         on conflict (region_key, source, source_id) do update set build_id = excluded.build_id, occupancy = excluded.occupancy,
            primary_use = excluded.primary_use, secondary_use = excluded.secondary_use, sq_feet = excluded.sq_feet,
            image_date = excluded.image_date, production_date = excluded.production_date, validation = excluded.validation,
            location = excluded.location, footprint = excluded.footprint, release = excluded.release, seen_at = excluded.seen_at,
@@ -147,6 +149,7 @@ export async function importStructures(pool: pg.Pool, box: Box, release: string,
           }))),
           release,
           started,
+          region,
         ],
       );
       stored += rows.length;
@@ -158,16 +161,16 @@ export async function importStructures(pool: pg.Pool, box: Box, release: string,
   }
   const gone = await pool.query(
     `update building_index set gone_at = now()
-     where source = 'usa_structures' and gone_at is null and seen_at < $1
+     where region_key = $6 and source = 'usa_structures' and gone_at is null and seen_at < $1
        and location && st_makeenvelope($2, $3, $4, $5, 4326)`,
-    [started, box.west, box.south, box.east, box.north],
+    [started, box.west, box.south, box.east, box.north, region],
   );
   await pool.query(
-    `insert into building_source (source, release, checked_at, ok, stored, refused, credit)
-     values ('usa_structures', $1, now(), true, $2, $3, $4)
-     on conflict (source) do update set release = excluded.release, checked_at = excluded.checked_at, ok = true, reason = null,
+    `insert into building_source (region_key, source, release, checked_at, ok, stored, refused, credit)
+     values ($5, 'usa_structures', $1, now(), true, $2, $3, $4)
+     on conflict (region_key, source) do update set release = excluded.release, checked_at = excluded.checked_at, ok = true, reason = null,
        stored = excluded.stored, refused = excluded.refused, credit = excluded.credit`,
-    [release, stored, refused, USA_STRUCTURES_CREDIT],
+    [release, stored, refused, USA_STRUCTURES_CREDIT, region],
   );
   return { stored, refused, gone: gone.rowCount ?? 0 };
 }

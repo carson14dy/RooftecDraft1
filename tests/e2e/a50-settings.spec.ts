@@ -51,9 +51,9 @@ const GATED_KEYS = [
   "settings.a-retired-value-leaves-the-pick-lists-records",
   "settings.hail-wind-and-pins",
 ];
-const PANE_NAV = ["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data sources", "Getting ready", "Lists", "Notifications", "Storm and map data", "Words", "Your profile", "Data and backups"];
-const PANE_ADDRESSES = ["company", "roles", "rates", "paperwork", "documents", "payments", "sources", "ready", "lists", "notices", "storm", "words", "profile", "st-backup"];
-const ADDRESSES = ["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data", "sources", "website", "ready", "lists", "notices", "storm", "words", "profile", "access", "nonsense"];
+const PANE_NAV = ["Company", "Roles and visibility", "Rates and settings", "Paperwork rules", "Documents and numbering", "Payments", "Data sources", "Getting ready", "Lists", "Notifications", "Storm and map data", "Areas", "Words", "Your profile", "Data and backups"];
+const PANE_ADDRESSES = ["company", "roles", "rates", "paperwork", "documents", "payments", "sources", "ready", "lists", "notices", "storm", "areas", "words", "profile", "st-backup"];
+const ADDRESSES = ["company", "roles", "rates", "paperwork", "documents", "payments", "st-backup", "data", "sources", "website", "ready", "lists", "notices", "storm", "areas", "words", "profile", "access", "nonsense"];
 
 async function signedIn(browser: Browser, baseURL: string, owner: APIRequestContext | null, role: "owner" | "estimator" | "project_manager", n: number) {
   const stamp = `${Date.now()}-${n}`;

@@ -48,9 +48,9 @@ describe.skipIf(!hasDatabase)("A41: the watched ring and the storm-day notice", 
   const hail = async (day: string, dLat: number, inches: number | null) => {
     seq += 1;
     await w.pool.query(
-      `insert into storm_report (source, source_key, kind, occurred_at, magnitude, unit, location, preliminary, office)
-       values ('spc_daily', $1, 'hail', $2, $3, 'in', st_setsrid(st_makepoint($4, $5), 4326)::geography, true, 'FSD')
-       on conflict (source_key) do nothing`,
+      `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary, office)
+       values ('us-sd-sioux-falls', 'spc_daily', $1, 'hail', $2, $3, 'in', st_setsrid(st_makepoint($4, $5), 4326)::geography, true, 'FSD')
+       on conflict (region_key, source_key) do nothing`,
       [`spc_daily:a41:${day}:${seq}`, AT(day), inches, LON, LAT + dLat],
     );
   };

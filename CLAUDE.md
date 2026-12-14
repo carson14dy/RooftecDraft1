@@ -113,7 +113,7 @@ npm is the package manager. Node 26 LTS (`.nvmrc`); 24 also works.
 | Production build, then serve it | `npm run build`, then `npm start` |
 | Secret scan of every tracked file (the hook scans staged files) | `npm run secrets:check` |
 | Apply database migrations (the server also runs them at start) | `npm run db:migrate` |
-| Create the first company and its Owner/Admin (prints a one-time set-password token) | `node server/cli.js bootstrap --company "…" --email … --name "…"` |
+| Create the first company and its Owner/Admin (prints a one-time set-password token) | `node server/cli.js bootstrap --company "…" --email … --name "…"`; optional `--area "…" --area-state … --area-time-zone … --area-centre lon,lat --area-zoom … --area-box w,s,e,n` |
 | Nightly backup and restore drill, on the server (runbook: ops/backup/README.md) | `sudo systemctl start rooftec-backup`; `ops/backup/restore-check.sh <backup>.sha256` |
 | Licence list and copyleft check (W9) | `npm run licenses` writes THIRD_PARTY_NOTICES.md; `npm run licenses:check` verifies it |
 | Constants from docs/spec/constants.md into code | `npm run constants`; `npm run constants:check` verifies |

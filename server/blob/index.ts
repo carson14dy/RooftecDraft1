@@ -45,7 +45,7 @@ export function localDiskStore(root: string): BlobStore {
         await handle.close();
       }
     },
-    async commitPartial(companyId, id, sha256) {
+    async commitPartial(companyId, id, sha256, areaId) {
       const file = partial(companyId, id);
       const hash = createHash("sha256");
       await new Promise<void>((resolve, reject) => {
@@ -56,7 +56,7 @@ export function localDiskStore(root: string): BlobStore {
       });
       const actual = hash.digest("hex");
       if (actual !== sha256) throw new HashMismatchError(sha256, actual);
-      const key = photoKey(companyId, sha256);
+      const key = photoKey(companyId, sha256, areaId);
       const target = keyPath(key);
       if ((await stat(target).catch(() => null))?.isFile()) {
         await rm(file, { force: true }); // the same bytes are already stored: never overwrite an original

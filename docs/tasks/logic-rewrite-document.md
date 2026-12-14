@@ -31,8 +31,15 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - `npm run sample:build` and `npm run sample:smoke`: 798/798 design links.
 - Pixel gate, canvas checks, end-to-end: CI (see the PR).
 
+## Review
+- Reviewer (one round, on `948a9d6f`): pass, no blocker or should-fix. It confirmed the `PAGE:LOGIC` block's sha256 is unchanged, that `_shell.logic` and `_docs.logic` load into one module registry in the sample frame and in the tests (so the docs logic reads the `PAGE` that `sampleDocument` sets), and that `screen.tsx` imports `DocsModule` as a type only. One NIT: the draft host, already an open item.
+- The branch then merged the Agreement head (`6c611897`), which widens the design-link scan in `sample-addresses` to `app/sample/*-design.ts`, so `document-design.ts` is scanned too.
+
 ## Exit lines
 - None touched. F.8 $0 new spend: passed.
+
+## Agents
+- The lane built it directly; one reviewer round. No builder, checker or scribe.
 
 ## Decisions (2026-12-13, lane, "just do recommended")
 - `REWRITTEN` value `logic-rewrite-document`.

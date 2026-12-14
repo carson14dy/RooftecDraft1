@@ -19,7 +19,7 @@ import { type Actions, type HeldWhy, NO_SHEET, usd, NO_UI, parseHash, pricebookB
 import { usePricebookData } from "./data";
 import { confirmEnd, confirmImport, NO_IMPORT, previewImport, type ImportState } from "./import";
 import { TARP_LABEL, tarpOf } from "./tabs";
-import { addProduct, addSupplier, dollarsOf, editProduct, editSupplier, enterPrice, flagProduct, isStale, pitchOf, refusalText, restoreProduct, restoreRate, setRate, setStanding, type Done, type Gate } from "./writes";
+import { addProduct, addSupplier, dollarsOf, editProduct, editSupplier, enterPrice, flagProduct, isStale, pitchOf, refusalText, restoreProduct, restoreRate, retireProduct, setRate, setStanding, type Done, type Gate } from "./writes";
 import { t, tp } from "./words";
 import { StatusLine } from "../../ui/StatusLine";
 
@@ -233,6 +233,24 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
           });
       },
       restoreProduct: (id) => setAsk({ kind: "restore", id }),
+      retire: (id) => {
+        const r = rowOf(id);
+        if (!r?.p || busy.current) return;
+        if (!navigator.onLine) return say(tp("{1} needs a connection. Nothing was saved.", t("Retiring a product")));
+        busy.current = true;
+        void Promise.resolve(retireProduct(fetch, gateRef.current, { id: r.p.id, revision: r.p.revision }))
+          .then(async (d: Done) => {
+            if (d.ok) await after(tp("{1} retired. Earlier prices stay in the history.", r.p!.name));
+            else if (isStale(d)) {
+              // The list is read again, so the next press carries the product's new revision.
+              await fresh();
+              say(t("This changed since you opened it. The list is up to date now; try again."));
+            } else say(refusalText(d));
+          })
+          .finally(() => {
+            busy.current = false;
+          });
+      },
       flag: (kind) => {
         setAskText("");
         setAskErr("");

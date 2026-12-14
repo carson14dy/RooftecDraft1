@@ -21,6 +21,7 @@ import { localStore } from "../../app/shell/popups/state";
 import { popupValues } from "../../app/shell/popups/values";
 import { viewerFrom, type Viewer } from "../../app/lib/viewer";
 import { NO_PEOPLE, viewerRecord } from "../support/viewer-record";
+import { boardLogic } from "./rewritten-logic";
 
 type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageBody?: Screen; PageAfter?: Screen };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/*.tsx");
@@ -34,8 +35,8 @@ const SLOW_MS = 30_000;
 async function load(name: string) {
   vi.resetModules();
   const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
-  const l = await logics[`../../app/ui/legacy/${name}.logic.ts`]!();
-  return { s, L: l.default };
+  // A board whose logic was rewritten (tools/port REWRITTEN) mounts the sample build's module (./rewritten-logic.ts).
+  return { s, L: await boardLogic(name, logics) };
 }
 
 /** The logic with `patch` merged into its first state (the design's names). */

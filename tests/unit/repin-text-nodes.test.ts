@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { withInstance } from "../../app/sample/office";
 import { DcHost, boardProps, type BoardMeta, type LogicClass, type Screen } from "../../app/ui/dc";
-import { rewrittenLogic } from "./rewritten-logic";
+import { boardLogic } from "./rewritten-logic";
 
 // A25a re-pin rule: a text hole replaces a WHOLE text node, all the text between two element boundaries, never part of one.
 // A hole next to literal text in the same run renders as several text nodes, and Chromium shapes the glyphs across them differently: the
@@ -177,7 +177,7 @@ describe.each(BOARDS)("every text hole in the $file board is one whole text node
     const screens = import.meta.glob<{ default: Screen; meta: BoardMeta }>("../../app/ui/generated/*.tsx");
     const logics = import.meta.glob<{ default: LogicClass }>("../../app/ui/legacy/*.logic.ts");
     const s = await screens[`../../app/ui/generated/${B.file}.tsx`]!();
-    const l = B.file === "Project-Production" ? { default: await rewrittenLogic(B.file, logics) } : await logics[`../../app/ui/legacy/${B.file}.logic.ts`]!();
+    const l = { default: await boardLogic(B.file, logics) };
     const html = renderToString(createElement(DcHost, { file: B.file, Logic: withInstance(l.default), screen: s.default, props: boardProps(s.meta, { viewAs: "owner" }) }));
     const lone = (run: string) => `><span class="sc-interp">${run}</span><`;
     for (const run of B.lone) expect(html, run).toContain(lone(run));

@@ -1,6 +1,6 @@
 // Customers (A45): the values the generated TeamHub-Customers board's and CustomerDrawer board's Page(v) and PageAfter(v) read, built from the
 // server's own answers (GET /customers and GET /customers/:id). A pure builder: no request, no hook, no DOM, no clock. The route fetches the data
-// and supplies the actions; the sample build keeps drawing from app/ui/legacy/TeamHub-Customers.logic.ts and CustomerDrawer.logic.ts, and nothing
+// and supplies the actions; the sample build keeps drawing from app/sample/teamhub-customers-design.ts and customer-drawer-design.ts (once app/ui/legacy/), and nothing
 // here reads those files' sample rows. Key names and item shapes follow their pageVals (copied here, not imported); the panel's are in panel.ts;
 // tests/unit/customers-parity.test.ts keeps them from drifting.
 //

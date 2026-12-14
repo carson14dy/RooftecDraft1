@@ -17,7 +17,7 @@ import { NAV_OF } from "../../app/shell/links";
 import { viewerFrom } from "../../app/lib/viewer";
 import { SampleOffice, sampleFrameInput, withInstance } from "../../app/sample/office";
 import { viewerRecord } from "../support/viewer-record";
-import { rewrittenLogic } from "./rewritten-logic";
+import { boardLogic } from "./rewritten-logic";
 
 type ScreenModule = { default: Screen; meta: BoardMeta; Page?: Screen; PageBody?: Screen; PageAfter?: Screen };
 const screens = import.meta.glob<ScreenModule>("../../app/ui/generated/*.tsx");
@@ -40,7 +40,7 @@ async function load(name: string) {
   vi.resetModules();
   const s = await screens[`../../app/ui/generated/${name}.tsx`]!();
   // Settings' logic was rewritten (tools/port REWRITTEN, A50b): the sample build's class stands on the design's shared shell logic.
-  const L = name === "Settings" || name === "Project-Production" || name === "Project-Agreement" || name === "Document" ? await rewrittenLogic(name, logics) : (await logics[`../../app/ui/legacy/${name}.logic.ts`]!()).default;
+  const L = await boardLogic(name, logics);
   return { s, L };
 }
 

@@ -266,3 +266,37 @@ describe.skipIf(!hasDatabase)("A60a: bootstrap with and without an area", () => 
     expect((await w.pool.query("select count(*)::int as n from company")).rows[0].n).toBe(before);
   });
 });
+
+// Done gate: an ordinary new job from today's lead sheet (app/shell/lead-sheets/place.ts sends city Sioux Falls, state SD, with no point
+// for a typed or City-located address) is pinned to Sioux Falls / SD while Missoula is the default, never left unknown.
+describe.skipIf(!hasDatabase)("A60a: a job from the lead sheet's own payload", () => {
+  let w: World;
+  let sioux: string;
+  beforeAll(async () => {
+    w = await createWorld();
+    // The two areas as migration 180 leaves them for a company: Sioux Falls with the SD rules, Missoula the default with rules unknown.
+    const add = async (name: string, state: string, zone: string, box: number[], isDefault: boolean, rules: string | null) =>
+      (await w.pool.query(
+        `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default, rule_set_key)
+         values ($1, $2, $3, $4, ($5::float8 + $7::float8) / 2, ($6::float8 + $8::float8) / 2, 11.5, st_makeenvelope($5, $6, $7, $8, 4326), $9, $10) returning id`,
+        [w.companyA, name, state, zone, ...box, isDefault, rules],
+      )).rows[0].id as string;
+    sioux = await add("Sioux Falls, SD", "SD", "America/Chicago", [-97.05, 43.35, -96.45, 43.75], false, "SD");
+    await add("Missoula, MT", "MT", "America/Denver", [-114.75, 45.95, -113.65, 48.45], true, null);
+  }, 120_000);
+  afterAll(async () => {
+    await w?.close();
+  });
+
+  const pinOf = async (projectId: string) => (await w.pool.query("select area_id, rule_set_key from project where id = $1", [projectId])).rows[0];
+
+  it("a typed address (city Sioux Falls, state SD, no point) is pinned Sioux Falls / SD", async () => {
+    const { projectId } = await newProject(w, w.ownerA, "10 Synthetic Lead Sheet Ave", { state: "SD" });
+    expect(await pinOf(projectId)).toEqual({ area_id: sioux, rule_set_key: "SD" });
+  });
+
+  it("a census-geocoded address inside the Sioux Falls box is pinned Sioux Falls / SD", async () => {
+    const { projectId } = await newProject(w, w.ownerA, "11 Synthetic Lead Sheet Ave", { state: "SD", lat: 43.545, lng: -96.73 });
+    expect(await pinOf(projectId)).toEqual({ area_id: sioux, rule_set_key: "SD" });
+  });
+});

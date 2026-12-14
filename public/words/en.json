@@ -7799,5 +7799,8 @@
  "app.the-delivery-engine-has-no-way-to-send-a-cancellation-notice-so-it-is-not-sent-from-here-n": "The delivery engine has no way to send a cancellation notice, so it is not sent from here. Nothing was sent.",
  "app.this-kind-of-document-is-not-sent-from-here-nothing-was-sent": "This kind of document is not sent from here. Nothing was sent.",
  "app.this-changed-since-you-opened-it-the-list-is-up-to-date-now-try-again": "This changed since you opened it. The list is up to date now; try again.",
- "app.retiring-a-product": "Retiring a product"
+ "app.retiring-a-product": "Retiring a product",
+ "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
+ "app.x-lines-confirmed": "{1} lines confirmed.",
+ "app.x-line-confirmed": "{1} line confirmed."
 }

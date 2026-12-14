@@ -472,6 +472,7 @@ Open items (for Carson unless noted):
 - **Review figures (Carson):** confirm the five exit-review figures and "passed / not passed" (the design's sheet).
 - **Baseline needs all five numbers (Carson):** as the design's sheet does; a measure not taken would be typed as 0.
 - **Certificate and warranty (Carson):** a fix line names the job's quote, agreement, change order, cancellation notice or execution record; whether the certificate and the warranty count is open.
+  **Carson, 2026-12-14: build with the recommended option; he may change it later.** Built: the completion certificate and the warranty count (`SIGNED_DOCUMENT_KINDS`, `packages/domain/src/reports.ts`), so a fix line may name them and the Reports fix sheet offers them. Closed ([change note](../changes/2026-12-14-owner-open-fix-kinds.md)).
 - **Voided versions (Carson):** a voided quote or change-order version is not on the job's document list, so a fix against it is refused; a voided agreement's paper is listed, so a fix against it is taken. The rule follows the list.
 - **Purge (Carson):** a job with a fix line can never be deleted for good, as a job with a cost entry cannot.
 - **The Reports board (screen):** the fix log, the baseline and the review results draw and write since PR 187.
@@ -536,3 +537,8 @@ Open items (for Carson unless noted):
 3. **A cancellation notice on its own stays held:** the engine has no delivery purpose for it (it travels with the agreement). The press says so.
 4. **Pricebook Retire.** Carson, 2026-12-14: build with the recommended option; he may change it later. Retire sends `active: false` with the product's revision to the existing product route; a retired product is brought back with the Edit sheet's active switch (the page draws no Restore).
 5. **Spanish wording (Carson):** the five new rows' Spanish (the Closeout tab is "Cierre" in one of them) is the builder's wording; a native read is welcome.
+
+## Owner reach: Roof Layer Studio import (2026-12-14)
+
+1. **Where the studio import lives** (`docs/plan/a51-inventory.md` question 1: a control on the Measure tab, or a page of its own inside the office frame). Carson, 2026-12-14: build with the recommended option; he may change it later. It is a page of its own in the office frame at the same address (`/projects/:id/studio-import`), reached from the job Overview's More menu ("Import from Roof Layer Studio…", the Owner, not on a retired job), with a link back to the Measure tab. A control on the Measure tab would have drawn a More button the Measure board does not draw.
+2. **The Measure tab has no way to the import (coordinator):** only the Overview's More menu leads there. A link on Measure waits for the design.

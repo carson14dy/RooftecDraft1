@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router";
 
+import { ExportParts } from "../../components/ExportParts";
 import { api, ApiError, newKey } from "../../lib/api";
+import { exportPartAction, type ExportPlan } from "../../lib/export-parts";
 import { useViewer } from "../../lib/viewer";
 import { NOTICE_LABELS } from "../../shell/notice-labels";
 import { companyErrorField, companyErrorText, companySheetShown, formatHint, historyLines, lineValueText, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
@@ -141,6 +143,8 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const [data, setData] = useState<SettingsPageData>(EMPTY);
   const [tries, setTries] = useState(0);
+  // The records export's plan, kept when it has more than one part: part 1 downloads at once, the others from the buttons below.
+  const [exportPlan, setExportPlan] = useState<ExportPlan | null>(null);
   const touched = useRef(new Set<string>());
   const [ui, setUi] = useState<SettingsUi>(NO_SETTINGS_UI);
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -365,14 +369,18 @@ export function SettingsPage() {
       void (async () => {
         const x = await read<{ asOf: string; parts: number }>("/api/exports/parts");
         if (!x) return toast("The export could not be planned. Try again.");
+        setExportPlan(null);
         const form = document.createElement("form");
         form.method = "post";
         form.hidden = true;
-        form.action = `/api/exports?${new URLSearchParams({ part: "1", asOf: x.asOf })}`;
+        form.action = exportPartAction(1, x.asOf);
         document.body.appendChild(form);
         form.submit();
         form.remove();
-        if (x.parts > 1) toast(`The export comes in ${x.parts} parts; the next parts are in the sidebar's Export.`);
+        if (x.parts > 1) {
+          setExportPlan(x);
+          toast(`The export comes in ${x.parts} parts; part 1 is downloading.`);
+        }
       })();
     },
   };
@@ -600,6 +608,7 @@ export function SettingsPage() {
           </div>
         </section>
       ) : null}
+      <ExportParts plan={exportPlan} />
     </div>
     {/* The sheets are drawn outside <main>, as the sample frame draws them (its `after`). */}
     {mounted ? createPortal(<div {...wordsRead} style={{ display: "contents" }}>{PageAfter(values)}{values.shp?.P60 ? Sheets(values) : null}</div>, document.body) : null}

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import type pg from "pg";
 
 import type { Level } from "@rooftec/domain";
@@ -19,6 +19,8 @@ export interface AuthOptions {
   baseURL: string;
   /** Owner-only mode: only a company's Owner may hold a session. Absent means off, so a caller that builds its own options keeps every role. */
   ownerOnly?: boolean;
+  /** The app's request pool (rooftec_app). Better Auth's own pool may not touch audit_event, so a name or password change is audited through this one. Absent: no audit row (the CLI). */
+  auditPool?: pg.Pool;
 }
 
 /** ROOFTEC_OWNER_ONLY: `on` or `off`; unset or empty means on (fails closed). Any other value is a mistake and stops the start. */
@@ -34,6 +36,19 @@ export const OWNER_ONLY_MESSAGE = "Rooftec is private to its Owner for now. Only
 
 /** How long an invite's set-password link stays valid. Provisional: recovery policy is Carson's (permissions.md, open item 1). */
 export const INVITE_TTL_MS = 24 * 3600 * 1000;
+
+/** The server's check of a new display name (the page checks the same limits first): the trimmed name, or a plain sentence. */
+export const NAME_MAX = 100;
+export function checkedName(raw: unknown): { name: string } | { message: string } {
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (!name) return { message: "Type the name to show." };
+  if (name.length > NAME_MAX) return { message: "The name is at most 100 characters." };
+  return { name };
+}
+
+/** Name and password changes are audited with no password material: who, which person's record, and the name before and after. */
+type ProfileChange = { userId: string; companyId: string; oldName: string };
+const profileChanges = new WeakMap<object, ProfileChange>();
 
 export function authOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthOptions {
   const baseURL = env.BETTER_AUTH_URL ?? `http://localhost:${env.PORT ?? "3000"}`;
@@ -89,7 +104,40 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
     telemetry: { enabled: false },
     // Behind Caddy the client's address arrives in X-Forwarded-For; sign-in rate limits key on it.
     advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"] } },
+    hooks: {
+      // Settings, Your profile: remember who is changing what before the change, then write the audit row once it succeeded.
+      before: createAuthMiddleware(async (ctx) => {
+        if (!options.auditPool || (ctx.path !== "/update-user" && ctx.path !== "/change-password") || !ctx.request) return;
+        const found = await getSessionFromCtx(ctx).catch(() => null);
+        const companyId = (found?.session as { activeCompanyId?: string | null } | undefined)?.activeCompanyId;
+        if (found && companyId) profileChanges.set(ctx.request, { userId: found.user.id, companyId, oldName: found.user.name });
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (!options.auditPool || (ctx.path !== "/update-user" && ctx.path !== "/change-password") || !ctx.request) return;
+        const who = profileChanges.get(ctx.request);
+        if (!who || isAPIError(ctx.context.returned) || ctx.context.returned instanceof Error) return;
+        const body = (ctx.body ?? {}) as { name?: unknown; revokeOtherSessions?: unknown };
+        const named = ctx.path === "/update-user";
+        if (named && body.name === undefined) return;
+        const before = named ? { name: who.oldName } : null;
+        const after = named ? { name: String(body.name).trim() } : { password: "changed", otherSessionsEnded: body.revokeOtherSessions === true };
+        await withTenant(options.auditPool, { companyId: who.companyId, userId: who.userId }, (c) =>
+          c.query("insert into audit_event (company_id, actor_user_id, action, table_name, record_id, before, after) values (app_company_id(), app_user_id(), 'update', 'auth_user', $1, $2, $3)", [who.userId, before, after]),
+        );
+      }),
+    },
     databaseHooks: {
+      user: {
+        update: {
+          // Whoever calls update-user: a blank or over-long name is refused, and the trimmed name is what is stored.
+          before: async (data) => {
+            if (data.name === undefined) return;
+            const checked = checkedName(data.name);
+            if ("message" in checked) throw new APIError("BAD_REQUEST", { code: "NAME_INVALID", message: checked.message });
+            return { data: { ...data, name: checked.name } };
+          },
+        },
+      },
       session: {
         create: {
           before: async (session) => {

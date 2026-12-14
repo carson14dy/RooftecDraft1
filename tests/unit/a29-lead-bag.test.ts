@@ -118,7 +118,7 @@ describe("controls come from the server's `may` and from nothing else", () => {
   it("held controls are never drawn, whatever `may` says (decision 1, 5 to 8)", () => {
     const b = bag();
     expect(b).toMatchObject({ pgSrcOff: true, pgEmailOff: true, pgCanLift: false, pgRestoreOn: false, pgDnc: false });
-    expect(b.pgCu).toMatchObject({ canEdit: false, editing: false, link: false });
+    expect(b.pgCu).toMatchObject({ canEdit: true, editing: false, link: false });
     expect(b.pgV.canRecord).toBe(false);
     expect(b.pgPr).toMatchObject({ canAddAddr: false, canMove: false, moving: false });
     expect(b.pgDup).toMatchObject({ on: false, canKeep: false, canMerge: false, open: false });

@@ -420,17 +420,19 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const id = idParam(req);
     const project = await getProject(c, id, a);
     const q = async (sql: string) => (await c.query(sql, [id])).rows;
-    const contacts = await q(`select ct.id, ct.name, pc.role, pc.is_primary,
+    const contacts = await q(`select ct.id, ct.name, ct.revision, pc.role, pc.is_primary,
                              coalesce(json_agg(json_build_object('id', cp.id, 'kind', cp.kind, 'value', cp.value, 'call', cp.consent_call,
                                'text', cp.consent_text, 'email', cp.consent_email, 'revision', cp.revision,
                                -- Text is offered only with the person's text consent and while no opt-out is recorded for that person
                                -- or number on any job of the company (058).
                                'mayText', contact_point_may_contact(cp.id, 'text', $1),
                                -- Null for a point made before the record existed: the page reads "not recorded".
-                               'consentRecordedAt', cp.consent_recorded_at, 'consentRecordedBy', cp.consent_recorded_by)) filter (where cp.id is not null), '[]') as points
+                               'consentRecordedAt', cp.consent_recorded_at, 'consentRecordedBy', cp.consent_recorded_by)
+                               -- Oldest first, the order POST /projects/:id/contact edits in, so the page's first phone or email is the one the route changes.
+                               order by cp.created_at, cp.id) filter (where cp.id is not null), '[]') as points
                            from project_contact pc join contact ct on ct.id = pc.contact_id
                            left join contact_point cp on cp.contact_id = ct.id
-                           where pc.project_id = $1 group by ct.id, ct.name, pc.role, pc.is_primary`);
+                           where pc.project_id = $1 group by ct.id, ct.name, ct.revision, pc.role, pc.is_primary`);
     const f = await jobFacts(c, a, id);
     const [history, calls, appointments, outcomes] = [
       await q(`select h.id, h.previous_language as previous, h.new_language as language, h.note, h.changed_by as "changedBy",
@@ -680,6 +682,84 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     );
     await c.query("select set_config('rooftec.consent_answered', 'off', true)");
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "contact_point", id);
+  }));
+
+  // The lead's primary contact: name, phone, email (Owner/Admin). Consent belongs to a number or address, so a changed or added phone/email starts with
+  // no consent: the choices for that point go to false in the same UPDATE (never true, even briefly), and the point keeps its id so a delivery queued
+  // to the old value fails its pre-send recheck (recipient_changed). Do-not-contact and opt-outs are untouched; clearing a value is not offered.
+  // LIMIT, for Carson: the stamp (who/when) cannot be cleared from here. Migration 057's trigger gives a non-owner role only two outcomes on an UPDATE:
+  // a changed choice stamps the caller and now() (a reset yes reads "no, recorded by the editor, now"), anything else keeps the old stamp. Ending with
+  // a null stamp needs a trigger change, which is a migration.
+  api.post("/projects/:id/contact", route("project.manage", async (req, a, c) => {
+    if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
+    const id = idParam(req);
+    const b = obj(req.body);
+    await getProject(c, id, a);
+    const name = b.name === undefined ? null : text(b, "name");
+    const given = (key: "phone" | "email"): string | null => {
+      if (b[key] === undefined) return null;
+      if (typeof b[key] !== "string" || !(b[key] as string).trim()) throw new HttpError(400, "invalid", `${key} cannot be cleared here. Enter a ${key === "phone" ? "ten-digit US number" : "email address"}.`);
+      return (b[key] as string).trim();
+    };
+    const [phoneIn, emailIn] = [given("phone"), given("email")];
+    if (name === null && phoneIn === null && emailIn === null) throw new HttpError(400, "invalid", "Send at least one of name, phone and email.");
+    const phoneNorm = phoneIn === null ? null : normalizePhone(phoneIn);
+    const emailNorm = emailIn === null ? null : normalizeEmail(emailIn);
+    if (phoneIn !== null && !phoneNorm) throw new HttpError(400, "invalid", "phone must be a ten-digit US number.");
+    if (emailIn !== null && !emailNorm) throw new HttpError(400, "invalid", "email is not an email address.");
+    const person = (await c.query<{ id: string; name: string; revision: number }>(
+      `select ct.id, ct.name, ct.revision from project_contact pc join contact ct on ct.id = pc.contact_id
+        where pc.project_id = $1 order by pc.is_primary desc, pc.id limit 1 for update of ct`,
+      [id],
+    )).rows[0];
+    if (!person) throw new HttpError(409, "no_contact", "This lead has no customer on file to edit.");
+    type Point = { id: string; value: string; normalized: string; revision: number };
+    const pointOf = async (kind: "phone" | "email"): Promise<Point | null> =>
+      (await c.query<Point>("select id, value, normalized, revision from contact_point where contact_id = $1 and kind = $2 order by created_at, id limit 1 for update", [person.id, kind])).rows[0] ?? null;
+    const [phone, email] = [await pointOf("phone"), await pointOf("email")];
+    // Every revision is checked before anything is written; a mismatch is the stale answer for that row.
+    if (name !== null && revision(b) !== person.revision) return staleOrMissing(c, "contact", person.id);
+    const rev = (key: string): number => {
+      const v = b[key];
+      if (!Number.isInteger(v) || (v as number) < 1) throw new HttpError(400, "invalid", `${key} is required: the revision you read.`);
+      return v as number;
+    };
+    if (phoneIn !== null && phone && rev("phoneRevision") !== phone.revision) return staleOrMissing(c, "contact_point", phone.id);
+    if (emailIn !== null && email && rev("emailRevision") !== email.revision) return staleOrMissing(c, "contact_point", email.id);
+    await c.query("select set_config('rooftec.consent_answered', 'off', true)");
+    if (name !== null && name !== person.name) {
+      const r = await c.query("update contact set name = $1 where id = $2 and revision = $3", [name, person.id, person.revision]);
+      if (!r.rowCount) return staleOrMissing(c, "contact", person.id);
+    }
+    const reset: string[] = [];
+    const apply = async (kind: "phone" | "email", value: string | null, norm: string | null, cur: Point | null) => {
+      if (value === null || norm === null) return;
+      if (!cur) {
+        // Added: a new point starts with no consent and no stamp (057 insert branch, consent_answered off).
+        await c.query("insert into contact_point (company_id, contact_id, kind, value, normalized) values (app_company_id(), $1, $2, $3, $4)", [person.id, kind, value, norm]);
+        reset.push(kind);
+      } else if (norm !== cur.normalized) {
+        const choices = kind === "phone" ? "consent_call = false, consent_text = false" : "consent_email = false";
+        const r = await c.query(`update contact_point set value = $1, normalized = $2, ${choices} where id = $3 and revision = $4`, [value, norm, cur.id, cur.revision]);
+        if (!r.rowCount) return staleOrMissing(c, "contact_point", cur.id);
+        reset.push(kind);
+      } else if (value !== cur.value) {
+        // Same number or address, written differently: the consent still belongs to it.
+        const r = await c.query("update contact_point set value = $1 where id = $2 and revision = $3", [value, cur.id, cur.revision]);
+        if (!r.rowCount) return staleOrMissing(c, "contact_point", cur.id);
+      }
+    };
+    await apply("phone", phoneIn, phoneNorm, phone);
+    await apply("email", emailIn, emailNorm, email);
+    const view = async (kind: "phone" | "email") =>
+      (await c.query(
+        `select id, value, revision, consent_call as "consentCall", consent_text as "consentText", consent_email as "consentEmail",
+                consent_recorded_by as "consentRecordedBy", consent_recorded_at as "consentRecordedAt"
+           from contact_point where contact_id = $1 and kind = $2 order by created_at, id limit 1`,
+        [person.id, kind],
+      )).rows[0] ?? null;
+    const now = (await c.query<{ name: string; revision: number }>("select name, revision from contact where id = $1", [person.id])).rows[0]!;
+    return { body: { id: person.id, name: now.name, revision: now.revision, phone: await view("phone"), email: await view("email"), consentReset: reset } };
   }));
 
   // The sales language (W40): a change after the first save takes a note and is kept in history (A29, fifteenth round). Set at create.

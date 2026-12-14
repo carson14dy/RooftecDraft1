@@ -105,7 +105,7 @@ const DIFFERENCES: Record<string, string> = {
   pgLock: "plan docs/plan/rooftec-app-plan.md:271 and row 282 give the General contractor read on leads, calls and visits; the design's gcLock (contact details and calls hidden on a job not his) is a question for Carson (open item). Live reads them; Jaran stays read only.",
   pgLockT: "same: the lock line is never drawn live.",
   pgLog: "compared by row in its own assertion: the response has no 'Text received' or 'Missed call' outcome, no direction ('I called'), and no business-hours text.",
-  pgCu: "the name, phone and email are compared; contact editing is held (G7), so canEdit is off; the customer link needs the customer drawer (not built) so it is plain text; the read-only line says editing is not built yet.",
+  pgCu: "the name, phone and email are compared; canEdit is the Owner's (the consent right, the server's contact write); the customer link needs the customer drawer (not built) so it is plain text; the read-only line says the Owner changes these.",
   pgCons: "the label, class, aria text and editable state are compared; 'How we know' reads who recorded the answer and when, where the design reads a sample sentence. Consent change is the Owner's or an Admin's (`may.consent`).",
   pgCanDnc: "do-not-contact follows `may.dnc` (customer.stop on a job Sales owns), not the design's role.",
   pgDncGo: "a function of the page.",
@@ -132,7 +132,7 @@ const DIFFERENCES: Record<string, string> = {
   pgNudge: "the pin move is held (G10).",
   pgMoveT: "same.",
   pgMoveOff: "same.",
-  pgEf: "contact editing is held (G7): the inline form is closed.",
+  pgEf: "the inline form opens for the Owner (its fields start from the lead's contact); closed until Edit is pressed.",
   pgEfIn: "same (functions).",
   pgEfErr: "same.", pgEfBad: "same.", pgEdOffOn: "same.", pgEdStale: "same.",
 };
@@ -201,8 +201,8 @@ describe("the Lead bag equals the design logic's on the sample lead P-1045 (A29 
         expect((got.pgLog as Bag[]).map((x) => pick(x, ["when", "outcome", "note", "who", "cls"]))).toEqual([pick(w, ["when", "outcome", "note", "who", "cls"])]);
         expect(got.pgLogReady).toBe(true);
       }
-      // The customer link, the contact edit and the opt-out state are never drawn live.
-      expect(got.pgCu).toMatchObject({ canEdit: false, editing: false, link: false });
+      // The customer link and the opt-out state are never drawn live; the contact edit is the Owner's, closed until Edit is pressed.
+      expect(got.pgCu).toMatchObject({ canEdit: r.role === "owner_admin", editing: false, link: false });
       expect(got.pgDnc).toBe(false);
       expect(got.pgCanLift).toBe(false);
     }, 30_000);

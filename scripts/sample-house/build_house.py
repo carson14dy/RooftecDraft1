@@ -443,8 +443,10 @@ def build_roof(coll, mat):
     return obj
 
 
-def measure_roof(obj):
-    """Pitch and area of each plane, and every roof line, from the built mesh."""
+def measure_roof(obj, plane_defs=None):
+    """Pitch and area of each plane, and every roof line, from the built mesh. `plane_defs` (id, name, ...) per "plane" index;
+    default: this house's ROOF_PLANES."""
+    plane_defs = ROOF_PLANES if plane_defs is None else plane_defs
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     bm.normal_update()
@@ -452,7 +454,7 @@ def measure_roof(obj):
     planes = []
     for f in bm.faces:
         n = f.normal
-        pid, name = ROOF_PLANES[f[layer]][:2]
+        pid, name = plane_defs[f[layer]][:2]
         planes.append({
             "id": pid,
             "name": name,
@@ -496,13 +498,14 @@ def suggested_waste(totals):
     return 10
 
 
-def write_measurements(out, planes, edges, totals, area):
+def write_measurements(out, planes, edges, totals, area, name="Synthetic sample house (Missoula ranch), not a real property",
+                       file_stem="sample-house", measure_id="synthetic-sample-missoula-house", script="scripts/sample-house/build_house.py"):
     gauges = {p["id"]: (int(round(p["pitchIn12"])) if abs(p["pitchIn12"] - round(p["pitchIn12"])) < 0.01 else p["pitchIn12"]) for p in planes}
-    note = "Synthetic sample house, not a real property. Every number is measured from the model built by scripts/sample-house/build_house.py."
+    note = f"Synthetic sample house, not a real property. Every number is measured from the model built by {script}."
     project = {
         "format": "rooftec-studio-project",
         "version": 1,
-        "name": "Synthetic sample house (Missoula ranch), not a real property",
+        "name": name,
         "savedAt": "2026-12-15T12:00:00.000Z",
         "measured": {
             "areaSqft": area,
@@ -515,8 +518,8 @@ def write_measurements(out, planes, edges, totals, area):
             "category": "asphalt",
         },
         "waste": {"pct": suggested_waste(totals), "source": "suggested"},
-        "house": {"source": "glb", "fileName": "sample-house.glb", "units": "m"},
-        "measure": {"id": "synthetic-sample-missoula-house", "tier": "synthetic model", "version": 1, "gauges": gauges},
+        "house": {"source": "glb", "fileName": f"{file_stem}.glb", "units": "m"},
+        "measure": {"id": measure_id, "tier": "synthetic model", "version": 1, "gauges": gauges},
         "job": {"location": None, "lat": None, "lon": None, "tz": "America/Denver"},
         "sample": {
             "synthetic": True,
@@ -524,7 +527,7 @@ def write_measurements(out, planes, edges, totals, area):
             "planes": [{k: p[k] for k in ("id", "name", "pitchIn12", "areaSqft")} for p in planes],
         },
     }
-    with open(os.path.join(out, "sample-house.rooftec.json"), "w") as fh:
+    with open(os.path.join(out, f"{file_stem}.rooftec.json"), "w") as fh:
         json.dump(project, fh, indent=2)
         fh.write("\n")
     with open(os.path.join(out, "roof-planes.json"), "w") as fh:
@@ -916,4 +919,5 @@ def main():
     print("sample-house: wrote", out, flush=True)
 
 
-main()
+if __name__ == "__main__":  # Blender runs -P scripts as __main__; culdesac.py imports this file as a library
+    main()

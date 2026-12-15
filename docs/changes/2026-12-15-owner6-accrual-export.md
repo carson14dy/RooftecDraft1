@@ -29,6 +29,8 @@ Facts the rules rest on: an invoice row carries no amount (`payment_document.amo
 
 Not in the export (for the CPA): `cost_entry` job costs (no paid date; supplier costs come through supplier invoices); progress earned by percent complete instead of by invoice. Same-day events are ordered by a fixed rank (invoice, money in, credit memo, refund, reversal). The Reports note now says what the accrual basis adds (English and Spanish rows; the Spanish is unreviewed).
 
+- **CSV cells:** a number or bigint cell is never given the spreadsheet-formula apostrophe (`packages/domain/src/csv.ts`), so a negative amount reads as a number; a typed text cell that starts with a minus is still escaped. The cash export prints no negative number, so its bytes are unchanged.
+
 Checks:
 
 - `npx vitest run packages/domain/test/owner6-accrual.test.ts tests/unit/a48a-reports.test.ts tests/unit/reports-values.test.ts`: 3 files, 143 passed.

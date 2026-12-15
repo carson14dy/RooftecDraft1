@@ -2,7 +2,7 @@
 -- Carson, 2026-12-15: a plainly labelled SAMPLE job (a Missoula house) so every screen can be tried without a real customer, and a Remove
 -- that deletes every sample record and nothing else.
 --   * sample: a boolean on the four root tables (project, property, contact, storm_report). A BEFORE INSERT trigger sets it from the
---     transaction-local setting app.sample (forced: a supplied value is ignored). A BEFORE UPDATE trigger refuses any change of it, so a
+--     transaction-local setting rooftec_sample.add (forced: a supplied value is ignored). A BEFORE UPDATE trigger refuses any change of it, so a
 --     real record can never be turned into a sample and then removed. Every other sample record hangs off a root by foreign key.
 --   * job numbers: a sample project takes max(sample number) + 1 in its company, from 90001, under an advisory lock. The real counter
 --     (job_counter, 040) is never touched, so the real sequence has no gap and no table is added (nothing for the export list).
@@ -30,7 +30,7 @@ create function sample_tag() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$
 begin
-  new.sample := coalesce(current_setting('app.sample', true), '') = 'on';
+  new.sample := coalesce(current_setting('rooftec_sample.add', true), '') = 'on';
   return new;
 end
 $$;

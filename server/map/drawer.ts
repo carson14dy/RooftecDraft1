@@ -118,6 +118,7 @@ interface PropertyRow {
   state: string | null;
   match: PropertyMatch;
   open_projects: number;
+  sample: boolean;
   pin_distance_m: number | null;
 }
 
@@ -141,7 +142,7 @@ export function registerDrawerRoutes(api: express.Router, route: Route): void {
     // The company's properties at the building (row-level security leaves only this company's): linked, inside the footprint, or within 15 m.
     // W17: each pin's distance to the nearest building outline; the nearest few by index, then the least true distance. No location is "unknown".
     const props = (await c.query<PropertyRow>(
-      `select p.id, p.address_line, p.city, p.state,
+      `select p.id, p.address_line, p.city, p.state, p.sample,
               case when p.building_id = bi.id then 'linked' when st_intersects(p.location::geometry, bi.footprint) then 'inside_footprint' else 'within_15_m' end as match,
               (select count(*)::int from project pj where pj.property_id = p.id and pj.status = 'open' and pj.deleted_at is null) as open_projects,
               (select min(st_distance(p.location, f.footprint::geography))::float8
@@ -167,7 +168,7 @@ export function registerDrawerRoutes(api: express.Router, route: Route): void {
         },
         properties: props.map((p) => ({
           id: p.id, addressLine: p.address_line, match: p.match, matchWords: matchWords(p.match), openProjects: p.open_projects,
-          pinDistanceM: p.pin_distance_m, pinDistanceWords: pinDistanceWords(p.pin_distance_m),
+          pinDistanceM: p.pin_distance_m, pinDistanceWords: pinDistanceWords(p.pin_distance_m), sample: p.sample,
         })),
         // W17, for the first (best-matched) property pin: "unknown" with no pin or no outline. No warning here beyond STM-4.
         pinDistance: pinDistanceWords(props[0]?.pin_distance_m ?? null),
@@ -293,8 +294,8 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
  */
 async function jobsAt(c: pg.PoolClient, a: Actor, propertyIds: string[]) {
   if (!propertyIds.length) return [];
-  const { rows } = await c.query<{ id: string; job_number: number; status: string; work_type: string; address_line: string | null; sold_by: string | null; accountable_user_id: string | null; contract: string | null }>(
-    `select p.id, p.job_number, p.status, p.work_type::text as work_type, pr.address_line, p.sold_by, p.accountable_user_id,
+  const { rows } = await c.query<{ id: string; job_number: number; status: string; work_type: string; address_line: string | null; sold_by: string | null; accountable_user_id: string | null; contract: string | null; sample: boolean }>(
+    `select p.id, p.job_number, p.status, p.work_type::text as work_type, pr.address_line, p.sold_by, p.accountable_user_id, p.sample,
             (select contract_total_cents(app_company_id(), g.id)::text from agreement g where g.project_id = p.id and g.state = 'executed' order by g.executed_at desc nulls last, g.created_at desc limit 1) as contract
        from project p join property pr on pr.id = p.property_id
       where p.property_id = any($1::uuid[]) and ($2 or p.deleted_at is null) and ($3 or p.status = 'open')
@@ -302,7 +303,7 @@ async function jobsAt(c: pg.PoolClient, a: Actor, propertyIds: string[]) {
   const removed = a.stored?.roleChanges?.amounts === "none";
   return rows.map((r) => {
     const own = isOwnJob(a.role, a.userId, { soldBy: r.sold_by, accountableUserId: r.accountable_user_id });
-    const job = { id: r.id, jobNumber: formatJobNumber(r.job_number), status: r.status, workType: r.work_type, address: r.address_line, ...contractFigure(r.contract === null ? null : BigInt(r.contract)) };
+    const job = { id: r.id, jobNumber: formatJobNumber(r.job_number), status: r.status, workType: r.work_type, address: r.address_line, ...contractFigure(r.contract === null ? null : BigInt(r.contract)), sample: r.sample };
     // stripAmounts is applied to the job item only: on the whole body it would take the City credit line out.
     return mayReadJobAmounts(a.role, own, can(a, "amounts.read"), removed) ? job : { ...(stripAmounts(job) as object), amountsWithheld: true };
   });

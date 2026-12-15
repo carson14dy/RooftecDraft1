@@ -27,6 +27,7 @@ import { areaFields, insertArea } from "./areas";
 import { importStructures } from "./buildings/import";
 import { noticeStormDay } from "./map/watched";
 import { type Runtime, startRuntime } from "./runtime";
+import { type AddOutcome, addSampleJob, type RemoveOutcome, removeSampleJob, signedSessionCookie, withRequester } from "./sample-job";
 import { readViewer } from "./viewer";
 
 export { frameGuard } from "./frame-guard";
@@ -211,6 +212,37 @@ export async function clearSignInLocksNow(input: { email?: string }): Promise<Cl
   if (!pool) throw new Error("Set DATABASE_URL first.");
   await migrate(pool);
   return clearSignInLocks(pool, input.email);
+}
+
+/**
+ * Add or remove the sample Missoula job as an Owner/Admin (cli sample-add, sample-remove; docs/briefs/sample2-missoula-job.md). The person is found by
+ * email and must be an Owner/Admin; a short-lived Better Auth session is made for them, the same add or remove the Settings button runs goes through the API
+ * with that session's signed cookie, and the session is deleted afterwards (even on a failure). `deps` is for tests: their runtime and owner pool.
+ */
+export async function sampleJobCommand(
+  input: { action: "add" | "remove"; email: string; sourceDir?: string },
+  deps: { owner?: pg.Pool; runtime?: Runtime } = {},
+): Promise<AddOutcome | RemoveOutcome> {
+  const owner = deps.owner ?? livePool();
+  let rt = deps.runtime ?? null;
+  if (!rt) {
+    await migrate(owner);
+    await ensureApi();
+    rt = runtime;
+  }
+  if (!rt) throw new Error("The server's runtime is not ready.");
+  const ctx = await rt.auth.$context;
+  const found = await ctx.internalAdapter.findUserByEmail(input.email.trim().toLowerCase());
+  if (!found?.user) throw new Error(`No account has the email ${input.email.trim()}.`);
+  const member = await owner.query<{ role: string }>("select role from membership where user_id = $1 and revoked_at is null order by created_at limit 1", [found.user.id]);
+  if (member.rows[0]?.role !== "owner_admin") throw new Error(`${input.email.trim()} is not an Owner or Admin, so the sample job is not ${input.action === "add" ? "added" : "removed"}.`);
+  const session = await ctx.internalAdapter.createSession(found.user.id);
+  try {
+    const cookie = signedSessionCookie(ctx.authCookies.sessionToken.name, session.token, ctx.secret);
+    return await withRequester(rt.router, cookie, (request): Promise<AddOutcome | RemoveOutcome> => (input.action === "add" ? addSampleJob(request, { ...(input.sourceDir ? { sourceDir: input.sourceDir } : {}), ownerPool: owner }) : removeSampleJob(request)));
+  } finally {
+    await ctx.internalAdapter.deleteSession(session.token).catch(() => undefined);
+  }
 }
 
 /** A database name on the same server as DATABASE_URL, or a full connection URL, as a URL. */

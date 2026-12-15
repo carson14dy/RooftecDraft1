@@ -69,12 +69,12 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
     }
   };
 
-  /** Runs `fn` as the owner in one transaction, with app.sample on or not. */
+  /** Runs `fn` as the owner in one transaction, with rooftec_sample.add on or not. */
   const asOwnerPool = async <T>(sample: boolean, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> => {
     const c = await w.pool.connect();
     try {
       await c.query("begin");
-      if (sample) await c.query("select set_config('app.sample', 'on', true)");
+      if (sample) await c.query("select set_config('rooftec_sample.add', 'on', true)");
       const r = await fn(c);
       await c.query("commit");
       return r;
@@ -91,7 +91,7 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
     contactId: string;
     projectId: string;
   }
-  /** A property, a contact and a project, made as one transaction; the tag comes from app.sample. */
+  /** A property, a contact and a project, made as one transaction; the tag comes from rooftec_sample.add. */
   const makeJob = (sample: boolean, company = A(), user = () => w.ownerA.userId): Promise<Job> =>
     asOwnerPool(sample, async (c) => {
       const k = ++n;
@@ -146,7 +146,7 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
   afterAll(async () => w?.close());
 
   // ---------- the tag ----------
-  it("inserts with app.sample on are sample; without it they are not; a supplied value is ignored", async () => {
+  it("inserts with rooftec_sample.add on are sample; without it they are not; a supplied value is ignored", async () => {
     const real = await makeJob(false);
     const sample = await makeJob(true);
     for (const [t, id] of [["project", real.projectId], ["property", real.propertyId], ["contact", real.contactId]] as const) expect(await flag(t, id), t).toBe(false);

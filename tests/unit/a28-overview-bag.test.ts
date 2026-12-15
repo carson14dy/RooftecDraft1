@@ -53,6 +53,7 @@ const overview = (over: Partial<OverviewBody> = {}): OverviewBody => ({
   canAddSupplierFile: true,
   canOpenPhotos: true,
   canListPhotos: true,
+  sample: false,
   ...over,
 });
 /** GET /api/me/access, as the server answers it today for the tab areas: only Payments reads "none" for every role but the Owner/Admin. */

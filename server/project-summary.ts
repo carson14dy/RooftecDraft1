@@ -26,7 +26,7 @@ function plain(value: unknown): unknown {
 export function registerSummaryRoutes(api: express.Router, route: Route): void {
   api.get("/projects/:id/summary", route("readiness.read", async (req, actor, c) => {
     const projectId = idParam(req);
-    const { rows: project } = await c.query("select 1 from project where id = $1", [projectId]);
+    const { rows: project } = await c.query<{ sample: boolean }>("select sample from project where id = $1", [projectId]);
     if (!project[0]) throw new HttpError(404, "not_found", "Not found.");
     const loaded = await loadReadiness(c, projectId);
 
@@ -66,6 +66,6 @@ export function registerSummaryRoutes(api: express.Router, route: Route): void {
       },
       money: paymentRead && loaded.executed && loaded.ledger ? { agreementId: loaded.executed.id, scheduleId: loaded.ledger.schedule?.id ?? null, summary: loaded.ledger.summary } : null,
     });
-    return { body: { summary: plain(out) } };
+    return { body: { summary: plain(out), sample: project[0].sample } };
   }));
 }

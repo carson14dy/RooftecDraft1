@@ -1,0 +1,86 @@
+{
+  "format": "rooftec-studio-project",
+  "version": 1,
+  "name": "Synthetic sample house (Missoula ranch), not a real property",
+  "savedAt": "2026-12-15T12:00:00.000Z",
+  "measured": {
+    "areaSqft": 2703.57,
+    "squares": 27.04,
+    "eaveFt": 193.0,
+    "rakeFt": 30.19,
+    "ridgeFt": 59.57,
+    "hipFt": 94.85,
+    "valleyFt": 38.04,
+    "category": "asphalt"
+  },
+  "waste": {
+    "pct": 10,
+    "source": "suggested"
+  },
+  "house": {
+    "source": "glb",
+    "fileName": "sample-house.glb",
+    "units": "m"
+  },
+  "measure": {
+    "id": "synthetic-sample-missoula-house",
+    "tier": "synthetic model",
+    "version": 1,
+    "gauges": {
+      "main-front": 7,
+      "main-east": 7,
+      "main-back": 7,
+      "main-west": 7,
+      "garage-west": 6,
+      "garage-east": 6
+    }
+  },
+  "job": {
+    "location": null,
+    "lat": null,
+    "lon": null,
+    "tz": "America/Denver"
+  },
+  "sample": {
+    "synthetic": true,
+    "note": "Synthetic sample house, not a real property. Every number is measured from the model built by scripts/sample-house/build_house.py.",
+    "planes": [
+      {
+        "id": "main-front",
+        "name": "Main roof, front (south)",
+        "pitchIn12": 7.0,
+        "areaSqft": 563.84
+      },
+      {
+        "id": "main-east",
+        "name": "Main roof, east hip end",
+        "pitchIn12": 7.0,
+        "areaSqft": 278.14
+      },
+      {
+        "id": "main-back",
+        "name": "Main roof, back (north)",
+        "pitchIn12": 7.0,
+        "areaSqft": 744.69
+      },
+      {
+        "id": "main-west",
+        "name": "Main roof, west hip end",
+        "pitchIn12": 7.0,
+        "areaSqft": 278.14
+      },
+      {
+        "id": "garage-west",
+        "name": "Garage roof, west",
+        "pitchIn12": 6.0,
+        "areaSqft": 419.38
+      },
+      {
+        "id": "garage-east",
+        "name": "Garage roof, east",
+        "pitchIn12": 6.0,
+        "areaSqft": 419.38
+      }
+    ]
+  }
+}

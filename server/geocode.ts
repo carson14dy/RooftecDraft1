@@ -32,6 +32,35 @@ export interface GeocodeResult {
   notice: string;
 }
 
+/** The area a search is held to (A60b). Only Sioux Falls has the City locator; every other area uses the Census geocoder alone. */
+export interface GeocodeArea {
+  name: string;
+  state: string;
+  bbox: [number, number, number, number];
+  dataRegionKey: string | null;
+}
+
+const SIOUX_FALLS_REGION = "us-sd-sioux-falls";
+
+const STATE_NAMES: Record<string, string> = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia",
+  FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana",
+  ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska",
+  NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma",
+  OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont",
+  VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
+};
+
+/** The Census query for a search held to a (non-Sioux Falls) area: as typed when it names the area's state after a comma; with the state added when it names a city; with the area's city and state added when it names neither. */
+export function areaQuery(q: string, area: Pick<GeocodeArea, "name" | "state">): string {
+  const st = area.state.trim().toUpperCase();
+  const full = STATE_NAMES[st];
+  const names = new RegExp(`,\\s*(${st}${full ? `|${full}` : ""})\\b`, "i");
+  if (names.test(q)) return q;
+  if (q.includes(",")) return `${q}, ${st}`;
+  return `${q}, ${area.name.split(",")[0]!.trim()}, ${st}`;
+}
+
 type Fetch = typeof fetch;
 
 async function getJson(fetchImpl: Fetch, url: URL, timeoutMs: number): Promise<any> {
@@ -40,7 +69,7 @@ async function getJson(fetchImpl: Fetch, url: URL, timeoutMs: number): Promise<a
   return res.json();
 }
 
-export async function geocode(query: string, options: { fetchImpl?: Fetch; timeoutMs?: number } = {}): Promise<GeocodeResult> {
+export async function geocode(query: string, options: { fetchImpl?: Fetch; timeoutMs?: number; area?: GeocodeArea } = {}): Promise<GeocodeResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 4000;
   const q = query.trim().slice(0, 200);
@@ -53,14 +82,15 @@ export async function geocode(query: string, options: { fetchImpl?: Fetch; timeo
     maxLocations: "3",
     f: "json",
   }).toString();
+  const area = options.area && options.area.dataRegionKey !== SIOUX_FALLS_REGION ? options.area : null;
   const censusUrl = new URL(CENSUS_GEOCODER);
   censusUrl.search = new URLSearchParams({
-    address: /sioux falls|,\s*sd\b/i.test(q) ? q : `${q}, Sioux Falls, SD`,
+    address: area ? areaQuery(q, area) : /sioux falls|,\s*sd\b/i.test(q) ? q : `${q}, Sioux Falls, SD`,
     benchmark: "Public_AR_Current",
     format: "json",
   }).toString();
 
-  const [cityRaw, censusRaw] = await Promise.allSettled([getJson(fetchImpl, cityUrl, timeoutMs), getJson(fetchImpl, censusUrl, timeoutMs)]);
+  const [cityRaw, censusRaw] = await Promise.allSettled([area ? Promise.reject(new Error("no City locator for this area")) : getJson(fetchImpl, cityUrl, timeoutMs), getJson(fetchImpl, censusUrl, timeoutMs)]);
 
   let city: GeocodeResult["city"] = { status: "unavailable", candidates: [] };
   if (cityRaw.status === "fulfilled" && Array.isArray(cityRaw.value?.candidates)) {
@@ -79,8 +109,9 @@ export async function geocode(query: string, options: { fetchImpl?: Fetch; timeo
   let census: GeocodeResult["census"] = { status: "unavailable", match: null };
   if (censusRaw.status === "fulfilled" && Array.isArray(censusRaw.value?.result?.addressMatches)) {
     const m = censusRaw.value.result.addressMatches[0];
+    const inside = (x: number, y: number) => !area || (x >= area.bbox[0] && x <= area.bbox[2] && y >= area.bbox[1] && y <= area.bbox[3]);
     census =
-      m && typeof m.coordinates?.x === "number"
+      m && typeof m.coordinates?.x === "number" && typeof m.coordinates?.y === "number" && inside(m.coordinates.x, m.coordinates.y)
         ? {
             status: "ok",
             match: {

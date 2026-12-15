@@ -6,6 +6,8 @@ import { useViewer } from "../../lib/viewer";
 import { useOnline } from "../../shell/hooks";
 import { useOffice } from "../../shell/office-context";
 import { PageAfter, Page } from "../../ui/generated/_pages/Reports";
+import { ExportParts } from "../../components/ExportParts";
+import type { ExportPlan } from "../../lib/export-parts";
 import { cpaPath, downloadCsv, exportRecords, listPath, loadAges, loadBaseline, loadDraftMeasured, loadFixes, loadJobChoices, loadLevel, loadMargin, loadPaperwork, loadQuotes, loadReceivables, loadRetired, loadReviews, loadSignedDocs, loadSources, loadTimers, writePilot } from "./client";
 import { attemptAfter, attemptFor, baselineBody, COUNT_PARTS, countHidden, countStatuses, fixBody, fixNeeds, LINES, LIST_TABS, LOADING, needsLine, NO_SHEET, OWNER_ONLY, personRows, PILOT_PARTS, pilotHidden, pilotStatuses, REPORTS_UNDRAWN, reportsValues, reviewBody, reviewNeeds, SAVE_LINES, secFromHash, sheetRefusal, statusOf, type AgesBody, type Attempt, type BaselineBody, type DraftBody, type FixesBody, type Level, type Load, type MarginBody, type PaperworkBody, type QuotesBody, type ReceivablesBody, type ReportsInput, type RetiredBody, type ReviewsBody, type Sec, type SheetState, type SourcesBody, type TimersBody } from "./values";
 
@@ -106,6 +108,8 @@ export function ReportsPage() {
   const [to, setTo] = useState(today);
   const [basis, setBasis] = useState<"cash" | "accrual">("cash");
   const [exp, setExp] = useState<{ busy: string; msg: string }>({ busy: "", msg: "" });
+  // The records export's plan, kept when it has more than one part: part 1 downloads at once, the others from the buttons it draws.
+  const [plan, setPlan] = useState<ExportPlan | null>(null);
   const toast = (t: string) => m.toast.show(t, null);
   const runCpa = async () => {
     if (exp.busy) return;
@@ -136,9 +140,13 @@ export function ReportsPage() {
     if (exp.busy) return;
     if (!online) return toast(LINES.offline);
     setExp({ busy: "records", msg: "" });
+    setPlan(null);
     try {
-      const parts = await exportRecords();
-      if (parts > 1) toast(LINES.recordsParts.replace("{1}", String(parts)));
+      const x = await exportRecords();
+      if (x.parts > 1) {
+        setPlan(x);
+        toast(LINES.recordsParts.replace("{1}", String(x.parts)));
+      }
     } catch {
       toast(LINES.recordsFailed);
     }
@@ -320,6 +328,7 @@ export function ReportsPage() {
             {status.retry ? <button type="button" className="kit-act sv-f" onClick={() => setTries((n) => n + 1)}>{LINES.retry}</button> : null}
           </div>
         ) : null}
+        <ExportParts plan={plan} />
         {partLines.map((l) => (
           <div key={l.part} className="kit-panel" role={l.kind === "loading" ? "status" : "alert"}>
             <p>{l.text}</p>

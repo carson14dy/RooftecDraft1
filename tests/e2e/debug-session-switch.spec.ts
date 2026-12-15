@@ -7,7 +7,7 @@ import { clientFor } from "./addresses";
 
 // Debug lane: two tabs share one cookie. Tab A is the Owner; tab B signs in as the Project manager. When tab A regains
 // focus it must reload and show the Project manager, not keep the Owner's name over saves made as someone else.
-// Covers a new office page (/pipeline, app/routes/_office.tsx) and an old screen (/map, app/components/Shell.tsx).
+// Covers the office frame (/pipeline, app/routes/_office.tsx). The old office shell, which watched the session too, is retired (2026-12-14); the crew phone (/crew) never had a watch.
 // Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.setTimeout(120_000);
@@ -38,9 +38,10 @@ test.beforeAll(async ({ baseURL }) => {
 
 const meName = (page: Page) => page.evaluate(async () => ((await (await fetch("/api/me", { cache: "no-store" })).json()) as { name: string }).name);
 
-for (const path of ["/pipeline", "/map"]) {
+{
+  const path = "/pipeline";
   test(`${path}: a tab left open as the Owner reloads as the Project manager when another tab signs in`, async ({ browser }) => {
-    const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, extraHTTPHeaders: client(path === "/map" ? 4 : 3) });
+    const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, extraHTTPHeaders: client(3) });
     const a = await ctx.newPage();
     await a.route("https://tiles.openfreemap.org/**", (r) => r.abort());
     await a.goto("/sign-in");
@@ -50,10 +51,8 @@ for (const path of ["/pipeline", "/map"]) {
     await expect(a).not.toHaveURL(/sign-in/);
     await a.goto(path);
     await expect(a.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 });
-    // The old shell's account button names the viewer's role; the Owner's label must be gone once the page reloads as the Project manager.
-    if (path === "/map") await expect(a.getByLabel("Account, Owner/Admin")).toBeVisible();
     // The new office header's profile button names the viewer; it is the page's own render, not the cookie.
-    if (path === "/pipeline") await expect(a.getByRole("button", { name: new RegExp(`^${OWNER_NAME},.*profile menu`) })).toBeVisible();
+    await expect(a.getByRole("button", { name: new RegExp(`^${OWNER_NAME},.*profile menu`) })).toBeVisible();
     expect(await meName(a)).toBe(OWNER_NAME);
 
     // Tab B, same cookie jar: the Project manager signs in.
@@ -71,14 +70,8 @@ for (const path of ["/pipeline", "/map"]) {
     });
     await reloaded;
     await expect.poll(() => meName(a)).toBe(PM_NAME);
-    if (path === "/pipeline") {
-      await expect(a.getByRole("button", { name: new RegExp(`^${PM_NAME},.*profile menu`) })).toBeVisible();
-      await expect(a.getByRole("button", { name: new RegExp(`^${OWNER_NAME},`) })).toHaveCount(0);
-    }
-    if (path === "/map") {
-      await expect(a.getByLabel("Account, Owner/Admin")).toHaveCount(0);
-      await expect(a.getByLabel(/^Account, /)).toBeVisible();
-    }
+    await expect(a.getByRole("button", { name: new RegExp(`^${PM_NAME},.*profile menu`) })).toBeVisible();
+    await expect(a.getByRole("button", { name: new RegExp(`^${OWNER_NAME},`) })).toHaveCount(0);
     await ctx.close();
   });
 }

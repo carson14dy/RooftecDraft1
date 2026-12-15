@@ -2,6 +2,7 @@
 // server/index-lists.ts). Plain async functions over app/lib/api.ts (cookies, authorize() and View as apply); nothing is cached. A read answers
 // ready, denied (403: "Owner only."), or unavailable (anything else): a failed read is never "none" (invariant 6).
 import { api, ApiError } from "../../lib/api";
+import { exportPartAction, type ExportPlan } from "../../lib/export-parts";
 import { SIGNED_DOCUMENT_KINDS } from "@rooftec/domain";
 
 import type { AgesBody, BaselineBody, Choice, DraftBody, FixesBody, Level, Load, MarginBody, PaperworkBody, QuotesBody, ReceivablesBody, RetiredBody, ReviewsBody, SourcesBody, TimersBody } from "./values";
@@ -102,15 +103,15 @@ export const cpaPath = (from: string, to: string, basis: "cash" | "accrual" = "c
   `/api/reports/cpa-export.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${basis === "accrual" ? "&basis=accrual" : ""}`;
 export const listPath = (tab: string) => `/api/index/${encodeURIComponent(tab)}.csv`;
 
-/** The records export (T9): plans it, then posts the first part as a form so the browser streams the zip to disk. Resolves with the number of parts. */
-export async function exportRecords(): Promise<number> {
-  const x = await api<{ asOf: string; parts: number }>("GET", "/api/exports/parts");
+/** The records export (T9): plans it, then posts the first part as a form so the browser streams the zip to disk. Resolves with the plan; the other parts download from it. */
+export async function exportRecords(): Promise<ExportPlan> {
+  const x = await api<ExportPlan>("GET", "/api/exports/parts");
   const form = document.createElement("form");
   form.method = "post";
   form.hidden = true;
-  form.action = `/api/exports?${new URLSearchParams({ part: "1", asOf: x.asOf })}`;
+  form.action = exportPartAction(1, x.asOf);
   document.body.appendChild(form);
   form.submit();
   form.remove();
-  return x.parts;
+  return x;
 }

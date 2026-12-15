@@ -14,6 +14,9 @@
 --   * Kept, unchanged: lead_source_other (an added-source project keeps the name it had at create), the project_lead_source rows
 --     (history; the server no longer writes new ones), the purge function (191) and the lead_source enum type (the 191 guard reads
 --     it to mark a built-in, and the domain test checks it against LEAD_SOURCES).
+--   * Like 035 and 181, this runs as the owner login (a superuser or BYPASSRLS role). A login without that reach cannot see
+--     project_lead_source under forced row-level security; it fails loudly at the seed below (the row-level check refuses the
+--     inserts) before the rewrite reads anything, so no added source is silently lost.
 
 -- ---------- the built-in list, stored ----------
 alter table company_lead_source alter column created_by drop not null;

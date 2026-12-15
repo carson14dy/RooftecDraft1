@@ -102,7 +102,12 @@ async function get(fetchImpl: Fetch, url: string): Promise<Response> {
   return fetchImpl(url, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(60_000) });
 }
 
-async function upsertReports(pool: pg.Pool, rows: StormReport[], region: string): Promise<number> {
+/** Anything that runs a query: the pool, or one client inside a transaction (the sample job writes its storm report in one). */
+export interface Queryable {
+  query(text: string, values?: unknown[]): Promise<unknown>;
+}
+
+export async function upsertReports(pool: Queryable, rows: StormReport[], region: string): Promise<number> {
   let n = 0;
   for (const r of rows) {
     const end = r.endLat !== null && r.endLon !== null ? `SRID=4326;POINT(${r.endLon} ${r.endLat})` : null;

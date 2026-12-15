@@ -3,12 +3,14 @@ import { readdir, readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 
+import type { StormReport } from "@rooftec/domain";
 import express from "express";
 import type pg from "pg";
 
 import { HttpError } from "./authorize";
 import type { BlobStore } from "./blob";
 import { withTenant } from "./db";
+import { upsertReports } from "./storm/import";
 
 /**
  * Sample 2 (docs/briefs/sample2-missoula-job.md): the plainly labelled SAMPLE Missoula job.
@@ -257,15 +259,13 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   // i. One synthetic Missoula hail report, through the storm importer's own write function (the request login cannot write storm_report).
   await attempt("storm", async () => {
     if (!options.ownerPool) throw new Held("held", "no_owner_connection");
-    const mod = (await import("./storm/import")) as unknown as { upsertReports?: (db: pg.Pool | pg.PoolClient, rows: unknown[], region: string) => Promise<number> };
-    if (typeof mod.upsertReports !== "function") throw new Held("held", "storm_writer_not_exported");
     const c = await options.ownerPool.connect();
     try {
       await c.query("begin");
       await c.query("select set_config('rooftec_sample.add', 'on', true)");
       const have = await c.query("select 1 from storm_report where sample and region_key = 'us-mt-missoula' and source_key = $1", [STORM_KEY]);
       if (!have.rows[0]) {
-        await mod.upsertReports(c, [stormReport()], "us-mt-missoula");
+        await upsertReports(c, [stormReport()], "us-mt-missoula");
       }
       await c.query("commit");
     } catch (error) {
@@ -281,11 +281,12 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
 }
 
 const STORM_KEY = "sample-missoula-hail-2026-07-14";
-function stormReport() {
+function stormReport(): StormReport {
   return {
     source: "spc_daily",
     sourceKey: STORM_KEY,
     kind: "hail",
+    evidence: "reported",
     occurredAt: "2026-07-14T22:30:00.000Z",
     magnitude: 1.25,
     unit: "in",
@@ -297,7 +298,7 @@ function stormReport() {
     place: "SAMPLE: made-up hail report near Woodford St, Missoula",
     county: "Missoula",
     state: "MT",
-    office: "SAMPLE",
+    office: "MSO",
     preliminary: true,
   };
 }

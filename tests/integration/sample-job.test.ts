@@ -19,16 +19,6 @@ const MEDIA = "application/vnd.rooftec-studio+json";
 const V1 = readFileSync(new URL("../../fixtures/studio/synthetic-v1.rooftec.json", import.meta.url));
 
 /** A PNG-looking file: the signature, then unique bytes (the photo route checks the type from the first bytes). */
-/**
- * KNOWN DEFECTS, reported to the coordinator (not patched here, the files are not this ticket's):
- *  - QUOTE_DEFECT: POST /quote-versions answers 500 when a roof area came from a studio confirm (method studio_model_total):
- *    packages/domain/src/canonical.ts section() has no optional `roofWholeRoofStudio` key, so snapshotFromCanonical throws "unexpected key".
- *    Until it is fixed the sample job's quote step is held (server_error), and so are the agreement and the delivery checks that need its version.
- *  - PURGE_GAPS: sample_purge() (migration 310) leaves the `evidence` row that a synced photo points at (photo.evidence_id; evidence.subject_id has no foreign key).
- */
-const QUOTE_DEFECT = true;
-const PURGE_GAPS = ["evidence"];
-
 const png = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(64)]);
 
 describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
@@ -93,7 +83,6 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
   let steps: Array<{ step: string; result: string; reason?: string }> = [];
   let before: Record<string, string>;
   let auditBefore: number;
-  let auditMaxBefore: number;
   let sharedKey: string;
 
   it("adds the job: tagged sample, number from 90001, measured, quoted and approved, the agreement held", async () => {
@@ -114,7 +103,6 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
 
     before = await snapshot();
     auditBefore = await auditCount();
-    auditMaxBefore = (await q("select coalesce(max(id), 0)::int as m from audit_event"))[0].m;
     const r = await api(owner(), "POST", "/api/sample-job");
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     steps = r.body.steps;
@@ -126,13 +114,9 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect(got.project?.result).toBe("added");
     expect(got.measurements?.result, JSON.stringify(steps)).toBe("added");
     expect(got.photos?.result, JSON.stringify(steps)).toBe("added 1");
-    if (QUOTE_DEFECT) {
-      expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "server_error" });
-      expect(got.agreement?.result).toBe("waiting_for_quote");
-    } else {
-      expect(got.quote?.result, JSON.stringify(steps)).toBe("added, approved");
-      expect(got.agreement).toMatchObject({ result: "held", reason: "rule_set_unknown" });
-    }
+    expect(got.quote?.result, JSON.stringify(steps)).toBe("added, approved");
+    // Montana's agreement rules are unset, so the real preview route refuses.
+    expect(got.agreement).toMatchObject({ result: "held", reason: "rule_set_unknown" });
 
     // The address, the point, the people and the labels.
     const prop = (await q("select pr.address_line, pr.city, pr.state, pr.postal_code, pr.sample, st_y(pr.location::geometry) as lat, st_x(pr.location::geometry) as lng, ct.name, ct.sample as csample, (select string_agg(value, ',' order by value) from contact_point where contact_id = ct.id) as points from project p join property pr on pr.id = p.property_id join project_contact pc on pc.project_id = p.id join contact ct on ct.id = pc.contact_id where p.id = $1", [p.id]))[0];
@@ -144,17 +128,15 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
 
     // A measured measurement exists, and the quote is approved.
     expect((await q("select count(*)::int as n from measurement where project_id = $1 and label = 'measured'", [p.id]))[0].n).toBeGreaterThan(0);
-    expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(QUOTE_DEFECT ? [] : ["approved"]);
+    expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["approved"]);
     expect((await q("select count(*)::int as n from photo where project_id = $1 and state = 'synced'", [p.id]))[0].n).toBe(1);
     // The job number sequence of the real jobs is untouched, and no real record is a sample.
     expect((await q("select count(*)::int as n from project where sample")) [0].n).toBe(1);
     expect((await q("select last_number from job_counter where company_id = $1", [w.companyA]))[0].last_number).toBeLessThan(90001);
 
-    // The storm report: a sample row when the importer's writer is exported, else the step says why it is held.
-    if (got.storm?.result === "added") {
-      const storm = await q("select sample, state, region_key from storm_report where sample");
-      expect(storm).toEqual([{ sample: true, state: "MT", region_key: "us-mt-missoula" }]);
-    } else expect(got.storm).toMatchObject({ result: "held", reason: "storm_writer_not_exported" });
+    // The storm report: written by the importer's own function, tagged sample.
+    expect(got.storm, JSON.stringify(steps)).toMatchObject({ result: "added" });
+    expect(await q("select sample, state, region_key from storm_report where sample")).toEqual([{ sample: true, state: "MT", region_key: "us-mt-missoula" }]);
     expect(got.household).toMatchObject({ result: "held" });
   }, 120_000);
 
@@ -172,15 +154,13 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
 
   it("refuses every send for the sample job with 409 sample_no_send, where the same call works on a real job", async () => {
     const p = await sampleProject();
-    const version = (await q("select id from estimate_version where project_id = $1", [p.id]))[0]?.id as string | undefined;
+    const version = (await q("select id from estimate_version where project_id = $1", [p.id]))[0].id as string;
     const contact = (await q("select id from project_contact where project_id = $1", [p.id]))[0].id;
     const body = (versionId: string, contactId: string, key: string) => ({ idempotencyKey: key, purpose: "quote", versionId, mode: "manual", recipients: [{ projectContactId: contactId, channel: "in_person" }] });
     // A delivery: queued on the real approved job, refused on the sample job.
-    if (version) {
-      const refused = await api(owner(), "POST", "/api/deliveries", body(version, contact, "sample-delivery-0001"));
-      expect(refused.status, JSON.stringify(refused.body)).toBe(409);
-      expect(refused.body.error).toBe("sample_no_send");
-    } else expect(QUOTE_DEFECT).toBe(true); // no quote version on the sample job to send (see QUOTE_DEFECT)
+    const refused = await api(owner(), "POST", "/api/deliveries", body(version, contact, "sample-delivery-0001"));
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(refused.body.error).toBe("sample_no_send");
     expect((await q("select count(*)::int as n from delivery where project_id = $1", [p.id]))[0].n).toBe(0);
     // A review request: handed over on the real job (a phone with consent), refused on the sample job.
     const samplePhone = (await q("select cp.id from contact_point cp join project_contact pc on pc.contact_id = cp.contact_id where pc.project_id = $1 and cp.kind = 'phone'", [p.id]))[0].id;
@@ -210,11 +190,9 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect(existsSync(join(w.blobDir, sharedKey))).toBe(true);
     const after = await snapshot();
     const drift = differing(before, after);
-    expect(drift.filter((t) => !PURGE_GAPS.includes(t)), JSON.stringify(Object.fromEntries(drift.map((t) => [t, [before[t], after[t]]])))).toEqual([]);
-    expect(drift.sort()).toEqual(PURGE_GAPS); // the known gap: tighten to [] when sample_purge() takes the photo's evidence
+    expect(drift, JSON.stringify(Object.fromEntries(drift.map((t) => [t, [before[t], after[t]]])))).toEqual([]);
     expect(await auditCount()).toBeLessThan(audit);
-    // The purge gap's own audit row (the evidence insert) stays too: one removal row plus one per left-over evidence row.
-    expect(await auditCount()).toBe(auditBefore + 1 + (await q("select count(*)::int as n from audit_event where table_name = 'evidence'"))[0].n - (await q("select count(*)::int as n from audit_event where table_name = 'evidence' and id <= $1", [auditMaxBefore]))[0].n);
+    expect(await auditCount()).toBe(auditBefore + 1);
     expect((await q("select count(*)::int as n from audit_event where table_name = 'sample_job'"))[0].n).toBe(1);
     expect((await api(owner(), "GET", "/api/sample-job")).body).toMatchObject({ present: false });
     expect((await q("select count(*)::int as n from storm_report where sample"))[0].n).toBe(0);
@@ -231,15 +209,14 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
       // The runtime of the world has no owner pool for the storm step: the command passes its own.
       const added = (await run("add")) as { status: string; projectId: string; steps: Array<{ step: string; result: string }> };
       expect(added.status).toBe("added");
-      expect(added.steps.find((s) => s.step === "quote")?.result).toBe(QUOTE_DEFECT ? "held" : "added, approved");
+      expect(added.steps.find((s) => s.step === "quote")?.result).toBe("added, approved");
       expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(1);
       expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
       expect(((await run("add")) as { status: string }).status).toBe("already_added");
       const removed = (await run("remove")) as { status: string };
       expect(removed.status).toBe("removed");
       expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
-      const drift = differing(base, await snapshot()).sort();
-      expect(drift).toEqual(PURGE_GAPS);
+      expect(differing(base, await snapshot())).toEqual([]);
     }, 120_000);
 
     it("refuses a person who is not an Owner or Admin, and an unknown email, and leaves no session", async () => {

@@ -196,6 +196,25 @@ begin
       get diagnostics v_n = row_count;
       v_added := v_added + v_n;
     end loop;
+    -- References that carry no foreign key (a table name and an id in two columns, or a bare project id) are followed too, so a doomed
+    -- row never leaves a record about itself behind: evidence (subject_table, subject_id), notification (subject_table, subject_id)
+    -- and index_action (project_id). These are the three public tables whose uuid or text columns name another table's row without a
+    -- foreign key and which the sample job's requests write.
+    insert into sample_doomed select 'evidence', ch.ctid, ch.id::text, v_gen + 1
+      from evidence ch join sample_doomed d on d.gen = v_gen and d.tbl = ch.subject_table and d.rid = ch.subject_id
+      where ch.company_id = v_company on conflict do nothing;
+    get diagnostics v_n = row_count;
+    v_added := v_added + v_n;
+    insert into sample_doomed select 'notification', ch.ctid, ch.id::text, v_gen + 1
+      from notification ch join sample_doomed d on d.gen = v_gen and d.tbl = ch.subject_table and d.rid = ch.subject_id::text
+      where ch.company_id = v_company on conflict do nothing;
+    get diagnostics v_n = row_count;
+    v_added := v_added + v_n;
+    insert into sample_doomed select 'index_action', ch.ctid, ch.id::text, v_gen + 1
+      from index_action ch join sample_doomed d on d.gen = v_gen and d.tbl = 'project' and d.rid = ch.project_id::text
+      where ch.company_id = v_company on conflict do nothing;
+    get diagnostics v_n = row_count;
+    v_added := v_added + v_n;
     exit when v_added = 0;
     v_gen := v_gen + 1;
   end loop;

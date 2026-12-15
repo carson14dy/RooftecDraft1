@@ -3,6 +3,7 @@
 // the job is assigned to him (GET /api/projects/:id/gc-assignment). On the client, as the Dashboard's cards are, so the loading and unavailable
 // states can be reached. The calls that change something (attach the model, add a file, retire, export) are functions of an injected `fetch`,
 // so the tests run them without a network.
+import { LEAD_SOURCES } from "@rooftec/domain";
 import { useCallback, useEffect, useState } from "react";
 
 import type { HistoryRow } from "../../../../server/project-history";
@@ -22,11 +23,22 @@ export interface JobHead {
   revision: number;
   work_type: string;
   lead_source: string;
+  /** The company's own key and words for the source (an added or renamed one); absent on an older server. */
+  leadSourceKey?: string;
+  leadSourceLabel?: string;
   address_line: string | null;
   unit: string | null;
   city: string | null;
   /** The job's time zone (A60c): its area's, else the company's. Absent on an older read. */
   time_zone?: string;
+}
+
+/** The source as words on the frame: the company's label for an added or renamed source, else the old word for the enum value. */
+export function headSourceWord(h: Pick<JobHead, "lead_source" | "leadSourceKey" | "leadSourceLabel">, word: (s: string) => string): string {
+  if (!h.lead_source) return "";
+  const builtIn = (LEAD_SOURCES as Record<string, string>)[h.lead_source];
+  const changed = h.leadSourceLabel && (h.leadSourceKey !== h.lead_source || h.leadSourceLabel !== builtIn);
+  return changed ? h.leadSourceLabel! : word(h.lead_source);
 }
 
 /** One read: still loading, cannot be read (error), refused (403), not there (404), or the answer. */

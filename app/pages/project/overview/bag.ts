@@ -13,7 +13,7 @@ import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import { settingChip } from "../../../kit/SettingChip";
 import type { Bag } from "../../../ui/runtime";
-import type { FileKind, HistoryRow, OverviewBody, OverviewData } from "./data";
+import { type FileKind, type HistoryRow, headSourceWord, type OverviewBody, type OverviewData } from "./data";
 import { money } from "../../../components/measurements/view";
 import { t, tp } from "./words";
 import { repinKeys } from "./repin-keys";
@@ -207,7 +207,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   const squaresMeasured = o.sections.filter((s) => s.measured && s.squares !== null).reduce((n, s) => n + Number(s.squares), 0);
   const frame = frameValues({
     jobId, jobNumber, address,
-    sub: [jobNumber, wordOf(head.work_type), o.funding ? `Funding: ${o.funding}` : "", o.sections.some((s) => s.measured) ? tp("{1} squares measured", squaresMeasured.toFixed(2)) : "", head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
+    sub: [jobNumber, wordOf(head.work_type), o.funding ? `Funding: ${o.funding}` : "", o.sections.some((s) => s.measured) ? tp("{1} squares measured", squaresMeasured.toFixed(2)) : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: retired ? "lost-dead" : o.step.id, label: retired ? "Lost & Dead" : o.step.label },
     accountable: o.step.accountable?.name ?? null,
     next: o.step.due?.text ?? null,

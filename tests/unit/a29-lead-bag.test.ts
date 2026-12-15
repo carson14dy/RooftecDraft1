@@ -129,6 +129,21 @@ describe("controls come from the server's `may` and from nothing else", () => {
   });
 });
 
+describe("the lead source as the company words it (owner-finish-lead-sources)", () => {
+  const src = (over: Partial<LeadHead>) => bag({}, { head: head(over) });
+  it("reads a built-in nobody renamed as it always did, a renamed one as renamed, and an added one by its key and name", () => {
+    expect(src({}).pgSrcRoT).toBe("Referral");
+    expect(src({ leadSourceKey: "referral", leadSourceLabel: "Referral" }).pgSrcRoT).toBe("Referral");
+    const renamed = src({ leadSourceKey: "referral", leadSourceLabel: "Word of mouth plus" });
+    expect([renamed.pgSrcRoT, renamed.pgSrc]).toEqual(["Word of mouth plus", "referral"]);
+    const added = src({ lead_source: "other", lead_source_other: "Home show", leadSourceKey: "custom_0123456789ab", leadSourceLabel: "Home and garden show" });
+    expect([added.pgSrcRoT, added.pgSrc]).toEqual(["Home and garden show", "custom_0123456789ab"]);
+    expect((added.pgSrcs as { v: string; label: string }[]).filter((o) => o.v === "custom_0123456789ab")).toEqual([{ v: "custom_0123456789ab", label: "Home and garden show" }]);
+    // Other keeps the name typed with it.
+    expect(src({ lead_source: "other", lead_source_other: "Billboard" }).pgSrcRoT).toBe("Billboard");
+  });
+});
+
 describe("Sales on a job they own work it (Carson, 2026-12-10: yes); on another job it reads only", () => {
   it("logCall and bookVisit alone work the lead: calls, visits and no banner; the rest stays off", () => {
     const own = bag({ role: "estimator" }, { head: head({ may: { ...NO_MAY, logCall: true, bookVisit: true, dnc: true } }) });

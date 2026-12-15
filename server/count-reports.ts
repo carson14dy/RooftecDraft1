@@ -1,10 +1,11 @@
-import { LEAD_SOURCES, type LeadSource, quoteCounts, reasonCounts, RETIREMENT_REASONS, type RetirementReason, sourceCounts } from "@rooftec/domain";
+import { quoteCounts, reasonCounts, RETIREMENT_REASONS, type RetirementReason, sourceCounts } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
 
 import { type Action, type Actor, canSeeCommission, HttpError } from "./authorize";
 import { type Handler } from "./http";
 import { hoursOf } from "./inquiries";
+import { loadLeadSources, SOURCE_JOIN_SQL, SOURCE_KEY_SQL } from "./lead-sources";
 
 /**
  * A48a W8, the count reports: GET /api/counts/quotes, /api/counts/retired and /api/counts/sources. Counts only: no money, no location, no
@@ -62,14 +63,14 @@ const lock = (actor: Actor): void => {
 
 const NO_SELLER = "No seller recorded";
 
-interface ApprovedRow { sold_by: string | null; lead_source: LeadSource; accepted: boolean }
+interface ApprovedRow { sold_by: string | null; lead_source: string; accepted: boolean }
 
 /** The quotes report's "job": a project with an approved quote, dated by its first approval (min, so a later root version never moves it); sold_by is the current seller. */
 async function approvedJobs(c: pg.PoolClient, zone: string, p: { from: string | null; to: string | null }): Promise<ApprovedRow[]> {
   const { rows } = await c.query<ApprovedRow>(
-    `select p.sold_by, p.lead_source::text as lead_source,
+    `select p.sold_by, ${SOURCE_KEY_SQL} as lead_source,
             exists (select 1 from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.state = 'accepted') as accepted
-       from project p
+       from project p ${SOURCE_JOIN_SQL}
       where p.company_id = app_company_id() and p.deleted_at is null
         and exists (select 1 from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.approved_at is not null)
         and ${inPeriod("(select min(v.approved_at) from estimate_version v where v.company_id = p.company_id and v.project_id = p.id and v.amends_id is null and v.approved_at is not null)")}`,
@@ -101,8 +102,10 @@ export function registerCountReports(api: express.Router, route: Route): void {
     if (noSeller) personGroups.push({ id: "", name: NO_SELLER });
     const byPerson = quoteCounts(personGroups, jobs.map((j) => ({ group: j.sold_by !== null && known.has(j.sold_by) ? j.sold_by : "", accepted: j.accepted })));
 
+    // The company's list (a retired or added source is in it): the words are the list's, and an added source is its own row, not under Other.
+    const list = await loadLeadSources(c);
     const used = new Set(jobs.map((j) => j.lead_source));
-    const sourceGroups = (Object.keys(LEAD_SOURCES) as LeadSource[]).filter((s) => used.has(s)).map((s) => ({ id: s, name: LEAD_SOURCES[s] }));
+    const sourceGroups = list.filter((s) => used.has(s.key)).map((s) => ({ id: s.key, name: s.label }));
     const bySource = quoteCounts(sourceGroups, jobs.map((j) => ({ group: j.lead_source, accepted: j.accepted })));
 
     return {
@@ -134,14 +137,16 @@ export function registerCountReports(api: express.Router, route: Route): void {
     lock(actor);
     const p = periodOf(req.query);
     const { timeZone } = await hoursOf(c);
-    const { rows } = await c.query<{ lead_source: LeadSource; is_job: boolean }>(
-      `select p.lead_source::text as lead_source,
+    const { rows } = await c.query<{ lead_source: string; is_job: boolean }>(
+      `select ${SOURCE_KEY_SQL} as lead_source,
               exists (select 1 from agreement a where a.company_id = p.company_id and a.project_id = p.id and a.executed_at is not null) as is_job
-         from project p
+         from project p ${SOURCE_JOIN_SQL}
         where p.company_id = app_company_id() and p.deleted_at is null and ${inPeriod("p.created_at")}`,
       [timeZone, p.from, p.to],
     );
-    const counted = sourceCounts(Object.keys(LEAD_SOURCES) as LeadSource[], rows.map((r) => ({ source: r.lead_source, isJob: r.is_job })));
-    return { body: { period: p, date: "received", all: counted.all, rows: counted.rows.map((r) => ({ ...r, name: LEAD_SOURCES[r.source] })) } };
+    const list = await loadLeadSources(c);
+    const names = new Map(list.map((e) => [e.key, e.label]));
+    const counted = sourceCounts(list.map((e) => e.key), rows.map((r) => ({ source: r.lead_source, isJob: r.is_job })));
+    return { body: { period: p, date: "received", all: counted.all, rows: counted.rows.map((r) => ({ ...r, name: names.get(r.source) })) } };
   }));
 }

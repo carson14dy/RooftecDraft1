@@ -23,6 +23,8 @@ import {
   agreementUnprintable,
   cancellationTimeliness,
   canonicalJson,
+  classifyCancellationNotice,
+  type InsurerDenialStatement,
   contractDocument,
   contractFromCanonical,
   CONTRACT_PAPER_SCHEMA,
@@ -721,6 +723,37 @@ async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
   };
 }
 
+/** A late cancellation request and its decisions, in the order made (owner6, migration 230). Times are ISO instants; the view localizes them. */
+interface RequestRead {
+  id: string;
+  sent_at: string;
+  received_at: string;
+  method: string;
+  postmark_unreadable: boolean;
+  note: string | null;
+  file_id: string | null;
+  insurer_denial: "none_within_72_hours" | "denied_within_72_hours" | null;
+  why: string;
+  recorded_at: string;
+  decisions: Array<{ decision: "release" | "hold"; costs_kept_cents: string | null; note: string | null; decided_by: string; decided_at: string }>;
+}
+
+async function requestsOf(c: pg.PoolClient, agreementId: string): Promise<RequestRead[]> {
+  const { rows } = await c.query<Omit<RequestRead, "decisions">>(
+    `select id, ${ISO_US("sent_at")} as sent_at, ${ISO_US("received_at")} as received_at, method::text as method, postmark_unreadable, note, file_id,
+            insurer_denial, why, ${ISO_US("recorded_at")} as recorded_at
+       from cancellation_request where agreement_id = $1 order by seq`,
+    [agreementId],
+  );
+  if (rows.length === 0) return [];
+  const { rows: decisions } = await c.query<RequestRead["decisions"][number] & { request_id: string }>(
+    `select request_id, decision, costs_kept_cents::text as costs_kept_cents, note, decided_by, ${ISO_US("decided_at")} as decided_at
+       from cancellation_decision where request_id = any($1) order by seq`,
+    [rows.map((r) => r.id)],
+  );
+  return rows.map((r) => ({ ...r, decisions: decisions.filter((d) => d.request_id === r.id) }));
+}
+
 /** One agreement as the Agreement screen reads it. Every time shown is SQL's local text in the agreement's zone. */
 export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: ResolvedRulesPack) {
   const v = await getVersion(c, a.version_id);
@@ -747,8 +780,10 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
   const copyOf = new Map(copies.map((d) => [d.project_contact_id, d]));
   const hold = await holdOf(c, a);
   const clocks = hold.clocks;
-  const names = await memberNames(c, [a.approved_by, a.oral_notice_by, a.executed_by, a.hold_released_by, a.cancelled_by, a.voided_by]);
+  const requests = await requestsOf(c, a.id);
+  const names = await memberNames(c, [a.approved_by, a.oral_notice_by, a.executed_by, a.hold_released_by, a.cancelled_by, a.voided_by, ...requests.flatMap((r) => r.decisions.map((d) => d.decided_by))]);
   const local = await localizer(c, a.time_zone, [
+    ...requests.flatMap((r) => [r.sent_at, r.received_at, r.recorded_at, ...r.decisions.map((d) => d.decided_at)]),
     a.approved_at,
     a.oral_notice_at,
     a.executed_at,
@@ -934,6 +969,19 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
             name: names.get(a.cancelled_by!) ?? null,
             at: local(a.cancelled_at),
           },
+    // owner6: late cancellation requests and the Owner's decisions, oldest first. The agreement stays executed while one is open or held.
+    cancellationRequests: requests.map((r) => ({
+      id: r.id,
+      sentAt: local(r.sent_at),
+      receivedAt: local(r.received_at),
+      method: r.method,
+      postmarkUnreadable: r.postmark_unreadable,
+      note: r.note,
+      insurerDenial: r.insurer_denial,
+      recordedAt: local(r.recorded_at),
+      why: r.why,
+      decisions: r.decisions.map((d) => ({ decision: d.decision, costsKeptCents: d.costs_kept_cents, note: d.note, decidedAt: local(d.decided_at), decidedBy: names.get(d.decided_by) ?? null })),
+    })),
     voided: a.state !== "voided" ? null : { reason: a.void_reason, by: a.voided_by, name: names.get(a.voided_by!) ?? null, at: local(a.voided_at) },
   };
 }
@@ -1021,7 +1069,9 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     // A33d2: Sales hand over on a job they sold only (job-scope's own-job rule refuses the rest); other roles by their grant.
     const handover = can(actor, "delivery.handover") && (actor.role !== "estimator" || sale[0]?.sold_by === actor.userId);
     // A32: the contract total is customer paper: the General contractor reads the page with no amount, unless the Owner or an Admin lifted it (his stored Customer amounts permission).
-    const view = live ? await agreementView(c, live, resolved) : null;
+    // owner6: the late-request cards (and the costs the Owner kept) are for the Owner or an Admin; everyone else reads none.
+    const full = live ? await agreementView(c, live, resolved) : null;
+    const view = full !== null && !manage ? { ...full, cancellationRequests: [] as typeof full.cancellationRequests } : full;
     const agreement = view !== null && refusesCustomerPaper(actor, "amounts") ? { ...view, version: Object.fromEntries(Object.entries(view.version).filter(([k]) => k !== "total")) as Omit<typeof view.version, "total"> } : view;
     return {
       body: {
@@ -1689,7 +1739,33 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     return { body: await orderGate(c, project.id) };
   }));
 
+  // The writes of a cancellation, shared by the cancellation route and the release of a late request (owner6): the agreement moves to cancelled with
+  // the refund day, and the CLK-8 refund clock is written in the same transaction (deadline_clock_guard, agreement_commit_check).
+  const cancelExecuted = async (
+    c: pg.PoolClient,
+    a: AgreementRow,
+    rev: number,
+    n: { sentAt: string | null; receivedAt: string; method: string; note: string | null; fileId: string | null; postmarkUnreadable: boolean },
+  ) => {
+    const refund = await computeRefundClock(c, { receivedAt: n.receivedAt, timeZone: a.time_zone, pack });
+    const { rows } = await c.query(
+      `update agreement set state = 'cancelled', cancellation_sent_at = $1::timestamptz, cancellation_received_at = $2::timestamptz, cancellation_method = $3,
+              cancellation_note = $4, cancellation_file_id = $5, refund_due_by = $6::date, cancellation_postmark_unreadable = $7
+        where id = $8 and revision = $9 returning id`,
+      [n.sentAt, n.receivedAt, n.method, n.note, n.fileId, refund.due.known ? refund.due.value : null, n.postmarkUnreadable, a.id, rev],
+    );
+    if (!rows[0]) return staleOrMissing(c, "agreement", a.id);
+    const r = refund.row;
+    await c.query(
+      `insert into deadline_clock (company_id, agreement_id, kind, trigger, starts_at, start_local_day, due_at, due_local_day, unknown_reason, rule,
+         rules_pack_version, rules_pack_sha256)
+       values (app_company_id(), $1, 'refund', 'cancellation_received', $2::timestamptz, $3::date, null, $4::date, $5, $6, $7, $8)`,
+      [a.id, r.startsAt, r.startLocalDay, r.dueLocalDay, r.unknownReason, JSON.stringify(r.rule), a.rules_pack_version, a.rules_pack_sha256],
+    );
+  };
+
   // The customer's cancellation, executed agreements only: the refund day on the CLK-4 calendar (CLK-8), pending counsel.
+  // owner6: a notice sent after every window shown to have ended is not a cancellation: it is stored as a late request and the agreement stays executed.
   api.post("/agreements/:id/cancellation", route("agreement.manage", async (req, _actor, c) => {
     const id = idParam(req);
     const b = obj(req.body);
@@ -1703,14 +1779,17 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const sentAt = postmark === "unreadable" && (b.customerSentAt === undefined || b.customerSentAt === null) ? null : instantField(b, "customerSentAt")!;
     const typed = b.note === undefined || b.note === null ? null : printable(text(b, "note", 500), "note");
     const fileId = b.returnedFileId === undefined || b.returnedFileId === null ? null : uuidField(b, "returnedFileId");
+    const insurerDenial: InsurerDenialStatement | null =
+      b.insurerDenial === undefined || b.insurerDenial === null ? null : oneOf(b, "insurerDenial", ["none_within_72_hours", "denied_within_72_hours"] as const);
     const { a } = await lockedAgreement(c, id);
     if (a.state !== "executed") throw new HttpError(409, "not_executed", `This agreement is ${a.state}; only an executed agreement is cancelled.`);
     if (a.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${a.revision}.`);
     // Open item (T13 review): once a second pack ships, an older executed agreement's cancellation is refused here (and
     // by deadline_clock_guard), so old packs must stay loadable, or the refund clock needs a rule, before that release.
     if (a.rules_pack_sha256 !== resolved.sha256) throw new HttpError(409, "rules_pack_changed", `This agreement froze rules pack v${a.rules_pack_version}; the server now runs v${pack.version}.`);
-    const { rows: ok } = await c.query<{ past: boolean; ordered: boolean }>(
-      "select (coalesce($1::timestamptz <= now(), true) and $2::timestamptz <= now()) as past, coalesce($2::timestamptz >= $1::timestamptz, true) as ordered",
+    const { rows: ok } = await c.query<{ past: boolean; ordered: boolean; sent_ms: string | null }>(
+      `select (coalesce($1::timestamptz <= now(), true) and $2::timestamptz <= now()) as past, coalesce($2::timestamptz >= $1::timestamptz, true) as ordered,
+              floor(extract(epoch from $1::timestamptz) * 1000)::bigint::text as sent_ms`,
       [sentAt, receivedAt],
     );
     if (!ok[0]!.past) throw new HttpError(400, "invalid", "The stated times cannot be in the future.");
@@ -1719,20 +1798,89 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       const { rows: file } = await c.query("select 1 from agreement_return_file where agreement_id = $1 and id = $2 and purpose = 'cancellation'", [id, fileId]);
       if (!file[0]) throw new HttpError(404, "not_found", "That file was not returned for this agreement's cancellation.");
     }
-    const refund = await computeRefundClock(c, { receivedAt, timeZone: a.time_zone, pack });
-    const { rows } = await c.query(
-      `update agreement set state = 'cancelled', cancellation_sent_at = $1::timestamptz, cancellation_received_at = $2::timestamptz, cancellation_method = $3,
-              cancellation_note = $4, cancellation_file_id = $5, refund_due_by = $6::date, cancellation_postmark_unreadable = $7
-        where id = $8 and revision = $9 returning id`,
-      [sentAt, receivedAt, method, typed, fileId, refund.due.known ? refund.due.value : null, postmark === "unreadable", id, rev],
+    // owner6 rule 1: late only when proven, from the stored clock rows and the stored storm and insurance answers.
+    const clocks = await clocksOf(c, id);
+    const windowEnd = (kind: "sd_signing" | "ftc") => {
+      const k = clocks.get(kind);
+      return k === undefined ? null : k.due_ms !== null ? known(BigInt(k.due_ms)) : unknown(k.unknown_reason ?? "unknown");
+    };
+    // Properly given = the oral notice recorded before execution and every counting signer's acknowledgment (the hold's own two facts); either missing: not given.
+    const counting = (await signaturesOf(c, id)).filter((s) => satisfiesGate(s.capability_mode));
+    const oralBefore =
+      a.oral_notice_at !== null && a.oral_notice_recorded_at !== null && a.executed_at !== null && a.oral_notice_at <= a.executed_at && a.oral_notice_recorded_at <= a.executed_at;
+    const verdict = classifyCancellationNotice({
+      noticeProperlyGiven: oralBefore && counting.length > 0 && counting.every((s) => s.notice_acknowledged_at !== null),
+      method,
+      postmark,
+      sentAtMs: ok[0]!.sent_ms === null ? null : BigInt(ok[0]!.sent_ms),
+      sdEndMs: windowEnd("sd_signing"),
+      ftcEndMs: windowEnd("ftc"),
+      stormNoticeRequired: noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer) }).stormBecause !== null,
+      insurerDenial,
+    });
+    if (verdict.kind === "late_request") {
+      const { rows: open } = await c.query(
+        "select 1 from cancellation_request r where r.agreement_id = $1 and not exists (select 1 from cancellation_decision d where d.request_id = r.id)",
+        [id],
+      );
+      if (open[0]) throw new HttpError(409, "request_pending", "A late cancellation request on this agreement is waiting for a decision.");
+      const { rows: made } = await c.query<{ id: string }>(
+        `insert into cancellation_request (company_id, agreement_id, sent_at, received_at, method, postmark_unreadable, note, file_id, insurer_denial, why, recorded_by)
+         values (app_company_id(), $1, $2::timestamptz, $3::timestamptz, $4, false, $5, $6, $7, $8, app_user_id()) returning id`,
+        [id, sentAt, receivedAt, method, typed, fileId, insurerDenial, verdict.why],
+      );
+      const agreement = await viewOf(c, id);
+      return { body: { agreement, lateRequest: agreement.cancellationRequests.find((r) => r.id === made[0]!.id) ?? null } };
+    }
+    await cancelExecuted(c, a, rev, { sentAt, receivedAt, method, note: typed, fileId, postmarkUnreadable: postmark === "unreadable" });
+    return { body: { agreement: await viewOf(c, id) } };
+  }));
+
+  // owner6: the Owner's answer to a late cancellation request. Hold keeps the agreement executed; release cancels it through the cancellation's own
+  // writes, from the request's stored times, method, note and file. The costs the Owner keeps are a record only: the refund owed is unchanged.
+  api.post("/agreements/:id/cancellation-requests/:requestId/decision", route("agreement.manage", async (req, _actor, c) => {
+    const id = idParam(req);
+    const requestId = String(req.params.requestId);
+    if (!isUuid(requestId)) throw new HttpError(404, "not_found", "Not found.");
+    const b = obj(req.body);
+    const rev = revision(b);
+    const decision = oneOf(b, "decision", ["release", "hold"] as const);
+    const note = b.note === undefined || b.note === null ? null : printable(text(b, "note", 500), "note");
+    let costsKept: string | null = null;
+    if (b.costsKeptCents !== undefined && b.costsKeptCents !== null) {
+      if (decision !== "release") throw new HttpError(400, "invalid", "Costs kept are recorded with a release only.");
+      const v = b.costsKeptCents;
+      if (typeof v !== "string" || !/^(0|[1-9][0-9]{0,14})$/.test(v)) throw new HttpError(400, "invalid", "costsKeptCents is whole cents, as a string such as \"125000\".");
+      costsKept = v;
+    }
+    const { a } = await lockedAgreement(c, id);
+    const { rows: found } = await c.query<{ id: string; sent_at: string; received_at: string; method: string; note: string | null; file_id: string | null; postmark_unreadable: boolean }>(
+      `select id, ${ISO_US("sent_at")} as sent_at, ${ISO_US("received_at")} as received_at, method::text as method, note, file_id, postmark_unreadable
+         from cancellation_request where agreement_id = $1 and id = $2`,
+      [id, requestId],
     );
-    if (!rows[0]) return staleOrMissing(c, "agreement", id);
-    const r = refund.row;
+    const request = found[0];
+    if (!request) throw new HttpError(404, "not_found", "Not found.");
+    if (a.state !== "executed") throw new HttpError(409, "not_executed", `This agreement is ${a.state}; only a request on an executed agreement takes a decision.`);
+    const { rows: prior } = await c.query<{ decision: string }>("select decision from cancellation_decision where request_id = $1", [requestId]);
+    if (prior.some((d) => d.decision === "release")) throw new HttpError(409, "already_released", "This request was released and takes no further decision.");
+    // A held request is released or left held: a second hold would only repeat the record (a retried click).
+    if (decision === "hold" && prior.some((d) => d.decision === "hold")) throw new HttpError(409, "already_held", "This request is already held to the contract.");
+    if (a.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${a.revision}.`);
+    if (decision === "release") {
+      if (a.rules_pack_sha256 !== resolved.sha256) throw new HttpError(409, "rules_pack_changed", `This agreement froze rules pack v${a.rules_pack_version}; the server now runs v${pack.version}.`);
+      await cancelExecuted(c, a, rev, {
+        sentAt: request.sent_at,
+        receivedAt: request.received_at,
+        method: request.method,
+        note: request.note,
+        fileId: request.file_id,
+        postmarkUnreadable: request.postmark_unreadable,
+      });
+    }
     await c.query(
-      `insert into deadline_clock (company_id, agreement_id, kind, trigger, starts_at, start_local_day, due_at, due_local_day, unknown_reason, rule,
-         rules_pack_version, rules_pack_sha256)
-       values (app_company_id(), $1, 'refund', 'cancellation_received', $2::timestamptz, $3::date, null, $4::date, $5, $6, $7, $8)`,
-      [id, r.startsAt, r.startLocalDay, r.dueLocalDay, r.unknownReason, JSON.stringify(r.rule), a.rules_pack_version, a.rules_pack_sha256],
+      "insert into cancellation_decision (company_id, request_id, decision, costs_kept_cents, note, decided_by) values (app_company_id(), $1, $2, $3::bigint, $4, app_user_id())",
+      [requestId, decision, costsKept, note],
     );
     return { body: { agreement: await viewOf(c, id) } };
   }));

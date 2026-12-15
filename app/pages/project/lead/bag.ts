@@ -91,6 +91,9 @@ export interface LanguageChangeV {
 /** The job's own row, with what the lead page reads beside it. Every field past `JobHead` is optional: an older server leaves it out and the page draws no claim. */
 export interface LeadHead extends JobHead {
   lead_source_other?: string | null;
+  /** The source as the company words it (owner-finish-lead-sources): the key an added source has, and its label from the company's list. */
+  leadSourceKey?: string;
+  leadSourceLabel?: string;
   sales_language?: "en" | "es";
   inquiry_received_at?: string | null;
   first_contact_at?: string | null;
@@ -327,8 +330,12 @@ function frameOf(i: LeadInput, head: LeadHead): Bag {
 function sourceLabel(h: LeadHead): string {
   const code = h.lead_source;
   if (!code) return "";
+  // An added source: its name from the company's list (a rename shows here too).
+  if (h.leadSourceKey && h.leadSourceKey !== code && h.leadSourceLabel) return h.leadSourceLabel;
   if (code === "other" && h.lead_source_other) return h.lead_source_other;
-  return (LEAD_SOURCES as Record<string, string>)[code] ?? wordOf(code);
+  const builtIn = (LEAD_SOURCES as Record<string, string>)[code];
+  // A built-in the Owner renamed reads as renamed; one nobody renamed reads as it always did.
+  return h.leadSourceLabel && builtIn && h.leadSourceLabel !== builtIn ? h.leadSourceLabel : builtIn ?? wordOf(code);
 }
 
 function loaded(i: LeadInput, h: LeadHead): Bag {
@@ -362,9 +369,11 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   };
 
   // ---- Lead source (changing it after create is held, G6) and Start measuring
-  const options = Object.entries(LEAD_SOURCES).filter(([k]) => k !== "other" || k === h.lead_source).map(([v, label]) => ({ v, label: v === "other" && h.lead_source_other ? h.lead_source_other : label }));
+  const added = !!h.leadSourceKey && h.leadSourceKey !== h.lead_source;
+  const options = Object.entries(LEAD_SOURCES).filter(([k]) => (k !== "other" || k === h.lead_source) && !(added && k === "other")).map(([v, label]) => ({ v, label: v === h.lead_source && !added ? src : label }));
+  if (added) options.push({ v: h.leadSourceKey!, label: src });
   Object.assign(out, {
-    pgSrc: h.lead_source ?? "", pgSrcs: (src ? [] : [{ v: "", label: t("Choose a source") }]).concat(options), pgSrcOff: true,
+    pgSrc: (added ? h.leadSourceKey : h.lead_source) ?? "", pgSrcs: (src ? [] : [{ v: "", label: t("Choose a source") }]).concat(options), pgSrcOff: true,
     pgSrcNote: src ? tp("Source: {1}", src) : t("Choose where this lead came from. It is required."),
     pgMeasHref: projectTabHref("measure", i.jobId), pgSrcRo: !pgAct, pgSrcRoT: src || t("not chosen"),
   });

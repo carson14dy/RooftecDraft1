@@ -36,6 +36,8 @@ export interface Env {
   linkToday?: string;
   /** One idempotency key for this intent. */
   key: string;
+  /** The Owner chose "No denial in those 72 hours" on the Agreement page (owner6): the cancellation then states it. Absent or false sends nothing. */
+  insurerNone?: boolean;
 }
 
 export type Plan =
@@ -279,7 +281,7 @@ export function planSheet(e: Env, as: "save" | "preview" = "save"): Plan {
       return {
         ok: true, kind: "can",
         ...(e.file ? { upload: { agreementId: a.id, purpose: "cancellation" as const, file: e.file, optional: true } } : {}),
-        request: { method: "POST", path: `/api/agreements/${a.id}/cancellation`, body: { customerSentAt: sent, receivedAt: arrived, method, note: note || null, revision: a.revision, ...(unreadable ? { postmark: "unreadable" } : {}) } },
+        request: { method: "POST", path: `/api/agreements/${a.id}/cancellation`, body: { customerSentAt: sent, receivedAt: arrived, method, note: note || null, revision: a.revision, ...(unreadable ? { postmark: "unreadable" } : {}), ...(e.insurerNone ? { insurerDenial: "none_within_72_hours" } : {}) } },
       };
     }
     case "fail":
@@ -431,6 +433,8 @@ async function sendPlan(f: Fetch, plan: Extract<Plan, { ok: true }>): Promise<Ou
   if (r.status < 200 || r.status >= 300) return refusal(r, plan.kind);
   // A 2xx whose body cannot be read says nothing about what was applied: never "saved". The key stays, so a retry is not recorded twice.
   if (r.body?.unreadable) return { done: false, notice: "", msg: String(r.body.message) };
+  // owner6: a notice sent after every window is kept as a late request, and the agreement stays executed.
+  if (plan.kind === "can" && r.body?.lateRequest) return { done: true, notice: t("Recorded as a late cancellation request. The agreement stays executed until the Owner decides."), reload: true };
   return { done: true, notice: DONE[plan.kind]!(), reload: true };
 }
 

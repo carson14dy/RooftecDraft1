@@ -1002,7 +1002,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
           "select n.user_id, n.name from company_member_names() n join membership m on m.user_id = n.user_id and m.revoked_at is null order by n.name, n.user_id",
         )
       : { rows: [] as { user_id: string; name: string }[] };
-    const { rows: today } = await c.query<{ day: string }>("select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as day", [co.time_zone]);
+    // The page's day is the job's (project_time_zone: its area's, else the company's; A60e): it is the day a link's last day is held to.
+    const { rows: today } = await c.query<{ day: string }>("select to_char((now() at time zone project_time_zone(app_company_id(), $1))::date, 'YYYY-MM-DD') as day", [project.id]);
     // The Payments line: collected and outstanding, for payment.read on an executed or cancelled agreement (T14).
     // The agreement is the one the Payments page shows (at most one per project), not the newest row on this page.
     const paid = can(actor, "payment.read")

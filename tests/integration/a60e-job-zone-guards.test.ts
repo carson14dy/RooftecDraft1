@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { approvedProject, attemptWithMessage, erecordsConsent, queue } from "./agreement-helpers";
+import { approvedProject, attemptWithMessage, erecordsConsent, publicLink, queue, tokenOf } from "./agreement-helpers";
 import type pg from "pg";
 
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
@@ -177,6 +177,116 @@ describe.skipIf(!hasDatabase)("A60e: guards read the job's zone", () => {
     const h2 = await w.request(w.ownerA, "POST", `/api/deliveries/${d2!.id}/handoff`, {});
     expect(h2.status, JSON.stringify(h2.body)).toBe(200);
     expect((await w.pool.query("select expires_at = local_midnight_after($2::date, $3) as ok from signed_link s join delivery d on d.link_id = s.id where d.id = $1", [d2!.id, P, PAGO])).rows[0].ok).toBe(true);
+  });
+
+  /** Sets a version's valid_until with the triggers set aside for this one transaction (the guards would refuse a day already passed). */
+  const rawValidUntil = async (versionId: string, validUntil: string) => {
+    const c = await w.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query("update estimate_version set valid_until = $2::date where id = $1", [versionId, validUntil]);
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+  };
+  const recheck = async (deliveryId: string) => (await w.pool.query("select delivery_recheck(d) as r from delivery d where d.id = $1", [deliveryId])).rows[0].r as string | null;
+
+  it("delivery_recheck: a quote's last day and a link's expiry day are read in the job's zone, as delivery_guard reads them", async () => {
+    const p = await approvedProject(w, false);
+    await erecordsConsent(w, p.owner, p.projectId, "sms");
+    const recipients = [{ projectContactId: p.owner.projectContactId, channel: "sms_carson_phone", contactPointId: p.owner.phonePointId }];
+    const [d] = await queue(w, { purpose: "quote", versionId: p.versionId, recipients, linkExpiresOn: P });
+    expect(await recheck(d!.id)).toBeNull(); // no area: the company's day, as before
+    await pin(p.projectId, ahead);
+    expect(await recheck(d!.id)).toBe("link_expired"); // the job's day is K, after the link's last day P
+    const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
+    expect(h.body.status, JSON.stringify(h.body)).not.toBe("handed"); // the guard and the recheck agree: no link is made
+    await pin(p.projectId, null);
+    await rawValidUntil(p.versionId, P);
+    expect(await recheck(d!.id)).toBeNull();
+    await pin(p.projectId, ahead);
+    expect(await recheck(d!.id)).toBe("expired"); // the price's last day P is behind the job's day K
+  });
+
+  it("link_paper_current: a change-order link's price day is read in the job's zone", async () => {
+    const p = await approvedProject(w, false);
+    const c = await w.pool.connect();
+    let linkId: string;
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      const sha = "a".repeat(64);
+      const a = await c.query<{ id: string }>(
+        `insert into agreement (company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version, rules_pack_sha256, rules_pack_counsel,
+                                time_zone, paper_of_record, contract_sha256, notice_sha256, idempotency_key, request_sha256, state, approved_by, created_xact)
+         select v.company_id, v.project_id, v.option_id, v.id, v.number, $2, 'synthetic', $2, 'signed', $3, 'rooftec_pdf', $2, $2, $4, $2, 'approved', $5, 0 from estimate_version v where v.id = $1 returning id`,
+        [p.versionId, sha, PAGO, `a60e-${randomUUID()}`, w.ownerA.userId],
+      );
+      const l = await c.query<{ id: string }>(
+        `insert into signed_link (company_id, project_id, version_id, agreement_id, project_contact_id, purpose, files, token_sha256, expires_at, created_by, created_xact)
+         values ($1, $2, $3, $4, $5, 'review_and_sign', $6::jsonb, $7, now() + interval '3 days', $8, 0) returning id`,
+        [w.companyA, p.projectId, p.versionId, a.rows[0]!.id, p.owner.projectContactId, JSON.stringify([{ kind: "change_order", sha256: sha }]), randomUUID().replaceAll("-", "").padEnd(64, "0"), w.ownerA.userId],
+      );
+      linkId = l.rows[0]!.id;
+      await c.query("update estimate_version set valid_until = $2::date where id = $1", [p.versionId, P]);
+      await c.query("commit");
+    } catch (error) {
+      await c.query("rollback");
+      throw error;
+    } finally {
+      c.release();
+    }
+    const current = async () => (await w.pool.query("select link_paper_current($1) as ok", [linkId])).rows[0].ok as boolean;
+    expect(await current()).toBe(true);
+    await pin(p.projectId, ahead);
+    expect(await current()).toBe(false);
+    await pin(p.projectId, null);
+    expect(await current()).toBe(true);
+  });
+
+  it("agreement_guard: the price's last day is judged on the job's day at insert; the company's zone still decides time_zone_mismatch", async () => {
+    await w.pool.query("update company set legal_name = 'Synthetic Roofing LLC', legal_address = '1 Synthetic Way' where id = $1", [w.companyA]);
+    const insert = async (versionId: string, zone: string) => {
+      const sha = "b".repeat(64);
+      return asMember(w, w.ownerA, (c) =>
+        attemptWithMessage(
+          c,
+          `insert into agreement (company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version, rules_pack_sha256, rules_pack_counsel,
+                                  time_zone, paper_of_record, contract_sha256, notice_sha256, idempotency_key, request_sha256, state, approved_by, created_xact)
+           select v.company_id, v.project_id, v.option_id, v.id, v.number, v.document_sha256, 'synthetic', $2, 'signed', $3, 'rooftec_pdf', $2, $2, $4, $2, 'approved', app_user_id(), 0 from estimate_version v where v.id = $1`,
+          [versionId, sha, zone, `a60e-${randomUUID()}`],
+        ),
+      );
+    };
+    const none = await draft();
+    expect(await rawApprove(none.versionId, P)).toBe("no error");
+    expect(await insert(none.versionId, PAGO)).not.toMatch(/expired/); // no area: the company's day, as before
+    const area = await draft();
+    expect(await rawApprove(area.versionId, P)).toBe("no error");
+    await pin(area.projectId, ahead);
+    expect(await insert(area.versionId, PAGO)).toMatch(/^RT409: expired: the price was valid until/); // the job's day K is after P
+    expect(await insert(area.versionId, "America/Chicago")).toMatch(/^RT409: (expired|time_zone_mismatch)/);
+    await pin(area.projectId, null);
+    expect(await insert(area.versionId, "America/Chicago")).toMatch(/^RT409: time_zone_mismatch/);
+  });
+
+  it("the customer page: a link's price day is read in the job's zone", async () => {
+    const p = await approvedProject(w, false);
+    await erecordsConsent(w, p.owner, p.projectId, "sms");
+    const recipients = [{ projectContactId: p.owner.projectContactId, channel: "sms_carson_phone", contactPointId: p.owner.phonePointId }];
+    const [d] = await queue(w, { purpose: "quote", versionId: p.versionId, recipients, linkExpiresOn: K });
+    await pin(p.projectId, ahead);
+    const h = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, {});
+    expect(h.status, JSON.stringify(h.body)).toBe(200);
+    const token = tokenOf(h.body);
+    const sha = d!.files[0].sha256 as string;
+    await rawValidUntil(p.versionId, P);
+    // Today in the job's zone is K, after the price's last day P: the link is closed. (Read in the company's zone, today is P and it would be open.)
+    expect((await publicLink(w, token, "GET", `/files/${sha}`)).status).toBe(410);
+    await rawValidUntil(p.versionId, K);
+    expect((await publicLink(w, token, "GET", `/files/${sha}`)).status).toBe(200);
   });
 
   it("canvass: a licence's last day is judged in the building's area zone, else the company's", async () => {

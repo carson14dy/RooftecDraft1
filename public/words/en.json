@@ -7967,5 +7967,21 @@
  "app.the-owner-changes-who-is-accountable": "The Owner changes who is accountable.",
  "app.the-owner-merges-records": "The Owner merges records.",
  "app.next-confirm-with-the-customer": "Next: confirm with the customer.",
- "app.for-example-x": "For example, {1}"
+ "app.for-example-x": "For example, {1}",
+ "app.book-a-visit": "Book a visit",
+ "app.booking": "Booking…",
+ "app.booking-the-visit-needs-a-connection-nothing-was-saved": "Booking the visit needs a connection. Nothing was saved.",
+ "app.rescheduling": "Rescheduling…",
+ "app.rescheduling-the-visit-needs-a-connection-nothing-was-saved": "Rescheduling the visit needs a connection. Nothing was saved.",
+ "app.cancel-the-visit": "Cancel the visit",
+ "app.cancelling": "Cancelling…",
+ "app.cancelling-the-visit-needs-a-connection-nothing-was-saved": "Cancelling the visit needs a connection. Nothing was saved.",
+ "app.that-day-and-time-does-not-exist-choose-another": "That day and time does not exist. Choose another.",
+ "app.there-is-no-visit-to-change-reload-the-page": "There is no visit to change. Reload the page.",
+ "app.visit-booked-x": "Visit booked: {1}",
+ "app.visit-moved-to-x": "Visit moved to {1}",
+ "app.visit-cancelled": "Visit cancelled.",
+ "app.why-is-the-visit-cancelled": "Why is the visit cancelled?",
+ "app.day-and-time-x": "Day and time, {1}",
+ "app.keep-the-visit": "Keep the visit"
 }

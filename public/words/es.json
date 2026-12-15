@@ -7967,5 +7967,21 @@
  "app.the-owner-changes-who-is-accountable": "El Propietario cambia quién es el responsable.",
  "app.the-owner-merges-records": "El Propietario une los registros.",
  "app.next-confirm-with-the-customer": "Siguiente: confirmar con el cliente.",
- "app.for-example-x": "Por ejemplo, {1}"
+ "app.for-example-x": "Por ejemplo, {1}",
+ "app.book-a-visit": "Reservar una visita",
+ "app.booking": "Reservando…",
+ "app.booking-the-visit-needs-a-connection-nothing-was-saved": "Reservar la visita necesita conexión. No se guardó nada.",
+ "app.rescheduling": "Reprogramando…",
+ "app.rescheduling-the-visit-needs-a-connection-nothing-was-saved": "Reprogramar la visita necesita conexión. No se guardó nada.",
+ "app.cancel-the-visit": "Cancelar la visita",
+ "app.cancelling": "Cancelando…",
+ "app.cancelling-the-visit-needs-a-connection-nothing-was-saved": "Cancelar la visita necesita conexión. No se guardó nada.",
+ "app.that-day-and-time-does-not-exist-choose-another": "Ese día y esa hora no existen. Elija otros.",
+ "app.there-is-no-visit-to-change-reload-the-page": "No hay una visita que cambiar. Recargue la página.",
+ "app.visit-booked-x": "Visita reservada: {1}",
+ "app.visit-moved-to-x": "Visita movida a {1}",
+ "app.visit-cancelled": "Visita cancelada.",
+ "app.why-is-the-visit-cancelled": "¿Por qué se cancela la visita?",
+ "app.day-and-time-x": "Día y hora, {1}",
+ "app.keep-the-visit": "Mantener la visita"
 }

@@ -42,10 +42,10 @@ const STORM_KM = 5;
 const MAX_PERMITS = 500;
 const MAX_DAYS = 2000;
 
-/** A storm day runs 12:00 UTC to 12:00 UTC and is named by the day it starts (copied from server/storm/routes.ts REPORT_DAY and NOT_SUPERSEDED). */
+/** The storm reads are the building's own data region (A60b): its building_index.region_key. A storm day runs 12:00 UTC to 12:00 UTC and is named by the day it starts (copied from server/storm/routes.ts REPORT_DAY and NOT_SUPERSEDED). */
 const REPORT_DAY = "((occurred_at at time zone 'UTC') - interval '12 hours')::date";
 const NOT_SUPERSEDED = `(source <> 'spc_daily' or occurred_at >= coalesce(
-  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where source = 'spc_database' and holds_to is not null),
+  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where region_key = (select region_key from building_index where id = $1) and source = 'spc_database' and holds_to is not null),
   '-infinity'))`;
 
 const PARCEL_VIEW = { site: "city_parcel_site", owner: "city_parcel_owner", private: "city_parcel_private" } as const;
@@ -306,14 +306,14 @@ async function stormPart(c: pg.PoolClient, buildingId: string, km: number, from:
             count(*) filter (where kind = 'tornado')::int as tornado, max(magnitude) filter (where kind = 'hail')::float8 as largest,
             count(*) filter (where kind = 'hail' and magnitude is null)::int as unknown_size, bool_or(preliminary) as preliminary
        from (select ${REPORT_DAY} as d, kind, magnitude, preliminary from storm_report
-              where st_dwithin(location, (select location::geography from building_index where id = $1), $2) and ${NOT_SUPERSEDED}) r
+              where region_key = (select region_key from building_index where id = $1) and st_dwithin(location, (select location::geography from building_index where id = $1), $2) and ${NOT_SUPERSEDED}) r
       where ($3::date is null or d >= $3::date) and ($4::date is null or d <= $4::date)
       group by d order by d desc limit ${MAX_DAYS}`, [buildingId, km * 1000, from, to]);
   const days: DrawerStormDay[] = rows.map((r) => ({ day: r.day, hail: r.hail, wind: r.wind, tornado: r.tornado, largestHailIn: r.largest, hailSizeUnknown: r.unknown_size, preliminary: r.preliminary }));
   const inRange = stormDaysInRange(days, from, to);
   // The coverage is the storm tables' own: what the sources last said they hold (storm_source_check). Nothing recorded reads "unknown".
   const cov = (await c.query<{ start: string | null; end: string | null }>(
-    "select to_char(min(holds_from), 'YYYY-MM-DD') as start, to_char(max(holds_to), 'YYYY-MM-DD') as end from storm_source_check where ok")).rows[0];
+    "select to_char(min(holds_from), 'YYYY-MM-DD') as start, to_char(max(holds_to), 'YYYY-MM-DD') as end from storm_source_check where ok and region_key = (select region_key from building_index where id = $1)", [buildingId])).rows[0];
   const start = cov?.start ?? null;
   const end = cov?.end ?? null;
   return {

@@ -8,6 +8,7 @@ import { exportPartAction, type ExportPlan } from "../../lib/export-parts";
 import { useViewer } from "../../lib/viewer";
 import { NOTICE_LABELS } from "../../shell/notice-labels";
 import { companyErrorField, companyErrorText, companySheetShown, formatHint, historyLines, lineValueText, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
+import { currentAreaId, useCurrentArea } from "../../shell/current-area";
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
@@ -117,7 +118,7 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     read<NoticeChoices>("/api/notifications/choices"),
     owner ? read<Record<string, string>>("/words/en.json") : Promise.resolve(null),
     owner ? read<Record<string, string>>("/words/es.json") : Promise.resolve(null),
-    owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
+    owner ? read<NonNullable<SettingsPageData["storm"]>>(`/api/storms/sources${currentAreaId() ? `?area=${encodeURIComponent(currentAreaId()!)}` : ""}`) : Promise.resolve(null),
     owner ? readBooking() : Promise.resolve(undefined),
   ]);
   // Not asked: the lines the settings answer itself marks custom (it hides a price the role may not see).
@@ -187,6 +188,22 @@ export function SettingsPage() {
       alive = false;
     };
   }, [owner, tries]);
+
+  // The storm sources follow the area in use (A60b): the page's load read the area that was current then; when another is picked, or /api/areas answers after the
+  // load, only that one read is asked again.
+  const areaId = useCurrentArea().area?.id;
+  const stormArea = useRef(areaId);
+  useEffect(() => {
+    if (!owner || stormArea.current === areaId) return;
+    stormArea.current = areaId;
+    let alive = true;
+    void read<NonNullable<SettingsPageData["storm"]>>(`/api/storms/sources${areaId ? `?area=${encodeURIComponent(areaId)}` : ""}`).then((storm) => {
+      if (alive) setData((d) => ({ ...d, storm, unavailable: d.unavailable ? { ...d.unavailable, storm: !storm } : d.unavailable }));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [owner, areaId]);
 
   // A City refresh the server is still driving: read its state again until it finishes. A read only; nothing here starts a run.
   // The tick reads only /api/city/status. A failed read keeps what is drawn and tries again on the next tick; after a press whose first read

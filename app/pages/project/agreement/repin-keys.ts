@@ -11,6 +11,8 @@
 // (live: "Times are local time ({zone})", the agreement's zone, else the company's, the wording ./executed.ts gives the executed clock line) and `pgPrepText`, the Prepare card's sentence (live: names the
 // quote version the agreement is prepared from; with none approved it keeps the drawn sentence).
 // The design's logic still returns the old text for each, so the sample render is unchanged. Nothing else of the design changed.
+// owner6 (Carson, 2026-12-15: an unset licence number does not block preparing): `pgPrepText` adds a plain warning for each unset licence number, since the
+// contract and the notices print "not set" in its place; the Prepare button stays as the blocking reasons leave it.
 import type { Bag } from "../../../ui/runtime";
 import { t, tp } from "./words";
 
@@ -18,14 +20,32 @@ import { t, tp } from "./words";
 export interface RepinPage {
   zone: string;
   quoteNumber: number | null;
+  /** The company's licence numbers that are not set (the agreement read's `company.notSet`); absent or empty: no warning. */
+  notSet?: readonly string[];
+}
+
+/** The plain warnings for unset licence numbers (Carson, 2026-12-15): preparing is not blocked; the papers print "not set" where the number goes. */
+export function licenceWarnings(notSet: readonly string[] = []): string[] {
+  return [
+    ...(notSet.includes("cityLicenseNo") ? [t("Warning: the City contractor license number is not set. The contract and the notices print “not set” where it goes; you can still prepare the agreement.")] : []),
+    ...(notSet.includes("exciseLicenseNo") ? [t("Warning: the State excise license number is not set. The contract and the notices print “not set” where it goes; you can still prepare the agreement.")] : []),
+  ];
+}
+
+/**
+ * The Prepare card's text: the sentence alone, or with warnings an array of separate strings, so each is its own text node and the word walk
+ * (app/shell/words.ts, one row per text node) gives each its Spanish row; one joined string would match no row.
+ */
+function prepText(sentence: string, warnings: readonly string[]): string | string[] {
+  return warnings.length === 0 ? sentence : [sentence, ...warnings.flatMap((w) => [" ", w])];
 }
 
 /** The holes' live values. `version` is the rules pack the app holds (the agreement page's `rulesPack.version`); with none read the button says so and names no version. */
 export function repinKeys(jobNumber = "", version: string | null = null, page: RepinPage | null = null): Bag {
   return {
     pgZoneLine: page ? tp("Times are local time ({1})", page.zone) : "",
-    pgPrepText: page && page.quoteNumber !== null
+    pgPrepText: prepText(page && page.quoteNumber !== null
       ? tp("The agreement is prepared from quote version {1}: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.", page.quoteNumber)
-      : t("The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation."),
+      : t("The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation."), licenceWarnings(page?.notSet)),
     pgStaleLine: "", pgDlgJob: jobNumber, pgOvrJob: jobNumber, pgExecLine: "", pgFileNote: t("(required, also for paper signed in person)"), pgMatHref: "", pgQuoteHref: "", pgSamLine: "", pgRulesLabel: version ? tp("Rules pack version {1}", version) : "" };
 }

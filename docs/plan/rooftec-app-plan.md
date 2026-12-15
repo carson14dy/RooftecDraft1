@@ -1896,6 +1896,11 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Done when: every existing row is tagged Sioux Falls, SD; a new property takes its area by its point, else by its one area of that state, else stays unknown; a job keeps its area and rule set; nothing falls back to South Dakota.
 - Later lanes, not started (A60b and after): the map centre, geocoder, lead-sheet defaults and storm box read the area; the clock engine's time zone; the Montana rule set (Missoula's rule set stays unknown until then); Montana and Missoula public data sources; document renames.
 
+**A60b · The app reads the area** — new on 2026-12-14; part 1 merged (PR #256); part 2 in review (PR #257)
+- Depends on: A60a.
+- Builds: the current area; map centre and switcher; address search by area; New lead city, state and area; storm import boxes from the areas; storm readers and the storm-day notice by region (migration 200). See [the change note](../changes/2026-12-15-a60b-read-the-area.md).
+- Done when: the Owner opens Missoula, finds an address there and starts a lead tagged Missoula; Sioux Falls behaves as before; Missoula and Sioux Falls storms never mix.
+
 **A60d · Montana public data per area** — new on 2026-12-15 (Carson's Missoula direction, 2026-12-14); built, in review (PR #263)
 - Depends on: A60a, A15c. Ports: none (the Area data sources block has no design; it is built from the kit).
 - Builds: sources per data region (`data_source`, migration 220; `server/public-sources.ts`); Montana State Library parcels and City of Missoula roofing permits by named fields; region-scoped City reads; Refresh from Settings → Areas.

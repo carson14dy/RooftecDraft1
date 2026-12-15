@@ -473,7 +473,7 @@ export const sendKeyOf = (docId: string, channel: SendChannel, day: string, reci
  */
 export function handedTo(deliveries: readonly DeliveryView[], doc: { id: string; kind: string }, channel: SendChannel): Set<string> {
   return new Set(
-    deliveries.filter((d) => d.paymentDocumentId === doc.id && d.purpose === doc.kind && d.channel === SEND_CHANNEL[channel] && (d.status === "handed" || d.status === "sent")).map((d) => d.projectContactId),
+    deliveries.filter((d) => (d.paymentDocumentId ?? d.closeoutDocumentId) === doc.id && d.purpose === doc.kind && d.channel === SEND_CHANNEL[channel] && (d.status === "handed" || d.status === "sent")).map((d) => d.projectContactId),
   );
 }
 
@@ -504,13 +504,15 @@ export function planAsk(i: { docId: string; channel: SendChannel; offered: reado
 }
 
 /** The request that queues a paper's send: the purpose is the paper's kind, the day the link stops is the one the person entered (the server has no default lifetime), one recipient row per person, in the sorted order the page's key uses. */
-export function sendBody(doc: { id: string; kind: "invoice" | "receipt" | "credit_memo" }, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string) {
+export type SendDoc = { id: string; kind: "invoice" | "receipt" | "credit_memo"; agreementId?: undefined } | { id: string; kind: "completion_certificate" | "warranty"; agreementId: string };
+export function sendBody(doc: SendDoc, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string) {
   return {
     idempotencyKey: key,
     mode: "manual",
     linkExpiresOn,
     purpose: doc.kind,
-    paymentDocumentId: doc.id,
+    // A stored completion certificate or warranty goes on its agreement (the Closeout tab); a money paper is bound by its own id.
+    ...(doc.agreementId !== undefined ? { agreementId: doc.agreementId, closeoutDocumentId: doc.id } : { paymentDocumentId: doc.id }),
     recipients: sortedRecipients(recipients).map((r) => ({ projectContactId: r.projectContactId, channel: SEND_CHANNEL[channel], contactPointId: r.contactPointId })),
   };
 }
@@ -522,7 +524,7 @@ export function sendBody(doc: { id: string; kind: "invoice" | "receipt" | "credi
  * queued row is approved and handed over. Approve and handoff are steps of each row's own state and say, after a lost reply, that the page reloads to show where the send stands (A34c's sentence).
  * The message names who was handed and who was not, and says the next send goes only to the rest.
  */
-export async function runSend(f: Fetch, doc: { id: string; kind: "invoice" | "receipt" | "credit_memo" }, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string): Promise<SendOutcome> {
+export async function runSend(f: Fetch, doc: SendDoc, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string): Promise<SendOutcome> {
   const links: SendLink[] = [];
   const handedIds: string[] = [];
   const lost = t("The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands.");

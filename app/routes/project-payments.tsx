@@ -1,9 +1,9 @@
-import { useOutletContext, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { useJobZone } from "../lib/job-zone";
+import { useOffice } from "../shell/office-context";
 import { useViewer } from "../lib/viewer";
 import { Payments } from "../pages/project/payments/Payments";
-import type { Bag } from "../ui/runtime";
 import page from "../styles/pages/Project-Payments.css?url";
 
 // The job's Payments page (A34c, A34d2): the office layout's page at /projects/:id/payments, the project frame, the schedule, the ledger, the
@@ -16,7 +16,8 @@ export function meta() {
 export const links = () => [{ rel: "stylesheet", href: page }];
 
 export default function ProjectPaymentsRoute() {
-  const office = useOutletContext<Bag>();
+  // The office layout hands { bag, m, …openers } (app/shell/office-context.ts); the page takes the frame bag, whose shell keys carry $link.
+  const { bag: office } = useOffice();
   const viewer = useViewer();
   const { id = "" } = useParams();
   const zone = useJobZone(id, viewer.timeZone);

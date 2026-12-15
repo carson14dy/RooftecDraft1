@@ -1,9 +1,9 @@
-import { useOutletContext, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { useJobZone } from "../lib/job-zone";
+import { useOffice } from "../shell/office-context";
 import { useViewer } from "../lib/viewer";
 import { Materials } from "../pages/project/materials/Materials";
-import type { Bag } from "../ui/runtime";
 import page from "../styles/pages/Project-Materials.css?url";
 
 // The job's Materials tab (A35a): the office layout's page at /projects/:id/materials, the project frame and the pick list, the Order card and
@@ -16,7 +16,8 @@ export function meta() {
 export const links = () => [{ rel: "stylesheet", href: page }];
 
 export default function ProjectMaterialsRoute() {
-  const office = useOutletContext<Bag>();
+  // The office layout hands { bag, m, …openers } (app/shell/office-context.ts); the page takes the frame bag, whose shell keys carry $link.
+  const { bag: office } = useOffice();
   const viewer = useViewer();
   const { id = "" } = useParams();
   const zone = useJobZone(id, viewer.timeZone);

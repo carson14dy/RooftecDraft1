@@ -1,9 +1,9 @@
-import { useOutletContext, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { useJobZone } from "../lib/job-zone";
+import { useOffice } from "../shell/office-context";
 import { useViewer } from "../lib/viewer";
 import { Closeout } from "../pages/project/closeout/Closeout";
-import type { Bag } from "../ui/runtime";
 import page from "../styles/pages/Project-Closeout.css?url";
 
 // The job's Closeout tab (A37): the office layout's page at /projects/:id/closeout, the project frame, the trio, the close gate, the checklist, the documents and the callbacks on
@@ -15,7 +15,8 @@ export function meta() {
 export const links = () => [{ rel: "stylesheet", href: page }];
 
 export default function ProjectCloseoutRoute() {
-  const office = useOutletContext<Bag>();
+  // The office layout hands { bag, m, …openers } (app/shell/office-context.ts); the page takes the frame bag, whose shell keys carry $link.
+  const { bag: office } = useOffice();
   const viewer = useViewer();
   const { id = "" } = useParams();
   const zone = useJobZone(id, viewer.timeZone);

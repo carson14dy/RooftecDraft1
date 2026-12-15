@@ -106,18 +106,28 @@ export function stormDayOf(instantIso: string): string {
   return new Date(t - 12 * 3_600_000).toISOString().slice(0, 10);
 }
 
-const LOCAL = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", hour12: true });
+/** The zone the display times use unless a caller gives its area's own (A60e): Sioux Falls, as before. */
+export const DEFAULT_ZONE = "America/Chicago";
+const LOCALS = new Map<string, Intl.DateTimeFormat>();
+function localFormat(zone: string): Intl.DateTimeFormat {
+  let f = LOCALS.get(zone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", hour12: true });
+    LOCALS.set(zone, f);
+  }
+  return f;
+}
 
-function localParts(instantIso: string) {
+function localParts(instantIso: string, zone: string = DEFAULT_ZONE) {
   const t = Date.parse(instantIso);
   if (Number.isNaN(t)) throw new RangeError(`not an instant: ${instantIso}`);
-  const parts = Object.fromEntries(LOCAL.formatToParts(new Date(t)).map((p) => [p.type, p.value]));
+  const parts = Object.fromEntries(localFormat(zone).formatToParts(new Date(t)).map((p) => [p.type, p.value]));
   return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute} ${String(parts.dayPeriod).toLowerCase()}` };
 }
 
-/** "4:52 pm": an instant as a clock time in Sioux Falls, as the pinned report words print it. */
-export function reportTime(instantIso: string): string {
-  return localParts(instantIso).time;
+/** "4:52 pm": an instant as a clock time in Sioux Falls (or the given IANA zone), as the pinned report words print it. */
+export function reportTime(instantIso: string, zone: string = DEFAULT_ZONE): string {
+  return localParts(instantIso, zone).time;
 }
 
 /**
@@ -126,8 +136,8 @@ export function reportTime(instantIso: string): string {
  * its true time). A storm day runs to 12:00 UTC (6 am CST, 7 am CDT in Sioux Falls), so a report after midnight
  * belongs to the day before but came in on its own date.
  */
-export function reportWhen(r: Pick<StormPoint, "time" | "occurredAt">): string {
-  const p = localParts(reportInstant(r));
+export function reportWhen(r: Pick<StormPoint, "time" | "occurredAt">, zone: string = DEFAULT_ZONE): string {
+  const p = localParts(reportInstant(r), zone);
   return `${dayLabelShort(p.date)}, ${p.time}`;
 }
 
@@ -145,9 +155,9 @@ export function reportTitle(r: Pick<StormPoint, "kind">): string {
  * day's marks are told apart: "Hail report, storm day Wed Jul 9, 2025, 1.00 in reported, Thu Jul 10, 12:42 am. Open
  * the report". The storm day comes from the report's own `day`, never from its time.
  */
-export function reportAria(r: StormPoint, opts: { stormDay?: boolean } = {}): string {
+export function reportAria(r: StormPoint, opts: { stormDay?: boolean; zone?: string } = {}): string {
   const day = opts.stormDay && r.day ? `, storm day ${dayLabel(r.day)}` : "";
-  return `${KIND_WORDS[r.kind]} report${day}, ${reportSize(r)}, ${reportWhen(r)}. Open the report`;
+  return `${KIND_WORDS[r.kind]} report${day}, ${reportSize(r)}, ${reportWhen(r, opts.zone)}. Open the report`;
 }
 
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
@@ -165,9 +175,9 @@ export function reportPlace(r: Pick<StormPoint, "place" | "county">): string[] {
  * day and time are when the report came in (reportWhen). The note is "early report" for a preliminary report unless
  * another is given ("" for none).
  */
-export function reportLine(r: StormPoint, note?: string): string {
+export function reportLine(r: StormPoint, note?: string, zone: string = DEFAULT_ZONE): string {
   const n = note ?? (r.preliminary ? EARLY_REPORT : "");
-  return [KIND_WORDS[r.kind], reportSize(r), reportWhen(r), ...reportPlace(r), ...(n ? [n] : [])].join(" · ");
+  return [KIND_WORDS[r.kind], reportSize(r), reportWhen(r, zone), ...reportPlace(r), ...(n ? [n] : [])].join(" · ");
 }
 
 /** The report popover's fixed line (S0b, pinned). */
@@ -739,8 +749,8 @@ export const STORM_KEY = {
  * "Wed Jul 9, 2025, 8:00 am" in Sioux Falls time. The year stays: an outlook can be shown long after its day (the
  * draft's archived sample), and a valid time without its year would read like a current forecast (R2).
  */
-function localDayTime(instantIso: string): string {
-  const p = localParts(instantIso);
+function localDayTime(instantIso: string, zone: string = DEFAULT_ZONE): string {
+  const p = localParts(instantIso, zone);
   return `${dayLabel(p.date)}, ${p.time}`;
 }
 
@@ -764,17 +774,17 @@ export const OUTLOOK_TIME_UNKNOWN = "forecast, valid time unknown";
  * An outlook's class and valid time in words (O17, R2): "forecast, valid Wed Jul 9, 2025, 8:00 am to Thu Jul 10, 2025,
  * 7:00 am", or "forecast, valid time unknown" when either time is missing.
  */
-export function outlookValid(p: { valid?: string | null; expires?: string | null }): string {
-  return p.valid && p.expires ? `forecast, valid ${localDayTime(p.valid)} to ${localDayTime(p.expires)}` : OUTLOOK_TIME_UNKNOWN;
+export function outlookValid(p: { valid?: string | null; expires?: string | null }, zone: string = DEFAULT_ZONE): string {
+  return p.valid && p.expires ? `forecast, valid ${localDayTime(p.valid, zone)} to ${localDayTime(p.expires, zone)}` : OUTLOOK_TIME_UNKNOWN;
 }
 
-export function outlookFeatures(layers: Partial<Record<string, OutlookLayerInput>>, which: readonly string[] = ["categorical", "hail"]) {
+export function outlookFeatures(layers: Partial<Record<string, OutlookLayerInput>>, which: readonly string[] = ["categorical", "hail"], zone: string = DEFAULT_ZONE) {
   const features: Array<{ type: "Feature"; properties: { layer: string; label: string; fill: string | null; stroke: string | null; dn: number | null }; geometry: unknown }> = [];
   for (const name of which) {
     for (const f of layers[name]?.features ?? []) {
       const p = f.properties ?? {};
       const words = p.words?.trim() ? p.words : OUTLOOK_AREA;
-      const valid = outlookValid(p);
+      const valid = outlookValid(p, zone);
       features.push({ type: "Feature", properties: { layer: name, label: `${words} (${valid})`, fill: p.fill ?? null, stroke: p.stroke ?? null, dn: p.dn ?? null }, geometry: f.geometry });
     }
   }

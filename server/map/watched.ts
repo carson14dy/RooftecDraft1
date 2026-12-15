@@ -35,7 +35,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REPORT_DAY = "((r.occurred_at at time zone 'UTC') - interval '12 hours')::date";
 /** `regionParam` is the placeholder (like "$4") that holds the region key: with two regions the subquery must read the one region's check. */
 const notSuperseded = (regionParam: string) => `(r.source <> 'spc_daily' or r.occurred_at >= coalesce(
-  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where region_key = ${regionParam}::text and source = 'spc_database' and holds_to is not null),
+  (select (holds_to + 1)::timestamp at time zone region_time_zone(${regionParam}::text) from storm_source_check where region_key = ${regionParam}::text and source = 'spc_database' and holds_to is not null),
   '-infinity'))`;
 
 const numberIn = (text: string | null | undefined): number | null => {

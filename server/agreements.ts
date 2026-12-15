@@ -62,6 +62,7 @@ columnOfAnswer,
   unprintableCharacters,
   NOT_SET,
   partyLine,
+  ruleSetFor,
   signatureBlock,
 } from "@rooftec/domain";
 import express from "express";
@@ -101,6 +102,27 @@ import type { ResolvedRulesPack } from "./rules-pack";
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
+
+/**
+ * The rule set a job runs under (A60c): the one pinned on the project when it was made, never the area's current rule set or the
+ * default area. Unknown carries the reason in words; a company with no area rows keeps South Dakota.
+ */
+export async function projectRuleSet(c: pg.PoolClient, projectId: string) {
+  const { rows } = await c.query<{ rule_set_key: string | null; has_area: boolean; state: string | null; company_has_areas: boolean }>(
+    `select p.rule_set_key, p.area_id is not null as has_area, a.state, exists (select 1 from area) as company_has_areas
+       from project p left join area a on a.id = p.area_id where p.id = $1`,
+    [projectId],
+  );
+  const r = rows[0];
+  if (!r) throw new HttpError(404, "not_found", "Not found.");
+  return ruleSetFor({ ruleSetKey: r.rule_set_key, projectHasArea: r.has_area, areaState: r.state, companyHasAreas: r.company_has_areas });
+}
+
+/** 409 rule_set_unknown, with the reason, when the job's rule set is unknown (nothing is written). */
+async function requireRuleSet(c: pg.PoolClient, projectId: string): Promise<void> {
+  const rs = await projectRuleSet(c, projectId);
+  if (!rs.known) throw new HttpError(409, "rule_set_unknown", rs.reason);
+}
 
 export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
@@ -943,6 +965,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     );
     const live = all[0] ?? null;
     const gate = await orderGate(c, project.id);
+    const ruleSet = await projectRuleSet(c, project.id);
     const { rows: contacts } = await c.query<{ id: string; contact_id: string; role: string; name: string }>(
       `select pc.id, pc.contact_id, pc.role, ct.name from project_contact pc join contact ct on ct.company_id = pc.company_id and ct.id = pc.contact_id
         where pc.project_id = $1 and pc.role in ('owner', 'signer') order by pc.created_at, pc.id`,
@@ -1004,6 +1027,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         project: { id: project.id, addressLine: project.address_line, unit: project.unit, city: project.city },
         can: { manage: can(actor, "agreement.manage"), send: can(actor, "delivery.send"), handover, payment: can(actor, "payment.read"), attach },
         salesLanguage: sale[0]?.language ?? "en",
+        ruleSet: ruleSet.known ? { known: true, key: ruleSet.value } : { known: false, reason: ruleSet.reason },
         rulesPack: { version: pack.version, counsel: pack.counsel, line: rulesPackLine(pack), sha256: resolved.sha256 },
         company: { ...s49View(co, (await c.query<{ value: string | null }>("select value from company_legal_value where field = 'company_phone' order by seq desc limit 1")).rows[0]?.value ?? null), timeZone: co.time_zone, timeZoneMatches: co.time_zone === pack.timeZone },
         eligibleVersions: versions
@@ -1035,6 +1059,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
   // What prepare would print, with no write.
   api.post("/quote-versions/:id/agreements/preview", route("agreement.manage", async (req, _actor, c) => {
     const v = await getVersion(c, idParam(req));
+    await requireRuleSet(c, v.project_id);
     const input = parsePrepare(obj(req.body));
     const built = await buildDocuments(c, v, input, randomUUID(), pack);
     return {
@@ -1061,6 +1086,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return { body: { agreement: await viewOf(c, replay[0].id) } };
     }
+    await requireRuleSet(c, v.project_id);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version gets an agreement.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order.");

@@ -35,6 +35,8 @@ export interface Ctx {
   /** Whether the job can be moved to Lost & Dead by this person (the pipeline's retire rule: Owner/Admin and Project manager), and whether it already is. */
   mayRetire: boolean;
   retired: boolean;
+  /** The job's time zone (A60c: its area's, else the company's). A line about an agreement not yet prepared names this zone, never the company's alone (sample 4, 2026-12-15: a Missoula job read "America/Chicago"). */
+  jobZone?: string;
 }
 
 // ---------- the clocks, as the server walked them ----------
@@ -145,7 +147,7 @@ export function holdKeys(c: Ctx): Bag {
     },
     ...(live.clocks.started && live.clocks.insurerDenial ? [{ k: t("SD insurer-denial window"), v: String(live.clocks.insurerDenial) }] : []),
   ];
-  const zone = live?.timeZone ?? c.page.company.timeZone;
+  const zone = live?.timeZone ?? c.jobZone ?? c.page.company.timeZone;
   const packLine = live?.rulesPack.line ?? c.page.rulesPack.line;
 
   return {
@@ -282,7 +284,7 @@ export function deliveryKeys(c: Ctx, deliveries: unknown, shown: Readonly<Record
   if (typeof deliveries === "string" || !deliveries) return { ...base, pgDelUnavail: true };
   const all = (deliveries as { deliveries: DeliveryView[] }).deliveries;
   const mine = all.filter(isAgreementDelivery);
-  const zone = a?.timeZone ?? page.company.timeZone;
+  const zone = a?.timeZone ?? c.jobZone ?? page.company.timeZone;
   const numberOf = (versionId: string) => page.eligibleVersions.find((v) => v.id === versionId)?.number ?? (a && a.versionId === versionId ? a.versionNumber : null);
   const who = (p: { name: string | null } | null | undefined) => p?.name ?? t("a former member");
   const dels = mine.map((d) => {

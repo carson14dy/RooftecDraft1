@@ -1,4 +1,4 @@
-import { LOW_STORAGE_WARN_BYTES, PHOTO_MAX_BYTES, PHOTO_STAGES, type PhotoStage, sniffPhotoType } from "@rooftec/domain";
+import { LOW_STORAGE_WARN_BYTES, PHOTO_STAGES, type PhotoStage } from "@rooftec/domain";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
@@ -6,10 +6,11 @@ import { Icon } from "../components/Icon";
 import { api, ApiError } from "../lib/api";
 import { coldLaunchHome, isColdCrewLaunch, markPhotosWaiting, ownerCrewHome, readLaunch } from "../lib/launch";
 import { forgetLaunchHome, registerServiceWorker, saveShell, setLaunchHome, type StorageState, storageState } from "../lib/offline";
-import { getMeta, type LocalPhoto, listPhotos, savePhoto, setMeta } from "../lib/photo-store";
+import { queuePhoto } from "../lib/photo-capture";
+import { getMeta, type LocalPhoto, listPhotos, setMeta } from "../lib/photo-store";
 import { forgetWho } from "../shell/old-words";
 import { forgetChangedWords } from "../shell/words";
-import { isMine, type Me, onUploadEvent, retryPhoto, sha256Hex, syncPhotos, uploadNow } from "../lib/uploader";
+import { isMine, type Me, onUploadEvent, retryPhoto, syncPhotos, uploadNow } from "../lib/uploader";
 
 export function meta() {
   return [{ title: "Today · Rooftec crew" }];
@@ -214,44 +215,8 @@ export default function CrewPage() {
     const refused: string[] = [];
     try {
       for (const file of files) {
-        const original = await file.arrayBuffer();
-        const mime = sniffPhotoType(new Uint8Array(original.slice(0, 12)));
-        if (!mime) {
-          refused.push(`${file.name}: not a photo Rooftec takes (JPEG, PNG, WebP or HEIC). Take it again with the camera.`);
-          continue;
-        }
-        if (original.byteLength > PHOTO_MAX_BYTES) {
-          refused.push(`${file.name}: larger than ${PHOTO_MAX_BYTES / 1_000_000} MB. Take it again at the camera's normal size.`);
-          continue;
-        }
-        const photo: LocalPhoto = {
-          id: crypto.randomUUID(),
-          companyId: me.companyId,
-          userId: me.userId,
-          projectId: job.id,
-          stage,
-          sectionId: section || null,
-          capturedAt: new Date(file.lastModified && file.lastModified <= Date.now() ? file.lastModified : Date.now()).toISOString(),
-          mime,
-          size: original.byteLength,
-          sha256: await sha256Hex(original),
-          name: file.name,
-          state: "queued",
-          sent: 0,
-          error: null,
-          syncedAt: null,
-          thumb: await thumbnail(file),
-        };
-        try {
-          await savePhoto(photo, original);
-        } catch (err) {
-          const full = err instanceof DOMException && err.name === "QuotaExceededError";
-          refused.push(
-            full
-              ? `${file.name}: this phone is out of room for Rooftec, so the photo was not saved. Let the queued photos upload, then take it again.`
-              : `${file.name}: the phone could not save it. Take it again.`,
-          );
-        }
+        const queued = await queuePhoto(file, { me, projectId: job.id, stage, sectionId: section });
+        if (!queued.ok) refused.push(queued.message);
       }
       // Ask the browser to keep Rooftec's storage (iPhone: home-screen install helps too).
       setStorage(await storageState(true));
@@ -731,21 +696,4 @@ function Shot({ photo, onRetry, canRetry }: { photo: LocalPhoto; onRetry: () => 
       </td>
     </tr>
   );
-}
-
-/** A small JPEG preview (about 320 px), when the browser can decode the photo; null otherwise. */
-async function thumbnail(file: File): Promise<ArrayBuffer | null> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.7));
-    return blob ? await blob.arrayBuffer() : null;
-  } catch {
-    return null;
-  }
 }

@@ -3,6 +3,7 @@
 // revoked member is told only after a right password, by `GET /api/me` (401, reason "access_ended"). The server holds the
 // limits (its 429 answers "limited"); nothing is counted here.
 import { landingFor, safeNext } from "./landing";
+import { codePageAddress } from "./two-factor-live";
 import type { SetPasswordResult, SignInClient, SignInResult } from "./signin";
 
 type Call = { status: number; body: any };
@@ -34,6 +35,8 @@ export function liveSignInClient(next: string | null): SignInClient {
       // Owner-only mode: the right password of someone who is not the Owner is refused with 403 OWNER_ONLY and holds no session.
       if (r.status === 403 && r.body?.code === "OWNER_ONLY") return { kind: "ended" };
       if (r.status < 200 || r.status >= 300) return { kind: "wrong" };
+      // Two-factor is on for this account (opt-in): the password was right but no session exists yet. The code page finishes the sign-in.
+      if (r.body?.twoFactorRedirect === true) return { kind: "ok", go: codePageAddress(next) };
       const me = await call("GET", "/api/me");
       if (me.status === 401 && (me.body?.reason === "access_ended" || me.body?.reason === "owner_only")) return { kind: "ended" };
       if (me.status === 401) return { kind: "wrong" };

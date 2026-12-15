@@ -156,6 +156,8 @@ describe("A18 round 1: stored-not-read, canonical prices, LAB-4 above LAB-2", ()
     expect(customText("PRC-1", "385")).toBe("385.00");
     expect(customText("PRC-1", "0.50")).toBe("0.50");
     for (const bad of ["0", "0.00", "-5.00", "007.00", "05", "385.001", "", "1e3"]) expect(() => customText("PRC-1", bad), bad).toThrow(/positive/);
+    // Carson, 2026-12-14: build with the recommended option; he may change it later. A pitch add-on typed as $0.00 is refused, never stored as a price.
+    for (const bad of ["0", "0.00"]) expect(() => customText("PRC-3", bad), bad).toThrow(/positive/);
     expect(() => customText("LAB-2", "0")).toThrow();
     expect(() => customText("LAB-4", { rise: "012.00", inclusive: true })).toThrow();
     expect(() => customText("LAB-4", { rise: "25.00", inclusive: true })).toThrow();

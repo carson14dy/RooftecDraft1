@@ -256,11 +256,11 @@ test("/ sends a visitor to sign-in, shows the owner the Dashboard and sends Crew
   // a ?next target is kept as it was
   const n = await visitor(browser, 9);
   try {
-    await n.page.goto("/sign-in?next=/map");
+    await n.page.goto("/sign-in?next=/pipeline");
     await n.page.getByLabel("Email").fill(owner.email);
     await n.page.getByLabel("Password", { exact: true }).fill(owner.password);
     await n.page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(n.page).toHaveURL(/\/map$/);
+    await expect(n.page).toHaveURL(/\/pipeline$/);
   } finally {
     await n.ctx.close();
   }

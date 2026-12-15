@@ -27,6 +27,10 @@
 // reset-password is the Owner's recovery, free and on the server: it prints a fresh one-time set-password token (24 hours) for an
 // account that exists, and deletes that person's earlier outstanding reset tokens. Using the token ends the person's sessions.
 //
+//   node server/cli.js two-factor-off --email you@example.org
+// two-factor-off is the recovery from a lost phone, free and on the server: it deletes the account's authenticator secret and backup
+// codes and turns the second sign-in step off, so the next sign-in is email and password. An email with no account is refused.
+//
 // Every command runs as the database owner (DATABASE_URL). The CLI never reads ROOFTEC_DB_LOGIN_SECRET: only the
 // server sets and uses the runtime logins (server/db-logins.ts).
 const [command, ...rest] = process.argv.slice(2);
@@ -35,7 +39,7 @@ const flag = (name) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 
-const COMMANDS = ["migrate", "bootstrap", "reset-password", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import"];
+const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import"];
 
 async function load() {
   if (process.env.NODE_ENV === "production") return import("../build/server/index.js");
@@ -154,6 +158,20 @@ try {
       console.log("Set the password once, within 24 hours, with POST /api/auth/reset-password and this token (using it signs the account out everywhere):");
       console.log(out.setPasswordToken);
     }
+  } else if (command === "two-factor-off") {
+    const email = flag("email");
+    if (!email) {
+      console.error("two-factor-off needs --email");
+      process.exit(2);
+    }
+    let out;
+    try {
+      out = await mod.twoFactorOff({ email });
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+    if (out) console.log(`Two-factor sign-in is off for ${email}: ${out.removed} authenticator record${out.removed === 1 ? "" : "s"} removed. Devices it trusted and ${out.sessionsEnded} signed-in session${out.sessionsEnded === 1 ? "" : "s"} ended. The next sign-in is email and password only.`);
   } else {
     const company = flag("company");
     const email = flag("email");

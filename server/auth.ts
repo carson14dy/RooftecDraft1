@@ -8,7 +8,7 @@ import type pg from "pg";
 import type { Level } from "@rooftec/domain";
 import type { Actor, Role } from "./authorize";
 import { withTenant } from "./db";
-import { accountKey, clearKeys, lockedSeconds, lockKeys, normalizedEmail, recordFailure, SIGN_IN_LOCKED_MESSAGE } from "./sign-in-lock";
+import { accountKey, clearKeys, confirmFailure, lockKeys, normalizedEmail, releaseTry, reserveTry, type Reservation, SIGN_IN_LOCKED_MESSAGE } from "./sign-in-lock";
 
 /**
  * Authentication (G11, permissions.md): invite-only email and password through Better Auth, with
@@ -117,20 +117,26 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
       // before the change, then write the audit row once it succeeded.
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/sign-in/email") {
-          // Refused before the password is looked at, so a right password is refused too while the email or the address is locked.
-          const wait = await lockedSeconds(db, lockKeys((ctx.body as { email?: unknown } | undefined)?.email, ctx.request?.headers ?? ctx.headers));
-          if (wait > 0) throw new APIError("TOO_MANY_REQUESTS", { code: "SIGN_IN_LOCKED", message: SIGN_IN_LOCKED_MESSAGE, retryAfterSeconds: wait }, { "Retry-After": String(wait) });
-          return;
+          // The try is counted before the password is looked at (reserveTry), so parallel wrong passwords cannot all be verified. A locked
+          // email or address refuses it first, a right password included. The reservation rides to the after hook in the request context.
+          const got = await reserveTry(db, lockKeys((ctx.body as { email?: unknown } | undefined)?.email, ctx.request?.headers ?? ctx.headers));
+          if (got.refused) throw new APIError("TOO_MANY_REQUESTS", { code: "SIGN_IN_LOCKED", message: SIGN_IN_LOCKED_MESSAGE, retryAfterSeconds: got.wait }, { "Retry-After": String(got.wait) });
+          return { context: { signInReservation: got.reservation } };
         }
         if (ctx.path === "/reset-password" && ctx.request) {
           // Never refused. A new password clears the lock of its own account, so the token is read now, before it is used up.
           const token = (ctx.body as { token?: unknown } | undefined)?.token ?? ctx.query?.token;
           if (typeof token === "string") {
-            const { rows } = await db.query<{ email: string }>(
-              `select u."email" from auth_verification v join auth_user u on u."id" = v."value" where v."identifier" = $1`,
-              [`reset-password:${token}`],
-            );
-            if (rows[0]) resetAccounts.set(ctx.request, rows[0].email);
+            // A failed lookup must not break the reset: it only means the lock is not cleared. The token and body are never logged.
+            try {
+              const { rows } = await db.query<{ email: string }>(
+                `select u."email" from auth_verification v join auth_user u on u."id" = v."value" where v."identifier" = $1`,
+                [`reset-password:${token}`],
+              );
+              if (rows[0]) resetAccounts.set(ctx.request, rows[0].email);
+            } catch (error) {
+              console.error(`reset-password: the sign-in lock lookup failed, the reset goes on: ${(error as Error).message}`);
+            }
           }
           return;
         }
@@ -147,21 +153,33 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
       }),
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/sign-in/email") {
+          const reservation = (ctx as { signInReservation?: Reservation }).signInReservation;
+          if (!reservation) return;
           const returned = ctx.context.returned;
-          const keys = lockKeys((ctx.body as { email?: unknown } | undefined)?.email, ctx.request?.headers ?? ctx.headers);
           if (isAPIError(returned)) {
-            // Only the wrong-password answer counts. A 403 OWNER_ONLY, a 400, a 5xx and a locked try (429) do not.
+            // Only the wrong-password answer keeps its count (and audits a lock it started). A 403 OWNER_ONLY, a 400, a 5xx and a 429 from
+            // Better Auth's own limit give the reservation back.
             const code = (returned.body as { code?: unknown } | undefined)?.code;
-            if (returned.statusCode === 401 && code === "INVALID_EMAIL_OR_PASSWORD") await recordFailure(db, keys);
-          } else if (!(returned instanceof Error)) {
-            // The password was right (a two-factor redirect included): the counts start again.
-            await clearKeys(db, keys);
+            if (returned.statusCode === 401 && code === "INVALID_EMAIL_OR_PASSWORD") await confirmFailure(db, reservation);
+            else await releaseTry(db, reservation);
+          } else if (returned instanceof Error) {
+            await releaseTry(db, reservation);
+          } else {
+            // The password was right (a two-factor redirect included): the counts start again, a lock this try started included.
+            await clearKeys(db, reservation.keys);
           }
           return;
         }
         if (ctx.path === "/reset-password" && ctx.request) {
           const email = resetAccounts.get(ctx.request);
-          if (email && !isAPIError(ctx.context.returned) && !(ctx.context.returned instanceof Error)) await clearKeys(db, [{ key: accountKey(email), kind: "account", email: normalizedEmail(email) }]);
+          if (email && !isAPIError(ctx.context.returned) && !(ctx.context.returned instanceof Error)) {
+            // The password is already changed: a failed clear leaves the lock for the Owner's clear, and never turns the answer into an error.
+            try {
+              await clearKeys(db, [{ key: accountKey(email), kind: "account", email: normalizedEmail(email) }]);
+            } catch (error) {
+              console.error(`reset-password: the sign-in lock was not cleared, the reset stands: ${(error as Error).message}`);
+            }
+          }
           return;
         }
         if (!options.auditPool || (ctx.path !== "/update-user" && ctx.path !== "/change-password") || !ctx.request) return;

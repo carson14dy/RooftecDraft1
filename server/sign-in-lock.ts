@@ -74,43 +74,108 @@ export async function lockedSeconds(db: pg.Pool, keys: readonly LockKey[]): Prom
   return rows[0]?.secs ? Number(rows[0].secs) : 0;
 }
 
+/** What one sign-in try reserved: the keys it counted against, and the locks it started (the audit row waits for the answer). */
+export interface Reservation {
+  keys: LockKey[];
+  started: { key: LockKey; locks: number; lockedUntil: Date; limit: number }[];
+}
+
+export type Reserved = { refused: true; wait: number } | { refused: false; reservation: Reservation };
+
 /**
- * One wrong password on every key. The count is one statement per key (an upsert that returns the row), and a second statement starts the lock
- * only while the failures are at the limit, so under concurrent failures the lock starts exactly once. A try that arrives while the key is
- * locked is not counted. A row not locked now and last failed longer ago than LCK-5 starts again from 0. Stale rows are deleted here, on write,
- * so made-up emails cannot grow the table. Starting a lock writes one audit row; a failed audit write is logged and does not change the answer.
+ * Reserves one try on every key BEFORE the password is looked at, so a burst of parallel wrong passwords cannot all be verified: each try
+ * counts itself first. One short transaction, the rows taken FOR UPDATE in key order (the email's, then the address's), so concurrent tries
+ * on a key line up. A key that is locked now refuses the try: nothing is counted, the whole transaction rolls back (an earlier key's count
+ * too) and the wait is returned. Otherwise each key's failures go up by one (a row not locked now and last failed longer ago than LCK-5
+ * starts again from 0, with its lock count) and a key that reaches its limit starts its lock here, in the same transaction, so exactly one
+ * try starts it. That try still goes on to the password check; every try that arrives after it is refused. The audit row is not written
+ * here: the answer decides (confirmFailure), so a lock this try took back (releaseTry) leaves no row. Stale rows are deleted on write, so
+ * made-up emails cannot grow the table.
  */
-export async function recordFailure(db: pg.Pool, keys: readonly LockKey[], s: SignInLockSettings = lockSettings()): Promise<void> {
-  const stale = "(auth_sign_in_lock.locked_until is null or auth_sign_in_lock.locked_until <= now()) and auth_sign_in_lock.last_failed_at < now() - $3 * interval '1 hour'";
-  for (const k of keys) {
-    const counted = await db.query<{ failures: number; locks: number }>(
-      `insert into auth_sign_in_lock (key, kind, failures, locks, last_failed_at) values ($1, $2, 1, 0, now())
-       on conflict (key) do update set
-         failures = case when ${stale} then 1 when auth_sign_in_lock.locked_until > now() then auth_sign_in_lock.failures else auth_sign_in_lock.failures + 1 end,
-         locks = case when ${stale} then 0 else auth_sign_in_lock.locks end,
-         locked_until = case when ${stale} then null else auth_sign_in_lock.locked_until end,
-         last_failed_at = case when auth_sign_in_lock.locked_until > now() then auth_sign_in_lock.last_failed_at else now() end
-       returning failures, locks`,
-      [k.key, k.kind, s.forgetHours],
-    );
-    const row = counted.rows[0]!;
-    const limit = failureLimit(k.kind, s);
-    if (row.failures < limit) continue;
-    const seconds = lockSeconds(row.locks + 1, s);
-    const started = await db.query<{ locks: number; locked_until: Date }>(
-      `update auth_sign_in_lock set locked_until = now() + $2 * interval '1 second', locks = locks + 1, failures = 0
-        where key = $1 and failures >= $3 returning locks, locked_until`,
-      [k.key, seconds, limit],
-    );
-    const lock = started.rows[0];
-    if (!lock) continue; // a concurrent failure started it first
+export async function reserveTry(db: pg.Pool, keys: readonly LockKey[], s: SignInLockSettings = lockSettings()): Promise<Reserved> {
+  const reservation: Reservation = { keys: [...keys], started: [] };
+  if (!keys.length) return { refused: false, reservation };
+  const c = await db.connect();
+  let refused = false;
+  try {
+    await c.query("begin");
+    for (const k of keys) {
+      // One statement makes the row if it is new and takes its row lock either way, then reads it: concurrent tries on a key line up here.
+      const { rows } = await c.query<{ failures: number; locks: number; locked: boolean; stale: boolean }>(
+        `insert into auth_sign_in_lock (key, kind, failures, locks, last_failed_at) values ($1, $2, 0, 0, now())
+         on conflict (key) do update set kind = auth_sign_in_lock.kind
+         returning failures, locks, coalesce(locked_until > now(), false) as locked,
+                   (coalesce(locked_until <= now(), true) and last_failed_at < now() - $3 * interval '1 hour') as stale`,
+        [k.key, k.kind, s.forgetHours],
+      );
+      const row = rows[0]!;
+      if (row.locked) {
+        refused = true;
+        break;
+      }
+      const base = row.stale ? { failures: 0, locks: 0 } : row;
+      const failures = base.failures + 1;
+      const limit = failureLimit(k.kind, s);
+      if (failures < limit) {
+        await c.query(
+          "update auth_sign_in_lock set failures = $2, locks = $3, locked_until = case when $4::boolean then null else locked_until end, last_failed_at = now() where key = $1",
+          [k.key, failures, base.locks, row.stale],
+        );
+        continue;
+      }
+      const started = await c.query<{ locked_until: Date }>(
+        "update auth_sign_in_lock set failures = 0, locks = $2, locked_until = now() + $3 * interval '1 second', last_failed_at = now() where key = $1 returning locked_until",
+        [k.key, base.locks + 1, lockSeconds(base.locks + 1, s)],
+      );
+      reservation.started.push({ key: k, locks: base.locks + 1, lockedUntil: started.rows[0]!.locked_until, limit });
+    }
+    await c.query(refused ? "rollback" : "commit");
+  } catch (error) {
+    await c.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    c.release();
+  }
+  if (refused) return { refused: true, wait: Math.max(1, await lockedSeconds(db, keys)) };
+  await db.query("delete from auth_sign_in_lock where (locked_until is null or locked_until <= now()) and last_failed_at < now() - $1 * interval '1 hour'", [s.forgetHours]);
+  return { refused: false, reservation };
+}
+
+/**
+ * The try was a wrong password (401): its count stands, and each lock it started gets its one audit row. A failed audit write is logged and
+ * does not change the answer.
+ */
+export async function confirmFailure(db: pg.Pool, reservation: Reservation): Promise<void> {
+  for (const { key: k, locks, lockedUntil } of reservation.started) {
     try {
-      await db.query("select auth_sign_in_lock_audit($1, $2, $3, $4)", [k.kind === "account" ? (k.email ?? null) : null, k.kind, lock.locked_until, lock.locks]);
+      await db.query("select auth_sign_in_lock_audit($1, $2, $3, $4)", [k.kind === "account" ? (k.email ?? null) : null, k.kind, lockedUntil, locks]);
     } catch (error) {
-      console.error(`sign-in lock audit row not written (${k.kind} lock ${lock.locks}): ${(error as Error).message}`);
+      console.error(`sign-in lock audit row not written (${k.kind} lock ${locks}): ${(error as Error).message}`);
     }
   }
-  await db.query("delete from auth_sign_in_lock where (locked_until is null or locked_until <= now()) and last_failed_at < now() - $1 * interval '1 hour'", [s.forgetHours]);
+}
+
+/**
+ * The try was not a wrong password (a 403 OWNER_ONLY, a 400, a 5xx, a 429 from Better Auth's own limit): it did not count, so its
+ * reservation is taken back. A key where this very try started the lock gets the lock undone too (failures back to limit - 1, the lock count
+ * and end as before), but only while that lock is still standing and is the same numbered lock; a key it only counted loses one failure while there is one to lose.
+ * Best effort: a failure here is logged, and the try then stays counted, which is the safe side.
+ */
+export async function releaseTry(db: pg.Pool, reservation: Reservation): Promise<void> {
+  try {
+    const startedKeys = new Set(reservation.started.map((st) => st.key.key));
+    for (const st of reservation.started) {
+      await db.query("update auth_sign_in_lock set failures = $2, locks = locks - 1, locked_until = null where key = $1 and locks = $3 and locked_until > now()", [st.key.key, st.limit - 1, st.locks]);
+    }
+    const counted = reservation.keys.filter((k) => !startedKeys.has(k.key)).map((k) => k.key);
+    if (counted.length) {
+      await db.query("update auth_sign_in_lock set failures = failures - 1 where key = any($1) and failures > 0 and (locked_until is null or locked_until <= now())", [counted]);
+      // A key that was new and is back to nothing leaves no row, as if the try had never come.
+      await db.query("delete from auth_sign_in_lock where key = any($1) and failures = 0 and locks = 0 and locked_until is null", [counted]);
+    }
+  } catch (error) {
+    console.error(`sign-in try not taken back: ${(error as Error).message}`);
+  }
 }
 
 /** A right password, or a new password: the rows go. */

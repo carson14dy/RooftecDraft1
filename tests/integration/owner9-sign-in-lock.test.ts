@@ -1,10 +1,11 @@
 import { createOTP } from "@better-auth/utils/otp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { createAuth } from "../../server/auth";
 import { clearSignInLocks, accountKey, SIGN_IN_LOCKED_MESSAGE } from "../../server/sign-in-lock";
 import { withTenant } from "../../server/db";
 import { AUTH_GRANTS } from "../../server/db-logins";
-import { createWorld, hasDatabase, runtimeOn, type World } from "./helpers";
+import { createWorld, hasDatabase, runtimeOn, TEST_AUTH_SECRET, type World } from "./helpers";
 
 // Owner 9: the sign-in lockout (docs/briefs/owner9-sign-in-lockout.md, migration 270). Synthetic data only. Each test uses its own emails and
 // its own documentation-range addresses (RFC 5737), so none shares a count with another.
@@ -105,6 +106,26 @@ describe.skipIf(!hasDatabase)("owner 9: sign-in lockout", () => {
     const r = await row(ghost);
     expect(r.locks).toBe(1);
     expect(r.failures).toBeLessThan(5);
+  });
+
+  it("a burst of parallel wrong passwords is verified at most LCK-1 times: the try is counted before the password is looked at", async () => {
+    const m = await w.addMember(w.companyA, "estimator", "lock-burst@company-a.test");
+    const before = (await lockAudit(w.companyA)).length;
+    // Twelve different addresses, so only the email's key is shared; the address keys never reach their own limit of 10.
+    const burst = await Promise.all(Array.from({ length: 12 }, (_, i) => signIn(m.email, WRONG, `203.0.113.${100 + i}`)));
+    const verified = burst.filter((t) => t.status === 401);
+    const refused = burst.filter((t) => t.status === 429);
+    expect(verified).toHaveLength(5);
+    expect(refused).toHaveLength(7);
+    expect(refused.every((t) => t.body.code === "SIGN_IN_LOCKED")).toBe(true);
+    expect(await row(m.email)).toMatchObject({ failures: 0, locks: 1 });
+    expect((await lockAudit(w.companyA)).length - before).toBe(1);
+    // The same burst against an unknown email is counted the same way.
+    const ghost = await Promise.all(Array.from({ length: 12 }, (_, i) => signIn("burst-ghost@company-a.test", WRONG, `203.0.113.${120 + i}`)));
+    expect(ghost.filter((t) => t.status === 401)).toHaveLength(5);
+    expect(ghost.filter((t) => t.status === 429)).toHaveLength(7);
+    // A right password sent in the same burst is refused or answered like any try; after the lock only the wait is left.
+    expect((await signIn(m.email, m.password, "203.0.113.140")).status).toBe(429);
   });
 
   it("10 failures from one address across different emails lock that address; another address is unaffected", async () => {
@@ -250,6 +271,53 @@ describe.skipIf(!hasDatabase)("owner 9: sign-in lockout", () => {
       expect(await row(m.email)).toBeUndefined();
     } finally {
       await on.close();
+    }
+  });
+
+  it("a try that is not a wrong password gives its reservation back, a lock it started included", async () => {
+    const m = await w.addMember(w.companyA, "estimator", "lock-undo@company-a.test");
+    const on = await runtimeOn(w, {}, { ownerOnly: true });
+    try {
+      const wrong = (email: string) => post("/api/auth/sign-in/email", { email, password: WRONG }, {}, on.baseURL);
+      for (let i = 0; i < 4; i++) expect((await wrong(m.email)).status).toBe(401);
+      expect(await row(m.email)).toMatchObject({ failures: 4, locks: 0 });
+      const audits = (await lockAudit()).length;
+      // The fifth try is the one that reaches the limit; its answer is 403 OWNER_ONLY, so the lock it started is taken back.
+      const fifth = await post("/api/auth/sign-in/email", { email: m.email, password: m.password }, {}, on.baseURL);
+      expect(fifth.status).toBe(403);
+      expect(await row(m.email)).toMatchObject({ failures: 4, locks: 0, locked_until: null });
+      expect((await lockAudit()).length).toBe(audits);
+      expect((await wrong(m.email)).status).toBe(401);
+      expect(await row(m.email)).toMatchObject({ locks: 1 });
+      expect((await lockAudit()).length).toBe(audits + 1);
+    } finally {
+      await on.close();
+    }
+  });
+
+  it("the reset-password hooks never break a reset: a failing lock lookup or a failing clear leaves the answer at 200", async () => {
+    const failing = (pattern: RegExp) =>
+      new Proxy(w.authPool, {
+        get(target, prop) {
+          if (prop === "query") return (text: unknown, ...rest: unknown[]) => (typeof text === "string" && pattern.test(text) ? Promise.reject(new Error("synthetic database failure")) : (target.query as any)(text, ...rest));
+          const v = Reflect.get(target, prop, target);
+          return typeof v === "function" ? v.bind(target) : v;
+        },
+      }) as typeof w.authPool;
+    for (const [i, pattern] of [/auth_verification v join/, /delete from auth_sign_in_lock/].entries()) {
+      const m = await w.addMember(w.companyA, "estimator", `lock-reset-fail-${i}@company-a.test`);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const auth = createAuth(failing(pattern), { secret: TEST_AUTH_SECRET, baseURL: w.baseURL });
+      const token = `synthetic-reset-token-fail-${i}`;
+      await (await w.auth.$context).internalAdapter.createVerificationValue({ identifier: `reset-password:${token}`, value: m.userId, expiresAt: new Date(Date.now() + 3600_000) });
+      const res = await auth.handler(new Request(`${w.baseURL}/api/auth/reset-password`, { method: "POST", headers: { "content-type": "application/json", origin: w.baseURL }, body: JSON.stringify({ token, newPassword: `Synthetic-new-password-f${i}` }) }));
+      const lines = logged.mock.calls.map((c) => String(c[0]));
+      logged.mockRestore();
+      expect(res.status).toBe(200);
+      // The failure was really hit and logged (the message only: no token, no password), and the new password works.
+      expect(lines.filter((l) => l.includes("synthetic database failure") && l.startsWith("reset-password:"))).toHaveLength(1);
+      expect(lines.join("\n")).not.toMatch(new RegExp(`${token}|Synthetic-new-password`));
+      expect((await signIn(m.email, `Synthetic-new-password-f${i}`)).status).toBe(200);
     }
   });
 

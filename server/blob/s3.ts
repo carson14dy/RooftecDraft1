@@ -5,7 +5,7 @@ import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, type S3Client as
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { CONSTANTS } from "@rooftec/domain/server";
 
-import { type BlobStat, type BlobStore, photoKey, UnsupportedOnStoreError, type UploadLink } from "./shared";
+import { type BlobStat, type BlobStore, HashMismatchError, photoKey, UnsupportedOnStoreError, type UploadLink } from "./shared";
 
 /**
  * The S3 photo store (A52b, plan 3.1; photo-contract.md rules 4 and 10). A private bucket; no key of any kind is
@@ -18,6 +18,8 @@ import { type BlobStat, type BlobStore, photoKey, UnsupportedOnStoreError, type 
  *     its signed headers, so the bucket refuses other bytes and never stores a second version of an original. It lasts PHO-5 (15 minutes).
  *   * Afterwards the app reads the object's size and SHA-256 from the bucket (stat) before it marks the photo synced.
  *   * Reads stream through the app with the role; no download link exists.
+ *   * A file the server itself receives (a job file, the model file sent in the POST, a studio file) is written by the app with the
+ *     role in one PUT (`put`), with the same SHA-256 and if-none-match guards (owner 8, 2026-12-15: before this, Add file failed here).
  *
  * Nothing here has met a real bucket yet: A53b signs the first real link from a container on the server.
  */
@@ -53,6 +55,12 @@ const isMissing = (error: unknown): boolean => {
   return e?.name === "NotFound" || e?.name === "NoSuchKey" || e?.$metadata?.httpStatusCode === 404;
 };
 
+/** 412: the if-none-match: * guard found an object already under the key. */
+const isPreconditionFailed = (error: unknown): boolean => {
+  const e = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return e?.name === "PreconditionFailed" || e?.$metadata?.httpStatusCode === 412;
+};
+
 export function s3Store(options: S3StoreOptions): BlobStore {
   const { bucket } = options;
   const now = options.now ?? (() => new Date());
@@ -66,7 +74,7 @@ export function s3Store(options: S3StoreOptions): BlobStore {
       ...(options.endpoint ? { endpoint: options.endpoint, forcePathStyle: true } : {}),
     });
 
-  const unsupported = (what: string) => new UnsupportedOnStoreError(`The S3 photo store has no ${what}: photos go through an upload link.`);
+  const unsupported = (what: string) => new UnsupportedOnStoreError(`The S3 photo store has no ${what}: photos go through an upload link, and files the server receives through put.`);
 
   async function stat(key: string): Promise<BlobStat | null> {
     let head;
@@ -112,6 +120,25 @@ export function s3Store(options: S3StoreOptions): BlobStore {
     },
     async discardPartial() {
       /* nothing is kept apart: a link either lands the whole object or nothing */
+    },
+    async put(companyId, sha256, bytes, areaId) {
+      // A file the server itself received (a job file, the model file, a studio file; owner 8): one whole PUT with the server's role,
+      // under the same key and with the same two guards an upload link signs: the SHA-256 (the bucket refuses other bytes) and
+      // if-none-match: * (never a second, billed version of an original in the versioned bucket).
+      const actual = createHash("sha256").update(bytes).digest("hex");
+      if (actual !== sha256) throw new HashMismatchError(sha256, actual);
+      const key = photoKey(companyId, sha256, areaId);
+      try {
+        await client.send(
+          new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentLength: bytes.length, ChecksumSHA256: sha256ToBase64(sha256), IfNoneMatch: "*" }),
+        );
+      } catch (error) {
+        if (!isPreconditionFailed(error)) throw error;
+        // 412: an object is already under this key. The key is the bytes' own SHA-256, so it is these bytes; the bucket's word is checked all the same.
+        const there = await stat(key);
+        if (!there || there.sha256 !== sha256 || there.size !== bytes.length) throw new Error(`blob store: the object at ${key} does not match its SHA-256`);
+      }
+      return key;
     },
     async size(key) {
       try {

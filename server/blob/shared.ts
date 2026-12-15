@@ -15,6 +15,13 @@ export interface BlobStore {
   /** Checks the partial's SHA-256 and moves it into place under its hash. Returns the blob key. */
   commitPartial(companyId: string, uploadId: string, sha256: string, areaId?: string | null): Promise<string>;
   discardPartial(companyId: string, uploadId: string): Promise<void>;
+  /**
+   * Stores one whole original the server itself received (a job file, the model file sent in the POST, a Roof Layer
+   * Studio file; owner 8, 2026-12-15). Checks the bytes against `sha256`, then writes them under the content-addressed
+   * key, never over an object already there: the same bytes stored twice are one original. Returns the blob key.
+   * Both adapters take it, so these files work the same on disk and in the S3 bucket.
+   */
+  put(companyId: string, sha256: string, bytes: Buffer, areaId?: string | null): Promise<string>;
   /** The stored size of a blob, or null when it is missing. */
   size(key: string): Promise<number | null>;
   read(key: string): Readable;

@@ -1,7 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
+
 import { CONSTANTS } from "@rooftec/domain/server";
 import { describe, expect, it } from "vitest";
 
-import { type BackupRunSummary, backupNotice, DISK_WARN_PCT, diskFigures, diskOverLimit, MAX_DATA_LOSS_HOURS, publicReason, RUN_GRACE_HOURS } from "../../server/backups";
+import { type BackupRunSummary, backupNotice, DISK_WARN_PCT, diskFigures, diskOverLimit, MAX_DATA_LOSS_HOURS, publicReason, RUN_GRACE_HOURS, STORED_FILE_TABLES, STORED_FILES_SQL } from "../../server/backups";
 
 // The Owner/Admin notice about backups (T9; A11/S45 failure notification; PHO-2 at most 24 hours of data loss).
 const now = new Date("2026-11-07T15:00:00Z");
@@ -111,5 +113,40 @@ describe("diskFigures and diskOverLimit", () => {
     const under = diskFigures("20004", "100000"); // 79.996% used: shows as 80, is not over
     expect(under?.usedPct).toBe(80);
     expect(diskOverLimit(under)).toBe(false);
+  });
+});
+
+// Owner 8: every original the app stores is backed up, not only photos, and a stored file's problem is never told as a photo's.
+describe("owner 8: every stored original is in the backup", () => {
+  /** Each table a migration creates with a blob_key column (the tables whose rows name an original in the blob store). */
+  const tablesWithBlobs = (): string[] => {
+    const found = new Set<string>();
+    for (const f of readdirSync("db/migrations").filter((n) => n.endsWith(".sql"))) {
+      const sql = readFileSync(`db/migrations/${f}`, "utf8");
+      for (const m of sql.matchAll(/create table (?:if not exists )?(\w+) \(([\s\S]*?)\n\);/gi)) if (/\bblob_key\b/.test(m[2]!)) found.add(m[1]!);
+      for (const m of sql.matchAll(/alter table (?:only )?(\w+)[^;]*add column (?:if not exists )?blob_key\b/gi)) found.add(m[1]!);
+    }
+    return [...found].sort();
+  };
+
+  it("the snapshot lists every table with a blob_key besides photo, and the restore drill checks the same tables", () => {
+    expect(tablesWithBlobs()).toEqual(["photo", ...STORED_FILE_TABLES].sort());
+    const drill = readFileSync("ops/backup/restore-check.sh", "utf8");
+    for (const t of STORED_FILE_TABLES) expect(STORED_FILES_SQL).toContain(`from ${t}`);
+    // The drill asks each table it has (an older dump may lack one), from one list that must be the same.
+    expect(/^for t in (.+); do$/m.exec(drill)?.[1]?.split(" ")).toEqual([...STORED_FILE_TABLES]);
+    expect(readFileSync("ops/backup/backup.sh", "utf8")).toContain("s/^FILE //p");
+  });
+
+  it("a stored file's problem reads as a stored file's, in the Owner's words, with no id; a photo's stays a photo's", () => {
+    const id = "2f1c9e7a-1b2c-4d3e-8f90-a1b2c3d4e5f6";
+    expect(publicReason(`job file ${id}'s original is missing on the server. 0 photos in the backup`)).toBe("a stored file's original is missing on the server");
+    expect(publicReason(`model file ${id}'s original is missing on the server and its backup copy is encrypted to an earlier key set`)).toBe("a stored file's original is missing on the server, and its backup copy is still encrypted to an earlier key");
+    expect(publicReason(`studio file ${id}'s original does not match its SHA-256 (left in place)`)).toBe("a stored file's original did not match its fingerprint and was left in place");
+    expect(publicReason(`job file ${id} has an unexpected key`)).toBe("a stored file's record has an unexpected storage key");
+    expect(publicReason(`job file ${id}'s original could not be read from the photo bucket`)).toBe("a stored file's original could not be read from the photo bucket");
+    expect(publicReason(`model file ${id}'s original in the photo bucket does not match its SHA-256 (left as it is)`)).toBe("a stored file's original in the photo bucket did not match its fingerprint");
+    expect(publicReason(`photo ${id}'s original is missing on the server; job file ${id}'s original is missing on the server`)).toBe("a photo's original is missing on the server; a stored file's original is missing on the server");
+    expect(publicReason(`photo ${id}'s original does not match its SHA-256 (moved aside so the phone sends it again)`)).toBe("a photo's original did not match its fingerprint and was moved aside for the phone to send again");
   });
 });

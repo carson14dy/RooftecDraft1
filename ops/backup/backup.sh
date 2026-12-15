@@ -6,7 +6,8 @@
 #   2. Encrypts the dump and the facts with age, to the public keys in recipients.txt. The server never holds
 #      the private key. With no key, the run stays local-only: the dump stays on this server, nothing goes
 #      offsite and no photo is marked durable.
-#   3. Keeps an encrypted mirror of the photo originals, one file per original. A copy counts only when its
+#   3. Keeps an encrypted mirror of every original the app stores, one file per original: the synced photos, and
+#      (owner 8) the job files and crew papers, the model files (ended ones too) and the Roof Layer Studio files. A copy counts only when its
 #      sidecar (<copy>.meta) vouches for it: the copy's own SHA-256 and the key set it was encrypted to. A copy
 #      that fails (a crash left it short, the disk changed it, the keys changed) is encrypted again from the
 #      original, which is checked against its SHA-256 first. Every copy is flushed to disk before it is named.
@@ -14,17 +15,19 @@
 #      bucket, reached through the server's own role (BACKUP_BUCKET, no key anywhere), then a second time to the
 #      storage account outside AWS (SECOND_COPY_REMOTES). Without second-copy settings the run still succeeds and
 #      records "not configured"; a second copy that fails fails the run, which raises the backup notice.
-#   5. Marks the photos inside this backup durable once at least one remote verified: the phones may let go.
+#   5. Marks the photos inside this backup durable once at least one remote verified: the phones may let go. The
+#      other files have no durable mark (no phone holds them); a file that could not be mirrored fails the run.
 #   6. Records the outcome, which Owner/Admin sees in the app, the free disk space and the second copy's result,
 #      and keeps the newest KEEP_DUMPS local dumps.
-# With the S3 photo store on (PHOTO_BUCKET), the night's new photos are read from the photo bucket through the
+# With the S3 photo store on (PHOTO_BUCKET), the night's new originals are read from the photo bucket through the
 # server's role instead of from the local disk. Nothing is ever written to or deleted from the photo bucket.
 # One run at a time: a run that finds another still going stops at once and records nothing.
 #
 # Settings: environment variables, or the file BACKUP_ENV (default /var/lib/rooftec/backups/backup.env),
 # which the systemd unit reads too.
 #   BACKUP_DIR         backups folder                           default /var/lib/rooftec/backups
-#   ROOFTEC_PHOTOS     the photo originals on this host          default /var/lib/rooftec/photos
+#   ROOFTEC_PHOTOS     the originals on this host (the app's BLOB_DIR: photos and every other file)
+#                                                                default /var/lib/rooftec/photos
 #   PHOTO_BUCKET       the S3 photo bucket; when set, originals are read from it through the server's role
 #                                                                default unset (the disk above is the source)
 #   AWS_REGION         the region of the S3 buckets              default us-east-2
@@ -98,6 +101,9 @@ dump_name=""
 dump_sha=""
 photos_total=0
 photos_copied=0
+files_total=0
+files_in=0
+files_copied=0
 marked=0
 problems=""
 keep_ok=""
@@ -170,6 +176,8 @@ snapshot_at=$(sed -n 's/^SNAPSHOT_AT //p' "$work/snapshot.txt")
 sed -n 's/^FACTS //p' "$work/snapshot.txt" > "$work/facts.json"
 sed -n 's/^PHOTO //p' "$work/snapshot.txt" > "$work/photos.txt"
 photos_total=$(wc -l < "$work/photos.txt" | tr -d ' ')
+sed -n 's/^FILE //p' "$work/snapshot.txt" > "$work/files.txt"
+files_total=$(wc -l < "$work/files.txt" | tr -d ' ')
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 base="rooftec-$stamp"
@@ -203,8 +211,10 @@ dump_sha=$(sha_of "$work/$dump_name")
 for f in $files "$base.sha256"; do mv "$work/$f" "$BACKUP_DIR/db/$f"; done
 sync "$BACKUP_DIR/db"
 
-# ---------- 3. the photo mirror: every copy vouched for by its sidecar ----------
-step="mirroring photos"
+# ---------- 3. the mirror of every stored original: each copy vouched for by its sidecar ----------
+# Photos, and since owner 8 every other original the app stores (job files, model files, studio files). They share one
+# folder because they share one key scheme: the same bytes are one original and one copy.
+step="mirroring photos and files"
 : > "$work/in-backup.txt"
 
 # A copy counts when its sidecar names the current key set and the copy's own SHA-256.
@@ -231,62 +241,92 @@ encrypt_copy() {
   sync "$(dirname "$2")"
 }
 
-if [ "$encrypted" = "yes" ]; then
-  while read -r id key sha; do
-    case "$key" in
-      companies/*/photos/??/*) ;;
-      companies/*/areas/*/photos/??/*) ;;
-      *) problems="$problems; photo $id has an unexpected key"; continue ;;
-    esac
-    case "$key" in *..*) problems="$problems; photo $id has an unexpected key"; continue ;; esac
-    dst="$BACKUP_DIR/photos/$key.age"
-    if copy_ok "$dst"; then
-      echo "$id" >> "$work/in-backup.txt"
-      continue
-    fi
-    if [ -n "$photo_base" ]; then
-      # The S3 photo store: read this one original through the server's role (get only; the role cannot list or delete).
-      src="$work/original"
-      rm -f "$src"
-      rclone copyto --retries 2 --low-level-retries 3 "$photo_base/$key" "$src" 2> "$work/rclone-photo.err" || rm -f "$src"
-      gone="could not be read from the photo bucket"
+# Mirrors one original: $1 what it is (photo, job file, model file, studio file), $2 its id, $3 its key, $4 its SHA-256.
+# Sets `held` when a vouched copy holds it, and `copied` when this run encrypted that copy; otherwise records the
+# problem. It always returns 0 and is never called as a condition, so `set -e` still stops the run on any failed
+# command inside it (an age or sync that fails must not leave a copy behind).
+mirror_one() {
+  what="$1"; oid="$2"; okey="$3"; osha="$4"; held=""; copied=""
+  case "$okey" in
+    companies/*/photos/??/*) ;;
+    companies/*/areas/*/photos/??/*) ;;
+    *) problems="$problems; $what $oid has an unexpected key"; return 0 ;;
+  esac
+  case "$okey" in *..*) problems="$problems; $what $oid has an unexpected key"; return 0 ;; esac
+  dst="$BACKUP_DIR/photos/$okey.age"
+  if copy_ok "$dst"; then held=1; return 0; fi
+  if [ -n "$photo_base" ]; then
+    # The S3 store: read this one original through the server's role (get only; the role cannot list or delete).
+    src="$work/original"
+    rm -f "$src"
+    rclone copyto --retries 2 --low-level-retries 3 "$photo_base/$okey" "$src" 2> "$work/rclone-photo.err" || rm -f "$src"
+    gone="could not be read from the photo bucket"
+  else
+    src="$ROOFTEC_PHOTOS/$okey"
+    gone="is missing on the server"
+  fi
+  if [ ! -f "$src" ]; then
+    if copy_intact "$dst"; then
+      # Still a good copy for an earlier key set; keep it, but the original is needed to move it to the new keys.
+      problems="$problems; $what $oid's original $gone and its backup copy is encrypted to an earlier key set"
     else
-      src="$ROOFTEC_PHOTOS/$key"
-      gone="is missing on the server"
+      # An unvouched copy must never replace a good offsite copy.
+      rm -f "$dst" "$dst.meta"
+      problems="$problems; $what $oid's original $gone"
     fi
-    if [ ! -f "$src" ]; then
-      if copy_intact "$dst"; then
-        # Still a good copy for an earlier key set; keep it, but the original is needed to move it to the new keys.
-        problems="$problems; photo $id's original $gone and its backup copy is encrypted to an earlier key set"
-      else
-        # An unvouched copy must never replace a good offsite copy.
-        rm -f "$dst" "$dst.meta"
-        problems="$problems; photo $id's original $gone"
-      fi
-      continue
-    fi
-    if [ "$(sha_of "$src")" != "$sha" ] && [ -n "$photo_base" ]; then
-      # The bucket's object is not touched (the role cannot change it, and the bucket keeps old versions). Nothing
-      # from it is encrypted or marked durable, and a good earlier copy stays.
-      rm -f "$src"
-      if ! copy_intact "$dst"; then rm -f "$dst" "$dst.meta"; fi
-      problems="$problems; photo $id's original in the photo bucket does not match its SHA-256 (left as it is)"
-      continue
-    fi
-    if [ "$(sha_of "$src")" != "$sha" ]; then
+    return 0
+  fi
+  if [ "$(sha_of "$src")" != "$osha" ] && [ -n "$photo_base" ]; then
+    # The bucket's object is not touched (the role cannot change it, and the bucket keeps old versions). Nothing
+    # from it is encrypted or marked durable, and a good earlier copy stays.
+    rm -f "$src"
+    if ! copy_intact "$dst"; then rm -f "$dst" "$dst.meta"; fi
+    problems="$problems; $what $oid's original in the photo bucket does not match its SHA-256 (left as it is)"
+    return 0
+  fi
+  if [ "$(sha_of "$src")" != "$osha" ]; then
+    if ! copy_intact "$dst"; then rm -f "$dst" "$dst.meta"; fi
+    if [ "$what" = "photo" ]; then
       # Moved aside, not deleted: the server then reports the original missing, so a phone that still has the
       # photo sends it again (it is not durable, so the phone kept it).
       mv "$src" "$src.corrupt-$stamp"
-      if ! copy_intact "$dst"; then rm -f "$dst" "$dst.meta"; fi
-      problems="$problems; photo $id's original does not match its SHA-256 (moved aside so the phone sends it again)"
-      continue
+      problems="$problems; photo $oid's original does not match its SHA-256 (moved aside so the phone sends it again)"
+    else
+      # No phone holds a copy of a file the server received, so it stays where it is for a person to look at.
+      problems="$problems; $what $oid's original does not match its SHA-256 (left in place)"
     fi
-    mkdir -p "$(dirname "$dst")"
-    encrypt_copy "$src" "$dst"
-    if [ -n "$photo_base" ]; then rm -f "$src"; fi
-    photos_copied=$((photos_copied + 1))
-    echo "$id" >> "$work/in-backup.txt"
+    return 0
+  fi
+  mkdir -p "$(dirname "$dst")"
+  encrypt_copy "$src" "$dst"
+  if [ -n "$photo_base" ]; then rm -f "$src"; fi
+  held=1
+  copied=1
+  return 0
+}
+
+if [ "$encrypted" = "yes" ]; then
+  while read -r id key sha; do
+    mirror_one photo "$id" "$key" "$sha"
+    if [ -n "$held" ]; then
+      echo "$id" >> "$work/in-backup.txt"
+      if [ -n "$copied" ]; then photos_copied=$((photos_copied + 1)); fi
+    fi
   done < "$work/photos.txt"
+  # The other stored originals. No phone holds them, so nothing is marked durable for them: they only have to be in the mirror.
+  while read -r kind id key sha; do
+    case "$kind" in
+      job_document) what="job file" ;;
+      job_model_file) what="model file" ;;
+      studio_import) what="studio file" ;;
+      *) what="stored file" ;;
+    esac
+    mirror_one "$what" "$id" "$key" "$sha"
+    if [ -n "$held" ]; then
+      files_in=$((files_in + 1))
+      if [ -n "$copied" ]; then files_copied=$((files_copied + 1)); fi
+    fi
+  done < "$work/files.txt"
 fi
 
 # ---------- 4. offsite copies, verified ----------
@@ -337,7 +377,7 @@ if [ -n "$verified" ]; then
 fi
 
 # ---------- 6. outcome (pruning happens in finish, for every outcome) ----------
-summary="$photos_total photos in the backup, $photos_copied new, $marked marked durable"
+summary="$photos_total photos in the backup, $photos_copied new, $marked marked durable; $files_in of $files_total other stored files in the backup, $files_copied new"
 case "$second" in
   not_configured) summary="$summary; second copy: not configured" ;;
   skipped) summary="$summary; second copy: skipped, nothing went offsite" ;;

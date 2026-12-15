@@ -19,6 +19,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 - **Database.** A nightly encrypted `pg_dump` goes to the AWS S3 backup bucket through the server's own role, which can add and read backups and cannot delete them. It is then copied to a storage account outside AWS that Carson creates (Backblaze B2 or Cloudflare R2; Carson, 2026-11-17). A third copy goes on a second device.
 - **Photos.** Stored in a private AWS S3 bucket as they arrive (Carson, 2026-11-18). Copied, encrypted, to the S3 backup bucket and to the storage account outside AWS the same night.
+- **Every other stored file.** Job files and crew papers, model files (ended ones too) and Roof Layer Studio files are in the same bucket, under the same key scheme, and are copied with the photos the same night. The restore drill checks each against its SHA-256, as it checks photos. A missing or changed file fails the night's run; it has no durable mark, because no phone holds it (owner 8; Carson, 2026-12-14: build with the recommended option; he may change it later).
 - **Cap.** Uploads stop at the cap (PHO-1).
 - **Host.** The pilot runs the same Compose stack on one AWS EC2 server in us-east-2 (Carson, 2026-11-17 and 2026-11-18). The setup files encrypt its disk, and the rehearsal (A53b) confirms it.
 - **Later.** Point-in-time restore is step 1 on the spending ladder, not a pilot requirement. WAL archiving to the offsite copy comes after the pilot (A11/S45).
@@ -26,7 +27,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 
 ## Restore drill (A11/S45; setup item 7)
 
-- **Who and when.** A second person named by Carson restores the database plus photos from the offsite copy within one business day, with matching checksums, before the first real customer record.
+- **Who and when.** A second person named by Carson restores the database plus photos and every other stored file from the offsite copy within one business day, with matching checksums, before the first real customer record.
 - **How.** Restore into an isolated environment. Reconcile counts, hashes and relationships, and prove tenant access afterward (FX13).
 - **Runbook.** Kept in `ops/`. It documents key recovery, retention and failure notification (A11/S45).
 - **Record (A50a, migration 081).** The drill writes one `restore_check` record, pass or fail, after its cleanup, into the live database named by `RESTORE_RECORD_DB` (default `rooftec`). The record never changes the drill's exit code: a drill with no live database to write to prints one line and goes on. Settings, Data and backups shows the last five.

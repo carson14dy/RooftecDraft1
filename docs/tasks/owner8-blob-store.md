@@ -6,7 +6,7 @@ This is the G7 record. Only measured values appear; anything not measured says s
 |---|---|
 | Task | Owner lane 8, part 1: the Owner's job documents upload and download on the S3 store as on disk (A28's open item of 2026-12-10). |
 | Approved | Carson DeYoung, 2026-12-14: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything", with blocked features finished on the recommended choice. The coordinator started this lane on 2026-12-15. |
-| Tier | L (blob storage behind infra). The advisor's plan gate ran before the first write. |
+| Tier | L (blob storage behind infra). The advisor's plan gate and done gate ran. No brief was filed and the mission skill was not run: the lane's prompt served as the brief, with one reviewer pass. |
 | Goal | A whole-file `put` on both blob-store adapters, used by every server-side writer, so Add file works while `PHOTO_BUCKET` is set. |
 | Branch | `claude/owner8-blob-store`, from main `e476754`. |
 | Files | `server/blob/shared.ts`, `server/blob/index.ts`, `server/blob/s3.ts`, `server/job-documents.ts`, `server/project-model.ts`, `server/studio-intake.ts`. Tests: `tests/unit/blob-store-contract.test.ts` (new), `tests/integration/owner8-s3-job-files.test.ts` (new), `tests/support/fake-bucket.ts`. Docs: `docs/spec/photo-contract.md` rule 10, `docs/plan/open-items.md`, CURRENT_STATE.md, change note. |
@@ -25,3 +25,4 @@ This is the G7 record. Only measured values appear; anything not measured says s
   - `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass.
 - **Exit lines.** B1.6 (backups) is part 2's. No other exit line is touched.
 - **Reviewer.** Pass. One SHOULD-FIX: S3 answers 409 `ConditionalRequestConflict` when two `if-none-match` PUTs of the same key overlap, which `put` passed on as a 500. Fixed: one retry after 250 ms, then the 412 check; two unit tests cover it (`blob-store-contract`, 16 tests). One NIT (a plain `Error` for a bucket object that does not match) left as it is.
+- **After the deploy.** `put` has met only the test stand-in: add one job file on the server and download it once.

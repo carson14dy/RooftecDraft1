@@ -17,7 +17,7 @@ import { LEAD_SOURCES, RETIREMENT_REASONS } from "@rooftec/domain";
 import type { MemberRole } from "../../../lib/viewer";
 import { frameValues, projectTabHref, todayIn, TRACK, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
-import type { JobHead, Load } from "../overview/data";
+import { headSourceWord, type JobHead, type Load } from "../overview/data";
 import { repinKeys, speedNote } from "./repin-keys";
 import { t, tp } from "./words";
 
@@ -326,17 +326,8 @@ function frameOf(i: LeadInput, head: LeadHead): Bag {
   });
 }
 
-/** The lead source as words: the stored list's label, or the name typed with Other. "" when none is recorded. */
-function sourceLabel(h: LeadHead): string {
-  const code = h.lead_source;
-  if (!code) return "";
-  // An added source: its name from the company's list (a rename shows here too).
-  if (!Object.hasOwn(LEAD_SOURCES, code) && h.leadSourceLabel) return h.leadSourceLabel;
-  if (code === "other" && h.lead_source_other) return h.lead_source_other;
-  const builtIn = (LEAD_SOURCES as Record<string, string>)[code];
-  // A built-in the Owner renamed reads as renamed; one nobody renamed reads as it always did.
-  return h.leadSourceLabel && builtIn && h.leadSourceLabel !== builtIn ? h.leadSourceLabel : builtIn ?? wordOf(code);
-}
+/** The lead source as words: the frame's one rule (overview/data.ts `headSourceWord`). "" when none is recorded. */
+const sourceLabel = (h: LeadHead): string => headSourceWord(h, wordOf);
 
 function loaded(i: LeadInput, h: LeadHead): Bag {
   const { act, offline } = i;

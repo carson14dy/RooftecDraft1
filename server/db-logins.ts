@@ -11,7 +11,7 @@ import { createPool, signTenantsOn, withSignedLink, withTenant } from "./db";
  * - rooftec_web, for every withTenant transaction (all /api routes) and /healthz: a member of rooftec_app only, with
  *   INHERIT FALSE and SET TRUE, and no rights of its own. A role reset on its connection leaves PUBLIC's rights;
  *   SET LOCAL ROLE rooftec_app is the most it can become.
- * - rooftec_auth, for Better Auth: read and write on the four auth_* tables and EXECUTE on auth_first_company_id(), auth_has_ended_access(), auth_owner_company_id() and auth_owns_company(),
+ * - rooftec_auth, for Better Auth: read and write on the five auth_* tables and EXECUTE on auth_first_company_id(), auth_has_ended_access(), auth_owner_company_id() and auth_owns_company(),
  *   nothing else. It cannot reach a company table.
  * Migration 010 creates both roles without LOGIN. At every server start the owner gives them LOGIN and a password
  * derived from ROOFTEC_DB_LOGIN_SECRET, sent as a SCRAM verifier so the plaintext never reaches PostgreSQL or its
@@ -298,9 +298,9 @@ export async function loginFacts(db: pg.Pool | pg.PoolClient, role: string | nul
   return rows[0]!;
 }
 
-/** The sign-in login's rights, exactly: the four Better Auth tables and the one function sign-in calls. */
+/** The sign-in login's rights, exactly: the five Better Auth tables and the one function sign-in calls. */
 export const AUTH_GRANTS: readonly string[] = [
-  ...["auth_account", "auth_session", "auth_user", "auth_verification"].flatMap((t) =>
+  ...["auth_account", "auth_session", "auth_two_factor", "auth_user", "auth_verification"].flatMap((t) =>
     ["DELETE", "INSERT", "SELECT", "UPDATE"].map((p) => `table ${t} ${p}`),
   ),
   "function auth_first_company_id(text) EXECUTE",

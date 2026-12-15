@@ -359,6 +359,11 @@ describe("LAB-6 and LAB-7 on a version: labor, D and the floor move; the direct-
     refused(noArea);
     expect(() => freeze(costLive(), choices({ mode: "cost-derived" }, { steepAddOns: [{ ...lab7, sectionId: "nope" }] }))).toThrow(/\(LAB-7\)/);
   });
+
+  // Carson, 2026-12-14: build with the recommended option; he may change it later. A steep add-on of $0.00 is refused, not stored as a price.
+  it("refuses a LAB-7 add-on of $0.00", () => {
+    expect(() => freeze(costLive(), choices({ mode: "cost-derived" }, { steepAddOns: [{ ...lab7, perSquare: typed(0n) }] }))).toThrow("more than zero (LAB-7)");
+  });
 });
 
 describe("a snapshot is frozen, deterministic and alone decides its result", () => {

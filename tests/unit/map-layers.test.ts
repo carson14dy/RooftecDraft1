@@ -1,9 +1,8 @@
 import { CITY_CREDIT, MAP_LAYER_SOURCES, STORM_ATLAS_PLACEHOLDER_CREDIT } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
-import { stormDayWords } from "../../app/components/StormPanel";
 import { CREDITS } from "../../app/map/credits";
-import { buildingTilesUrl, radarCells, reportFeatures } from "../../app/map/layers";
+import { buildingTilesUrl, radarCells, reportFeatures, stormDayWords } from "../../app/map/layers";
 import { APPROXIMATE_PLACE, jobPinLabel, OPPORTUNITY_COLOUR, opportunityFeatures, STEP_PINS, stepBadge, stepName } from "../../app/map/layers";
 import { creditLines } from "../../server/map/layers";
 import { STEPS } from "../../fixtures/canvas/registry";

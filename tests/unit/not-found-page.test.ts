@@ -64,7 +64,19 @@ describe("the redirect-only Planned route", () => {
     return null;
   };
   it("sends every MOVED item on, Team to /team and Aerial to /maps", () => {
-    for (const [item, dest] of Object.entries(planned.MOVED)) expect(to(item), item).toBe(dest);
+    const expected = {
+      dashboard: "/",
+      productivity: "/reports",
+      inspection: "/pipeline",
+      materials: "/pipeline",
+      production: "/pipeline",
+      closeout: "/pipeline",
+      documents: "/index#tab=documents",
+      calendar: "/tools/cal",
+      planner: "/tools/tasks",
+    };
+    for (const [item, dest] of Object.entries(expected)) expect(to(item), item).toBe(dest);
+    for (const item of Object.keys(planned.MOVED)) expect(to(item), item).toBe(planned.MOVED[item]);
     expect(to("team")).toBe("/team");
     expect(to("aerial")).toBe("/maps");
   });

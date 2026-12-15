@@ -7862,5 +7862,6 @@
  "app.lead-from-found-by-you-in-x-the-owner-or-an-admin-can-change-this": "Lead from: found by you, in {1}. The Owner or an Admin can change this.",
  "app.lead-from-company-lead-in-x": "Lead from: company lead, in {1}.",
  "app.area": "Area",
- "app.map-area": "Map area"
+ "app.map-area": "Map area",
+ "app.download-each-part-of-the-export": "Download each part of the export."
 }

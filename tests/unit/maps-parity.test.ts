@@ -111,7 +111,7 @@ describe("the Maps values equal the design logic's on the registry's values (A41
       }
       expect(got.pgDateLine).toBe("Saturday, November 14 · 10:12 am Central");
       expect(got.pgAsOfText).toBe("As of 10:12 am");
-      // New lead is on for lead.create and hands off to /map (2026-12-10); no pin is placed here: the design's own pgPinP and pgPin are not compared.
+      // New lead is on for lead.create and hands off to the New lead form (2026-12-10); no pin is placed here: the design's own pgPinP and pgPin are not compared.
       expect(got.pgCanLead).toBe(true);
       expect(got.pgFirstT).toBe(got.pgCanLead ? "No properties yet. New lead adds the first one." : "No properties yet.");
       const card = (c: Any) => ({ addr: noAddress(c.addr) ? "Address unknown" : c.addr, draft: c.draft, watch: c.watch, sel: c.sel, cls: c.cls, open: c.open });

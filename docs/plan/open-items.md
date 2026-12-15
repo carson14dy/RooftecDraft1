@@ -618,6 +618,11 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 3. **Purge (coordinator):** `project_lead_source` is in `PURGE_EMPTIED` and `index_purge_project` (migration 191) empties it; a later lane that redefines the purge function must keep it.
 4. **Pickers still on the built-in list (coordinator):** the old map's `NewLeadForm` (being retired by the map lane) and the Lead page's other source pickers (G6, changing the source after create, held) still read the built-in list.
 5. **Index list and CSV (coordinator):** an unrenamed built-in shows its stored key text as before; the project CSV adds `lead_source_key` and `lead_source_label`.
+## Owner finish: sending the certificate and the warranty (2026-12-14)
+
+1. **Closeout sends.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Closeout tab sends the completion certificate and the warranty through the delivery engine at $0; the Owner's own approval is recorded and no second person is waited on. Closes item 2 of "Owner reach: Pricebook Retire and the Document's Send".
+2. **Change orders stay unsent.** Carson, 2026-12-14: build with the recommended option; he may change it later. A change order stays a practice copy until counsel answers (questions 35 and 47), so no send is offered (the more protective option); the Document page says so.
+3. **A delivery left in draft or queued (coordinator):** if the approve or the hand-off is refused, the Closeout tab has no control to finish that delivery; a new send makes a new one.
 ## Owner finish: the consent stamp after a contact change (2026-12-14)
 
 1. **Clear the stamp.** Carson, 2026-12-14: build with the recommended option; he may change it later. A changed phone or email clears the consent stamp (the more protective option): migration 190 replaces 057's trigger so a change of the point's normalized value empties `consent_recorded_by` and `consent_recorded_at` unless consent is answered in the same write. Closes "The consent stamp after a reset" in "Owner reach: editing the lead's contact".

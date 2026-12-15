@@ -16,6 +16,7 @@ import { headSourceWord } from "../overview/data";
 import { gcMayWrite } from "../access";
 import { type CloseoutBody, type DocumentView, type PageData, type ReasonView, type WarrantyView } from "./data";
 import { repinKeys } from "./repin-keys";
+import { sendOn, sentLine } from "./send";
 import { WALK_WHO } from "./save";
 import { type Actions, type RegWhat, type UiState } from "./ui";
 import { t, tp } from "./words";
@@ -34,6 +35,8 @@ export interface CloseoutInput {
   online: boolean;
   ui: UiState;
   act: Actions;
+  /** The Owner or an Admin is previewing another person's view (View as): the send controls are off, as every write is. */
+  viewing?: boolean;
   /** The shell's own values (sh* keys). */
   office?: Bag;
   /** The storm-watch switch: start (true) or stop (false) the watch; the page saves it and reads again. Absent in tests that only draw. */
@@ -300,10 +303,12 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     return {
       name: isW ? t("Warranty") : t("Completion certificate"), word: d ? tp("Stored in the app on {1}", dayOf(d.createdAt)) : t("Not generated yet"), pill: d ? PILL_OK : "kit-pill is-draft", icon: d ? "kitg-tick" : "kitg-stop", icls: "pg-ic" + (d ? " is-ok" : ""),
       prints: isW ? t("Property, completion date, color and squares, labor warranty, how to make a claim, registration number.") : t("Property, agreement and contract version, completion date, scope, the company signature. “Completion is not payment.”"),
-      warranty: isW, meta: "", sent: "", old: oldRows, hasOld: oldRows.length > 0,
+      warranty: isW, meta: "", sent: d && owner && !i.viewing ? sentLine(i.data.deliveries, d.id, dayOf) : "", old: oldRows, hasOld: oldRows.length > 0,
       canGen: owner && !d, genOff: !physical || noYears || (isW && !ready), why: genWhy,
       gen: () => { if (physical && !noYears && (!isW || ready)) act.open("doc", { doc: k, rep: false }); },
-      canSend: false, email: noop, text: noop, sendMail: "", sendText: "",
+      // Send by email / by text: the Owner or an Admin, on the current stored paper (an older version is only a Superseded line) of an executed agreement with someone to offer.
+      canSend: owner && !i.viewing && !!d && sendOn(i.data.send), email: () => act.send(isW ? "warranty" : "certificate", "email"), text: () => act.send(isW ? "warranty" : "certificate", "text"),
+      sendMail: isW ? t("Send the warranty by email") : t("Send the completion certificate by email"), sendText: isW ? t("Send the warranty by text") : t("Send the completion certificate by text"),
       canRep: owner && !!d, repOff: noYears || (isW && !ready), rep: () => { if (!noYears && (!isW || ready)) act.open("doc", { doc: k, rep: true }); },
       href: d ? `/api/closeout-documents/${encodeURIComponent(d.id)}/document.pdf` : tabHref("closeout"), openLabel: d ? t("Open") : t("Not stored yet"),
     };

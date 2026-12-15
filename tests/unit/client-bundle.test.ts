@@ -412,6 +412,15 @@ describe("client bundle: no test page and no sample name in the production build
     expect(unexemptedHits(build, sentinels)).toEqual([]);
   });
 
+  it("no file that holds the shell's sheets block holds the design's sample sentences, dates or times (Owner 11)", () => {
+    // Sheets.tsx is the one file with this id; the build may split it into the office layout's chunk and the on-demand chunk Materials and the Price book load.
+    const MARKER = "kit-p59-h";
+    const SAMPLE = ["Carson DeYoung edited", "Thu Nov 19", "Tue Nov 17", "Handed 10:14 am", "Carson merges records", "Carson sets this", "Carson changes who is accountable", "Next: Carson confirms", "unknown \u00b7 Carson"];
+    const holders = new Map([...build].filter(([, text]) => text.includes(MARKER)));
+    expect(holders.size).toBeGreaterThan(0);
+    expect(sentinelHits(holders, SAMPLE)).toEqual([]);
+  });
+
   it("the Maps sheet exemption is narrow: exactly the two sample pin selectors in Maps-*.css, with their count", () => {
     const css = (ids: string[]) => ids.map((id) => `.pg-maps.is-watch[data-watch~=${id}] .kit-pin[aria-label^=${id}\\,] svg{opacity:1}`).join("") + ids.map((id) => `.pg-maps.is-watch[data-watch~=${id}] .kit-pin.is-sel[aria-label^=${id}\\,] svg{opacity:1}`).join("");
     const exact = css(["P-1029", "P-1024"]);

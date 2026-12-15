@@ -16,6 +16,7 @@ import { INSTALLMENTS, payerContacts, rowActions, waitLine, type EventView, type
 import type { MemberRole } from "../../../lib/viewer";
 import { settingChip } from "../../../kit/SettingChip";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
+import { kitLive } from "../../../shell/kit-text";
 import type { Bag } from "../../../ui/runtime";
 import { headSourceWord } from "../overview/data";
 import { momentText } from "../overview/bag";
@@ -604,7 +605,7 @@ function workSheet(i: PaymentsInput, L: Executed["lien"], ui: UiState, pgIn: Rec
   const row = ui.workFor ? L.workDays.find((w) => w.id === ui.workFor && !w.superseded && isWorkDay(w)) : undefined;
   const fix = !!ui.workFor;
   return {
-    kitOn: { P68: true }, kitSheetS: true, kitSheetId: "P-68", kitSheetTitle: fix ? t("Correct a work day") : t("Add a work day"), kitSheetW: "width:420px", kitCloseAria: t("Close the work day"),
+    ...kitLive(i.now ? todayIn(i.now, i.timeZone ?? "America/Chicago") : null), kitOn: { P68: true }, kitSheetS: true, kitSheetId: "P-68", kitSheetTitle: fix ? t("Correct a work day") : t("Add a work day"), kitSheetW: "width:420px", kitCloseAria: t("Close the work day"),
     kitWd: { fix, old: row ? dayText(row.day) : "", now: tp("Lien deadline now: {1}", L.lienDeadline.known ? dayText(L.lienDeadline.value) : t("unknown")), label: busy ? t("Saving…") : fix ? t("Correct") : t("Add") },
     kitF: F, kitIn: { day: pgIn.day!, note: pgIn.note! }, kitBad: { day: pgBad.day! }, kitErr: { day: pgErr.day || ui.msg },
     kitWdSave: i.act.save, kitOffHold: busy || !online || !readsOk,

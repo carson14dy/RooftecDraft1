@@ -408,7 +408,8 @@ describe("a sheet", () => {
     const p = live("owner_admin", body(), {}, { ...NO_UI, sheet: "punch" });
     expect(p.kitSheetS).toBe(true);
     expect((p.kitOn as Record<string, boolean>).P89).toBe(true);
-    const cb = live("owner_admin", body({ records: { physical: rec("physical"), paperwork: null, closed: null } }), {}, { ...NO_UI, sheet: "cb" });
+    const cb = live("owner_admin", body({ records: { physical: rec("physical"), paperwork: null, closed: null } }), {}, { ...NO_UI, sheet: "cb" }, { now: new Date("2026-12-11T18:00:00Z") });
+    expect(cb.kitPh).toMatchObject({ date: "Dec 11, 2026" }); // Owner 11: today's day, not the design's "Tue Nov 17"
     expect((cb.kitOn as Record<string, boolean>).P94).toBe(true);
     expect((cb.kitCb as { off: boolean }).off).toBe(false);
   });

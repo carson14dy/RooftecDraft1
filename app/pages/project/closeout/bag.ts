@@ -11,6 +11,7 @@
 import { settingChip } from "../../../kit/SettingChip";
 import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
+import { kitLive } from "../../../shell/kit-text";
 import type { Bag } from "../../../ui/runtime";
 import { headSourceWord } from "../overview/data";
 import { gcMayWrite } from "../access";
@@ -383,7 +384,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const docLines = certMode
     ? [[t("Heading"), t("Certificate of completion")], [t("Property"), addr ? `${addr}, ${head.city ?? ""}`.replace(/, $/, "") : t("unknown")], [t("Work completed on"), physical?.completedOn ? dayText(physical.completedOn) : t("unknown")], [t("Closing line"), t("Completion is not payment.")]]
     : [[t("Heading"), t("Workmanship warranty")], [t("Property"), addr ? `${addr}, ${head.city ?? ""}`.replace(/, $/, "") : t("unknown")], [t("Product"), w?.product ?? t("unknown")], [t("Color"), w?.color ?? t("unknown")], [t("Labor warranty"), w?.laborYearsDisplay ?? c.laborWarranty.display], [t("Manufacturer registration"), regNum ?? t("not entered")]];
-  const kitBase = { kitOffHold: saveOff, kitOffLine: offLine, kitStale: false, kitF: F, kitIn, kitBad: Object.fromEntries(Object.keys(ui.err).map((k) => [k, ui.err[k] ? "true" : "false"])), kitErr: ui.err, kitPeople: [{ v: "me", label: t("Me") }] };
+  const kitBase = { ...kitLive(today), kitOffHold: saveOff, kitOffLine: offLine, kitStale: false, kitF: F, kitIn, kitBad: Object.fromEntries(Object.keys(ui.err).map((k) => [k, ui.err[k] ? "true" : "false"])), kitErr: ui.err, kitPeople: [{ v: "me", label: t("Me") }] };
   const kit: Bag = sheetOn("punch")
     ? { ...kitBase, kitOn: { P89: true }, kitSheetS: true, kitSheetId: "P-89", kitSheetTitle: tp("Add a punch item · {1}", jobNo(head)), kitSheetW: "width:440px", kitCloseAria: t("Close the punch item"),
         kitPu: { item: "", photoLabel: t("Take a photo"), addLabel: busy ? t("Adding…") : t("Add"), resLabel: "", off: true }, kitPuPhoto: notice(t("A photo of a closeout item is taken from the phone camera, which is not on this page yet. The item saves without one.")), kitPuAdd: act.save }

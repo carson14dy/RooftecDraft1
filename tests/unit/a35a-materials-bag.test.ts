@@ -503,6 +503,8 @@ expect(acts("estimator", d)).toEqual(["Pick list (PDF)", "Pick list (table)"]);
     expect(sheet("conf", {}, { files: { confirm: "slip.pdf · 3 KB" } }).pgFileName).toBe("slip.pdf · 3 KB");
     const move = sheet("move", { date: "Dec 21", reason: "weather" });
     expect(move).toMatchObject({ kitSheetS: true, kitOn: { P76: true }, kitSheetTitle: "Reschedule the delivery · P-2001" });
+    // Owner 11: today's day (Chicago) in the date placeholders, the plain stale line, the role in the person sentences.
+    expect(move).toMatchObject({ kitPh: { date: "Dec 10, 2026", ddate: "Dec 10, 2026" }, kitStaleLine: "This changed since you opened it.", kitTx: { confirmNext: "Next: confirm with the customer." } });
     expect((move.kitRs as { now: string; reasons: Array<{ label: string; pressed: string }> }).reasons.map((x) => [x.label, x.pressed])).toEqual([["Weather", "true"], ["Crew", "false"], ["Materials", "false"], ["Customer", "false"]]);
     expect(sheet("rec")).toMatchObject({ kitOn: { P73: true }, kitSheetTitle: "Record delivery · P-2001" });
     expect(sheet("supadd", { sname: "New Yard" })).toMatchObject({ kitOn: { P75: true }, kitF: { sname: "New Yard" } });

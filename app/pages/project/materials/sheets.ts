@@ -4,6 +4,7 @@
 // The role rule is the design's, cut down by what the server's access table gives this person, so no control is drawn that the route would refuse.
 import type { Bag } from "../../../ui/runtime";
 import type { MemberRole } from "../../../lib/viewer";
+import { kitLive } from "../../../shell/kit-text";
 import { parseDay, placeTotal, priceText } from "./actions";
 import type { Model, Row } from "./bag";
 import type { MaterialsBody, OrderView, ReceiptDoc, ScheduleEntry, SupplierView } from "./data";
@@ -186,7 +187,7 @@ export function sheetKeys(c: SheetCtx): Bag {
   // ---- the PG sheets' shared keys
   Object.assign(out, {
     pgF: { units: "", note: "", offer: "", date: "", ref: "", sub: "", tax: "", total: "", rebate: "", amount: "", day: "", ...f }, pgErr: ui.err,
-    pgBadA: Object.fromEntries(PG_FIELDS.map((k) => [k, bad(k)])), pgMsg: pg ? ui.msg : "", pgIn: Object.fromEntries(["units", "note", "offer", "date", "ref", "sub", "tax", "total", "rebate", "amount", "day"].map((k) => [k, inF(k)])),
+    ...kitLive(c.today), pgBadA: Object.fromEntries(PG_FIELDS.map((k) => [k, bad(k)])), pgMsg: pg ? ui.msg : "", pgIn: Object.fromEntries(["units", "note", "offer", "date", "ref", "sub", "tax", "total", "rebate", "amount", "day"].map((k) => [k, inF(k)])),
     pgSaveOff: ui.busy, pgOffLine: "", kitStale: pg && ui.stale, pgStaleLine: STALE(), pgStaleOrder: STALE(), pgStaleDel: STALE(), pgStaleSup: STALE(), pgStaleCosts: STALE(), pgStaleReload: act.reload, kitStaleKeep: act.keep,
   });
 

@@ -7955,5 +7955,10 @@
  "app.that-name-is-already-in-the-list": "Ese nombre ya está en la lista.",
  "app.that-lead-source-is-retired-pick-one-that-is-in-use": "Esa fuente de clientes potenciales está retirada. Elija una que esté en uso.",
  "app.other-stays-in-the-list-it-is-where-a-source-with-no-name-of-its-own-goes": "Otra se queda en la lista: es donde va una fuente sin nombre propio.",
- "app.this-list-changed-since-you-read-it-reload-and-try-again": "Esta lista cambió desde que la leyó. Vuelva a cargarla e intente de nuevo."
+ "app.this-list-changed-since-you-read-it-reload-and-try-again": "Esta lista cambió desde que la leyó. Vuelva a cargarla e intente de nuevo.",
+ "app.the-owner-sets-this": "El Propietario fija esto.",
+ "app.the-owner-changes-who-is-accountable": "El Propietario cambia quién es el responsable.",
+ "app.the-owner-merges-records": "El Propietario une los registros.",
+ "app.next-confirm-with-the-customer": "Siguiente: confirmar con el cliente.",
+ "app.for-example-x": "Por ejemplo, {1}"
 }

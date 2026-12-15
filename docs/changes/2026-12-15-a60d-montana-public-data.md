@@ -42,7 +42,7 @@ Task record: [docs/tasks/A60d.md](../tasks/A60d.md). Branch `claude/a60d-montana
 - Second review fixed Resume for a run left running after a restart, and scoped the walk list and drawer by the request's or building's own region (A60b's `regionFor`).
 
 ### Open items for Carson
-- **Missoula roof age:** which statuses and dates count. Recommended: "Final" counts, RecordStatusDate is its date, and a Roofing permit tags Roof.
+- **Missoula roof age:** which statuses and dates count. Recommended: "Final" counts, RecordStatusDate is its date, and a Roofing permit tags Roof. Withdrawn: Carson, 2026-12-15: only exactly "Issued" or "Finaled"; "Final" is refused (recommended answer approved; [areas 6 change note](2026-12-15-areas6-missoula-answers.md)).
 - **LAWYER:** MCA 2-6-1017 limits commercial use of lists of persons. Mailing stays off for Montana rows until you and counsel answer.
 - **Cadastral rebuild:** the layer is rebuilt monthly and its OBJECTIDs may change. A resume across a rebuild can repeat or skip pages until the next full refresh.
 - **Dates:** Missoula dates use the UTC−6 rule.

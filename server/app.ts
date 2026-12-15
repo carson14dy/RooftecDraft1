@@ -20,7 +20,7 @@ import { migrate, type MigrationResult } from "./migrate";
 import { recordBackupFinish } from "./notifications";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
-import { daysBetween, importMeshDay, importSpcDay, importSpcYear, SERVICE_AREA } from "./storm/import";
+import { daysBetween, importMeshDay, importSpcDay, importSpcYear, listStormRegions, SERVICE_AREA } from "./storm/import";
 import { areaFields, insertArea } from "./areas";
 import { importStructures } from "./buildings/import";
 import { noticeStormDay } from "./map/watched";
@@ -262,20 +262,21 @@ export async function importStorms(
   const year = deps.importSpcYear ?? importSpcYear;
   const spcDay = deps.importSpcDay ?? importSpcDay;
   const meshDay = deps.importMeshDay ?? importMeshDay;
+  const regions = await listStormRegions(pool);
   for (const y of input.years ?? []) {
-    const r = await year(pool, y);
+    const r = await year(pool, y, fetch, regions);
     emit(`${r.source} ${r.day}: ${r.ok ? `${r.stored} reports in the service area` : `unavailable (${r.reason})`}`);
   }
   if (!input.from || !input.to) return;
   for (const day of daysBetween(input.from, input.to)) {
     let stored = false;
     if (input.sources.includes("spc_daily")) {
-      const r = await spcDay(pool, day);
+      const r = await spcDay(pool, day, fetch, regions);
       stored ||= r.ok;
       emit(`${r.source} ${r.day}: ${r.ok ? `${r.stored} reports in the service area` : `unavailable (${r.reason})`}`);
     }
     if (input.sources.includes("mesh")) {
-      const r = await meshDay(pool, day);
+      const r = await meshDay(pool, day, fetch, regions);
       stored ||= r.ok;
       emit(`${r.source} ${r.day}: ${r.ok ? "stored" : `unavailable (${r.reason})`}`);
     }

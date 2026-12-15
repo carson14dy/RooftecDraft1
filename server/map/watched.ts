@@ -7,9 +7,9 @@ import { type Action, HttpError } from "../authorize";
 import { type Handler, idParam } from "../http";
 import { jobFacts } from "../job-scope";
 import { getProjectRef } from "../measurements";
+import { regionFor, LEGACY_REGION } from "../area-region";
 import { notify, recipientsOf } from "../notifications";
 import { storedValues } from "../settings";
-import { SERVICE_AREA_REGION } from "../storm/import";
 
 /**
  * A41 Maps, T2: the watched ring and the storm-day notice (docs/briefs/a41-maps.md; migration 150).
@@ -33,8 +33,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * SPC's database years replace its daily files for the years the database holds (NOT_SUPERSEDED there).
  */
 const REPORT_DAY = "((r.occurred_at at time zone 'UTC') - interval '12 hours')::date";
-const NOT_SUPERSEDED = `(r.source <> 'spc_daily' or r.occurred_at >= coalesce(
-  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where source = 'spc_database' and holds_to is not null),
+/** `regionParam` is the placeholder (like "$4") that holds the region key: with two regions the subquery must read the one region's check. */
+const notSuperseded = (regionParam: string) => `(r.source <> 'spc_daily' or r.occurred_at >= coalesce(
+  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where region_key = ${regionParam}::text and source = 'spc_database' and holds_to is not null),
   '-infinity'))`;
 
 const numberIn = (text: string | null | undefined): number | null => {
@@ -81,9 +82,21 @@ export interface Ring {
   unknownSize: RingAddress[];
 }
 
-/** The watched addresses (on) of the company in the transaction, inside the distance of a hail report of `day`. */
-export async function ringOf(c: pg.PoolClient, day: string, km: number = alertKm()): Promise<Ring> {
+export interface RingScope {
+  /** The public-data region whose reports count. Left out: the request's region (regionFor: the default area, or Sioux Falls for a company with no areas). null: an area with no data region, which has no storm data (empty ring, never Sioux Falls). */
+  region?: string | null;
+  /** Only the watched addresses tagged with this area. Left out: every watched address of the company. */
+  areaId?: string;
+}
+
+/**
+ * The watched addresses (on) of the company in the transaction, inside the distance of a hail report of `day`, counting only the reports
+ * of one region (A60b). An area with no data region has no storm data: the ring is empty.
+ */
+export async function ringOf(c: pg.PoolClient, day: string, km: number = alertKm(), scope: RingScope = {}): Promise<Ring> {
   const min = await alertMinHail(c);
+  const region = scope.region === undefined ? await regionFor(c) : scope.region;
+  if (region === null) return { day, km, minHailInches: min, addresses: [], unknownSize: [] };
   const { rows } = await c.query<{
     watched_id: string; property_id: string; address_line: string; city: string | null;
     sized: string; unknown: string; largest: string | null; nearest_m: number | null; nearest_unknown_m: number | null;
@@ -96,11 +109,12 @@ export async function ringOf(c: pg.PoolClient, day: string, km: number = alertKm
             min(st_distance(p.location, r.location)) filter (where r.magnitude is null) as nearest_unknown_m
        from watched_address wa
        join property p on p.company_id = wa.company_id and p.id = wa.property_id and p.location is not null
-       join storm_report r on r.kind = 'hail' and st_dwithin(p.location, r.location, $2::float8 * 1000) and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED}
-      where (select e.kind from watched_address_event e where e.watched_address_id = wa.id order by e.seq desc limit 1) = 'started'
+       join storm_report r on r.region_key = $4::text and r.kind = 'hail' and st_dwithin(p.location, r.location, $2::float8 * 1000) and ${REPORT_DAY} = $1::date and ${notSuperseded("$4")}
+      where ($5::uuid is null or wa.area_id = $5::uuid)
+        and (select e.kind from watched_address_event e where e.watched_address_id = wa.id order by e.seq desc limit 1) = 'started'
       group by wa.id, wa.property_id, p.address_line, p.city
       order by p.address_line, wa.id`,
-    [day, km, min],
+    [day, km, min, region, scope.areaId ?? null],
   );
   const view = (r: (typeof rows)[number], withUnknown: boolean): RingAddress => {
     const sized = Number(r.sized);
@@ -177,7 +191,7 @@ export function registerWatchedRoutes(api: express.Router, route: Route): void {
   api.get("/maps/watched", route("lead.create", async (req, _a, c) => {
     const day = req.query.day;
     if (typeof day !== "string" || !isStormDay(day)) throw new HttpError(400, "invalid", "day is a date written YYYY-MM-DD.");
-    return { body: await ringOf(c, day) };
+    return { body: await ringOf(c, day, alertKm(), { region: await regionFor(c, req.query.area) }) };
   }));
 
   // A37: whether the job's property is watched now (the Closeout page's storm-watch line). The same gate as starting and stopping a watch.
@@ -206,22 +220,32 @@ export function registerWatchedRoutes(api: express.Router, route: Route): void {
 
 /**
  * The storm-day notice, after a daily-source day is imported (server/app.ts importStorms; a person starts every import).
- * For each company, in that company's own tenant transaction: count its watched addresses inside the distance of a hail report of the day;
- * with at least one and at least one Owner or Admin to tell, record storm_day_notice_sent (one row per company and day) and tell them only when
- * the row is new. The row is kept only when a notice was delivered, in the same transaction.
- * Returns the number of companies told. `pool` is the owner's pool (it reads every company, server/owner-reach.ts).
+ * For each company, and for each of its areas that names a data region (A60b), in its own tenant transaction: count the watched addresses
+ * tagged with that area inside the distance of a hail report of the day in that area's region; with at least one and at least one Owner or
+ * Admin to tell, record storm_day_notice_sent (one row per company, area and day) and tell them only when the row is new. A company with
+ * no areas at all is handled once as before (Sioux Falls region, area_id null, every watched address). An area with no data region has no
+ * storm data and is not told. The row is kept only when a notice was delivered, in the same transaction.
+ * Returns the number of notices sent (one per company and area). `pool` is the owner's pool (it reads every company, server/owner-reach.ts).
  */
 export async function noticeStormDay(pool: pg.Pool, day: string): Promise<number> {
   if (!isStormDay(day)) throw new Error("noticeStormDay needs a storm day written YYYY-MM-DD");
-  const companies = (await pool.query<{ id: string }>("select id from company order by id")).rows;
+  const targets = (await pool.query<{ company_id: string; area_id: string | null; area_name: string | null; region: string }>(
+    `select c.id as company_id, a.id as area_id, a.name as area_name, a.data_region_key as region
+       from company c join area a on a.company_id = c.id and a.data_region_key is not null
+     union all
+     select c.id, null, null, $1::text from company c where not exists (select 1 from area a where a.company_id = c.id)
+     order by company_id, area_name nulls first, area_id`,
+    [LEGACY_REGION],
+  )).rows;
   let told = 0;
-  for (const { id: companyId } of companies) {
+  for (const t of targets) {
+    const companyId = t.company_id;
     const c = await pool.connect();
     try {
       await c.query("begin isolation level read committed read write");
       await c.query("set local role rooftec_app");
       await c.query("select set_config('app.company_id', $1, true)", [companyId]);
-      const ring = await ringOf(c, day);
+      const ring = await ringOf(c, day, alertKm(), t.area_id === null ? { region: t.region } : { region: t.region, areaId: t.area_id });
       let sent = false;
       if (ring.addresses.length > 0) {
         // A company with nobody to tell (no active Owner or Admin) is left unmarked, so a later import of the day tells it once someone is there.
@@ -230,11 +254,12 @@ export async function noticeStormDay(pool: pg.Pool, day: string): Promise<number
           await c.query("savepoint notice");
           // The marker and the notices commit together or not at all: a crash cannot mark the day sent without a notice, or send it twice.
           const first = await c.query(
-            "insert into storm_day_notice_sent (company_id, area_id, storm_day, watched_count) values (app_company_id(), (select a.id from area a where a.company_id = app_company_id() and a.data_region_key = $3 order by a.name, a.id limit 1), $1::date, $2) on conflict (company_id, storm_day) do nothing returning id",
-            [day, ring.addresses.length, SERVICE_AREA_REGION],
+            "insert into storm_day_notice_sent (company_id, area_id, storm_day, watched_count) values (app_company_id(), $3::uuid, $1::date, $2) on conflict (company_id, area_id, storm_day) do nothing returning id",
+            [day, ring.addresses.length, t.area_id],
           );
           if (first.rows[0]) {
-            const delivered = await notify(c, { companyId, kind: "storm_day", recipients: to, payload: { day, count: ring.addresses.length, km: ring.km } });
+            const payload = { day, count: ring.addresses.length, km: ring.km, ...(t.area_name === null ? {} : { area: t.area_name }) };
+            const delivered = await notify(c, { companyId, kind: "storm_day", recipients: to, payload });
             if (delivered > 0) sent = true;
             else await c.query("rollback to savepoint notice");
           }

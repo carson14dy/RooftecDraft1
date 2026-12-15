@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
+import { currentAreaId } from "../../shell/current-area";
 import type {
   CreditLine, DrawerBody, LayerListing, MapsData, MapsLoad, MapsProperty, PipelineBody, PipelineRowLite, StormDaysBody, StormReportsBody,
   StormSourcesBody, WatchedRing,
@@ -27,11 +28,11 @@ const q = (params: Record<string, string | undefined>): string => {
 /** GET /api/properties */
 export const fetchProperties = (): Promise<MapsLoad<MapsProperty[]>> => toLoad(() => api<MapsProperty[]>("GET", "/api/properties"));
 /** GET /api/storms/days?from=&to= for the period tile */
-export const fetchStormDays = (from: string, to: string): Promise<MapsLoad<StormDaysBody>> => toLoad(() => api<StormDaysBody>("GET", `/api/storms/days${q({ from, to })}`));
+export const fetchStormDays = (from: string, to: string): Promise<MapsLoad<StormDaysBody>> => toLoad(() => api<StormDaysBody>("GET", `/api/storms/days${q({ from, to, area: currentAreaId() })}`));
 /** GET /api/storms/reports for one storm day (from = to = the day) */
-export const fetchStormReports = (day: string): Promise<MapsLoad<StormReportsBody>> => toLoad(() => api<StormReportsBody>("GET", `/api/storms/reports${q({ from: day, to: day })}`));
+export const fetchStormReports = (day: string): Promise<MapsLoad<StormReportsBody>> => toLoad(() => api<StormReportsBody>("GET", `/api/storms/reports${q({ from: day, to: day, area: currentAreaId() })}`));
 /** GET /api/storms/sources */
-export const fetchStormSources = (): Promise<MapsLoad<StormSourcesBody>> => toLoad(() => api<StormSourcesBody>("GET", "/api/storms/sources"));
+export const fetchStormSources = (): Promise<MapsLoad<StormSourcesBody>> => toLoad(() => api<StormSourcesBody>("GET", `/api/storms/sources${q({ area: currentAreaId() })}`));
 /** The radar estimate grid of GET /api/storms/radar (evidence "radar_estimated"; the caller says so, it is never a report). */
 export interface RadarGrid {
   evidence: "radar_estimated";
@@ -49,7 +50,7 @@ export interface RadarGrid {
   [k: string]: unknown;
 }
 /** GET /api/storms/radar?validAt= (the day row's radarValidAt) */
-export const fetchRadar = (validAt: string): Promise<MapsLoad<RadarGrid>> => toLoad(() => api<RadarGrid>("GET", `/api/storms/radar${q({ validAt })}`));
+export const fetchRadar = (validAt: string): Promise<MapsLoad<RadarGrid>> => toLoad(() => api<RadarGrid>("GET", `/api/storms/radar${q({ validAt, area: currentAreaId() })}`));
 /** GET /api/maps/credits */
 export const fetchCredits = (): Promise<MapsLoad<CreditLine[]>> => toLoad(async () => (await api<{ credits: CreditLine[] }>("GET", "/api/maps/credits")).credits);
 /** GET /api/maps/layers */

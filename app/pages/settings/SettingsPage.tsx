@@ -6,6 +6,7 @@ import { api, ApiError, newKey } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
 import { NOTICE_LABELS } from "../../shell/notice-labels";
 import { companyErrorField, companyErrorText, companySheetShown, formatHint, historyLines, lineValueText, NO_SETTINGS_UI, PANES, settingsValues, type CityStatus, type HistoryRow, type NoticeChoices, type SettingsActions, type SettingsLayout, type SettingsLine, type SettingsPageData, type SettingsUi, type WordsData } from "./values";
+import { currentAreaId } from "../../shell/current-area";
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
@@ -114,7 +115,7 @@ async function loadPage(owner: boolean, touched: Set<string>): Promise<SettingsP
     read<NoticeChoices>("/api/notifications/choices"),
     owner ? read<Record<string, string>>("/words/en.json") : Promise.resolve(null),
     owner ? read<Record<string, string>>("/words/es.json") : Promise.resolve(null),
-    owner ? read<NonNullable<SettingsPageData["storm"]>>("/api/storms/sources") : Promise.resolve(null),
+    owner ? read<NonNullable<SettingsPageData["storm"]>>(`/api/storms/sources${currentAreaId() ? `?area=${encodeURIComponent(currentAreaId()!)}` : ""}`) : Promise.resolve(null),
     owner ? readBooking() : Promise.resolve(undefined),
   ]);
   // Not asked: the lines the settings answer itself marks custom (it hides a price the role may not see).

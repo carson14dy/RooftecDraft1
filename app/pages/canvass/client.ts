@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, newKey } from "../../lib/api";
+import { currentAreaId } from "../../shell/current-area";
 import { fetchDrawer, fetchStormDays as fetchMapsStormDays, periodRange } from "../maps/client";
 import type { DrawerBody, StormDaysBody } from "../maps/types";
 import {
@@ -96,7 +97,7 @@ export const fetchBuildingCanvass = (id: string): Promise<CanvassLoad<BuildingCa
 /** GET /api/maps/buildings/:id/drawer (A41): the owner line, the City data and the storms, each as the server gives it to this role. Never derived here. */
 export const fetchBuildingDrawer = (id: string): Promise<CanvassLoad<DrawerBody>> => fetchDrawer(id);
 /** GET /api/canvass/storm-walk-list?day= (canvass.manage) */
-export const fetchWalkList = (day: string): Promise<CanvassLoad<StormWalkBody>> => toLoad(() => api<StormWalkBody>("GET", `/api/canvass/storm-walk-list${q({ day })}`));
+export const fetchWalkList = (day: string): Promise<CanvassLoad<StormWalkBody>> => toLoad(() => api<StormWalkBody>("GET", `/api/canvass/storm-walk-list${q({ day, area: currentAreaId() })}`));
 /** GET /api/canvass?west&south&east&north: building id to door result, for the map's dots (null when the box is too wide to ask for). */
 export async function fetchCanvassDots(box: { west: number; south: number; east: number; north: number }): Promise<CanvassLoad<Record<string, string>>> {
   if (!boxOk(box)) return { status: "unavailable" };

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
+import { useCurrentArea } from "../shell/current-area";
 import { type RadarGrid, type ReportPoint, RADAR_FILL, STORM_COLOURS } from "../map/layers";
 
 /**
@@ -69,6 +70,8 @@ export function StormPanel(props: { onShow: (storm: { reports: ReportPoint[]; ra
   const [days, setDays] = useState<StormDay[] | null>(null);
   const [sources, setSources] = useState<Source[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const areaId = useCurrentArea().area?.id;
+  const areaQ = areaId ? `&area=${encodeURIComponent(areaId)}` : "";
   const [day, setDay] = useState<StormDay | null>(null);
   const [reports, setReports] = useState<ReportPoint[]>([]);
   const [radarNote, setRadarNote] = useState<string | null>(null);
@@ -84,13 +87,13 @@ export function StormPanel(props: { onShow: (storm: { reports: ReportPoint[]; ra
     const { from, to } = range();
     setDays(null);
     setFailed(false);
-    Promise.all([api<{ days: StormDay[] }>("GET", `/api/storms/days?from=${from}&to=${to}`), api<{ sources: Source[] }>("GET", "/api/storms/sources")])
+    Promise.all([api<{ days: StormDay[] }>("GET", `/api/storms/days?from=${from}&to=${to}${areaQ}`), api<{ sources: Source[] }>("GET", `/api/storms/sources${areaQ.replace("&", "?")}`)])
       .then(([d, s]) => {
         setDays(d.days);
         setSources(s.sources);
       })
       .catch(() => setFailed(true));
-  }, [period]);
+  }, [period, areaId]);
 
   // The chosen day's reports (by kind and least hail size) and its radar grid, shown on the map.
   useEffect(() => {
@@ -100,18 +103,18 @@ export function StormPanel(props: { onShow: (storm: { reports: ReportPoint[]; ra
     }
     const ticket = latest.current.next();
     const min = SIZES.find((s) => s.id === size)!.min;
-    const q = `from=${day.day}&to=${day.day}&kinds=${kinds.join(",") || "none"}${min !== null ? `&minHail=${min}` : ""}`;
+    const q = `from=${day.day}&to=${day.day}${areaQ}&kinds=${kinds.join(",") || "none"}${min !== null ? `&minHail=${min}` : ""}`;
     setRadarNote(null);
     Promise.all([
       kinds.length ? api<{ reports: ReportPoint[] }>("GET", `/api/storms/reports?${q}`) : Promise.resolve({ reports: [] as ReportPoint[] }),
-      day.radarValidAt ? api<RadarGrid>("GET", `/api/storms/radar?validAt=${encodeURIComponent(day.radarValidAt)}`).catch(() => null) : Promise.resolve(null),
+      day.radarValidAt ? api<RadarGrid>("GET", `/api/storms/radar?validAt=${encodeURIComponent(day.radarValidAt)}${areaQ}`).catch(() => null) : Promise.resolve(null),
     ]).then(([r, grid]) => {
       if (!latest.current.isCurrent(ticket)) return;
       setReports(r.reports);
       props.onShow({ reports: r.reports, radar: grid });
       setRadarNote(grid ? null : "No radar estimate is stored for this storm day.");
     });
-  }, [day, kinds, size]);
+  }, [day, kinds, size, areaId]);
 
   const toggleKind = (k: string) => setKinds((ks) => (ks.includes(k) ? ks.filter((x) => x !== k) : [...ks, k]));
   const selected = reports.find((r) => r.id === props.selectedReportId) ?? null;

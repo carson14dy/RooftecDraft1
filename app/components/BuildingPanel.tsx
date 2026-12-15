@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { api } from "../lib/api";
 import { createLatest } from "../lib/latest";
+import { currentAreaId } from "../shell/current-area";
 import { CanvassSection } from "./CanvassSection";
 import { Icon } from "./Icon";
 import { stormDayWords } from "./StormPanel";
@@ -70,7 +71,7 @@ export function BuildingPanel(props: {
         if (!latest.current.isCurrent(ticket)) return;
         setB(d);
         props.onLocated?.({ lat: d.lat, lng: d.lng });
-        return api<History>("GET", `/api/storms/history?lat=${d.lat}&lng=${d.lng}&km=3`)
+        return api<History>("GET", `/api/storms/history?lat=${d.lat}&lng=${d.lng}&km=3${currentAreaId() ? `&area=${encodeURIComponent(currentAreaId()!)}` : ""}`)
           .then((h) => latest.current.isCurrent(ticket) && setHistory(h))
           .catch(() => latest.current.isCurrent(ticket) && setHistory("unavailable"));
       })

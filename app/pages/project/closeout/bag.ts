@@ -203,7 +203,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const openPunch = c.punch.filter((p) => p.status === "open");
   const missingStages = STAGE_ORDER.filter((s) => c.stages.missing.includes(s));
   const presentStages = STAGE_ORDER.filter((s) => c.stages.present.includes(s));
-  const physWhy = openPunch.length ? (openPunch.length === 1 ? t("1 punch item is open.") : tp("{1} punch items are open.", openPunch.length)) : missingStages.length ? `${tp("{1} has no uploaded photo", stageWord(missingStages[0]!))}.` : "";
+  const physWhy = openPunch.length ? (openPunch.length === 1 ? t("1 punch item is open.") : tp("{1} punch items are open.", openPunch.length)) : missingStages.length ? tp("{1} has no uploaded photo.", stageWord(missingStages[0]!)) : "";
   const labor = c.laborWarranty.years !== null;
   const paid = c.flags.paid.known ? c.flags.paid.value : null;
   const reasons = c.closeAllowed.ok ? [] : c.closeAllowed.reasons;
@@ -262,7 +262,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     {
       name: t("Stage photos"), done: !missingStages.length, word: !missingStages.length ? t("Done") : t("Missing"), pill: !missingStages.length ? PILL_OK : PILL_OPEN, icon: !missingStages.length ? "kitg-tick" : "kitg-stop",
       icls: "pg-ic" + (!missingStages.length ? " is-ok" : " is-miss"), ev: tp("{1} of 4 stages have uploaded photos", presentStages.length), href: photosHref, evLink: !missingStages.length, evText: false,
-      why: missingStages.length ? `${tp("{1} has no uploaded photo", stageWord(missingStages[0]!))}.` : "", who: "", canMark: false, mark: noop, canWalk: false, walk: noop,
+      why: missingStages.length ? tp("{1} has no uploaded photo.", stageWord(missingStages[0]!)) : "", who: "", canMark: false, mark: noop, canWalk: false, walk: noop,
     },
     {
       name: t("Punch list"), done: !openPunch.length, word: !openPunch.length ? t("Done") : t("Missing"), pill: !openPunch.length ? PILL_OK : PILL_OPEN, icon: !openPunch.length ? "kitg-tick" : "kitg-stop",

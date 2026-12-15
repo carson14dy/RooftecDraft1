@@ -21,6 +21,7 @@ import {
   initialDeliveryStatus,
   isElectronic,
   isMoneyPurpose,
+isNoticePurpose,
   isSafeHandoffRecipient,
   isT15Purpose,
   linkExpiryDay,
@@ -560,7 +561,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   api.post("/deliveries", route("delivery.handover", async (req, actor, c) => {
     const b = obj(req.body);
     const key = idempotency(b);
-    const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder", "invoice", "receipt", "payment_reminder", "credit_memo", "change_order", "completion_certificate", "warranty"] as const);
+    const purpose = oneOf(b, "purpose", ["quote", "agreement", "reminder", "invoice", "receipt", "payment_reminder", "credit_memo", "change_order", "completion_certificate", "warranty", "cancellation_notice"] as const);
     // Sales and a Project manager hand over an approved quote or agreement and nothing else; the Owner or an Admin queues every delivery (A14).
     const handoverOnly = !can(actor, "delivery.send");
     if (handoverOnly && purpose !== "quote" && purpose !== "agreement") throw new HttpError(403, "forbidden", "Your role hands over an approved quote or agreement only.");
@@ -587,10 +588,12 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       if (mode !== "manual") throw new HttpError(400, "invalid", "A change order, certificate or warranty is a recorded handover; it is never simulated.");
       return t15Delivery(c, { key, purpose, versionId, agreementId: agreementId!, closeoutDocumentId, enteredExpiry, recipients });
     }
+    // The stored notice of cancellation on its own is a recorded handover, never a practice copy (migration 193).
+    if (isNoticePurpose(purpose) && mode !== "manual") throw new HttpError(400, "invalid", "A notice of cancellation is a recorded handover; it is never simulated.");
     const requestSha256 = sha256Hex(canonicalJson({ purpose, versionId, agreementId, mode, enteredExpiry, recipients }));
     const { v, a } = await lockedBinding(c, versionId!, agreementId);
     // A33b3: a Spanish agreement paper (by its stored wording record, not the job's language now) is not sent or handed over until a lawyer approves the wording.
-    if ((purpose === "agreement" || purpose === "reminder") && a !== null) await refuseSpanishAgreement(c, a.id);
+    if ((purpose === "agreement" || purpose === "reminder" || isNoticePurpose(purpose)) && a !== null) await refuseSpanishAgreement(c, a.id);
     const keys = recipients.map((_r, i) => `${key}:${i}`);
     const { rows: replay } = await c.query<{ id: string; idempotency_key: string; request_sha256: string }>(
       "select id, idempotency_key, request_sha256 from delivery where idempotency_key = any($1)",
@@ -609,7 +612,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
     if (await isSuperseded(c, v.id, purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
-    if (a !== null && a.state !== "approved") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; it is no longer sent for signing.`);
+    // The notice on its own goes on an executed agreement only: before signing it already travels with the agreement (plan gate, 2026-12-14).
+    if (a !== null && isNoticePurpose(purpose) && a.state !== "executed") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; a notice of cancellation goes alone only on an executed agreement.`);
+    if (a !== null && !isNoticePurpose(purpose) && a.state !== "approved") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; it is no longer sent for signing.`);
     const files = await filesFor(c, purpose, v, agreementId);
     if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
     let expiry: string | null = null;
@@ -689,7 +694,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // F-A: no other version is queued for delivery once one of the project's versions is accepted (as the handoff).
     if (d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id))) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     // A33b3: a Spanish paper, or any paper once the sale is Spanish, is not queued for sending (the same hold as the queue and the handoff).
-    if ((d.purpose === "agreement" || d.purpose === "reminder") && d.agreement_id !== null) await refuseSpanishAgreement(c, d.agreement_id);
+    if ((d.purpose === "agreement" || d.purpose === "reminder" || isNoticePurpose(d.purpose)) && d.agreement_id !== null) await refuseSpanishAgreement(c, d.agreement_id);
     await c.query("update delivery set status = 'queued' where id = $1", [id]);
     return { body: { delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
   }));
@@ -711,7 +716,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (isMoneyPurpose(d.purpose) && isElectronic(d.channel)) await refuseSpanishPapers(c, d.project_id);
     // A33b3: the hold read again now, so a paper queued before the job was switched to Spanish (or a Spanish paper) is never handed over,
     // with no link issued and the row left queued.
-    if ((d.purpose === "agreement" || d.purpose === "reminder") && d.agreement_id !== null) await refuseSpanishAgreement(c, d.agreement_id);
+    if ((d.purpose === "agreement" || d.purpose === "reminder" || isNoticePurpose(d.purpose)) && d.agreement_id !== null) await refuseSpanishAgreement(c, d.agreement_id);
     const check = await recheckFacts(c, d, v, a);
     if (!check.ok) {
       await c.query("update delivery set status = 'suppressed', suppressed_reason = $1 where id = $2", [check.reason, id]);
@@ -759,7 +764,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     await c.query("update delivery set status = 'sent' where id = $1", [id]);
     // A manual delivery in person issues an approved version (sending is never acceptance). A change order's handover does
     // not: only a quote or agreement issues a version (migration 026), and a change is accepted from its approved state.
-    if (d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose)) {
+    if (d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose) && !isNoticePurpose(d.purpose)) {
       await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
       await recordStep(c, v.project_id);
     }
@@ -806,7 +811,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // The message already left Carson's phone or mailbox, so the outcome is recorded as it happened. The version is
     // issued only while that move is still allowed: approved, with no newer version and no other version of the project
     // accepted since the handoff (estimate_version_guard refuses the rest, which would roll the true outcome back).
-    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose) && !(await isSuperseded(c, v.id, d.purpose))) {
+    if (outcome === "sent" && d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose) && !isNoticePurpose(d.purpose) && !(await isSuperseded(c, v.id, d.purpose))) {
       if (!(await projectHasAcceptedVersion(c, v.project_id, v.id))) {
         await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
         await recordStep(c, v.project_id);

@@ -620,6 +620,12 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 3. **Purge (coordinator):** `project_lead_source` is in `PURGE_EMPTIED` and `index_purge_project` (migration 191) empties it; a later lane that redefines the purge function must keep it.
 4. **Pickers still on the built-in list (coordinator):** the old map's `NewLeadForm` (being retired by the map lane) and the Lead page's other source pickers (G6, changing the source after create, held) still read the built-in list.
 5. **Index list and CSV (coordinator):** an unrenamed built-in shows its stored key text as before; the project CSV adds `lead_source_key` and `lead_source_label`.
+## Owner finish: sending the notice of cancellation on its own (2026-12-14)
+
+1. **Notice send.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Agreement tab sends the stored notice of cancellation on its own, on an executed agreement only, through the delivery engine at $0; its wording, bytes and every clock are unchanged. Before signing, the notice travels with the agreement as before (the more protective reading). Closes item 3 of "Owner reach: Pricebook Retire and the Document's Send".
+2. **For counsel:** a copy sent after both cancellation windows end is allowed (no clock gate); the message reads "<Company>: your roof replacement notice of cancellation for <property>: <link>" and carries no date; the customer page still prints its "Works until the end of …" line beside the notice.
+3. **Protective choices (coordinator):** the link's last day is the typed day only (no cap from the long-past quote valid-until day); a notice is never simulated; a notice-only link stays open after a change order or a cancellation and closes only when the agreement is voided.
+4. **Document page for other roles (coordinator):** its Send on a notice still draws for Sales and the Project manager, who land on the Agreement tab with no notice send (owner-only use: not built).
 ## Owner finish: sending the certificate and the warranty (2026-12-14)
 
 1. **Closeout sends.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Closeout tab sends the completion certificate and the warranty through the delivery engine at $0; the Owner's own approval is recorded and no second person is waited on. Closes item 2 of "Owner reach: Pricebook Retire and the Document's Send".

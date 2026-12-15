@@ -12,11 +12,11 @@ const CHOICES: Array<[SendChannelChoice, string]> = [
   ["none", t("Not this contact")], ["sms_carson_phone", t("SMS from Carson's phone")], ["email_carson_mailbox", t("Email from Carson's mailbox")], ["in_person", t("Paper, in person")],
 ];
 
-export function SendPanel({ page, today, online, handoverOnly = false, onClose, onDone }: { page: AgreementPage; today: string; online: boolean; handoverOnly?: boolean; onClose: () => void; onDone: (notice: string) => void }) {
+export function SendPanel({ page, today, online, handoverOnly = false, notice = false, onClose, onDone }: { page: AgreementPage; today: string; online: boolean; handoverOnly?: boolean; notice?: boolean; onClose: () => void; onDone: (notice: string) => void }) {
   const a = page.agreement;
   const signers = a ? page.contacts.filter((c) => a.signers.some((s) => s.projectContactId === c.projectContactId)) : [];
   const [form, setForm] = useState<SendForm>(() => ({
-    purpose: "agreement",
+    purpose: notice ? "cancellation_notice" : "agreement",
     // The first signer starts on their phone when they have one, on paper otherwise; the others start unticked (the old form's start).
     channels: Object.fromEntries(signers.map((c, i) => [c.projectContactId, i === 0 ? (c.points.some((p) => p.kind === "phone") ? "sms_carson_phone" : "in_person") : "none"] as const)),
     points: {}, mode: "manual", day: "",
@@ -46,9 +46,13 @@ export function SendPanel({ page, today, online, handoverOnly = false, onClose, 
     });
   };
   return (
-    <form className="kit-panel" data-testid="send-form" aria-label={t("Send the agreement")} onSubmit={(e) => (e.preventDefault(), submit())}>
+    <form className="kit-panel" data-testid="send-form" aria-label={notice ? t("Send the notice of cancellation") : t("Send the agreement")} onSubmit={(e) => (e.preventDefault(), submit())}>
       <p className="kit-p">{t("At $0: an SMS or email is handed to Carson’s own phone or mailbox, paper goes in person. Nothing is sent by the app.")}</p>
-      {handoverOnly ? (
+      {notice ? (
+        <p className="kit-p" role="note">
+          {t("The stored notice of cancellation goes on its own, as it was stored. It changes no date and no deadline.")}
+        </p>
+      ) : handoverOnly ? (
         <p className="kit-p" role="note">
           {t("The Owner or an Admin hands it over. Nothing goes to the customer until they do.")}
         </p>
@@ -100,6 +104,7 @@ export function SendPanel({ page, today, online, handoverOnly = false, onClose, 
           </div>
         );
       })}
+      {notice ? null : (
       <fieldset className="kit-fs">
         <legend>{t("Mode")}</legend>
         <label className="kit-p">
@@ -109,6 +114,7 @@ export function SendPanel({ page, today, online, handoverOnly = false, onClose, 
           <input type="radio" name="pg-send-mode" checked={form.mode === "simulated"} onChange={() => change({ mode: "simulated" })} /> {t("Simulated: for practice, labelled, never sent to a customer, never counts.")}
         </label>
       </fieldset>
+      )}
       {electronic ? (
         <>
           <label className="kit-p" htmlFor="pg-send-day">
@@ -116,7 +122,7 @@ export function SendPanel({ page, today, online, handoverOnly = false, onClose, 
           </label>
           <input id="pg-send-day" className="kit-input" type="text" autoComplete="off" value={form.day} placeholder={t("Dec 20")} aria-invalid={err.day ? "true" : "false"} onChange={(e) => change({ day: e.target.value })} />
           <p className="kit-p">
-            {a.version.validUntil.known ? tp("At the latest the price's valid-until day, {1}.", a.version.validUntil.value) : t("Price-hold days are unset (CLK-10), so the link has no valid-until day: enter the last day it works.")}
+            {notice ? t("Enter the last day the link works.") : a.version.validUntil.known ? tp("At the latest the price's valid-until day, {1}.", a.version.validUntil.value) : t("Price-hold days are unset (CLK-10), so the link has no valid-until day: enter the last day it works.")}
           </p>
           {err.day ? (
             <p className="kit-p" role="alert">

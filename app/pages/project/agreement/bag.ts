@@ -21,7 +21,7 @@ import { headSourceWord } from "../overview/data";
 import { dollarText } from "../payments/save";
 import { repinKeys } from "./repin-keys";
 import { type AgreementBody, type AgreementPage, type PageData } from "./data";
-import { cancelKeys, deliveryKeys, holdKeys, mailGraceChip } from "./executed";
+import { cancelKeys, deliveryKeys, holdKeys, mailGraceChip, noticeRowSend } from "./executed";
 import { ANSWERS, CAME, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Actions, type HandedMsg, type OpenInit, type Sheet, type St, type UiState } from "./ui";
 import { t, tp } from "./words";
 
@@ -345,11 +345,13 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
       : eligible ? [{ k: t("Quote version"), v: tp("Quote version {1}, state {2}", eligible.number, eligible.state) }, { k: t("Price valid until"), v: maybeDay(eligible.validUntil as { known: boolean; value?: string }) }] : [{ k: t("Quote version"), v: t("none approved yet") }]),
     ...swRows,
   ];
+  const noticeRow = noticeRowSend({ page, a: a ?? null, gc, act, online }, i.data.deliveries);
   const docs = !a || st === "voided" ? [] : a.documents.map((d) => ({
     label: DOC[d.kind] ?? d.kind,
     // The stored contract and notice print the contract amount: a role the server sent no total (the General contractor) reads their names and fingerprints, and opens none of them.
     link: !!total, plain: !total, href: total ? d.url : "", aria: tp("{1}, fingerprint {2}", DOC_ARIA[d.kind] ?? d.kind, d.short ?? d.sha256.slice(0, 8)), meta: tp("Fingerprint {1}", d.short ?? d.sha256.slice(0, 8)),
-    sent: "", sendOn: false, send: noop, sendAria: "",
+    // Only the notice row sends, and only on its own, on an executed agreement; the contract's send is the agreement send on the tab.
+    ...(d.kind === "notice" ? noticeRow : { sent: "", sendOn: false, send: noop, sendAria: "" }),
   }));
   if (a && st !== "voided" && a.notices.kinds.includes("storm_notice")) {
     docs.push({ label: t("Storm damage notice (two copies)"), link: false, plain: true, href: "", aria: "", meta: tp("Needed: storm answer {1}, insurance answer {2}", answerWord(storm), answerWord(ins)), sent: "", sendOn: false, send: noop, sendAria: "" });

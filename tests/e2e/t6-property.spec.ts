@@ -78,8 +78,8 @@ test("a late building answer never replaces the current one", async ({ page }) =
   const building = async (db: pg.Pool, lat: number) =>
     (
       await db.query<{ id: string }>(
-        `insert into building_index (source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
-         values ('usa_structures', $1, 'Residential', 'Single Family Dwelling', 1400, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
+        `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+         values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', 1400, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
                  st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e', now())
          returning id`,
         [randomUUID(), lat, -96.72],

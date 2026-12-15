@@ -279,12 +279,12 @@ export function registerCrewRecordRoutes(api: express.Router, route: Route, deps
     if (rawYear !== undefined && !(typeof rawYear === "string" && /^20[0-9]{2}$/.test(rawYear))) {
       throw new HttpError(400, "invalid", "year is a four-digit calendar year.", { field: "year" });
     }
-    const { rows: nowYear } = await c.query<{ y: number }>("select extract(year from now() at time zone (select time_zone from company))::int as y");
+    const { rows: nowYear } = await c.query<{ y: number }>("select extract(year from now() at time zone (select time_zone from company where id = app_company_id()))::int as y");
     const year = rawYear === undefined ? nowYear[0]!.y : Number(rawYear);
     // Every paid entry that names the member, all years: a correction is resolved first (the same resolution the direct costs use), and
     // the year filter then reads the original entry's year, so a December payment corrected in January counts in December's year.
     const { rows: entries } = await c.query<{ id: string; line_key: string; amount_cents: string | null; unknown_reason: string | null; corrects_id: string | null; year: number }>(
-      `select id, line_key, amount_cents::text, unknown_reason, corrects_id, extract(year from created_at at time zone (select time_zone from company))::int as year
+      `select id, line_key, amount_cents::text, unknown_reason, corrects_id, extract(year from created_at at time zone (select time_zone from company where id = app_company_id()))::int as year
          from cost_entry where crew_member_id = $1 and state = 'paid' order by created_at, created_xact, id`,
       [id],
     );

@@ -46,6 +46,12 @@ describe("ruleSetFor (A60c)", () => {
   it("is SD for an area whose key is SD", () => {
     expect(ruleSetFor({ ...base, projectHasArea: true, companyHasAreas: true, ruleSetKey: "SD", areaState: "SD" })).toEqual({ known: true, value: "SD" });
   });
+  it("reads the pin first: a pinned SD is SD with or without an area, another key is never SD", () => {
+    expect(ruleSetFor({ ...base, ruleSetKey: "SD", companyHasAreas: true })).toEqual({ known: true, value: "SD" });
+    expect(ruleSetFor({ ...base, ruleSetKey: "SD", companyHasAreas: false })).toEqual({ known: true, value: "SD" });
+    expect(ruleSetFor({ ...base, ruleSetKey: "MT", companyHasAreas: true })).toEqual({ known: false, reason: rulesNotInVersionReason("MT") });
+    expect(ruleSetFor({ ...base, ruleSetKey: "MT", companyHasAreas: false })).toEqual({ known: false, reason: rulesNotInVersionReason("MT") });
+  });
   it("is unknown, in words, when an area has no key", () => {
     const r = ruleSetFor({ ...base, projectHasArea: true, companyHasAreas: true, areaState: "MT" });
     expect(r).toEqual({ known: false, reason: "Montana rules not set yet" });

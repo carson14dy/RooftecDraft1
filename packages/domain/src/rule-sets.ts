@@ -36,11 +36,12 @@ export interface RuleSetInput {
 
 /** The rule set a job runs under, or unknown with the reason in words. Never SD by guess. */
 export function ruleSetFor(i: RuleSetInput): Maybe<RuleSetKey> {
-  if (!i.projectHasArea) return i.companyHasAreas ? unknown(RULES_NO_AREA) : known("SD");
+  // The pin first: it is only ever set from an SD area when the job is made, so a pinned "SD" is the job's rule set with or without an area.
   if (i.ruleSetKey === "SD") return known("SD");
-  if (i.ruleSetKey === null) {
+  if (i.ruleSetKey !== null) return unknown(rulesNotInVersionReason(i.ruleSetKey));
+  if (i.projectHasArea) {
     const name = usStateName(i.areaState);
     return unknown(name === null ? RULES_NOT_SET_NO_STATE : rulesNotSetReason(name));
   }
-  return unknown(rulesNotInVersionReason(i.ruleSetKey));
+  return i.companyHasAreas ? unknown(RULES_NO_AREA) : known("SD");
 }

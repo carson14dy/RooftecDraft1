@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { approvedProject, setS49 } from "./agreement-helpers";
+import { approvedProject, execute, prepareAgreement, setS49 } from "./agreement-helpers";
 import { key } from "./quote-helpers";
-import { createWorld, hasDatabase, type World } from "./helpers";
+import { createWorld, hasDatabase, newProject, type World } from "./helpers";
 
 // A60c: the paperwork clocks and the rule set follow the job's pinned area. Montana has no rule set: its agreement is refused with
 // the reason, no clock is written, and the order gate stays held. Every value is synthetic.
@@ -59,6 +59,36 @@ describe.skipIf(!hasDatabase)("A60c: area clocks and the rule set", () => {
     expect((await api("GET", `/projects/${p.projectId}`)).body.time_zone).toBe("America/Chicago");
   });
 
+  // The real pin chain, no trigger bypass: company B has the two areas as migration 180 seeds them, and a project is made at a point.
+  describe("the pin set at create, from where the property is", () => {
+    beforeAll(async () => {
+      await w.pool.query(
+        `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default, rule_set_key, data_region_key)
+         values ($1, 'Sioux Falls, SD', 'SD', 'America/Chicago', -96.73, 43.545, 11.5, st_makeenvelope(-97.05, 43.35, -96.45, 43.75, 4326), false, 'SD', 'us-sd-sioux-falls'),
+                ($1, 'Missoula, MT', 'MT', 'America/Denver', -113.994, 46.872, 11.5, st_makeenvelope(-114.75, 45.95, -113.65, 48.45, 4326), true, null, 'us-mt-missoula')`,
+        [w.companyB],
+      );
+    });
+
+    it("a Missoula point pins Missoula, Denver time and unknown rules; a Sioux Falls point pins SD", async () => {
+      const areaId = async (name: string) => (await w.pool.query("select id from area where company_id = $1 and name = $2", [w.companyB, name])).rows[0].id as string;
+      const pinOf = (projectId: string) => w.pool.query("select area_id, rule_set_key from project where id = $1", [projectId]);
+      const mt = await newProject(w, w.ownerB, "1 Synthetic Clark Fork Way", { lat: 46.872, lng: -113.994 });
+      const mtRead = await w.request(w.ownerB, "GET", `/api/projects/${mt.projectId}`);
+      expect(mtRead.body.time_zone).toBe("America/Denver");
+      expect((await pinOf(mt.projectId)).rows[0]).toEqual({ area_id: await areaId("Missoula, MT"), rule_set_key: null });
+      const mtAgreement = await w.request(w.ownerB, "GET", `/api/projects/${mt.projectId}/agreement`);
+      expect(mtAgreement.status, JSON.stringify(mtAgreement.body)).toBe(200);
+      expect(mtAgreement.body.ruleSet).toEqual({ known: false, reason: "Montana rules not set yet" });
+
+      const sd = await newProject(w, w.ownerB, "2 Synthetic Big Sioux Way", { lat: 43.545, lng: -96.73 });
+      const sdRead = await w.request(w.ownerB, "GET", `/api/projects/${sd.projectId}`);
+      expect(sdRead.body.time_zone).toBe("America/Chicago");
+      expect((await pinOf(sd.projectId)).rows[0]).toEqual({ area_id: await areaId("Sioux Falls, SD"), rule_set_key: "SD" });
+      expect((await w.request(w.ownerB, "GET", `/api/projects/${sd.projectId}/agreement`)).body.ruleSet).toEqual({ known: true, key: "SD" });
+    });
+  });
+
   describe("a company with areas", () => {
     beforeAll(async () => {
       const ins = async (name: string, state: string, tz: string, isDefault: boolean, ruleSet: string | null) =>
@@ -104,6 +134,19 @@ describe.skipIf(!hasDatabase)("A60c: area clocks and the rule set", () => {
       }
       expect(await counts(p.projectId)).toEqual({ a: 0, d: 0 });
       expect((await api("GET", `/projects/${p.projectId}/agreement`)).body.ruleSet).toEqual({ known: false, reason: "This job has no area yet, so its rules are unknown" });
+    });
+
+    it("refuses to execute a draft whose job is pinned unknown, with no clock written", async () => {
+      const p = await approvedProject(w, !priced++);
+      await pin(p.projectId, sioux, "SD");
+      const draft = await prepareAgreement(w, p.versionId, signers(p));
+      // The job's pin is unknown after the draft was prepared (a draft from before the check, or a changed pin): execute refuses first.
+      await pin(p.projectId, missoula, null);
+      const r = await execute(w, draft, p.owner);
+      expect(r.status, JSON.stringify(r.body)).toBe(409);
+      expect(r.body).toMatchObject({ error: "rule_set_unknown", message: "Montana rules not set yet" });
+      expect(await counts(p.projectId)).toEqual({ a: 1, d: 0 });
+      expect((await w.pool.query("select state, execution_key from agreement where id = $1", [draft.id])).rows[0].execution_key).toBeNull();
     });
 
     it("a Sioux Falls job works as before", async () => {

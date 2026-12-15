@@ -1476,6 +1476,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       }
       throw new HttpError(409, "already_executed", "This agreement is already executed.");
     }
+    // A60c: a draft prepared before the job's rule set was known (or before this check) never starts clocks under a guessed rule set.
+    await requireRuleSet(c, a.project_id);
     // A33b3: a Spanish paper never executes (after the replay check, before the execute check).
     await refuseSpanishAgreement(c, id);
     if (a.state !== "approved") throw new HttpError(409, "not_approved", `This agreement is ${a.state}.`);

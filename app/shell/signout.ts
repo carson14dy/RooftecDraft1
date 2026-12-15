@@ -11,6 +11,7 @@
 // Unit tested in tests/unit/shell-signout.test.ts.
 import { useEffect } from "react";
 
+import { resetAreas } from "./current-area";
 import { forgetChangedWords } from "./words";
 import { useNavigate } from "react-router";
 
@@ -65,6 +66,7 @@ export function bindSignOut({ doc, post, go, fail }: SignOutDeps): () => void {
       () => {
         busy = false;
         forgetChangedWords(); // the company's changed words are not left on a phone someone else may use (A39a)
+        resetAreas(); // A60b: the next member's company reads its own areas
         void forgetLaunchHome(); // the crew-phone launch marker (public/sw.js) is not left for the next person
         go(SIGN_IN_PATH);
       },

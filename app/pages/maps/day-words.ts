@@ -10,7 +10,7 @@
 // A zone with no row (or no zone at all) reads the UTC sentence, which is always true. Pure: no request, no hook, no DOM.
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 
-/** The board's own sentence (design/canvas/v1/Maps.dc.html, PG-DAYDEF). */
+/** The board's own sentence (the pinned Maps design, popup PG-DAYDEF). */
 export const STORM_DAY_SIOUX_FALLS = "A storm day runs from about 6 am to 6 am Sioux Falls time and is named for the day it starts.";
 /** The sentence for an area whose zone is not known or has no row of its own. */
 export const STORM_DAY_UTC = "A storm day runs from 12:00 to 12:00 UTC and is named for the day it starts.";

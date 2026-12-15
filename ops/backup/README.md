@@ -4,8 +4,8 @@ T9 ([docs/spec/backup-restore.md](../../docs/spec/backup-restore.md)), for Carso
 
 | What | Where |
 |---|---|
-| Photo originals | In the S3 photo bucket (`PHOTO_BUCKET` set), or until then on the server in `/var/lib/rooftec/photos`; either way content-addressed: `companies/<company>/photos/<aa>/<sha256>`, or `companies/<company>/areas/<area>/photos/<aa>/<sha256>` for a job with an area |
-| Backups | `/var/lib/rooftec/backups`: `db/` (dumps), `photos/` (the encrypted photo mirror), `recipients.txt`, `backup.env` (copy `backup.env.example`) |
+| Originals: photos, job files and crew papers, model files, Roof Layer Studio files | In the S3 photo bucket (`PHOTO_BUCKET` set), or until then on the server in `/var/lib/rooftec/photos`; either way content-addressed, one key scheme for all of them: `companies/<company>/photos/<aa>/<sha256>`, or `companies/<company>/areas/<area>/photos/<aa>/<sha256>` for a job with an area |
+| Backups | `/var/lib/rooftec/backups`: `db/` (dumps), `photos/` (the encrypted mirror of every original, photos and other files alike), `recipients.txt`, `backup.env` (copy `backup.env.example`) |
 | The nightly job | `ops/backup/backup.sh`, run by the systemd timer `rooftec-backup.timer` at 03:17 Sioux Falls time |
 | The restore drill | `ops/backup/restore-check.sh` |
 
@@ -15,25 +15,30 @@ Both folders sit outside `/opt/siouxfallsapp` on purpose: each deploy mirrors th
 
 1. **Snapshot.** Records the run, then holds one database snapshot. `pg_dump` saves exactly that snapshot, and the same snapshot gives:
    - its facts (row counts, content hashes, relationships, row-level security, each company's rows), which the restore drill checks against;
-   - its synced photos.
+   - its synced photos;
+   - every other stored original (owner 8, 2026-12-15): the job files and crew papers (`job_document`), the model files, ended ones too (`job_model_file`), and the Roof Layer Studio files (`studio_import`). `STORED_FILE_TABLES` in `server/backups.ts` names them, and a unit test fails when a migration adds a table with a `blob_key` that is not there.
 2. **Encrypt.** Encrypts the dump and the facts with [age](https://age-encryption.org) to the public keys in `recipients.txt`. The server never holds the private key.
-3. **Photo mirror.** Keeps one encrypted copy of each photo original. With the S3 photo store on (`PHOTO_BUCKET`), each new original is read from the photo bucket through the server's role (get only: the role cannot list or delete there, and nothing is ever written to that bucket). Its SHA-256 is checked before it is encrypted. An original that cannot be read, or does not match, fails the run and is never copied or marked durable.
+3. **Mirror.** Keeps one encrypted copy of each original: each synced photo and each other stored file. The same bytes are one original and one copy. With the S3 photo store on (`PHOTO_BUCKET`), each new original is read from the photo bucket through the server's role (get only: the role cannot list or delete there, and nothing is ever written to that bucket). Its SHA-256 is checked before it is encrypted. An original that cannot be read, or does not match, fails the run and is never copied or marked durable.
    - **Sidecar check.** A copy counts only when its sidecar (`<copy>.meta`) vouches for it: the copy's own SHA-256 and the set of keys it was encrypted to.
    - **Encrypted again.** A copy that fails the check is encrypted again from the original, which is checked against its SHA-256 first. A crash can leave a copy short, the disk can change it, or `recipients.txt` can change.
    - **Flushed to disk** before it gets its name, so a hard crash cannot leave a short copy that looks finished.
-4. **Offsite, twice.** Copies the dump and the mirror with [rclone](https://rclone.org), then verifies the copies there.
+4. **Offsite, twice.** Copies the dump and the whole mirror with [rclone](https://rclone.org), then verifies the copies there.
    - **First copy:** the S3 backup bucket (`BACKUP_BUCKET`), reached through the server's own role. No key is in any file; the role can add, read and list there and cannot delete.
    - **Second copy:** the storage account outside AWS (`SECOND_COPY_REMOTES`). With no second-copy setting the run still succeeds and records "second copy: not configured". A second copy that fails fails the run, which raises the notice in the app.
    - `RCLONE_REMOTES` still takes any further remotes.
    - It never deletes anything offsite.
    - A dump is never changed once there.
-   - A photo copy that was encrypted again replaces the remote one. That is the same original, checked against its SHA-256. Sidecars stay on the server.
-5. **Durable.** Marks the photos inside this backup durable, once at least one remote has verified. Only then may the crew phones let go of them (photo-contract.md item 3).
+   - A copy that was encrypted again replaces the remote one. That is the same original, checked against its SHA-256. Sidecars stay on the server.
+5. **Durable.** Marks the photos inside this backup durable, once at least one remote has verified. Only then may the crew phones let go of them (photo-contract.md item 3). The other files have no durable mark, because no phone holds them; a file that is missing or changed fails the run instead.
 6. **Record.** Records the outcome, which Owner/Admin sees in the app, the free space left on the backups disk (`backup_run.free_disk_bytes`) and the second copy's result (`backup_run.second_copy`: `ok`, `failed`, `not_configured` or `skipped`), and keeps the newest 14 local dumps (`KEEP_DUMPS`, 1 or more).
 
 **More than one run.** One run at a time: a run that finds another still going ends at once (`backup skipped`) and records nothing. A run that stopped half way leaves nothing behind that counts: the next run removes its work folder and half-written copies.
 
-**A corrupt original.** When an original on the server no longer matches its SHA-256, the run moves it aside as `<file>.corrupt-<time>`, not deleting it. The server then reports the original missing, and the phone that took the photo sends it again: the phone still has it, because the photo was never marked durable.
+**A corrupt original.** When a photo's original on the server no longer matches its SHA-256, the run moves it aside as `<file>.corrupt-<time>`, not deleting it. The server then reports the original missing, and the phone that took the photo sends it again: the phone still has it, because the photo was never marked durable.
+
+**A corrupt or missing file.** A job file, model file or studio file has no phone to send it again. When its original is missing, or no longer matches its SHA-256, the run fails with "job file <id>'s original …" (or model file, studio file) and leaves the file where it is; a good earlier copy in the mirror is kept. Restore it from the mirror (decrypt `photos/<key>.age` with the backup key into the same key under `/var/lib/rooftec/photos`), and the next night is whole again. The app's notice says "a stored file's original …", never a photo's.
+
+The summary line counts both: "N photos in the backup, N new, N marked durable; N of M other stored files in the backup, N new".
 
 The outcome is one of three:
 
@@ -119,7 +124,7 @@ Run the backup by hand once (`sudo systemctl start rooftec-backup`) and check th
 
 0. Deploy the app first, with `deploy/.env` complete (`ROOFTEC_DB_LOGIN_SECRET` included), and let it start once. A dump carries no roles: the app's migrations create `rooftec_app` and `rooftec_auth`, which the dump's GRANT lines name (`rooftec_web` is created then too; it holds only a membership, which a dump never names). Without them `pg_restore --exit-on-error` stops.
 1. Restore the newest dump with the restore drill.
-2. Copy the photo originals back into `/var/lib/rooftec/photos`: either from the phones (they resend any photo the server does not have, A10), or decrypted from the offsite mirror with the backup key.
+2. Copy the originals back into `/var/lib/rooftec/photos`: photos either from the phones (they resend any photo the server does not have, A10) or decrypted from the offsite mirror with the backup key; job files, model files and studio files only from the mirror.
 3. Optionally, before the first night, seed the local mirror from a remote. This saves sending every copy offsite again:
 
    ```bash
@@ -130,7 +135,7 @@ Run the backup by hand once (`sudo systemctl start rooftec-backup`) and check th
 
 ### 4. Retention
 
-- **Local:** the newest 14 dumps; the photo mirror is kept whole.
+- **Local:** the newest 14 dumps; the mirror is kept whole.
 - **Offsite:** the script never deletes anything there. Bucket lifecycle rules wait for the retention numbers that counsel and the CPA set (backup-restore.md open item 5).
 
 ## Failure notification (A11/S45)
@@ -146,7 +151,7 @@ Run the backup by hand once (`sudo systemctl start rooftec-backup`) and check th
 
 Use an offsite copy (the storage account outside AWS shown here; the S3 backup bucket works the same with an AWS sign-in), on a computer with Docker, `age` and `rclone`, and a clone of this repository.
 
-1. **Download the newest backup and the photo mirror:**
+1. **Download the newest backup and the mirror:**
 
    ```bash
    rclone copy b2:rooftec-backups/db ./drill/db --include "rooftec-<STAMP>.*"
@@ -164,9 +169,10 @@ Use an offsite copy (the storage account outside AWS shown here; the S3 backup b
    ```
 
    `COMPOSE_FILE=ops/compose.yaml` points it at the development stack. On the server, leave it out.
-4. **Read the result.** It must end with both of these lines:
+4. **Read the result.** It must end with all three of these lines:
    - `RECONCILED: counts, hashes, relationships and tenant access match.`
    - `PHOTOS VERIFIED: N originals match their SHA-256.`
+   - `FILES VERIFIED: N stored files match their SHA-256.` (job files and crew papers, model files, Roof Layer Studio files; owner 8)
 
    Any `PROBLEM`, `MISSING` or `MISMATCH` line fails the drill.
 5. **Record it.** Write the time taken and the result in a task record (`docs/tasks/`). Then drop the restored database; the script names it.

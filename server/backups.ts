@@ -48,14 +48,21 @@ const when = (iso: string) => new Date(iso).toISOString().replace("T", " ").slic
 
 /** Known reasons, in the words Owner/Admin reads. The first matching pattern of each line wins. */
 const REASONS: Array<[RegExp, string]> = [
-  [/original is missing on the server and its backup copy is encrypted to an earlier key set/, "a photo's original is missing on the server, and its backup copy is still encrypted to an earlier key"],
-  [/original is missing on the server(?! and its backup copy)/, "a photo's original is missing on the server"],
-  [/original does not match its SHA-256/, "a photo's original did not match its fingerprint and was moved aside for the phone to send again"],
-  [/has an unexpected key/, "a photo record has an unexpected storage key"],
+  [/photo \S+'s original is missing on the server and its backup copy is encrypted to an earlier key set/, "a photo's original is missing on the server, and its backup copy is still encrypted to an earlier key"],
+  [/photo \S+'s original is missing on the server(?! and its backup copy)/, "a photo's original is missing on the server"],
+  [/photo \S+'s original does not match its SHA-256/, "a photo's original did not match its fingerprint and was moved aside for the phone to send again"],
+  [/photo \S+ has an unexpected key/, "a photo record has an unexpected storage key"],
   [/the offsite copy to .+ failed/, "an offsite copy failed"],
   [/the second offsite copy to .+ failed/, "the second copy, outside AWS, failed"],
-  [/original could not be read from the photo bucket/, "a photo's original could not be read from the photo bucket"],
-  [/original in the photo bucket does not match its SHA-256/, "a photo's original in the photo bucket did not match its fingerprint"],
+  [/photo \S+'s original could not be read from the photo bucket/, "a photo's original could not be read from the photo bucket"],
+  [/photo \S+'s original in the photo bucket does not match its SHA-256/, "a photo's original in the photo bucket did not match its fingerprint"],
+  // Owner 8: the other stored originals (job files and crew papers, model files, studio files), in the same words.
+  [/(?:job|model|studio|stored) file \S+'s original is missing on the server and its backup copy is encrypted to an earlier key set/, "a stored file's original is missing on the server, and its backup copy is still encrypted to an earlier key"],
+  [/(?:job|model|studio|stored) file \S+'s original is missing on the server(?! and its backup copy)/, "a stored file's original is missing on the server"],
+  [/(?:job|model|studio|stored) file \S+'s original does not match its SHA-256/, "a stored file's original did not match its fingerprint and was left in place"],
+  [/(?:job|model|studio|stored) file \S+ has an unexpected key/, "a stored file's record has an unexpected storage key"],
+  [/(?:job|model|studio|stored) file \S+'s original could not be read from the photo bucket/, "a stored file's original could not be read from the photo bucket"],
+  [/(?:job|model|studio|stored) file \S+'s original in the photo bucket does not match its SHA-256/, "a stored file's original in the photo bucket did not match its fingerprint"],
   [/marking the photos durable failed/, "marking photos as backed up failed"],
   [/KEEP_DUMPS must be/, "the KEEP_DUMPS setting must be a whole number of 1 or more"],
   [/snapshot could not be taken|snapshot did not start/, "the database snapshot could not be taken"],
@@ -246,10 +253,19 @@ export async function finishBackupRun(pool: pg.Pool, id: string, o: BackupOutcom
  *   SNAPSHOT_AT <time>   photos synced before this are in the dump
  *   FACTS <json>         the snapshot's facts, for the restore drill (reconcile-facts)
  *   PHOTO <id> <key> <sha256>   each synced photo in the snapshot
+ *   FILE <kind> <id> <key> <sha256>   each other stored original: a job file or crew paper (job_document), a model file
+ *                        (job_model_file, ended ones too) and a Roof Layer Studio file (studio_import); owner 8
  *   READY
  * then keeps the snapshot until `released` resolves (the script closes stdin once pg_dump is done).
  * Needs the migration owner's connection, which sees every company.
  */
+/**
+ * Every stored original besides photos, by the table that keeps its key (owner 8). The restore drill (ops/backup/restore-check.sh)
+ * asks the restored database the same question, so the list is kept here once: a new table that stores a blob is added here.
+ */
+export const STORED_FILE_TABLES = ["job_document", "job_model_file", "studio_import"] as const;
+export const STORED_FILES_SQL = STORED_FILE_TABLES.map((t) => `select '${t}' as kind, id, blob_key, sha256 from ${t}`).join(" union all ") + " order by kind, id";
+
 export async function holdSnapshot(pool: pg.Pool, emit: (line: string) => void, released: Promise<void>): Promise<void> {
   const c = await pool.connect();
   try {
@@ -262,6 +278,9 @@ export async function holdSnapshot(pool: pg.Pool, emit: (line: string) => void, 
       "select id, blob_key, sha256 from photo where state = 'synced' order by id",
     );
     for (const p of photos.rows) emit(`PHOTO ${p.id} ${p.blob_key} ${p.sha256}`);
+    // Owner 8: every other original the app stores is in the mirror too. No phone holds these, so nothing is marked durable for them.
+    const files = await c.query<{ kind: string; id: string; blob_key: string; sha256: string }>(STORED_FILES_SQL);
+    for (const f of files.rows) emit(`FILE ${f.kind} ${f.id} ${f.blob_key} ${f.sha256}`);
     emit("READY");
     await released;
     await c.query("commit");

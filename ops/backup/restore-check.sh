@@ -9,9 +9,10 @@
 #   3. Restores into a new database, rooftec_restore_<time>. The live database is only read.
 #   4. Reconciles the restore with the facts saved from the backup's own snapshot: counts, content hashes,
 #      relationships, row-level security and tenant access afterward.
-#   5. Decrypts the photo mirror (PHOTO_MIRROR, default the photos folder beside db/) into RESTORE_WORK and
-#      checks every synced photo of the restore against its original's SHA-256.
-# It ends with RECONCILED and PHOTOS VERIFIED, or lists the problems and exits with an error. The restored
+#   5. Decrypts the mirror (PHOTO_MIRROR, default the photos folder beside db/) into RESTORE_WORK and checks every
+#      synced photo of the restore, and (owner 8) every other stored original (job files and crew papers, model
+#      files, Roof Layer Studio files), against its original's SHA-256.
+# It ends with RECONCILED, PHOTOS VERIFIED and FILES VERIFIED, or lists the problems and exits with an error. The restored
 # database stays for inspection (the script names it). Decrypted files are removed at the end, unless the
 # operator named their folder with RESTORE_WORK.
 #
@@ -71,7 +72,7 @@ SQL
 }
 cleanup() {
   code=$?
-  if [ "$code" -eq 0 ] && [ -z "$note" ]; then note="restored, reconciled with the backup's snapshot, photos verified"; fi
+  if [ "$code" -eq 0 ] && [ -z "$note" ]; then note="restored, reconciled with the backup's snapshot, photos and stored files verified"; fi
   # The decrypted customer data goes first; the record is written after, so nothing that can stall or fail leaves it behind.
   if [ -n "$own_work" ]; then
     rm -rf "$work"
@@ -110,22 +111,46 @@ echo "== 4. reconciling with the backup's snapshot"
 reconciled=0
 cli reconcile-facts - "$ref" < "$work/facts.json" || reconciled=$?
 
-echo "== 5. photos"
+echo "== 5. photos and stored files"
 mkdir -p "$work/blobs"
 psql_to -d "$ref" -At -F ' ' -c "select id, blob_key, sha256 from photo where state = 'synced' order by id" > "$work/photos.txt"
+# Every other original the app stores (owner 8). The same tables as STORED_FILE_TABLES in server/backups.ts, which a unit test keeps in step.
+psql_to -d "$ref" -At -F ' ' -c "select 'job_document' as kind, id, blob_key, sha256 from job_document union all select 'job_model_file', id, blob_key, sha256 from job_model_file union all select 'studio_import', id, blob_key, sha256 from studio_import order by kind, id" > "$work/files.txt"
+# Checks one original from the mirror: $1 what it is, $2 its id, $3 its key, $4 its SHA-256. Counts into `bad`.
+check_one() {
+  src="$PHOTO_MIRROR/$3.age"
+  out="$work/blobs/$3"
+  if [ ! -f "$src" ]; then echo "MISSING: $1 $2 has no original in the backup"; bad=$((bad + 1)); return 0; fi
+  mkdir -p "$(dirname "$out")"
+  if ! age -d -i "${AGE_IDENTITY:-/dev/null}" -o "$out" "$src" 2>/dev/null; then echo "UNREADABLE: $1 $2's original does not decrypt"; bad=$((bad + 1)); return 0; fi
+  if [ "$(sha256sum < "$out" | cut -d ' ' -f 1)" != "$4" ]; then echo "MISMATCH: $1 $2's original does not match its SHA-256"; bad=$((bad + 1)); fi
+  return 0
+}
 checked=0
 bad=0
 while read -r id key sha; do
   checked=$((checked + 1))
-  src="$PHOTO_MIRROR/$key.age"
-  out="$work/blobs/$key"
-  if [ ! -f "$src" ]; then echo "MISSING: photo $id has no original in the backup"; bad=$((bad + 1)); continue; fi
-  mkdir -p "$(dirname "$out")"
-  if ! age -d -i "${AGE_IDENTITY:-/dev/null}" -o "$out" "$src" 2>/dev/null; then echo "UNREADABLE: photo $id's original does not decrypt"; bad=$((bad + 1)); continue; fi
-  if [ "$(sha256sum < "$out" | cut -d ' ' -f 1)" != "$sha" ]; then echo "MISMATCH: photo $id's original does not match its SHA-256"; bad=$((bad + 1)); fi
+  check_one photo "$id" "$key" "$sha"
 done < "$work/photos.txt"
-if [ "$bad" -eq 0 ]; then echo "PHOTOS VERIFIED: $checked originals match their SHA-256."; else echo "PHOTOS NOT VERIFIED: $bad of $checked"; fi
+photos_bad=$bad
+if [ "$photos_bad" -eq 0 ]; then echo "PHOTOS VERIFIED: $checked originals match their SHA-256."; else echo "PHOTOS NOT VERIFIED: $photos_bad of $checked"; fi
+files=0
+while read -r kind id key sha; do
+  files=$((files + 1))
+  case "$kind" in
+    job_document) what="job file" ;;
+    job_model_file) what="model file" ;;
+    studio_import) what="studio file" ;;
+    *) what="stored file" ;;
+  esac
+  check_one "$what" "$id" "$key" "$sha"
+done < "$work/files.txt"
+files_bad=$((bad - photos_bad))
+if [ "$files_bad" -eq 0 ]; then echo "FILES VERIFIED: $files stored files match their SHA-256."; else echo "FILES NOT VERIFIED: $files_bad of $files"; fi
 
 if [ "$reconciled" -ne 0 ]; then note="the restore did not reconcile with the backup's snapshot"; fi
-if [ "$bad" -ne 0 ]; then note="photo originals did not verify"; fi
+if [ "$photos_bad" -ne 0 ]; then note="photo originals did not verify"; fi
+if [ "$files_bad" -ne 0 ]; then
+  if [ "$photos_bad" -ne 0 ]; then note="photo originals and stored files did not verify"; else note="stored files did not verify"; fi
+fi
 if [ "$reconciled" -ne 0 ] || [ "$bad" -ne 0 ]; then exit 1; fi

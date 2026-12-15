@@ -69,6 +69,43 @@ export function markPhotosWaiting(count: number): void {
   }
 }
 
+/**
+ * The photos-waiting cookie can be missing while photos wait: cookies cleared, or Safari's 7-day cap on cookies a page
+ * writes. So the server's redirect off /crew leaves this short-lived cookie (the /crew address it came from), and the
+ * office layout, finding photos waiting on the phone, sets the photos-waiting cookie and goes back there: the photos are
+ * recovered on the crew page as before, after one Dashboard draw instead of a cream one.
+ */
+export const CREW_RETURN_COOKIE = "rooftec_crew_return";
+
+/** The /crew address in the return cookie, or null when absent or not a /crew address. */
+export function crewReturnFromCookie(cookieHeader: string | undefined | null): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0 || part.slice(0, eq).trim() !== CREW_RETURN_COOKIE) continue;
+    let value: string;
+    try {
+      value = decodeURIComponent(part.slice(eq + 1).trim());
+    } catch {
+      return null;
+    }
+    return /^\/crew(\?[^#]*)?$/.test(value) ? value : null;
+  }
+  return null;
+}
+
+/** Browser side: reads and clears the return cookie. */
+export function takeCrewReturn(): string | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const back = crewReturnFromCookie(document.cookie);
+    document.cookie = `${CREW_RETURN_COOKIE}=; path=/; max-age=0; samesite=lax`;
+    return back;
+  } catch {
+    return null;
+  }
+}
+
 export function readLaunch(): Launch {
   if (typeof window === "undefined") return { standalone: false, loadedPath: "", navType: "", referrer: "" };
   const standalone =

@@ -19,7 +19,7 @@ import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
 import { useSessionWatch } from "../shell/session-watch";
-import { markPhotosWaiting } from "../lib/launch";
+import { markPhotosWaiting, takeCrewReturn } from "../lib/launch";
 import { listPhotos } from "../lib/photo-store";
 import { viewerIsStale, viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
@@ -62,11 +62,17 @@ export const shouldRevalidate: ShouldRevalidateFunction = ({ formMethod, default
 
 export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const location = useLocation();
-  // owner7: covers phones that already held photos at deploy, so the server lets /crew draw for them.
+  // owner7: keeps the photos-waiting cookie in step (a phone that held photos at deploy, or lost the cookie), so the server
+  // lets /crew draw for it; after the server's redirect off /crew, photos waiting send the Owner back there to recover them.
   useEffect(() => {
     if (typeof indexedDB === "undefined") return;
+    const back = takeCrewReturn();
     listPhotos()
-      .then((ps) => markPhotosWaiting(ps.filter((p) => p.state !== "synced").length))
+      .then((ps) => {
+        const waiting = ps.filter((p) => p.state !== "synced").length;
+        markPhotosWaiting(waiting);
+        if (waiting > 0 && back) window.location.replace(back);
+      })
       .catch(() => {});
   }, []);
   const side = useSidebar();

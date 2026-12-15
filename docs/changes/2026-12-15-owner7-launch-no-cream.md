@@ -20,6 +20,12 @@
     - the crew page writes or clears it each time it lists the phone's photos;
     - the office layout writes or clears it once on load, which covers a phone that already held photos at the deploy;
     - when the crew page moves the Owner on, it clears a stale cookie.
+
+    **When the cookie is missing.** Cookies can be cleared, and Safari limits a cookie a page writes to 7 days. If the cookie is gone while photos still wait:
+    - The server's redirect off `/crew` also leaves a 60-second `rooftec_crew_return` cookie holding the `/crew` address.
+    - The office layout reads and clears that cookie. If it finds photos waiting on the phone, it sets the photos-waiting cookie and goes back to that `/crew` address, where the photos upload as before.
+    - The cost is one Dashboard draw, not a cream one.
+    - The existing `tests/e2e/t8-photos.spec.ts` case covers this: photos kept when a crew member's access ends are recovered when the Owner signs in on that phone with cleared cookies. It failed on this pull request's first CI run before this path existed.
   - **Colours.**
     - `theme_color` in `public/manifest.webmanifest` and the `theme-color` meta in `app/root.tsx` are now `#F4F5F8`, the new frame's page colour (`--page-bottom`, the office `body` background).
     - `background_color` was already `#F4F5F8`.

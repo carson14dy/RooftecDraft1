@@ -6,7 +6,7 @@ import express from "express";
 import type pg from "pg";
 import { RouterContextProvider } from "react-router";
 
-import { crewDocumentRedirect } from "../app/lib/launch";
+import { CREW_RETURN_COOKIE, crewDocumentRedirect } from "../app/lib/launch";
 import { viewerSource } from "../app/lib/viewer";
 
 import { authOptionsFromEnv, createAuth, INVITE_TTL_MS, inviteUser } from "./auth";
@@ -363,9 +363,12 @@ app.get("/crew", async (req, res, next) => {
     if (!runtime) return next();
     const viewer = await readViewer(runtime.auth, runtime.requests, headersOf(req));
     const q = req.originalUrl.indexOf("?");
-    const target = crewDocumentRedirect(viewer?.role, q < 0 ? "" : req.originalUrl.slice(q), req.headers.cookie);
+    const search = q < 0 ? "" : req.originalUrl.slice(q);
+    const target = crewDocumentRedirect(viewer?.role, search, req.headers.cookie);
     if (!target) return next();
     res.set("cache-control", "no-store");
+    // The way back if the office finds photos waiting that the cookie did not show (app/lib/launch.ts, takeCrewReturn).
+    res.cookie(CREW_RETURN_COOKIE, `/crew${search}`, { path: "/", maxAge: 60_000, sameSite: "lax" });
     res.redirect(302, target);
   } catch {
     next();

@@ -1835,6 +1835,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     if (a.state !== "executed") throw new HttpError(409, "not_executed", `This agreement is ${a.state}; only a request on an executed agreement takes a decision.`);
     const { rows: prior } = await c.query<{ decision: string }>("select decision from cancellation_decision where request_id = $1", [requestId]);
     if (prior.some((d) => d.decision === "release")) throw new HttpError(409, "already_released", "This request was released and takes no further decision.");
+    // A held request is released or left held: a second hold would only repeat the record (a retried click).
+    if (decision === "hold" && prior.some((d) => d.decision === "hold")) throw new HttpError(409, "already_held", "This request is already held to the contract.");
     if (a.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${a.revision}.`);
     if (decision === "release") {
       if (a.rules_pack_sha256 !== resolved.sha256) throw new HttpError(409, "rules_pack_changed", `This agreement froze rules pack v${a.rules_pack_version}; the server now runs v${pack.version}.`);

@@ -16,9 +16,13 @@ Decisions (recommended options, taken for Carson):
 - **The agreement stays executed** while a request is open or held: no new agreement state, so order holds, refunds, deliveries, the dashboard and the CPA export keep reading `cancelled` as final.
 - **The Owner decides** on the Agreement page (new hand-written panel `app/pages/project/agreement/LateCancellation.tsx`): **Release the customer** (the agreement is cancelled through the same writes as a cancellation, with the request's own times, and the CLK-8 refund clock from the received time; the documented costs he keeps are recorded in exact cents, empty = not stated, never 0) or **Hold to the contract** (the agreement stays executed; a held request can be released later). A second request is refused while one is undecided.
 - **The kept costs are a record only:** the refund owed stays as the ledger computes it (`refundObligation`: unknown, pending counsel, while the restocking and emergency-repair amounts are unset).
-- **History:** `cancellation_request` and `cancellation_decision` are append-only (no update, delete or truncate), row-level security by company, `audit_row`; both are in the company export.
+- **History:** `cancellation_request` and `cancellation_decision` are append-only (no update, delete or truncate), row-level security by company, `audit_row`; both are in the company export and in the job's History tab (the decision as a money row, since it may carry the costs kept). A second hold on a held request is refused (`already_held`).
 - **The insurer question:** the generated cancellation sheet cannot ask it, so on a storm-notice job whose windows have both passed the panel asks first ("No denial in those 72 hours" / "Denied, or not known", the default); only the first sends `insurerDenial: "none_within_72_hours"`.
 - **Not changed:** any clock value, CLK constant, notice wording, template, stored document or golden fixture; already-cancelled agreements are not revisited.
+
+Open:
+
+- A request still open when an in-window cancellation is later recorded stays in history with no decision (the agreement is cancelled, so it takes none).
 
 Open for counsel:
 

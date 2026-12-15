@@ -51,6 +51,9 @@ const WORDS: Record<string, readonly [string, Kind]> = {
   agreement: ["Agreement", "Paperwork"],
   agreement_document: ["Agreement document", "Paperwork"],
   deadline_clock: ["Clock", "Paperwork"],
+  cancellation_request: ["Late cancellation request", "Paperwork"],
+  // The Owner's decision may carry the documented costs he keeps: a money row.
+  cancellation_decision: ["Late cancellation decision", "Money"],
   change_order: ["Change order", "Paperwork"],
   permit: ["Permit", "Paperwork"],
   closeout_document: ["Closeout document", "Paperwork"],
@@ -106,6 +109,8 @@ export const GRANDCHILDREN = `
   union all select 'agreement_return_file', d.id::text from agreement_return_file d join agreement a on a.id = d.agreement_id where a.project_id::text = $1::text
   union all select 'agreement_signature', d.id::text from agreement_signature d join agreement a on a.id = d.agreement_id where a.project_id::text = $1::text
   union all select 'deadline_clock', d.id::text from deadline_clock d join agreement a on a.id = d.agreement_id where a.project_id::text = $1::text
+  union all select 'cancellation_request', d.id::text from cancellation_request d join agreement a on a.id = d.agreement_id where a.project_id::text = $1::text
+  union all select 'cancellation_decision', d.id::text from cancellation_decision d join cancellation_request r on r.id = d.request_id join agreement a on a.id = r.agreement_id where a.project_id::text = $1::text
   union all select 'work_day', d.id::text from work_day d join agreement a on a.id = d.agreement_id where a.project_id::text = $1::text
   union all select 'material_day', d.id::text from material_day d join agreement a on a.id = d.agreement_id where a.project_id::text = $1::text
   union all select 'installment', d.id::text from installment d join payment_schedule s on s.id = d.schedule_id where s.project_id::text = $1::text

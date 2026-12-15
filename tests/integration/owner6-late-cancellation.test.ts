@@ -109,6 +109,9 @@ describe.skipIf(!hasDatabase)("owner6: a late cancellation notice becomes a requ
     expect(held.body.agreement.state).toBe("executed");
     expect(held.body.agreement.cancellationRequests[0].decisions).toMatchObject([{ decision: "hold", costsKeptCents: null, note: "Synthetic: holding to the contract" }]);
     expect(await counts(a.id)).toEqual({ refund: 0, requests: 1, decisions: 1 });
+    // a second hold (a retried click) is refused and adds no row
+    expect((await decide(a.id, id1, { decision: "hold", revision: a.revision })).body.error).toBe("already_held");
+    expect(await counts(a.id)).toEqual({ refund: 0, requests: 1, decisions: 1 });
 
     // a held request counts as decided: a new request is allowed
     const again = await cancel(a.id, a.revision);
@@ -192,7 +195,8 @@ describe.skipIf(!hasDatabase)("owner6: a late cancellation notice becomes a requ
     const rid = (await cancel(a.id, a.revision)).body.lateRequest.id as string;
     expect((await decide(a.id, rid, { decision: "hold", revision: a.revision })).status).toBe(200);
     for (const t of ["cancellation_request", "cancellation_decision"]) {
-      for (const sql of [`update ${t} set company_id = company_id`, `delete from ${t}`, `truncate ${t}`]) {
+      // truncate names both tables: truncating the request table alone is refused first by its foreign key from the decision table.
+      for (const sql of [`update ${t} set company_id = company_id`, `delete from ${t}`, "truncate cancellation_request, cancellation_decision"]) {
         await expect(w.pool.query(sql), `${t}: ${sql}`).rejects.toThrow(/append|only|not allowed|refus/i);
       }
       const msgs = await asMember(w, w.ownerA, async (c) => [

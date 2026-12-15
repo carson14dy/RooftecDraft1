@@ -114,6 +114,8 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **SignatureEvidence:** bound to one document, version and signer, and carries its evidence mode (CG4, invariant 10).
 - **DeadlineClock:** type, trigger, start, due, status and rules-pack version (S31, N18-5).
 - **Hold** (S32).
+- **CancellationRequest** (`cancellation_request`, owner6, migration 230, 2026-12-15): append-only; a customer's written notice sent after every cancellation window that can be shown to have ended (Carson's answer of 2026-12-15; pending counsel): sent and received times, method, postmark, note and file, the Owner's statement about an insurer's denial, and why it is late. The agreement stays executed; at most one request without a decision per agreement.
+- **CancellationDecision** (`cancellation_decision`, owner6, migration 230): append-only; the Owner/Admin's answer to a request: `release` (the agreement is cancelled in the same transaction through the cancellation's own writes; `costs_kept_cents` is a record only, null = not stated, never 0) or `hold` (stays executed; may be released later; once only). The job's History shows it as a money row.
 - **Document lifecycle (§9, A6/P2):** draft → approved → sent → partially signed → executed (`executed_at`, countersign) → void or superseded. Consent events are recorded, and every signer gets the executed copy.
 - **Named fields:** `executed_at`, countersigner, consent time, `refund_due_by`, `oral_notice_at` with its actor, and the customer's acknowledgment of the notice (S24/P1).
 

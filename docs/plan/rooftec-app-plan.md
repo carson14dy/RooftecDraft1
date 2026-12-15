@@ -1907,13 +1907,13 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Done when: a Missoula job shows Mountain time and its legal clocks read unknown; its agreement stays held with "Montana rules not set yet"; nothing falls back to South Dakota; a Sioux Falls job works as before.
 - Later lanes, not started: the Montana values (Carson and counsel); the SQL triggers that still use the company zone; the storm readers' America/Chicago literals (A60b, A60d).
 
-**A60d · Montana public data per area** — new on 2026-12-15 (Carson's Missoula direction, 2026-12-14); built, in review (PR #263)
+**A60d · Montana public data per area** — new on 2026-12-15 (Carson's Missoula direction, 2026-12-14); built, merged (PR #263)
 - Depends on: A60a, A15c. Ports: none (the Area data sources block has no design; it is built from the kit).
 - Builds: sources per data region (`data_source`, migration 220; `server/public-sources.ts`); Montana State Library parcels and City of Missoula roofing permits by named fields; region-scoped City reads; Refresh from Settings → Areas.
 - Done when: a Missoula refresh stores rows under `us-mt-missoula` with no mailing columns; Sioux Falls is unchanged; no region's rows mix into another's reads; only Sioux Falls is copied whole.
 - Needs Carson decision: which Missoula permit statuses and dates count toward roof age; LAWYER: MCA 2-6-1017 before any use of Montana owner lists.
 
-**A60e · Missoula follow-ups** — new on 2026-12-15 (the open items of A60a to A60d); built, in review (PRs #264, #265, #266 and part 2's PR)
+**A60e · Missoula follow-ups** — new on 2026-12-15 (the open items of A60a to A60d); built, in review (PRs #264, #267, #265, #266)
 - Depends on: A60a to A60d. Ports: none (the Settings additions are built from the kit).
 - Builds: each data region's own zone for the SPC cut-over and the live map's storm times (migration 250); quote, change-order, delivery-link and canvass-licence days in the job's or area's zone, with their writers (migration 251); the permit lookup, source line, authority and public-data days per region, "Data as of" words for Montana rows, a region-scoped `city_parcel_at` (migration 252); a data region for every new area and an Owner "Import storms" button per area (migrations 254, 255).
 - Done when: a Missoula job's days, storm cut-over and permit lookup are Missoula's own; a new area has a region and says plainly when it has no sources; the Owner imports an area's storms from Settings; Sioux Falls is unchanged.

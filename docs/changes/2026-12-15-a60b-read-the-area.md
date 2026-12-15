@@ -11,7 +11,7 @@ Task record: [docs/tasks/A60b.md](../tasks/A60b.md). Brief: [docs/briefs/a60b-re
   - a typed address takes the area's city and state;
   - the "Lead from" line names the area;
   - the property's area is found by its point, then its state, then the chosen area, and never the default area.
-- **Storm import (part 2):** it covers each data region that an area names, in a box that also holds those areas' boxes, and a file is fetched once. While a company has no areas, it keeps Sioux Falls. Migration 201 adds `storm_import_regions()`.
+- **Storm import (part 2):** it covers each data region that an area names, in a box that also holds those areas' boxes, and a file is fetched once. While a company has no areas, it keeps Sioux Falls. The regions are read by the owner login, which already reads every company.
 - **Storm readers (part 2):** the layers, history, sources, walk list, building drawer and watched ring read only the current area's region. An area with no region reads "unavailable".
 - **Storm-day notice (part 2):** sent once per area and day. Migration 200 changes the key to `unique nulls not distinct (company_id, area_id, storm_day)`.
 

@@ -46,14 +46,21 @@ export const DEFAULT_STORM_REGIONS: readonly StormRegion[] = [{ key: SERVICE_ARE
 
 /**
  * The regions to import (A60b): every data region some area (of any company) names, each with the envelope of its
- * data_region.bbox and the boxes of all areas naming it. Read through storm_import_regions() (migration 201), because
- * area is under forced row-level security and this pool has no company. No area naming a region: today's Sioux Falls box.
+ * data_region.bbox and the boxes of all areas naming it. Read by the owner login, which reads every company
+ * (server/owner-reach.ts: a superuser or BYPASSRLS role; area is under forced row-level security). Only keys and boxes are read. No area naming a region: today's Sioux Falls box.
  * While any company has no areas at all, the Sioux Falls region is listed too (the notice treats such a company as Sioux Falls, as
  * before), merged with a Sioux Falls region some area names: one entry for the key, the union of the boxes.
  */
 export async function listStormRegions(pool: pg.Pool): Promise<StormRegion[]> {
   const { rows } = await pool.query<{ key: string; west: number; south: number; east: number; north: number }>(
-    "select key, west, south, east, north from storm_import_regions() order by key",
+    `select dr.key,
+            st_xmin(st_extent(g.b))::float8 as west, st_ymin(st_extent(g.b))::float8 as south,
+            st_xmax(st_extent(g.b))::float8 as east, st_ymax(st_extent(g.b))::float8 as north
+       from data_region dr
+       join (select distinct a.data_region_key as k, a.bbox as b from area a where a.data_region_key is not null) ab on ab.k = dr.key
+       cross join lateral (select dr.bbox as b union all select ab.b) g
+      group by dr.key
+      order by dr.key`,
   );
   if (rows.length === 0) return DEFAULT_STORM_REGIONS.map((r) => ({ ...r }));
   const regions = rows.map((r) => ({ key: r.key, west: Number(r.west), south: Number(r.south), east: Number(r.east), north: Number(r.north) }));

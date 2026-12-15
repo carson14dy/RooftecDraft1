@@ -45,10 +45,10 @@ function stubFetch() {
 }
 
 describe("A60b: the regions listed for the import", () => {
-  /** A pool that answers storm_import_regions() with `listed` and the "some company has no areas" question with `bare`. */
+  /** A pool that answers the region query with `listed` and the "some company has no areas" question with `bare`. */
   const poolOf = (listed: StormRegion[], bare: boolean) =>
     ({
-      query: async (sql: string) => ({ rows: sql.includes("storm_import_regions") ? listed : [{ any: bare }] }),
+      query: async (sql: string) => ({ rows: sql.includes("from data_region dr") ? listed : [{ any: bare }] }),
     }) as unknown as pg.Pool;
 
   it("lists the Sioux Falls region too while a company has no areas, in key order", async () => {

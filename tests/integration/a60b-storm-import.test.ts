@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_STORM_REGIONS, listStormRegions } from "../../server/storm/import";
 import { freshDatabase, hasDatabase } from "./helpers";
 
-// A60b: the storm import's regions come from the areas (migration 201, storm_import_regions). Synthetic companies and areas.
+// A60b: the storm import's regions come from the areas (listStormRegions, read by the owner login). Synthetic companies and areas.
 
 describe.skipIf(!hasDatabase)("A60b: the storm import regions", () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;

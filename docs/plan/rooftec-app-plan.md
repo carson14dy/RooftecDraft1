@@ -1898,7 +1898,7 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 
 **A60b · The app reads the area** — new on 2026-12-14; built, in review (PR #256, then the part 2 PR)
 - Depends on: A60a.
-- Builds: the current area; map centre and switcher; address search by area; New lead city, state and area; storm import boxes from the areas; storm readers and the storm-day notice by region (migrations 200, 201). See [the change note](../changes/2026-12-15-a60b-read-the-area.md).
+- Builds: the current area; map centre and switcher; address search by area; New lead city, state and area; storm import boxes from the areas; storm readers and the storm-day notice by region (migration 200). See [the change note](../changes/2026-12-15-a60b-read-the-area.md).
 - Done when: the Owner opens Missoula, finds an address there and starts a lead tagged Missoula; Sioux Falls behaves as before; Missoula and Sioux Falls storms never mix.
 
 ### The go-live checklist (for a real company; nothing here is raised during the build)

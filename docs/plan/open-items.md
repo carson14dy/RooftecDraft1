@@ -617,6 +617,11 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 2. **For counsel:** a copy sent after both cancellation windows end is allowed (no clock gate); the message reads "<Company>: your roof replacement notice of cancellation for <property>: <link>" and carries no date; the customer page still prints its "Works until the end of …" line beside the notice.
 3. **Protective choices (coordinator):** the link's last day is the typed day only (no cap from the long-past quote valid-until day); a notice is never simulated; a notice-only link stays open after a change order or a cancellation and closes only when the agreement is voided.
 4. **Document page for other roles (coordinator):** its Send on a notice still draws for Sales and the Project manager, who land on the Agreement tab with no notice send (owner-only use: not built).
+## Owner finish: sending the certificate and the warranty (2026-12-14)
+
+1. **Closeout sends.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Closeout tab sends the completion certificate and the warranty through the delivery engine at $0; the Owner's own approval is recorded and no second person is waited on. Closes item 2 of "Owner reach: Pricebook Retire and the Document's Send".
+2. **Change orders stay unsent.** Carson, 2026-12-14: build with the recommended option; he may change it later. A change order stays a practice copy until counsel answers (questions 35 and 47), so no send is offered (the more protective option); the Document page says so.
+3. **A delivery left in draft or queued (coordinator):** if the approve or the hand-off is refused, the Closeout tab has no control to finish that delivery; a new send makes a new one.
 ## Owner finish: the consent stamp after a contact change (2026-12-14)
 
 1. **Clear the stamp.** Carson, 2026-12-14: build with the recommended option; he may change it later. A changed phone or email clears the consent stamp (the more protective option): migration 190 replaces 057's trigger so a change of the point's normalized value empties `consent_recorded_by` and `consent_recorded_at` unless consent is answered in the same write. Closes "The consent stamp after a reset" in "Owner reach: editing the lead's contact".

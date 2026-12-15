@@ -31,6 +31,8 @@ export interface DeliveryView {
   projectContactId: string;
   contactName: string;
   paymentDocumentId?: string | null;
+  /** The stored closeout document a completion certificate or warranty hand-over carries. */
+  closeoutDocumentId?: string | null;
   status: DeliveryStatus;
   suppressedReason: SuppressReason | null;
   created: Step;

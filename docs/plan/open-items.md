@@ -619,10 +619,17 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 ## Owner finish: lead sources in Settings (2026-12-14)
 
 1. **Editable lead sources.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner renames, adds, retires and restores lead sources in Settings > Lists; built-ins keep their keys, a retired source stays on its old leads, and every change is in the history. "Other" cannot be retired.
-2. **The column stays an enum (coordinator):** `project.lead_source` keeps the database enum because lane A60a (PR 247) tags `project`; a lead with an added source stores `other` plus its name and a `project_lead_source` row. Converting the column to a key is a follow-up after PR 247 merges.
+2. **The column stays an enum (coordinator):** `project.lead_source` keeps the database enum because lane A60a (PR 247) tags `project`; a lead with an added source stores `other` plus its name and a `project_lead_source` row. Converting the column to a key is a follow-up after PR 247 merges. **Done by owner 10 (migration 280, 2026-12-15):** see "Owner 10: lead sources as keys" below.
 3. **Purge (coordinator):** `project_lead_source` is in `PURGE_EMPTIED` and `index_purge_project` (migration 191) empties it; a later lane that redefines the purge function must keep it.
 4. **Pickers still on the built-in list (coordinator):** the old map's `NewLeadForm` (being retired by the map lane) and the Lead page's other source pickers (G6, changing the source after create, held) still read the built-in list.
 5. **Index list and CSV (coordinator):** an unrenamed built-in shows its stored key text as before; the project CSV adds `lead_source_key` and `lead_source_label`.
+## Owner 10: lead sources as keys (2026-12-15)
+
+1. **The key column.** Carson, 2026-12-14: build with the recommended option; he may change it later. `project.lead_source` is text holding the source's key, a foreign key to the company's list (`company_lead_source`); an added source is stored as its own key, not as `other` plus a `project_lead_source` row. Existing projects were converted by a table rewrite (no project row updated, no audit row or revision bump on project).
+2. **The built-ins are stored rows.** Carson, 2026-12-14: build with the recommended option; he may change it later. Every company holds the 13 built-ins as rows (revision 1, no person named), seeded by migration 280 and by a trigger on every new company; the seed inserts are in the audit history. A renamed or retired built-in kept its row.
+3. **Kept as history (coordinator):** `project_lead_source` rows and `lead_source_other` on migrated added-source projects stay; the server writes no new `project_lead_source` rows; `PURGE_EMPTIED` and `index_purge_project` still empty it. Dropping the table or the unused `lead_source` enum type is a later choice.
+4. **The seeding trigger needs the owner login's reach (coordinator):** like `company_first_team` (035), a company inserted by a login that is neither a superuser nor BYPASSRLS cannot write its seed rows under row-level security; bootstrap and `add_company` run as the owner.
+
 ## Owner finish: audit and limits for your name and password (2026-12-14)
 
 1. **Audit rows and server limits.** Carson, 2026-12-14: build with the recommended option; he may change it later. A name or password change writes an audit row with no password material; the server checks the name's limits (1 to 100 characters after trimming). Closes items 4 and 5 of "Owner reach: your name and password in Settings".

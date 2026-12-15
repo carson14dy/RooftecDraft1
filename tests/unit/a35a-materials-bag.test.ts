@@ -116,7 +116,7 @@ describe("the Materials bag's keys", () => {
     const sub = (h: object) => plain(bagOf(data(body([]), { head: { ...head, ...h } }))).kitFrSub as string;
     expect(sub({})).toContain("Source: Referral");
     expect(sub({ leadSourceKey: "referral", leadSourceLabel: "Referral" })).toContain("Source: Referral");
-    expect(sub({ lead_source: "other", leadSourceKey: "custom_0123456789ab", leadSourceLabel: "Home and garden show" })).toContain("Source: Home and garden show");
+    expect(sub({ lead_source: "custom_0123456789ab", leadSourceKey: "custom_0123456789ab", leadSourceLabel: "Home and garden show" })).toContain("Source: Home and garden show");
     expect(sub({ leadSourceKey: "referral", leadSourceLabel: "Word of mouth plus" })).toContain("Source: Word of mouth plus");
   });
 

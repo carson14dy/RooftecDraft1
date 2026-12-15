@@ -37,7 +37,7 @@ export interface JobHead {
 export function headSourceWord(h: Pick<JobHead, "lead_source" | "leadSourceKey" | "leadSourceLabel">, word: (s: string) => string): string {
   if (!h.lead_source) return "";
   const builtIn = (LEAD_SOURCES as Record<string, string>)[h.lead_source];
-  const changed = h.leadSourceLabel && (h.leadSourceKey !== h.lead_source || h.leadSourceLabel !== builtIn);
+  const changed = h.leadSourceLabel && (!builtIn || h.leadSourceLabel !== builtIn);
   return changed ? h.leadSourceLabel! : word(h.lead_source);
 }
 

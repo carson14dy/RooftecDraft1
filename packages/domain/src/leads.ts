@@ -114,8 +114,8 @@ export function nextActionProblems(input: { accountableUserId?: unknown; nextAct
 }
 
 // ---------- The company's lead-source list (owner-finish-lead-sources; docs/briefs/owner-finish-lead-sources.md) ----------
-// The Owner renames, adds, retires and restores sources. Only changes are stored: a stored row exists for a built-in that was renamed or
-// retired, and for every source added. A company with no rows reads exactly LEAD_SOURCES. Keys never change.
+// The Owner renames, adds, retires and restores sources. Since migration 280 every company stores a row for each built-in (seeded) and for
+// every source added; a project's lead_source is the key. mergeLeadSources still reads a missing built-in as LEAD_SOURCES. Keys never change.
 
 /** The longest a source's name is, in characters (migration 191). */
 export const LEAD_SOURCE_LABEL_MAX = 60;

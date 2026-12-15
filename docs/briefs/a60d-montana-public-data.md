@@ -59,7 +59,7 @@ Carson, 2026-12-14: the focus moves to Missoula, MT (Kalispell to Hamilton, Miss
 - [ ] As Owner, Settings → Areas shows the Missoula area's parcels and permits sources with Refresh; Sales and Crew see none of it.
 
 ## Open questions
-- Which Missoula permit statuses count as completed work, and does RecordStatusDate stand as its date? (Recommended: "Final" counts, RecordStatusDate as the finalize date, a Roofing permit tags Roof. Needs Carson: it is a product rule.)
+- Which Missoula permit statuses count as completed work, and does RecordStatusDate stand as its date? (Recommended: "Final" counts, RecordStatusDate as the finalize date, a Roofing permit tags Roof. Needs Carson: it is a product rule.) Withdrawn: Carson, 2026-12-15: only exactly "Issued" or "Finaled"; "Final" is refused (recommended answer approved; [areas 6 change note](../changes/2026-12-15-areas6-missoula-answers.md)).
 - LAWYER: Montana MCA 2-6-1017 limits commercial use of lists of persons from public agencies; owner names are stored for the Owner's own lookup only, and mailing stays off for Montana rows until Carson and counsel answer.
 - The Montana cadastral layer is rebuilt monthly and its OBJECTIDs may change: a resume across a rebuild can repeat or skip a page until the next full refresh (the full-run delete keeps the store right at the end).
 - The layer date rule is UTC−6 (Sioux Falls); Missoula is UTC−7. A Missoula time-of-day value near midnight could show one day off.

@@ -4,9 +4,11 @@ import { useLocation, useNavigate } from "react-router";
 
 import { ApiError } from "../../lib/api";
 import { useViewer } from "../../lib/viewer";
+import { useCurrentArea } from "../../shell/current-area";
 import { useOffice } from "../../shell/office-context";
 import { Page, PageAfter } from "../../ui/generated/_pages/Maps";
 import { parseHash, useMapsData } from "./client";
+import { areaDayWords } from "./day-words";
 import { MapHost } from "./MapHost";
 import type { MapFailure, MapsActions, MapsData, MapsLayerKey, MapsState, MapsTab, StormPeriod, StormSize } from "./types";
 import { dropBlankQuotes } from "./unquote";
@@ -57,6 +59,8 @@ export function buildingFocus(drawer: MapsData["drawer"], wanted: string | null)
 export function MapsPage() {
   const { bag, m } = useOffice();
   const viewer = useViewer();
+  // The area in use names the storm day's zone in the "Storm day" popup (./day-words.ts); no area is Sioux Falls, as before.
+  const area = useCurrentArea().area;
   const location = useLocation();
   const navigate = useNavigate();
   const [st, setSt] = useState<MapsState>(START);
@@ -145,7 +149,7 @@ export function MapsPage() {
       <div data-sh-words="" style={{ display: "contents" }}>
         {Page(values)}
       </div>
-      {dropBlankQuotes(PageAfter(values))}
+      {areaDayWords(dropBlankQuotes(PageAfter(values)), area)}
       <style>{pageCss(Boolean(values.pgP?.hasPoint))}</style>
       {!st.mapFailure ? (
         <MapHost

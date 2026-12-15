@@ -9,7 +9,7 @@ Branch `claude/sample5-walk-back`. HOLD until PRs 280, 282, 287 and 289 merge: t
   - Every screen checks the breadcrumb, that every link has an address, and that there is no page error and no failed API call.
 - `tests/e2e/addresses.ts`: `sample-walk-back` added to SPECS.
 - `docs/tasks/sample5-walk.md`: the issue list with each fix's PR, or why it is left.
-- `CURRENT_STATE.md`: one line.
+- `CURRENT_STATE.md`: not here; the lane's last pull request updates it for every sample 5 fix (coordinator, 2026-12-15).
 
 ### Decisions
 - Coordinator plan: two tracks, because a Missoula job cannot reach an executed agreement on main (MTR-1 to MTR-5 unset). No Montana value is invented and no South Dakota rule applies.

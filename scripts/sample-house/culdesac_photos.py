@@ -44,7 +44,7 @@ def rig_house(L, geometry, FT):
     wall, y toward the back, z up, metres). Built from the measured planes, so the roof rig stands on the real facets."""
     info = L["info"]
     centre = Vector((info["W"] / 2 * FT, (info["front_y"] + info["D"]) / 2 * FT, 0.0))
-    facets, zmax = [], 0.0
+    facets, details, zmax = [], [], 0.0
     for p in L["planes"]:
         verts = [[v[0] - centre.x, v[1] - centre.y, v[2]] for v in p["vertices"]]
         a = Vector(verts[0])
@@ -60,6 +60,11 @@ def rig_house(L, geometry, FT):
                        "rings": [{"outer": verts, "holes": []}],
                        "frame": {"eave": e.tolist(), "up": up.tolist(), "normal": nn.tolist()}})
         zmax = max(zmax, max(v[2] for v in verts))
+        # A point of interest on every facet (its vertex centroid, on the plane). The roof rig's "detail" shot aims at one;
+        # without any, vhomes.rigs.roof_rig leaves its target unset (UnboundLocalError) when it draws that shot.
+        cx = sum(v[0] for v in verts) / len(verts)
+        cy = sum(v[1] for v in verts) / len(verts)
+        details.append({"kind": "roof_point", "facet": p["id"], "center": [cx, cy, pa * cx + pb * cy + plane[2]]})
     depth = (info["D"] - info["front_y"]) * FT
     house = {
         "spec": {
@@ -71,7 +76,7 @@ def rig_house(L, geometry, FT):
             "wings": [{"length": info["W"] * FT, "width": depth, "rake_overhang": 1.5 * FT, "eave_overhang": 1.5 * FT}],
         },
         "heights": {"plate_m": info["plate"] * FT, "max_m": zmax},
-        "facets": facets, "details": [], "markers": [],
+        "facets": facets, "details": details, "markers": [],
     }
     return house, centre
 

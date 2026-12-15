@@ -11,7 +11,8 @@
 #
 # Start:   bash gpu_job.sh                      (or: curl -fsSL <raw url of this file> | bash)
 # Options (environment): BRANCH, SUITE_COMMIT, W, PUT_RESULTS (a pre-signed URL: the zip is PUT there when set),
-#   SMOKE=1 (2 homes, 320 px, 8 samples, CPU: a quick end-to-end check), LONG_SIDE, SAMPLES, DEVICE (gpu|cpu|auto).
+#   SMOKE=1 (2 homes, 320 px, 8 samples, CPU: a quick end-to-end check; with LOTS= empty, all twelve homes), LOTS, LONG_SIDE,
+#   SAMPLES, DEVICE (gpu|cpu|auto).
 set -uo pipefail
 BRANCH=${BRANCH:-claude/sample1-culdesac-photos}
 SUITE_COMMIT=${SUITE_COMMIT:-ac02c0b0daa8698e44712b9004dada4b8224325b}
@@ -26,7 +27,7 @@ fail() { st "FAIL: $*"; echo "$*" > "$W/logs/FAIL"; exit 1; }
 APT="-o DPkg::Lock::Timeout=300"
 
 if [ "${SMOKE:-0}" = "1" ]; then
-  LOTS=${LOTS:-1,7}; LONG_SIDE=${LONG_SIDE:-320}; SAMPLES=${SAMPLES:-8}; DEVICE=${DEVICE:-cpu}
+  LOTS=${LOTS-1,7}; LONG_SIDE=${LONG_SIDE:-320}; SAMPLES=${SAMPLES:-8}; DEVICE=${DEVICE:-cpu}  # LOTS= (empty): all twelve
 else
   LOTS=${LOTS:-}; LONG_SIDE=${LONG_SIDE:-1600}; SAMPLES=${SAMPLES:-128}; DEVICE=${DEVICE:-gpu}
 fi

@@ -4,7 +4,8 @@ import type pg from "pg";
 import { parsePitchText, ROOF_SYSTEMS } from "@rooftec/domain";
 
 import { type Action, can, HttpError } from "./authorize";
-import { geocode } from "./geocode";
+import { geocode, type GeocodeArea } from "./geocode";
+import { getArea } from "./areas";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { isUuid } from "./db";
 
@@ -442,9 +443,17 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
   }));
 
   // Address search: City first, Census fallback (F1). Read-only; nothing here is stored.
-  api.get("/geocode", route("property.read", async (req) => {
+  api.get("/geocode", route("property.read", async (req, _a, c) => {
     const q = typeof req.query.q === "string" ? req.query.q : "";
     if (q.trim().length < 3) throw new HttpError(400, "invalid", "Type at least three characters of the address.");
-    return { body: await geocode(q) };
+    // A60b: an `area` names the city and box the search is held to. None given: Sioux Falls exactly as before (never the company's default).
+    let area: GeocodeArea | undefined;
+    const wanted = req.query.area;
+    if (wanted !== undefined) {
+      const found = typeof wanted === "string" && isUuid(wanted) ? await getArea(c, wanted) : null;
+      if (!found) throw new HttpError(400, "invalid", "area must be one of this company's areas.");
+      area = found;
+    }
+    return { body: await geocode(q, { area }) };
   }));
 }

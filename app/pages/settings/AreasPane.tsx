@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
+import { resetAreas } from "../../shell/current-area";
 
 // Settings, Areas (A60a, docs/briefs/a60a-areas-foundation.md): the company's service areas, for the Owner/Admin only (area.manage; the API
 // enforces it, and values.ts never lists the pane for another role). The design has no such pane, so it is built from the kit's own classes.
@@ -78,6 +79,7 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
     try {
       if (editing === "new") await api("POST", "/api/areas", out.body);
       else await api("PATCH", `/api/areas/${editing}`, { ...out.body, revision: areas?.find((a) => a.id === editing)?.revision });
+      resetAreas(); // the map and the lead sheet read the areas again after a change here (A60b)
       close();
       setNotice("");
       await load();
@@ -96,12 +98,12 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
   const makeDefault = (a: AreaItem) => {
     if (!online) return setNotice("Saving needs a connection. Nothing was saved.");
     setNotice("");
-    api("POST", `/api/areas/${a.id}/default`).then(load, (e) => setNotice(message(e)));
+    api("POST", `/api/areas/${a.id}/default`).then(() => (resetAreas(), load()), (e) => setNotice(message(e)));
   };
   const remove = (a: AreaItem) => {
     if (!online) return setNotice("Saving needs a connection. Nothing was saved.");
     setNotice("");
-    api("DELETE", `/api/areas/${a.id}`).then(load, async (e) => {
+    api("DELETE", `/api/areas/${a.id}`).then(() => (resetAreas(), load()), async (e) => {
       setNotice(message(e));
       await load();
     });

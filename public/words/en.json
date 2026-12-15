@@ -7881,5 +7881,10 @@
  "app.retiring-a-product": "Retiring a product",
  "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} lines confirmed.",
- "app.x-line-confirmed": "{1} line confirmed."
+ "app.x-line-confirmed": "{1} line confirmed.",
+ "app.lead-from-found-by-you-in-x-the-owner-or-an-admin-can-change-this": "Lead from: found by you, in {1}. The Owner or an Admin can change this.",
+ "app.lead-from-company-lead-in-x": "Lead from: company lead, in {1}.",
+ "app.area": "Area",
+ "app.map-area": "Map area",
+ "app.download-each-part-of-the-export": "Download each part of the export."
 }

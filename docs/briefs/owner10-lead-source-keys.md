@@ -1,0 +1,24 @@
+# Brief: owner 10, lead sources as keys (tier L: schema)
+
+Carson, 2026-12-14: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything". Choices are made with the recommended option; he may change them later. Follow-up to PR 254 (`docs/plan/open-items.md`, "Owner finish: lead sources", item 2).
+
+## Goal
+`project.lead_source` becomes a key that points at the company's own lead-source list (`company_lead_source`), so a source the Owner added in Settings > Lists is stored as its own key, not as `other` plus a `project_lead_source` row. Existing rows migrate with no data loss; the old fixed values become list entries. Reports, the Index list and CSV (`lead_source_key`, `lead_source_label`), the export and the pilot and commission reads keep working; history and audit stay intact.
+
+## Constraint
+Migration block 280-289; this task uses `280`. Do not change `area_id` / `rule_set_key` tagging (A60 lanes, migrations 180-182 and 250-259). `project_lead_source`, `PURGE_EMPTIED` and `index_purge_project` stay as they are (another lane may redefine the purge function).
+
+## Design (plan gate, 2026-12-15)
+- **The built-ins become list entries.** Every company gets one `company_lead_source` row per built-in key (13, labels as `LEAD_SOURCES` in `packages/domain/src/leads.ts`), seeded `on conflict do nothing` so a company's renamed or retired built-in keeps its row. `created_by` becomes nullable: null means the built-in list the company started with (no person); a check keeps it not null for an added source. A new company is seeded by an `after insert on company` trigger (as `company_first_team`, 035), security definer so it writes as the table owner. The seed rows are audited like every other insert.
+- **The key column.** Migration 280 drops `other_source_named`, rewrites `project.lead_source` to `text` with `alter column ... type text using <fn>(company_id, id, lead_source::text)` where the function returns the `project_lead_source.source_key` when the project has one, else the enum value. A table rewrite, not an UPDATE: `updated_at`, `revision`, `area_id`, `rule_set_key` and the audit trail of the project are not touched, and no project trigger fires. Then re-adds `other_source_named` (text comparison) and adds `foreign key (company_id, lead_source) references company_lead_source (company_id, key)`. Column grants survive the type change. The `lead_source` enum type stays (the 191 guard reads it for `built_in`, and `a48a-w8-counts` asserts it matches `LEAD_SOURCES`).
+- **What a migrated project keeps.** A project made with an added source keeps `lead_source_other` (the name at create) and its `project_lead_source` row (history); only `lead_source` now holds the added key. A free-text "Other" keeps `other` and its name.
+- **Server.** `createProject` stores the key directly (an added key: `lead_source = key`, `lead_source_other = null`, no `project_lead_source` row). A retired key is still refused for a person's new lead; internal creators keep built-in keys. `SOURCE_KEY_SQL` is `p.lead_source` and `SOURCE_JOIN_SQL` is empty; the project read, Index list, count reports and export read the column. The export's `lead_source_key` column stays (= `lead_source`) with `lead_source_label`; the record PDF line prints the label for an added key, not the raw key. The PATCH route's insert-on-revision-0 path stays for safety; with the seed every built-in has a row at revision 1.
+- **Pages.** `app/pages/project/lead/bag.ts` and `app/pages/project/overview/data.ts` decide "added source" from the key not being a built-in (`!(key in LEAD_SOURCES)`), not from `leadSourceKey !== lead_source`.
+
+## Checks
+- `npm run typecheck`, `npm test` (unit), `npm run words:check`, `npm run port:check` if any screen file changes.
+- Integration (`TEST_DATABASE_URL`): a new `tests/integration/owner10-lead-source-keys.test.ts`: migration 280 over a filled synthetic database at every migration below 280 (two companies; built-in, free-text Other, added-source and renamed/retired built-in projects): every project's key and name as before, added-source projects hold their key, `updated_at`, `revision`, `area_id`, `rule_set_key` and the project audit-row count unchanged, every company has the 13 built-ins, renamed rows kept; the FK refuses an unknown key and another company's key; a new company is seeded. Updated `owner-finish-lead-sources.test.ts` (seeded list at revision 1). Plus `a48a-w8-counts`, `a15b-commission`, `a47-index-screen`, `t9-export-restore`, `table-guard`, `migrations`, `a60a-areas`, `a19-inquiries`, `t7-projects`.
+- e2e: `tests/e2e/a50-settings.spec.ts`, `tests/e2e/a48b-reports.spec.ts`, `tests/e2e/a29-lead.spec.ts` where they touch lead sources.
+
+## Out of scope
+Changing a project's source after create (G6, held). Other roles' views. Dropping `project_lead_source` or the enum type.

@@ -331,7 +331,7 @@ function sourceLabel(h: LeadHead): string {
   const code = h.lead_source;
   if (!code) return "";
   // An added source: its name from the company's list (a rename shows here too).
-  if (h.leadSourceKey && h.leadSourceKey !== code && h.leadSourceLabel) return h.leadSourceLabel;
+  if (!Object.hasOwn(LEAD_SOURCES, code) && h.leadSourceLabel) return h.leadSourceLabel;
   if (code === "other" && h.lead_source_other) return h.lead_source_other;
   const builtIn = (LEAD_SOURCES as Record<string, string>)[code];
   // A built-in the Owner renamed reads as renamed; one nobody renamed reads as it always did.
@@ -369,11 +369,11 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   };
 
   // ---- Lead source (changing it after create is held, G6) and Start measuring
-  const added = !!h.leadSourceKey && h.leadSourceKey !== h.lead_source;
+  const added = !!h.lead_source && !Object.hasOwn(LEAD_SOURCES, h.lead_source);
   const options = Object.entries(LEAD_SOURCES).filter(([k]) => (k !== "other" || k === h.lead_source) && !(added && k === "other")).map(([v, label]) => ({ v, label: v === h.lead_source && !added ? src : label }));
-  if (added) options.push({ v: h.leadSourceKey!, label: src });
+  if (added) options.push({ v: h.lead_source, label: src });
   Object.assign(out, {
-    pgSrc: (added ? h.leadSourceKey : h.lead_source) ?? "", pgSrcs: (src ? [] : [{ v: "", label: t("Choose a source") }]).concat(options), pgSrcOff: true,
+    pgSrc: h.lead_source ?? "", pgSrcs: (src ? [] : [{ v: "", label: t("Choose a source") }]).concat(options), pgSrcOff: true,
     pgSrcNote: src ? tp("Source: {1}", src) : t("Choose where this lead came from. It is required."),
     pgMeasHref: projectTabHref("measure", i.jobId), pgSrcRo: !pgAct, pgSrcRoT: src || t("not chosen"),
   });

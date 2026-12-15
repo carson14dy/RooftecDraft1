@@ -23,8 +23,9 @@ import type { Handler } from "./http";
  *   POST  /api/lead-sources          Owner/Admin (company.configure): { label, key? } adds a source (a repeat of the same key and name answers 200)
  *   PATCH /api/lead-sources/:key     Owner/Admin: { revision?, label?, retired? } renames, retires or restores
  *
- * Only changes are stored. A company with no rows reads LEAD_SOURCES exactly as before. A project's source key is
- * coalesce(project_lead_source.source_key, project.lead_source::text); its words come from the list, so a rename shows on old projects too.
+ * Every company has a row for each built-in (migration 280, revision 1) and one for each added source. A project's source key is
+ * project.lead_source itself (a built-in key or custom_ and 12 hex digits, with a foreign key to the list); its words come from the list,
+ * so a rename shows on old projects too. project_lead_source stays as history and is no longer written.
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -39,9 +40,9 @@ export async function loadLeadSources(c: pg.PoolClient): Promise<(LeadSourceEntr
   return merged.map((e) => ({ ...e, revision: rev.get(e.key) ?? 0 }));
 }
 
-/** The SQL that names a project's source key: the added source's key, else the enum value. `pls` is the join below. */
-export const SOURCE_KEY_SQL = "coalesce(pls.source_key, p.lead_source::text)";
-export const SOURCE_JOIN_SQL = "left join project_lead_source pls on pls.company_id = p.company_id and pls.project_id = p.id";
+/** The SQL that names a project's source key: project.lead_source (`p` is the project). The join is empty now; callers keep it in their queries. */
+export const SOURCE_KEY_SQL = "p.lead_source";
+export const SOURCE_JOIN_SQL = "";
 
 /**
  * The words for a source key, or null when the key reads as it always did (a built-in nobody renamed): the caller then keeps its earlier

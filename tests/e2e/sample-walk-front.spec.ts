@@ -21,6 +21,15 @@ const RUN = Date.now();
 const owner = { email: `walk-front-${RUN}@rooftec.test`, password: `E2e-${randomUUID().slice(0, 8)}-walk` };
 const STREET = `${(RUN % 9000) + 1000} Sample Ct`;
 const STUDIO_FILE = "fixtures/sample-missoula/house/sample-house.rooftec.json";
+// Dates are computed from today, so the walk never books a past visit or types an expired valid-until date.
+const DAY = 86_400_000;
+const denverDay = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+const VISIT_DAY = denverDay(new Date(Date.now() + 3 * DAY));
+const VISIT_DAY_2 = denverDay(new Date(Date.now() + 4 * DAY));
+const UNTIL = new Date(Date.now() + 30 * DAY);
+const UNTIL_TYPED = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(UNTIL);
+const UNTIL_PRINTED = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(UNTIL);
+const denverClock = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at).replace(",", "");
 
 let db: pg.Pool;
 let ownerApi: APIRequestContext;
@@ -146,12 +155,28 @@ test("2. lead: New lead with its source, then the Lead page (source, crumb, cons
   // The inspection visit, booked in the job's zone (Mountain for Missoula; sample 4, PR 291).
   await page.getByRole("button", { name: "Book visit" }).first().click();
   await expect(dialog()).toContainText("Day and time, Mountain");
-  await page.locator("#pg-visit-when").fill("2026-12-18T10:00");
+  await page.locator("#pg-visit-when").fill(`${VISIT_DAY}T10:00`);
   await page.locator("#pg-visit-go").click();
   await expect(dialog()).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("No visit booked.");
   const visits = async () => (await db.query<{ state: string; starts_at: Date }>("select state, starts_at from appointment where project_id = $1 order by created_at", [jobId])).rows;
-  await expect.poll(async () => (await visits()).map((v) => v.starts_at.toISOString())).toEqual(["2026-12-18T17:00:00.000Z"]);
+  await expect.poll(async () => (await visits()).map((v) => denverClock(v.starts_at))).toEqual([`${VISIT_DAY} 10:00`]);
+  // Moved a day later, then cancelled with a reason (sample 4, PR 291).
+  await page.getByRole("button", { name: "Reschedule" }).first().click();
+  await page.locator("#pg-visit-when").fill(`${VISIT_DAY_2}T09:30`);
+  await page.locator("#pg-visit-go").click();
+  await expect(dialog()).toHaveCount(0);
+  await expect.poll(async () => (await visits()).map((v) => `${v.state} ${denverClock(v.starts_at)}`)).toEqual([`cancelled ${VISIT_DAY} 10:00`, `proposed ${VISIT_DAY_2} 09:30`]);
+  await page.getByRole("button", { name: "Cancel visit" }).first().click();
+  await page.locator("#pg-visit-reason").fill("The customer is away that week");
+  await page.locator("#pg-visit-go").click();
+  await expect(dialog()).toHaveCount(0);
+  await expect.poll(async () => (await visits()).map((v) => v.state)).toEqual(["cancelled", "cancelled"]);
+  await expect(page.locator("body")).toContainText("No visit booked.");
+  // Speed to lead names the job's zone (sample 4, PR 293), and the roof history card says there is none yet (PR 288).
+  await expect(page.locator("body")).toContainText("Times are Mountain.");
+  await expect(page.locator("body")).not.toContainText("Times are Central.");
+  await expect(page.locator("body")).toContainText("No roof history entered. A missing permit never means no work.");
   await expect(page.locator("body")).not.toContainText("This sheet is not built yet");
 });
 
@@ -192,7 +217,8 @@ test("4. inspection: a structure and a section, the checklist and a finding on t
   await dialog().getByRole("button", { name: "Save" }).click();
   await expect(dialog()).toHaveCount(0);
   await expect(page.locator("body")).toContainText("Hail bruising on the north slope");
-  // Photos: the office pages take none ("Photos are taken in the phone view"); listed in docs/tasks/sample4-walk.md.
+  // Photos: a job in Leads opens the Lead page in place of the Overview, so the Overview's photo upload (sample 5, PR 289) is not reached
+  // from the inspection; the picker still says "Photos are taken in the phone view" (docs/tasks/sample4-walk.md, issue 10).
   await page.getByRole("button", { name: "Add photo" }).first().click();
   await expect(dialog()).toContainText("Photos are taken in the phone view.");
   await dialog().getByRole("button", { name: "Cancel" }).click();
@@ -234,14 +260,14 @@ test("7. approval: the Owner approves a typed final price, then records the cust
   await tab("quote");
   await page.getByRole("button", { name: /Or set a final price yourself/ }).click();
   await page.locator("#pg-f-price").fill("12500");
-  await page.locator("#pg-f-until").fill("Jan 15, 2027");
+  await page.locator("#pg-f-until").fill(UNTIL_TYPED);
   await page.getByRole("button", { name: "Approve with this price…" }).click();
   await expect(dialog()).toContainText("$12,500");
   await dialog().getByRole("button", { name: "Approve", exact: true }).click();
   await expect(dialog()).toHaveCount(0);
   await expect(page.locator("body")).toContainText("Approved by Walk Owner");
   await expect(page.locator("body")).toContainText("Total: $12,500.00");
-  await expect(page.locator("body")).toContainText("Price valid until: January 15, 2027");
+  await expect(page.locator("body")).toContainText(`Price valid until: ${UNTIL_PRINTED}`);
 
   await page.getByRole("button", { name: /Record acceptance/ }).click();
   await dialog().getByText("In person").click();
@@ -249,6 +275,9 @@ test("7. approval: the Owner approves a typed final price, then records the cust
   await expect(dialog()).toHaveCount(0);
   await tab("measure");
   await expect(page.locator("body")).toContainText("Measurements are frozen in accepted Quote v2.");
+  // The locked table says how the area was measured: the Roof Layer Studio total, not "on the roof" (sample 4, PR 294).
+  await expect(page.locator("body")).toContainText("Studio model total");
+  await expect(page.locator("body")).not.toContainText("on the roof");
 });
 
 test("8. agreement: held, because the Montana rules are not set; the tab names the job's own zone", async () => {
@@ -259,8 +288,10 @@ test("8. agreement: held, because the Montana rules are not set; the tab names t
   await expect(page.locator("body")).not.toContainText("America/Chicago");
   await expect(page.getByRole("button", { name: /^Prepare/ })).toHaveCount(0);
   // The server refuses a Montana preview too: the agreement gate is unchanged.
-  const res = await ownerApi.post(`/api/projects/${jobId}/agreement/preview`, { data: {} });
-  expect([404, 409]).toContain(res.status());
+  const accepted = (await db.query<{ id: string }>("select id from estimate_version where project_id = $1 and state = 'accepted'", [jobId])).rows[0]!.id;
+  const res = await ownerApi.post(`/api/quote-versions/${accepted}/agreements/preview`, { data: {} });
+  expect(res.status()).toBe(409);
+  expect(((await res.json()) as { code?: string; error?: string }).code ?? (await res.text())).toContain("rule_set_unknown");
 });
 
 test("9. deposit: nothing can be recorded until the agreement is executed", async () => {

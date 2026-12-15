@@ -345,7 +345,7 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
                   jobNumber={headRow.jobNumber}
                   reasons={RETIRE_REASONS}
                   revision={headRow.revision}
-                  timeZone={agreementRead?.company.timeZone}
+                  timeZone={timeZone ?? agreementRead?.company.timeZone}
                   retire={retire}
                   latest={latest}
                   onClose={() => setRetiring(false)}

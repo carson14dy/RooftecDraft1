@@ -16,7 +16,7 @@ Task record: [docs/tasks/A60c.md](../tasks/A60c.md). Branch `claude/a60c-area-cl
 - Built by the coordinator: the pin is read first, so a pinned `SD` key gives SD even without an area. Execute is gated too; release-hold, void and cancellation are not gated. No `project.time_zone` column: the pinned area and A60a's zone lock fix the zone. US zones only.
 
 ### Checks
-- CI on PR #258: pending at the time of writing.
+- CI on PR #258 at `a0729ea` (after the second merge of main): every job green. Checks (Node 26), End-to-end (Playwright), End-to-end sample build smoke, Integration 1–3 of 3 (PostgreSQL 18 + PostGIS), Pixel gate 1–2 of 2 and Canvas checks 1–4 of 4 (pinned browser image) passed; the stack and OpenTofu jobs skipped (main only / untouched). The final head adds a merge of A60b part 2; its CI is in the PR.
 - Local, after merging main: `npm run typecheck` clean; `npm test` 330 files passed, 6160 tests passed (1 expected fail, 5 skipped, 1 todo); `npm run constants:check`, `npm run secrets:check` and `npm run licenses:check` passed; `node scripts/words-check.mjs` 7867 keys in each language.
 - Local integration on PostgreSQL 16 + PostGIS: `tests/integration/a60c-area-clocks.test.ts` 7 of 7 passed; `a15-sweeps`, `t13-agreement-api`, `t13-hold`, `a33c2-agreement-read` and `a36a-production` passed.
 - Local e2e: `a33c` 6 passed, `a33d` 14 passed, `a60c-area-clocks` 3 passed (`--workers=1`).
@@ -24,6 +24,7 @@ Task record: [docs/tasks/A60c.md](../tasks/A60c.md). Branch `claude/a60c-area-cl
 - Re-run: `npx vitest run tests/integration/a60c-area-clocks.test.ts` (needs `TEST_DATABASE_URL`).
 
 ### Open items for Carson
+- **Single-zone company rule:** a company with no area rows runs every job on the signed (South Dakota) pack, as before A60a. Check that Settings > Areas lists Missoula, MT and Sioux Falls, SD in production; if it lists none, the Montana gate is off.
 - The Montana rule values (MTR-1 to MTR-5): Carson and counsel.
 - A60a's pin refuses null to a value, so a Missoula job made today stays held even after the Montana rules are set. Recommended: let the rules lane fill a null pin once.
 - MNY-4 (the contractor's excise) is company-wide and unset. Scope it by rule set before anyone sets it.

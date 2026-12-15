@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router";
 
 import { api } from "../lib/api";
+import { useJobZone } from "../lib/job-zone";
 import { useViewer } from "../lib/viewer";
 import { Overview } from "../pages/project/overview/Overview";
 import { useOffice } from "../shell/office-context";
@@ -24,6 +25,7 @@ export default function ProjectOverviewRoute() {
   const { bag: office, openLogCall } = useOffice();
   const viewer = useViewer();
   const { id = "" } = useParams();
+  const zone = useJobZone(id, viewer.timeZone);
   const [params] = useSearchParams();
   const wantsOverview = params.has("tab");
   const [step, setStep] = useState<string | null | undefined>(undefined);
@@ -38,5 +40,5 @@ export default function ProjectOverviewRoute() {
   }, [id, wantsOverview]);
   if (!wantsOverview && step === undefined) return null;
   if (!wantsOverview && step && LEAD_STEPS.has(step)) return <Navigate to={`/projects/${encodeURIComponent(id)}/lead`} replace />;
-  return <Overview office={office} openLogCall={openLogCall} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={viewer.timeZone} />;
+  return <Overview office={office} openLogCall={openLogCall} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={zone} />;
 }

@@ -72,6 +72,7 @@ export const SPECS = [
   "a36a-2-permit-site",
   "a60a-areas",
   "a60b-area",
+  "a60c-area-clocks",
   "a60d-area-sources",
 ] as const;
 

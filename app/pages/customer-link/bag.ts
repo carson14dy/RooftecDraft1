@@ -34,6 +34,8 @@ export function isLocked(link: Pick<LinkBody, "purpose" | "consented" | "files">
 /** The old page's one line under the documents of a documents link: the executed copy's, or (every other documents link) the print, sign and return line. */
 export function noteOf(link: Pick<LinkBody, "purpose" | "files">): "executed" | "print" | null {
   if (link.purpose !== "documents") return null;
+  // The notice of cancellation on its own (a cancellation_notice send) is not told to "sign and return": no line is written about what to do with it.
+  if (link.files.length > 0 && link.files.every((f) => f.kind === "notice")) return null;
   return link.files.some((f) => f.kind === "execution_record") ? "executed" : "print";
 }
 

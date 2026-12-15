@@ -1,5 +1,6 @@
 import { useOutletContext, useParams } from "react-router";
 
+import { useJobZone } from "../lib/job-zone";
 import { useViewer } from "../lib/viewer";
 import { Closeout } from "../pages/project/closeout/Closeout";
 import type { Bag } from "../ui/runtime";
@@ -17,5 +18,6 @@ export default function ProjectCloseoutRoute() {
   const office = useOutletContext<Bag>();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Closeout office={office} jobId={id} role={viewer.role} timeZone={viewer.timeZone} viewing={!!viewer.viewingAs} />;
+  const zone = useJobZone(id, viewer.timeZone);
+  return <Closeout office={office} jobId={id} role={viewer.role} timeZone={zone} viewing={!!viewer.viewingAs} />;
 }

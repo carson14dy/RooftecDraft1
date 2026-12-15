@@ -19,8 +19,9 @@ import { dayText, frameValues, frameTab, JOB_TABS, projectTabHref, todayIn, word
 import type { Bag } from "../../../ui/runtime";
 import { dollarText } from "../payments/save";
 import { repinKeys } from "./repin-keys";
+import { ruleSetHeld } from "./rule-set";
 import { type AgreementBody, type AgreementPage, type PageData } from "./data";
-import { cancelKeys, deliveryKeys, holdKeys, mailGraceChip } from "./executed";
+import { cancelKeys, deliveryKeys, holdKeys, mailGraceChip, noticeRowSend } from "./executed";
 import { ANSWERS, CAME, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Actions, type HandedMsg, type OpenInit, type Sheet, type St, type UiState } from "./ui";
 import { t, tp } from "./words";
 
@@ -38,6 +39,8 @@ export interface AgreementInput {
   act: Actions;
   /** Whether the browser says it is online (false: a sheet's Save is held and says why). */
   online?: boolean;
+  /** The job's time zone (A60c); the sample build gives none and the page reads in its own literal. */
+  timeZone?: string;
   /** The shell's own values (sh* keys). */
   office?: Bag;
   /** What a hand-off returned, by delivery: the composed message shows once, while the delivery waits for its confirmation (kept by the page, never stored). */
@@ -172,7 +175,7 @@ function loaded(i: AgreementInput, head: Exclude<PageData["head"], string>, page
   const mayOpen = (k: string): boolean => (levels ? (levels[k] ?? "full") !== "none" : true);
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   const retired = head.status === "retired";
-  const today = i.now ? todayIn(i.now, "America/Chicago") : null;
+  const today = i.now ? todayIn(i.now, i.timeZone ?? "America/Chicago") : null;
   const frame = frameValues({
     jobId, jobNumber: head.jobNumber, address,
     sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
@@ -278,6 +281,14 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     storm: opts("storm", ANSWERS), ins: opts("ins", ANSWERS),
   };
 
+  // A60c: the job's rule set is unknown: its reason in words, no Prepare, and the legal clocks read unknown (nothing is guessed from South Dakota). Only a job with no agreement on file is held:
+  // one already on file draws as it does (the server refuses its execution with 409 rule_set_unknown, said in the sheet like any refusal).
+  const ruleHeld = !a ? ruleSetHeld(page) : null;
+  const heldKeys: Bag = ruleHeld === null ? {} : {
+    pgPrepOwner: false, pgPrepVoid: true, pgPrepVoidLine: ruleHeld,
+    pgXClkOn: true, pgXClk: [{ k: t("Cancellation windows"), v: t("unknown"), btn: false, go: noop, aria: "" }], pgXClkNote: false,
+  };
+
   // ---- the signers
   const sigRows = signers.map((s) => {
     const nm = first(s.name);
@@ -344,11 +355,13 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
       : eligible ? [{ k: t("Quote version"), v: tp("Quote version {1}, state {2}", eligible.number, eligible.state) }, { k: t("Price valid until"), v: maybeDay(eligible.validUntil as { known: boolean; value?: string }) }] : [{ k: t("Quote version"), v: t("none approved yet") }]),
     ...swRows,
   ];
+  const noticeRow = noticeRowSend({ page, a: a ?? null, gc, act, online }, i.data.deliveries);
   const docs = !a || st === "voided" ? [] : a.documents.map((d) => ({
     label: DOC[d.kind] ?? d.kind,
     // The stored contract and notice print the contract amount: a role the server sent no total (the General contractor) reads their names and fingerprints, and opens none of them.
     link: !!total, plain: !total, href: total ? d.url : "", aria: tp("{1}, fingerprint {2}", DOC_ARIA[d.kind] ?? d.kind, d.short ?? d.sha256.slice(0, 8)), meta: tp("Fingerprint {1}", d.short ?? d.sha256.slice(0, 8)),
-    sent: "", sendOn: false, send: noop, sendAria: "",
+    // Only the notice row sends, and only on its own, on an executed agreement; the contract's send is the agreement send on the tab.
+    ...(d.kind === "notice" ? noticeRow : { sent: "", sendOn: false, send: noop, sendAria: "" }),
   }));
   if (a && st !== "voided" && a.notices.kinds.includes("storm_notice")) {
     docs.push({ label: t("Storm damage notice (two copies)"), link: false, plain: true, href: "", aria: "", meta: tp("Needed: storm answer {1}, insurance answer {2}", answerWord(storm), answerWord(ins)), sent: "", sendOn: false, send: noop, sendAria: "" });
@@ -430,6 +443,7 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     shp: { PG50: open === "p50", PG51: open === "p51", PG52: open === "p52", PG53: open === "p53", PG54: open === "p54", PG55: open === "p55", PG56: open === "ovr", PG57: open === "can" }, shCloseBtn: act.close, shScrim: act.close,
     ...voidSheet(i, busy, online),
     ...companySheet(i, busy, online, company, actName),
+    ...heldKeys,
   };
 }
 

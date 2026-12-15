@@ -84,7 +84,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
   const [shown, setShown] = useState<Record<string, HandedMsg>>({});
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<false | "agreement" | "cancellation_notice">(false);
   // owner6: the Owner's answer to the insurer-denial question (LateCancellation.tsx), sent with a cancellation only when it is "no denial".
   const [insurerNone, setInsurerNone] = useState(false);
   const insurerRef = useRef(insurerNone);
@@ -248,7 +248,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
         const m = shownRef.current[id];
         if (m?.uri) window.location.href = m.uri;
       },
-      openSend: () => setSending(true),
+      openSend: (purpose) => setSending(purpose ?? "agreement"),
       openRetire: () => setRetiring(true),
       clearRefuse: () => setUi((u) => ({ ...u, refuse: "" })),
       notice: say,
@@ -329,6 +329,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
           today={todayIn(now, agreementRead.company.timeZone)}
           online={online}
           handoverOnly={!agreementRead.can.send}
+          notice={sending === "cancellation_notice"}
           onClose={() => setSending(false)}
           onDone={(notice) => {
             setSending(false);

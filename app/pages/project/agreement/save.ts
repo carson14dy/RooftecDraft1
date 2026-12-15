@@ -451,8 +451,8 @@ export async function runPreview(f: Fetch, plan: Extract<Plan, { ok: true }>): P
 /** How one contact is reached by a send: nobody, an SMS from Carson's phone, an email from his mailbox, or paper in person (the old SendForm's four). */
 export type SendChannelChoice = "none" | "sms_carson_phone" | "email_carson_mailbox" | "in_person";
 export interface SendForm {
-  /** "agreement" (the agreement and notice, for signing) or "reminder" (a reminder to sign, reviewed first). */
-  purpose: "agreement" | "reminder";
+  /** "agreement" (the agreement and notice, for signing), "reminder" (a reminder to sign, reviewed first) or "cancellation_notice" (the stored notice of cancellation on its own, on an executed agreement). */
+  purpose: "agreement" | "reminder" | "cancellation_notice";
   /** By signer (their project contact id): the way they are reached. */
   channels: Record<string, SendChannelChoice>;
   /** By signer: the contact point chosen for an electronic send; the first of its kind when absent. */
@@ -468,7 +468,9 @@ export const isElectronic = (form: Pick<SendForm, "channels" | "mode">): boolean
 /** The one request the Send form makes (POST /api/deliveries): one row per recipient. Nothing leaves the app; the log hands each to Carson's phone or mailbox later. */
 export function planSend(i: { form: SendForm; page: AgreementPage; today: string; key: string }): Plan {
   const a = i.page.agreement;
-  if (!a || a.state !== "approved") return bad({}, t("Only an approved agreement is sent for signing. Nothing was sent."));
+  const notice = i.form.purpose === "cancellation_notice";
+  if (!a || a.state !== (notice ? "executed" : "approved")) return bad({}, notice ? t("The notice of cancellation goes on its own only on an executed agreement. Nothing was sent.") : t("Only an approved agreement is sent for signing. Nothing was sent."));
+  if (notice && i.form.mode !== "manual") return bad({}, t("The notice of cancellation is a recorded send, never a practice one. Nothing was sent."));
   const signerIds = new Set(a.signers.map((s) => s.projectContactId));
   const recipients: Array<{ projectContactId: string; channel: Exclude<SendChannelChoice, "none">; contactPointId?: string }> = [];
   for (const c of i.page.contacts.filter((x) => signerIds.has(x.projectContactId))) {
@@ -485,7 +487,8 @@ export function planSend(i: { form: SendForm; page: AgreementPage; today: string
     recipients.push({ projectContactId: c.projectContactId, channel, contactPointId: point.id });
   }
   if (recipients.length === 0) return bad({}, t("Choose who it goes to."));
-  const validUntil = a.version.validUntil;
+  // The notice's link takes the day typed and no other: the quote's valid-until day is long past on an executed agreement and sets nothing here.
+  const validUntil = notice ? ({ known: false } as typeof a.version.validUntil) : a.version.validUntil;
   let linkExpiresOn: string | null = null;
   if (isElectronic(i.form)) {
     const typed = norm(i.form.day);
@@ -495,7 +498,7 @@ export function planSend(i: { form: SendForm; page: AgreementPage; today: string
       if (linkExpiresOn < i.today) return bad({ day: t("The link’s last day cannot be in the past.") });
       if (validUntil.known && linkExpiresOn > validUntil.value) return bad({ day: t("The link cannot work past the price’s valid-until day.") });
     } else if (!validUntil.known) {
-      return bad({ day: t("Price-hold days are unset (CLK-10), so the link has no valid-until day: enter the last day it works. There is no default lifetime.") });
+      return bad({ day: notice ? t("Enter the last day the link works. There is no default lifetime.") : t("Price-hold days are unset (CLK-10), so the link has no valid-until day: enter the last day it works. There is no default lifetime.") });
     }
   }
   return {

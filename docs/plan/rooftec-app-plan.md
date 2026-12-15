@@ -1896,6 +1896,12 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Done when: every existing row is tagged Sioux Falls, SD; a new property takes its area by its point, else by its one area of that state, else stays unknown; a job keeps its area and rule set; nothing falls back to South Dakota.
 - Later lanes, not started (A60b and after): the map centre, geocoder, lead-sheet defaults and storm box read the area; the clock engine's time zone; the Montana rule set (Missoula's rule set stays unknown until then); Montana and Missoula public data sources; document renames.
 
+**A60d · Montana public data per area** — new on 2026-12-15 (Carson's Missoula direction, 2026-12-14); built, in review (PR #263)
+- Depends on: A60a, A15c. Ports: none (the Area data sources block has no design; it is built from the kit).
+- Builds: sources per data region (`data_source`, migration 220; `server/public-sources.ts`); Montana State Library parcels and City of Missoula roofing permits by named fields; region-scoped City reads; Refresh from Settings → Areas.
+- Done when: a Missoula refresh stores rows under `us-mt-missoula` with no mailing columns; Sioux Falls is unchanged; no region's rows mix into another's reads; only Sioux Falls is copied whole.
+- Needs Carson decision: which Missoula permit statuses and dates count toward roof age; LAWYER: MCA 2-6-1017 before any use of Montana owner lists.
+
 ### The go-live checklist (for a real company; nothing here is raised during the build)
 
 Carson, 2026-11-18: "We dont need to worry about the city until selling to customers" and "this is all testing for development. DeYoung contracting isn't even a company right now." These are the steps a real company takes before it sells to real customers. They are kept here and nowhere else. No session acts on one, contacts anyone or spends anything for it, and none is a task or an open item of the build. Each is yours to start when that day comes.

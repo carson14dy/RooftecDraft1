@@ -52,6 +52,7 @@ import { flightWords } from "../app/map/flight";
 import { isEditableTarget } from "../app/map/geolibre/keys";
 import { COARSE_HIT_PAD, FILL_COVER, FILL_MOVE_OUT, FILL_QUERY, fillLayout, fillPadding, fitExtra, keyFloor, listOpen, LIST_OPEN_MIN_WIDTH, paddedCentre, padRects, readLayoutPrefs, rightSide, segKinds, segOrder, TOP, writeLayoutPrefs } from "../app/map/fill-layout";
 import { pointInRing } from "../app/map/geometry";
+import { currentAreaZone } from "../app/shell/current-area";
 import { createLiveMap, MARK_MOVE_RADII, RAIL_MOVE_RADII } from "../app/map/live-map";
 import { escapeStep, isGhostOfMapTap, isMapTap, needsRoom, notePinRadius, notePinReach, panClearOfStack, railKeyEvent, railModel, ringSideLengths, toolbarArrow, toolGrid, wholeRailHeight } from "../app/map/rail";
 import {
@@ -1580,8 +1581,8 @@ export function liveMapsClass(Base) {
       const chosen = this.rtChosen(st), reps = this.rtReps(st, chosen), rad = this.rtRadar(chosen), out = this.rtOutlookDay(chosen);
       put("outlook", out ? out.day.date : "", () => L.setOutlook(out ? out.outlook : null));
       const dates = chosen.map((p) => p.day.date);
-      put("day", dates.join(",") + ":" + reps.map((r) => r.id).join(","), () =>
-        L.setStormDay(chosen.length ? Object.assign({ day: dates[dates.length - 1], reports: reps, radarGeo: rad.geo }, chosen.length > 1 ? { tags: dayTags(dates) } : {}) : null),
+      put("day", dates.join(",") + "@" + (currentAreaZone() ?? "") + ":" + reps.map((r) => r.id).join(","), () =>
+        L.setStormDay(chosen.length ? Object.assign({ day: dates[dates.length - 1], reports: reps, radarGeo: rad.geo }, chosen.length > 1 ? { tags: dayTags(dates) } : {}, currentAreaZone() ? { timeZone: currentAreaZone() } : {}) : null),
       );
       // Part G: the job pins (each by the step the board holds now) and the storm opportunity leads of the days on the map.
       put("jpins", pinsOn ? this.rtPinsView(st) : [], (list) => L.setPins?.(list));

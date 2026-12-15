@@ -85,6 +85,9 @@ export function loadAreas(fetcher: typeof fetch = fetch): Promise<void> {
 /** The id of the area in use, or undefined (no areas, not loaded): sent as `?area=` so the server reads that area's storm data (A60b). */
 export const currentAreaId = (): string | undefined => snap.area?.id;
 
+/** The IANA time zone of the area in use, or undefined (no area, or none given): storm times then print in America/Chicago, as before (A60e). */
+export const currentAreaZone = (): string | undefined => snap.area?.timeZone || undefined;
+
 /** The viewer picks an area: kept in this browser, and the map and the lead sheet follow. */
 export function chooseCurrentArea(id: string): void {
   try {

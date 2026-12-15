@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { currentAreaZone, loadAreas, resetAreas } from "../../app/shell/current-area";
 
 import { outlookValid, reportAria, reportLine, reportTime, reportWhen } from "../../app/map/storm-day";
 
@@ -26,5 +28,21 @@ describe("storm-day display zones", () => {
     expect(outlookValid({ valid: "2025-07-09T13:00:00Z", expires: "2025-07-10T12:00:00Z" }, "America/Denver")).toBe(
       "forecast, valid Wed Jul 9, 2025, 7:00 am to Thu Jul 10, 2025, 6:00 am",
     );
+  });
+});
+
+describe("the current area's zone", () => {
+  beforeEach(() => resetAreas());
+  const answer = (timeZone?: string) =>
+    vi.fn().mockResolvedValue({ ok: true, json: async () => ({ areas: [{ id: "m", name: "Missoula, MT", state: "MT", timeZone, centre: { lon: -114, lat: 46.9 }, zoom: 11, isDefault: true }] }) }) as unknown as typeof fetch;
+  it("is undefined with no area, so the default (Chicago) applies", () => {
+    expect(currentAreaZone()).toBeUndefined();
+  });
+  it("is the area's zone once loaded, and undefined when the area gives none", async () => {
+    await loadAreas(answer("America/Denver"));
+    expect(currentAreaZone()).toBe("America/Denver");
+    resetAreas();
+    await loadAreas(answer(undefined));
+    expect(currentAreaZone()).toBeUndefined();
   });
 });

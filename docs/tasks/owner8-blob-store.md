@@ -24,3 +24,4 @@ This is the G7 record. Only measured values appear; anything not measured says s
   - Integration: `owner8-s3-job-files` (4), `a28-job-files`, `a28-model-file`, `studio-intake`, `a60a-blob-keys`, `a52b-s3-photos`, `a32-document-screen`, `a10-permit-api`, `t9-export-restore`, `t15-tenancy-roles`: 9 files, 151 tests passed (before the new file was added to the run), and the new file's 4.
   - `secrets:check`, `licenses:check`, `constants:check`, `words:check`: pass.
 - **Exit lines.** B1.6 (backups) is part 2's. No other exit line is touched.
+- **Reviewer.** Pass. One SHOULD-FIX: S3 answers 409 `ConditionalRequestConflict` when two `if-none-match` PUTs of the same key overlap, which `put` passed on as a 500. Fixed: one retry after 250 ms, then the 412 check; two unit tests cover it (`blob-store-contract`, 16 tests). One NIT (a plain `Error` for a bucket object that does not match) left as it is.

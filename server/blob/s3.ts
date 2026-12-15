@@ -61,6 +61,13 @@ const isPreconditionFailed = (error: unknown): boolean => {
   return e?.name === "PreconditionFailed" || e?.$metadata?.httpStatusCode === 412;
 };
 
+/** 409: S3 refused a conditional PUT because another one to the same key was in progress. */
+const isConditionalConflict = (error: unknown): boolean => {
+  const e = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return e?.name === "ConditionalRequestConflict" || e?.$metadata?.httpStatusCode === 409;
+};
+const CONFLICT_RETRY_MS = 250;
+
 export function s3Store(options: S3StoreOptions): BlobStore {
   const { bucket } = options;
   const now = options.now ?? (() => new Date());
@@ -128,15 +135,25 @@ export function s3Store(options: S3StoreOptions): BlobStore {
       const actual = createHash("sha256").update(bytes).digest("hex");
       if (actual !== sha256) throw new HashMismatchError(sha256, actual);
       const key = photoKey(companyId, sha256, areaId);
-      try {
-        await client.send(
-          new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentLength: bytes.length, ChecksumSHA256: sha256ToBase64(sha256), IfNoneMatch: "*" }),
-        );
-      } catch (error) {
-        if (!isPreconditionFailed(error)) throw error;
-        // 412: an object is already under this key. The key is the bytes' own SHA-256, so it is these bytes; the bucket's word is checked all the same.
-        const there = await stat(key);
-        if (!there || there.sha256 !== sha256 || there.size !== bytes.length) throw new Error(`blob store: the object at ${key} does not match its SHA-256`);
+      // 409 ConditionalRequestConflict: another conditional PUT to this key (the same file sent twice at once) was still under way.
+      // It is tried again once, after a short wait; the second answer is 200, or 412 once the other write landed.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await client.send(
+            new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentLength: bytes.length, ChecksumSHA256: sha256ToBase64(sha256), IfNoneMatch: "*" }),
+          );
+          break;
+        } catch (error) {
+          if (isConditionalConflict(error) && attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, CONFLICT_RETRY_MS));
+            continue;
+          }
+          if (!isPreconditionFailed(error)) throw error;
+          // 412: an object is already under this key. The key is the bytes' own SHA-256, so it is these bytes; the bucket's word is checked all the same.
+          const there = await stat(key);
+          if (!there || there.sha256 !== sha256 || there.size !== bytes.length) throw new Error(`blob store: the object at ${key} does not match its SHA-256`);
+          break;
+        }
       }
       return key;
     },

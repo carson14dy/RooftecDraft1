@@ -66,5 +66,5 @@ Carson, 2026-12-14: Missoula, MT is the main market (Kalispell to Hamilton aroun
 ## Open questions
 - CLK-1: the company zone of record stays America/Chicago. Whether a Montana-only company needs its own zone of record is Carson's (and counsel's for any notice clock).
 - Which Missoula permit statuses count toward roof age (A60d, Carson). LAWYER: MCA 2-6-1017 mailing (A60d).
-- Whether a Missoula roofing permit is required (Required stays Unknown outside Sioux Falls).
+- Whether a Missoula roofing permit is required (Required stays Unknown outside Sioux Falls). **Superseded by areas 6b (Carson, 2026-12-15, recommended answer approved):** a new job in the Missoula area with a Montana address starts at Required Yes ([change note](../changes/2026-12-15-areas6b-missoula-final-permit.md)).
 - Missoula layer dates: shown in America/Denver; whether the City of Missoula layer stores dates as local midnight is not documented by the service.

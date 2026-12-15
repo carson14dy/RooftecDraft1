@@ -158,6 +158,7 @@ function liveRow(m: MappedPermit, readOn: string, sourceLine: string, region: st
     valuation: m.valuation === null ? null : String(m.valuation), dwelling_units: m.dwelling_units === null ? null : String(m.dwelling_units),
     applied_ms: m.applied_ms === null ? null : String(m.applied_ms), issued_ms: m.issued_ms === null ? null : String(m.issued_ms), finalized_ms: m.finalized_ms === null ? null : String(m.finalized_ms),
     lat: m.lat, lon: m.lon, description: null, description_source: null, read_at: new Date(), data_as_of: readOn, source_line: sourceLine, region_key: region,
+    raw_dates: m.raw_dates ?? null,
   };
 }
 

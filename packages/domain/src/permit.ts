@@ -24,6 +24,26 @@ export function permitDefaultByAddress(i: { readonly city: string | null; readon
   return { required: "unknown", authority: null };
 }
 
+/** The City of Missoula's data region (as permit-tag.ts MISSOULA_PERMIT_REGION; repeated here so this file imports nothing new). */
+const MISSOULA_REGION = "us-mt-missoula";
+
+/**
+ * The Required line of a new record for a job (areas 6b). Carson, 2026-12-15 (recommended answer approved, relayed by the coordinator): a new
+ * job in the Missoula area (its area's data region is us-mt-missoula) with a Montana address, or one with no state, starts at Yes: the City of
+ * Missoula and Missoula County both require a re-roof permit (permits-lead-source.md, "Missoula re-roof permits"). The person can change it on
+ * each job; a record already saved is never changed. Every other job keeps the address default (Yes for Sioux Falls, Unknown elsewhere).
+ */
+export function permitDefaultForJob(i: { readonly city: string | null; readonly state: string | null; readonly regionKey: string | null | undefined }): {
+  readonly required: PermitRequired;
+  readonly authority: string | null;
+} {
+  const byAddress = permitDefaultByAddress(i);
+  if (byAddress.required !== "unknown" || i.regionKey !== MISSOULA_REGION) return byAddress;
+  const state = (i.state ?? "").normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+  const inMontana = state === "" || state === "mt" || state === "mont." || state === "montana";
+  return inMontana ? { required: "yes", authority: null } : byAddress;
+}
+
 /** The values a record can take from the City and keep a source line for (the lookup is A15d). Inspections and fees are never in the City's data. */
 export const PERMIT_CITY_FIELDS = ["permitNumber", "status", "appliedOn", "issuedOn", "finaledOn"] as const;
 export type PermitCityField = (typeof PERMIT_CITY_FIELDS)[number];

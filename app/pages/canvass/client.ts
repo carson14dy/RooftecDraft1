@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, newKey } from "../../lib/api";
+import { currentAreaId, useCurrentArea } from "../../shell/current-area";
 import { fetchDrawer, fetchStormDays as fetchMapsStormDays, periodRange } from "../maps/client";
 import type { DrawerBody, StormDaysBody } from "../maps/types";
 import {
@@ -96,7 +97,7 @@ export const fetchBuildingCanvass = (id: string): Promise<CanvassLoad<BuildingCa
 /** GET /api/maps/buildings/:id/drawer (A41): the owner line, the City data and the storms, each as the server gives it to this role. Never derived here. */
 export const fetchBuildingDrawer = (id: string): Promise<CanvassLoad<DrawerBody>> => fetchDrawer(id);
 /** GET /api/canvass/storm-walk-list?day= (canvass.manage) */
-export const fetchWalkList = (day: string): Promise<CanvassLoad<StormWalkBody>> => toLoad(() => api<StormWalkBody>("GET", `/api/canvass/storm-walk-list${q({ day })}`));
+export const fetchWalkList = (day: string): Promise<CanvassLoad<StormWalkBody>> => toLoad(() => api<StormWalkBody>("GET", `/api/canvass/storm-walk-list${q({ day, area: currentAreaId() })}`));
 /** GET /api/canvass?west&south&east&north: building id to door result, for the map's dots (null when the box is too wide to ask for). */
 export async function fetchCanvassDots(box: { west: number; south: number; east: number; north: number }): Promise<CanvassLoad<Record<string, string>>> {
   if (!boxOk(box)) return { status: "unavailable" };
@@ -251,6 +252,8 @@ export function useCanvassData(sel: CanvassSelectionIn): {
   const reload = useCallback(() => setTick((n) => n + 1), []);
   const query = selectionQuery(sel.source, sel.filters);
   const { buildingId, canManage, dotsBox } = sel;
+  // The storm reads (day picker, walk list) follow the area in use (A60b): another area picked, or /api/areas answering after mount, reads them again.
+  const areaId = useCurrentArea().area?.id;
   const selOf = useRef<string | null>(null);
   const bldOf = useRef<string | null>(null);
 
@@ -263,7 +266,7 @@ export function useCanvassData(sel: CanvassSelectionIn): {
     if (canManage) void fetchLicences().then(put("licences"));
     else put("licences")({ status: "denied" });
     return () => { live = false; };
-  }, [canManage, tick]);
+  }, [canManage, tick, areaId]);
 
   useEffect(() => {
     let live = true;
@@ -305,6 +308,21 @@ export function useCanvassData(sel: CanvassSelectionIn): {
   }, [dotsKey, tick]);
 
   const walk = useRef<string | null>(null);
+  // Each walk-list read takes the next number; an answer is drawn only while its number is the latest, so an older area's or day's answer that comes late is dropped.
+  const walkSeq = useRef(0);
+  const askWalkList = (day: string) => {
+    const n = ++walkSeq.current;
+    void fetchWalkList(day).then((v) => { if (walkSeq.current === n && walk.current === day) setData((d) => ({ ...d, walkList: v })); });
+  };
+  // A walk list already asked for is the old area's: show "loading", not that list, and ask for the day again in the new area (nothing when none was asked for).
+  useEffect(() => {
+    const day = walk.current;
+    if (day === null) return;
+    setData((d) => ({ ...d, walkList: LOADING }));
+    askWalkList(day);
+    // askWalkList only reads refs and the state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [areaId]);
   const writes: CanvassWrites = {
     recordResult: (id, status, reason) => afterAction(() => postResult(id, status, reason), reload),
     addNote: (id, note) => afterAction(() => postNote(id, note), reload),
@@ -317,7 +335,7 @@ export function useCanvassData(sel: CanvassSelectionIn): {
     loadWalkList: (day) => {
       walk.current = day;
       setData((d) => ({ ...d, walkList: LOADING }));
-      void fetchWalkList(day).then((v) => { if (walk.current === day) setData((d) => ({ ...d, walkList: v })); });
+      askWalkList(day);
     },
     exportCsv: downloadExport,
   };

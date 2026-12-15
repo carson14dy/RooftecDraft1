@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
+import { currentAreaId, useCurrentArea } from "../../shell/current-area";
 import type {
   CreditLine, DrawerBody, LayerListing, MapsData, MapsLoad, MapsProperty, PipelineBody, PipelineRowLite, StormDaysBody, StormReportsBody,
   StormSourcesBody, WatchedRing,
@@ -27,11 +28,11 @@ const q = (params: Record<string, string | undefined>): string => {
 /** GET /api/properties */
 export const fetchProperties = (): Promise<MapsLoad<MapsProperty[]>> => toLoad(() => api<MapsProperty[]>("GET", "/api/properties"));
 /** GET /api/storms/days?from=&to= for the period tile */
-export const fetchStormDays = (from: string, to: string): Promise<MapsLoad<StormDaysBody>> => toLoad(() => api<StormDaysBody>("GET", `/api/storms/days${q({ from, to })}`));
+export const fetchStormDays = (from: string, to: string): Promise<MapsLoad<StormDaysBody>> => toLoad(() => api<StormDaysBody>("GET", `/api/storms/days${q({ from, to, area: currentAreaId() })}`));
 /** GET /api/storms/reports for one storm day (from = to = the day) */
-export const fetchStormReports = (day: string): Promise<MapsLoad<StormReportsBody>> => toLoad(() => api<StormReportsBody>("GET", `/api/storms/reports${q({ from: day, to: day })}`));
+export const fetchStormReports = (day: string): Promise<MapsLoad<StormReportsBody>> => toLoad(() => api<StormReportsBody>("GET", `/api/storms/reports${q({ from: day, to: day, area: currentAreaId() })}`));
 /** GET /api/storms/sources */
-export const fetchStormSources = (): Promise<MapsLoad<StormSourcesBody>> => toLoad(() => api<StormSourcesBody>("GET", "/api/storms/sources"));
+export const fetchStormSources = (): Promise<MapsLoad<StormSourcesBody>> => toLoad(() => api<StormSourcesBody>("GET", `/api/storms/sources${q({ area: currentAreaId() })}`));
 /** The radar estimate grid of GET /api/storms/radar (evidence "radar_estimated"; the caller says so, it is never a report). */
 export interface RadarGrid {
   evidence: "radar_estimated";
@@ -49,13 +50,13 @@ export interface RadarGrid {
   [k: string]: unknown;
 }
 /** GET /api/storms/radar?validAt= (the day row's radarValidAt) */
-export const fetchRadar = (validAt: string): Promise<MapsLoad<RadarGrid>> => toLoad(() => api<RadarGrid>("GET", `/api/storms/radar${q({ validAt })}`));
+export const fetchRadar = (validAt: string): Promise<MapsLoad<RadarGrid>> => toLoad(() => api<RadarGrid>("GET", `/api/storms/radar${q({ validAt, area: currentAreaId() })}`));
 /** GET /api/maps/credits */
 export const fetchCredits = (): Promise<MapsLoad<CreditLine[]>> => toLoad(async () => (await api<{ credits: CreditLine[] }>("GET", "/api/maps/credits")).credits);
 /** GET /api/maps/layers */
 export const fetchLayers = (): Promise<MapsLoad<LayerListing[]>> => toLoad(async () => (await api<{ layers: LayerListing[] }>("GET", "/api/maps/layers")).layers);
 /** GET /api/maps/watched?day= (lead.create: the General contractor gets "denied") */
-export const fetchWatched = (day: string): Promise<MapsLoad<WatchedRing>> => toLoad(() => api<WatchedRing>("GET", `/api/maps/watched${q({ day })}`));
+export const fetchWatched = (day: string): Promise<MapsLoad<WatchedRing>> => toLoad(() => api<WatchedRing>("GET", `/api/maps/watched${q({ day, area: currentAreaId() })}`));
 /** GET /api/maps/buildings/:id/drawer?from=&to= */
 export const fetchDrawer = (buildingId: string, range?: { from?: string; to?: string }): Promise<MapsLoad<DrawerBody>> =>
   toLoad(() => api<DrawerBody>("GET", `/api/maps/buildings/${encodeURIComponent(buildingId)}/drawer${q({ from: range?.from, to: range?.to })}`));
@@ -174,6 +175,8 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
   const [radar, setRadar] = useState<MapsLoad<RadarGrid>>(LOADING);
   const [tick, setTick] = useState(0);
   const { stormDay, buildingId, period } = selection;
+  // The storm reads follow the area in use (A60b): another area picked, or /api/areas answering after mount, reads them again. undefined (no areas) never changes anything.
+  const areaId = useCurrentArea().area?.id;
   const reload = useCallback(() => setTick((n) => n + 1), []);
   // Which building and day the held answers belong to: only a reload of the same one keeps its answer while it is read again.
   const drawerOf = useRef<string | null>(null);
@@ -190,7 +193,7 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
     void fetchLayers().then(put("layers"));
     void fetchPipeline().then(put("pipeline"));
     return () => { live = false; };
-  }, [period, tick]);
+  }, [period, tick, areaId]);
 
   const radarAt = data.stormDays.status === "ok" ? data.stormDays.data.days.find((d) => d.day === stormDay)?.radarValidAt ?? null : null;
   useEffect(() => {
@@ -204,14 +207,14 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
     void fetchStormReports(stormDay).then((v) => { if (live) { dayOf.current = stormDay; setData((d) => ({ ...d, stormReports: v })); } });
     void fetchWatched(stormDay).then((v) => { if (live) setData((d) => ({ ...d, watched: v })); });
     return () => { live = false; };
-  }, [stormDay, tick]);
+  }, [stormDay, tick, areaId]);
 
   useEffect(() => {
     let live = true;
     setRadar(LOADING);
     if (radarAt) void fetchRadar(radarAt).then((v) => { if (live) setRadar(v); });
     return () => { live = false; };
-  }, [radarAt, tick]);
+  }, [radarAt, tick, areaId]);
 
   useEffect(() => {
     let live = true;

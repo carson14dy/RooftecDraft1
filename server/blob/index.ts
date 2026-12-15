@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -24,7 +24,7 @@ export function localDiskStore(root: string): BlobStore {
     if (!KEY.test(key)) throw new Error("blob store: not a photo key");
     return join(root, key);
   };
-  return {
+  const store: BlobStore = {
     kind: "disk",
     async partialSize(companyId, id) {
       try {
@@ -75,6 +75,17 @@ export function localDiskStore(root: string): BlobStore {
     async discardPartial(companyId, id) {
       await rm(partial(companyId, id), { force: true });
     },
+    async put(companyId, sha256, bytes, areaId) {
+      // A partial of its own, checked and moved into place the way a photo's last chunk is; a failed check leaves nothing behind.
+      const id = randomUUID();
+      try {
+        await store.writePartial(companyId, id, 0, bytes);
+        return await store.commitPartial(companyId, id, sha256, areaId);
+      } catch (error) {
+        await store.discardPartial(companyId, id).catch(() => undefined);
+        throw error;
+      }
+    },
     async size(key) {
       try {
         return (await stat(keyPath(key))).size;
@@ -109,6 +120,7 @@ export function localDiskStore(root: string): BlobStore {
       return { size, sha256: hash.digest("hex"), source: "disk" };
     },
   };
+  return store;
 }
 
 /**

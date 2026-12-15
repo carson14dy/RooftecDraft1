@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { canonicalJson } from "@rooftec/domain";
 import type express from "express";
 import type { NextFunction, Request, Response } from "express";
@@ -103,11 +101,10 @@ export async function storeJobDocument(c: pg.PoolClient, blobs: BlobStore, i: St
   }
   const sha256 = sha256Hex(i.bytes);
   const { rows: company } = await c.query<{ id: string }>("select app_company_id() as id");
-  const uploadId = randomUUID();
-  await blobs.writePartial(company[0]!.id, uploadId, 0, i.bytes);
   // A project's file is keyed under the job's area (A60a); a crew member's document has none.
   const areaId = i.projectId ? ((await c.query<{ area_id: string | null }>("select area_id from project where id = $1", [i.projectId])).rows[0]?.area_id ?? null) : null;
-  const blobKey = await blobs.commitPartial(company[0]!.id, uploadId, sha256, areaId);
+  // One whole write on either store (owner 8: the S3 store has no partials, so this once failed while PHOTO_BUCKET was set).
+  const blobKey = await blobs.put(company[0]!.id, sha256, i.bytes, areaId);
   const { rows } = await c.query<DocumentRow>(
     `insert into job_document (company_id, project_id, crew_member_id, kind, blob_key, sha256, media_type, byte_size, file_name, idempotency_key, request_sha256)
      values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning ${COLS}`,

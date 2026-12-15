@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { CONFIRMABLE_KINDS, type MeasurementKind, isConfirmable, parseStudioExport, studioSourceLabel, type ParsedStudioExport, type StudioLine } from "@rooftec/domain";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type pg from "pg";
@@ -280,10 +278,8 @@ export function registerStudioIntakeRoutes(api: express.Router, route: Route, de
 
       // Content-addressed and never overwritten: the same bytes are stored once (server/job-documents.ts storeJobDocument).
       const { rows: company } = await c.query<{ id: string }>("select app_company_id() as id");
-      const uploadId = randomUUID();
-      await blobs.writePartial(company[0]!.id, uploadId, 0, file.bytes);
       const areaId = (await c.query<{ area_id: string | null }>("select area_id from project where id = $1", [project.id])).rows[0]?.area_id ?? null;
-      const blobKey = await blobs.commitPartial(company[0]!.id, uploadId, sha256, areaId);
+      const blobKey = await blobs.put(company[0]!.id, sha256, file.bytes, areaId);
 
       const p = file.parsed;
       const { rows } = await c.query<{ id: string }>(

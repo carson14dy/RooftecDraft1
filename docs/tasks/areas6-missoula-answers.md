@@ -40,6 +40,8 @@ This is the G7 record. It holds measured values only; anything not measured says
 
 ## Open items
 - Carson: the storm-day hour is the zone's standard-time hour (Missoula "about 5 am"; 6 am in summer), as the Sioux Falls sentence reads CST. He may prefer the summer hour.
+  Carson, 2026-12-15: the winter hour stays, as built (recommended answer approved; [areas 6b](areas6b-missoula-final-permit.md)).
 - Carson: whether a Missoula job's "Permit required" should default to "yes" (the City and the County both require a re-roof permit; [permits-lead-source.md](../spec/permits-lead-source.md), "Missoula re-roof permits").
+  Carson, 2026-12-15: Yes for a new job in the Missoula area, changeable per job; saved records unchanged (recommended answer approved; built in [areas 6b](areas6b-missoula-final-permit.md)).
 - Confirm with the City of Missoula: whether the storm page's small-repair exemption applies to every repair, and the current fee. Confirm with Missoula County: any small-repair threshold, and the resolution that adopts the code for one- and two-family houses.
 - Counsel: CLK-1 for Montana (it stays America/Chicago until then). LAWYER: MCA 2-6-1017 stays open.

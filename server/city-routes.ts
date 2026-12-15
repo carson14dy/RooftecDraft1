@@ -1,5 +1,5 @@
 import {
-  CITY_CREDIT, cityAsOf, dataAsOf, type Extent, isCompletedWork, isNewHome, layerDay, NOT_COMPLETED_STATUSES, PERMIT_TAGS, type PermitTag, ROOF_AGE_WORDS, roofAge, tagPermit,
+  CITY_CREDIT, cityAsOf, dataAsOf, type Extent, finalizedMsIn, isCompletedWorkIn, isNewHome, layerDay, NOT_COMPLETED_STATUSES, PERMIT_TAGS, type PermitTag, ROOF_AGE_WORDS, roofAge, tagPermitIn,
 } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
@@ -35,7 +35,8 @@ export const creditOf = (region: string | null | undefined, layer: CityLayer): s
 /** "City data as of <day>" with the City's credit; another source (Montana State Library, City of Missoula) reads "Data as of <day>" with its own credit (A60e). */
 export const provenance = (asOf: string | null, credit: string = CITY_CREDIT) => ({ cityDataAsOf: asOf, cityDataAsOfText: credit === CITY_CREDIT ? cityAsOf(asOf) : dataAsOf(asOf), credit });
 
-const MISSOULA_ROOF_AGE_UNKNOWN = "Missoula permit rules are not set yet (which statuses and dates count), so the roof age stays unknown.";
+/** Why a Missoula roof age is unknown (areas 6b: its rules are set, so this replaces "the rules are not set yet"): no Roofing row reads Final or Finaled with a status date. */
+export const MISSOULA_ROOF_AGE_UNKNOWN = "no City of Missoula roofing permit reads Final or Finaled with its status date; the work may be unpermitted, older or outside the City";
 const REGION_KEY = /^[a-z0-9-]{3,60}$/;
 /** The optional `region` of a read or a refresh: a data region's key, or null for "as today" (every region the role's views hold). */
 const regionOf = (v: unknown): string | null => {
@@ -76,6 +77,19 @@ export interface PermitDb {
   source_line: string;
   contractor_name?: string | null;
   region_key?: string;
+  /** The layer's date values as it sent them (a City of Missoula row's RecordStatusDate dates its "Final", areas 6b). */
+  raw_dates?: Record<string, unknown> | null;
+}
+
+/** A stored row's tag, completion and finalize instant by its region (areas 6b: a City of Missoula row reads "Final", Roofing and RecordStatusDate). */
+export function rowFacts(r: PermitDb) {
+  const region = r.region_key ?? null;
+  const completed = isCompletedWorkIn(r.status, region);
+  return {
+    auto: tagPermitIn({ workClass: r.work_class, description: r.description, permitType: r.permit_type }, region),
+    completed,
+    finalizedMs: finalizedMsIn({ finalizedMs: ms(r.finalized_ms), status: r.status, rawDates: r.raw_dates }, region),
+  };
 }
 
 export const day = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
@@ -108,11 +122,10 @@ export async function tagsFor(c: pg.PoolClient, rows: PermitDb[]): Promise<(r: P
 }
 
 export function permitView(r: PermitDb, change: TagChange | undefined, withContractor: boolean) {
-  const auto = tagPermit({ workClass: r.work_class, description: r.description });
+  const { auto, completed, finalizedMs } = rowFacts(r);
   const zone = layerZoneOf(r.region_key);
-  const finalized = layerDay(ms(r.finalized_ms), zone);
+  const finalized = layerDay(finalizedMs, zone);
   const issued = layerDay(ms(r.issued_ms), zone);
-  const completed = isCompletedWork(r.status);
   // A Finaled row with no finalize date shows the issue date and a flag (LP2).
   const completedOn = completed ? (finalized?.day ?? issued?.day ?? null) : null;
   return {
@@ -150,22 +163,24 @@ export function roofAgeOf(rows: readonly PermitDb[], tags: (r: PermitDb) => TagC
   return roofAge(
     rows.map((r) => {
       const change = tags(r);
+      const facts = rowFacts(r);
       return {
         permitNumber: r.permit_number ?? `OBJECTID ${r.object_id}`,
         status: r.status,
-        tag: change?.tag ?? tagPermit({ workClass: r.work_class, description: r.description }).tag,
+        tag: change?.tag ?? facts.auto.tag,
         marked: change !== undefined,
         newHome: isNewHome({ workClass: r.work_class, permitType: r.permit_type, dwellingUnits: r.dwelling_units === null ? null : Number(r.dwelling_units) }),
-        finalizedMs: ms(r.finalized_ms),
+        finalizedMs: facts.finalizedMs,
         issuedMs: ms(r.issued_ms),
         timeZone: layerZoneOf(r.region_key),
+        regionKey: r.region_key ?? null,
       };
     }),
     new Date().getUTCFullYear(),
   );
 }
 
-export const PERMIT_COLS = `object_id, permit_number, permit_type, work_class, status, address, valuation, dwelling_units, applied_ms, issued_ms, finalized_ms, lat, lon, description,
+export const PERMIT_COLS = `object_id, permit_number, permit_type, work_class, status, address, valuation, dwelling_units, applied_ms, issued_ms, finalized_ms, raw_dates, lat, lon, description,
   description_source, read_at, data_as_of, source_line, region_key`;
 
 /** The view the actor reads: the private one for Owner/Admin (city.private), the facts for the rest. The view filters rows by role as well. */

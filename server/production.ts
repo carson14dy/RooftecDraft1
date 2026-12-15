@@ -6,7 +6,7 @@ import {
   dollars,
   formatDollars,
   isIsoDay,
-  permitDefaultByAddress,
+  permitDefaultForJob,
   permitExpiry,
   permitSourceLine,
 } from "@rooftec/domain";
@@ -301,8 +301,9 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
          from project p join property pr on pr.id = p.property_id where p.id = $1`,
       [projectId],
     );
-    const byAddress = permitDefaultByAddress({ city: rows[0]?.city ?? null, state: rows[0]?.state ?? null });
-    // A job in a data region with a permits source takes that region's authority (A60e); Required stays the address default (Unknown outside Sioux Falls).
+    const byAddress = permitDefaultForJob({ city: rows[0]?.city ?? null, state: rows[0]?.state ?? null, regionKey: rows[0]?.region ?? null });
+    // A job in a data region with a permits source takes that region's authority (A60e). Required is the job default: Yes for a Sioux Falls address
+    // and, from areas 6b, for a Montana address in the Missoula area; Unknown elsewhere. A saved record keeps its own value.
     return { required: byAddress.required, authority: permitAuthorityOf(rows[0]?.region) ?? byAddress.authority };
   }
 

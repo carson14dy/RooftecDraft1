@@ -229,7 +229,7 @@ const section: Check = (v, p) => {
       measurementIds: listOf(id),
       revision: int,
     },
-    { roofIncludesWaste: bool, uncertainty: keyed(["roof_area", "plan_area"], str) },
+    { roofIncludesWaste: bool, roofWholeRoofStudio: bool, uncertainty: keyed(["roof_area", "plan_area"], str) },
   );
   const present = (s.roof === null ? 0 : 1) + (s.plan === null ? 0 : 1);
   if ((s.measurementIds as readonly unknown[]).length < present) fail(`${p}.measurementIds`, "an area has no measurement id");

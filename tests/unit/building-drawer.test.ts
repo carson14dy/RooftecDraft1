@@ -39,6 +39,7 @@ describe("P-101: the building and the holes the shell left", () => {
   it("fills the six holes from live data: address, class, imagery, radar, assigner words, the not-a-lead line", () => {
     const v = drawerBag(input());
     expect(v.kitOn).toEqual({ P101: true });
+    expect(drawerBag(input())).toMatchObject({ kitPh: { back: "" }, kitStaleLine: "This changed since you opened it.", kitTx: { setsThis: "The Owner sets this." } }); // Owner 11: no sample date or person
     expect(v.kitBdAddrLine).toBe("100 Example St (City parcel)");
     expect(v.kitBdClass).toBe("Single family");
     expect(v.kitBdImagery).toBe("May 3, 2025");

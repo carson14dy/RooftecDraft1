@@ -11,6 +11,7 @@
 import { LEAD_SOURCES, typedDay as readTypedDay, WORK_TYPES } from "@rooftec/domain";
 
 import type { Bag } from "../../ui/runtime";
+import { kitLive } from "../kit-text";
 import type { Geocode, Place } from "./place";
 import { addressOf, type AreaLike, censusCityState, placeArea, propertyFor } from "./place";
 import { t, tp } from "./words";
@@ -338,7 +339,7 @@ export function leadValues(v: LeadView, a: LeadActs): Bag {
   const bad = (k: keyof Errs) => (v.errs[k] ? "true" : "false");
   const place = v.place;
   return {
-    kitSheetS: true, kitSheetId: "P-15", kitSheetTitle: t("New lead"), kitSheetW: "width:560px", kitCloseAria: t("Close new lead"), kitOn: { P15: true },
+    ...kitLive(null), kitSheetS: true, kitSheetId: "P-15", kitSheetTitle: t("New lead"), kitSheetW: "width:560px", kitCloseAria: t("Close new lead"), kitOn: { P15: true },
     kitF: { ...v.F, inquiry: "", sentBy: "", who: "", area: "", areaOnly: false },
     kitIn, kitTog: { mayCall: () => a.toggle("mayCall"), mayText: () => a.toggle("mayText"), mayEmail: () => a.toggle("mayEmail"), repeat: () => a.toggle("repeat") },
     kitBad: { addr: bad("addr"), source: bad("source"), sourceOther: bad("sourceOther"), next: bad("next"), due: bad("due"), area: "false" },

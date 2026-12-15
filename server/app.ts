@@ -19,6 +19,7 @@ import { checkHealth, type Queryable } from "./health";
 import { headersOf } from "./http";
 import { migrate, type MigrationResult } from "./migrate";
 import { recordBackupFinish } from "./notifications";
+import { type ClearedLocks, clearSignInLocks } from "./sign-in-lock";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
 import { daysBetween, importMeshDay, importSpcDay, importSpcYear, listStormRegions, SERVICE_AREA } from "./storm/import";
@@ -198,6 +199,18 @@ export async function twoFactorOff(input: { email: string }) {
   } finally {
     client.release();
   }
+}
+
+/**
+ * The Owner's recovery from a sign-in lock (cli clear-sign-in-locks): with an email, that email's lock and every address lock; without one,
+ * every lock. Runs on the owner pool, like twoFactorOff, so it works when the Owner is the one locked out. No account is needed: the lock
+ * is on the typed email, real or not.
+ */
+export async function clearSignInLocksNow(input: { email?: string }): Promise<ClearedLocks> {
+  const pool = getOwnerPool();
+  if (!pool) throw new Error("Set DATABASE_URL first.");
+  await migrate(pool);
+  return clearSignInLocks(pool, input.email);
 }
 
 /** A database name on the same server as DATABASE_URL, or a full connection URL, as a URL. */

@@ -118,6 +118,9 @@ An answer that carries a customer amount also needs the person's Customer amount
 - **The delivered default (A35 order settings).** Only a delivery recorded by an `agreement.manage` holder (Owner/Admin) takes its `receivedAs` from the order's pick-up or delivery choice; the General contractor's delivery saves with no stated receipt and writes no lien day, as before (A14.md:92).
 - **Where it is tested:** `tests/integration/a35-materials.test.ts` and the A15 sweep's named allowance.
 
+**Sign-in lockout (owner 9, 2026-12-14, Carson).**
+- **`signin.locks`:** seeing the sign-in locks (too many wrong passwords) and clearing them (`GET /api/account/sign-in-locks`, `POST /api/account/sign-in-locks/clear`). The Owner or an Admin only; it sits in no access-table area and no extra, so no stored change, added permission or grant opens it (like `studio.import`). The clear writes one audit row naming the person. The server's `clear-sign-in-locks` command does the same for an Owner who is locked out.
+
 **Roof Layer Studio intake (draft 1, 2026-12-10, Carson).**
 - **`studio.import`:** previewing and saving a studio project file on a job. The Owner or an Admin only; it sits in no access-table area and no extra, so no stored change, added permission or grant opens it (like `index.manage`).
 - **Confirming a line** into a measurement is `measurement.write` (Measure's Full), as for any measurement.

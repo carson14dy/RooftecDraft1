@@ -13,6 +13,7 @@ const GLOBAL_TABLES: Record<string, string> = {
   auth_session: "Better Auth sessions; the session names its company",
   auth_account: "Better Auth credentials",
   auth_verification: "Better Auth one-time tokens",
+  auth_sign_in_lock: "sign-in lockout counts and locks per hashed email or address (owner 9, migration 270); global, read and written only by sign-in and the Owner's clear",
   auth_two_factor: "Better Auth two-factor secrets and backup codes, encrypted (migration 131); opt-in per account, read only by sign-in",
   spatial_ref_sys: "PostGIS reference data",
   backup_run: "installation-wide nightly backup runs (T9); written by the backup command, read by Owner/Admin",
@@ -116,12 +117,12 @@ describe.skipIf(!hasDatabase)("table guard", () => {
     ]);
   });
 
-  it("rooftec_auth may use exactly the five sign-in tables, and only it may run auth_first_company_id()", async () => {
+  it("rooftec_auth may use exactly the six sign-in tables (the five Better Auth ones and the sign-in lock), and only it may run auth_first_company_id()", async () => {
     const { rows } = await db.pool.query<{ table: string; privilege: string }>(
       "select table_name as table, privilege_type as privilege from information_schema.role_table_grants where grantee = 'rooftec_auth' order by 1, 2",
     );
     expect(rows.map((r) => `${r.table}:${r.privilege}`)).toEqual(
-      ["auth_account", "auth_session", "auth_two_factor", "auth_user", "auth_verification"].flatMap((t) => ["DELETE", "INSERT", "SELECT", "UPDATE"].map((p) => `${t}:${p}`)),
+      ["auth_account", "auth_session", "auth_sign_in_lock", "auth_two_factor", "auth_user", "auth_verification"].flatMap((t) => ["DELETE", "INSERT", "SELECT", "UPDATE"].map((p) => `${t}:${p}`)),
     );
     const { rows: columns } = await db.pool.query("select table_name from information_schema.column_privileges where grantee = 'rooftec_auth' and table_name not like 'auth\_%'");
     expect(columns).toEqual([]);
@@ -150,6 +151,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "auth_has_ended_access(text)",
       "auth_owner_company_id(text)",
       "auth_owns_company(text,uuid)",
+      "auth_sign_in_lock_audit(text,text,timestamp with time zone,integer)",
       "city_parcel_at(double precision,double precision)",
       "city_parcel_at(double precision,double precision,text)",
       "city_parcel_keys_at(double precision,double precision)",
@@ -183,6 +185,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "auth_has_ended_access(text)": ["rooftec_auth"], // A24: one boolean for one user id, asked only after a correct password
       "auth_owner_company_id(text)": ["rooftec_auth"], // owner-only mode: the one company the user owns
       "auth_owns_company(text,uuid)": ["rooftec_auth"], // owner-only mode: one boolean for the company switch
+      "auth_sign_in_lock_audit(text,text,timestamp with time zone,integer)": ["rooftec_auth"], // owner 9: writes the one audit row of a lock start, which the sign-in login cannot write itself
       "company_member_names()": ["rooftec_app"],
       "resolve_signed_link(text)": ["rooftec_app"],
       "schema_version()": ["rooftec_app"],

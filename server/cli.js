@@ -31,6 +31,10 @@
 // two-factor-off is the recovery from a lost phone, free and on the server: it deletes the account's authenticator secret and backup
 // codes and turns the second sign-in step off, so the next sign-in is email and password. An email with no account is refused.
 //
+//   node server/cli.js clear-sign-in-locks [--email you@example.org]
+// clear-sign-in-locks is the recovery from a sign-in lock (too many wrong passwords), free and on the server: with --email it clears that
+// email's lock and every address lock; without it, every lock. It needs no account, since a lock can sit on any typed email.
+//
 // Every command runs as the database owner (DATABASE_URL). The CLI never reads ROOFTEC_DB_LOGIN_SECRET: only the
 // server sets and uses the runtime logins (server/db-logins.ts).
 const [command, ...rest] = process.argv.slice(2);
@@ -39,7 +43,7 @@ const flag = (name) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 
-const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import"];
+const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "clear-sign-in-locks", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import"];
 
 async function load() {
   if (process.env.NODE_ENV === "production") return import("../build/server/index.js");
@@ -172,6 +176,14 @@ try {
       process.exitCode = 1;
     }
     if (out) console.log(`Two-factor sign-in is off for ${email}: ${out.removed} authenticator record${out.removed === 1 ? "" : "s"} removed. Devices it trusted and ${out.sessionsEnded} signed-in session${out.sessionsEnded === 1 ? "" : "s"} ended. The next sign-in is email and password only.`);
+  } else if (command === "clear-sign-in-locks") {
+    const email = flag("email");
+    if (rest.includes("--email") && !email) {
+      console.error("clear-sign-in-locks: --email needs an email (leave it out to clear every lock)");
+      process.exit(2);
+    }
+    const out = await mod.clearSignInLocksNow({ email });
+    console.log(`Sign-in locks cleared${email ? ` for ${email} and for every address` : " for every email and address"}: ${out.rows} record${out.rows === 1 ? "" : "s"} removed (${out.lockedEmails} email and ${out.lockedAddresses} address lock${out.lockedEmails + out.lockedAddresses === 1 ? "" : "s"} were in force).`);
   } else {
     const company = flag("company");
     const email = flag("email");

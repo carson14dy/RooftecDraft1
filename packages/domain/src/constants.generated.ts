@@ -79,6 +79,21 @@ export const CONSTANTS = {
   },
   "CNV-10": {
     "floor": "40"
+  },
+  "LCK-1": {
+    "failures": "5"
+  },
+  "LCK-2": {
+    "failures": "10"
+  },
+  "LCK-3": {
+    "seconds": "60"
+  },
+  "LCK-4": {
+    "seconds": "900"
+  },
+  "LCK-5": {
+    "hours": "24"
   }
 } as const;
 

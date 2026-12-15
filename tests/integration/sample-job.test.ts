@@ -55,9 +55,9 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     writeFileSync(join(house, "synthetic.rooftec.json"), V1);
     mkdirSync(join(house, "renders"));
     writeFileSync(join(house, "renders", "front.png"), png());
-    // The manifest names the render and its phase; an image it does not list is not uploaded (the manifest replaces globbing renders/).
+    // The manifest names the render and its stage, `file` relative to the house folder; an image it does not list is not uploaded (the manifest replaces globbing renders/).
     writeFileSync(join(house, "renders", "unlisted.png"), png());
-    writeFileSync(join(house, "renders", "manifest.json"), JSON.stringify([{ phase: "finished_cleanup", shot: "front", slot: "a", file: "front.png" }]));
+    writeFileSync(join(house, "renders", "manifest.json"), JSON.stringify({ photos: [{ phase: "after", stage: "finished_cleanup", shot: "front", group: "side:front", description: "d", file: "renders/front.png", captureDay: 2 }] }));
     w = await createWorld({ engineSettings: syntheticFull("sample") });
     rt = await runtimeOn(w, { engineSettings: syntheticFull("sample"), ownerPool: w.pool });
   }, 240_000);
@@ -119,8 +119,10 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     const got = Object.fromEntries(steps.map((s) => [s.step, s]));
     expect(got.project?.result).toBe("added");
     expect(got.measurements?.result, JSON.stringify(steps)).toBe("added");
-    // The default house is the one bundled into the server build: 8 renders, no manifest, so each goes in as before_work.
-    expect(got.photos?.result, JSON.stringify(steps)).toBe("added 8");
+    // The default house is the one bundled into the server build: its manifest names all 57 renders (8 loose and 49 in before/, during/ and after/), each in its upload stage.
+    expect(got.photos?.result, JSON.stringify(steps)).toBe("added 57");
+    // The photos that show an inspection line or the sample finding are linked to it through the inspection route: 10 line links and 6 finding links.
+    expect(got.photo_links, JSON.stringify(steps)).toMatchObject({ result: "added 16" });
     // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown and the app refuses to
     // approve it: the version stays a draft, the step is held with the app's own reason, and no price is invented.
     expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "total_unknown" });
@@ -148,7 +150,14 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     // A measured measurement exists, and the quote is approved.
     expect((await q("select count(*)::int as n from measurement where project_id = $1 and label = 'measured'", [p.id]))[0].n).toBeGreaterThan(0);
     expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["draft"]);
-    expect((await q("select stage, state from photo where project_id = $1", [p.id]))).toEqual(Array(8).fill({ stage: "before_work", state: "synced" }));
+    const perStage = Object.fromEntries((await q("select stage, count(*)::int as n from photo where project_id = $1 and state = 'synced' group by stage", [p.id])).map((r) => [r.stage, r.n]));
+    expect(perStage).toEqual({ before_work: 9, inspection: 15, decking_repairs: 5, underlayment_flashing: 5, finished_cleanup: 23 });
+    // Each photo's capture time is the fixed first visit plus its captureDay (0, 1 or 2 days).
+    const days = await q("select distinct (captured_at at time zone 'UTC')::date::text as d from photo where project_id = $1 order by 1", [p.id]);
+    expect(days.map((r) => r.d)).toEqual(["2026-07-20", "2026-07-21", "2026-07-22"]);
+    const links = await q("select line, finding_id is not null as finding, count(*)::int as n from inspection_photo where project_id = $1 group by 1, 2 order by 1 nulls last, 2", [p.id]);
+    expect(links.reduce((n, r) => n + r.n, 0)).toBe(16);
+    expect(links.filter((r) => r.finding).reduce((n, r) => n + r.n, 0)).toBe(6);
     const quoted = (await q("select total_cents, total_unknown_reason from estimate_version where project_id = $1", [p.id]))[0];
     expect(quoted.total_cents, JSON.stringify(quoted)).toBeNull();
     expect(typeof quoted.total_unknown_reason).toBe("string");
@@ -211,7 +220,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
   it("removes the sample job and nothing else: every table's rows as before, the audit trail one row longer, the shared file kept", async () => {
     const p = await sampleProject();
     const photoKeys = (await q("select blob_key from photo where project_id = $1", [p.id])).map((r) => r.blob_key as string);
-    expect(new Set(photoKeys).size).toBe(8);
+    expect(new Set(photoKeys).size).toBe(57);
     const studioKey = (await q("select blob_key from studio_import where project_id = $1", [p.id]))[0].blob_key;
     // The sample's studio file is the same bytes as the real Missoula job's, in the same area: one file, still named by the real row.
     expect(studioKey).toBe(sharedKey);
@@ -221,7 +230,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     const gone = await api(owner(), "DELETE", "/api/sample-job");
     expect(gone.status, JSON.stringify(gone.body)).toBe(200);
     expect(gone.body.status).toBe("removed");
-    expect(gone.body.files).toMatchObject({ deleted: 8, kept: 1, failed: [] });
+    expect(gone.body.files).toMatchObject({ deleted: 57, kept: 1, failed: [] });
     for (const k of photoKeys) expect(existsSync(join(w.blobDir, k))).toBe(false);
     expect(existsSync(join(w.blobDir, sharedKey))).toBe(true);
     const after = await snapshot();
@@ -291,7 +300,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect((await q("select blob_key from job_document where project_id = $1", [realMissoula.projectId]))[0].blob_key).toBe(photo.blob_key);
     const gone = await api(owner(), "DELETE", "/api/sample-job");
     expect(gone.status, JSON.stringify(gone.body)).toBe(200);
-    expect(gone.body.files).toMatchObject({ deleted: 7, failed: [] });
+    expect(gone.body.files).toMatchObject({ deleted: 56, failed: [] });
     expect(gone.body.files.kept).toBeGreaterThanOrEqual(1);
     expect(existsSync(join(w.blobDir, photo.blob_key))).toBe(true);
   }, 120_000);

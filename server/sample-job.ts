@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
-import type { StormReport } from "@rooftec/domain";
+import { FINDING_KINDS, INSPECTION_LINES, UPLOAD_STAGES, type FindingKind, type InspectionLine, type StormReport, type UploadStage } from "@rooftec/domain";
 import express from "express";
 import type pg from "pg";
 
@@ -86,54 +86,83 @@ export async function withRequester<T>(router: express.Router, cookie: string, f
   }
 }
 
-/** The four photo phases the database knows (db/migrations/005_photos.sql photo_stage). Anything else in a manifest is held, never guessed at. */
-export const PHOTO_PHASES = ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"] as const;
-export type PhotoPhase = (typeof PHOTO_PHASES)[number];
+/** The stages an upload may name, read from the app's own list (packages/domain/src/photos.ts): the four required stages and the inspection stage. Anything else in a manifest is held, never guessed at. */
+export const PHOTO_STAGES_ACCEPTED = Object.keys(UPLOAD_STAGES) as UploadStage[];
 export interface ManifestPhoto {
-  phase: PhotoPhase;
+  /** The app's upload stage (the manifest's `stage`). */
+  stage: UploadStage;
   shot: string;
-  slot: string;
-  /** Absolute path, always inside the renders folder. */
+  /** The photo-contract 7a group (side:front, roof-section:..., drone:...); the upload route has no field for it, so it is kept for the reader only. */
+  group: string;
+  description: string;
+  /** Days after the sample's first visit, or null when the manifest gives none. */
+  captureDay: number | null;
+  /** An inspection checklist line and an inspection finding kind the photo shows (packages/domain/src/inspection.ts keys), or null. */
+  inspectionLine: InspectionLine | null;
+  finding: FindingKind | null;
+  /** Absolute path, always inside the house folder. */
   path: string;
 }
 
+/** The fixed first visit of the sample job: a manifest's captureDay counts from here, so capture times do not move with the day Add is pressed. */
+export const SAMPLE_FIRST_VISIT = "2026-07-20T15:00:00.000Z";
+
 /**
- * The sample house's renders/manifest.json: a list (or {entries: [...]}) of {phase, shot, slot, file}, `file` relative to renders/. Returns null when
- * there is no manifest (the caller falls back to the folder's images), else the photos in the manifest's order and the problems found. An entry with a
- * phase the database does not have, a missing field or a file that is not an image inside renders/ is a problem and is left out: nothing is guessed.
+ * The sample house's renders/manifest.json: {photos: [...]} (or a bare list, or {entries: [...]}) of {stage, shot, group, description, inspectionLine,
+ * finding, file, captureDay}, `file` relative to the HOUSE folder (the folder that holds renders/). Returns null when there is no manifest (the caller
+ * falls back to the folder's images), else the photos in the manifest's order and the problems found. An entry with a stage the app does not have, a
+ * missing field or a file that is not an image inside the house folder is a problem and is left out: nothing is guessed.
  */
-export async function readPhotoManifest(rendersDir: string): Promise<{ photos: ManifestPhoto[]; problems: string[] } | null> {
+export async function readPhotoManifest(houseDir: string): Promise<{ photos: ManifestPhoto[]; problems: string[] } | null> {
   let text: string;
   try {
-    text = await readFile(join(rendersDir, "manifest.json"), "utf8");
+    text = await readFile(join(houseDir, "renders", "manifest.json"), "utf8");
   } catch {
     return null;
   }
-  return mapPhotoManifest(text, rendersDir);
+  return mapPhotoManifest(text, houseDir);
 }
 
-/** The manifest's text mapped to photos (paths inside `rendersDir`, which need not exist: the bundled house uses a virtual folder). */
-export function mapPhotoManifest(text: string, rendersDir: string): { photos: ManifestPhoto[]; problems: string[] } {
+/** The manifest's text mapped to photos (paths inside `houseDir`, which need not exist: the bundled house uses a virtual folder). */
+export function mapPhotoManifest(text: string, houseDir: string): { photos: ManifestPhoto[]; problems: string[] } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
     return { photos: [], problems: ["manifest_not_json"] };
   }
-  const list: unknown = Array.isArray(parsed) ? parsed : (parsed as { entries?: unknown } | null)?.entries;
+  const holder = (parsed ?? {}) as { photos?: unknown; entries?: unknown };
+  const list: unknown = Array.isArray(parsed) ? parsed : Array.isArray(holder.photos) ? holder.photos : holder.entries;
   if (!Array.isArray(list)) return { photos: [], problems: ["manifest_has_no_entries"] };
   const problems: string[] = [];
-  const root = resolve(rendersDir);
+  const root = resolve(houseDir);
   const photos: ManifestPhoto[] = [];
+  const text1 = (v: unknown) => (typeof v === "string" ? v : "");
   list.forEach((entry, i) => {
     const e = (entry ?? {}) as Record<string, unknown>;
-    const phase = e.phase;
-    if (typeof phase !== "string" || !(PHOTO_PHASES as readonly string[]).includes(phase)) return void problems.push(`entry_${i}_unknown_phase`);
+    // `stage` is the app's upload stage; `phase` (before, during, after) is only the manifest's own grouping, and is read as the stage only when `stage` is absent.
+    const stage = e.stage ?? e.phase;
+    if (typeof stage !== "string" || !PHOTO_STAGES_ACCEPTED.includes(stage as UploadStage)) return void problems.push(`entry_${i}_unknown_stage`);
     if (typeof e.file !== "string" || !/\.(png|jpe?g)$/i.test(e.file)) return void problems.push(`entry_${i}_file_is_not_an_image`);
     const path = resolve(root, e.file);
     const rel = relative(root, path);
-    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return void problems.push(`entry_${i}_file_outside_renders`);
-    photos.push({ phase: phase as PhotoPhase, shot: typeof e.shot === "string" ? e.shot : "", slot: typeof e.slot === "string" ? e.slot : "", path });
+    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return void problems.push(`entry_${i}_file_outside_house`);
+    const day = e.captureDay;
+    if (day !== undefined && day !== null && (typeof day !== "number" || !Number.isInteger(day) || day < 0 || day > 365)) return void problems.push(`entry_${i}_bad_capture_day`);
+    const line = e.inspectionLine ?? null;
+    if (line !== null && (typeof line !== "string" || !Object.hasOwn(INSPECTION_LINES, line))) return void problems.push(`entry_${i}_unknown_inspection_line`);
+    const finding = e.finding ?? null;
+    if (finding !== null && (typeof finding !== "string" || !Object.hasOwn(FINDING_KINDS, finding))) return void problems.push(`entry_${i}_unknown_finding`);
+    photos.push({
+      stage: stage as UploadStage,
+      shot: text1(e.shot),
+      group: text1(e.group),
+      description: text1(e.description),
+      captureDay: typeof day === "number" ? day : null,
+      inspectionLine: line as InspectionLine | null,
+      finding: finding as FindingKind | null,
+      path,
+    });
   });
   return { photos, problems };
 }
@@ -233,15 +262,17 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
 
   // d2. An inspection finding with the storm damage found (the inspection routes refuse once a quote is accepted, so it goes first). The finding has no
   // link field for a storm report, so the note names the sample storm in words.
+  const findingIds = new Map<string, string>();
   await attempt("inspection", async () => {
-    heldUnless(
+    const finding = heldUnless(
       await request("POST", `/api/projects/${projectId}/inspection/findings`, {
         idempotencyKey: `${SAMPLE_KEY}-finding`,
         kind: "pre_existing_damage",
         note: "Sample: hail damage on the south slope shingles, bruised and cracked, from the sample hail report of 2026-07-14 (1.25 in).",
       }),
       [201],
-    );
+    ).body.finding as { id: string };
+    findingIds.set("pre_existing_damage", finding.id);
     return null;
   });
 
@@ -277,22 +308,48 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
           return "added";
         });
 
-  // Photos: the house's manifest names each render and its phase; with no manifest every image in renders/ goes in as before_work.
+  // Photos: the house's manifest names each render, its upload stage and, where it shows one, an inspection line and finding; with no manifest every
+  // image under renders/ goes in as before_work. Only the fields the real upload route takes are sent (stage, section, capturedAt): it has no caption or group field.
   const manifest = house.manifest;
-  const photoList: Array<{ phase: PhotoPhase; name: string }> = manifest ? manifest.photos.map((p) => ({ phase: p.phase, name: p.path })) : house.renderNames.map((f) => ({ phase: "before_work" as const, name: f }));
+  const photoList: Array<{ name: string; photo: ManifestPhoto | null }> = manifest ? manifest.photos.map((p) => ({ name: p.path, photo: p })) : house.renderNames.map((f) => ({ name: f, photo: null }));
+  const uploaded: Array<{ id: string; photo: ManifestPhoto }> = [];
   if (photoList.length === 0) {
     if (manifest && manifest.problems.length > 0) steps.push({ step: "photos", result: "held", reason: manifest.problems[0]! });
     else steps.push({ step: "photos", result: "waiting_for_sample_house" });
   } else {
     await attempt("photos", async () => {
       let n = 0;
-      for (const photo of photoList) {
-        await uploadPhoto(request, projectId, sectionId, photo.name, await house.read(photo.name), photo.phase, now);
+      for (const { name, photo } of photoList) {
+        const capturedAt = photo?.captureDay != null ? new Date(Date.parse(SAMPLE_FIRST_VISIT) + photo.captureDay * 86_400_000) : photo ? new Date(SAMPLE_FIRST_VISIT) : now;
+        const id = await uploadPhoto(request, projectId, sectionId, name, await house.read(name), photo?.stage ?? "before_work", capturedAt);
+        if (photo) uploaded.push({ id, photo });
         n++;
       }
       return `added ${n}`;
     });
     if (manifest && manifest.problems.length > 0) steps.push({ step: "photos_skipped", result: "held", reason: manifest.problems.join(",") });
+  }
+
+  // e2. The photos that show an inspection line or finding are linked to it through the real inspection route (before the quote: it refuses once one is accepted).
+  const toLink = uploaded.filter((u) => u.photo.inspectionLine !== null || u.photo.finding !== null);
+  if (toLink.length > 0) {
+    await attempt("photo_links", async () => {
+      let n = 0;
+      for (const { id, photo } of toLink) {
+        const targets: Array<Record<string, string>> = [];
+        if (photo.inspectionLine !== null) targets.push({ line: photo.inspectionLine });
+        if (photo.finding !== null) {
+          const findingId = findingIds.get(photo.finding);
+          if (!findingId) throw new Held("held", "finding_not_recorded");
+          targets.push({ findingId });
+        }
+        for (const target of targets) {
+          heldUnless(await request("POST", `/api/projects/${projectId}/inspection/photos`, { photoId: id, target }), [201]);
+          n++;
+        }
+      }
+      return `added ${n}`;
+    });
   }
 
   // f. The quote: only what the app prices from the recorded rates (direct rate, cash); no price is entered and an unset value stays unknown.
@@ -424,14 +481,14 @@ function heldUnless(r: Reply, ok: readonly number[]): Reply {
 
 interface LoadedHouse {
   studio: Buffer | null;
-  /** Image names, sorted: the fallback when there is no manifest. Manifest photos are named by their path under the renders folder. */
+  /** Image paths under renders/ (subfolders too), sorted: the fallback when there is no manifest. Manifest photos are named by their path inside the house folder. */
   renderNames: string[];
   manifest: { photos: ManifestPhoto[]; problems: string[] } | null;
   /** The bytes of a render, by a name from renderNames or a manifest photo's path. */
   read: (name: string) => Promise<Buffer>;
 }
 
-const VIRTUAL_RENDERS = "/bundled-sample-house/renders";
+const VIRTUAL_HOUSE = "/bundled-sample-house";
 
 /** The house from a folder (the test seam and the command's --source-dir) or, with no folder, from the files bundled into the server build. */
 async function loadHouse(source: string | null): Promise<LoadedHouse> {
@@ -440,10 +497,10 @@ async function loadHouse(source: string | null): Promise<LoadedHouse> {
     const byName = new Map(bundled.renders.map((r) => [r.name, r.bytes]));
     return {
       studio: bundled.studioFile ? Buffer.from(bundled.studioFile.text, "utf8") : null,
-      renderNames: bundled.renders.map((r) => join(VIRTUAL_RENDERS, r.name)),
-      manifest: bundled.manifestText === null ? null : mapPhotoManifest(bundled.manifestText, VIRTUAL_RENDERS),
+      renderNames: bundled.renders.map((r) => join(VIRTUAL_HOUSE, r.name)),
+      manifest: bundled.manifestText === null ? null : mapPhotoManifest(bundled.manifestText, VIRTUAL_HOUSE),
       read: async (name) => {
-        const bytes = byName.get(relative(VIRTUAL_RENDERS, name));
+        const bytes = byName.get(relative(VIRTUAL_HOUSE, name));
         if (!bytes) throw new Held("held", "manifest_names_a_missing_render");
         return bytes;
       },
@@ -451,11 +508,11 @@ async function loadHouse(source: string | null): Promise<LoadedHouse> {
   }
   const dir = resolve(source);
   const studioFiles = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".rooftec.json")).sort();
-  const renderFiles = (await readdir(join(dir, "renders")).catch(() => [] as string[])).filter((f) => /\.(png|jpe?g)$/i.test(f)).sort();
+  const renderFiles = (await readdir(join(dir, "renders"), { recursive: true }).catch(() => [] as string[])).filter((f) => /\.(png|jpe?g)$/i.test(f)).sort();
   return {
     studio: studioFiles.length ? await readFile(join(dir, studioFiles[0]!)) : null,
     renderNames: renderFiles.map((f) => join(dir, "renders", f)),
-    manifest: await readPhotoManifest(join(dir, "renders")),
+    manifest: await readPhotoManifest(dir),
     read: async (name) => {
       try {
         return await readFile(name);
@@ -467,20 +524,20 @@ async function loadHouse(source: string | null): Promise<LoadedHouse> {
 }
 
 /** One render through the real photo routes: the record, then the bytes (chunks on disk, the signed link and confirm on S3). */
-async function uploadPhoto(request: Requester, projectId: string, sectionId: string | null, file: string, bytes: Buffer, stage: PhotoPhase, now: Date): Promise<void> {
+async function uploadPhoto(request: Requester, projectId: string, sectionId: string | null, file: string, bytes: Buffer, stage: UploadStage, capturedAt: Date): Promise<string> {
   const mime = /\.png$/i.test(file) ? "image/png" : "image/jpeg";
   const sha256 = sha256Of(bytes);
   const id = randomUUID();
   const made = heldUnless(
-    await request("POST", "/api/photos", { id, projectId, ...(sectionId ? { sectionId } : {}), stage, mime, sizeBytes: bytes.length, sha256, capturedAt: now.toISOString() }),
+    await request("POST", "/api/photos", { id, projectId, ...(sectionId ? { sectionId } : {}), stage, mime, sizeBytes: bytes.length, sha256, capturedAt: capturedAt.toISOString() }),
     [200, 201],
   ).body as { photo: { state: string }; upload?: { url: string; headers: Record<string, string> } };
-  if (made.photo.state === "synced") return;
+  if (made.photo.state === "synced") return id;
   if (made.upload) {
     const put = await fetch(made.upload.url, { method: "PUT", headers: made.upload.headers, body: new Uint8Array(bytes) });
     if (!put.ok && put.status !== 412) throw new Held("held", `upload_link_${put.status}`);
     heldUnless(await request("POST", `/api/photos/${id}/confirm`, {}), [200]);
-    return;
+    return id;
   }
   const CHUNK = 4 * 1024 * 1024;
   for (let start = 0; start < bytes.length; start += CHUNK) {
@@ -490,6 +547,7 @@ async function uploadPhoto(request: Requester, projectId: string, sectionId: str
       [200],
     );
   }
+  return id;
 }
 
 // ---------- Remove ----------

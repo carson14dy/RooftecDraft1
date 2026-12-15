@@ -61,7 +61,11 @@ Carson, 2026-12-15: "I want you to create a sample house in blender using cycles
 ### Sample 1's house wired in (2026-12-15)
 - **Default house.** Add uses sample 1's `fixtures/sample-missoula/house/` by default. It is bundled into the server build by `server/sample-house-files.ts`; `.dockerignore` lets only that folder into the build stage, and the Dockerfile is unchanged.
 - **Measurements.** They come from the studio confirm (measured).
-- **Photos.** The 8 renders go through the photo upload as "before work" until sample 1 adds `renders/manifest.json`.
+- **Photos.** Add follows sample 1's `renders/manifest.json` (sample 1 part 2) and uploads its 57 photos through the real upload, each in its stage:
+  - before work 9, inspection 15, decking repairs 5, underlayment and flashing 5, finished and cleanup 23;
+  - `captureDay` becomes `capturedAt` from a fixed first visit, 2026-07-20.
+  - 16 photos are linked to the sample inspection: 10 to checklist lines and 6 to its hail-damage finding.
+  - The upload route takes no caption or group, so the manifest's description and group are not sent.
 - **Quote.** It stays a draft held as `total_unknown`: the house leaves ice and water barrier, vents, nails and deck repair unknown (open-items "Sample 2", line 17).
 
 ### Waiting

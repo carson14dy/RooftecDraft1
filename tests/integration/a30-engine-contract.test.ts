@@ -161,6 +161,20 @@ describe.skipIf(!hasDatabase)("A30: the engine contract for the Measure screen",
     });
   });
 
+  describe("locked: how each pinned area was measured (sample 4)", () => {
+    it("names the pinned roof area's method (a typed report total), and footprint for a section pinned by its plan area only", async () => {
+      const spec = oneSection("1500", "6");
+      spec.sections[0] = { ...spec.sections[0]!, roofLabel: "entered" };
+      spec.sections.push({ id: "B", structureId: "h", name: "B plan", system: "asphalt_shingle", stories: 1, layers: 1, pitch: "5", plan: { sqFt: "800" } });
+      const job = await buildRoof(w, sales, "57 Contract Method Ave", spec);
+      const v = await prepared(w, sales, job.projectId, { pricing: CASH });
+      await approved(w, w.ownerA, v.version.id);
+      expect((await accept(w, w.ownerA, v.version.id)).status).toBe(200);
+      const byName = Object.fromEntries(((await view(w.ownerA, job)).locked.sections as Array<{ name: string; method: string | null }>).map((s) => [s.name, s.method]));
+      expect(byName).toEqual({ "A main": "typed_report_total", "B plan": "footprint" });
+    });
+  });
+
   describe("locked: a rate change after acceptance", () => {
     it("leaves the card's prices, squares, pitch and total as they were when a rate the pricing reads changes and a section is re-measured", async () => {
       const job = await buildRoof(w, sales, "56 Contract Rate Ave", oneSection("1900", "6"));

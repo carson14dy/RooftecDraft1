@@ -8,6 +8,7 @@ import express from "express";
 import type pg from "pg";
 
 import { HttpError } from "./authorize";
+import { bundledSampleHouse } from "./sample-house-files";
 import type { BlobStore } from "./blob";
 import { withTenant } from "./db";
 import { upsertReports } from "./storm/import";
@@ -38,12 +39,13 @@ export interface StepResult {
   reason?: string;
 }
 
+/** Where the house lives in the repository; the default house is the copy bundled into the server build (server/sample-house-files.ts). */
 export const SAMPLE_HOUSE_DIR = "fixtures/sample-missoula/house";
-let houseDir: string = SAMPLE_HOUSE_DIR;
-/** Tests only: where the sample house's files are (the settings button and the command take no path from a request). Refused under NODE_ENV=production. Pass null to restore. */
+let houseDir: string | null = null;
+/** Tests only: a folder to read the sample house from instead of the bundled one (the settings button and the command take no path from a request). Refused under NODE_ENV=production. Pass null to restore. */
 export function setSampleHouseDir(dir: string | null): void {
   if (process.env.NODE_ENV === "production") throw new Error("the sample house directory is a test seam and is refused under NODE_ENV=production (sample 2)");
-  houseDir = dir ?? SAMPLE_HOUSE_DIR;
+  houseDir = dir;
 }
 export const SAMPLE_ADDRESS = { addressLine: "409 Woodford St", city: "Missoula", state: "MT", postalCode: "59801", lat: 46.861041, lng: -114.002366 } as const;
 const STUDIO_MEDIA_TYPE = "application/vnd.rooftec-studio+json";
@@ -107,6 +109,11 @@ export async function readPhotoManifest(rendersDir: string): Promise<{ photos: M
   } catch {
     return null;
   }
+  return mapPhotoManifest(text, rendersDir);
+}
+
+/** The manifest's text mapped to photos (paths inside `rendersDir`, which need not exist: the bundled house uses a virtual folder). */
+export function mapPhotoManifest(text: string, rendersDir: string): { photos: ManifestPhoto[]; problems: string[] } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -140,7 +147,7 @@ const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 const reasonOf = (r: Reply): string => (r.body && typeof r.body === "object" && typeof r.body.error === "string" ? r.body.error : `http_${r.status}`);
 
 export interface AddOptions {
-  /** Where the sample house's studio file and renders are (default fixtures/sample-missoula/house); only the command passes one. */
+  /** A folder to read the sample house from (the command's --source-dir); the default is the house bundled into the server build. */
   sourceDir?: string;
   /** The owner's pool, for the storm report only. Null: that step is held. */
   ownerPool?: pg.Pool | null;
@@ -239,16 +246,14 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   });
 
   // e. The house: measurements from the studio file, photos from the renders.
-  const dir = resolve(options.sourceDir ?? houseDir);
-  const studioFiles = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".rooftec.json")).sort();
-  const renderFiles = (await readdir(join(dir, "renders")).catch(() => [] as string[])).filter((f) => /\.(png|jpe?g)$/i.test(f)).sort();
+  const house = await loadHouse(options.sourceDir ?? houseDir);
 
   let sectionId: string | null = null;
   const measured =
-    studioFiles.length === 0
+    house.studio === null
       ? (steps.push({ step: "measurements", result: "waiting_for_sample_house" }), false)
       : await attempt("measurements", async () => {
-          const bytes = await readFile(join(dir, studioFiles[0]!));
+          const bytes = house.studio!;
           const studio = { "content-type": STUDIO_MEDIA_TYPE };
           const base = `/api/projects/${projectId}/studio-imports`;
           const preview = heldUnless(await request("POST", `${base}/preview`, bytes, studio), [200]).body;
@@ -273,8 +278,8 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
         });
 
   // Photos: the house's manifest names each render and its phase; with no manifest every image in renders/ goes in as before_work.
-  const manifest = await readPhotoManifest(join(dir, "renders"));
-  const photoList: Array<{ phase: PhotoPhase; path: string }> = manifest ? manifest.photos : renderFiles.map((f) => ({ phase: "before_work" as const, path: join(dir, "renders", f) }));
+  const manifest = house.manifest;
+  const photoList: Array<{ phase: PhotoPhase; name: string }> = manifest ? manifest.photos.map((p) => ({ phase: p.phase, name: p.path })) : house.renderNames.map((f) => ({ phase: "before_work" as const, name: f }));
   if (photoList.length === 0) {
     if (manifest && manifest.problems.length > 0) steps.push({ step: "photos", result: "held", reason: manifest.problems[0]! });
     else steps.push({ step: "photos", result: "waiting_for_sample_house" });
@@ -282,7 +287,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     await attempt("photos", async () => {
       let n = 0;
       for (const photo of photoList) {
-        await uploadPhoto(request, projectId, sectionId, photo.path, photo.phase, now);
+        await uploadPhoto(request, projectId, sectionId, photo.name, await house.read(photo.name), photo.phase, now);
         n++;
       }
       return `added ${n}`;
@@ -417,9 +422,52 @@ function heldUnless(r: Reply, ok: readonly number[]): Reply {
   return r;
 }
 
+interface LoadedHouse {
+  studio: Buffer | null;
+  /** Image names, sorted: the fallback when there is no manifest. Manifest photos are named by their path under the renders folder. */
+  renderNames: string[];
+  manifest: { photos: ManifestPhoto[]; problems: string[] } | null;
+  /** The bytes of a render, by a name from renderNames or a manifest photo's path. */
+  read: (name: string) => Promise<Buffer>;
+}
+
+const VIRTUAL_RENDERS = "/bundled-sample-house/renders";
+
+/** The house from a folder (the test seam and the command's --source-dir) or, with no folder, from the files bundled into the server build. */
+async function loadHouse(source: string | null): Promise<LoadedHouse> {
+  if (source === null) {
+    const bundled = bundledSampleHouse();
+    const byName = new Map(bundled.renders.map((r) => [r.name, r.bytes]));
+    return {
+      studio: bundled.studioFile ? Buffer.from(bundled.studioFile.text, "utf8") : null,
+      renderNames: bundled.renders.map((r) => join(VIRTUAL_RENDERS, r.name)),
+      manifest: bundled.manifestText === null ? null : mapPhotoManifest(bundled.manifestText, VIRTUAL_RENDERS),
+      read: async (name) => {
+        const bytes = byName.get(relative(VIRTUAL_RENDERS, name));
+        if (!bytes) throw new Held("held", "manifest_names_a_missing_render");
+        return bytes;
+      },
+    };
+  }
+  const dir = resolve(source);
+  const studioFiles = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".rooftec.json")).sort();
+  const renderFiles = (await readdir(join(dir, "renders")).catch(() => [] as string[])).filter((f) => /\.(png|jpe?g)$/i.test(f)).sort();
+  return {
+    studio: studioFiles.length ? await readFile(join(dir, studioFiles[0]!)) : null,
+    renderNames: renderFiles.map((f) => join(dir, "renders", f)),
+    manifest: await readPhotoManifest(join(dir, "renders")),
+    read: async (name) => {
+      try {
+        return await readFile(name);
+      } catch {
+        throw new Held("held", "manifest_names_a_missing_render");
+      }
+    },
+  };
+}
+
 /** One render through the real photo routes: the record, then the bytes (chunks on disk, the signed link and confirm on S3). */
-async function uploadPhoto(request: Requester, projectId: string, sectionId: string | null, file: string, stage: PhotoPhase, now: Date): Promise<void> {
-  const bytes = await readFile(file);
+async function uploadPhoto(request: Requester, projectId: string, sectionId: string | null, file: string, bytes: Buffer, stage: PhotoPhase, now: Date): Promise<void> {
   const mime = /\.png$/i.test(file) ? "image/png" : "image/jpeg";
   const sha256 = sha256Of(bytes);
   const id = randomUUID();

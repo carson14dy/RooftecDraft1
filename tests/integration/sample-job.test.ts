@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,10 @@ import { syntheticFull } from "./quote-helpers";
 const MISSOULA = { name: "Missoula, MT", state: "MT", timeZone: "America/Denver", centre: { lon: -113.994, lat: 46.872 }, zoom: 11.5, bbox: [-114.75, 45.95, -113.65, 48.45] };
 const MEDIA = "application/vnd.rooftec-studio+json";
 const V1 = readFileSync(new URL("../../fixtures/studio/synthetic-v1.rooftec.json", import.meta.url));
+const HOUSE_DIR = new URL("../../fixtures/sample-missoula/house/", import.meta.url);
+/** The sample house's own studio file: the default Add imports these bytes, so a real job holding the same file shares the one stored file. */
+const HOUSE_STUDIO = readFileSync(new URL("sample-house.rooftec.json", HOUSE_DIR));
+const FRONT_RENDER = readFileSync(new URL("renders/front-3q.jpg", HOUSE_DIR));
 
 /** A PNG-looking file: the signature, then unique bytes (the photo route checks the type from the first bytes). */
 const png = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(64)]);
@@ -54,7 +58,6 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     // The manifest names the render and its phase; an image it does not list is not uploaded (the manifest replaces globbing renders/).
     writeFileSync(join(house, "renders", "unlisted.png"), png());
     writeFileSync(join(house, "renders", "manifest.json"), JSON.stringify([{ phase: "finished_cleanup", shot: "front", slot: "a", file: "front.png" }]));
-    setSampleHouseDir(house);
     w = await createWorld({ engineSettings: syntheticFull("sample") });
     rt = await runtimeOn(w, { engineSettings: syntheticFull("sample"), ownerPool: w.pool });
   }, 240_000);
@@ -93,7 +96,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     // A real approved job, a real job in Missoula that holds the same studio file, and the Owner's default task list (the first task makes one).
     real = await approvedProject(w, true);
     realMissoula = await newProject(w, owner(), "1 Real Rd", { state: "MT", lat: 46.87, lng: -113.99 });
-    const saved = await w.send(owner(), "POST", `/api/projects/${realMissoula.projectId}/studio-imports`, V1, { "content-type": MEDIA });
+    const saved = await w.send(owner(), "POST", `/api/projects/${realMissoula.projectId}/studio-imports`, HOUSE_STUDIO, { "content-type": MEDIA });
     expect(saved.status, JSON.stringify(saved.body)).toBe(201);
     sharedKey = (await q("select blob_key from studio_import where project_id = $1", [realMissoula.projectId]))[0].blob_key;
     expect((await api(owner(), "POST", "/api/tools/tasks", { idempotencyKey: "real-task-0001", title: "A real task" })).status).toBe(201);
@@ -116,8 +119,11 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     const got = Object.fromEntries(steps.map((s) => [s.step, s]));
     expect(got.project?.result).toBe("added");
     expect(got.measurements?.result, JSON.stringify(steps)).toBe("added");
-    expect(got.photos?.result, JSON.stringify(steps)).toBe("added 1");
-    expect(got.quote?.result, JSON.stringify(steps)).toBe("added, approved");
+    // The default house is the one bundled into the server build: 8 renders, no manifest, so each goes in as before_work.
+    expect(got.photos?.result, JSON.stringify(steps)).toBe("added 8");
+    // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown and the app refuses to
+    // approve it: the version stays a draft, the step is held with the app's own reason, and no price is invented.
+    expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "total_unknown" });
     // Montana's agreement rules are unset, so the real preview route refuses.
     expect(got.agreement).toMatchObject({ result: "held", reason: "rule_set_unknown" });
     // The steps a Missoula job can reach, each through the real route; everything past the agreement is held with the agreement's own reason.
@@ -141,8 +147,12 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
 
     // A measured measurement exists, and the quote is approved.
     expect((await q("select count(*)::int as n from measurement where project_id = $1 and label = 'measured'", [p.id]))[0].n).toBeGreaterThan(0);
-    expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["approved"]);
-    expect((await q("select stage, state from photo where project_id = $1", [p.id]))).toEqual([{ stage: "finished_cleanup", state: "synced" }]);
+    expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["draft"]);
+    expect((await q("select stage, state from photo where project_id = $1", [p.id]))).toEqual(Array(8).fill({ stage: "before_work", state: "synced" }));
+    const quoted = (await q("select total_cents, total_unknown_reason from estimate_version where project_id = $1", [p.id]))[0];
+    expect(quoted.total_cents, JSON.stringify(quoted)).toBeNull();
+    expect(typeof quoted.total_unknown_reason).toBe("string");
+    console.log("SAMPLE QUOTE", JSON.stringify(quoted));
     // The job number sequence of the real jobs is untouched, and no real record is a sample.
     expect((await q("select count(*)::int as n from project where sample")) [0].n).toBe(1);
     expect((await q("select last_number from job_counter where company_id = $1", [w.companyA]))[0].last_number).toBeLessThan(90001);
@@ -166,6 +176,14 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
   });
 
   it("refuses every send for the sample job with 409 sample_no_send, where the same call works on a real job", async () => {
+    // The real house's quote cannot be approved (its total is unknown), and a send needs an approved version: this test uses the folder house (approved quote).
+    expect((await api(owner(), "DELETE", "/api/sample-job")).status).toBe(200);
+    setSampleHouseDir(house);
+    try {
+      expect((await api(owner(), "POST", "/api/sample-job")).status).toBe(201);
+    } finally {
+      setSampleHouseDir(null);
+    }
     const p = await sampleProject();
     const version = (await q("select id from estimate_version where project_id = $1", [p.id]))[0].id as string;
     const contact = (await q("select id from project_contact where project_id = $1", [p.id]))[0].id;
@@ -184,33 +202,54 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     await w.pool.query("update contact_point set consent_text = false where id = $1", [samplePhone]);
     // A signed link is only made when a delivery is handed off; no delivery can exist for the sample job, so no route reaches the link guard (migration 310's own test covers it).
     expect((await q("select count(*)::int as n from signed_link where project_id = $1", [p.id]))[0].n).toBe(0);
+    // Back to the default house for the tests that follow.
+    expect((await api(owner(), "DELETE", "/api/sample-job")).status).toBe(200);
+    expect((await api(owner(), "POST", "/api/sample-job")).status).toBe(201);
+    auditBefore += 2; // the two Removes of this test each leave their one sample_job audit row
   }, 120_000);
 
   it("removes the sample job and nothing else: every table's rows as before, the audit trail one row longer, the shared file kept", async () => {
     const p = await sampleProject();
-    const photoKey = (await q("select blob_key from photo where project_id = $1", [p.id]))[0].blob_key;
+    const photoKeys = (await q("select blob_key from photo where project_id = $1", [p.id])).map((r) => r.blob_key as string);
+    expect(new Set(photoKeys).size).toBe(8);
     const studioKey = (await q("select blob_key from studio_import where project_id = $1", [p.id]))[0].blob_key;
     // The sample's studio file is the same bytes as the real Missoula job's, in the same area: one file, still named by the real row.
     expect(studioKey).toBe(sharedKey);
-    expect(existsSync(join(w.blobDir, photoKey))).toBe(true);
+    for (const k of photoKeys) expect(existsSync(join(w.blobDir, k))).toBe(true);
     expect(existsSync(join(w.blobDir, sharedKey))).toBe(true);
     const audit = await auditCount();
     const gone = await api(owner(), "DELETE", "/api/sample-job");
     expect(gone.status, JSON.stringify(gone.body)).toBe(200);
     expect(gone.body.status).toBe("removed");
-    expect(gone.body.files).toMatchObject({ deleted: 1, kept: 1, failed: [] });
-    expect(existsSync(join(w.blobDir, photoKey))).toBe(false);
+    expect(gone.body.files).toMatchObject({ deleted: 8, kept: 1, failed: [] });
+    for (const k of photoKeys) expect(existsSync(join(w.blobDir, k))).toBe(false);
     expect(existsSync(join(w.blobDir, sharedKey))).toBe(true);
     const after = await snapshot();
     const drift = differing(before, after);
     expect(drift, JSON.stringify(Object.fromEntries(drift.map((t) => [t, [before[t], after[t]]])))).toEqual([]);
     expect(await auditCount()).toBeLessThan(audit);
     expect(await auditCount()).toBe(auditBefore + 1);
-    expect((await q("select count(*)::int as n from audit_event where table_name = 'sample_job'"))[0].n).toBe(1);
+    // one per Remove: this one and the two of the folder-house send test
+    expect((await q("select count(*)::int as n from audit_event where table_name = 'sample_job'"))[0].n).toBe(3);
     expect((await api(owner(), "GET", "/api/sample-job")).body).toMatchObject({ present: false });
     expect((await q("select count(*)::int as n from storm_report where sample"))[0].n).toBe(0);
     // Nothing is left to remove.
     expect((await api(owner(), "DELETE", "/api/sample-job")).body.status).toBe("nothing_to_remove");
+  }, 120_000);
+
+  it("reads the house from a folder when one is given (the test seam), and Remove clears it", async () => {
+    setSampleHouseDir(house);
+    try {
+      const added = await api(owner(), "POST", "/api/sample-job");
+      expect(added.status, JSON.stringify(added.body)).toBe(201);
+      const got = Object.fromEntries((added.body.steps as Array<{ step: string; result: string }>).map((x) => [x.step, x]));
+      expect(got.photos?.result).toBe("added 1");
+      const p = await sampleProject();
+      expect(await q("select stage from photo where project_id = $1", [p.id])).toEqual([{ stage: "finished_cleanup" }]);
+      expect((await api(owner(), "DELETE", "/api/sample-job")).body.status).toBe("removed");
+    } finally {
+      setSampleHouseDir(null);
+    }
   }, 120_000);
 
   describe("the command (cli sample-add, sample-remove)", () => {
@@ -222,7 +261,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
       // The runtime of the world has no owner pool for the storm step: the command passes its own.
       const added = (await run("add")) as { status: string; projectId: string; steps: Array<{ step: string; result: string }> };
       expect(added.status).toBe("added");
-      expect(added.steps.find((s) => s.step === "quote")?.result).toBe("added, approved");
+      expect(added.steps.find((s) => s.step === "quote")).toMatchObject({ result: "held", reason: "total_unknown" });
       expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(1);
       expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
       expect(((await run("add")) as { status: string }).status).toBe("already_added");
@@ -244,15 +283,15 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
   it("keeps a real file that shares the sample photo's bytes, whichever table names it", async () => {
     expect((await api(owner(), "POST", "/api/sample-job")).status).toBe(201);
     const sample = await sampleProject();
-    const photo = (await q("select blob_key, sha256 from photo where project_id = $1", [sample.id]))[0] as { blob_key: string; sha256: string };
+    const photo = (await q("select blob_key, sha256 from photo where project_id = $1 and sha256 = $2", [sample.id, createHash("sha256").update(FRONT_RENDER).digest("hex")]))[0] as { blob_key: string; sha256: string };
     expect(existsSync(join(w.blobDir, photo.blob_key))).toBe(true);
     // A real job_document on a real job, through the file route, with the same bytes: the same content-addressed file.
-    const up = await w.send(owner(), "POST", `/api/projects/${realMissoula.projectId}/job-documents`, readFileSync(join(house, "renders", "front.png")), { "content-type": "image/png", "x-rooftec-idempotency-key": `real-doc-${randomBytes(6).toString("hex")}`, "x-rooftec-kind": "return_photo" });
+    const up = await w.send(owner(), "POST", `/api/projects/${realMissoula.projectId}/job-documents`, FRONT_RENDER, { "content-type": "image/jpeg", "x-rooftec-idempotency-key": `real-doc-${randomBytes(6).toString("hex")}`, "x-rooftec-kind": "return_photo" });
     expect(up.status, JSON.stringify(up.body)).toBe(201);
     expect((await q("select blob_key from job_document where project_id = $1", [realMissoula.projectId]))[0].blob_key).toBe(photo.blob_key);
     const gone = await api(owner(), "DELETE", "/api/sample-job");
     expect(gone.status, JSON.stringify(gone.body)).toBe(200);
-    expect(gone.body.files).toMatchObject({ deleted: 0, failed: [] });
+    expect(gone.body.files).toMatchObject({ deleted: 7, failed: [] });
     expect(gone.body.files.kept).toBeGreaterThanOrEqual(1);
     expect(existsSync(join(w.blobDir, photo.blob_key))).toBe(true);
   }, 120_000);

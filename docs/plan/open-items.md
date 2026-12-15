@@ -733,3 +733,7 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - Delivery drafts, payment receipts, the change order, permits, schedule, completion, warranty and closeout papers work for a sample job; `tests/integration/sample-walk.test.ts` walks them on a South Dakota test company.
     - Open for Carson: let an in-person hand-over through for a sample job (it sends nothing outward), or keep the stop. Kept for now.
 16. **The review request has no draft state.** Its insert records who it was handed to, so for a sample job it is held as "nothing leaves the app".
+17. **The sample quote stays a draft (2026-12-15).**
+    - With sample 1's house, the quote's total is unknown: the house file leaves ice and water barrier, vents, nails and deck repair unknown. So the version is held as `total_unknown` and never approved; unknown is not zero.
+    - To show an approved quote, the house file needs those quantities (sample 1's lane), or Carson enters them on the sample's Measure tab.
+    - The house's files ride inside the server build (`server/sample-house-files.ts`), and `.dockerignore` lets only `fixtures/sample-missoula/house/` into the build stage. Docker was not run here.

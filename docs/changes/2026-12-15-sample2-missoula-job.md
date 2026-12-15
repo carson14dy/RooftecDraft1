@@ -58,6 +58,12 @@ Carson, 2026-12-15: "I want you to create a sample house in blender using cycles
 - **Photos.** They follow sample 1's `renders/manifest.json` (phase, shot, slot, file) into the four photo phases.
 - **Walk test.** `tests/integration/sample-walk.test.ts` walks a sample-tagged job on a South Dakota test company (a test vehicle, never sample data) through payment schedule, deposit, receipts, change order, schedule, work day, permit, completion, warranty and closeout papers. A sample job's in-person signature and execute stay refused by the guard (open-items "Sample 2", line 15).
 
+### Sample 1's house wired in (2026-12-15)
+- **Default house.** Add uses sample 1's `fixtures/sample-missoula/house/` by default. It is bundled into the server build by `server/sample-house-files.ts`; `.dockerignore` lets only that folder into the build stage, and the Dockerfile is unchanged.
+- **Measurements.** They come from the studio confirm (measured).
+- **Photos.** The 8 renders go through the photo upload as "before work" until sample 1 adds `renders/manifest.json`.
+- **Quote.** It stays a draft held as `total_unknown`: the house leaves ice and water barrier, vents, nails and deck repair unknown (open-items "Sample 2", line 17).
+
 ### Waiting
 - **Sample 1's house** (`fixtures/sample-missoula/house/*.rooftec.json` and its renders). Until it is in the repository, Add answers `waiting_for_sample_house` for measurements and photos, and the quote waits for measurements.
 - The tests run the full chain with `fixtures/studio/synthetic-v1.rooftec.json` as a test-only stand-in.

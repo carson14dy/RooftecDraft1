@@ -50,7 +50,9 @@ export function LateCancellation({ page, insurerNone, onInsurer, onDone, online 
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  if (!a || !page.can.manage || a.state !== "executed") return null;
+  // History stays on the page after a release cancels the agreement (read only); decisions are taken on an executed agreement only.
+  if (!a || !page.can.manage || (a.state !== "executed" && a.state !== "cancelled")) return null;
+  const live = a.state === "executed";
   const requests = a.cancellationRequests;
   const question = insurerQuestionShown(a);
   if (requests.length === 0 && !question) return null;
@@ -95,18 +97,18 @@ export function LateCancellation({ page, insurerNone, onInsurer, onDone, online 
       {requests.length > 0 ? (
         <section className="kit-panel" aria-label={t("Late cancellation request")}>
           <h2 className="kit-p">{t("Late cancellation request")}</h2>
-          <p className="kit-p" role="note">
+          {live ? <p className="kit-p" role="note">
             {t("The agreement stays executed until the Owner releases the customer. The costs kept are a record only: the refund owed is still worked out as before, pending counsel.")}
-          </p>
+          </p> : null}
           {requests.map((r) => {
             const last = r.decisions.at(-1);
-            const decidable = !r.decisions.some((d) => d.decision === "release");
+            const decidable = live && !r.decisions.some((d) => d.decision === "release");
             return (
               <div key={r.id} role="group" aria-label={tp("Late cancellation request sent {1}", r.sentAt ?? "")} className="kit-p">
                 <p className="kit-p">{tp("Sent {1}, received {2}, {3}.", r.sentAt ?? t("not stated"), r.receivedAt ?? t("not stated"), HOWS[r.method] ?? r.method)}</p>
                 <p className="kit-p">{WHY[r.why] ?? r.why}</p>
                 {r.note ? <p className="kit-p">{r.note}</p> : null}
-                {r.decisions.length === 0 ? <p className="kit-p">{t("Waiting for the Owner’s decision")}</p> : null}
+                {live && r.decisions.length === 0 ? <p className="kit-p">{t("Waiting for the Owner’s decision")}</p> : null}
                 {r.decisions.map((d, i) => (
                   <p className="kit-p" key={i}>
                     {decisionText(d)}

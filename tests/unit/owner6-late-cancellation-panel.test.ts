@@ -67,10 +67,22 @@ describe("owner6 panel: the requests", () => {
     const none = html(agreement({ cancellationRequests: [request({ decisions: [decision()] })] }));
     expect(none).toContain("Released: documented costs kept not stated");
   });
-  it("shows nothing to a person who cannot manage, on an agreement that is not executed, or with nothing to show", () => {
+  it("shows nothing to a person who cannot manage, on an agreement neither executed nor cancelled, or with nothing to show", () => {
     expect(html(agreement({ cancellationRequests: [request()] }), false)).toBe("");
-    expect(html(agreement({ state: "cancelled", cancellationRequests: [request()] }))).toBe("");
+    expect(html(agreement({ state: "voided", cancellationRequests: [request()] }))).toBe("");
     expect(html(agreement())).toBe("");
+    expect(html(agreement({ state: "cancelled" }))).toBe("");
+  });
+  it("keeps the history on a cancelled agreement, read only: the decisions with the costs kept, no action, no waiting line", () => {
+    const after = html(agreement({ state: "cancelled", cancellationRequests: [request({ decisions: [decision({ decision: "hold", costsKeptCents: null }), decision({ costsKeptCents: "125000" })] })] }));
+    expect(after).toContain("Late cancellation request");
+    expect(after).toContain("Held to the contract");
+    expect(after).toContain("Released: documented costs kept $1,250.00");
+    expect(after).not.toContain("Release the customer…");
+    expect(after).not.toContain("Hold to the contract</button>");
+    expect(after).not.toContain("The agreement stays executed");
+    const orphan = html(agreement({ state: "cancelled", cancellationRequests: [request()] }));
+    expect(orphan).not.toContain("Waiting for the Owner");
   });
 });
 

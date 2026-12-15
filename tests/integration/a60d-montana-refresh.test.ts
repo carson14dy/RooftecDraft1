@@ -313,4 +313,32 @@ describe.skipIf(!hasDatabase)("A60d: the storm walk list by region", () => {
     expect(mt.get("mt")!.parts[1]).toMatchObject({ points: null });
     expect(mt.has("sf")).toBe(false);
   });
+
+  it("one building outside every data_region box does not unscope the reads: another region's Roof permit at the same address never dates a Sioux Falls building", async () => {
+    // 44.5 N lies outside every region's box (Sioux Falls' tops out at 43.75, Missoula's is 1,000 km west), yet the building is Sioux Falls' by its region_key.
+    const FAR_AT = { lat: 44.5, lng: -96.73 };
+    await building("far", FAR_AT, SF, "100 Walk Ave", 7002);
+    await report(FAR_AT);
+    expect((await w.pool.query("select city_regions_at($1, $2) as r", [FAR_AT.lng + 0.0008, FAR_AT.lat + 0.0004])).rows[0].r).toBeNull();
+    // A finished Roof permit in the Missoula store at the same address, no point: it would date the roof if the permit read were unscoped.
+    await w.pool.query(
+      `insert into city_permit (region_key, object_id, permit_number, permit_type, work_class, status, address, issued_ms, finalized_ms, raw, data_as_of, source_line)
+       values ($1, 990101, 'SYN-WALK-MT-ROOF', 'Residential Building', 'Reshingle', 'Finaled', '100 Walk Ave', 1704067200000, 1704110400000, '{}', current_date, 'synthetic line')`, [MT]);
+    const sf = await list(SF);
+    expect(sf.has("far")).toBe(true);
+    expect(sf.get("sf")).toMatchObject({ score: 63 });
+    expect(sf.get("sf")!.parts[1]!.label).toBe("no City roof record since 2015");
+    expect(sf.get("far")).toMatchObject({ score: 63 });
+    expect(sf.get("far")!.parts[1]!.label).toBe("no City roof record since 2015");
+  });
+
+  it("the drawer of a building outside every box reads its own region's permits only", async () => {
+    const r = await w.request(w.ownerA, "GET", `/api/maps/buildings/${ids.far}/drawer`);
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(r.body)).not.toContain("SYN-WALK-MT-ROOF");
+    // The same address read by the Missoula building, in the Missoula region, does find that permit.
+    const mt = await w.request(w.ownerA, "GET", `/api/maps/buildings/${ids.mt}/drawer`);
+    expect(mt.status).toBe(200);
+    expect(JSON.stringify(mt.body)).toContain("SYN-WALK-MT-ROOF");
+  });
 });

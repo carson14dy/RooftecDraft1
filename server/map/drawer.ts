@@ -199,8 +199,12 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
     `select ${TIER_COLS[tier]} from ${PARCEL_VIEW[tier]} v
       where (v.region_key, v.object_id) in (select k.region_key, k.object_id from city_parcel_keys_at($1::float8, $2::float8) k)
       order by v.object_id, v.region_key`, [b.lng, b.lat])).rows;
-  // The data regions whose box covers the building: null when none (the permit reads then stay unscoped, as before).
-  const regions = (await c.query<{ r: string[] | null }>("select city_regions_at($1::float8, $2::float8) as r", [b.lng, b.lat])).rows[0]?.r ?? null;
+  // The building's own data region (building_index.region_key) scopes the permit reads; only without one, the regions whose box covers the point
+  // (city_regions_at), and null when none (the reads then stay unscoped, as before).
+  const own = (await c.query<{ r: string | null }>("select region_key as r from building_index where id = $1", [buildingId])).rows[0]?.r ?? null;
+  const regions = own !== null
+    ? [own]
+    : ((await c.query<{ r: string[] | null }>("select city_regions_at($1::float8, $2::float8) as r", [b.lng, b.lat])).rows[0]?.r ?? null);
   const count = distinctParcels(parcels.map((r) => ({ parcelId: r.parcel_id, objectId: Number(r.object_id) })));
   const one = count === 1 ? parcels[0]! : null;
 

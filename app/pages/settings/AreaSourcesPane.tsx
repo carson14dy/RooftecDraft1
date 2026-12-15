@@ -28,6 +28,9 @@ export const storedRowsOf = (s: LayerStatus | undefined): number | null => s?.st
 /** True while any layer of the region has a run in flight. */
 export const isRunning = (s: RegionStatus | undefined): boolean => LAYERS.some((l) => s?.[l.key]?.lastRun?.state === "running");
 
+/** Resume is offered for a failed run and for a running one: after a server restart a row stays running with nothing driving it, and the server answers 409 "still running" when it is being driven. */
+export const canResume = (state: "running" | "done" | "failed" | undefined): boolean => state === "failed" || state === "running";
+
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Could not reach the server. Try again.");
 
 interface AreaRef {
@@ -115,7 +118,7 @@ export function AreaSourcesPane({ online }: { online: boolean }) {
                     {run?.state === "failed" ? <p className="pg-warn" role="alert">Last refresh failed. <span data-sh-nw>{run.failure ?? ""}</span></p> : null}
                     <div className="kit-row">
                       <button type="button" className="kit-act sv-f" aria-label={`Refresh ${l.label} for ${names}`} disabled={!online || run?.state === "running"} onClick={() => press(region, l.key)}>Refresh</button>
-                      {run?.state === "failed" ? (
+                      {run && canResume(run.state) ? (
                         <button type="button" className="kit-act sv-f" aria-label={`Resume ${l.label} for ${names}`} disabled={!online} onClick={() => resume(run.id)}>Resume</button>
                       ) : null}
                     </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isRunning, NAMED_REGIONS, storedRowsOf } from "../../app/pages/settings/AreaSourcesPane";
+import { canResume, isRunning, NAMED_REGIONS, storedRowsOf } from "../../app/pages/settings/AreaSourcesPane";
 import { PUBLIC_SOURCES } from "../../server/public-sources";
 
 describe("A60d Area data sources pane helpers", () => {
@@ -17,5 +17,11 @@ describe("A60d Area data sources pane helpers", () => {
     expect(isRunning(undefined)).toBe(false);
     expect(isRunning({ parcels: run("done"), permits: run("failed") })).toBe(false);
     expect(isRunning({ parcels: run("done"), permits: run("running") })).toBe(true);
+  });
+  it("offers Resume for a failed run and a running one (a restart leaves a row running with nothing driving it), never a finished or absent one", () => {
+    expect(canResume("failed")).toBe(true);
+    expect(canResume("running")).toBe(true);
+    expect(canResume("done")).toBe(false);
+    expect(canResume(undefined)).toBe(false);
   });
 });

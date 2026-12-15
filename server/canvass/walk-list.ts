@@ -181,9 +181,10 @@ export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddre
   // The roof, set-based: the parcels under all the buildings, then the Roof permits at those parcels' addresses. "No City roof record" counts only
   // when the City permits layer has been searched: the company has a completed permits refresh run (Storm Atlas gives +10 only for a searched source,
   // storm_leads.py MIN_LINKED_RECORDS). Without one the roof part is unknown.
-  // The run must be of a region that covers the buildings (city_regions_at); one building outside every region leaves the run unscoped, as before.
+  // The run must be of the region of the buildings: every candidate is that region's (building_index.region_key = region), so the region in hand scopes
+  // the reads, and one building outside every data_region box cannot unscope them. city_regions_at is the fallback only when no region is in hand.
   const roofBuildings = rows.map((o) => ({ id: candidates[o.building]!.id, lng: o.at[0], lat: o.at[1] }));
-  const regionsOf = await regionsAt(c, roofBuildings);
+  const regionsOf = await regionsAt(c, roofBuildings, region);
   const run = (await c.query<{ d: string | null }>(
     "select to_char(data_as_of, 'YYYY-MM-DD') as d from city_refresh_run where layer = 'permits' and state = 'done' and rows_read > 0 and ($1::text[] is null or region_key = any($1)) order by started_at desc limit 1",
     [regionsOf.all],
@@ -224,11 +225,12 @@ interface RoofRecord {
 interface BuildingRegions {
   /** Each building's data regions, by id; null when it lies in none. */
   each: Map<string, string[] | null>;
-  /** The regions that cover the buildings together; null when any building lies in none (the reads then stay unscoped). */
+  /** The regions that cover the buildings together; the region in hand when there is one, else null when any building lies in none (the reads then stay unscoped). */
   all: string[] | null;
 }
 
-async function regionsAt(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>): Promise<BuildingRegions> {
+async function regionsAt(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>, region: string | null): Promise<BuildingRegions> {
+  if (region !== null) return { each: new Map(buildings.map((b) => [b.id, [region]] as const)), all: [region] };
   if (!buildings.length) return { each: new Map(), all: null };
   const lists = (await c.query<{ r: string[] | null }>(
     "select city_regions_at(b.lng, b.lat) as r from unnest($1::float8[], $2::float8[]) as b(lng, lat)", [buildings.map((b) => b.lng), buildings.map((b) => b.lat)])).rows;

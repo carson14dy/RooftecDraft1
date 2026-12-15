@@ -37,7 +37,9 @@ Task record: [docs/tasks/A60d.md](../tasks/A60d.md). Branch `claude/a60d-montana
   - `npm test`: 6174 passed.
   - Secrets, constants, licences and words checks: passed.
   - City and area integration files: 314 tests passed.
-- CI on PR #263 is recorded in the PR.
+- A live read of both services (two rows and one full page each, no row stored) returned exactly the named fields, so a real refresh passes the store's field guard.
+- CI on PR #263: green at 9e6257f; the final head's run is in the PR.
+- Second review fixed Resume for a run left running after a restart, and scoped the walk list and drawer by the request's or building's own region (A60b's `regionFor`).
 
 ### Open items for Carson
 - **Missoula roof age:** which statuses and dates count. Recommended: "Final" counts, RecordStatusDate is its date, and a Roofing permit tags Roof.
@@ -46,3 +48,4 @@ Task record: [docs/tasks/A60d.md](../tasks/A60d.md). Branch `claude/a60d-montana
 - **Dates:** Missoula dates use the UTC−6 rule.
 - **Wording:** "City data as of" appears on State Library rows.
 - **Design:** the block has no design and is built from the kit.
+- **New areas:** only the migration-seeded areas name a data region; an area added in Settings shows no sources yet.

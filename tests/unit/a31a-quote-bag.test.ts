@@ -148,6 +148,21 @@ describe("the version being read", () => {
     expect(text(unknownTotal)).not.toContain('"totalText":"$0');
   });
 
+  it("says a version is out of date when the flag reads true, to every role but the General contractor, and only then", () => {
+    const LINE = "Measurements or prices changed after version 2 was prepared. Prepare version 3 to price the change.";
+    const flagged = (value: boolean) => ver({ id: V2, number: 2, supersedesId: V1, state: "approved", outOfDate: { known: true, value, reasons: value ? ["measurements"] : [] } });
+    const withFlag = (value: boolean, role: QuoteInput["role"] = "owner_admin") => {
+      const v = flagged(value);
+      return bag({ role, data: data({ quote: quote([v1, v]), detail: detailOf(v) }) }).pgV as { noteLine: string };
+    };
+    expect(withFlag(true).noteLine).toBe(LINE);
+    expect(withFlag(false).noteLine).toBe("");
+    expect(withFlag(true, "general_contractor").noteLine).toBe("");
+    expect((bag().pgV as { noteLine: string }).noteLine).toBe("");
+    const none = ver({ id: V2, number: 2, supersedesId: V1, state: "accepted", outOfDate: null });
+    expect((bag({ data: data({ quote: quote([v1, none]), detail: detailOf(none) }) }).pgV as { noteLine: string }).noteLine).toBe("");
+  });
+
   it("reads an older version as it was, and offers Back to the newest", () => {
     const b = bag({ data: data({ detail: detailOf(v1) }) });
     expect(b.pgV).toMatchObject({ v: 1, old: true, apActs: false, endLine: "", supLine: "Superseded by version 2. It can no longer be approved or accepted.", lineNote: "· superseded by v2" });

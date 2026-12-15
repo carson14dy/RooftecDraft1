@@ -65,6 +65,7 @@ export * from "./quote";
 export * from "./changed-prices";
 export * from "./quote-changes";
 export * from "./quote-compare";
+export * from "./quote-staleness";
 export * from "./quote-document";
 export * from "./readiness";
 export * from "./recipe";

@@ -1,5 +1,6 @@
 import { useOutletContext, useParams } from "react-router";
 
+import { useJobZone } from "../lib/job-zone";
 import { useViewer } from "../lib/viewer";
 import { Agreement } from "../pages/project/agreement/Agreement";
 import type { Bag } from "../ui/runtime";
@@ -18,5 +19,6 @@ export default function ProjectAgreementRoute() {
   const office = useOutletContext<Bag>();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Agreement office={office} jobId={id} role={viewer.role} />;
+  const zone = useJobZone(id, viewer.timeZone);
+  return <Agreement office={office} jobId={id} role={viewer.role} timeZone={zone} />;
 }

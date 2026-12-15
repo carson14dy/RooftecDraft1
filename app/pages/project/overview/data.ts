@@ -29,6 +29,8 @@ export interface JobHead {
   address_line: string | null;
   unit: string | null;
   city: string | null;
+  /** The job's time zone (A60c): its area's, else the company's. Absent on an older read. */
+  time_zone?: string;
 }
 
 /** The source as words on the frame: the company's label for an added or renamed source, else the old word for the enum value. */

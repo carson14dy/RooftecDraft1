@@ -24,6 +24,7 @@ This file is entity-level. Column names, types and value lists the plan does not
   - Editable records carry the revision a mutation must quote (invariant 7).
   - Accepted and executed records are immutable (invariant 2).
   - Payments, audit and inbound events are append-only (invariant 5).
+  - A person's own name change and password change (Settings, Your profile) each write one audit row, `table_name` `auth_user`, `record_id` the user's id: before and after `{name}` for a name, and `{"password":"changed","otherSessionsEnded":…}` for a password, never any password material (written by `server/auth.ts` through the request pool; the auth login cannot reach `audit_event`).
 - **Missing values.** A missing value is null and reads as unknown, never 0 (invariant 6).
 
 ## Entities by area

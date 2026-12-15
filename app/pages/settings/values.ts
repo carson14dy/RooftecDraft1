@@ -224,6 +224,7 @@ export const GROUPS: readonly (readonly [name: string, ids: string])[] = [
   ["Photos", "PHO-1 PHO-2 PHO-3 PHO-4"],
   ["Duplicates and pins", "DUP-1 DUP-2"],
   ["Storm data", "STM-1"],
+  ["Montana rules", "MTR-1 MTR-2 MTR-3 MTR-4 MTR-5"],
 ];
 const PAPERWORK_IDS = ["CLK-3", "CLK-4", "CLK-5", "CLK-8", "CLK-6", "CLK-9", "CLK-10", "CLK-11"];
 const PAYMENT_IDS = ["MNY-6", "MNY-7", "MNY-4", "MNY-8"];

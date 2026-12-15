@@ -417,7 +417,7 @@ describe("client bundle: no test page and no sample name in the production build
     // load, and every client file holding it is read. The server build is one file with every page in it, so it also holds the page boards' own
     // sample sentences (Settings, Reports, Team Hub People: open-items, owner 11) and is left to the sentinel above.
     const MARKER = "kit-p59-h";
-    const SAMPLE = ["Carson DeYoung edited", "Thu Nov 19", "Tue Nov 17", "Handed 10:14 am", "Carson merges records", "Carson sets this", "Carson changes who is accountable", "Next: Carson confirms", "unknown \u00b7 Carson"];
+    const SAMPLE = ["Carson DeYoung edited", "Thu Nov 19", "Tue Nov 17", "Handed 10:14 am", "Carson merges records", "Carson sets this", "Carson changes who is accountable", "Next: Carson confirms", "unknown \u00b7 Carson", "Thu Nov 12", "Mon Nov 16", "Fri 4:30 pm"];
     const holders = new Map([...build].filter(([file, text]) => file.startsWith(CLIENT) && text.includes(MARKER)));
     expect(holders.size).toBeGreaterThan(0);
     expect(sentinelHits(holders, SAMPLE)).toEqual([]);

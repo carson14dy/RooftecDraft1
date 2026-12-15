@@ -1896,6 +1896,11 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Done when: every existing row is tagged Sioux Falls, SD; a new property takes its area by its point, else by its one area of that state, else stays unknown; a job keeps its area and rule set; nothing falls back to South Dakota.
 - Later lanes, not started (A60b and after): the map centre, geocoder, lead-sheet defaults and storm box read the area; the clock engine's time zone; the Montana rule set (Missoula's rule set stays unknown until then); Montana and Missoula public data sources; document renames.
 
+**A60b · The app reads the area** — new on 2026-12-14; part 1 merged (PR #256); part 2 in review (PR #257)
+- Depends on: A60a.
+- Builds: the current area; map centre and switcher; address search by area; New lead city, state and area; storm import boxes from the areas; storm readers and the storm-day notice by region (migration 200). See [the change note](../changes/2026-12-15-a60b-read-the-area.md).
+- Done when: the Owner opens Missoula, finds an address there and starts a lead tagged Missoula; Sioux Falls behaves as before; Missoula and Sioux Falls storms never mix.
+
 **A60c · Time zones and rule sets by area** — new on 2026-12-14 (Carson's Missoula focus); built, in review (PR #258)
 - Depends on: A60a. Ports: none.
 - Builds: US zone abbreviations in the local time text (CLK-2 refusals kept); a pure rule-set resolver `ruleSetFor` (the pinned key first; an area with a null rule set, or a job with no area in a company with areas, is unknown; a company with no areas keeps the signed pack); the Montana lines MTR-1 to MTR-5 in `docs/spec/constants.md`, all Unset; the agreement preview, create and execute refuse 409 `rule_set_unknown` with the reason; the Agreement tab shows the reason with no Prepare; job pages read the job's zone. No migration. The full account is in [the change note](../changes/2026-12-15-a60c-area-clocks.md) and [the task record](../tasks/A60c.md).

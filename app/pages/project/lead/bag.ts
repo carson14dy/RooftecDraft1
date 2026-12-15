@@ -16,6 +16,7 @@ import { LEAD_SOURCES, RETIREMENT_REASONS } from "@rooftec/domain";
 
 import type { MemberRole } from "../../../lib/viewer";
 import { frameValues, projectTabHref, todayIn, TRACK, wordOf } from "../../../shell/ProjectFrame";
+import type { Entry } from "../../property/values";
 import type { Bag } from "../../../ui/runtime";
 import { headSourceWord, type JobHead, type Load } from "../overview/data";
 import { repinKeys } from "./repin-keys";
@@ -90,6 +91,8 @@ export interface LanguageChangeV {
 }
 /** The job's own row, with what the lead page reads beside it. Every field past `JobHead` is optional: an older server leaves it out and the page draws no claim. */
 export interface LeadHead extends JobHead {
+  /** The shared Property record the job sits on; the roof history is read from it (GET /api/properties/:id). */
+  property_id?: string;
   lead_source_other?: string | null;
   /** The source as the company words it (owner-finish-lead-sources): the key an added source has, and its label from the company's list. */
   leadSourceKey?: string;
@@ -127,6 +130,8 @@ export interface LeadData {
   levels?: Record<string, string> | null;
   /** A General contractor only: the job's live assignment is his. Read, not used to hide anything. */
   assignedToMe?: boolean | null;
+  /** The property's roof history (GET /api/properties/:id, the same read the property page uses). Absent or "loading" draws nothing; "unavailable" says it could not be read; "denied" draws nothing (the server decided). */
+  history?: "loading" | "unavailable" | "denied" | Entry[];
 }
 
 /** What the person has chosen on the page (React state in the page). Sheets are closed here. */
@@ -488,5 +493,35 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
     },
     pgSt: { hit: false, none: false, area: false, mapped: true, map: "/maps", unav: false, loading: false, day: "", canvass: "" },
   });
+  // ---- Roof history: the property's own entries (contractor-entered and permit-derived), read from the property. Unknown is not none: a read that is
+  // loading, refused or failed never says "No roof history entered". Adding and choosing a source are done on the property page, so both lead there.
+  Object.assign(out, roofHistory(i, h, pgAct));
   return out;
+}
+
+const SEE_PROPERTY = (id: string) => `/properties/${id}`;
+function roofHistory(i: LeadInput, h: LeadHead, pgAct: boolean): Bag {
+  const read = i.data.history;
+  const page = h.property_id ? SEE_PROPERTY(h.property_id) : "";
+  if (read === "unavailable") {
+    return { pgHist: [{ line: t("Roof history could not be read right now."), src: "", by: "", dis: false, chosenOn: false, chosenT: "", canChoose: false, aria: "", choose: noop }] };
+  }
+  if (!Array.isArray(read)) return {};
+  const may = h.may?.historyConfirm === true && !i.offline && !!page;
+  const rows = read.map((e) => {
+    const disagree = e.sources.length > 1 && !e.selected_source_id;
+    const year = (e.year ?? "").trim() || t("Date unknown");
+    const picked = e.sources.find((s) => s.id === e.selected_source_id);
+    const line = [year, e.work, e.detail].filter(Boolean).join(" · ");
+    return {
+      line,
+      src: e.sources.map((s) => [s.kind, tp("Source given by {1}", s.givenBy), s.claim ? `\u201c${s.claim}\u201d` : ""].filter(Boolean).join(" · ")).join("; "),
+      by: "",
+      dis: disagree, chosenOn: !!picked, chosenT: picked ? tp("Chosen source: {1}. {2}", picked.kind, e.selection_reason ?? "").trim() : "",
+      canChoose: disagree && may, aria: tp("Choose this one: {1}, {2}", year, e.work),
+      choose: () => i.act.go(page),
+    };
+  });
+  const dis = rows.some((r) => r.dis);
+  return { pgHist: rows, pgHistNone: rows.length === 0, pgHistDis: dis, pgHistNoChoose: dis && !may, pgHistAdd: pgAct && !!page, pgHistAddGo: () => i.act.go(page) };
 }

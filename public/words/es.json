@@ -7858,5 +7858,6 @@
  "app.retiring-a-product": "Retirar un producto",
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
- "app.x-line-confirmed": "{1} línea confirmada."
+ "app.x-line-confirmed": "{1} línea confirmada.",
+ "app.download-each-part-of-the-export": "Descargue cada parte de la exportación."
 }

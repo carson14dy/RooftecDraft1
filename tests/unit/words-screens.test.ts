@@ -7,13 +7,10 @@ import { StaticRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { StatePanel, STATE_KINDS } from "../../app/components/StatePanel";
-import { backing, PLANNED } from "../../app/components/Planned";
-import { Shell } from "../../app/components/Shell";
 import { ApiError } from "../../app/lib/api";
 import { makeWords } from "../../app/lib/words";
 import CrewPage from "../../app/routes/crew";
 import { CREW_PATH, forgetWho, PUBLIC_PATH, readWho, WHO_KEY } from "../../app/shell/old-words";
-import { PageHead } from "../../app/components/PageHead";
 import { walkWords, WORD_ROOTS } from "../../app/shell/words";
 import rules from "../../app/words/rules.json";
 import en from "../../public/words/en.json";
@@ -74,7 +71,6 @@ const LOOSE = new Set([
   "sold by the {1}",
   "to {1}",
   "unknown: {1}",
-  "{1} (Planned)",
   "{1} + {2} unknown",
   "{1} · {2} · observed {3}",
   "{1}, count",
@@ -88,7 +84,7 @@ const LOOSE = new Set([
 describe("the screens already on main have their words in both languages (the sweep over their source)", () => {
   it("every fixed word of the office old screens and the crew phone has a row, or reads the same on purpose", () => {
     const files = screenFiles();
-    expect(files.length).toBeGreaterThan(40); // A33d2: the agreement screen's ten components and the tab bar are retired
+    expect(files.length).toBeGreaterThan(30); // A33d2: the agreement screen's ten components and the tab bar are retired; 2026-12-14: the old map, its panels and the old office shell too (35 files left)
     const left = new Map<string, string>();
     for (const f of files)
       for (const x of foundIn(join(ROOT, f))) {
@@ -142,7 +138,6 @@ function leftOver(html: string, language: "es" | "en" = "es"): string[] {
 }
 
 const crewHtml = () => renderToStaticMarkup(createElement(StaticRouter, { location: "/crew" }, createElement(CrewPage)));
-const shellHtml = (where: string) => renderToStaticMarkup(createElement(StaticRouter, { location: "/pipeline" }, createElement(Shell, { where, children: () => null })));
 
 describe("the crew phone and the office old screens, drawn and walked as a member with Español", () => {
   it("shows the crew phone with no English fixed word, and its 'Online · 0 waiting' line, split around a value, reads whole", () => {
@@ -157,14 +152,8 @@ describe("the crew phone and the office old screens, drawn and walked as a membe
     expect(t).toContain("Abriendo los trabajos de hoy…");
   });
 
-  it("shows the old screens' shell (the side rail, the account chip, the page head) with no English fixed word", () => {
-    for (const where of ["Pipeline", "Maps", "Pricebook", "Settings"]) expect(leftOver(shellHtml(where)), where).toEqual([]);
-  });
-
-  it("shows every state panel, and the planned pages in Español", () => {
+  it("shows every state panel in Español", () => {
     for (const kind of STATE_KINDS) expect(leftOver(renderToStaticMarkup(createElement(StatePanel, { kind }))), kind).toEqual([]);
-    const planned = PLANNED.map((p) => `<h2>${p.label}</h2><p>${p.holds}</p><p>${p.note}</p><p>${backing(p)}</p>`).join("");
-    expect(leftOver(planned)).toEqual([]);
   });
 
   it("turns the lines the screens build around a value: counts, plural words, notices and money lines", () => {
@@ -190,7 +179,7 @@ describe("the crew phone and the office old screens, drawn and walked as a membe
   });
 
   it("draws English exactly as written: the walk changes no text and no attribute", () => {
-    for (const html of [crewHtml(), shellHtml("Pipeline")]) {
+    for (const html of [crewHtml()]) {
       const doc = new FDoc(wrap(html));
       const before = doc.texts().join("|");
       expect(walkWords(doc as unknown as Document, W, "en")).toEqual([]);
@@ -220,7 +209,7 @@ describe("who is signed in, for a page with no viewer", () => {
 
   it("leaves the public pages alone", () => {
     for (const p of ["/sign-in", "/set-password", "/l", "/l/abc"]) expect(PUBLIC_PATH.test(p), p).toBe(true);
-    for (const p of ["/crew", "/pipeline", "/projects/p1/quote", "/pricebook", "/settings", "/map"]) expect(PUBLIC_PATH.test(p), p).toBe(false);
+    for (const p of ["/crew", "/pipeline", "/projects/p1/quote", "/pricebook", "/settings", "/maps"]) expect(PUBLIC_PATH.test(p), p).toBe(false);
   });
 });
 
@@ -255,21 +244,11 @@ describe("typed text is never read as a pattern", () => {
   });
 
   it("does not walk what a screen marks as typed (addresses, titles, names, next actions, the company)", () => {
-    const head = renderToStaticMarkup(
-      createElement(StaticRouter, { location: "/projects/p1" }, createElement(PageHead, { crumbs: [{ label: "Pipeline", to: "/pipeline" }, { typed: true, label: "Edit Johnson roof" }], title: "Mark Van Dyke", titleTyped: true })),
-    );
-    const doc = new FDoc(wrap(head));
-    walkWords(doc as unknown as Document, W, "es");
-    expect(doc.texts()).toEqual(["Pipeline", "Edit Johnson roof", "Mark Van Dyke"].map((t) => (t === "Pipeline" ? W.translate(t, "es") : t)));
     // the design's own pattern "Day {1#} {2}" would read this one, so a screen marks it typed
     const day = new FDoc(wrap("<p data-sh-nw>Day 2 tear-off</p>"));
     walkWords(day as unknown as Document, W, "es");
     expect(day.texts()).toEqual(["Day 2 tear-off"]);
-    // the fixed title of another page still turns
-    const fixed = new FDoc(wrap(renderToStaticMarkup(createElement(PageHead, { title: "Pricebook" }))));
-    walkWords(fixed as unknown as Document, W, "es");
-    expect(fixed.texts()).toEqual([W.translate("Pricebook", "es")]);
-    for (const f of ["app/routes/crew.tsx", "app/pages/property/PropertyPage.tsx", "app/components/Shell.tsx"]) expect(readFileSync(join(ROOT, f), "utf8"), f).toMatch(/data-sh-nw|titleTyped/);
+    for (const f of ["app/routes/crew.tsx", "app/pages/property/PropertyPage.tsx"]) expect(readFileSync(join(ROOT, f), "utf8"), f).toMatch(/data-sh-nw|titleTyped/);
   });
 
   it("skips a textarea's text", () => {
@@ -296,8 +275,8 @@ describe("what the old screens keep on a shared phone", () => {
     expect(await readWho(down, async () => store.get(WHO_KEY), keep)).toBeNull();
   });
 
-  it("forgets the changed words and the saved language when the old screens sign out", () => {
-    for (const f of ["app/components/Shell.tsx", "app/routes/crew.tsx"]) {
+  it("forgets the changed words and the saved language when the crew phone signs out", () => {
+    for (const f of ["app/routes/crew.tsx"]) {
       const src = readFileSync(join(ROOT, f), "utf8");
       const at = src.indexOf("const signOut = async");
       const body = src.slice(at, at + 600);

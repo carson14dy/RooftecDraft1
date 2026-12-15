@@ -30,7 +30,8 @@ export function liveSignInClient(next: string | null): SignInClient {
   return {
     async signIn(email, password): Promise<SignInResult> {
       const r = await call("POST", "/api/auth/sign-in/email", { email, password });
-      if (r.status === 429) return { kind: "limited" };
+      // The sign-in lock (owner 9) answers 429 with code SIGN_IN_LOCKED; Better Auth's own short rate limit is a 429 without it.
+      if (r.status === 429) return r.body?.code === "SIGN_IN_LOCKED" ? { kind: "locked" } : { kind: "limited" };
       if (r.status >= 500) return { kind: "unavailable" };
       // Owner-only mode: the right password of someone who is not the Owner is refused with 403 OWNER_ONLY and holds no session.
       if (r.status === 403 && r.body?.code === "OWNER_ONLY") return { kind: "ended" };

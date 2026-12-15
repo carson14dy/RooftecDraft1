@@ -6,7 +6,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { registerMapRoutes } from "./map/routes";
 import { defaultsAsOf, effectiveEngineSettings, registerSettingsRoutes, seamDefaultsAsOf, seamSettingsFor, type DefaultsAsOf, type SettingsFor } from "./settings";
 import { memberNames, registerAgreementRoutes } from "./agreements";
-import { type Auth, hasEndedAccess, inviteUser, endNonOwnerSession, isOwnerOnly, OWNER_ONLY_MESSAGE, resolveActor, revokeSessions } from "./auth";
+import { type Auth, hasEndedAccess, signInPoolOf, inviteUser, endNonOwnerSession, isOwnerOnly, OWNER_ONLY_MESSAGE, resolveActor, revokeSessions } from "./auth";
 import { type Action, authorize, HttpError } from "./authorize";
 import { backupNotice, latestDisk, recentBackups, recentRestoreChecks } from "./backups";
 import { type BlobStore, blobStoreFromEnv } from "./blob";
@@ -26,6 +26,7 @@ import { registerPaymentRoutes } from "./payments";
 import { registerReportRoutes } from "./reports";
 import { nameFrom, refuseDuplicateCompany, registerPeopleRoutes } from "./people";
 import { registerPermissionRoutes } from "./permissions";
+import { registerSignInLockRoutes } from "./sign-in-lock";
 import { registerReviewRequestRoutes } from "./review-request";
 import { jobScopeFor, registerJobScopeRoutes, stripAmounts } from "./job-scope";
 import { registerPhotoRoutes } from "./photos";
@@ -189,6 +190,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
   // ---------- me, companies and teams (A13) ----------
   registerPeopleRoutes(api, route, { auth });
   registerPermissionRoutes(api, route);
+  registerSignInLockRoutes(api, route, { db: signInPoolOf(auth) });
   registerViewAsRoutes(api, { auth, db });
 
   // ---------- Show revenue totals, per role (A16a) ----------

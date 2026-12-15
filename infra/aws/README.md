@@ -322,6 +322,18 @@ It also forgets every device trusted for 30 days and signs out every device sign
 included. Then sign in with the password alone and turn it on again with the new phone. If the password is also forgotten, run
 `reset-password` above as well: the two commands together restore access.
 
+### Locked out by wrong passwords
+
+After 5 wrong passwords for one email, or 10 from one address, sign-in for it pauses for a minute, then two, four and so on up to 15 minutes
+(a right password is refused while it is paused). The Owner can clear every lock in the app, at the **Sign-in locks** link below Settings, or on the server
+when locked out:
+
+```bash
+cd /opt/siouxfallsapp/deploy && docker compose exec app node server/cli.js clear-sign-in-locks --email YOUR_EMAIL
+```
+
+With `--email` it clears that email's lock and every address lock; without it, every lock.
+
 ## Step 12: Backups
 
 The deploy installs the nightly backup timer. The first offsite copy is the S3 backup bucket (`backup_bucket` in the

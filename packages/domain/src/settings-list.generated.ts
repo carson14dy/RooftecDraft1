@@ -1122,6 +1122,66 @@ export const SETTINGS_LIST: readonly SettingsListEntry[] = [
     "holdsBack": null
   },
   {
+    "id": "LCK-1",
+    "name": "Failed sign-ins before an email is locked",
+    "value": "5 straight wrong passwords for one email (counted for an unknown email too)",
+    "status": "Provisional: recommended default, Carson may change it",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md)",
+    "holdsBack": null
+  },
+  {
+    "id": "LCK-2",
+    "name": "Failed sign-ins before an address is locked",
+    "value": "10 straight wrong passwords from one client address (an IPv6 address counts as its /64)",
+    "status": "Provisional: recommended default, Carson may change it",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md)",
+    "holdsBack": null
+  },
+  {
+    "id": "LCK-3",
+    "name": "First lock",
+    "value": "60 seconds. Lock n lasts this times 2 to the power n-1, up to LCK-4",
+    "status": "Provisional: recommended default, Carson may change it",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md)",
+    "holdsBack": null
+  },
+  {
+    "id": "LCK-4",
+    "name": "Longest lock",
+    "value": "900 seconds (15 minutes)",
+    "status": "Provisional: recommended default, Carson may change it",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md)",
+    "holdsBack": null
+  },
+  {
+    "id": "LCK-5",
+    "name": "Forget after",
+    "value": "24 hours with no failed try. After that, failures and locks start again from 0",
+    "status": "Provisional: recommended default, Carson may change it",
+    "signed": "Provisional",
+    "setters": [
+      "Owner"
+    ],
+    "source": "Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md)",
+    "holdsBack": null
+  },
+  {
     "id": "MTR-1",
     "name": "Montana home-solicitation cancellation window",
     "value": "—",

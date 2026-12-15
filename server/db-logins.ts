@@ -298,15 +298,16 @@ export async function loginFacts(db: pg.Pool | pg.PoolClient, role: string | nul
   return rows[0]!;
 }
 
-/** The sign-in login's rights, exactly: the five Better Auth tables and the one function sign-in calls. */
+/** The sign-in login's rights, exactly: the Better Auth tables, the sign-in lock table and the functions sign-in calls. */
 export const AUTH_GRANTS: readonly string[] = [
-  ...["auth_account", "auth_session", "auth_two_factor", "auth_user", "auth_verification"].flatMap((t) =>
+  ...["auth_account", "auth_session", "auth_sign_in_lock", "auth_two_factor", "auth_user", "auth_verification"].flatMap((t) =>
     ["DELETE", "INSERT", "SELECT", "UPDATE"].map((p) => `table ${t} ${p}`),
   ),
   "function auth_first_company_id(text) EXECUTE",
   "function auth_has_ended_access(text) EXECUTE",
   "function auth_owner_company_id(text) EXECUTE",
   "function auth_owns_company(text,uuid) EXECUTE",
+  "function auth_sign_in_lock_audit(text,text,timestamp with time zone,integer) EXECUTE",
 ].sort();
 
 const REQUEST_MEMBERSHIP = "rooftec_app:inherit=false:set=true:admin=false";

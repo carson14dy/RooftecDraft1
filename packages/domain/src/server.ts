@@ -10,6 +10,7 @@ export { CONSTANTS } from "./constants.generated";
 export * from "./recorded";
 export { RULES_PACK_DATA } from "./rules-pack.generated";
 export * from "./settings";
+export * from "./sign-in-lock";
 export * from "./storm-lead-score";
 export { SETTINGS_LIST, type SettingsListEntry } from "./settings-list.generated";
 

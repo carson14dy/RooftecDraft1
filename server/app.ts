@@ -6,6 +6,7 @@ import express from "express";
 import type pg from "pg";
 import { RouterContextProvider } from "react-router";
 
+import { CREW_RETURN_COOKIE, crewDocumentRedirect } from "../app/lib/launch";
 import { viewerSource } from "../app/lib/viewer";
 
 import { authOptionsFromEnv, createAuth, INVITE_TTL_MS, inviteUser } from "./auth";
@@ -350,6 +351,28 @@ app.use("/api", async (req, res, next) => {
     router(req, res, next);
   } catch (error) {
     next(error);
+  }
+});
+
+// Owner 7 (Carson, 2026-12-15: no cream screen on the Owner's launch): the Owner's document request for /crew is a 302 to
+// the office before any HTML, unless the phone says photos are waiting (cookie). Anything else, or any error, falls
+// through to the crew page, which keeps its own client check.
+app.get("/crew", async (req, res, next) => {
+  try {
+    if (!getOwnerPool()) return next();
+    await ensureApi();
+    if (!runtime) return next();
+    const viewer = await readViewer(runtime.auth, runtime.requests, headersOf(req));
+    const q = req.originalUrl.indexOf("?");
+    const search = q < 0 ? "" : req.originalUrl.slice(q);
+    const target = crewDocumentRedirect(viewer?.role, search, req.headers.cookie);
+    if (!target) return next();
+    res.set("cache-control", "no-store");
+    // The way back if the office finds photos waiting that the cookie did not show (app/lib/launch.ts, takeCrewReturn).
+    res.cookie(CREW_RETURN_COOKIE, `/crew${search}`, { path: "/", maxAge: 60_000, sameSite: "lax" });
+    res.redirect(302, target);
+  } catch {
+    next();
   }
 });
 

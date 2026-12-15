@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { S3Client } from "@aws-sdk/client-s3";
+import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type BlobStore, HashMismatchError, localDiskStore, photoKey } from "../../server/blob";
@@ -129,6 +129,39 @@ describe("owner 8: the S3 adapter's put against the bucket's own checks", () => 
     const bytes = pdf();
     await expect(s3Store({ bucket: bucket.bucket, client: client("not-the-role") }).put(company, sha(bytes), bytes)).rejects.toThrow();
     expect(bucket.objects.has(photoKey(company, sha(bytes)))).toBe(false);
+  });
+
+  it("a 409 (another PUT of the same file still under way) is tried once more, and a 412 then is the same original", async () => {
+    const bytes = pdf();
+    const answers: string[] = [];
+    const stub = client();
+    stub.send = (async (command: unknown) => {
+      if (command instanceof PutObjectCommand) {
+        const first = answers.filter((a) => a.startsWith("put")).length === 0;
+        answers.push(first ? "put 409" : "put 412");
+        throw Object.assign(new Error(first ? "conflict" : "precondition"), { name: first ? "ConditionalRequestConflict" : "PreconditionFailed", $metadata: { httpStatusCode: first ? 409 : 412 } });
+      }
+      if (command instanceof HeadObjectCommand) {
+        answers.push("head");
+        return { ContentLength: bytes.length, ChecksumSHA256: createHash("sha256").update(bytes).digest("base64"), ChecksumType: "FULL_OBJECT" };
+      }
+      throw new Error("unexpected command");
+    }) as unknown as typeof stub.send;
+    const key = await s3Store({ bucket: bucket.bucket, client: stub }).put(company, sha(bytes), bytes);
+    expect(key).toBe(photoKey(company, sha(bytes)));
+    expect(answers).toEqual(["put 409", "put 412", "head"]);
+  });
+
+  it("a 409 twice is passed on, not taken as stored", async () => {
+    const bytes = pdf();
+    const stub = client();
+    let puts = 0;
+    stub.send = (async () => {
+      puts++;
+      throw Object.assign(new Error("conflict"), { name: "ConditionalRequestConflict", $metadata: { httpStatusCode: 409 } });
+    }) as unknown as typeof stub.send;
+    await expect(s3Store({ bucket: bucket.bucket, client: stub }).put(company, sha(bytes), bytes)).rejects.toThrow(/conflict/);
+    expect(puts).toBe(2);
   });
 
   it("still has no chunk upload: photos keep their upload link", async () => {

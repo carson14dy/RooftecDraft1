@@ -222,6 +222,18 @@ These are approvals by Carson DeYoung, not constants:
 - CLAUDE.md and docs/spec/, this page included;
 - session 2 (T2 + T3).
 
+## Montana rule set (Carson, 2026-12-14: Missoula; all unset until Carson and counsel sign)
+
+These apply to a job whose area's rule set is Montana. Until they are signed, a Montana job's legal clocks read unknown and its agreement stays held; no South Dakota line applies to a Montana job.
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| MTR-1 | Montana home-solicitation cancellation window | — | Unset | Counsel; Carson | Source to confirm with counsel: MCA 30-14-501 to 30-14-508 |
+| MTR-2 | Business-day rule for the Montana cancellation window | — | Unset | Counsel; Carson | Source to confirm with counsel: MCA 1-1-216 |
+| MTR-3 | Lien notice (the notice of right to claim a construction lien, and its deadline) | — | Unset | Counsel; Carson | Source to confirm with counsel: MCA Title 71, chapter 3, part 5 |
+| MTR-4 | Sales or excise tax on a Montana job | — | Unset | Counsel; Carson | Research says Montana has no general sales tax; confirm with the CPA and counsel |
+| MTR-5 | Holiday table for Montana clocks | — | Unset | Counsel; Carson | Source to confirm with counsel: MCA 1-1-216 |
+
 ## Machine-readable values
 
 Code reads the values below. `npm run constants` copies them into `packages/domain/src/constants.generated.ts`, and CI fails when that copy is stale. Keep this block in step with the tables above; it adds no values of its own.

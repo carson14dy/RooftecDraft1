@@ -5,6 +5,7 @@ import {
   type Maybe,
   type RulesPack,
   type WalkedDay,
+  US_ZONE_ABBREVIATIONS,
   ftcWindow,
   holdReleaseAtMs,
   known,
@@ -40,8 +41,8 @@ export async function localTimes(c: pg.PoolClient, timeZone: string, instants: r
       [timeZone, instants],
     );
     return rows.map((r) => {
-      if (r.zone !== "CST" && r.zone !== "CDT") throw new Error(`The time zone ${timeZone} is not Central time (CLK-1): ${r.zone}`);
-      return { day: r.day, hhmm: r.hhmm, zone: r.zone };
+      if (!(US_ZONE_ABBREVIATIONS as readonly string[]).includes(r.zone)) throw new Error(`The time zone ${timeZone} is not a US time zone (CLK-2): ${r.zone}`);
+      return { day: r.day, hhmm: r.hhmm, zone: r.zone as LocalTime["zone"] };
     });
   } finally {
     await c.query("select set_config('timezone', $1, true)", [before[0]!.tz]);

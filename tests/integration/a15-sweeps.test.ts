@@ -501,6 +501,10 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     /** A job with an approved version that is not yet accepted and an approved agreement that is not yet executed, sold by `seller`. */
     const fresh = async (seller: Member) => {
       const p = await approvedProject(w, false);
+      // A60c: the invented area makes an unlocated job's rules unknown; pin the job to SD as an SD area would have at create.
+      await w.pool.query("alter table project disable trigger area_pin");
+      await w.pool.query("update project set rule_set_key = 'SD' where id = $1", [p.projectId]);
+      await w.pool.query("alter table project enable trigger area_pin");
       const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
       await w.pool.query("update project set sold_by = $2 where id = $1", [p.projectId, seller.userId]);
       return { ...p, agreementId: agreement.id as string };

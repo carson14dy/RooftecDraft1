@@ -386,19 +386,23 @@ export function holdState(i: HoldInput): HoldState {
 
 // ---------- local time text (CLK-2: stored in UTC, shown in CLK-1)
 
-/** A local time in CLK-1 as SQL gives it: the local day, "HH:MM" on a 24-hour clock, and the zone abbreviation. */
+/** The US zone abbreviations a time may show in (CLK-2). Everything else (GMT, UTC, Z, offsets) is refused. */
+export const US_ZONE_ABBREVIATIONS = ["EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "AKST", "AKDT", "HST"] as const;
+export type UsZoneAbbreviation = (typeof US_ZONE_ABBREVIATIONS)[number];
+
+/** A local time as SQL gives it: the local day, "HH:MM" on a 24-hour clock, and the US zone abbreviation. */
 export interface LocalTime {
   readonly day: IsoDay;
   readonly hhmm: string;
-  readonly zone: "CST" | "CDT";
+  readonly zone: UsZoneAbbreviation;
 }
 
 /**
- * "Friday, May 28, 2027, 5:00 p.m. CDT". The zone is CST or CDT only: a time shown in GMT, UTC or Z is refused,
- * so no clock reads in a zone the customer does not live in (CLK-2).
+ * "Friday, May 28, 2027, 5:00 p.m. CDT". The zone is a US time zone abbreviation (EST to HST): a time shown in
+ * GMT, UTC, Z or an offset is refused, so no clock reads in a zone the customer does not live in (CLK-2).
  */
-export function formatLocalTime(day: IsoDay, hhmm: string, zone: "CST" | "CDT"): string {
-  if (zone !== "CST" && zone !== "CDT") throw new RangeError(`Times show in Central time (CST or CDT), never "${String(zone)}" (CLK-2)`);
+export function formatLocalTime(day: IsoDay, hhmm: string, zone: UsZoneAbbreviation): string {
+  if (!(US_ZONE_ABBREVIATIONS as readonly string[]).includes(zone)) throw new RangeError(`Times show in a US time zone (${US_ZONE_ABBREVIATIONS.join(", ")}), never "${String(zone)}" (CLK-2)`);
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
   if (m === null) throw new RangeError(`Not a 24-hour time: "${hhmm}"`);
   const hour = BigInt(m[1] ?? "0");

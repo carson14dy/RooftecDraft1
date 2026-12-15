@@ -26,6 +26,8 @@ export interface AgreementPage extends Omit<ReadBody, "agreement" | "can"> {
   salesLanguage: string;
   /** The server stripped the customer amounts (an Estimator on a job they did not sell; every General contractor body). */
   amountsWithheld?: true;
+  /** The paperwork rule set the job runs under (A60c). Absent on an older read: the page is then as it always was. */
+  ruleSet?: { known: true; key: string } | { known: false; reason: string };
   agreement: AgreementBody | null;
 }
 

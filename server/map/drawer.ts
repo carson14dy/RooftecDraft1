@@ -13,7 +13,8 @@ import { contractFigure } from "../dashboard-cards";
 import { isUuid } from "../db";
 import type { Handler } from "../http";
 import { stripAmounts } from "../job-scope";
-import { day, type PermitDb, PERMIT_COLS, permitView, provenance, roofAgeOf, tagsFor } from "../city-routes";
+import { creditOf, day, type PermitDb, PERMIT_COLS, permitView, provenance, regionExtent, roofAgeOf, tagsFor } from "../city-routes";
+import { permitsSourceOf } from "../public-sources";
 import { watchOf } from "./watched";
 
 /**
@@ -211,7 +212,10 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
   const owner: OwnerSection | null = tier === "site" ? null : ownerSection(tier, count, one ? ownerFacts(one, tier) : null);
 
   // The address: the parcel's site address, else the company's own property at the building (a Sioux Falls one, the only City permits there are).
-  const fallback = props.find((p) => (p.address_line ?? "").trim() !== "" && hasPermitSource({ city: p.city, state: p.state }));
+  // The credit and the "as of" words are the one region's when the building has exactly one; else the City's, as before.
+  const creditRegion = own ?? (regions?.length === 1 ? regions[0]! : null);
+  const regionHasPermits = (regions ?? []).some((r) => permitsSourceOf(r) !== null);
+  const fallback = props.find((p) => (p.address_line ?? "").trim() !== "" && hasPermitSource({ city: p.city, state: p.state }, regionHasPermits));
   const address = one ? ((one.address ?? "").trim() !== "" ? one.address : (fallback?.address_line ?? null)) : null;
 
   let rows: PermitDb[] = [];
@@ -228,13 +232,15 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
     }
   }
 
+  // A building of another data region is judged against that region's box, not the Sioux Falls one (A60e).
+  const extent = own !== null ? await regionExtent(c, own) : undefined;
   // Each row's point against the building's parcel (city_same_parcel, migration 052); a row on another parcel is listed with its flag, never dates the roof.
   const judged = [];
   for (const r of rows) {
     const point = r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null;
     const parcel = point ? ((await c.query<{ p: "same" | "different" | "unknown" }>("select city_same_parcel($1, $2, $3, $4) as p", [b.lng, b.lat, point.lon, point.lat])).rows[0]?.p ?? "unknown") : "unknown";
-    const verdict = judgeCandidate({ jobAddress: address, permitAddress: r.address, permitPoint: point, parcel, status: r.status });
-    judged.push({ r, verdict, outside: inCityExtent(point) === false });
+    const verdict = judgeCandidate({ jobAddress: address, permitAddress: r.address, permitPoint: point, parcel, status: r.status, extent });
+    judged.push({ r, verdict, outside: inCityExtent(point, extent) === false });
   }
   // A point outside the City's extent is flagged and counted, never listed (as the permit history does).
   const listed = judged.filter((j) => !j.outside && j.verdict.refusal !== ADDRESS_NO_MATCH && j.verdict.refusal !== OUTSIDE_EXTENT);
@@ -261,7 +267,7 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
   });
 
   return {
-    parcel: { count, parcelId: one?.parcel_id ?? null, address: one?.address ?? null, ...provenance(one ? day(one.data_as_of) : asOf) },
+    parcel: { count, parcelId: one?.parcel_id ?? null, address: one?.address ?? null, ...provenance(one ? day(one.data_as_of) : asOf, creditOf(creditRegion, "parcels")) },
     owner,
     history: {
       state,
@@ -273,7 +279,7 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
       words: ROOF_AGE_WORDS,
       roofAge: roofAge === null ? null : { ...roofAge, label: "inferred" },
       roofAgeLine: roofAgeLine(roofAge, reason),
-      ...provenance(asOf),
+      ...provenance(asOf, creditOf(creditRegion, "permits")),
     },
   };
 }

@@ -17,13 +17,21 @@ export const NO_FINALIZE_DATE = "No finalize date: the issue date is shown";
  */
 export const CITY_EXTENT = { west: -96.95, south: 43.4, east: -96.5, north: 43.7 } as const;
 
-export function inCityExtent(point: { readonly lat: number; readonly lon: number } | null): boolean | null {
+export interface Extent {
+  readonly west: number;
+  readonly south: number;
+  readonly east: number;
+  readonly north: number;
+}
+
+/** Whether a point is inside an extent: the Sioux Falls box unless a region's own box is given (A60e). */
+export function inCityExtent(point: { readonly lat: number; readonly lon: number } | null, extent: Extent = CITY_EXTENT): boolean | null {
   if (point === null || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return null;
-  return point.lon >= CITY_EXTENT.west && point.lon <= CITY_EXTENT.east && point.lat >= CITY_EXTENT.south && point.lat <= CITY_EXTENT.north;
+  return point.lon >= extent.west && point.lon <= extent.east && point.lat >= extent.south && point.lat <= extent.north;
 }
 
 /** Whether the job's address is one the City's permit layer covers: a Sioux Falls address. Elsewhere the answer is "no permit source", not "no permit". */
-export const hasPermitSource = (a: { readonly city: string | null; readonly state: string | null }): boolean => permitDefaultByAddress(a).authority !== null;
+export const hasPermitSource = (a: { readonly city: string | null; readonly state: string | null }, regionHasPermits = false): boolean => regionHasPermits || permitDefaultByAddress(a).authority !== null;
 
 /**
  * The job's street line against the permit's address, by the normalized form (case, punctuation, Avenue/AVE, North/N). The permit's address may carry
@@ -101,6 +109,8 @@ export interface CandidateFacts {
   /** The database's answer: the permit's point and the job's point sit on one parcel, on two, or the job's point is on no stored parcel. */
   readonly parcel: ParcelCheck;
   readonly status: string | null;
+  /** The extent the point must fall in: the Sioux Falls box when absent, a region's own box for another region (A60e). */
+  readonly extent?: Extent;
 }
 
 export interface CandidateJudgement {
@@ -116,7 +126,7 @@ export interface CandidateJudgement {
  */
 export function judgeCandidate(f: CandidateFacts): CandidateJudgement {
   const flags: string[] = [];
-  if (inCityExtent(f.permitPoint) === false) return { usable: false, refusal: OUTSIDE_EXTENT, flags: [OUTSIDE_EXTENT] };
+  if (inCityExtent(f.permitPoint, f.extent) === false) return { usable: false, refusal: OUTSIDE_EXTENT, flags: [OUTSIDE_EXTENT] };
   if (!addressMatches(f.jobAddress, f.permitAddress)) return { usable: false, refusal: ADDRESS_NO_MATCH, flags };
   if (f.parcel === "different") return { usable: false, refusal: PARCEL_MISMATCH, flags: ["The permit's point is not on this job's parcel"] };
   if (f.parcel === "unknown") flags.push("Parcel not checked: no stored parcel at this address");

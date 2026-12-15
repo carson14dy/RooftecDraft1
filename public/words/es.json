@@ -7905,5 +7905,7 @@
  "app.the-notice-of-cancellation-is-a-recorded-send-never-a-practice-one-nothing-was-sent": "El aviso de cancelación es un envío registrado, nunca de práctica. No se envió nada.",
  "app.enter-the-last-day-the-link-works-there-is-no-default-lifetime": "Escriba el último día en que funciona el enlace. No hay duración predeterminada.",
  "app.notice-sent-on-its-own-to-x": "Aviso enviado por separado a {1}",
- "app.notice-send-to-x-x": "Envío del aviso a {1}: {2}"
+ "app.notice-send-to-x-x": "Envío del aviso a {1}: {2}",
+ "app.data-as-of-x": "Datos al {1}",
+ "app.data-as-of-unknown": "Datos al: desconocido"
 }

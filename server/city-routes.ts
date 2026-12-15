@@ -1,5 +1,5 @@
 import {
-  CITY_CREDIT, cityAsOf, isCompletedWork, isNewHome, layerDay, NOT_COMPLETED_STATUSES, PERMIT_TAGS, type PermitTag, ROOF_AGE_WORDS, roofAge, tagPermit,
+  CITY_CREDIT, cityAsOf, dataAsOf, type Extent, isCompletedWork, isNewHome, layerDay, NOT_COMPLETED_STATUSES, PERMIT_TAGS, type PermitTag, ROOF_AGE_WORDS, roofAge, tagPermit,
 } from "@rooftec/domain";
 import type express from "express";
 import type pg from "pg";
@@ -9,7 +9,7 @@ import { type Actor, type Action, can, HttpError } from "./authorize";
 import { type CityDeps, CITY_LAYERS, type CityLayer, CITY_REGION, driveRun, isDriving, RUN_COLS, type RunRow, sourceOf, startRun } from "./city-data";
 import { cityUploadRoute } from "./city-export";
 import { type Handler, idParam } from "./http";
-import { MISSOULA_REGION, PUBLIC_SOURCES } from "./public-sources";
+import { layerZoneOf, MISSOULA_REGION, PUBLIC_SOURCES } from "./public-sources";
 
 /**
  * The City's records, read by role (A15c; plan 1.4i; docs/spec/permissions.md "The City's records").
@@ -32,7 +32,8 @@ export const addressKey = (s: string): string => s.toLowerCase().replace(/[^a-z0
 /** The credit line of a region's layer: the City's for Sioux Falls (and for a row that names no region), else the registry's. */
 export const creditOf = (region: string | null | undefined, layer: CityLayer): string => (region && region !== CITY_REGION ? PUBLIC_SOURCES[region]?.[layer]?.credit : undefined) ?? CITY_CREDIT;
 
-export const provenance = (asOf: string | null, credit: string = CITY_CREDIT) => ({ cityDataAsOf: asOf, cityDataAsOfText: cityAsOf(asOf), credit });
+/** "City data as of <day>" with the City's credit; another source (Montana State Library, City of Missoula) reads "Data as of <day>" with its own credit (A60e). */
+export const provenance = (asOf: string | null, credit: string = CITY_CREDIT) => ({ cityDataAsOf: asOf, cityDataAsOfText: credit === CITY_CREDIT ? cityAsOf(asOf) : dataAsOf(asOf), credit });
 
 const MISSOULA_ROOF_AGE_UNKNOWN = "Missoula permit rules are not set yet (which statuses and dates count), so the roof age stays unknown.";
 const REGION_KEY = /^[a-z0-9-]{3,60}$/;
@@ -42,6 +43,15 @@ const regionOf = (v: unknown): string | null => {
   if (typeof v !== "string" || !REGION_KEY.test(v)) throw new HttpError(400, "invalid", "region is a data region key.");
   return v;
 };
+
+/** The box of a data region other than Sioux Falls (data_region.bbox); undefined for Sioux Falls, no region, or a region with no box (the Sioux Falls check stays as it was). */
+export async function regionExtent(c: pg.PoolClient, region: string | null): Promise<Extent | undefined> {
+  if (region === null || region === CITY_REGION) return undefined;
+  const { rows } = await c.query<{ west: number; south: number; east: number; north: number }>(
+    "select st_xmin(bbox) as west, st_ymin(bbox) as south, st_xmax(bbox) as east, st_ymax(bbox) as north from data_region where key = $1", [region],
+  );
+  return rows[0];
+}
 
 export interface PermitDb {
   object_id: string;
@@ -68,8 +78,8 @@ export interface PermitDb {
 
 export const day = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 const ms = (v: string | null): number | null => (v === null ? null : Number(v));
-const shown = (v: string | null) => {
-  const d = layerDay(ms(v));
+const shown = (v: string | null, zone?: string) => {
+  const d = layerDay(ms(v), zone);
   return d ? d.day : null;
 };
 
@@ -97,8 +107,9 @@ export async function tagsFor(c: pg.PoolClient, rows: PermitDb[]): Promise<(r: P
 
 export function permitView(r: PermitDb, change: TagChange | undefined, withContractor: boolean) {
   const auto = tagPermit({ workClass: r.work_class, description: r.description });
-  const finalized = layerDay(ms(r.finalized_ms));
-  const issued = layerDay(ms(r.issued_ms));
+  const zone = layerZoneOf(r.region_key);
+  const finalized = layerDay(ms(r.finalized_ms), zone);
+  const issued = layerDay(ms(r.issued_ms), zone);
   const completed = isCompletedWork(r.status);
   // A Finaled row with no finalize date shows the issue date and a flag (LP2).
   const completedOn = completed ? (finalized?.day ?? issued?.day ?? null) : null;
@@ -115,9 +126,9 @@ export function permitView(r: PermitDb, change: TagChange | undefined, withContr
     statusNote: !completed && r.status && (NOT_COMPLETED_STATUSES as readonly string[]).some((s) => s.toLowerCase() === r.status!.trim().toLowerCase()) ? NOT_COMPLETED_WORDS : null,
     address: r.address,
     valuation: r.valuation === null ? null : Number(r.valuation),
-    appliedOn: shown(r.applied_ms),
-    issuedOn: shown(r.issued_ms),
-    finalizedOn: shown(r.finalized_ms),
+    appliedOn: shown(r.applied_ms, zone),
+    issuedOn: shown(r.issued_ms, zone),
+    finalizedOn: shown(r.finalized_ms, zone),
     description: r.description,
     descriptionSource: r.description_source,
     tag: change?.tag ?? auto.tag,
@@ -145,6 +156,7 @@ export function roofAgeOf(rows: readonly PermitDb[], tags: (r: PermitDb) => TagC
         newHome: isNewHome({ workClass: r.work_class, permitType: r.permit_type, dwellingUnits: r.dwelling_units === null ? null : Number(r.dwelling_units) }),
         finalizedMs: ms(r.finalized_ms),
         issuedMs: ms(r.issued_ms),
+        timeZone: layerZoneOf(r.region_key),
       };
     }),
     new Date().getUTCFullYear(),

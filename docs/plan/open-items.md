@@ -618,6 +618,9 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 3. **Password reset by recovery (coordinator):** a password set through a recovery or reset route (owner-only PR 237) writes no audit row; only Settings' change does.
 4. **One company's history (coordinator):** the row lands in the session's active company only, though the person's name is the same in every company they belong to (Carson has one).
 5. **Readers (coordinator):** the Activity feed lists mapped tables only and the Dashboard's "worked on last" reads project ids only, so an `auth_user` row shows only in the raw audit list and the export.
+## Owner finish: the consent stamp after a contact change (2026-12-14)
+
+1. **Clear the stamp.** Carson, 2026-12-14: build with the recommended option; he may change it later. A changed phone or email clears the consent stamp (the more protective option): migration 190 replaces 057's trigger so a change of the point's normalized value empties `consent_recorded_by` and `consent_recorded_at` unless consent is answered in the same write. Closes "The consent stamp after a reset" in "Owner reach: editing the lead's contact".
 ## Owner finish: /crew for the Owner (2026-12-14)
 
 1. **The crew phone for the Owner.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner who opens `/crew` goes to `/projects/<id>/production` (with `?job=<id>`) or to the Dashboard; the crew phone page and its code stay for Crew (A39 parked). He stays on `/crew` while the device holds photos not yet on the server, so photos kept on a crew phone are recovered under his sign-in (photo contract). The old property page's "Open crew view" was already hidden for him (owner-reach).

@@ -12,7 +12,7 @@ import { LEAD_SOURCES, typedDay as readTypedDay, WORK_TYPES } from "@rooftec/dom
 
 import type { Bag } from "../../ui/runtime";
 import type { Geocode, Place } from "./place";
-import { addressOf, propertyFor } from "./place";
+import { addressOf, type AreaLike, censusCityState, placeArea, propertyFor } from "./place";
 import { t, tp } from "./words";
 
 export type Fetch = typeof fetch;
@@ -119,7 +119,7 @@ export function errorsOf(F: LeadForm, place: Place | null, today: string, repeat
 }
 
 /** The POST /api/projects body. Consent only for a ticked channel; the accountable person is the signed-in user (the server's default). */
-export function leadBody(key: string, F: LeadForm, place: Place, today: string, repeatOf: string | null): Record<string, unknown> {
+export function leadBody(key: string, F: LeadForm, place: Place, today: string, repeatOf: string | null, area?: AreaLike | null): Record<string, unknown> {
   const work = WORK_KEYS.find((k) => WORK_LABEL[k] === F.work) ?? "replacement";
   const name = trim(F.name);
   return {
@@ -131,7 +131,8 @@ export function leadBody(key: string, F: LeadForm, place: Place, today: string, 
     nextAction: trim(F.next),
     nextActionDue: parseDue(F.due, today),
     ...(F.repeat && repeatOf ? { repeatOf } : {}),
-    property: { ...propertyFor(place), ...(trim(F.unit) ? { unit: trim(F.unit) } : {}) },
+    ...(area ? { areaId: area.id } : {}),
+    property: { ...propertyFor(place, area), ...(trim(F.unit) ? { unit: trim(F.unit) } : {}) },
     ...(name
       ? {
           contact: {
@@ -173,7 +174,7 @@ async function send(f: Fetch, method: string, path: string, json?: unknown): Pro
 }
 
 /** One sheet open: its idempotency key, and one create in flight at a time (a second press while one runs sends nothing). */
-export function leadSession(d: { fetch: Fetch; newKey: () => string; today: () => string }) {
+export function leadSession(d: { fetch: Fetch; newKey: () => string; today: () => string; area?: () => AreaLike | null }) {
   let key = d.newKey();
   let busy = false;
   return {
@@ -191,7 +192,7 @@ export function leadSession(d: { fetch: Fetch; newKey: () => string; today: () =
       if (busy) return { ok: false, code: "busy", message: "" };
       busy = true;
       try {
-        const r = await send(d.fetch, "POST", "/api/projects", leadBody(key, F, place, d.today(), repeatOf));
+        const r = await send(d.fetch, "POST", "/api/projects", leadBody(key, F, place, d.today(), repeatOf, d.area?.() ?? null));
         if (!r.ok) return { ok: false, code: r.code, message: r.message };
         return { ok: true, id: String(r.body?.project?.id), created: r.body?.created === true, reason: r.body?.reason ?? null, step: typeof r.body?.project?.step === "string" ? r.body.project.step : null };
       } finally {
@@ -224,8 +225,8 @@ const withJob = (rows: ProjectRow[], propertyId: string | null | undefined) => {
 };
 
 /** What GET /api/duplicates asked for: the address as the create would send it, and a phone or an email only when whole. */
-export function dupQuery(F: LeadForm, place: Place | null): string | null {
-  const a = addressOf(place, F.addr);
+export function dupQuery(F: LeadForm, place: Place | null, area?: AreaLike | null): string | null {
+  const a = addressOf(place, F.addr, area);
   const q = new URLSearchParams();
   if (a.addressLine) q.set("addressLine", a.addressLine);
   if (a.city) q.set("city", a.city);
@@ -256,8 +257,8 @@ export function readDuplicates(answer: any, projects: ProjectRow[]): { dup: Dup 
 }
 
 /** null when the server did not answer (the sheet keeps what it had). */
-export async function checkDuplicates(f: Fetch, F: LeadForm, place: Place | null, projects: ProjectRow[]): Promise<{ dup: Dup | null; note: string } | null> {
-  const q = dupQuery(F, place);
+export async function checkDuplicates(f: Fetch, F: LeadForm, place: Place | null, projects: ProjectRow[], area?: AreaLike | null): Promise<{ dup: Dup | null; note: string } | null> {
+  const q = dupQuery(F, place, area);
   if (!q) return { dup: null, note: "" };
   const r = await send(f, "GET", `/api/duplicates?${q}`);
   return r.ok ? readDuplicates(r.body, projects) : null;
@@ -266,8 +267,8 @@ export async function openProjects(f: Fetch): Promise<ProjectRow[]> {
   const r = await send(f, "GET", "/api/projects");
   return r.ok && Array.isArray(r.body) ? r.body : [];
 }
-export async function searchAddress(f: Fetch, q: string): Promise<Geocode | null> {
-  const r = await send(f, "GET", `/api/geocode?q=${encodeURIComponent(q)}`);
+export async function searchAddress(f: Fetch, q: string, area?: AreaLike | null): Promise<Geocode | null> {
+  const r = await send(f, "GET", `/api/geocode?q=${encodeURIComponent(q)}${area ? `&area=${encodeURIComponent(area.id)}` : ""}`);
   return r.ok ? r.body : null;
 }
 
@@ -278,6 +279,12 @@ export function placesFrom(geo: Geocode | null, typed: string): Place[] {
   if (!out.length && geo?.census.match) out.push({ kind: "census", text: geo.census.match.address.split(",")[0]!, match: geo.census.match });
   if (typed.trim()) out.push({ kind: "typed", text: typed.trim() });
   return out;
+}
+/** The city a result is shown in: Sioux Falls with no area; the City's records are Sioux Falls always; a Census match its own city; anything else the area's. */
+export function cityLabel(p: Place, areaIn?: AreaLike | null): string {
+  const area = placeArea(areaIn);
+  if (!area || p.kind === "city") return "Sioux Falls";
+  return p.kind === "census" ? censusCityState(p.match.address, area).city : area.name.split(",")[0]!.trim();
 }
 const lower = (x: string) => x.replace(/^[A-Z]/, (c) => c.toLowerCase()).replace(" · ", ", ");
 const kindOf = (p: Place) => (p.kind === "pin" ? t("set on the map") : lower(resultKind(p)));
@@ -301,6 +308,8 @@ export interface LeadView {
   dupNote: string;
   /** Sales find their own leads; every other role's are company leads. */
   found: boolean;
+  /** The current area (A60b), or none: then every word and value is today's Sioux Falls. */
+  area?: AreaLike | null;
 }
 export interface LeadActs {
   set: (k: keyof LeadForm, v: string) => void;
@@ -328,14 +337,20 @@ export function leadValues(v: LeadView, a: LeadActs): Bag {
     kitErr: { addr: v.errs.addr ?? "", source: v.errs.source ?? "", sourceOther: v.errs.sourceOther ?? "", next: v.errs.next ?? "", due: v.errs.due ?? "", area: "" },
     kitMsg: "", kitBusy: v.busy || v.offline, kitOffline: false, kitStale: false, kitStaleReload: noop, kitStaleKeep: noop, kitChips: {}, kitPeople: [],
     kitL: {
-      results: v.results.map((p) => ({ label: p.kind === "typed" ? tp("Use “{1}” as typed", p.text) : p.text + ", Sioux Falls", kind: resultKind(p), pick: () => a.pick(p) })),
+      results: v.results.map((p) => ({ label: p.kind === "typed" ? tp("Use “{1}” as typed", p.text) : p.text + ", " + cityLabel(p, v.area), kind: resultKind(p), pick: () => a.pick(p) })),
       hasResults: !place && v.results.length > 0, notice: !place && v.results.length > 0 ? (v.notice ?? "").trim() : "", place: place ? `${place.text} · ${kindOf(place)}` : "", hasPlace: !!place, searchOn: !place, areaOn: false,
       hasPin: place?.kind === "pin", pinDist: place?.kind === "pin" ? t("Distance to the nearest building: unknown.") : "", pinWarn: "", wide: false, narrow: false,
       dup: !!v.dup && !v.F.dupOk && !v.F.repeat, dupWhy: v.dup?.why ?? "", dupText: v.dup?.text ?? "", dupHref: v.dup ? `/projects/${v.dup.job.id}` : "",
       works: WORK_KEYS.map((k) => ({ v: WORK_LABEL[k] })), langs: [{ v: "English" }, { v: "Spanish" }],
       sources: [{ v: "", label: "Choose a source" }, ...SOURCE_KEYS.map((k) => ({ v: k, label: LEAD_SOURCES[k] }))],
       sentOn: false, sentOpts: [], stormDay: "", otherOn: v.F.source === "other", tarp: false, pickWho: false,
-      leadFrom: v.found ? t("Lead from: found by you. The Owner or an Admin can change this.") : t("Lead from: company lead."),
+      leadFrom: v.area
+        ? v.found
+          ? tp("Lead from: found by you, in {1}. The Owner or an Admin can change this.", v.area.name)
+          : tp("Lead from: company lead, in {1}.", v.area.name)
+        : v.found
+          ? t("Lead from: found by you. The Owner or an Admin can change this.")
+          : t("Lead from: company lead."),
       why: v.msg || v.errs.name || v.errs.repeat || (v.offline ? t("New lead needs a connection.") : why || v.dupNote || t("Ready to create.")),
       createLabel: v.busy ? t("Creating…") : t("Create lead"),
     },

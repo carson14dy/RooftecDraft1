@@ -114,8 +114,19 @@ cli reconcile-facts - "$ref" < "$work/facts.json" || reconciled=$?
 echo "== 5. photos and stored files"
 mkdir -p "$work/blobs"
 psql_to -d "$ref" -At -F ' ' -c "select id, blob_key, sha256 from photo where state = 'synced' order by id" > "$work/photos.txt"
-# Every other original the app stores (owner 8). The same tables as STORED_FILE_TABLES in server/backups.ts, which a unit test keeps in step.
-psql_to -d "$ref" -At -F ' ' -c "select 'job_document' as kind, id, blob_key, sha256 from job_document union all select 'job_model_file', id, blob_key, sha256 from job_model_file union all select 'studio_import', id, blob_key, sha256 from studio_import order by kind, id" > "$work/files.txt"
+# Every other original the app stores (owner 8). The same tables as STORED_FILE_TABLES in server/backups.ts, which a unit test keeps in
+# step. A dump from before a table's migration does not have it: such a table holds no files, and the drill goes on.
+files_sql=""
+for t in job_document job_model_file studio_import; do
+  if [ "$(psql_to -d "$ref" -At -c "select to_regclass('$t') is not null")" = "t" ]; then
+    files_sql="${files_sql:+$files_sql union all }select '$t' as kind, id, blob_key, sha256 from $t"
+  fi
+done
+if [ -n "$files_sql" ]; then
+  psql_to -d "$ref" -At -F ' ' -c "$files_sql order by kind, id" > "$work/files.txt"
+else
+  : > "$work/files.txt"
+fi
 # Checks one original from the mirror: $1 what it is, $2 its id, $3 its key, $4 its SHA-256. Counts into `bad`.
 check_one() {
   src="$PHOTO_MIRROR/$3.age"

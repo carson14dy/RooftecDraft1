@@ -15,7 +15,7 @@ A28's open item (2026-12-10): the nightly backup mirrored photos only, so job fi
   - A stored file has no phone behind it: a missing or changed original fails the run and is left where it is; a good earlier copy stays in the mirror. No durable mark.
   - The files share the photos' mirror folder (`photos/`) and offsite path, since they share one key scheme.
   - The summary adds "N of M other stored files in the backup, N new".
-- **`ops/backup/restore-check.sh`.** Step 5 checks every synced photo and every stored file of the restored database against its SHA-256: `PHOTOS VERIFIED` as before, then `FILES VERIFIED: N stored files match their SHA-256.` A missing, unreadable or mismatched file prints `MISSING`, `UNREADABLE` or `MISMATCH` with its kind and fails the drill. The drill's record reads "photos and stored files verified" on a pass and "stored files did not verify" on that failure.
+- **`ops/backup/restore-check.sh`.** Step 5 checks every synced photo and every stored file of the restored database against its SHA-256: `PHOTOS VERIFIED` as before, then `FILES VERIFIED: N stored files match their SHA-256.` A missing, unreadable or mismatched file prints `MISSING`, `UNREADABLE` or `MISMATCH` with its kind and fails the drill. A dump from before a table's migration (100 or 140) lacks that table; the drill asks only the tables the restored database has. The drill's record reads "photos and stored files verified" on a pass and "stored files did not verify" on that failure.
 - **Docs.** `ops/backup/README.md`, `docs/spec/backup-restore.md`, `docs/plan/open-items.md` (A28's second item closed; "Owner 8" items 2 to 4).
 - No migration, no infra change, nothing new offsite. Nothing was run against production; no `tofu` command was run.
 

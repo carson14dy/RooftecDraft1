@@ -132,10 +132,9 @@ describe("owner 8: every stored original is in the backup", () => {
   it("the snapshot lists every table with a blob_key besides photo, and the restore drill checks the same tables", () => {
     expect(tablesWithBlobs()).toEqual(["photo", ...STORED_FILE_TABLES].sort());
     const drill = readFileSync("ops/backup/restore-check.sh", "utf8");
-    for (const t of STORED_FILE_TABLES) {
-      expect(STORED_FILES_SQL).toContain(`from ${t}`);
-      expect(drill).toContain(`from ${t}`);
-    }
+    for (const t of STORED_FILE_TABLES) expect(STORED_FILES_SQL).toContain(`from ${t}`);
+    // The drill asks each table it has (an older dump may lack one), from one list that must be the same.
+    expect(/^for t in (.+); do$/m.exec(drill)?.[1]?.split(" ")).toEqual([...STORED_FILE_TABLES]);
     expect(readFileSync("ops/backup/backup.sh", "utf8")).toContain("s/^FILE //p");
   });
 

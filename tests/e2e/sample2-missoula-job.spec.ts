@@ -32,7 +32,7 @@ test("the Owner adds the sample job, sees it labelled everywhere, and removes it
   await page.goto("/settings");
   await expect(page.getByTestId("settings-sample-job")).toContainText("Sample job");
   await page.getByTestId("settings-sample-job").getByRole("link").click();
-  await expect(page).toHaveURL(/\/account\/sample-job$/);
+  await expect(page).toHaveURL(/\/account\/practice-job$/);
   await expect(page.getByTestId("sample-status")).toHaveText("There is no sample job yet.");
 
   // Add: each step is shown in words, and the job number is a link to the job.

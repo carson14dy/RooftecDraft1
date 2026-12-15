@@ -66,7 +66,7 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
       leadSource: SOURCE_OF[q.source_kind],
       inquiryReceivedAt: q.received_at.toISOString(),
       property: q.property_id ? { id: q.property_id } : { addressLine: q.address_line, city: q.city },
-    });
+    }, true);
     // Reading, 2026-12-08: an open project on the same house and work type is linked, first source wins (its lead source is not changed).
     await c.query("update inquiry set filed_project_id = $2 where id = $1", [id, out.project.id]);
     return { status: out.created ? 201 : 200, body: { created: out.created, reason: out.created ? "created" : out.reason, project: out.project, warnings: out.warnings } };

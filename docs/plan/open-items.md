@@ -613,6 +613,13 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 1. **Where the studio import lives** (`docs/plan/a51-inventory.md` question 1: a control on the Measure tab, or a page of its own inside the office frame). Carson, 2026-12-14: build with the recommended option; he may change it later. It is a page of its own in the office frame at the same address (`/projects/:id/studio-import`), reached from the job Overview's More menu ("Import from Roof Layer Studio…", the Owner, not on a retired job), with a link back to the Measure tab. A control on the Measure tab would have drawn a More button the Measure board does not draw.
 2. **The Measure tab has no way to the import (coordinator):** only the Overview's More menu leads there. A link on Measure waits for the design.
 
+## Owner finish: lead sources in Settings (2026-12-14)
+
+1. **Editable lead sources.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner renames, adds, retires and restores lead sources in Settings > Lists; built-ins keep their keys, a retired source stays on its old leads, and every change is in the history. "Other" cannot be retired.
+2. **The column stays an enum (coordinator):** `project.lead_source` keeps the database enum because lane A60a (PR 247) tags `project`; a lead with an added source stores `other` plus its name and a `project_lead_source` row. Converting the column to a key is a follow-up after PR 247 merges.
+3. **Purge (coordinator):** `project_lead_source` is in `PURGE_EMPTIED` and `index_purge_project` (migration 191) empties it; a later lane that redefines the purge function must keep it.
+4. **Pickers still on the built-in list (coordinator):** the old map's `NewLeadForm` (being retired by the map lane) and the Lead page's other source pickers (G6, changing the source after create, held) still read the built-in list.
+5. **Index list and CSV (coordinator):** an unrenamed built-in shows its stored key text as before; the project CSV adds `lead_source_key` and `lead_source_label`.
 ## Owner finish: audit and limits for your name and password (2026-12-14)
 
 1. **Audit rows and server limits.** Carson, 2026-12-14: build with the recommended option; he may change it later. A name or password change writes an audit row with no password material; the server checks the name's limits (1 to 100 characters after trimming). Closes items 4 and 5 of "Owner reach: your name and password in Settings".

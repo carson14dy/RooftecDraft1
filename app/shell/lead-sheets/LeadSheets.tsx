@@ -16,7 +16,7 @@ import type { PopupManager } from "../popups/manager";
 import type { LocalStore } from "../popups/state";
 import { blankCall, type CallForm, callValues, type JobOption, saveCall } from "./log-call";
 import { useCurrentArea } from "../current-area";
-import { blankLead, checkDuplicates, type Dup, errorsOf, type Errs, jobHref, type LeadForm, type LeadPrefill, leadSession, leadValues, openProjects, placesFrom, type ProjectRow, searchAddress } from "./new-lead";
+import { blankLead, checkDuplicates, type Dup, errorsOf, type Errs, jobHref, type LeadForm, type LeadPrefill, leadSession, leadValues, openLeadSources, openProjects, placesFrom, type ProjectRow, searchAddress } from "./new-lead";
 import type { Geocode, Place } from "./place";
 import { t } from "./words";
 
@@ -70,6 +70,7 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
   const [busy, setBusy] = useState(false);
   const [geo, setGeo] = useState<Geocode | null>(null);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [sources, setSources] = useState<{ key: string; label: string }[] | null>(null);
   const [dupState, setDupState] = useState<{ dup: Dup | null; note: string }>({ dup: null, note: "" });
   const session = useRef<ReturnType<typeof leadSession> | null>(null);
   const { area } = useCurrentArea();
@@ -82,6 +83,7 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
   useEffect(() => {
     let live = true;
     if (online) void openProjects(send).then((r) => live && setProjects(r));
+    if (online) void openLeadSources(send).then((r) => live && r && setSources(r));
     return () => {
       live = false;
     };
@@ -149,7 +151,7 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
   };
 
   const v = leadValues(
-    { F, place, errs, msg, busy, offline: !online, results, notice: geo?.notice, dup, dupNote: dupState.note, found: role === "estimator", area },
+    { F, place, errs, msg, busy, offline: !online, results, notice: geo?.notice, dup, dupNote: dupState.note, sources, found: role === "estimator", area },
     {
       set: (k, val) => {
         setF((f) => ({ ...f, [k]: val, dupOk: k === "addr" || k === "unit" ? false : f.dupOk }));

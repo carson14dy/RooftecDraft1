@@ -5,6 +5,7 @@ import { CONSTANTS_VERSION } from "@rooftec/domain";
 import { strToU8, Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import type pg from "pg";
 
+import { labelOf, loadLeadSources } from "./lead-sources";
 import { textPdf, type PdfLine } from "./pdf";
 
 /**
@@ -32,6 +33,9 @@ interface TableSpec {
 
 // Geography columns are exported as latitude and longitude.
 const TABLES: TableSpec[] = [
+  // The company's lead-source list and the projects that carry an added source (owner-finish-lead-sources, migration 191). Only changes are stored.
+  { table: "company_lead_source", sql: "select id, company_id, key, label, built_in, retired_at, retired_by, created_at, created_by, revision, updated_at from company_lead_source order by created_at, key" },
+  { table: "project_lead_source", sql: "select id, company_id, project_id, source_key, created_at from project_lead_source order by created_at, id" },
   {
     table: "company",
     sql: "select id, name, time_zone, legal_name, legal_address, city_license_no, excise_license_no, revision, created_at, updated_at, retain_until, lien_days, lien_days_accepted_at, lien_days_accepted_by, labor_warranty_years from company",
@@ -127,7 +131,8 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other, status, lead_class,
             lead_class_reason, accountable_user_id, next_action, to_char(next_action_due, 'YYYY-MM-DD') as next_action_due, job_number,
             inquiry_received_at, first_contact_at, retirement_reason, retired_at, revision, created_at, updated_at, retain_until, callback_of_project_id, callback_of_version_id, sold_by, sales_language,
-            deleted_at, deleted_by, delete_note, area_id, rule_set_key
+            deleted_at, deleted_by, delete_note, area_id, rule_set_key,
+            coalesce((select pls.source_key from project_lead_source pls where pls.company_id = project.company_id and pls.project_id = project.id), lead_source::text) as lead_source_key
           from project order by created_at, id`,
   },
   { table: "project_contact", sql: "select id, company_id, project_id, contact_id, role, is_primary, created_at from project_contact order by created_at, id" },
@@ -507,7 +512,14 @@ export async function planExport(
   for (const spec of TABLES) {
     const res = await c.query(spec.sql);
     data[spec.table] = res.rows;
-    const bytes = strToU8(toCsv(res.fields.map((f) => f.name), res.rows));
+    const columns = res.fields.map((f) => f.name);
+    if (spec.table === "project") {
+      // The effective source key is in the query; its words come from the company's list (a rename shows on old projects too).
+      const list = await loadLeadSources(c);
+      for (const r of res.rows) r.lead_source_label = labelOf(list, String(r.lead_source_key));
+      columns.push("lead_source_label");
+    }
+    const bytes = strToU8(toCsv(columns, res.rows));
     const path = `csv/${spec.table}.csv`;
     files.push({ path, bytes });
     fileEntries.push({ path, table: spec.table, rows: res.rows.length, bytes: bytes.length, sha256: sha256(bytes) });
@@ -549,7 +561,7 @@ export async function planExport(
     const appts = (data.appointment ?? []).filter((x) => x.project_id === p.id && x.state !== "cancelled");
     lines.push(
       { text: address, bold: true, gap: 10 },
-      { text: `Work: ${p.work_type}. Lead source: ${p.lead_source}${p.lead_source_other ? ` (${p.lead_source_other})` : ""}. Lead class: ${p.lead_class}.` },
+      { text: `Work: ${p.work_type}. Lead source: ${p.lead_source_key === p.lead_source ? `${p.lead_source}${p.lead_source_other ? ` (${p.lead_source_other})` : ""}` : p.lead_source_label}. Lead class: ${p.lead_class}.` },
       { text: `People: ${people.join("; ") || "none on file"}.` },
       { text: `Next action: ${p.next_action}, due ${p.next_action_due}, accountable ${who(p.accountable_user_id)}.` },
       { text: `Stages: ${stages.join(", ") || "none started"}. Calls logged: ${calls}. Upcoming appointments: ${appts.map((a) => (a.starts_at as Date).toISOString()).join(", ") || "none"}.` },

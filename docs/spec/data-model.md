@@ -293,6 +293,12 @@ Three append-only tables, Owner/Admin only, company RLS, audit, no update or del
 - `pilot_baseline`: one row per entry of the five baseline measures (paperwork fixes per job, minutes from arrival to approved quote, minutes on the roof, office minutes per job, photos and documents per job), each 0 to 9,999; the latest row is current.
 - `pilot_review_result`: one row per recorded exit-review result: the figure (`wipe`, `restore`, `export`, `unaided`, `teachback`), passed or not, the day checked (not after today in the company's zone), who checked it, an optional note; the latest per figure is current.
 
+### Lead sources (owner-finish-lead-sources, migration 191, 2026-12-14)
+
+Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner renames, adds, retires and restores lead sources in Settings > Lists; built-ins keep their keys, a retired source stays on its old leads, and every change is in the history.
+- `company_lead_source`: only changes are stored: a row for a built-in the Owner renamed or retired, and for every source he added. Key (the enum value for a built-in, `custom_` and 12 hex digits for an added one; never changes), name (1 to 60 characters, unique per company in any case), built-in flag, retired time and person, revision. Owner/Admin write only, company RLS, audit, no delete. A company with no rows reads the built-in list (`LEAD_SOURCES`). Other may be renamed, never retired.
+- `project_lead_source`: one row for a project made with an added source (that project stores `lead_source = 'other'` and the name at create). A project's source key is `coalesce(project_lead_source.source_key, project.lead_source::text)`; its words come from the company's list. Removed with the job when it is deleted for good.
+- The `lead_source` enum and `project.lead_source` are unchanged. Changing a project's source after create stays held (G6).
 ### Service areas (A60a, migrations 180 to 182, 2026-12-14)
 
 Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and records are "Tagged by area". This task adds the tag and the table. Nothing reads the area yet (the later lanes in the change note do).

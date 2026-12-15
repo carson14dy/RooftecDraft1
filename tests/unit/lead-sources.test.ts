@@ -28,4 +28,13 @@ describe("lead sources (part G, 2026-11-29)", () => {
     expect([...added].sort()).toEqual(["ad", "booking", "canvass", "storm_opportunity", "word_of_mouth"]);
     expect([...STORED_LEAD_SOURCES].sort()).toEqual(Object.keys(LEAD_SOURCES).sort());
   });
+  it("keeps the enum as it is: the list is stored beside it in migration 191, and no migration of this lane touches project", () => {
+    const sql = readFileSync(new URL("../../db/migrations/191_company_lead_source.sql", import.meta.url), "utf8");
+    expect(sql).toMatch(/create table company_lead_source/);
+    expect(sql).toMatch(/create table project_lead_source/);
+    expect(sql).not.toMatch(/alter table project\b/);
+    expect(sql).not.toMatch(/alter type lead_source/);
+    // The built-in keys a stored row may carry are the enum's, and an added key is custom_ and 12 hex digits.
+    expect(sql).toContain("custom_[0-9a-f]{12}");
+  });
 });

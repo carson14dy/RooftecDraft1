@@ -10,7 +10,7 @@
 // Wired as the office frame was in A4: the sample test build draws each project design page inside it
 // (app/sample/office.tsx). A28: the Overview (app/pages/project/overview/) draws it on a real job: `frameValues` below builds the
 // frame's `kitFr…` values from the job's own data, and `RetireDialog` is the K6 reason dialog the More menu's "Retire job…" opens.
-import { createElement, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { t, tp } from "../pages/project/overview/words";
 import { reloadLatest } from "../kit/StaleEdit";
@@ -210,9 +210,10 @@ export function frameValues(i: FrameInput): Bag {
   const nextTab = STEP_TAB[i.step.id] ?? "overview";
   const OPEN: Record<string, string> = { measure: t("Open Measure"), quote: t("Open Quote"), agreement: t("Open Agreement"), payments: t("Open Payments"), materials: t("Open Materials"), production: t("Open Production"), closeout: t("Open Closeout") };
   const acts = nextTab === "overview" || !i.mayOpen(nextTab) ? [] : frameActions([{ label: OPEN[nextTab] ?? "", href: projectTabHref(nextTab, i.jobId) }]);
+  // The crumb's job link is display:inline-flex (kit.css), which drops a text run's trailing space before the address span; one span keeps "P-1001 1234 Main St" as one flex item.
   return {
     kitFrOn: true, kitFrEmpty: false, kitFrFull: true, kitFrModeText: "", kitFrFirst: { title: "", text: "" },
-    kitFrCrumb: t("Pipeline"), kitFrCrumbJob: i.address ? createElement(Fragment, null, i.jobNumber + " ", typedText(i.address)) : i.jobNumber + " " + t("no address yet"), kitFrCrumbHref: projectTabHref("overview", i.jobId), kitFrCrumbTab: t("Overview"),
+    kitFrCrumb: t("Pipeline"), kitFrCrumbJob: i.address ? createElement("span", null, i.jobNumber + " ", typedText(i.address)) : i.jobNumber + " " + t("no address yet"), kitFrCrumbHref: projectTabHref("overview", i.jobId), kitFrCrumbTab: t("Overview"),
     kitFrTitle: i.address ? typedText(i.address) : t("Property without an address"), kitFrSub: i.sub.filter(Boolean).join(" · "),
     kitFrActs: acts, kitFrHasActs: acts.length > 0,
     kitFrTabsList: JOB_TABS.filter(([k]) => i.mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, i.jobId) }, "overview", [])),

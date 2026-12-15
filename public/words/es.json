@@ -7858,5 +7858,7 @@
  "app.retiring-a-product": "Retirar un producto",
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
- "app.x-line-confirmed": "{1} línea confirmada."
+ "app.x-line-confirmed": "{1} línea confirmada.",
+ "app.warning-the-city-contractor-license-number-is-not-set-the-contract-and-the-notices-print-n": "Aviso: falta el número de licencia de contratista de la Ciudad. El contrato y los avisos imprimen “sin definir” en su lugar; aún puede preparar el acuerdo.",
+ "app.warning-the-state-excise-license-number-is-not-set-the-contract-and-the-notices-print-not": "Aviso: falta el número de licencia de impuesto especial del Estado. El contrato y los avisos imprimen “sin definir” en su lugar; aún puede preparar el acuerdo."
 }

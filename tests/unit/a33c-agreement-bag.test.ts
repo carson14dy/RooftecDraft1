@@ -84,7 +84,8 @@ describe("A33d3: the loading line, the re-pinned sentences and the failed compan
     expect(flat(html(bare))).toContain("prepared from quote version 2: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.");
     expect(bagOf(approved({ timeZone: "America/Denver" })).pgZoneLine).toBe("Times are local time (America/Denver)");
     // No approved version: the sentence keeps the drawn words and names no number.
-    const none = bagOf(data({ ...read_({}, null), eligibleVersions: [] } as never));
+    // (Both licence numbers set here: an unset one adds the owner6 warning, tests/unit/owner6-licence-warning.test.ts.)
+    const none = bagOf(data({ ...read_({ company: { ...company, notSet: [] } }, null), eligibleVersions: [] } as never));
     expect(none.pgPrepText).toBe("The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.");
   });
 

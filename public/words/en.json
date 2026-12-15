@@ -7858,5 +7858,7 @@
  "app.retiring-a-product": "Retiring a product",
  "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} lines confirmed.",
- "app.x-line-confirmed": "{1} line confirmed."
+ "app.x-line-confirmed": "{1} line confirmed.",
+ "app.warning-the-city-contractor-license-number-is-not-set-the-contract-and-the-notices-print-n": "Warning: the City contractor license number is not set. The contract and the notices print “not set” where it goes; you can still prepare the agreement.",
+ "app.warning-the-state-excise-license-number-is-not-set-the-contract-and-the-notices-print-not": "Warning: the State excise license number is not set. The contract and the notices print “not set” where it goes; you can still prepare the agreement."
 }

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, newKey } from "../../lib/api";
-import { currentAreaId } from "../../shell/current-area";
+import { currentAreaId, useCurrentArea } from "../../shell/current-area";
 import { fetchDrawer, fetchStormDays as fetchMapsStormDays, periodRange } from "../maps/client";
 import type { DrawerBody, StormDaysBody } from "../maps/types";
 import {
@@ -252,6 +252,8 @@ export function useCanvassData(sel: CanvassSelectionIn): {
   const reload = useCallback(() => setTick((n) => n + 1), []);
   const query = selectionQuery(sel.source, sel.filters);
   const { buildingId, canManage, dotsBox } = sel;
+  // The storm reads (day picker, walk list) follow the area in use (A60b): another area picked, or /api/areas answering after mount, reads them again.
+  const areaId = useCurrentArea().area?.id;
   const selOf = useRef<string | null>(null);
   const bldOf = useRef<string | null>(null);
 
@@ -264,7 +266,7 @@ export function useCanvassData(sel: CanvassSelectionIn): {
     if (canManage) void fetchLicences().then(put("licences"));
     else put("licences")({ status: "denied" });
     return () => { live = false; };
-  }, [canManage, tick]);
+  }, [canManage, tick, areaId]);
 
   useEffect(() => {
     let live = true;
@@ -306,6 +308,12 @@ export function useCanvassData(sel: CanvassSelectionIn): {
   }, [dotsKey, tick]);
 
   const walk = useRef<string | null>(null);
+  // A walk list already asked for is the old area's: ask for the day again in the new one (nothing when none was asked for).
+  useEffect(() => {
+    const day = walk.current;
+    if (day === null) return;
+    void fetchWalkList(day).then((v) => { if (walk.current === day) setData((d) => ({ ...d, walkList: v })); });
+  }, [areaId]);
   const writes: CanvassWrites = {
     recordResult: (id, status, reason) => afterAction(() => postResult(id, status, reason), reload),
     addNote: (id, note) => afterAction(() => postNote(id, note), reload),

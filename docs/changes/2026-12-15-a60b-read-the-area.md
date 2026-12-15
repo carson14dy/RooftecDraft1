@@ -1,6 +1,6 @@
 ## 2026-12-15: A60b, the app reads the area
 
-Task record: [docs/tasks/A60b.md](../tasks/A60b.md). Brief: [docs/briefs/a60b-read-the-area.md](../briefs/a60b-read-the-area.md). Part 1 is PR #256 (`claude/a60b-read-the-area`). Part 2 (`claude/a60b-storm-regions`) is its own PR.
+Task record: [docs/tasks/A60b.md](../tasks/A60b.md). Brief: [docs/briefs/a60b-read-the-area.md](../briefs/a60b-read-the-area.md). Part 1 is PR #256 (`claude/a60b-read-the-area`, merged). Part 2 is PR #257 (`claude/a60b-storm-regions`), with part 1's end-to-end test and these records.
 
 ### What changed
 - **Current area:** it is the company's default area, or the area the viewer picked on the map (kept in that browser). A company with no areas keeps the Sioux Falls values.
@@ -25,7 +25,8 @@ Task record: [docs/tasks/A60b.md](../tasks/A60b.md). Brief: [docs/briefs/a60b-re
   - the readers' Sioux Falls fallback applies only to a company with no areas.
 
 ### Checks
-- Part 1 CI (PR #256): Node checks, end-to-end, sample smoke, pixel gate and canvas checks passed. Database shards: see the PR.
+- Part 1 CI (PR #256): every job green on its final head, database shards included.
+- Part 2 CI (PR #257): see the PR.
 - Local, both parts: typecheck, unit tests (6149 passed on part 2), secrets, constants, licences and words checks passed. The database tests run in CI.
 
 ### Open items for Carson

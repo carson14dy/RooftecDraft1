@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
-import { currentAreaId } from "../../shell/current-area";
+import { currentAreaId, useCurrentArea } from "../../shell/current-area";
 import type {
   CreditLine, DrawerBody, LayerListing, MapsData, MapsLoad, MapsProperty, PipelineBody, PipelineRowLite, StormDaysBody, StormReportsBody,
   StormSourcesBody, WatchedRing,
@@ -175,6 +175,8 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
   const [radar, setRadar] = useState<MapsLoad<RadarGrid>>(LOADING);
   const [tick, setTick] = useState(0);
   const { stormDay, buildingId, period } = selection;
+  // The storm reads follow the area in use (A60b): another area picked, or /api/areas answering after mount, reads them again. undefined (no areas) never changes anything.
+  const areaId = useCurrentArea().area?.id;
   const reload = useCallback(() => setTick((n) => n + 1), []);
   // Which building and day the held answers belong to: only a reload of the same one keeps its answer while it is read again.
   const drawerOf = useRef<string | null>(null);
@@ -191,7 +193,7 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
     void fetchLayers().then(put("layers"));
     void fetchPipeline().then(put("pipeline"));
     return () => { live = false; };
-  }, [period, tick]);
+  }, [period, tick, areaId]);
 
   const radarAt = data.stormDays.status === "ok" ? data.stormDays.data.days.find((d) => d.day === stormDay)?.radarValidAt ?? null : null;
   useEffect(() => {
@@ -205,14 +207,14 @@ export function useMapsData(selection: { stormDay: string | null; buildingId: st
     void fetchStormReports(stormDay).then((v) => { if (live) { dayOf.current = stormDay; setData((d) => ({ ...d, stormReports: v })); } });
     void fetchWatched(stormDay).then((v) => { if (live) setData((d) => ({ ...d, watched: v })); });
     return () => { live = false; };
-  }, [stormDay, tick]);
+  }, [stormDay, tick, areaId]);
 
   useEffect(() => {
     let live = true;
     setRadar(LOADING);
     if (radarAt) void fetchRadar(radarAt).then((v) => { if (live) setRadar(v); });
     return () => { live = false; };
-  }, [radarAt, tick]);
+  }, [radarAt, tick, areaId]);
 
   useEffect(() => {
     let live = true;

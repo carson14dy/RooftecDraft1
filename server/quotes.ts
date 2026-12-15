@@ -426,12 +426,11 @@ const VERSION_SELECT = `
          v.accepted_by, (select n.name from company_member_names() n where n.user_id = v.accepted_by) as accepted_name, v.accepted_at,
          v.accepted_evidence_id, v.issued_by, (select n.name from company_member_names() n where n.user_id = v.issued_by) as issued_name,
          v.issued_at, v.issued_delivery_id,
-         v.revision, to_char((v.approved_at at time zone c.time_zone)::date, 'YYYY-MM-DD') as approved_day,
+         v.revision, to_char((v.approved_at at time zone project_time_zone(v.company_id, v.project_id))::date, 'YYYY-MM-DD') as approved_day,
          version_is_superseded(v.company_id, v.id) as superseded,
-         to_char((now() at time zone c.time_zone)::date, 'YYYY-MM-DD') as today
+         to_char((now() at time zone project_time_zone(v.company_id, v.project_id))::date, 'YYYY-MM-DD') as today
     from estimate_version v
-    join estimate_option o on o.company_id = v.company_id and o.id = v.option_id
-    join company c on c.id = v.company_id`;
+    join estimate_option o on o.company_id = v.company_id and o.id = v.option_id`;
 
 export async function getVersion(c: pg.PoolClient, id: string): Promise<VersionRow> {
   const { rows } = await c.query<VersionRow>(`${VERSION_SELECT} where v.id = $1`, [id]);
@@ -1121,7 +1120,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     }
     // The approver may type the valid-until date (question 4); with none typed it is the approval day plus the frozen hold days,
     // computed in SQL (null while hold days are unset). A typed date before the approval's local day is refused.
-    const { dated, validUntil: defaultValidUntil } = await holdDays(c, v.hold_days);
+    const { dated, validUntil: defaultValidUntil } = await holdDays(c, v.project_id, v.hold_days);
     const typed = typedValidUntil(b.validUntil);
     if (typed !== null && typed < dated) throw new HttpError(400, "invalid", `validUntil ${typed} is before the approval day ${dated}; the price cannot be valid before it is approved.`);
     const validUntil = typed ?? defaultValidUntil;

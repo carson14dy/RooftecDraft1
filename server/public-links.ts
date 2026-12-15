@@ -78,6 +78,8 @@ interface LinkRead {
   notice_sha256: string | null;
   option_id: string;
   time_zone: string;
+  /** The job's zone (project_time_zone: its area's, else the company's): the zone a price's last day and a link's expiry day are read in (A60e). */
+  job_zone: string;
   consented: boolean;
   other_accepted: boolean;
 }
@@ -85,11 +87,11 @@ interface LinkRead {
 async function readLink(c: pg.PoolClient, link: LinkTenant): Promise<LinkRead> {
   const { rows } = await c.query<LinkRead>(
     `select l.id, l.project_id, l.version_id, l.agreement_id, l.project_contact_id, l.purpose, l.files, ${ISO_US("l.expires_at")} as expires_at,
-            to_char(((l.expires_at at time zone co.time_zone) - interval '1 day')::date, 'YYYY-MM-DD') as expires_day,
+            to_char(((l.expires_at at time zone project_time_zone(l.company_id, l.project_id)) - interval '1 day')::date, 'YYYY-MM-DD') as expires_day,
             v.state as version_state, v.option_id,
             exists (select 1 from estimate_version s where s.company_id = v.company_id and s.supersedes_id = v.id) as superseded,
-            to_char(v.valid_until, 'YYYY-MM-DD') as valid_until, to_char((now() at time zone co.time_zone)::date, 'YYYY-MM-DD') as today,
-            a.state as agreement_state, a.contract_sha256, a.notice_sha256, co.time_zone,
+            to_char(v.valid_until, 'YYYY-MM-DD') as valid_until, to_char((now() at time zone project_time_zone(l.company_id, l.project_id))::date, 'YYYY-MM-DD') as today,
+            a.state as agreement_state, a.contract_sha256, a.notice_sha256, co.time_zone, project_time_zone(l.company_id, l.project_id) as job_zone,
             exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.subject_table = 'project_contact'
                       and e.subject_id = l.project_contact_id::text and (e.detail ->> 'link_id') = l.id::text) as consented,
             project_has_accepted_version(l.company_id, l.project_id, l.version_id) as other_accepted
@@ -114,6 +116,21 @@ async function refuseNotCurrent(c: pg.PoolClient, l: LinkRead): Promise<void> {
   const { rows } = await c.query<{ ok: boolean }>("select link_paper_current($1) as ok", [l.id]);
   if (rows[0]?.ok !== true) throw new HttpError(410, "not_current", "This link is no longer current. Ask your contractor for your current documents.");
 }
+
+/** The zone's name as the page says it, by the abbreviation the job's zone has at the link's expiry (US zones only, CLK-2). */
+const ZONE_NAMES: Record<Awaited<ReturnType<typeof localTimes>>[number]["zone"], string> = {
+  EST: "Eastern standard time",
+  EDT: "Eastern daylight time",
+  CST: "Central standard time",
+  CDT: "Central daylight time",
+  MST: "Mountain standard time",
+  MDT: "Mountain daylight time",
+  PST: "Pacific standard time",
+  PDT: "Pacific daylight time",
+  AKST: "Alaska standard time",
+  AKDT: "Alaska daylight time",
+  HST: "Hawaii-Aleutian standard time",
+};
 
 const closedOf = (l: LinkRead) =>
   linkClosed({
@@ -196,7 +213,7 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
           [l.project_id],
         );
         const p = prop[0];
-        const expires = (await localTimes(c, l.time_zone, [l.expires_at]))[0]!;
+        const expires = (await localTimes(c, l.job_zone, [l.expires_at]))[0]!;
         const shown = (v: string | null | undefined) => v ?? "not set";
         const signedAt = signed[0] ? (await localTimes(c, l.time_zone, [signed[0].at]))[0]! : null;
         // A38 T1: an invoice link also says what its own invoice asked for now and whom it is payable to: the stored row of the file this link
@@ -225,7 +242,7 @@ export function registerPublicLinkRoutes(db: RequestPool): express.Router {
           signed: signed[0] && signedAt ? { typedName: signed[0].typed_name, at: localTimeText(signedAt), simulated: true } : null,
           property: p ? [p.address_line, p.unit, p.city].filter((x): x is string => typeof x === "string" && x.trim() !== "").join(", ") || "address not recorded" : "address not recorded",
           files: l.files.map((f) => ({ kind: f.kind, title: FILE_TITLES[f.kind], sha256: f.sha256 })),
-          expires: { day: l.expires_day, text: `Works until the end of ${formatLongDay(l.expires_day)} (${expires.zone === "CDT" ? "Central daylight time" : "Central standard time"})` },
+          expires: { day: l.expires_day, text: `Works until the end of ${formatLongDay(l.expires_day)} (${ZONE_NAMES[expires.zone]})` },
           consented: l.consented,
           wording: "pending counsel",
         };

@@ -38,6 +38,7 @@ import { registerProjectOverviewRoutes } from "./project-overview";
 import { registerVisibilityRoutes } from "./visibility";
 import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerAreaRoutes } from "./areas";
+import { registerStormImportRoutes } from "./storm/area-import";
 import { registerWordRoutes } from "./words";
 import { registerLeadSourceRoutes } from "./lead-sources";
 import { registerPricebookRoutes } from "./pricebook";
@@ -201,6 +202,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- service areas (A60a) ----------
   registerAreaRoutes(api, route);
+  registerStormImportRoutes(api, route, { db });
 
   // ---------- settings and custom prices (A18) ----------
   registerSettingsRoutes(api, route);

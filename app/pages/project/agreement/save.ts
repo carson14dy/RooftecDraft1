@@ -32,6 +32,8 @@ export interface Env {
   company: CompanyBody | null;
   file: FileLike | null;
   today: string;
+  /** The job's day (its zone, A60e): the day a link's last day is held to. Absent, `today`. */
+  linkToday?: string;
   /** One idempotency key for this intent. */
   key: string;
   /** The Owner chose "No denial in those 72 hours" on the Agreement page (owner6): the cancellation then states it. Absent or false sends nothing. */
@@ -237,9 +239,10 @@ export function planSheet(e: Env, as: "save" | "preview" = "save"): Plan {
       }
       let last: string | null = null;
       if (electronic) {
-        last = parseDay(norm(f.last), e.today);
+        const linkToday = e.linkToday ?? e.today;
+        last = parseDay(norm(f.last), linkToday);
         if (!last) err.last = t("Enter the last day the copy’s link works, like Dec 20.");
-        else if (last < e.today) err.last = t("The link’s last day cannot be in the past.");
+        else if (last < linkToday) err.last = t("The link’s last day cannot be in the past.");
       }
       if (Object.keys(err).length) return bad(err);
       return { ok: true, kind: "p55", request: { method: "POST", path: `/api/agreements/${a.id}/execute`, body: { idempotencyKey: e.key, revision: a.revision, executedCopyTo: copies, ...(last ? { linkExpiresOn: last } : {}) } } };

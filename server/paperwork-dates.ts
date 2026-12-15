@@ -104,15 +104,17 @@ export function registerPaperworkRoutes(api: express.Router, route: Route, deps:
     }
 
     // A quote's valid-until: approved, first-quote (not a change order), not replaced by a newer version.
-    const quotes = await c.query<{ project_id: string; job_number: number; valid_until: string | null }>(
-      `select v.project_id, p.job_number, to_char(v.valid_until, 'YYYY-MM-DD') as valid_until
+    // A quote's last day is a day of the job's zone (project_time_zone: its area's, else the company's; A60e), so "today" here is that job's.
+    const quotes = await c.query<{ project_id: string; job_number: number; valid_until: string | null; job_today: string }>(
+      `select v.project_id, p.job_number, to_char(v.valid_until, 'YYYY-MM-DD') as valid_until,
+              to_char((now() at time zone project_time_zone(v.company_id, v.project_id))::date, 'YYYY-MM-DD') as job_today
          from estimate_version v join project p on p.company_id = v.company_id and p.id = v.project_id
         where v.state = 'approved' and v.amends_id is null and p.deleted_at is null and p.status = 'open'
           and not version_is_superseded(v.company_id, v.id)`,
     );
     for (const q of quotes.rows) {
       if (q.valid_until === null) add("valid_until", q.project_id, q.job_number, { unknownReason: "unset (CLK-10)" });
-      else if (q.valid_until >= today) add("valid_until", q.project_id, q.job_number, { dueDay: q.valid_until });
+      else if (q.valid_until >= q.job_today) add("valid_until", q.project_id, q.job_number, { dueDay: q.valid_until });
     }
 
     // Soonest first by the local day; an unknown date after every dated one, in job order. Ties: the stored instant, then the kind.

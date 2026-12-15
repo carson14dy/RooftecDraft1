@@ -239,6 +239,14 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
   const repeatOf = b.repeatOf === undefined ? null : b.repeatOf;
   if (repeatOf !== null && !isUuid(repeatOf)) throw new HttpError(400, "invalid", "repeatOf must be a Project id.");
 
+  // A60b: the area the user was working in. It tags a new property only when the point and state place it nowhere; never the default area.
+  const chosenAreaId = b.areaId === undefined || b.areaId === null ? null : b.areaId;
+  if (chosenAreaId !== null) {
+    if (!isUuid(chosenAreaId)) throw new HttpError(400, "invalid", "areaId must be one of this company's areas.");
+    const known = await c.query("select 1 from area where company_id = app_company_id() and id = $1", [chosenAreaId]);
+    if (!known.rows[0]) throw new HttpError(400, "invalid", "areaId must be one of this company's areas.");
+  }
+
   const contactIn = b.contact === undefined ? null : obj(b.contact);
   const phone = contactIn && typeof contactIn.phone === "string" && contactIn.phone.trim() ? normalizePhone(contactIn.phone) : null;
   const email = contactIn && typeof contactIn.email === "string" && contactIn.email.trim() ? normalizeEmail(contactIn.email) : null;
@@ -291,11 +299,17 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     const label = at ? (source === "census_geocoder" ? "draft" : "entered") : null;
     const values = [line ?? null, unit ?? null, city ?? null, optionalText(p, "state", 40) ?? null, optionalText(p, "postalCode", 20) ?? null,
       normalized, normalizedUnit, at?.lng ?? null, at?.lat ?? null, source, label, citySourceId, buildingId];
+    // Only a point or state that places the property nowhere falls back to the area the user chose (area_at never guesses); null stays unknown.
+    const placed = await c.query<{ id: string | null }>(
+      "select area_at(app_company_id(), case when $1::float8 is null then null else st_setsrid(st_makepoint($1::float8, $2::float8), 4326) end, $3::text) as id",
+      [at?.lng ?? null, at?.lat ?? null, optionalText(p, "state", 40) ?? null],
+    );
+    values.push(placed.rows[0]?.id ?? chosenAreaId);
     const insertSql = `insert into property (company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit, location,
-        location_source, location_label, city_source_id, city_source_at, building_id)
+        location_source, location_label, city_source_id, city_source_at, building_id, area_id)
       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7,
               case when $8::float8 is null then null else st_setsrid(st_makepoint($8::float8, $9::float8), 4326)::geography end,
-              $10, $11, $12, case when $12::text is null then null else now() end, $13)`;
+              $10, $11, $12, case when $12::text is null then null else now() end, $13, $14)`;
     if (linked) {
       // The building already has this company's property: open it, as the same address would.
       propertyId = linked.id;

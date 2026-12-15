@@ -15,6 +15,7 @@ import type { Bag } from "../../ui/runtime";
 import type { PopupManager } from "../popups/manager";
 import type { LocalStore } from "../popups/state";
 import { blankCall, type CallForm, callValues, type JobOption, saveCall } from "./log-call";
+import { useCurrentArea } from "../current-area";
 import { blankLead, checkDuplicates, type Dup, errorsOf, type Errs, jobHref, type LeadForm, type LeadPrefill, leadSession, leadValues, openLeadSources, openProjects, placesFrom, type ProjectRow, searchAddress } from "./new-lead";
 import type { Geocode, Place } from "./place";
 import { t } from "./words";
@@ -72,7 +73,10 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
   const [sources, setSources] = useState<{ key: string; label: string }[] | null>(null);
   const [dupState, setDupState] = useState<{ dup: Dup | null; note: string }>({ dup: null, note: "" });
   const session = useRef<ReturnType<typeof leadSession> | null>(null);
-  session.current ??= leadSession({ fetch: send, newKey, today });
+  const { area } = useCurrentArea();
+  const areaRef = useRef(area);
+  areaRef.current = area;
+  session.current ??= leadSession({ fetch: send, newKey, today, area: () => areaRef.current });
   const latest = useRef({ geo: createLatest(), dup: createLatest() });
   const dirty = useCallback(() => m.store.set({ dirty: true }), [m]);
 
@@ -92,9 +96,9 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
       return;
     }
     const ticket = latest.current.geo.next();
-    const id = setTimeout(() => void searchAddress(send, F.addr.trim()).then((g) => latest.current.geo.isCurrent(ticket) && setGeo(g)), 350);
+    const id = setTimeout(() => void searchAddress(send, F.addr.trim(), areaRef.current).then((g) => latest.current.geo.isCurrent(ticket) && setGeo(g)), 350);
     return () => clearTimeout(id);
-  }, [F.addr, place, online]);
+  }, [F.addr, place, online, area?.id]);
 
   // The duplicate warning, while the address or the phone is typed.
   useEffect(() => {
@@ -102,14 +106,14 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
     const ticket = latest.current.dup.next();
     const id = setTimeout(
       () =>
-        void checkDuplicates(send, F, place, projects).then((r) => {
+        void checkDuplicates(send, F, place, projects, areaRef.current).then((r) => {
           if (r && latest.current.dup.isCurrent(ticket)) setDupState(r);
         }),
       400,
     );
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [F.addr, F.unit, F.phone, F.email, place, projects, online]);
+  }, [F.addr, F.unit, F.phone, F.email, place, projects, online, area?.id]);
 
   const results = useMemo(() => (place || F.addr.trim().length < 3 ? [] : placesFrom(geo, F.addr)), [geo, place, F.addr]);
   const dup = dupState.dup;
@@ -147,7 +151,7 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
   };
 
   const v = leadValues(
-    { F, place, errs, msg, busy, offline: !online, results, notice: geo?.notice, dup, dupNote: dupState.note, sources, found: role === "estimator" },
+    { F, place, errs, msg, busy, offline: !online, results, notice: geo?.notice, dup, dupNote: dupState.note, sources, found: role === "estimator", area },
     {
       set: (k, val) => {
         setF((f) => ({ ...f, [k]: val, dupOk: k === "addr" || k === "unit" ? false : f.dupOk }));

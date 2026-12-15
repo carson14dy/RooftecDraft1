@@ -155,3 +155,46 @@ test("Crew phone with no signal opens the start URL on the crew page", async ({ 
   await ctx.setOffline(false);
   await ctx.close();
 });
+
+// Owner 7 (Carson, 2026-12-15): no cream screen on the Owner's launch. The server moves the Owner off /crew before any HTML.
+test("Owner's /crew document is a server redirect", async ({ browser, baseURL }) => {
+  const { ctx } = await phone(browser, baseURL, "owner", 8, false);
+  const r = await ctx.request.get("/crew", { maxRedirects: 0 });
+  expect(r.status()).toBe(302);
+  expect(new URL(r.headers()["location"]!, baseURL).pathname).toBe("/");
+  const job = randomUUID();
+  const j = await ctx.request.get(`/crew?job=${job}`, { maxRedirects: 0 });
+  expect(j.status()).toBe(302);
+  expect(new URL(j.headers()["location"]!, baseURL).pathname).toBe(`/projects/${job}/production`);
+  // Photos waiting on the phone keep the crew page open.
+  await ctx.addCookies([{ name: "rooftec_photos_waiting", value: "1", url: baseURL! }]);
+  expect((await ctx.request.get("/crew", { maxRedirects: 0 })).status()).toBe(200);
+  await ctx.close();
+});
+
+test("Owner, JavaScript off: the start URL and /crew draw the Dashboard first", async ({ browser, baseURL }) => {
+  const signed = await phone(browser, baseURL, "owner", 9, false);
+  const storageState = await signed.ctx.storageState();
+  await signed.ctx.close();
+  const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(10), javaScriptEnabled: false, storageState });
+  const page = await ctx.newPage();
+  const crewDocs: number[] = [];
+  page.on("response", (res) => {
+    if (res.request().resourceType() === "document" && new URL(res.url()).pathname === "/crew") crewDocs.push(res.status());
+  });
+  for (const url of [START_URL, "/crew"]) {
+    await page.goto(url);
+    expect(new URL(page.url()).pathname).toBe("/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
+    await expect(page.getByText("Opening today")).toHaveCount(0);
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe("rgb(255, 244, 226)");
+  }
+  expect(crewDocs).not.toContain(200);
+  await ctx.close();
+});
+
+test("Crew still gets the crew page at /crew", async ({ browser, baseURL }) => {
+  const { ctx } = await phone(browser, baseURL, "crew", 11, false);
+  expect((await ctx.request.get("/crew", { maxRedirects: 0 })).status()).toBe(200);
+  await ctx.close();
+});

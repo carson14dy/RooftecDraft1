@@ -39,6 +39,36 @@ export function ownerCrewHome(role: string | undefined, job: string | null, unse
   return job && UUID.test(job) ? `/projects/${job}/production` : "/";
 }
 
+/**
+ * Owner 7 (Carson, 2026-12-15: no cream screen on the Owner's launch). The server answers the Owner's document request
+ * for /crew with a redirect, before any page is drawn. Photos waiting live in IndexedDB, which the server cannot see,
+ * so the phone mirrors "photos waiting" in this cookie (not HttpOnly) and the server lets /crew draw while it is set.
+ */
+export const PHOTOS_WAITING_COOKIE = "rooftec_photos_waiting";
+
+/** True when the Cookie header carries rooftec_photos_waiting=1. */
+export function photosWaitingFromCookie(cookieHeader: string | undefined | null): boolean {
+  if (!cookieHeader) return false;
+  return cookieHeader.split(";").some((part) => part.trim() === `${PHOTOS_WAITING_COOKIE}=1`);
+}
+
+/** Server side: where a document request for /crew goes before any HTML; null lets the page draw. */
+export function crewDocumentRedirect(role: string | undefined, search: string, cookieHeader: string | undefined | null): string | null {
+  return ownerCrewHome(role, new URLSearchParams(search).get("job"), photosWaitingFromCookie(cookieHeader) ? 1 : 0);
+}
+
+/** Browser side: keep the cookie in step with the photos this phone still has to upload. */
+export function markPhotosWaiting(count: number): void {
+  if (typeof document === "undefined") return;
+  try {
+    const secure = typeof location !== "undefined" && location.protocol === "https:" ? "; secure" : "";
+    const life = count > 0 ? "max-age=31536000" : "max-age=0";
+    document.cookie = `${PHOTOS_WAITING_COOKIE}=${count > 0 ? "1" : ""}; path=/; ${life}; samesite=lax${secure}`;
+  } catch {
+    /* cookies blocked: the page's own check still decides */
+  }
+}
+
 export function readLaunch(): Launch {
   if (typeof window === "undefined") return { standalone: false, loadedPath: "", navType: "", referrer: "" };
   const standalone =

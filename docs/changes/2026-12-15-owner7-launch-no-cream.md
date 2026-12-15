@@ -1,0 +1,51 @@
+## 2026-12-15: Owner 7: the installed app opens straight to the new Dashboard, with no cream screen
+
+- **Report (Carson, 2026-12-15, a screen recording on his iPhone of launching the home-screen app as the Owner):** "The cream still shows up right away. I don't want that." The recording shows, in order:
+  - the iOS splash in cream;
+  - a blank cream screen;
+  - the old crew page ("Today", "Online · 0 waiting", "Opening today's jobs…");
+  - then the new Dashboard.
+- **Root cause:**
+  - **The start address.** The manifest already starts at `/` (PR 198, [note](2026-12-13-debug-pwa-landing.md)). Carson's icon was added before that, and iOS keeps the start address it read at install, so it still opens `/crew`.
+  - **The client hop.** The server drew `/crew`, the Cream crew page, for everyone. The Owner was moved on (`ownerCrewHome`, PR 250) only after `/api/me` answered in the browser, so the Cream page painted first.
+  - **The colours.** `theme_color` and the `theme-color` meta were still cream `#FFF4E2`. The splash colour iOS shows was read from the manifest at install.
+- **Fix:**
+  - **Server redirect before any HTML.** `server/app.ts` answers a document request for `/crew` from the Owner (role `owner_admin`) with a 302, before the page router draws anything.
+    - It goes to the Dashboard `/`, or to the job's Production tab when the address names a job (`?job=<uuid>`), the same targets as PR 250.
+    - It sends `cache-control: no-store`.
+    - Every other role, a signed-out visitor, the sample build with no database, and any error fall through to the crew page unchanged, which keeps its own check.
+    - The decision is `crewDocumentRedirect` in `app/lib/launch.ts`.
+    - It is an Express handler, not a route loader, so the crew page gets no loader and an offline crew phone works as before (no `/crew.data` fetch on its search-parameter changes).
+  - **PR 250's exception kept: photos still on the phone.** The photos wait in IndexedDB, which the server cannot read, so the phone keeps a cookie in step (`rooftec_photos_waiting=1`, not HttpOnly, one year, `SameSite=Lax`). While it is set, the server lets `/crew` draw, and the page's own count decides as before. The cookie is written in three places:
+    - the crew page writes or clears it each time it lists the phone's photos;
+    - the office layout writes or clears it once on load, which covers a phone that already held photos at the deploy;
+    - when the crew page moves the Owner on, it clears a stale cookie.
+  - **Colours.**
+    - `theme_color` in `public/manifest.webmanifest` and the `theme-color` meta in `app/root.tsx` are now `#F4F5F8`, the new frame's page colour (`--page-bottom`, the office `body` background).
+    - `background_color` was already `#F4F5F8`.
+    - The logo icon is unchanged.
+    - The root meta also applies to the crew page, so a crew phone's status bar is now light grey above the cream crew page.
+  - **Unchanged:**
+    - no crew code was deleted;
+    - the service worker and its cache name are unchanged. A 302 reaches it as an opaque redirect, which is not `ok`, so it is never cached;
+    - there is no migration.
+- **Carson must re-add the home-screen icon once after the deploy.** iOS keeps a home-screen app's start address and splash colour from when the icon was added. To see the new splash colour, delete the Rooftec icon from the home screen, open app.rooftecstudio.com in Safari, sign in, and use Share, then Add to Home Screen.
+  - Even without re-adding it, the old icon's `/crew` launch now goes straight from the splash to the Dashboard with no Cream page, because the server redirects before any HTML.
+  - The old splash may still show cream until the icon is re-added.
+- **Tests:**
+  - `tests/unit/pwa-launch.test.ts`:
+    - both manifest colours are `#F4F5F8` and not cream;
+    - the root meta equals the manifest's `theme_color`;
+    - the cookie reader;
+    - the redirect table: the Owner goes to `/` or to Production, the Owner with photos waiting stays, and every other role stays;
+    - the `/crew` handler sits ahead of the page router.
+  - `tests/e2e/pwa-launch.spec.ts`:
+    - the Owner's `GET /crew` is a 302 to `/`, and to Production with `?job=`, and is 200 with the cookie set;
+    - with JavaScript off, the start address and `/crew` both draw the Dashboard as the first document, with no "Opening today" text, the body not cream, and no 200 document at `/crew`. A client hop would fail this;
+    - Crew still gets 200 at `/crew`.
+    - The earlier landing tests (offline crew launch among them) are unchanged.
+- **Open items for Carson:**
+  - (a) **Re-add the icon once after the deploy** (above). Nothing in this container can prove what iOS draws for the splash; only the phone can.
+  - (b) **Offline Owner.** An Owner with no connection, or whose phone does not answer within 4 seconds, and an icon that opens `/crew` still gets the saved crew page, if that phone ever saved it. The server cannot be asked offline.
+  - (c) **Other roles on an old icon.** A Project manager, General contractor or Sales person on an old icon keeps the client hop from `/crew` (PR 198); only the Owner is redirected on the server. Re-adding the icon removes it for them too.
+  - (d) **The service worker passes the redirect through, proven in Chromium only.** On the iPhone it needs one launch after the deploy to confirm.

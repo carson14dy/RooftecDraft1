@@ -19,6 +19,8 @@ import { usePeopleActions } from "../shell/people";
 import { useShellWords } from "../shell/words";
 import { useSignOut } from "../shell/signout";
 import { useSessionWatch } from "../shell/session-watch";
+import { markPhotosWaiting } from "../lib/launch";
+import { listPhotos } from "../lib/photo-store";
 import { viewerIsStale, viewerFrom, viewerSource, type Viewer } from "../lib/viewer";
 // The design's shared styles (A2): the shell and kit sheets set element-wide rules, so they load with this layout only,
 // never on the old screens, the phones or the link page. The tokens and fonts come from the root.
@@ -60,6 +62,13 @@ export const shouldRevalidate: ShouldRevalidateFunction = ({ formMethod, default
 
 export default function OfficeLayout({ loaderData }: { loaderData: Viewer }) {
   const location = useLocation();
+  // owner7: covers phones that already held photos at deploy, so the server lets /crew draw for them.
+  useEffect(() => {
+    if (typeof indexedDB === "undefined") return;
+    listPhotos()
+      .then((ps) => markPhotosWaiting(ps.filter((p) => p.state !== "synced").length))
+      .catch(() => {});
+  }, []);
   const side = useSidebar();
   const narrow = useNarrow();
   const online = useOnline();

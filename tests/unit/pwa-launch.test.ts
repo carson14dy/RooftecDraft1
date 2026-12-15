@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { coldLaunchHome, HOME_MARKER } from "../../app/lib/launch";
+import { coldLaunchHome, crewDocumentRedirect, HOME_MARKER, photosWaitingFromCookie } from "../../app/lib/launch";
 import { forgetLaunchHome, SHELL_CACHE, saveShell, setLaunchHome } from "../../app/lib/offline";
 
 // PWA landing fix: the installed app starts at "/" and the office layout lands each role; an old home-screen icon
@@ -17,6 +17,39 @@ describe("manifest start", () => {
     expect(m.scope).toBe("/");
     expect(m.display).toBe("standalone");
     expect(m.background_color).toBe("#F4F5F8");
+  });
+  it("owner7: splash and theme colours are the frame's page colour, never cream", () => {
+    expect(m.theme_color).toBe("#F4F5F8");
+    for (const c of [m.background_color, m.theme_color]) expect(["#fff4e2", "#fdead2"]).not.toContain(c!.toLowerCase());
+    const meta = read("app/root.tsx").match(/name="theme-color" content="([^"]+)"/);
+    expect(meta?.[1]).toBe(m.theme_color);
+  });
+});
+
+describe("owner7: the server moves the Owner off /crew before any page", () => {
+  const J = "0b9f3f0e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
+  it("reads the photos-waiting cookie", () => {
+    expect(photosWaitingFromCookie(undefined)).toBe(false);
+    expect(photosWaitingFromCookie("")).toBe(false);
+    expect(photosWaitingFromCookie("rooftec_photos_waiting=1")).toBe(true);
+    expect(photosWaitingFromCookie("a=b; rooftec_photos_waiting=1; c=d")).toBe(true);
+    expect(photosWaitingFromCookie("rooftec_photos_waiting=0")).toBe(false);
+    expect(photosWaitingFromCookie("x_rooftec_photos_waiting=1")).toBe(false);
+  });
+  it("decides the redirect by role, job and cookie", () => {
+    expect(crewDocumentRedirect("owner_admin", "", undefined)).toBe("/");
+    expect(crewDocumentRedirect("owner_admin", `?job=${J}`, "a=b")).toBe(`/projects/${J}/production`);
+    expect(crewDocumentRedirect("owner_admin", "?job=nope", undefined)).toBe("/");
+    expect(crewDocumentRedirect("owner_admin", "", "rooftec_photos_waiting=1")).toBeNull();
+    for (const role of ["crew", "estimator", "project_manager", "general_contractor", undefined]) {
+      expect(crewDocumentRedirect(role, "", undefined)).toBeNull();
+    }
+  });
+  it("is registered before the page handler in server/app.ts", () => {
+    const src = read("server/app.ts");
+    const route = src.indexOf('app.get("/crew"');
+    expect(route).toBeGreaterThan(-1);
+    expect(route).toBeLessThan(src.indexOf("createRequestHandler({"));
   });
 });
 

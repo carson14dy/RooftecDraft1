@@ -141,6 +141,7 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 - Sales and the Project manager may link inspection photos (Carson, 2026-12-10, item 2), but they hold no photo read, so the Measure tab cannot list the job's photos for them and draws no Add photo. It needs an engine change that lets a holder of `inspection.record` list the job's photos. Question for Carson.
   **Answered by Carson, 2026-12-10: "4. yes".** Built: `GET /api/projects/:id/photos` is open to the Project manager on every job and to Sales on a job they own (a list of words, no original, no upload); the overview answers `canListPhotos`. Closed.
 - The old `/projects/:id/measurements` address has no redirect, so an old bookmark lands on "not found". Owner: an A30 follow-up if wanted.
+  **Built by owner 11 (2026-12-15):** `/projects/:id/measurements` redirects to `/projects/:id/measure`, query kept, inside the office layout (`app/routes/old-measurements-redirect.tsx`, test `tests/unit/owner11-measurements-redirect.test.ts`). Carson, 2026-12-14: build with the recommended option; he may change it later (a plain redirect, not a "this page moved" notice). Closed.
 - The role and first-use pictures for Measure (Gabe, Eli, Jaran, first use, at both sizes) need golden pictures from the pinned image. The parity test covers them key by key in the meantime. Owner: the coordinator.
 - The lock card's per-section customer price is the section's direct-rate figure from the accepted version's snapshot, while the total is the version's stored total, so the rows need not sum to the total (PR 120).
 
@@ -630,6 +631,19 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 2. **The built-ins are stored rows.** Carson, 2026-12-14: build with the recommended option; he may change it later. Every company holds the 13 built-ins as rows (revision 1, no person named), seeded by migration 280 and by a trigger on every new company; the seed inserts are in the audit history. A renamed or retired built-in kept its row.
 3. **Kept as history (coordinator):** `project_lead_source` rows and `lead_source_other` on migrated added-source projects stay; the server writes no new `project_lead_source` rows; `PURGE_EMPTIED` and `index_purge_project` still empty it. Dropping the table or the unused `lead_source` enum type is a later choice.
 4. **The seeding trigger needs the owner login's reach (coordinator):** like `company_first_team` (035), a company inserted by a login that is neither a superuser nor BYPASSRLS cannot write its seed rows under row-level security; bootstrap and `add_company` run as the owner.
+
+## Areas 6: Carson's answers on the Missoula open items (2026-12-15)
+
+Carson, 2026-12-15, answered the coordinator's four recommended answers with "Use recommended answers". [Change note](../changes/2026-12-15-areas6-missoula-answers.md), [task record](../tasks/areas6-missoula-answers.md).
+
+1. Carson, 2026-12-15: Missoula permits that count toward roof age: only a status of exactly "Issued" or "Finaled", what A60e built; "Final" and other words are refused (recommended answer approved). As built: the job's permit lookup maps Issued to Pulled and Finaled to Completed; roof age counts Finaled only (completed work). Letter case and surrounding spaces are ignored. No behaviour change. Consequence: the City of Missoula layer reads "Final", so Missoula roof age stays unknown and a Missoula row is entered by hand. Closed (A60d open item, A60e open item, permits-lead-source.md Montana item 6).
+2. Carson, 2026-12-15: the storm-day words name the area's own zone (recommended answer approved). Missoula reads "A storm day runs from about 5 am to 5 am Mountain time and is named for the day it starts." Sioux Falls keeps "Sioux Falls time" (0 different pixels). Built. Closed.
+3. Carson, 2026-12-15: CLK-1 (the company clock) stays America/Chicago until counsel confirms the Montana rules; each job's own dates keep using the job's zone as built (recommended answer approved). Record only; no code change. Reopens when counsel answers.
+4. Carson, 2026-12-15: research, do not build, whether Missoula requires a building permit for a residential re-roof (recommended answer approved). Found on 2026-12-15: the City of Missoula requires one (a "Roofing" permit type; a minor patch under 10 ft by 10 ft with no new underlayment is exempt on the City's storm page); Missoula County requires one outside city limits (a re-roof-only permit); the state program does not cover houses of fewer than five units. Sources and the points to confirm with the City and County: [permits-lead-source.md](../spec/permits-lead-source.md), "Missoula re-roof permits". "Permit required" stays Unknown outside Sioux Falls; whether to default it to "yes" for Missoula jobs is Carson's call.
+
+Open questions from this lane:
+- The hour in the storm-day words is 12:00 UTC in the zone's standard time, as the Sioux Falls words read CST: Missoula says "about 5 am" though in summer (MDT) the day starts at 6 am, as Sioux Falls says "about 6 am" though in summer (CDT) it starts at 7 am. Carson may prefer the summer hour, when hail falls.
+- Whether a Missoula job's "Permit required" should default to "yes" now that the City and County both require a re-roof permit.
 
 ## Owner finish: audit and limits for your name and password (2026-12-14)
 

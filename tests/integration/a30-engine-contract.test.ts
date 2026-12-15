@@ -136,7 +136,8 @@ describe.skipIf(!hasDatabase)("A30: the engine contract for the Measure screen",
       expect(l.versionNumber).toBe(1);
       expect(typeof l.acceptedAt).toBe("string");
       expect(l.sections).toHaveLength(1);
-      expect(l.sections[0]).toMatchObject({ id: lockedJob.sections.A, structureId: structureOf(lockedJob), name: "A main", pitch: { known: true, value: "6.00/12" }, squares: { known: true, value: "18.00" } });
+      expect(l.sections[0]).toMatchObject({ id: lockedJob.sections.A, structureId: structureOf(lockedJob), name: "A main", pitch: { known: true, value: "6.00/12" }, squares: { known: true, value: "18.00" }, method: "sloped_area_on_roof" });
+      // Sample 4: the locked table says how each pinned area was measured (the pinned roof-area measurement's method).
       expect(l.sections[0].customerPrice.cash.known).toBe(true);
       const detail = await get(w.ownerA, `/api/quote-versions/${(await w.pool.query("select id from estimate_version where project_id = $1 and state = 'accepted'", [lockedJob.projectId])).rows[0].id}`);
       expect(l.total.customerPrice).toEqual(detail.body.version.total);

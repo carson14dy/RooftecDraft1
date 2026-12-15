@@ -618,6 +618,11 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 3. **Password reset by recovery (coordinator):** a password set through a recovery or reset route (owner-only PR 237) writes no audit row; only Settings' change does.
 4. **One company's history (coordinator):** the row lands in the session's active company only, though the person's name is the same in every company they belong to (Carson has one).
 5. **Readers (coordinator):** the Activity feed lists mapped tables only and the Dashboard's "worked on last" reads project ids only, so an `auth_user` row shows only in the raw audit list and the export.
+## Owner finish: sending the certificate and the warranty (2026-12-14)
+
+1. **Closeout sends.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Closeout tab sends the completion certificate and the warranty through the delivery engine at $0; the Owner's own approval is recorded and no second person is waited on. Closes item 2 of "Owner reach: Pricebook Retire and the Document's Send".
+2. **Change orders stay unsent.** Carson, 2026-12-14: build with the recommended option; he may change it later. A change order stays a practice copy until counsel answers (questions 35 and 47), so no send is offered (the more protective option); the Document page says so.
+3. **A delivery left in draft or queued (coordinator):** if the approve or the hand-off is refused, the Closeout tab has no control to finish that delivery; a new send makes a new one.
 ## Owner finish: the consent stamp after a contact change (2026-12-14)
 
 1. **Clear the stamp.** Carson, 2026-12-14: build with the recommended option; he may change it later. A changed phone or email clears the consent stamp (the more protective option): migration 190 replaces 057's trigger so a change of the point's normalized value empties `consent_recorded_by` and `consent_recorded_at` unless consent is answered in the same write. Closes "The consent stamp after a reset" in "Owner reach: editing the lead's contact".

@@ -86,15 +86,16 @@ export function sendDrawn(role: MemberRole, doc: Pick<DocumentBody, "kind" | "st
   return /^(quote|agreement|cancellation_notice)$/.test(doc.kind) || (seat === "owner" && /^(invoice|receipt|credit_memo|certificate|warranty)$/.test(doc.kind));
 }
 
-/** The job tab whose send sheet sends each kind, through the delivery engine (server/deliveries.ts): the Quote tab sends a quote, the Agreement tab an agreement,
- * the Payments tab an invoice, a receipt and a credit memo. A change order has no send sheet on any tab (the Agreement tab sends an agreement or a reminder only), so it is held. */
-const SEND_TAB: Readonly<Record<string, string>> = { quote: "quote", agreement: "agreement", invoice: "payments", receipt: "payments", credit_memo: "payments" };
+/** The job tab whose send controls send each kind, through the delivery engine (server/deliveries.ts): the Quote tab sends a quote, the Agreement tab an agreement,
+ * the Payments tab an invoice, a receipt and a credit memo, the Closeout tab a completion certificate and a warranty. A change order is held: every change order is a practice copy
+ * until counsel answers (plan questions 35 and 47), so it is not sent. */
+const SEND_TAB: Readonly<Record<string, string>> = { quote: "quote", agreement: "agreement", invoice: "payments", receipt: "payments", credit_memo: "payments", certificate: "closeout", warranty: "closeout" };
 
 /** Where a press of Send by email / by text goes: the job tab that sends this kind, or the true sentence for a kind nothing sends yet. */
 export function sendRoute(doc: Pick<DocumentBody, "kind" | "projectId">): { href: string } | { held: string } {
   const tab = Object.hasOwn(SEND_TAB, doc.kind) ? SEND_TAB[doc.kind] : undefined;
   if (tab) return doc.projectId ? { href: `/projects/${encodeURIComponent(doc.projectId)}/${tab}` } : { held: t("This document is not on a job, so there is no job tab to send it from. Nothing was sent.") };
-  if (doc.kind === "certificate" || doc.kind === "warranty") return { held: t("A completion certificate or warranty is not sent from this page yet, and the Closeout tab has no send for it. Nothing was sent.") };
+  if (doc.kind === "change_order") return { held: t("A change order is a practice copy until counsel answers, so it is not sent. Nothing was sent.") };
   if (doc.kind === "cancellation_notice") return { held: t("The delivery engine has no way to send a cancellation notice, so it is not sent from here. Nothing was sent.") };
   return { held: t("This kind of document is not sent from here. Nothing was sent.") };
 }

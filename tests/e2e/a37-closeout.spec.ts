@@ -338,6 +338,29 @@ test("the Owner records the permit, the years and the payments, stores the certi
     await expect(page.getByText("Warranty stored", { exact: true })).toBeVisible();
     // The Owner opens both; the certificate's link is the stored PDF.
     await expect(page.locator('a[href*="/api/closeout-documents/"]')).toHaveCount(2);
+    // Send the certificate by email (the Payments tab's send, for the stored certificate): the e-records consent for email is recorded through the API, then the page asks for the link's last day,
+    // queues, approves and hands off. It shows a mailto: link to click; nothing is sent by the app. "Mark sent now" records it sent.
+    const contact = (await ok("GET", `/api/projects/${projectId}/agreement`, undefined, 200)).contacts[0] as { contactId: string };
+    await ok("POST", `/api/contacts/${contact.contactId}/erecords-consent`, { idempotencyKey: randomUUID(), projectId, channel: "email", consentedAt: new Date(Date.now() - 60_000).toISOString(), method: "in_writing" });
+    await page.reload();
+    await page.getByRole("button", { name: "Send the completion certificate by email" }).click();
+    await page.locator("#pg-csend-day").fill(centralDay(-1));
+    await page.getByRole("button", { name: "Make the link" }).click();
+    await expect(page.getByTestId("send-ask")).toContainText("the link expiry day is before today");
+    await page.locator("#pg-csend-day").fill(centralDay(14));
+    await page.getByRole("button", { name: "Make the link" }).click();
+    const sendLink = page.getByTestId("send-link");
+    await expect(sendLink).toBeVisible();
+    expect(page.url()).toContain("/closeout");
+    expect((await sendLink.getAttribute("href")) ?? "").toMatch(/^mailto:[^?]+\?subject=/);
+    const handed = ((await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ purpose: string; closeoutDocumentId: string | null; status: string; sentAt: string | null }>).filter((d) => d.purpose === "completion_certificate");
+    expect(handed).toHaveLength(1);
+    expect(handed[0]).toMatchObject({ status: "handed", sentAt: null });
+    expect(handed[0]!.closeoutDocumentId).not.toBeNull();
+    await expect(main).toContainText("Awaiting your confirmation");
+    await page.getByRole("button", { name: "Mark sent now" }).click();
+    await expect(main).toContainText(/Sent to Materials Example by /);
+    expect(((await call("GET", `/api/projects/${projectId}/deliveries`)).body.deliveries as Array<{ purpose: string; status: string }>).filter((d) => d.purpose === "completion_certificate")[0]!.status).toBe("sent");
     // Paperwork, then the close.
     await page.getByRole("button", { name: "Record paperwork completion…" }).click();
     await page.locator('[aria-labelledby="pg-91-h"]').getByRole("button", { name: "Record", exact: true }).click();

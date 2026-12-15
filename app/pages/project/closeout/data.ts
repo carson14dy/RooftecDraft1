@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../../lib/api";
 import { type AccessArea, gcMayWrite, mayDoAction } from "../access";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
+import type { DeliveryView } from "../payments/data";
 
 export type { JobHead, Load, OverviewBody };
 // The shared helpers moved to ../access.ts; they stay importable from here.
@@ -136,6 +137,10 @@ export interface PageData {
   review: ReviewRead | null | "skipped";
   /** The storm watch read (lead.create), on the same terms as `review`. */
   storm: StormRead | null | "skipped";
+  /** The Owner's or an Admin's read of the agreement for the Send controls; "skipped" for every other role, null when it was not read or names no agreement. Absent in tests that do not send. */
+  send?: SendRead | null | "skipped";
+  /** The job's hand-overs (GET /api/projects/:id/deliveries), read for the Owner or an Admin: the Send controls' memory of who was handed and the sent line. Null when not read. */
+  deliveries?: DeliveryView[] | null | "skipped";
 }
 
 export const LOADING: PageData = { head: "loading", overview: "loading", closeout: "loading", levels: null, assignedToMe: null, generalContractors: null, contact: "skipped", review: null, storm: null };
@@ -156,6 +161,35 @@ export const opensPage = (role: string): boolean => role === "owner_admin" || ro
 interface AgreementContacts {
   contacts?: Array<{ name?: string; points?: Array<{ id: string; kind: string; masked?: string }> }>;
 }
+
+/**
+ * What the Send controls of a stored certificate or warranty read from the same agreement page: the agreement (its id and state) and the owner and signer contacts with
+ * each phone or email the customer consented to and the e-records consent on file per channel. The server's hand-over re-checks every fact, so this only decides who is offered.
+ */
+export interface SendRead {
+  agreementId: string;
+  executed: boolean;
+  contacts: Array<{ projectContactId: string; name: string; points: Array<{ id: string; kind: string; consent: boolean }>; eRecords: { sms: boolean; email: boolean } }>;
+}
+interface AgreementSendWire {
+  agreement?: { id?: string; state?: string } | null;
+  contacts?: Array<{ projectContactId?: string; name?: string; points?: Array<{ id: string; kind: string; consent?: boolean }>; eRecords?: { sms?: unknown; email?: unknown } }>;
+}
+/** The send read of the agreement page; null when it names no agreement. */
+export function sendReadOf(a: AgreementSendWire): SendRead | null {
+  const ag = a.agreement;
+  if (!ag || typeof ag.id !== "string") return null;
+  return {
+    agreementId: ag.id,
+    executed: ag.state === "executed",
+    contacts: (a.contacts ?? []).flatMap((c) =>
+      typeof c.projectContactId === "string"
+        ? [{ projectContactId: c.projectContactId, name: c.name ?? "", points: (c.points ?? []).map((p) => ({ id: p.id, kind: p.kind, consent: p.consent === true })), eRecords: { sms: !!c.eRecords?.sms, email: !!c.eRecords?.email } }]
+        : [],
+    ),
+  };
+}
+
 export function contactOf(a: AgreementContacts): ContactRead | null {
   const first = a.contacts?.[0];
   if (!first) return null;
@@ -182,7 +216,7 @@ export function useCloseoutData(jobId: string, role: string): { data: PageData; 
       setData(LOADING);
     }
     if (!opensPage(role)) {
-      set({ head: "denied", overview: "denied", closeout: "denied", contact: "skipped", review: "skipped", storm: "skipped" });
+      set({ head: "denied", overview: "denied", closeout: "denied", contact: "skipped", review: "skipped", storm: "skipped", send: "skipped", deliveries: "skipped" });
       return () => ctl.abort();
     }
     void read(api<JobHead>("GET", `/api/projects/${jobId}`, undefined, ctl.signal)).then((head) => set({ head }));
@@ -205,9 +239,12 @@ export function useCloseoutData(jobId: string, role: string): { data: PageData; 
       .catch(() => set({ levels: null, review: "skipped", storm: "skipped" }));
     if (role === "owner_admin") {
       void api<AgreementContacts>("GET", `/api/projects/${jobId}/agreement`, undefined, ctl.signal)
-        .then((a) => set({ contact: contactOf(a) }))
-        .catch(() => set({ contact: null }));
-    } else set({ contact: "skipped" });
+        .then((a) => set({ contact: contactOf(a), send: sendReadOf(a) }))
+        .catch(() => set({ contact: null, send: null }));
+      void api<{ deliveries: DeliveryView[] }>("GET", `/api/projects/${jobId}/deliveries`, undefined, ctl.signal)
+        .then((r) => set({ deliveries: Array.isArray(r?.deliveries) ? r.deliveries : null }))
+        .catch(() => set({ deliveries: null }));
+    } else set({ contact: "skipped", send: "skipped", deliveries: "skipped" });
     if (role === "general_contractor") {
       void Promise.all([
         api<{ userId: string }>("GET", "/api/me", undefined, ctl.signal),

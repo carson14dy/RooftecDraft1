@@ -12,6 +12,7 @@ import { RETIREMENT_REASONS, STEP_LABELS } from "@rooftec/domain";
 import type { Viewer } from "../../lib/viewer";
 import { money } from "../../components/measurements/view";
 import type { Bag } from "../../ui/runtime";
+import { kitLive } from "../../shell/kit-text";
 import { reasonView } from "../../kit/ReasonDialog";
 import { SampleLabel } from "../../kit/SampleLabel";
 import { dateLine } from "../dashboard/bag";
@@ -266,7 +267,7 @@ function reasonBag(r: ReasonUi, a: IndexActions): Bag {
 /** The compare sheet's own values (P-126, the shared Sheets block): both records, the one to keep picked, and Merge, which asks the page to merge. */
 function mergeBag(pair: DupPair, cmp: NonNullable<IndexUi["cmp"]>, owner: boolean, online: boolean, a: IndexActions): Bag {
   return {
-    kitSheetS: true, kitSheetId: "P-126", kitSheetTitle: "Merge two records", kitSheetW: "width:600px", kitCloseAria: "Close merge two records", kitOn: { P126: true },
+    kitSheetS: true, ...kitLive(null), kitSheetId: "P-126", kitSheetTitle: "Merge two records", kitSheetW: "width:600px", kitCloseAria: "Close merge two records", kitOn: { P126: true },
     kitStale: false, kitBusy: cmp.busy || !online,
     kitG: {
       recs: pair.recs.map((r, i) => ({

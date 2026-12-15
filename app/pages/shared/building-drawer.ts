@@ -7,6 +7,7 @@
 import { BUILDING_INDEX_WORDS, CANVASS_WORDS, directionsLinks } from "@rooftec/domain";
 
 import type { Bag } from "../../ui/runtime";
+import { kitLive } from "../../shell/kit-text";
 import type { DrawerBody, DrawerPermit } from "../maps/types";
 import { CANVASS_ORDER, type BuildingCanvassBody, type CanvassEvent, type CanvassLoad, type CanvassStatus, type DnkReason, type SelectionBuilding } from "../canvass/types";
 
@@ -221,6 +222,7 @@ export function drawerBag(i: DrawerIn): Bag {
     histOn: body !== null, hist: lines.length ? lines : [{ t: "No door result yet." }],
   };
   return {
+    ...kitLive(null),
     kitOn: { P101: true },
     kitBd,
     kitBdAddrLine: parcelAddr ? `${parcelAddr} (City parcel)` : UNKNOWN,

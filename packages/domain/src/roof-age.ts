@@ -1,11 +1,11 @@
 // A15c (plan 1.4i; permits-lead-source.md "Matching" and "Labels"): the roof age read from tagged City permit rows. Pure.
 //
 // It reads only: Roof rows, Roof related rows that Owner/Admin has marked, and new-home rows as the original roof. Only completed work
-// (Finaled) counts; Issued, Cancelled, Withdrawn, Expired, Void and Denied never do. A row with no description reads Unclear and does not
+// (Finaled; for a City of Missoula row, "Final" or "Finaled", areas 6b) counts; Issued, Cancelled, Withdrawn, Expired, Void and Denied never do. A row with no description reads Unclear and does not
 // count until Owner/Admin marks it. The answer is labelled "inferred" (R8: that keeps it off every customer document), and no permit
 // reads "unknown", never zero and never "no work": the work may be unpermitted, older than 2015 or outside the City.
 import { inferred, type Inferred } from "./labels";
-import { isCompletedWork, layerDay, type PermitTag } from "./permit-tag";
+import { isCompletedWorkIn, layerDay, type PermitTag } from "./permit-tag";
 import { type Maybe, known, unknown } from "./unknown";
 
 export interface RoofAgeRow {
@@ -21,6 +21,8 @@ export interface RoofAgeRow {
   readonly issuedMs: number | null;
   /** The IANA zone a non-Sioux Falls region shows its layer dates in (A60e); absent is the signed UTC-6 rule. */
   readonly timeZone?: string;
+  /** The row's data region: a City of Missoula row (us-mt-missoula) is completed at "Final" or "Finaled" (areas 6b); absent is Sioux Falls. */
+  readonly regionKey?: string | null;
 }
 
 export interface RoofAgeFact {
@@ -46,7 +48,7 @@ export function isNewHome(p: { readonly workClass: string | null; readonly permi
 
 /** Whether the row counts toward roof age at all. */
 export function countsTowardRoofAge(row: RoofAgeRow): boolean {
-  if (!isCompletedWork(row.status)) return false;
+  if (!isCompletedWorkIn(row.status, row.regionKey)) return false;
   // A tag Owner/Admin set to Not roof or Unclear takes the row out, a new-home row included.
   if (row.marked && (row.tag === "Not roof" || row.tag === "Unclear")) return false;
   if (row.newHome) return true;

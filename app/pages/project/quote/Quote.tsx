@@ -13,6 +13,7 @@ import type { MemberRole } from "../../../lib/viewer";
 import { menuKey } from "../../../kit/Menu";
 import { syncModal, trapTab } from "../../../kit/Sheet";
 import { useOnline } from "../../../shell/hooks";
+import { dayText } from "../../../shell/ProjectFrame";
 import { Page, PageAfter } from "../../../ui/generated/_pages/Survey2-Quote";
 import { Sheets } from "../../../ui/generated/_shell/Sheets";
 import type { Bag } from "../../../ui/runtime";
@@ -325,7 +326,7 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
           {electronic ? (
             <label className="sv-lab">
               {t("The link works until the end of")}
-              <input id="kit-f-until" className="sv-fld sv-f" type="text" autoComplete="off" placeholder={t("For example, Nov 30, 2026")} value={day} onChange={(e) => { setDay(e.target.value); setErr(""); }} />
+              <input id="kit-f-until" className="sv-fld sv-f" type="text" autoComplete="off" placeholder={tp("For example, {1}", dayText(info.today))} value={day} onChange={(e) => { setDay(e.target.value); setErr(""); }} />
             </label>
           ) : null}
           {err ? <p className="sv-err" role="alert">{err}</p> : null}

@@ -157,16 +157,20 @@ describe.skipIf(!hasDatabase)("A60d: the Missoula refresh", () => {
     expect((await w.request(w.ownerA, "GET", `/api/city/permits/SYN-B-00003?region=${MT}`)).status).toBe(404);
   });
 
-  it("the roof age for Missoula stays unknown with its own reason; Sioux Falls keeps its words", async () => {
+  // Areas 6b (Carson, 2026-12-15, recommended answer approved): a Missoula Roofing row at "Final" dates the roof by its RecordStatusDate.
+  it("the roof age for Missoula reads a Final Roofing row by its status date; with no such row it is unknown with Missoula's own reason; Sioux Falls keeps its words", async () => {
     const mtAge = (await w.request(w.ownerA, "GET", `/api/city/roof-age?address=101 Synthetic Ave&region=${MT}`)).body;
-    expect(mtAge.roofAge).toBeNull();
     expect(mtAge.permitsRead).toBe(1);
-    expect(mtAge.unknownReason).toBe("Missoula permit rules are not set yet (which statuses and dates count), so the roof age stays unknown.");
+    expect(mtAge.unknownReason).toBeNull();
+    expect(mtAge.label).toBe("inferred");
+    expect(mtAge.roofAge).toMatchObject({ permitNumber: "SYN-B-00001", basis: "roof permit", flag: null });
+    expect(mtAge.roofAge.roofYear).toBeGreaterThan(2000);
     const none = (await w.request(w.ownerA, "GET", `/api/city/roof-age?address=555 Nowhere Ln&region=${MT}`)).body;
-    expect(none.unknownReason).toBe(mtAge.unknownReason);
+    expect(none.roofAge).toBeNull();
+    expect(none.unknownReason).toBe("no City of Missoula roofing permit reads Final or Finaled with its status date; the work may be unpermitted, older or outside the City");
     const sfAge = (await w.request(w.ownerA, "GET", `/api/city/roof-age?address=555 Nowhere Ln&region=${SF}`)).body;
     expect(sfAge.roofAge).toBeNull();
-    expect(sfAge.unknownReason).not.toBe(mtAge.unknownReason);
+    expect(sfAge.unknownReason).not.toBe(none.unknownReason);
   });
 
   it("two regions' parcels with the same OBJECTID are read apart by the key lookup", async () => {

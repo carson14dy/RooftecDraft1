@@ -7962,5 +7962,10 @@
  "app.that-name-is-already-in-the-list": "That name is already in the list.",
  "app.that-lead-source-is-retired-pick-one-that-is-in-use": "That lead source is retired. Pick one that is in use.",
  "app.other-stays-in-the-list-it-is-where-a-source-with-no-name-of-its-own-goes": "Other stays in the list: it is where a source with no name of its own goes.",
- "app.this-list-changed-since-you-read-it-reload-and-try-again": "This list changed since you read it. Reload and try again."
+ "app.this-list-changed-since-you-read-it-reload-and-try-again": "This list changed since you read it. Reload and try again.",
+ "app.the-owner-sets-this": "The Owner sets this.",
+ "app.the-owner-changes-who-is-accountable": "The Owner changes who is accountable.",
+ "app.the-owner-merges-records": "The Owner merges records.",
+ "app.next-confirm-with-the-customer": "Next: confirm with the customer.",
+ "app.for-example-x": "For example, {1}"
 }

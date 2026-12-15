@@ -13,6 +13,7 @@ const GLOBAL_TABLES: Record<string, string> = {
   auth_session: "Better Auth sessions; the session names its company",
   auth_account: "Better Auth credentials",
   auth_verification: "Better Auth one-time tokens",
+  auth_two_factor: "Better Auth two-factor secrets and backup codes, encrypted (migration 131); opt-in per account, read only by sign-in",
   spatial_ref_sys: "PostGIS reference data",
   backup_run: "installation-wide nightly backup runs (T9); written by the backup command, read by Owner/Admin",
   restore_check: "installation-wide restore drill record (A50a, migration 081); written by the drill, read by Owner/Admin through backup.read",
@@ -92,7 +93,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
   it("the runtime role cannot touch authentication tables or migration bookkeeping", async () => {
     const { rows } = await db.pool.query<{ table: string; privilege: string }>(`
       select table_name as table, privilege_type as privilege from information_schema.role_table_grants
-      where grantee = 'rooftec_app' and table_name in ('auth_user', 'auth_session', 'auth_account', 'auth_verification', 'schema_migrations')`);
+      where grantee = 'rooftec_app' and table_name in ('auth_user', 'auth_session', 'auth_account', 'auth_verification', 'auth_two_factor', 'schema_migrations')`);
     expect(rows).toEqual([]);
   });
 
@@ -115,12 +116,12 @@ describe.skipIf(!hasDatabase)("table guard", () => {
     ]);
   });
 
-  it("rooftec_auth may use exactly the four sign-in tables, and only it may run auth_first_company_id()", async () => {
+  it("rooftec_auth may use exactly the five sign-in tables, and only it may run auth_first_company_id()", async () => {
     const { rows } = await db.pool.query<{ table: string; privilege: string }>(
       "select table_name as table, privilege_type as privilege from information_schema.role_table_grants where grantee = 'rooftec_auth' order by 1, 2",
     );
     expect(rows.map((r) => `${r.table}:${r.privilege}`)).toEqual(
-      ["auth_account", "auth_session", "auth_user", "auth_verification"].flatMap((t) => ["DELETE", "INSERT", "SELECT", "UPDATE"].map((p) => `${t}:${p}`)),
+      ["auth_account", "auth_session", "auth_two_factor", "auth_user", "auth_verification"].flatMap((t) => ["DELETE", "INSERT", "SELECT", "UPDATE"].map((p) => `${t}:${p}`)),
     );
     const { rows: columns } = await db.pool.query("select table_name from information_schema.column_privileges where grantee = 'rooftec_auth' and table_name not like 'auth\_%'");
     expect(columns).toEqual([]);

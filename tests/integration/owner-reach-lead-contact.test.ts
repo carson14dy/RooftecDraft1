@@ -45,7 +45,7 @@ describe.skipIf(!hasDatabase)("Owner reach: edit the lead's contact", () => {
     expect(point(await read(id), "phone")).toMatchObject({ call: true, revision: point(c, "phone").revision });
   });
 
-  it("a changed phone starts with no consent: the choices are false, the point keeps its id, and the stamp is what the 057 trigger gives", async () => {
+  it("a changed phone starts with no consent: the choices are false, the point keeps its id, and the stamp is cleared", async () => {
     const id = await make({ name: "Pat Example", phone: "605-555-0150", consentCall: true, consentText: true });
     const c = await read(id);
     const p = point(c, "phone");
@@ -57,26 +57,43 @@ describe.skipIf(!hasDatabase)("Owner reach: edit the lead's contact", () => {
     expect(r.body.phone).toMatchObject({ id: p.id, value: "(605) 555-0177", consentCall: false, consentText: false, revision: p.revision + 1 });
     const after = point(await read(id), "phone");
     expect(after).toMatchObject({ id: p.id, value: "(605) 555-0177", call: false, text: false, mayText: false });
-    // A yes that was reset is a changed choice: the trigger stamps the editor and now() (it does not clear it).
-    expect(after.consentRecordedBy).toBe(w.ownerA.userId);
-    expect(new Date(after.consentRecordedAt).getTime()).toBeGreaterThanOrEqual(new Date(p.consentRecordedAt).getTime());
+    // A yes that was reset is not the customer's answer for the new number: the stamp is cleared (migration 190), and the audit trail names the editor.
+    expect(p.consentRecordedAt).not.toBeNull();
+    expect(after.consentRecordedBy ?? null).toBeNull();
+    expect(after.consentRecordedAt).toBeNull();
     expect((await w.pool.query("select normalized from contact_point where id = $1", [p.id])).rows[0].normalized).toBe("6055550177");
     expect(await auditCount("contact_point", p.id)).toBeGreaterThan(before);
   });
 
-  it("a changed phone whose choices were already no keeps its earlier stamp, and an unanswered one stays unstamped; both end with every choice false", async () => {
+  it("a changed phone whose choices were already no loses the earlier stamp (it described the old number), and an unanswered one stays unstamped; both end with every choice false", async () => {
     const answeredNo = await make({ name: "No Answer", phone: "605-555-0151", consentCall: false });
     const p = point(await read(answeredNo), "phone");
     expect(p.consentRecordedAt).not.toBeNull();
     expect((await edit(answeredNo, { phone: "605-555-0178", phoneRevision: p.revision })).status).toBe(200);
     const kept = point(await read(answeredNo), "phone");
     expect(kept).toMatchObject({ call: false, text: false });
-    expect([kept.consentRecordedBy, kept.consentRecordedAt]).toEqual([p.consentRecordedBy, p.consentRecordedAt]);
+    expect([kept.consentRecordedBy ?? null, kept.consentRecordedAt]).toEqual([null, null]);
     const unanswered = await make({ name: "Never Asked", phone: "605-555-0152" });
     const u = point(await read(unanswered), "phone");
     expect(u.consentRecordedAt).toBeNull();
     expect((await edit(unanswered, { phone: "605-555-0179", phoneRevision: u.revision })).status).toBe(200);
     expect(point(await read(unanswered), "phone")).toMatchObject({ call: false, text: false, consentRecordedAt: null });
+  });
+
+  it("recording consent after a changed phone stamps the recorder afresh; an unrelated later edit does not refill a cleared stamp", async () => {
+    const id = await make({ name: "Record Again", phone: "605-555-0160", consentCall: true });
+    const p = point(await read(id), "phone");
+    expect((await edit(id, { phone: "605-555-0180", phoneRevision: p.revision })).status).toBe(200);
+    const cleared = point(await read(id), "phone");
+    expect(cleared.consentRecordedAt).toBeNull();
+    // Same number written differently: not an answer, the stamp stays null.
+    expect((await edit(id, { phone: "(605) 555-0180", phoneRevision: cleared.revision })).status).toBe(200);
+    expect(point(await read(id), "phone").consentRecordedAt).toBeNull();
+    const again = point(await read(id), "phone");
+    const r = await w.request(w.ownerA, "POST", `/api/contact-points/${p.id}/consent`, { consentCall: false, revision: again.revision });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.consentRecordedBy).toBe(w.ownerA.userId);
+    expect(r.body.consentRecordedAt).not.toBeNull();
   });
 
   it("a changed email resets only the email choice; a phone on the same lead keeps its consent", async () => {

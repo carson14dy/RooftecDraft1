@@ -26,6 +26,19 @@ export function coldLaunchHome(input: Launch & { role: string | undefined }): st
   return "/";
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Owner finish (Carson, 2026-12-14): the crew phone is parked, so the Owner who opens /crew goes to the office: the
+ * job's Production tab when the address carries a UUID-shaped ?job=, else the Dashboard. Null for every other role, and
+ * null while this device still holds photos not yet on the server (photo contract): the Owner who signs in on a crew
+ * phone recovers the photos kept there on this page, so it must not send him away before they upload.
+ */
+export function ownerCrewHome(role: string | undefined, job: string | null, unsentPhotos = 0): string | null {
+  if (role !== "owner_admin" || unsentPhotos > 0) return null;
+  return job && UUID.test(job) ? `/projects/${job}/production` : "/";
+}
+
 export function readLaunch(): Launch {
   if (typeof window === "undefined") return { standalone: false, loadedPath: "", navType: "", referrer: "" };
   const standalone =

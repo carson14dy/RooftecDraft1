@@ -99,7 +99,8 @@ export async function downloadCsv(path: string, fallbackName: string): Promise<v
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export const cpaPath = (from: string, to: string) => `/api/reports/cpa-export.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+export const cpaPath = (from: string, to: string, basis: "cash" | "accrual" = "cash") =>
+  `/api/reports/cpa-export.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${basis === "accrual" ? "&basis=accrual" : ""}`;
 export const listPath = (tab: string) => `/api/index/${encodeURIComponent(tab)}.csv`;
 
 /** The records export (T9): plans it, then posts the first part as a form so the browser streams the zip to disk. Resolves with the plan; the other parts download from it. */

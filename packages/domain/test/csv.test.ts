@@ -27,4 +27,11 @@ describe("A47 CSV cells", () => {
   it("joins a row with commas", () => {
     expect(toCsvRow(["P-1001", null, "=x", 5, true])).toBe("P-1001,,'=x,5,true");
   });
+
+  it("a negative number or bigint stays a number (owner6: signed cents); a typed text that starts with a minus is still escaped", () => {
+    expect(csvCell(-300000n)).toBe("-300000");
+    expect(csvCell(-5)).toBe("-5");
+    expect(csvCell("-300000")).toBe("'-300000");
+    expect(toCsvRow([-1n, "-1", 0n])).toBe("-1,'-1,0");
+  });
 });

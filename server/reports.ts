@@ -1,4 +1,4 @@
-import { actualDirectCost, areaDifference, businessMinutesBetween, businessTimer, captureToDurable, cashEffect, costViews, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, medianOfTimers, type PaymentEventKind, type PhotoStamps, toCsvRow, unknown, wallClockTimer } from "@rooftec/domain";
+import { type AccrualEvent, ACCRUAL_EXPORT_COLUMNS, actualDirectCost, areaDifference, buildAccrualRows, businessMinutesBetween, businessTimer, captureToDurable, cashEffect, costViews, countByAge, CPA_EXPORT_COLUMNS, formatJobNumber, type InstallmentKind, jobMargin, jobReceivable, type LedgerMode, type Maybe, medianOfTimers, type PaymentEventKind, type PhotoStamps, toCsvRow, unknown, wallClockTimer } from "@rooftec/domain";
 import { randomUUID } from "node:crypto";
 import type express from "express";
 import type pg from "pg";
@@ -116,12 +116,11 @@ async function receivables(c: pg.PoolClient) {
 }
 
 /**
- * A48a R4, the CPA export: GET /api/reports/cpa-export.csv?from=YYYY-MM-DD&to=YYYY-MM-DD, a cash ledger (no basis parameter: with ledger rows
- * only and no revenue recognition a basis would change nothing). Owner/Admin only (payment.read and the commission lock: it lists deleted jobs'
+ * A48a R4, the CPA export: GET /api/reports/cpa-export.csv?from=YYYY-MM-DD&to=YYYY-MM-DD, a cash ledger (with no basis, or basis=cash; basis=accrual is accrualExport below). Owner/Admin only (payment.read and the commission lock: it lists deleted jobs'
  * payments and typed references, which A47 shows to the Owner and Admin alone), and the revenue switch (a company total, off by default).
  * Rows: every payment_event of every agreement (any state, deleted jobs flagged) dated in the period by occurred_on, and every credit memo dated by
- * created_at in its agreement's time zone. Amounts are unsigned cents; the effect columns say which rows move the ledger (cashEffect). An
- * accrual export (deposit liability) is an open item for Carson and the CPA. owner_furnished is not stored, so it reads "unknown".
+ * created_at in its agreement's time zone. Amounts are unsigned cents; the effect columns say which rows move the ledger (cashEffect). The
+ * accrual basis is Owner6's. owner_furnished is not stored, so it reads "unknown".
  */
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 function dayParam(raw: unknown, name: string): string {
@@ -169,6 +168,56 @@ async function cpaExport(c: pg.PoolClient, from: string, to: string): Promise<{ 
   return { csv: lines.join("\r\n") + "\r\n", count: rows.length };
 }
 
+interface AccrualRow {
+  type: "invoice" | "payment" | "credit_memo" | "supplier"; id: string; job_number: number; deleted: boolean; state: string; date: string; grp: string;
+  installment: string | null; kind: string | null; mode: string | null; payer_type: string | null; tender: string | null; reference: string | null; amount: string | null;
+}
+
+/**
+ * Owner6, the accrual basis (basis=accrual): every payment_event, invoice, credit memo and supplier_cost_event of the company up to `to` (the earlier
+ * ones only feed the balances), turned into rows by the domain's buildAccrualRows. An invoice's amount is its installment's on the invoice's own
+ * schedule; a day is the agreement's local day (as the credit memos on the cash basis). The cash export above is not touched.
+ */
+async function accrualExport(c: pg.PoolClient, from: string, to: string): Promise<{ csv: string; count: number }> {
+  const { rows } = await c.query<AccrualRow>(
+    `select 'payment' as type, e.id::text as id, p.job_number, p.deleted_at is not null as deleted, a.state::text as state, to_char(e.occurred_on, 'YYYY-MM-DD') as date,
+            a.id::text as grp, payment_event_installment(e.company_id, e.id)::text as installment, e.kind::text as kind, e.capability_mode::text as mode,
+            e.payer_type::text as payer_type, e.tender, e.reference, e.amount_cents::text as amount
+       from payment_event e
+       join agreement a on a.company_id = e.company_id and a.id = e.agreement_id
+       join project p on p.company_id = a.company_id and p.id = a.project_id
+      where e.company_id = app_company_id() and e.occurred_on <= $1::date
+     union all
+     select case d.kind when 'invoice' then 'invoice' else 'credit_memo' end, d.id::text, p.job_number, p.deleted_at is not null, a.state::text,
+            to_char((d.created_at at time zone a.time_zone)::date, 'YYYY-MM-DD'), a.id::text, d.installment_kind::text, null, null, null, null, null,
+            case d.kind when 'invoice' then (select i.amount_cents::text from installment i where i.company_id = d.company_id and i.schedule_id = d.schedule_id and i.kind = d.installment_kind)
+                        else d.amount_cents::text end
+       from payment_document d
+       join agreement a on a.company_id = d.company_id and a.id = d.agreement_id
+       join project p on p.company_id = a.company_id and p.id = a.project_id
+      where d.company_id = app_company_id() and d.kind in ('invoice', 'credit_memo') and (d.created_at at time zone a.time_zone)::date <= $1::date
+     union all
+     select 'supplier', s.id::text, p.job_number, p.deleted_at is not null, a.state::text, to_char(s.occurred_on, 'YYYY-MM-DD'), o.id::text, null, s.kind, null, null, null, null, s.amount_cents::text
+       from supplier_cost_event s
+       join material_order o on o.company_id = s.company_id and o.id = s.order_id
+       join agreement a on a.company_id = o.company_id and a.id = o.agreement_id
+       join project p on p.company_id = o.company_id and p.id = o.project_id
+      where s.company_id = app_company_id() and s.occurred_on <= $1::date`,
+    [to],
+  );
+  const events: AccrualEvent[] = rows.map((r): AccrualEvent => {
+    const b = { id: r.id, jobNumber: r.job_number, deleted: r.deleted, state: r.state, date: r.date, group: r.grp };
+    const amount = r.amount === null ? null : BigInt(r.amount);
+    const installment = r.installment as InstallmentKind;
+    if (r.type === "supplier") return { ...b, type: "supplier", kind: r.kind as "supplier_invoice" | "supplier_credit" | "supplier_payment", amount: amount! };
+    if (r.type === "invoice") return { ...b, type: "invoice", installment, amount };
+    if (r.type === "credit_memo") return { ...b, type: "credit_memo", installment, amount: amount! };
+    return { ...b, type: "payment", installment, kind: r.kind as PaymentEventKind, mode: r.mode as LedgerMode, amount: amount!, payerType: r.payer_type, tender: r.tender, reference: r.reference };
+  });
+  const data = buildAccrualRows(events, from, to);
+  return { csv: [toCsvRow(ACCRUAL_EXPORT_COLUMNS), ...data.map(toCsvRow)].join("\r\n") + "\r\n", count: data.length };
+}
+
 export function registerReportRoutes(api: express.Router, route: Route, binaryRoute: (action: "payment.read", handler: BinaryHandler) => express.RequestHandler, deps: { settingsFor: SettingsFor }): void {
   registerCountReports(api, route);
   registerPilotRecords(api, route);
@@ -180,16 +229,20 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     const from = dayParam(req.query.from, "from");
     const to = dayParam(req.query.to, "to");
     if (from > to) throw new HttpError(400, "invalid", "from is on or before to.");
-    const { csv, count } = await cpaExport(c, from, to);
+    // Owner6: the basis is "cash" (the default, the export above, unchanged) or "accrual"; anything else is refused before anything is read.
+    const basis = req.query.basis;
+    if (basis !== undefined && basis !== "cash" && basis !== "accrual") throw new HttpError(400, "invalid", "basis is cash or accrual.");
+    const accrual = basis === "accrual";
+    const { csv, count } = accrual ? await accrualExport(c, from, to) : await cpaExport(c, from, to);
     await c.query(
       `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after)
        values (app_company_id(), app_user_id(), 'export', 'export', $1, $2)`,
-      [randomUUID(), JSON.stringify({ report: "cpa-export", from, to, rows: count })],
+      [randomUUID(), JSON.stringify({ report: "cpa-export", from, to, rows: count, ...(accrual ? { basis: "accrual" } : {}) })],
     );
     return {
       body: Buffer.from(csv, "utf8"),
       contentType: "text/csv; charset=utf-8",
-      headers: { "Content-Disposition": `attachment; filename="cpa-export-${from}-to-${to}.csv"`, "Cache-Control": "no-store" },
+      headers: { "Content-Disposition": `attachment; filename="cpa-export${accrual ? "-accrual" : ""}-${from}-to-${to}.csv"`, "Cache-Control": "no-store" },
     };
   }));
 

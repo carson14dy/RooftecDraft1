@@ -104,6 +104,7 @@ export function ReportsPage() {
   // ---- the page's own export parts: the CPA ledger for two days, the list CSVs, the records export
   const [from, setFrom] = useState(`${today.slice(0, 4)}-01-01`);
   const [to, setTo] = useState(today);
+  const [basis, setBasis] = useState<"cash" | "accrual">("cash");
   const [exp, setExp] = useState<{ busy: string; msg: string }>({ busy: "", msg: "" });
   const toast = (t: string) => m.toast.show(t, null);
   const runCpa = async () => {
@@ -113,7 +114,7 @@ export function ReportsPage() {
     if (from > to) return setExp({ busy: "", msg: LINES.cpaOrder });
     setExp({ busy: "cpa", msg: "" });
     try {
-      await downloadCsv(cpaPath(from, to), `cpa-export-${from}-to-${to}.csv`);
+      await downloadCsv(cpaPath(from, to, basis), `cpa-export${basis === "accrual" ? "-accrual" : ""}-${from}-to-${to}.csv`);
       setExp({ busy: "", msg: LINES.cpaDone });
     } catch (e) {
       // 403 revenue_totals_off is said, not hidden: the CPA ledger is a company total.
@@ -285,6 +286,13 @@ export function ReportsPage() {
         <label className="sv-lab">
           {LINES.to}
           <input id="pg-own-to" className="sv-fld sv-f" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </label>
+        <label className="sv-lab">
+          {LINES.basis}
+          <select id="pg-own-basis" className="sv-fld sv-f" value={basis} onChange={(e) => setBasis(e.target.value === "accrual" ? "accrual" : "cash")}>
+            <option value="cash">{LINES.cash}</option>
+            <option value="accrual">{LINES.accrual}</option>
+          </select>
         </label>
         <button type="button" className="sv-btn sv-pri sv-f" disabled={!!exp.busy} onClick={() => void runCpa()}>{LINES.csv}</button>
       </div>

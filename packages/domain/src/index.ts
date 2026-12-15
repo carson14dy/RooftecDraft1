@@ -26,6 +26,7 @@ export * from "./company-identity";
 export * from "./closeout-document";
 export * from "./commission";
 export * from "./costs";
+export * from "./accrual";
 export * from "./csv";
 export * from "./crew";
 export * from "./customers";

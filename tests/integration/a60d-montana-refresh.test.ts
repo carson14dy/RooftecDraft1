@@ -269,14 +269,25 @@ describe.skipIf(!hasDatabase)("A60d: the storm walk list by region", () => {
      values ($4, 'spc_daily', $1, 'hail', $2, 1.75, 'in', st_setsrid(st_makepoint($3, $5), 4326)::geography, true)`,
     [`walk-${randomUUID()}`, `${DAY}T22:00:00Z`, p.lng, p.lat < 45 ? "us-sd-sioux-falls" : "us-mt-missoula", p.lat]);
   const run = (region: string) => w.pool.query("insert into city_refresh_run (region_key, company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($3, $1, 'permits', $2, 'done', 1, 1, 1, '2026-12-01', now())", [w.companyA, w.ownerA.userId, region]);
-  const list = async () => {
-    const r = await w.request(w.ownerA, "GET", `/api/canvass/storm-walk-list?day=${DAY}`);
+  // The walk list reads one region: the request's area (A60b). Each region's list is asked for by its own area.
+  const areas: Record<string, string> = {};
+  const list = async (region: string) => {
+    const r = await w.request(w.ownerA, "GET", `/api/canvass/storm-walk-list?day=${DAY}&area=${areas[region]}`);
     expect(r.status).toBe(200);
     return new Map<string, { score: number | null; parts: Array<{ points: number | null; label: string }> }>(r.body.rows.map((x: { buildingId: string }) => [Object.keys(ids).find((k) => ids[k] === x.buildingId)!, x]));
   };
 
   beforeAll(async () => {
     w = await createWorld({});
+    for (const [region, name, state, zone, lon, lat, box] of [
+      [SF, "Sioux Falls, SD", "SD", "America/Chicago", -96.73, 43.545, [-97.05, 43.35, -96.45, 43.75]],
+      [MT, "Missoula, MT", "MT", "America/Denver", -113.994, 46.872, [-114.75, 45.95, -113.65, 48.45]],
+    ] as const) {
+      areas[region] = (await w.pool.query<{ id: string }>(
+        `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default, data_region_key)
+         values ($1, $2, $3, $4, $5, $6, 11.5, st_makeenvelope($7, $8, $9, $10, 4326), $11, $12) returning id`,
+        [w.companyA, name, state, zone, lon, lat, ...box, region === MT, region])).rows[0]!.id;
+    }
     await report(SF_AT);
     await report(MT_AT);
     await building("sf", SF_AT, SF, "100 Walk Ave", 7001);
@@ -286,17 +297,20 @@ describe.skipIf(!hasDatabase)("A60d: the storm walk list by region", () => {
 
   it("a region with no completed permits run is not searched: the Sioux Falls building stays unknown while only Missoula was read", async () => {
     await run(MT);
-    const rows = await list();
+    const rows = await list(SF);
     expect(rows.get("sf")).toMatchObject({ score: null });
     expect(rows.get("sf")!.parts[1]).toMatchObject({ points: null });
   });
 
   it("with the Sioux Falls run done, a Sioux Falls building with no Roof permit is 'no City record', a Missoula one is unknown (its permit rules are not set)", async () => {
     await run(SF);
-    const rows = await list();
-    expect(rows.get("sf")).toMatchObject({ score: 63 });
-    expect(rows.get("sf")!.parts[1]!.label).toBe("no City roof record since 2015");
-    expect(rows.get("mt")).toMatchObject({ score: null });
-    expect(rows.get("mt")!.parts[1]).toMatchObject({ points: null });
+    const sf = await list(SF);
+    expect(sf.get("sf")).toMatchObject({ score: 63 });
+    expect(sf.get("sf")!.parts[1]!.label).toBe("no City roof record since 2015");
+    expect(sf.has("mt")).toBe(false);
+    const mt = await list(MT);
+    expect(mt.get("mt")).toMatchObject({ score: null });
+    expect(mt.get("mt")!.parts[1]).toMatchObject({ points: null });
+    expect(mt.has("sf")).toBe(false);
   });
 });

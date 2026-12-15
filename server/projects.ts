@@ -216,6 +216,14 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
   const repeatOf = b.repeatOf === undefined ? null : b.repeatOf;
   if (repeatOf !== null && !isUuid(repeatOf)) throw new HttpError(400, "invalid", "repeatOf must be a Project id.");
 
+  // A60b: the area the user was working in. It tags a new property only when the point and state place it nowhere; never the default area.
+  const chosenAreaId = b.areaId === undefined || b.areaId === null ? null : b.areaId;
+  if (chosenAreaId !== null) {
+    if (!isUuid(chosenAreaId)) throw new HttpError(400, "invalid", "areaId must be one of this company's areas.");
+    const known = await c.query("select 1 from area where company_id = app_company_id() and id = $1", [chosenAreaId]);
+    if (!known.rows[0]) throw new HttpError(400, "invalid", "areaId must be one of this company's areas.");
+  }
+
   const contactIn = b.contact === undefined ? null : obj(b.contact);
   const phone = contactIn && typeof contactIn.phone === "string" && contactIn.phone.trim() ? normalizePhone(contactIn.phone) : null;
   const email = contactIn && typeof contactIn.email === "string" && contactIn.email.trim() ? normalizeEmail(contactIn.email) : null;
@@ -268,11 +276,17 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     const label = at ? (source === "census_geocoder" ? "draft" : "entered") : null;
     const values = [line ?? null, unit ?? null, city ?? null, optionalText(p, "state", 40) ?? null, optionalText(p, "postalCode", 20) ?? null,
       normalized, normalizedUnit, at?.lng ?? null, at?.lat ?? null, source, label, citySourceId, buildingId];
+    // Only a point or state that places the property nowhere falls back to the area the user chose (area_at never guesses); null stays unknown.
+    const placed = await c.query<{ id: string | null }>(
+      "select area_at(app_company_id(), case when $1::float8 is null then null else st_setsrid(st_makepoint($1::float8, $2::float8), 4326) end, $3::text) as id",
+      [at?.lng ?? null, at?.lat ?? null, optionalText(p, "state", 40) ?? null],
+    );
+    values.push(placed.rows[0]?.id ?? chosenAreaId);
     const insertSql = `insert into property (company_id, address_line, unit, city, state, postal_code, normalized_address, normalized_unit, location,
-        location_source, location_label, city_source_id, city_source_at, building_id)
+        location_source, location_label, city_source_id, city_source_at, building_id, area_id)
       values (app_company_id(), $1, $2, $3, $4, $5, $6, $7,
               case when $8::float8 is null then null else st_setsrid(st_makepoint($8::float8, $9::float8), 4326)::geography end,
-              $10, $11, $12, case when $12::text is null then null else now() end, $13)`;
+              $10, $11, $12, case when $12::text is null then null else now() end, $13, $14)`;
     if (linked) {
       // The building already has this company's property: open it, as the same address would.
       propertyId = linked.id;
@@ -688,9 +702,8 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   // The lead's primary contact: name, phone, email (Owner/Admin). Consent belongs to a number or address, so a changed or added phone/email starts with
   // no consent: the choices for that point go to false in the same UPDATE (never true, even briefly), and the point keeps its id so a delivery queued
   // to the old value fails its pre-send recheck (recipient_changed). Do-not-contact and opt-outs are untouched; clearing a value is not offered.
-  // LIMIT, for Carson: the stamp (who/when) cannot be cleared from here. Migration 057's trigger gives a non-owner role only two outcomes on an UPDATE:
-  // a changed choice stamps the caller and now() (a reset yes reads "no, recorded by the editor, now"), anything else keeps the old stamp. Ending with
-  // a null stamp needs a trigger change, which is a migration.
+  // The stamp: migration 190's trigger clears consent_recorded_by/at when the value changes (Carson, 2026-12-14), so the page reads "not recorded" for the new
+  // value; the audit trail still names who changed it. Recording consent later (the consent route) stamps afresh. Same number written differently keeps its stamp.
   api.post("/projects/:id/contact", route("project.manage", async (req, a, c) => {
     if (a.role !== "owner_admin") throw new HttpError(403, "forbidden", "Your role does not allow this.");
     const id = idParam(req);

@@ -23,6 +23,7 @@ import {
   STORM_RADAR,
   STORM_REPORTS,
 } from "../map/layers";
+import { chooseCurrentArea, useCurrentArea } from "../shell/current-area";
 import { StatePanel } from "./StatePanel";
 
 /**
@@ -95,6 +96,11 @@ export function MapView(props: {
   onView?: (v: { west: number; south: number; east: number; north: number; zoom: number }) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  // The current area (A60b): null in the sample build and for a company with no areas, so the map starts exactly where it always did.
+  const { area, areas } = useCurrentArea();
+  const areaRef = useRef(area);
+  areaRef.current = area;
+  const placedAt = useRef<string | null>(null);
   const map = useRef<any>(null);
   const lib = useRef<any>(null);
   const markers = useRef(new Map<string, any>());
@@ -136,7 +142,9 @@ export function MapView(props: {
         maplibre.setWorkerUrl(workerUrl);
         lib.current = maplibre;
         try {
-          const instance = new maplibre.Map({ container: box.current, style: withAerial(rooftecStreetStyle()), center: SIOUX_FALLS, zoom: 11.5 });
+          const start = areaRef.current;
+          placedAt.current = start?.id ?? null;
+          const instance = new maplibre.Map({ container: box.current, style: withAerial(rooftecStreetStyle()), center: start ? [start.centre.lon, start.centre.lat] : SIOUX_FALLS, zoom: start ? start.zoom : 11.5 });
           instance.addControl(new maplibre.NavigationControl({ showCompass: false }), "bottom-right");
           // Locate me: the browser asks first; the position is shown, never stored or sent.
           instance.addControl(new maplibre.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), "bottom-right");
@@ -205,9 +213,20 @@ export function MapView(props: {
       map.current = null;
       previewMarker.current = null;
       markers.current.clear();
+      placedAt.current = null;
       setReady(false);
     };
   }, [attempt]);
+
+  // The area is known after the map started (or the viewer chose another): the map moves to its centre, unless a place was asked for.
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m || !area || placedAt.current === area.id) return;
+    placedAt.current = area.id;
+    if (props.focus) return;
+    m.jumpTo({ center: [area.centre.lon, area.centre.lat], zoom: area.zoom });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, area?.id]);
 
   // One marker per stored point; the selected one stands out.
   useEffect(() => {
@@ -385,6 +404,15 @@ export function MapView(props: {
                 Aerial photo
               </button>
             </div>
+            {areas && areas.length >= 2 && area ? (
+              <select className="map-tool" aria-label="Map area" data-testid="map-area" value={area.id} onChange={(e) => chooseCurrentArea(e.target.value)}>
+                {areas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             <div className="map-layers">
               <button type="button" className="map-tool" aria-expanded={layersOpen} aria-controls="map-layers-menu" onClick={() => setLayersOpen((o) => !o)}>
                 Layers

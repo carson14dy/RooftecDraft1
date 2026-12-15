@@ -19,5 +19,5 @@ export default function ProjectCloseoutRoute() {
   const viewer = useViewer();
   const { id = "" } = useParams();
   const zone = useJobZone(id, viewer.timeZone);
-  return <Closeout office={office} jobId={id} role={viewer.role} timeZone={zone} />;
+  return <Closeout office={office} jobId={id} role={viewer.role} timeZone={zone} viewing={!!viewer.viewingAs} />;
 }

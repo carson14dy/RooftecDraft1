@@ -15,6 +15,8 @@ import type { Bag } from "../../../ui/runtime";
 import { type Actions, closeoutBag, NO_UI, type UiState } from "./bag";
 import { useCloseoutData } from "./data";
 import { pressStorm, runSave } from "./save";
+import { SEND_PURPOSE } from "./send";
+import { useCloseoutSend } from "./SendPanels";
 
 // The kit sheets (P-89, P-90, P-94) are the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for other sheets, so it loads on
 // demand, when one of the three opens, and not with the route (client-bundle.test.ts reads static imports only).
@@ -33,7 +35,7 @@ const KitSheets = lazy(() =>
 /** The heading each sheet puts focus on when it opens. */
 const FOCUS: Record<string, string> = { md: "pg-md-h", walk: "pg-wk-h", rec: "pg-91-h", doc: "pg-92-h", rev: "pg-rv-h", reg: "pg-rg-h", close: "pg-cl-h", punch: "kit-sheet-s-h", fix: "kit-sheet-s-h", cb: "kit-sheet-s-h" };
 
-export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
+export function Closeout({ office, jobId, role, timeZone, viewing }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string; viewing?: boolean }) {
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload } = useCloseoutData(jobId, role);
@@ -69,6 +71,8 @@ export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId
   const zone = timeZone ?? "America/Chicago";
   const today = now ? todayIn(now, zone) : null;
   const closeout = typeof data.closeout === "string" ? null : data.closeout;
+  // The send controls of a stored certificate or warranty (./SendPanels.tsx): the document row's button opens the ask; the panels draw nothing while idle.
+  const sendOpen = useRef<(doc: keyof typeof SEND_PURPOSE, channel: "email" | "text") => void>(() => {});
   const act: Actions = useMemo(
     () => ({
       go: (href) => navigate(href),
@@ -85,6 +89,7 @@ export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId
         setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "" }));
       },
       notice: say,
+      send: (doc, channel) => sendOpen.current(doc, channel),
       reload: () => {
         setUi((u) => ({ ...u, msg: "" }));
         reload();
@@ -120,7 +125,9 @@ export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId
     },
     [stormRead, online, say, reload],
   );
-  const v = useMemo(() => closeoutBag({ jobId, role, timeZone, data, now, online, ui, act, office, onStorm }), [jobId, role, timeZone, data, now, online, ui, act, office, onStorm]);
+  const send = useCloseoutSend({ jobId, data, today, online, say, reload, viewing });
+  sendOpen.current = send.open;
+  const v = useMemo(() => closeoutBag({ jobId, role, timeZone, data, now, online, ui, act, office, onStorm, viewing }), [jobId, role, timeZone, data, now, online, ui, act, office, onStorm, viewing]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
   const sheetKey = ui.sheet;
@@ -146,6 +153,7 @@ export function Closeout({ office, jobId, role, timeZone }: { office: Bag; jobId
   return (
     <div data-sh-words style={{ display: "contents" }}>
       {Page(v)}
+      {send.panels}
       {host
         ? createPortal(
             <div data-sh-words style={{ display: "contents" }}>

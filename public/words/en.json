@@ -7967,5 +7967,9 @@
  "app.the-owner-changes-who-is-accountable": "The Owner changes who is accountable.",
  "app.the-owner-merges-records": "The Owner merges records.",
  "app.next-confirm-with-the-customer": "Next: confirm with the customer.",
- "app.for-example-x": "For example, {1}"
+ "app.for-example-x": "For example, {1}",
+ "app.roof-history-could-not-be-read-right-now": "Roof history could not be read right now.",
+ "app.source-given-by-x": "Source given by {1}",
+ "app.chosen-source-x-x": "Chosen source: {1}. {2}",
+ "app.choose-this-one-x-x": "Choose this one: {1}, {2}"
 }

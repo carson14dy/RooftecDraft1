@@ -7967,5 +7967,9 @@
  "app.the-owner-changes-who-is-accountable": "El Propietario cambia quién es el responsable.",
  "app.the-owner-merges-records": "El Propietario une los registros.",
  "app.next-confirm-with-the-customer": "Siguiente: confirmar con el cliente.",
- "app.for-example-x": "Por ejemplo, {1}"
+ "app.for-example-x": "Por ejemplo, {1}",
+ "app.roof-history-could-not-be-read-right-now": "El historial del techo no se pudo leer ahora.",
+ "app.source-given-by-x": "Fuente dada por {1}",
+ "app.chosen-source-x-x": "Fuente elegida: {1}. {2}",
+ "app.choose-this-one-x-x": "Elegir esta: {1}, {2}"
 }

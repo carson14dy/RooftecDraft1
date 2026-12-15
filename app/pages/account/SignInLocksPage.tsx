@@ -40,7 +40,9 @@ export function SignInLocksPage() {
         return;
       }
       const said = LK.cleared(Number(r.body?.lockedEmails) || 0, Number(r.body?.lockedAddresses) || 0);
-      if (await read()) setNote(said);
+      // The locks are cleared even if the fresh read fails, so the note shows either way.
+      setNote(said);
+      await read();
     } finally {
       setBusy(false);
     }

@@ -156,17 +156,22 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
           const reservation = (ctx as { signInReservation?: Reservation }).signInReservation;
           if (!reservation) return;
           const returned = ctx.context.returned;
-          if (isAPIError(returned)) {
-            // Only the wrong-password answer keeps its count (and audits a lock it started). A 403 OWNER_ONLY, a 400, a 5xx and a 429 from
-            // Better Auth's own limit give the reservation back.
-            const code = (returned.body as { code?: unknown } | undefined)?.code;
-            if (returned.statusCode === 401 && code === "INVALID_EMAIL_OR_PASSWORD") await confirmFailure(db, reservation);
-            else await releaseTry(db, reservation);
-          } else if (returned instanceof Error) {
-            await releaseTry(db, reservation);
-          } else {
-            // The password was right (a two-factor redirect included): the counts start again, a lock this try started included.
-            await clearKeys(db, reservation.keys);
+          // The answer is already decided: a lock-store error here is logged and never turns it into a 500 (a right password has its session).
+          try {
+            if (isAPIError(returned)) {
+              // Only the wrong-password answer keeps its count (and audits a lock it started). A 403 OWNER_ONLY, a 400, a 5xx and a 429 from
+              // Better Auth's own limit give the reservation back.
+              const code = (returned.body as { code?: unknown } | undefined)?.code;
+              if (returned.statusCode === 401 && code === "INVALID_EMAIL_OR_PASSWORD") await confirmFailure(db, reservation);
+              else await releaseTry(db, reservation);
+            } else if (returned instanceof Error) {
+              await releaseTry(db, reservation);
+            } else {
+              // The password was right (a two-factor redirect included): the counts start again, a lock this try started included.
+              await clearKeys(db, reservation.keys);
+            }
+          } catch (error) {
+            console.error(`sign-in: the sign-in lock was not updated after the answer, the answer stands: ${(error as Error).message}`);
           }
           return;
         }

@@ -20,7 +20,7 @@ grant select, insert, update, delete on auth_sign_in_lock to rooftec_auth;
 
 -- An audit row names the acting user or link of its context (011, 013), and the context is refused for a session that is not the owner's or
 -- signed. The sign-in lock's own audit row has no acting user or link (a lock starts without anyone signed in), so a row with neither is
--- accepted from the table owner's own role only: the role the definer function below runs as. Request SQL runs as rooftec_app, which is not
+-- accepted for that table only, and from the table owner's own role only: the role the definer function below runs as. Request SQL runs as rooftec_app, which is not
 -- a member of the table's owner. Everything else is 013's check, unchanged.
 create or replace function audit_event_actor() returns trigger
   language plpgsql set search_path = public, pg_temp
@@ -28,7 +28,7 @@ create or replace function audit_event_actor() returns trigger
 declare
   ctx record;
 begin
-  if new.actor_user_id is null and new.actor_link_id is null
+  if new.actor_user_id is null and new.actor_link_id is null and new.table_name = 'auth_sign_in_lock'
      and pg_has_role(current_user, (select c.relowner from pg_catalog.pg_class c where c.oid = tg_relid), 'USAGE') then
     return new;
   end if;

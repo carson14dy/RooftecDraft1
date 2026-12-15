@@ -71,13 +71,24 @@ export const LAYER_UTC_OFFSET_HOURS = -6;
  * A layer date as the day to show. The raw epoch is kept as sent. A value at exactly 00:00 UTC is a date-only value and shows as that
  * date; any other value shows in UTC-6. Null stays null (unknown, never a date).
  */
-export function layerDay(epochMs: number | null): { readonly day: string; readonly dateOnly: boolean } | null {
+export function layerDay(epochMs: number | null, timeZone?: string): { readonly day: string; readonly dateOnly: boolean } | null {
   if (epochMs === null || !Number.isFinite(epochMs)) return null;
   const dateOnly = ((epochMs % DAY_MS) + DAY_MS) % DAY_MS === 0;
+  // A60e: a region other than Sioux Falls names its own IANA zone; a date-only value still shows as that date. With no zone the signed UTC-6 rule below is untouched.
+  if (timeZone !== undefined && !dateOnly) return { day: dayInZone(epochMs, timeZone), dateOnly };
   const shown = dateOnly ? epochMs : epochMs + LAYER_UTC_OFFSET_HOURS * 3_600_000;
   return { day: new Date(shown).toISOString().slice(0, 10), dateOnly };
 }
 
+const dayInZone = (epochMs: number, timeZone: string): string => {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(epochMs));
+  const at = (t: string): string => parts.find((x) => x.type === t)?.value ?? "";
+  return `${at("year")}-${at("month")}-${at("day")}`;
+};
+
 /** What the screens read beside every City answer (1.4i): "City data as of <date>" and the credit. */
 export const CITY_CREDIT = "City of Sioux Falls, CC BY 4.0. Data changed by Rooftec: matched to addresses and tagged.";
 export const cityAsOf = (day: string | null): string => (day ? `City data as of ${day}` : "City data as of: unknown");
+
+/** The same line for a source that is not the City of Sioux Falls (A60e): "Data as of <date>", with that source's own credit printed beside it. */
+export const dataAsOf = (day: string | null): string => (day ? `Data as of ${day}` : "Data as of: unknown");

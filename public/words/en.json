@@ -2634,6 +2634,8 @@
  "people.withdraw-2": "Withdraw…",
  "people.rates-in-settings": "Rates in Settings",
  "people.crew-record": "Crew record",
+  "app.data-as-of-x": "Data as of {1}",
+  "app.data-as-of-unknown": "Data as of: unknown",
  "people.edit-crew-record": "Edit crew record…",
  "people.change-your-pay-rate": "Change your pay rate",
  "people.change": "Change…",

@@ -102,11 +102,22 @@ Carson, 2026-12-14: the focus moves to Missoula, MT (Kalispell to Hamilton, Miss
 - **Licence and attribution.** Montana parcels: "Montana State Library, Department of Revenue" (the layer's copyright text); the data are maintained by the Department of Revenue and, for Missoula, Ravalli and Flathead, by the counties. Missoula permits: "City of Missoula"; its licence text says it "is not a survey product … No reliance should be placed on the completeness or the accuracy of this information without first consulting original records".
 - **Dates.** The Missoula layer's dates are read by the layer date rule above (UTC−6, Sioux Falls's reference); Missoula is UTC−7, so a time-of-day value near midnight could show one day off (open item 9).
 
+## The job's permit lookup by region (A60e, 2026-12-15)
+
+"Look up at the City" follows the job's own region (`area.data_region_key`), not Sioux Falls alone:
+- **Stored copy first.** It reads that region's stored permits, then asks that region's permits source for the one permit, on a person's request. A region with no permits source asks nothing and says "no permit source".
+- **Missoula's live ask.** The City of Missoula layer, named fields only, the source's own `where` (`B1_PER_TYPE = 'Roofing'`) and one clause for the job's permit number (letters, digits, space and `_ . / -`, up to 80) or street (house number and one name word, letters and digits), each checked against a whitelist and never passed raw.
+- **Authority and source line** come from the region's source ("City of Missoula"), and the permit authority on the sheet reads the same. Sioux Falls reads as before.
+- **"Data as of <day>"** is the wording for a row from any source but the Sioux Falls City stores (open item 10 asks whether it fits Montana State Library rows), with that source's credit. Sioux Falls rows keep "City data as of".
+- **Dates** for a Missoula row are read in America/Denver (the area's IANA zone). The signed UTC−6 rule stays for Sioux Falls rows only (this settles the lookup's part of open item 9).
+- **Extent.** A row is judged against its region's box, not the Sioux Falls one.
+- **Status.** The lookup maps only "Issued" (Pulled) and "Finaled" (Completed). Missoula's words ("Final", "Closed", "Inspections Complete" and the rest) have no mapping, so a Missoula row with one of them reads "Enter it by hand" and cannot be saved with "Use these". Mapping them is open item 6.
+
 ## Montana open items
 
 | # | Item | Settled by | Owner |
 |---|---|---|---|
-| 6 | Which Missoula permit statuses count as completed work, and whether RecordStatusDate stands as the finalize date. Recommended: "Final" counts, RecordStatusDate is its date, and a Roofing permit tags Roof. Until answered, Missoula roof age stays unknown | Needs Carson decision (a product rule) | Carson |
+| 6 | Which Missoula permit statuses count as completed work (and, for the job lookup, map to a permit state), and whether RecordStatusDate stands as the finalize date. Recommended: "Final" counts, RecordStatusDate is its date, and a Roofing permit tags Roof. Until answered, Missoula roof age stays unknown | Needs Carson decision (a product rule) | Carson |
 | 7 | **LAWYER:** Montana MCA 2-6-1017 limits the commercial use of lists of persons obtained from public agencies. Owner names from the cadastral layer are stored for the Owner's own lookup only; any mailing or list use of Montana rows stays off until Carson and counsel answer | Needs Carson and counsel | Carson, counsel |
 | 8 | The cadastral layer is rebuilt monthly and its OBJECTIDs may change: a resume across a rebuild can repeat or skip pages until the next full refresh (a finished run deletes the region's rows it did not see, so the store is right at the end) | Known limit | — |
 | 9 | The UTC−6 layer date rule applied to Missoula (UTC−7) dates | Needs Carson decision | Carson |

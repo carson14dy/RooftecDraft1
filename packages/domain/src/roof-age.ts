@@ -19,6 +19,8 @@ export interface RoofAgeRow {
   readonly newHome: boolean;
   readonly finalizedMs: number | null;
   readonly issuedMs: number | null;
+  /** The IANA zone a non-Sioux Falls region shows its layer dates in (A60e); absent is the signed UTC-6 rule. */
+  readonly timeZone?: string;
 }
 
 export interface RoofAgeFact {
@@ -62,8 +64,8 @@ export function roofAge(rows: readonly RoofAgeRow[], thisYear: number): Maybe<In
   let best: { year: number; row: RoofAgeRow; flag: string | null } | null = null;
   for (const row of rows) {
     if (!countsTowardRoofAge(row)) continue;
-    const final = layerDay(row.finalizedMs);
-    const day = final ?? layerDay(row.issuedMs);
+    const final = layerDay(row.finalizedMs, row.timeZone);
+    const day = final ?? layerDay(row.issuedMs, row.timeZone);
     if (!day) continue;
     const year = Number(day.day.slice(0, 4));
     if (best === null || year > best.year) best = { year, row, flag: final ? null : "Finaled with no finalize date: the issue date is shown" };

@@ -48,6 +48,8 @@ export interface Actions {
   notice: (text: string) => void;
   /** The stale-edit banner's Reload (never drawn live: the banner is off). */
   reload: () => void;
+  /** "Send by email" or "Send by text" on the stored certificate or warranty: the page asks for the link's last day and who it goes to, then queues, approves and hands off. */
+  send: (doc: "certificate" | "warranty", channel: "email" | "text") => void;
 }
 const noop = () => {};
-export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, save: noop, notice: noop, reload: noop };
+export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, save: noop, notice: noop, reload: noop, send: noop };

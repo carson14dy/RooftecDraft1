@@ -3,7 +3,7 @@ import { gzipSync } from "node:zlib";
 import type pg from "pg";
 import { describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_STORM_REGIONS, importMeshDay, importSpcDay, type StormRegion } from "../../server/storm/import";
+import { DEFAULT_STORM_REGIONS, importMeshDay, importSpcDay, listStormRegions, type StormRegion } from "../../server/storm/import";
 
 // A60b: the importers fetch each file once and cut it per region. Synthetic rows, a stub fetch and a recording pool.
 
@@ -43,6 +43,33 @@ function stubFetch() {
   }) as unknown as typeof fetch;
   return { urls, impl };
 }
+
+describe("A60b: the regions listed for the import", () => {
+  /** A pool that answers storm_import_regions() with `listed` and the "some company has no areas" question with `bare`. */
+  const poolOf = (listed: StormRegion[], bare: boolean) =>
+    ({
+      query: async (sql: string) => ({ rows: sql.includes("storm_import_regions") ? listed : [{ any: bare }] }),
+    }) as unknown as pg.Pool;
+
+  it("lists the Sioux Falls region too while a company has no areas, in key order", async () => {
+    expect(await listStormRegions(poolOf([MSO], true))).toEqual([MSO, SF]);
+  });
+
+  it("lists only the named regions when every company has areas", async () => {
+    expect(await listStormRegions(poolOf([MSO], false))).toEqual([MSO]);
+  });
+
+  it("merges with a Sioux Falls region an area names: one entry for the key, the union of the boxes", async () => {
+    const wider = { ...SF, west: -97.5, north: 44 };
+    const out = await listStormRegions(poolOf([MSO, wider], true));
+    expect(out.map((r) => r.key)).toEqual(["us-mt-missoula", "us-sd-sioux-falls"]);
+    expect(out[1]).toEqual({ key: SF.key, west: -97.5, south: 43.35, east: -96.45, north: 44 });
+  });
+
+  it("keeps the fallback when nothing is listed", async () => {
+    expect(await listStormRegions(poolOf([], true))).toEqual(DEFAULT_STORM_REGIONS);
+  });
+});
 
 describe("A60b: SPC daily import over regions", () => {
   it("writes each region's reports under its own key, drops what lies outside both, and fetches each file once", async () => {

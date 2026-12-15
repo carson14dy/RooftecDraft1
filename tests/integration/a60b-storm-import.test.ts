@@ -45,4 +45,31 @@ describe.skipIf(!hasDatabase)("A60b: the storm import regions", () => {
     expect(regions.map((r) => r.key)).toEqual(["us-mt-missoula", "us-sd-sioux-falls"]);
     expect(regions[1]).toEqual({ key: "us-sd-sioux-falls", west: -97.05, south: 43.35, east: -96.45, north: 43.75 });
   });
+
+  it("lists Sioux Falls once while a company has no areas, and not duplicated", async () => {
+    await db.pool.query("insert into company (name) values ('Synthetic D, no areas')");
+    const regions = await listStormRegions(db.pool);
+    expect(regions.map((r) => r.key)).toEqual(["us-mt-missoula", "us-sd-sioux-falls"]);
+  });
+});
+
+describe.skipIf(!hasDatabase)("A60b: the storm import regions with a company that has no areas", () => {
+  it("adds the Sioux Falls region beside the named ones", async () => {
+    const db = await freshDatabase({ max: 2 });
+    try {
+      const a = (await db.pool.query("insert into company (name) values ('Synthetic E') returning id")).rows[0].id as string;
+      await db.pool.query(
+        `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, data_region_key)
+         values ($1, 'Missoula', 'MT', 'America/Denver', -114, 46.9, 11, st_makeenvelope(-114.5, 46, -113.2, 47, 4326), 'us-mt-missoula')`,
+        [a],
+      );
+      expect((await listStormRegions(db.pool)).map((r) => r.key)).toEqual(["us-mt-missoula"]);
+      await db.pool.query("insert into company (name) values ('Synthetic F, no areas')");
+      const regions = await listStormRegions(db.pool);
+      expect(regions.map((r) => r.key)).toEqual(["us-mt-missoula", "us-sd-sioux-falls"]);
+      expect(regions[1]).toEqual({ key: "us-sd-sioux-falls", west: -97.05, south: 43.35, east: -96.45, north: 43.75 });
+    } finally {
+      await db.drop();
+    }
+  });
 });

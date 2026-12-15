@@ -87,6 +87,8 @@ export interface RingScope {
   region?: string | null;
   /** Only the watched addresses tagged with this area. Left out: every watched address of the company. */
   areaId?: string;
+  /** With areaId: also the addresses not tagged with any area (a property never located in a box). The region's hail-ring distance decides; regions do not overlap. */
+  includeUntagged?: boolean;
 }
 
 /**
@@ -110,11 +112,11 @@ export async function ringOf(c: pg.PoolClient, day: string, km: number = alertKm
        from watched_address wa
        join property p on p.company_id = wa.company_id and p.id = wa.property_id and p.location is not null
        join storm_report r on r.region_key = $4::text and r.kind = 'hail' and st_dwithin(p.location, r.location, $2::float8 * 1000) and ${REPORT_DAY} = $1::date and ${notSuperseded("$4")}
-      where ($5::uuid is null or wa.area_id = $5::uuid)
+      where ($5::uuid is null or wa.area_id = $5::uuid or ($6::boolean and wa.area_id is null))
         and (select e.kind from watched_address_event e where e.watched_address_id = wa.id order by e.seq desc limit 1) = 'started'
       group by wa.id, wa.property_id, p.address_line, p.city
       order by p.address_line, wa.id`,
-    [day, km, min, region, scope.areaId ?? null],
+    [day, km, min, region, scope.areaId ?? null, scope.includeUntagged === true],
   );
   const view = (r: (typeof rows)[number], withUnknown: boolean): RingAddress => {
     const sized = Number(r.sized);
@@ -221,7 +223,7 @@ export function registerWatchedRoutes(api: express.Router, route: Route): void {
 /**
  * The storm-day notice, after a daily-source day is imported (server/app.ts importStorms; a person starts every import).
  * For each company, and for each of its areas that names a data region (A60b), in its own tenant transaction: count the watched addresses
- * tagged with that area inside the distance of a hail report of the day in that area's region; with at least one and at least one Owner or
+ * tagged with that area, or tagged with none, inside the distance of a hail report of the day in that area's region; with at least one and at least one Owner or
  * Admin to tell, record storm_day_notice_sent (one row per company, area and day) and tell them only when the row is new. A company with
  * no areas at all is handled once as before (Sioux Falls region, area_id null, every watched address). An area with no data region has no
  * storm data and is not told. The row is kept only when a notice was delivered, in the same transaction.
@@ -245,7 +247,7 @@ export async function noticeStormDay(pool: pg.Pool, day: string): Promise<number
       await c.query("begin isolation level read committed read write");
       await c.query("set local role rooftec_app");
       await c.query("select set_config('app.company_id', $1, true)", [companyId]);
-      const ring = await ringOf(c, day, alertKm(), t.area_id === null ? { region: t.region } : { region: t.region, areaId: t.area_id });
+      const ring = await ringOf(c, day, alertKm(), t.area_id === null ? { region: t.region } : { region: t.region, areaId: t.area_id, includeUntagged: true });
       let sent = false;
       if (ring.addresses.length > 0) {
         // A company with nobody to tell (no active Owner or Admin) is left unmarked, so a later import of the day tells it once someone is there.

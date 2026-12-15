@@ -14,6 +14,8 @@ const MSLA_POINT = { lon: -114.0, lat: 46.87 };
 const BILLINGS_POINT = { lon: -108.5, lat: 45.78 };
 const DAY = "2025-07-09"; // a report at 22:00 UTC on the 9th belongs to it
 const DAY2 = "2025-07-20";
+const DAY3 = "2025-08-02";
+const UNLOCATED_POINT = { lon: -113.69, lat: 46.87 }; // just east of the Missoula box (-114.3 to -113.7): no area holds it, so the address is untagged
 const AT = (day: string) => `${day}T22:00:00Z`;
 
 describe.skipIf(!hasDatabase)("A60b: the storm-day notice per area", () => {
@@ -68,9 +70,11 @@ describe.skipIf(!hasDatabase)("A60b: the storm-day notice per area", () => {
     await watched(w.companyA, "3 Stray Test Ave", SF_POINT, mslaArea); // at the Sioux Falls point, but tagged Missoula
     await watched(w.companyA, "4 Billings Test Ave", SF_POINT, billingsArea); // an area with no data region
     await watched(w.companyB, "5 No Area Test Ave", SF_POINT, null); // company B has no areas
+    await watched(w.companyA, "6 Untagged Test Ave", UNLOCATED_POINT, null); // company A has areas, but no box holds this point: area_id stays null
     await hail(SF, DAY, SF_POINT);
     await hail(MSLA, DAY, MSLA_POINT);
     await hail(SF, DAY2, MSLA_POINT); // a Sioux Falls region report at the Missoula point: Missoula's ring must not see it
+    await hail(MSLA, DAY3, UNLOCATED_POINT);
   }, 120_000);
   afterAll(async () => w?.close());
 
@@ -107,6 +111,14 @@ describe.skipIf(!hasDatabase)("A60b: the storm-day notice per area", () => {
   it("a day with only another region's report near an area's addresses tells that area nothing", async () => {
     expect(await noticeStormDay(w.pool, DAY2)).toBe(0);
     expect(await q("select 1 from storm_day_notice_sent where storm_day = $1::date", [DAY2])).toEqual([]);
+  });
+
+  it("a watched address tagged with no area is counted in the notice of the region whose report is near it", async () => {
+    expect((await q("select area_id from watched_address wa join property p on p.id = wa.property_id where p.address_line = '6 Untagged Test Ave'"))[0].area_id).toBeNull();
+    expect(await noticeStormDay(w.pool, DAY3)).toBe(1); // Missoula only: the Sioux Falls region has no report that day
+    expect(await q("select area_id, watched_count from storm_day_notice_sent where company_id = $1 and storm_day = $2::date", [w.companyA, DAY3])).toEqual([
+      { area_id: mslaArea, watched_count: 1 },
+    ]);
   });
 
   it("the key treats a null area as one value: a company with no areas cannot be marked twice for a day", async () => {

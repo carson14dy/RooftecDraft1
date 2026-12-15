@@ -48,13 +48,31 @@ export const DEFAULT_STORM_REGIONS: readonly StormRegion[] = [{ key: SERVICE_ARE
  * The regions to import (A60b): every data region some area (of any company) names, each with the envelope of its
  * data_region.bbox and the boxes of all areas naming it. Read through storm_import_regions() (migration 201), because
  * area is under forced row-level security and this pool has no company. No area naming a region: today's Sioux Falls box.
+ * While any company has no areas at all, the Sioux Falls region is listed too (the notice treats such a company as Sioux Falls, as
+ * before), merged with a Sioux Falls region some area names: one entry for the key, the union of the boxes.
  */
 export async function listStormRegions(pool: pg.Pool): Promise<StormRegion[]> {
   const { rows } = await pool.query<{ key: string; west: number; south: number; east: number; north: number }>(
     "select key, west, south, east, north from storm_import_regions() order by key",
   );
   if (rows.length === 0) return DEFAULT_STORM_REGIONS.map((r) => ({ ...r }));
-  return rows.map((r) => ({ key: r.key, west: Number(r.west), south: Number(r.south), east: Number(r.east), north: Number(r.north) }));
+  const regions = rows.map((r) => ({ key: r.key, west: Number(r.west), south: Number(r.south), east: Number(r.east), north: Number(r.north) }));
+  const { rows: bare } = await pool.query<{ any: boolean }>(
+    "select exists (select 1 from company c where not exists (select 1 from area a where a.company_id = c.id)) as any",
+  );
+  if (bare[0]?.any === true) {
+    const sf = regions.find((r) => r.key === SERVICE_AREA_REGION);
+    if (sf === undefined) {
+      regions.push({ key: SERVICE_AREA_REGION, ...SERVICE_AREA });
+      regions.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    } else {
+      sf.west = Math.min(sf.west, SERVICE_AREA.west);
+      sf.south = Math.min(sf.south, SERVICE_AREA.south);
+      sf.east = Math.max(sf.east, SERVICE_AREA.east);
+      sf.north = Math.max(sf.north, SERVICE_AREA.north);
+    }
+  }
+  return regions;
 }
 
 const inBox = (r: { lat: number; lon: number }, b: StormRegion) =>

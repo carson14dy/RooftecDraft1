@@ -26,10 +26,12 @@ Task record: [docs/tasks/A60b.md](../tasks/A60b.md). Brief: [docs/briefs/a60b-re
 
 ### Checks
 - Part 1 CI (PR #256): every job green on its final head, database shards included.
-- Part 2 CI (PR #257): see the PR.
+- Part 2 CI (PR #257): every job green on `0b88ae7`. The logs show the new end-to-end test and the four new database test files ran and passed.
 - Local, both parts: typecheck, unit tests (6149 passed on part 2), secrets, constants, licences and words checks passed. The database tests run in CI.
 
 ### Open items for Carson
+- For A60d, first: the permit lookup asks the City of Sioux Falls layer and defaults the authority to "City of Sioux Falls" for any job. `city_parcel_at` and the City `source_line` text are Sioux Falls only, and so is the map pack's town fallback.
+- Missoula storm layers are empty until the storm import is run once.
 - Do not deploy before A60c's unknown gate: until then, a Missoula job would follow South Dakota clocks.
 - The area switcher has no design.
 - An area added in Settings has no storm data until it has a data region.

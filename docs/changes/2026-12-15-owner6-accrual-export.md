@@ -17,7 +17,7 @@ The accrual rules (recommended defaults; Carson, 2026-12-15: "3. yes"; **each on
 - **AC-3** The deposit is earned when the final installment is invoiced (its own `deposit_earned` row).
 - **AC-4** Cash paid before an installment is invoiced, or above its billed amount, is a customer-deposit liability.
 - **AC-5** Receivable: invoiced less credits less cash, never below zero.
-- **AC-6** Refunds, reversals and credit memos follow from the balances; what a refund of earned revenue means is the CPA's call.
+- **AC-6** Refunds, reversals and credit memos follow from the balances; what a refund of earned revenue means is the CPA's call. Read literally, a refund of an invoiced and paid installment puts its receivable back (a deposit invoiced and paid at $3,000 then refunded reads receivable $3,000 and liability $3,000) until a credit memo cancels the invoice: the CPA decides whether a refund should credit the invoice by itself.
 - **AC-7** Payables per material order: supplier invoices less credits is expense and payable; supplier payments reduce the payable (negative = prepaid).
 - **AC-8** Pending, failed, held, released and simulated rows move nothing, as on cash.
 - **AC-9** One `closing_balance` row per job at the end of the period's last day, from the job's whole history.

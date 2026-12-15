@@ -46,6 +46,7 @@ describe("New lead: the duplicate warning while typing", () => {
     const acts = { set: () => {}, toggle: () => {}, pick: () => {}, change: () => {}, anyway: () => {}, repeat: () => {}, create: () => {} };
     const view = (F: LeadForm) => ({ F, place: typed, errs: {}, msg: "", busy: false, offline: false, results: [], dup, dupNote: "", found: false });
     const html = renderToStaticMarkup(Sheets(leadValues(view(form()), acts)) as never);
+    expect(leadValues(view(form()), acts)).toMatchObject({ kitTx: { tarpPrice: "unknown" } }); // Owner 11: no "unknown · Carson"
     expect(html).toContain("Possible duplicate");
     expect(html).toContain('href="/projects/job-1"');
     expect(html).toContain("P-1001 · 123 Test St");

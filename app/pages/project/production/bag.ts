@@ -9,6 +9,7 @@
 //   * The design's sample text (the hole keys of ./repin-keys.ts) is never used: the page sets each of them.
 import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameValues, JOB_TABS, frameTab, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
+import { kitLive } from "../../../shell/kit-text";
 import type { Bag } from "../../../ui/runtime";
 import { headSourceWord } from "../overview/data";
 import { gcMayWrite, mayDoAction } from "../access";
@@ -473,11 +474,11 @@ function loaded(i: ProductionInput, head: Head): Bag {
     pgWdH: tp("Propose a work day · {1}", jn), pgWdLabel: ui.busy ? t("Sending…") : t("Propose"), pgWdSave: act.save,
     ...(sheet === "move" ? {
       // The install's move is the kit sheet P-76 (the shell's, as Materials moves a delivery): a new day, a reason from the four, an optional note.
-      kitSheetS: true, kitSheetId: "P-76", kitSheetTitle: tp("Reschedule the install · {1}", jn), kitSheetW: "width:480px", kitCloseAria: t("Close reschedule the install"), kitOn: { P76: true },
+      ...kitLive(today), kitSheetS: true, kitSheetId: "P-76", kitSheetTitle: tp("Reschedule the install · {1}", jn), kitSheetW: "width:480px", kitCloseAria: t("Close reschedule the install"), kitOn: { P76: true },
       kitRs: { now: tp("Install dates on {1}", instWhen), firstLabel: t("New install date"), clash: "", both: false, apart: false, reasons: opts(REASON_OPTS, "reason"), label: ui.busy ? t("Moving…") : t("Move the date") },
       kitF: { date: F.date ?? "", note: F.note ?? "", together: false }, kitTog: {}, kitBad: { date: ui.err.date ? "true" : "false", ddate: "false" }, kitErr: { date: ui.err.date ?? "", ddate: "", reason: ui.err.reason ?? "" },
       kitIn: { date: inF("date"), ddate: inF("ddate"), note: inF("note") }, kitMsg: ui.msg, kitRsSave: act.save, kitOffHold: saveOff, kitOffLine: offLine,
-    } : co.kit ?? ps.kit ?? { kitSheetS: false }),
+    } : co.kit ? { ...kitLive(today), ...co.kit } : ps.kit ?? { kitSheetS: false }),
     ...ap.bag,
   };
 

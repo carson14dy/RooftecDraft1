@@ -21,6 +21,7 @@ import { settingChip } from "../../../kit/SettingChip";
 import type { MemberRole } from "../../../lib/viewer";
 import { shellHref } from "../../../shell/links";
 import { dayText, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
+import { kitLive } from "../../../shell/kit-text";
 import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import { asOfText } from "../../pipeline/bag";
@@ -209,7 +210,7 @@ function quiet(): Bag {
     pgPrModes: [], pgPrWarr: [], pgPrExtras: [], pgPrXFull: false, pgPrXAdd: noop, pgPrDisc: [], pgPrDAdd: noop, pgPrFixed: [], pgPrFixedAny: false, pgPrSecs: [], pgPrTyped: false, pgPrLabel: "", pgPrNotice: "", pgPrGo: noop,
     kitChips: {}, kitHold: { chip: undefined, link: "" },
     // The approve sheet P-40 (the shell's generic sheet): closed.
-    kitSheetS: false, kitSheetK: false, kitSheetId: "", kitSheetTitle: "", kitSheetW: "", kitCloseAria: "", kitOn: {}, kitStale: false, kitMsg: "", kitAp: { on: false }, kitF: {}, kitBad: {}, kitErr: {}, kitIn: {}, kitApGo: noop, kitOffHold: false, kitOffLine: "", kitOffB: false,
+    ...kitLive(null), kitSheetS: false, kitSheetK: false, kitSheetId: "", kitSheetTitle: "", kitSheetW: "", kitCloseAria: "", kitOn: {}, kitStale: false, kitMsg: "", kitAp: { on: false }, kitF: {}, kitBad: {}, kitErr: {}, kitIn: {}, kitApGo: noop, kitOffHold: false, kitOffLine: "", kitOffB: false,
     shPageDenied: false, shPermTitle: "", shPermText: "", shPermHref: "", shPermLink: "", shp: {}, kitAnch: "", shCloseBtn: noop, shScrim: noop, shMenuKey: noop, shAnchRight: false,
     // The project frame's own keys.
     kitFrOn: false, kitFrCrumb: "", kitFrCrumbHref: "", kitFrCrumbJob: "", kitFrCrumbTab: "", kitFrTitle: "", kitFrSub: "", kitFrActs: [], kitFrHasMore: false, kitFrMoreX: "false",
@@ -582,7 +583,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     pgPrFixed: fixed, pgPrFixedAny: fixed.length > 0, pgPrSecs: costs ? draftSecs.filter((s) => s.scope.kind === "in-scope").map((s) => ({ v: s.id, t: s.name })) : [], pgPrGo: act.prepGo,
     // The approve sheet P-40, drawn by the shell's generic sheet.
     ...(apOpen ? { kitSheetS: true, kitSheetId: "P-40", kitSheetTitle: tp("Approve quote v{1}, {2}?", x!.number, jobNumber), kitSheetW: "width:440px", kitCloseAria: t("Close approve quote") } : {}),
-    kitAp, kitF: { until: ui.ap.until }, kitBad: { until: ui.ap.err ? "true" : "false" }, kitErr: { until: ui.ap.err }, kitMsg: apOpen ? ui.ap.msg : "",
+    ...kitLive(i.now ? todayIn(i.now, zone) : null), kitAp, kitF: { until: ui.ap.until }, kitBad: { until: ui.ap.err ? "true" : "false" }, kitErr: { until: ui.ap.err }, kitMsg: apOpen ? ui.ap.msg : "",
     kitIn: { until: (e: { target?: { value?: string } }) => act.patch({ ap: { until: val(e), err: "", msg: "" } }) }, kitApGo: act.approveGo, kitOffHold: busy || offline,
     shp: { PGPREP: ui.sheet === "prep", PGTP: ui.sheet === "tp", PGACC: ui.sheet === "acc", PGCMP: ui.sheet === "cmp", PGHIST: ui.sheet === "hist", PGMORE: ui.sheet === "more", PGOFF: false },
     shCloseBtn: act.closePop, shScrim: act.closePop,

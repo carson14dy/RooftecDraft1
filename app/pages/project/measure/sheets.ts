@@ -10,6 +10,7 @@
 //   * Leaving a whole structure out of scope: held (engine contract). The bag draws no control for it.
 import { ordinaryMethodFor } from "@rooftec/domain";
 import type { Bag } from "../../../ui/runtime";
+import { kitLive } from "../../../shell/kit-text";
 import { ANSWER_WORD, FINDING_WORD, fromHundredths, HIDDEN_WORD, hundredths, type InspectionBody, type MeasurementV, pitchOf, riseText, type SectionV, type StructureV } from "./bag";
 import { t, tp } from "./words";
 import type { AreaIn, BatchItem, Done, Fetch, Label, PitchIn, SectionEdit, Ticket } from "./writes-measure";
@@ -502,7 +503,7 @@ export function sheetBag(i: SheetIn): Bag {
   return {
     // The shell's own sh keys are not replaced while no sheet of this page is open.
     ...(pop ? { shp: { PGRM: pop === "PG-RM", PGSEC: pop === "PG-SEC", PGCOR: pop === "PG-COR", PGRET: pop === "PG-RET", PGSTR: pop === "PG-STR", PGEDGE: pop === "PG-EDGE", PGNOTE: pop === "PG-NOTE", PGFIND: pop === "PG-FIND", PGHC: pop === "PG-HC" }, shCloseBtn: i.close, shScrim: i.close, shMenuKey: i.menu.key, kitAnch: s.anchor } : {}),
-    kitStale: !!s.stale, pgStaleText: staleText(s.stale, i.zone), pgStaleReload: i.reload, kitStaleKeep: i.keep,
+    ...kitLive(null, staleText(s.stale, i.zone)), kitStale: !!s.stale, pgStaleText: staleText(s.stale, i.zone), pgStaleReload: i.reload, kitStaleKeep: i.keep,
     pgF: Object.fromEntries(FIELDS.map((k) => [k, k === "note" && !noteOn ? "" : (F[k] ?? "")])),
     pgErr: s.E, pgBadA: Object.fromEntries(FIELDS.map((k) => [k, s.E[k] ? "true" : "false"])),
     pgIn: Object.fromEntries(FIELDS.map((k) => [k, k === "note" && !noteOn ? inert : inF(k)])),

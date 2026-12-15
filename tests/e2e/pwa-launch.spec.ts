@@ -115,14 +115,12 @@ test("Owner, standalone, opening /crew as an old icon would is sent home to the 
   await ctx.close();
 });
 
-test("Owner, in a browser tab, opening /crew on purpose stays on /crew", async ({ browser, baseURL }) => {
+test("Owner, in a browser tab, opening /crew is sent to the Dashboard (the crew phone is parked)", async ({ browser, baseURL }) => {
   const { ctx, page } = await phone(browser, baseURL, "owner", 6, false);
   expect(await page.evaluate(() => matchMedia("(display-mode: standalone)").matches)).toBe(false);
   await page.goto("/crew");
-  await expect(page.getByRole("heading", { name: "Photos on this phone" })).toBeVisible();
-  // Give a wrongly placed redirect time to happen.
-  await page.waitForTimeout(1500);
-  expect(new URL(page.url()).pathname).toBe("/crew");
+  await page.waitForURL((u) => u.pathname === "/");
+  await onDashboard(page);
   await ctx.close();
 });
 

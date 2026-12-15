@@ -2381,7 +2381,7 @@ function stormTools(L, st, pn, chosen) {
 }
 
 /** A report named in the unknown-size note: its kind, its place and when it came in. */
-const reportNamed = (r) => KIND_WORDS[r.kind] + " report, " + reportSize(r) + ", " + (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r);
+const reportNamed = (r) => KIND_WORDS[r.kind] + " report, " + reportSize(r) + ", " + (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r, currentAreaZone());
 
 /** The New lead sheet's pin line for a storm opportunity being filed (UX review 13, Proposed). */
 export const OPP_PIN_LINE = "Pinned on a building from the public index.";
@@ -2480,7 +2480,7 @@ function oppTools(L, st, chosen) {
 }
 
 /** A group's report, named briefly: its place and when it came in. */
-const reportNamedShort = (r) => (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r);
+const reportNamedShort = (r) => (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r, currentAreaZone());
 /** A day whose opportunity leads are all outside the map view (UX review 8, Proposed). */
 export const noneInView = (n) => "None of this day's " + fmt(n) + (n === 1 ? " storm opportunity lead is" : " storm opportunity leads is") + " in the map view.";
 
@@ -2528,7 +2528,7 @@ export function patchBag(L, v) {
   // daily reports are preliminary, "early report"; with several days on, its storm day too (S2, Proposed).
   let rep = null;
   for (const p of packedDays()) rep = rep || p.reports.find((r) => r.id === st.pgRep) || null;
-  if (rep) v.pgRepV = Object.assign({}, v.pgRepV, { title: reportTitle(rep), line: reportLine(rep) + (multi && rep.day ? " · storm day " + dayLabel(rep.day) : "") });
+  if (rep) v.pgRepV = Object.assign({}, v.pgRepV, { title: reportTitle(rep), line: reportLine(rep, undefined, currentAreaZone()) + (multi && rep.day ? " · storm day " + dayLabel(rep.day) : "") });
 
   // Layers: the pinned five, then the two the decision 2 line adds (O16, O17), both off at first.
   const row = (k, label) => ({ label, on: lay[k] === true ? "true" : "false", off: "false", dis: false, why: "", tog: () => L.setState({ pgLay: Object.assign({}, S().pgLay, { [k]: S().pgLay[k] !== true }) }) });

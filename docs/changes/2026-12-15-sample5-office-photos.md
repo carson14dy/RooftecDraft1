@@ -7,13 +7,14 @@ Branch `claude/sample5-office-photos`. Found by the sample 5 walk of the back ha
 - `app/pages/project/overview/bag.ts`: Add photos is drawn for the Owner/Admin and for a General contractor on a job assigned to him (the roles that hold `photo.upload`; no server flag needed). The Project manager and Sales get no control. Offline the control says so and saves nothing. `addPhotos` now receives the chosen stage.
 - `app/pages/project/overview/Overview.tsx`: `addPhotos` saves each file, runs the crew phone's uploader (`syncPhotos`), says the uploader's reason for any failure, and reloads the tab on success. `app/routes/project-overview.tsx` passes the company id.
 - `public/words/en.json`, `public/words/es.json`: four new rows (with Spanish); the "not uploaded here" row is replaced.
-- Tests: `tests/unit/a28-overview-bag.test.ts` (the "no control" test now asserts the Owner and an assigned General contractor get it), `tests/unit/overview-add-photos.test.ts`, `tests/unit/photo-capture.test.ts`.
+- Tests: `tests/e2e/a28-project.spec.ts` (the Photos tab now draws the add control for the Owner and no "does not upload photos yet" line; CI follow-up), `tests/unit/a28-overview-bag.test.ts` (the "no control" test now asserts the Owner and an assigned General contractor get it), `tests/unit/overview-add-photos.test.ts`, `tests/unit/photo-capture.test.ts`.
 
 **Decisions.**
 - Carson, 2026-12-14: blocked features are finished with the recommended choice (owner-only app).
 - Recommended: the Overview's designed Add photos control, capture time as the crew phone takes it (file modified time). No product rule changes.
 
 **Checks.**
+- CI follow-up: `npx playwright test tests/e2e/a28-project.spec.ts` (local build, PostGIS): 3 passed.
 - `npm run typecheck`: passed.
 - `npm run words:check`: ok, 7973 keys in each language.
 - `npx vitest run` on the bag, add-photos, photo-capture and owner-crew-home tests: 4 files, 47 tests passed.

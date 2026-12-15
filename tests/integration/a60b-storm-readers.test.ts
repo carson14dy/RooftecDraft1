@@ -25,7 +25,7 @@ describe.skipIf(!hasDatabase)("A60b: the storm readers read the area's data regi
   async function mkArea(company: string, name: string, region: string | null, isDefault: boolean, p: { lon: number; lat: number }) {
     const { rows } = await w.pool.query<{ id: string }>(
       `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default, rule_set_key, data_region_key)
-       values ($1, $2, $3, 'America/Denver', $4, $5, 11, st_makeenvelope($4::float8 - 0.5, $5::float8 - 0.3, $4::float8 + 0.5, $5::float8 + 0.3, 4326), $6, null, $7) returning id`,
+       values ($1, $2, $3, 'America/Denver', $4::float8, $5::float8, 11, st_makeenvelope($4::float8 - 0.5, $5::float8 - 0.3, $4::float8 + 0.5, $5::float8 + 0.3, 4326), $6, null, $7) returning id`,
       [company, name, name.endsWith("SD") ? "SD" : "MT", p.lon, p.lat, isDefault, region],
     );
     return rows[0]!.id;

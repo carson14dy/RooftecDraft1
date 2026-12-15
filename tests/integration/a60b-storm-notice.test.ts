@@ -29,7 +29,7 @@ describe.skipIf(!hasDatabase)("A60b: the storm-day notice per area", () => {
   const area = async (name: string, state: string, tz: string, p: { lon: number; lat: number }, region: string | null, isDefault: boolean) =>
     (await q(
       `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default, data_region_key)
-       values ($1, $2, $3, $4, $5, $6, 11, st_makeenvelope($5::float8 - 0.3, $6::float8 - 0.2, $5::float8 + 0.3, $6::float8 + 0.2, 4326), $7, $8) returning id`,
+       values ($1, $2, $3, $4, $5::float8, $6::float8, 11, st_makeenvelope($5::float8 - 0.3, $6::float8 - 0.2, $5::float8 + 0.3, $6::float8 + 0.2, 4326), $7, $8) returning id`,
       [w.companyA, name, state, tz, p.lon, p.lat, isDefault, region],
     ))[0].id as string;
   /** A watched address (on) at a point; `areaId` null leaves the tag to the database's fill rule. */

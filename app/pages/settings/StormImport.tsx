@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
+import { t, tp } from "./words";
 
 // Settings, Areas: "Import storms" for one area (A60e, docs/briefs/a60e-missoula-follow-ups.md item 4). The Owner/Admin presses it; the server
 // imports the last 30 days of NOAA storm reports and radar for the area's data region. Nothing here runs on a timer or schedule: while a run is
@@ -18,16 +19,23 @@ export interface StormRun {
   failure: string | null;
 }
 
-/** The words under the button for the last run of an area's region. */
-export function runWords(run: StormRun | null): string {
-  if (!run) return "No storm import yet.";
-  if (run.state === "running") return `Importing storms for ${run.from} to ${run.to}…`;
-  if (run.state === "failed") return `Last storm import failed. ${run.failure ?? ""}`.trim();
-  const un = run.sourceDaysUnavailable > 0 ? ` ${run.sourceDaysUnavailable} source days unavailable.` : "";
-  return `Last storm import: ${run.from} to ${run.to}. ${run.reportsStored} reports and ${run.meshDays} radar days stored.${un}`;
+/** The words under the button for the last run of an area's region, one part per sentence (each part is looked up on its own); `typed` is text the server wrote. */
+export function runParts(run: StormRun | null): Array<{ text: string; typed?: boolean }> {
+  if (!run) return [{ text: t("No storm import yet.") }];
+  if (run.state === "running") return [{ text: tp("Importing storms for {1} to {2}…", run.from, run.to) }];
+  if (run.state === "failed") return [{ text: t("Last storm import failed.") }, ...(run.failure ? [{ text: run.failure, typed: true }] : [])];
+  return [
+    { text: tp("Last storm import: {1} to {2}. {3} reports and {4} radar days stored.", run.from, run.to, run.reportsStored, run.meshDays) },
+    ...(run.sourceDaysUnavailable > 0 ? [{ text: tp("{1} source days unavailable.", run.sourceDaysUnavailable) }] : []),
+  ];
 }
 
-const message = (e: unknown) => (e instanceof ApiError ? e.message : "Could not reach the server. Try again.");
+/** The same words as one English line. */
+export function runWords(run: StormRun | null): string {
+  return runParts(run).map((p) => p.text).join(" ").trim();
+}
+
+const message = (e: unknown) => (e instanceof ApiError ? e.message : t("Could not reach the server. Try again."));
 
 export function StormImport({ areaId, areaName, online }: { areaId: string; areaName: string; online: boolean }) {
   const [run, setRun] = useState<StormRun | null | undefined>(undefined);
@@ -60,10 +68,12 @@ export function StormImport({ areaId, areaName, online }: { areaId: string; area
   return (
     <div data-testid="storm-import" data-area={areaName}>
       <div className="kit-row">
-        <button type="button" className="kit-act sv-f" aria-label={`Import storms for ${areaName}`} disabled={!online || running} onClick={press}>Import storms</button>
+        <button type="button" className="kit-act sv-f" aria-label={tp("Import storms for {1}", areaName)} disabled={!online || running} onClick={press}>{t("Import storms")}</button>
       </div>
       {err ? <p className="pg-warn" role="alert" data-testid="storm-import-error">{err}</p> : null}
-      {run === undefined ? null : <p className="kit-p kit-muted" data-testid="storm-import-state" data-sh-nw>{runWords(run)}</p>}
+      {run === undefined ? null : <p className="kit-p kit-muted" data-testid="storm-import-state">
+          {runParts(run).map((p, i) => (p.typed ? <span key={i} data-sh-nw>{p.text}</span> : <span key={i}>{p.text}</span>)).flatMap((x, i) => (i ? [" ", x] : [x]))}
+        </p>}
     </div>
   );
 }

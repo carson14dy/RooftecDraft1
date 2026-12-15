@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
+import { t } from "./words";
 
 // Settings, Areas: "Area data sources" (A60d, docs/briefs/a60d-montana-public-data.md, the UI bullet). Live only, for the Owner/Admin
 // (city.refresh; the API enforces it). A person starts every refresh: nothing here runs on a timer except a read of the status while a run is
@@ -98,7 +99,7 @@ export function AreaSourcesPane({ online }: { online: boolean }) {
       {sioux.length ? <p className="kit-p kit-muted" data-testid="area-sources-sioux-falls">Sioux Falls City data refreshes from Data sources.</p> : null}
       {without.map((a) => (
         <p key={a.id} className="kit-p kit-muted" data-testid="area-sources-none" data-area={a.name}>
-          <b data-sh-nw>{a.name}</b>: {a.dataRegionKey ? "" : "This area has no data region yet. "}No data sources yet for this area
+          <b data-sh-nw>{a.name}</b>: {a.dataRegionKey ? null : <span>{t("This area has no data region yet.")}</span>}{a.dataRegionKey ? null : " "}<span>{t("No data sources yet for this area")}</span>
         </p>
       ))}
       {regions.map((region) => {

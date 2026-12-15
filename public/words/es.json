@@ -7906,12 +7906,14 @@
  "app.enter-the-last-day-the-link-works-there-is-no-default-lifetime": "Escriba el último día en que funciona el enlace. No hay duración predeterminada.",
  "app.notice-sent-on-its-own-to-x": "Aviso enviado por separado a {1}",
  "app.notice-send-to-x-x": "Envío del aviso a {1}: {2}",
- "app.area-sources-none": "Aún no hay fuentes de datos para esta área",
- "app.area-sources-no-region": "Esta área aún no tiene una región de datos.",
- "app.storm-import-button": "Importar tormentas",
- "app.storm-import-none": "Aún no hay importación de tormentas.",
- "app.storm-import-running": "Importando tormentas del {1} al {2}…",
- "app.storm-import-failed": "La última importación de tormentas falló.",
- "app.storm-import-done": "Última importación de tormentas: del {1} al {2}. {3} informes y {4} días de radar guardados.",
- "app.storm-import-unavailable": "{1} días de fuente no disponibles."
+ "app.no-data-sources-yet-for-this-area": "Aún no hay fuentes de datos para esta área",
+ "app.this-area-has-no-data-region-yet": "Esta área aún no tiene una región de datos.",
+ "app.import-storms": "Importar tormentas",
+ "app.no-storm-import-yet": "Aún no hay importación de tormentas.",
+ "app.importing-storms-for-x-to-x": "Importando tormentas del {1} al {2}…",
+ "app.last-storm-import-failed": "La última importación de tormentas falló.",
+ "app.last-storm-import-x-to-x-x-reports-and-x-radar-days-stored": "Última importación de tormentas: del {1} al {2}. {3} informes y {4} días de radar guardados.",
+ "app.x-source-days-unavailable": "{1} días de fuente no disponibles.",
+  "app.import-storms-for-x": "Importar tormentas de {1}",
+  "app.could-not-reach-the-server-try-again": "No se pudo comunicar con el servidor. Inténtelo de nuevo."
 }

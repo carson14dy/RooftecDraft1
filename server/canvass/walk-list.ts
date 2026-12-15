@@ -36,7 +36,7 @@ type Route = (action: Action, handler: Handler) => express.RequestHandler;
 /** A storm day runs 12:00 UTC to 12:00 UTC and is named by the day it starts (as server/storm/routes.ts and server/map/drawer.ts). */
 const REPORT_DAY = "((occurred_at at time zone 'UTC') - interval '12 hours')::date";
 const NOT_SUPERSEDED = `(source <> 'spc_daily' or occurred_at >= coalesce(
-  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where region_key = $2::text and source = 'spc_database' and holds_to is not null),
+  (select (holds_to + 1)::timestamp at time zone region_time_zone($2::text) from storm_source_check where region_key = $2::text and source = 'spc_database' and holds_to is not null),
   '-infinity'))`;
 const GRID_DAY = "((valid_at at time zone 'UTC') - interval '24 hours')::date";
 

@@ -45,7 +45,7 @@ const MAX_DAYS = 2000;
 /** The storm reads are the building's own data region (A60b): its building_index.region_key. A storm day runs 12:00 UTC to 12:00 UTC and is named by the day it starts (copied from server/storm/routes.ts REPORT_DAY and NOT_SUPERSEDED). */
 const REPORT_DAY = "((occurred_at at time zone 'UTC') - interval '12 hours')::date";
 const NOT_SUPERSEDED = `(source <> 'spc_daily' or occurred_at >= coalesce(
-  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where region_key = (select region_key from building_index where id = $1) and source = 'spc_database' and holds_to is not null),
+  (select (holds_to + 1)::timestamp at time zone region_time_zone((select region_key from building_index where id = $1)) from storm_source_check where region_key = (select region_key from building_index where id = $1) and source = 'spc_database' and holds_to is not null),
   '-infinity'))`;
 
 const PARCEL_VIEW = { site: "city_parcel_site", owner: "city_parcel_owner", private: "city_parcel_private" } as const;

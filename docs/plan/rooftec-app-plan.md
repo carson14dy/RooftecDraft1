@@ -1913,6 +1913,12 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Done when: a Missoula refresh stores rows under `us-mt-missoula` with no mailing columns; Sioux Falls is unchanged; no region's rows mix into another's reads; only Sioux Falls is copied whole.
 - Needs Carson decision: which Missoula permit statuses and dates count toward roof age; LAWYER: MCA 2-6-1017 before any use of Montana owner lists.
 
+**A60e · Missoula follow-ups** — new on 2026-12-15 (the open items of A60a to A60d); built, in review (PRs #264, #265, #266 and part 2's PR)
+- Depends on: A60a to A60d. Ports: none (the Settings additions are built from the kit).
+- Builds: each data region's own zone for the SPC cut-over and the live map's storm times (migration 250); quote, change-order, delivery-link and canvass-licence days in the job's or area's zone, with their writers (migration 251); the permit lookup, source line, authority and public-data days per region, "Data as of" words for Montana rows, a region-scoped `city_parcel_at` (migration 252); a data region for every new area and an Owner "Import storms" button per area (migrations 254, 255).
+- Done when: a Missoula job's days, storm cut-over and permit lookup are Missoula's own; a new area has a region and says plainly when it has no sources; the Owner imports an area's storms from Settings; Sioux Falls is unchanged.
+- Needs Carson decision: CLK-1 (the company zone of record stays America/Chicago); the storm-day words "about 6 am to 6 am Sioux Falls time" for a Missoula area; whether a Missoula roofing permit is required.
+
 ### The go-live checklist (for a real company; nothing here is raised during the build)
 
 Carson, 2026-11-18: "We dont need to worry about the city until selling to customers" and "this is all testing for development. DeYoung contracting isn't even a company right now." These are the steps a real company takes before it sells to real customers. They are kept here and nowhere else. No session acts on one, contacts anyone or spends anything for it, and none is a task or an open item of the build. Each is yours to start when that day comes.

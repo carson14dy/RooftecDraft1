@@ -321,6 +321,14 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
 - **Store writers.** `city_store_permit_page`, `city_store_parcel_page` and `city_finish_page` take the source line from `data_source` for the run's region and layer (Sioux Falls lines are unchanged), and refuse a run whose region and layer have no source. For a named-field source a row whose `raw` holds a key outside `fields` is refused and nothing is stored; with `mailing` false the mailing columns and the contractor name are stored null.
 - **Views.** `city_permit_facts`, `city_permit_private`, `city_parcel_site`, `city_parcel_owner` and `city_parcel_private` end with `region_key`. `city_parcel_keys_at(lon, lat)` returns `(region_key, object_id)` for the parcels covering a point (same roles as `city_parcel_at`, which stays). `city_regions_at(lon, lat)` returns the keys of the data regions whose box covers a point, null when none or a coordinate is missing.
 
+### Region zones, region assignment and storm imports (A60e, migrations 250 to 255)
+
+- **`data_region.time_zone`** (migration 250): the region's IANA zone (Sioux Falls America/Chicago, Missoula America/Denver), checked against `pg_timezone_names`. `region_time_zone(key)` gives it, America/Chicago when the region or its zone is unknown. The storm readers' "SPC database replaces the daily files" cut-over is midnight in this zone.
+- **Job and area zones in the guards** (migration 251): `area_time_zone(company, area)` and `project_time_zone(company, project)` give the area's zone, else the company's. Quote and change-order validity days, delivery link expiry days and a canvass licence's last day are read in the job's or the event's area zone; the agreement's own zone of record (CLK-1) and every clock behind an agreement stay as they are.
+- **`city_parcel_at(lon, lat, region)`** (migration 252): the region-scoped form; the two-argument form stays.
+- **`assign_area_region(...)`** (migration 254, security definer): an area's data region on create, or on update while it has none. An existing region of the same state whose box holds the area's centre (smallest box first), else a new `us-<st>-<slug>` region with a generic name, the area's zone and the area's box cut to at most 3° by 3° around its centre. `data_region` is otherwise written only by migrations.
+- **StormImportRun (`storm_import_run`)** (migration 255): company table, forced RLS, append-only apart from its own finish. Region key, who started it, day range, sources, state (running, done, failed), counts (reports stored, radar days stored, source-days unavailable), failure text. One running row per company and region.
+
 ## Open items
 
 | # | Item | Settled in | Owner |

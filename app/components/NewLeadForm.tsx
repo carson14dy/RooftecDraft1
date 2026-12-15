@@ -4,6 +4,8 @@ import { Link } from "react-router";
 
 import { api, ApiError, newKey } from "../lib/api";
 import { createLatest } from "../lib/latest";
+import { censusCityState, type AreaLike } from "../shell/lead-sheets/place";
+import { useCurrentArea } from "../shell/current-area";
 import { Icon } from "./Icon";
 
 export interface CityCandidate {
@@ -25,6 +27,7 @@ export type Place =
 
 /** The address search both forms use (F1, A23): the City locator first, the Census Geocoder second. Only the newest answer counts. */
 export function useAddressSearch() {
+  const { area } = useCurrentArea();
   const [query, setQuery] = useState("");
   const [geo, setGeo] = useState<Geocode | null>(null);
   const [searching, setSearching] = useState(false);
@@ -35,7 +38,7 @@ export function useAddressSearch() {
     setSearching(true);
     setError(null);
     try {
-      const g = await api<Geocode>("GET", `/api/geocode?q=${encodeURIComponent(query)}`);
+      const g = await api<Geocode>("GET", `/api/geocode?q=${encodeURIComponent(query)}${area ? `&area=${encodeURIComponent(area.id)}` : ""}`);
       if (latest.current.isCurrent(ticket)) setGeo(g);
     } catch (e) {
       if (latest.current.isCurrent(ticket)) setError(e instanceof Error ? e.message : "Search failed.");
@@ -47,23 +50,25 @@ export function useAddressSearch() {
 }
 
 /** The Property part of the POST /api/projects body for a chosen place, or null when none is usable yet. */
-export function propertyFor(place: Place | null, query: string, pinPoint: { lat: number; lng: number } | null): Record<string, unknown> | null {
+export function propertyFor(place: Place | null, query: string, pinPoint: { lat: number; lng: number } | null, area?: AreaLike | null): Record<string, unknown> | null {
+  const city = area ? area.name.split(",")[0]!.trim() : "Sioux Falls";
   if (place?.kind === "city") {
     const property: Record<string, unknown> = { addressLine: place.candidate.address, city: "Sioux Falls", state: "SD", citySourceId: place.candidate.sourceId ?? undefined };
     if (place.census) Object.assign(property, { lat: place.census.point.lat, lng: place.census.point.lng, locationSource: "census_geocoder" });
     return property;
   }
   if (place?.kind === "census") {
-    return { addressLine: place.match.address.split(",")[0], city: "Sioux Falls", state: "SD", lat: place.match.point.lat, lng: place.match.point.lng, locationSource: "census_geocoder" };
+    const at = area ? censusCityState(place.match.address, area) : { city, state: "SD" };
+    return { addressLine: place.match.address.split(",")[0], city: at.city, state: at.state, lat: place.match.point.lat, lng: place.match.point.lng, locationSource: "census_geocoder" };
   }
   if (place?.kind === "pin" && pinPoint && Number.isFinite(pinPoint.lat) && Number.isFinite(pinPoint.lng)) {
-    return { addressLine: query.trim() || undefined, city: query.trim() ? "Sioux Falls" : undefined, lat: pinPoint.lat, lng: pinPoint.lng, locationSource: "manual_pin" };
+    return { addressLine: query.trim() || undefined, city: query.trim() ? city : undefined, lat: pinPoint.lat, lng: pinPoint.lng, locationSource: "manual_pin" };
   }
   return null;
 }
 
 /** The POST /api/projects body: one idempotency key per form, the person in the form, the signed-in user as owner. */
-export function projectBody(key: string, f: FormData, userId: string, property: Record<string, unknown>) {
+export function projectBody(key: string, f: FormData, userId: string, property: Record<string, unknown>, areaId?: string) {
   const name = String(f.get("contactName") ?? "").trim();
   return {
     idempotencyKey: key,
@@ -74,6 +79,7 @@ export function projectBody(key: string, f: FormData, userId: string, property: 
     nextAction: f.get("nextAction"),
     nextActionDue: f.get("nextActionDue"),
     property,
+    ...(areaId ? { areaId } : {}),
     contact: name
       ? {
           name,
@@ -169,6 +175,7 @@ export function NewLeadForm(props: {
   building?: { id: string; lat: number; lng: number; label: string } | null;
 }) {
   const [key] = useState(newKey);
+  const { area } = useCurrentArea();
   const { query, setQuery, geo, searching, error: searchError, setError: setSearchError, search } = useAddressSearch();
   const [place, setPlace] = useState<Place | null>(props.building ? { kind: "pin" } : null);
   const [typed, setTyped] = useState({ lat: "", lng: "" });
@@ -189,7 +196,7 @@ export function NewLeadForm(props: {
     const f = new FormData(e.currentTarget);
     setError(null);
     setSearchError(null);
-    const property = propertyFor(place, query, pinPoint);
+    const property = propertyFor(place, query, pinPoint, area);
     if (!property) {
       setError("Choose an address from the search, or place a pin.");
       return;
@@ -197,7 +204,7 @@ export function NewLeadForm(props: {
     if (props.building) property.buildingId = props.building.id;
     setBusy(true);
     try {
-      const out = await api<CreateOut>("POST", "/api/projects", projectBody(key, f, props.userId, property));
+      const out = await api<CreateOut>("POST", "/api/projects", projectBody(key, f, props.userId, property, area?.id));
       const warn = out.warnings.length ? ` Possible duplicates: ${out.warnings.map((w) => w.detail).join("; ")}.` : "";
       const msg = out.created ? `Lead saved.${warn}` : out.reason === "open_project_exists" ? `This property already has an open project; opened it.${warn}` : "Already saved; opened it.";
       props.setPicking(false);
@@ -308,6 +315,7 @@ const propertyName = (p: SavedProperty) =>
 export function NewProjectForm(props: { userId: string; roleLabel: string; onCreated: (projectId: string) => void }) {
   const [key] = useState(newKey);
   const [source, setSource] = useState<Source>("search");
+  const { area } = useCurrentArea();
   const { query, setQuery, geo, searching, error: searchError, setError: setSearchError, search } = useAddressSearch();
   const [place, setPlace] = useState<Place | null>(null);
   const [typed, setTyped] = useState({ lat: "", lng: "", address: "" });
@@ -392,8 +400,8 @@ export function NewProjectForm(props: { userId: string; roleLabel: string; onCre
     const f = new FormData(e.currentTarget);
     let property: Record<string, unknown> | null = null;
     if (source === "existing") property = existing ? { id: existing.id } : null;
-    else if (source === "manual") property = propertyFor({ kind: "pin" }, typed.address, pinOk ? pinPoint : null);
-    else property = propertyFor(place, query, null);
+    else if (source === "manual") property = propertyFor({ kind: "pin" }, typed.address, pinOk ? pinPoint : null, area);
+    else property = propertyFor(place, query, null, area);
     if (!property) {
       setFormError("Choose an address from the search, or place a pin.");
       return;
@@ -402,7 +410,7 @@ export function NewProjectForm(props: { userId: string; roleLabel: string; onCre
     setBusy(true);
     setFormError(null);
     try {
-      const out = await api<CreateOut>("POST", "/api/projects", projectBody(key, f, props.userId, property));
+      const out = await api<CreateOut>("POST", "/api/projects", projectBody(key, f, props.userId, property, area?.id));
       if (out.created && out.warnings.length === 0) props.onCreated(out.project.id);
       else setResult(out);
     } catch (err) {

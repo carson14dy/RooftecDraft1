@@ -130,7 +130,7 @@ test("2. lead: New lead with its source, then the Lead page (source, crumb, cons
 
   await expect(page.locator(".kit-fr-hd")).toContainText(STREET);
   await expect(page.locator("body")).toContainText("Source: Neighbor of a Rooftec job");
-  // The crumb keeps the space between the job number and the address (sample 4, PR 281).
+  // The crumb keeps the space between the job number and the address (sample 5, PR 280).
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText(`${jobNumber} ${STREET}`);
   await expect(page.locator("body")).toContainText("May call: yes");
   await expect(page.locator("body")).toContainText("May text: yes");
@@ -142,6 +142,17 @@ test("2. lead: New lead with its source, then the Lead page (source, crumb, cons
   await expect(dialog()).toHaveCount(0);
   await page.reload();
   await expect(page.locator("body")).toContainText("Asked about hail on the north slope");
+
+  // The inspection visit, booked in the job's zone (Mountain for Missoula; sample 4, PR 291).
+  await page.getByRole("button", { name: "Book visit" }).first().click();
+  await expect(dialog()).toContainText("Day and time, Mountain");
+  await page.locator("#pg-visit-when").fill("2026-12-18T10:00");
+  await page.locator("#pg-visit-go").click();
+  await expect(dialog()).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("No visit booked.");
+  const visits = async () => (await db.query<{ state: string; starts_at: Date }>("select state, starts_at from appointment where project_id = $1 order by created_at", [jobId])).rows;
+  await expect.poll(async () => (await visits()).map((v) => v.starts_at.toISOString())).toEqual(["2026-12-18T17:00:00.000Z"]);
+  await expect(page.locator("body")).not.toContainText("This sheet is not built yet");
 });
 
 test("3. property page and roof history: roof age stays unknown with no evidence, and the job is listed", async () => {

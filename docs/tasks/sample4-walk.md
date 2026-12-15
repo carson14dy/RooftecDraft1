@@ -23,16 +23,16 @@ Lane sample 4, started by the coordinator for Carson DeYoung on 2026-12-15 (Cars
 
 | # | Issue | Where | State |
 |---|---|---|---|
-| 1 | Every job tab's breadcrumb read "P-10011234 Sample Ct" (the space before the address was dropped by the inline-flex link) | `app/shell/ProjectFrame.tsx` | Fixed, PR 281 |
+| 1 | Every job tab's breadcrumb read "P-10011234 Sample Ct" (the space before the address was dropped by the inline-flex link) | `app/shell/ProjectFrame.tsx` | Fixed by sample 5's PR 280 (the same fix; this lane's PR 281 was closed as its duplicate) |
 | 2 | The frame's sub line read "Source: Neighbor of rooftec job" on Measure, Quote, Agreement and the other tabs (the Lead page said "Neighbor of a Rooftec job"); Other showed "Other", not the typed name | `app/pages/project/overview/data.ts` | Fixed, PR 283 |
 | 3 | The Agreement tab of a Missoula job with no agreement read "Times are local time (America/Chicago)" | `app/pages/project/agreement/bag.ts`, `executed.ts` | Fixed, PR 284 (display only) |
 | 4 | The first Roof Layer Studio import on a job with no structure: "Choose the structure these lines belong to first." over an empty list, with no way on | `app/routes/project-studio-import.tsx` | Fixed, PR 286 |
 | 5 | The Lead page's Roof history card drew its heading and nothing else (never filled) | `app/pages/project/lead/bag.ts` | Fixed, PR 288 |
-| 6 | Lead page "Book visit", "Reschedule…" and "Cancel visit…" answer "This sheet is not built yet. Nothing was changed." (the writes and server routes exist) | `app/pages/project/lead/Lead.tsx:86` | Fixed in its own PR (sample4-book-visit) |
+| 6 | Lead page "Book visit", "Reschedule…" and "Cancel visit…" answer "This sheet is not built yet. Nothing was changed." (the writes and server routes exist) | `app/pages/project/lead/Lead.tsx:86` | Fixed, PR 291 (one hand-written sheet; no end time or visit kind) |
 | 7 | Lead page "Times are Central. Business minutes count Mon to Fri 8:00 to 5:30 and Sat 9:00 to 5:00." is typed by the design, while the times are drawn in the job's zone (Mountain) and business minutes use the company's zone and its own business hours | generated `Project-Lead.tsx:185` | Re-pin in its own PR (sample4-lead-times-words) |
 | 8 | After acceptance, the locked Measure table says "measured on the roof" for every section, also a Roof Layer Studio total | generated `Project-Measure.tsx:93-100` | Re-pin in its own PR (sample4-measure-how-words) |
 | 9 | Quote "Prepare version" answered 500 after a Roof Layer Studio confirm | `packages/domain/src/canonical.ts` | Already fixed by PR 278 (merged during the walk); skipped |
-| 10 | **The Owner cannot add a photo anywhere.** The inspection's "Add photo" says "Photos are taken in the phone view", the Overview has no upload, and `/crew` sends the Owner to the Dashboard or the job's Production tab (Owner finish, 2026-12-14). Inspection photos cannot be taken in owner-only mode | Measure tab, `/crew` | **Left: open for Carson.** Recommended: an "Upload a photo" control in the job's photo picker using the crew page's upload pipeline (photo-contract.md); tier L (photos), too large for this lane |
+| 10 | **The Owner cannot add a photo anywhere.** The inspection's "Add photo" says "Photos are taken in the phone view", the Overview has no upload, and `/crew` sends the Owner to the Dashboard or the job's Production tab (Owner finish, 2026-12-14). Inspection photos cannot be taken in owner-only mode | Measure tab, `/crew` | **In sample 5's PR 289** (the Overview's Photos tab adds photos). Still to check once it lands: a job in Leads opens the Lead page in place of the Overview, so the inspection may still need its own way to the upload |
 | 11 | **The agreement and the deposit cannot be finished for a Montana job.** Prepare is held ("Montana rules not set yet", `rule_set_unknown`, A60c) and Payments says "Payments are recorded once the agreement is executed." No screen sets MTR-1 to MTR-5 | Agreement, Payments | **Left by rule** (the agreement gate is unchanged). Needs MTR-1 to MTR-5 from Carson and counsel |
 | 12 | A finding has two kinds only, "Pre-existing damage" and "Access limitation": storm (hail, wind) damage cannot be recorded as such (schema check `inspection_finding.kind`) | Measure tab, Add a finding | **Left: question for Carson** (schema and product rule; the walk used Pre-existing damage with a note) |
 | 13 | The New lead sheet says "Unticked means unknown, not no.", but with May call ticked and May text unticked the Lead page shows "May text: no · recorded by …": one consent stamp per contact point turns every unticked box on that point into a recorded "no" | `contact_point` (one `consent_recorded_at` for three channels), `lead/bag.ts:251` | **Left: tier L** (consent and schema). Recommended: a stamp per channel, so an unticked box stays unknown. Text still treats unknown as no, so nothing is sent wrongly |
@@ -46,17 +46,17 @@ Lane sample 4, started by the coordinator for Carson DeYoung on 2026-12-15 (Cars
 
 ## The walk spec
 
-`tests/e2e/sample-walk-front.spec.ts` walks the steps in order on its own Missoula company and checks each screen: canvass phone (two doors, No answer and Interested, as the Owner with his own peddler licence), New lead with its source, the Lead page (source, crumb, consent, a logged call), the property page (roof age unknown), the inspection (structure, section, checklist, a finding; photos held, issue 10), the sample house's studio file (preview, save, confirm 6 lines, 27.04 squares), quote version 1 from the constants (PRC-3 unset: "Total: not set", never $0), the Owner's typed-price approval and the acceptance, the agreement held for Montana in the job's zone, and the deposit held. No step may crash a page or answer 500.
+`tests/e2e/sample-walk-front.spec.ts` walks the steps in order on its own Missoula company and checks each screen: canvass phone (two doors, No answer and Interested, as the Owner with his own peddler licence), New lead with its source, the Lead page (source, crumb, consent, a logged call, the visit booked in Mountain time), the property page (roof age unknown), the inspection (structure, section, checklist, a finding; photos held, issue 10), the sample house's studio file (preview, save, confirm 6 lines, 27.04 squares), quote version 1 from the constants (PRC-3 unset: "Total: not set", never $0), the Owner's typed-price approval and the acceptance, the agreement held for Montana in the job's zone, and the deposit held. No step may crash a page or answer 500.
 
 ## Checks
 
-- `npx playwright test tests/e2e/sample-walk-front.spec.ts` on main plus PRs 281, 283, 284 and 286: 9 passed (14.2 s), 2026-12-15.
+- `npx playwright test tests/e2e/sample-walk-front.spec.ts` on main plus PRs 280 (same change as 281), 283, 284, 286 and 291: 9 passed (12.4 s), 2026-12-15.
 - Each fix PR lists its own unit tests, typecheck and secret scan; CI runs the full suites.
 - Rev 17 exit lines: none touched by this record.
 
 ## Open questions for Carson
 
-1. Issue 10: may the Owner upload a photo from the office pages (recommended), or should the crew phone take the Owner's photos?
+1. Issue 10: once sample 5's PR 289 lands, should the inspection (Lead and Measure tabs, a job in Leads) get its own way to the photo upload?
 2. Issue 11: the Montana rules MTR-1 to MTR-5 (with counsel), so a Missoula job's agreement and deposit can be walked.
 3. Issue 12: should a finding have a storm-damage kind (hail, wind)?
 4. Issue 13: a consent stamp per channel (recommended), so an unticked box stays unknown.

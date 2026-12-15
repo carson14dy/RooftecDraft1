@@ -7857,5 +7857,20 @@
  "app.retiring-a-product": "Retiring a product",
  "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} lines confirmed.",
- "app.x-line-confirmed": "{1} line confirmed."
+ "app.x-line-confirmed": "{1} line confirmed.",
+ "app.area-sources-heading": "Area data sources",
+ "app.area-sources-sioux-falls": "Sioux Falls City data refreshes from Data sources.",
+ "app.area-sources-parcels": "Parcels",
+ "app.area-sources-permits": "Roofing permits",
+ "app.area-sources-data-as-of": "Data as of",
+ "app.area-sources-not-read": "Not read yet",
+ "app.area-sources-running": "Running…",
+ "app.area-sources-finished": "Last refresh finished.",
+ "app.area-sources-failed": "Last refresh failed.",
+ "app.area-sources-refresh": "Refresh",
+ "app.area-sources-resume": "Resume",
+ "app.area-sources-credit": "Montana State Library, Department of Revenue (parcels). City of Missoula (permits).",
+ "app.area-sources-owner-names": "Owner names on record are shown to the Owner, an Admin, the Project manager and Sales. No phone number or email address is taken.",
+ "app.area-sources-mailing": "Mailing: off for Montana rows until Carson and counsel answer (Montana law, MCA 2-6-1017).",
+ "app.area-sources-unreachable": "Could not reach the server. Try again."
 }

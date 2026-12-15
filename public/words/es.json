@@ -7857,5 +7857,20 @@
  "app.retiring-a-product": "Retirar un producto",
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
- "app.x-line-confirmed": "{1} línea confirmada."
+ "app.x-line-confirmed": "{1} línea confirmada.",
+ "app.area-sources-heading": "Fuentes de datos del área",
+ "app.area-sources-sioux-falls": "Los datos de la Ciudad de Sioux Falls se actualizan desde Fuentes de datos.",
+ "app.area-sources-parcels": "Parcelas",
+ "app.area-sources-permits": "Permisos de techos",
+ "app.area-sources-data-as-of": "Datos al",
+ "app.area-sources-not-read": "Aún no se leen",
+ "app.area-sources-running": "En curso…",
+ "app.area-sources-finished": "La última actualización terminó.",
+ "app.area-sources-failed": "La última actualización falló.",
+ "app.area-sources-refresh": "Actualizar",
+ "app.area-sources-resume": "Reanudar",
+ "app.area-sources-credit": "Biblioteca Estatal de Montana, Departamento de Ingresos (parcelas). Ciudad de Missoula (permisos).",
+ "app.area-sources-owner-names": "Los nombres de los dueños registrados se muestran al Dueño, un Administrador, el Gerente de proyecto y Ventas. No se toma ningún número de teléfono ni correo electrónico.",
+ "app.area-sources-mailing": "Correo postal: apagado para las filas de Montana hasta que Carson y el abogado respondan (ley de Montana, MCA 2-6-1017).",
+ "app.area-sources-unreachable": "No se pudo comunicar con el servidor. Inténtelo de nuevo."
 }

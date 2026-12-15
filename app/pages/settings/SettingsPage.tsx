@@ -9,6 +9,7 @@ import { companyErrorField, companyErrorText, companySheetShown, formatHint, his
 import { useOnline } from "../../shell/hooks";
 import { usePeopleActions } from "../../shell/people";
 import { useOffice } from "../../shell/office-context";
+import { AreaSourcesPane } from "./AreaSourcesPane";
 import { AreasPane } from "./AreasPane";
 import { PageAfter, Page } from "../../ui/generated/_pages/Settings";
 import { Sheets } from "../../ui/generated/_shell/Sheets";
@@ -555,7 +556,7 @@ export function SettingsPage() {
           </ul>
         </section>
       ) : null}
-      {owner && values.pgIs?.areas ? <AreasPane online={online} toast={toast} /> : null}
+      {owner && values.pgIs?.areas ? <><AreasPane online={online} toast={toast} /><AreaSourcesPane online={online} /></> : null}
       {showBackup ? (
         // The app's own section, not the design's Data block (A49: the design's sample lines never reach the page). A source that has not
         // arrived draws "unknown" and one that failed "unavailable" (values.pgCopies); the notice shows only once it has arrived.

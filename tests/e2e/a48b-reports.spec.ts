@@ -337,6 +337,15 @@ test("with the revenue switch on, the receivables total row draws and the CPA CS
     const text = readFileSync((await csv.path())!, "utf8");
     expect(text.split("\r\n")[0]).toContain("job");
     await expect(ledger.getByRole("alert")).toContainText("The CPA export was downloaded.");
+    // owner6 (Carson, 2026-12-15): the Accrual basis downloads the accrual CSV under its own name, with the basis in every row.
+    await ledger.locator("#pg-own-basis").selectOption("accrual");
+    const [accrual] = await Promise.all([page.waitForEvent("download"), ledger.getByRole("button", { name: "Export CSV", exact: true }).first().click()]);
+    expect(accrual.suggestedFilename()).toBe(`cpa-export-accrual-${centralDay(-30)}-to-${centralDay(1)}.csv`);
+    const accrualLines = readFileSync((await accrual.path())!, "utf8").split("\r\n").filter(Boolean);
+    expect(accrualLines[0]).toContain("revenue_cents");
+    expect(accrualLines[0]!.endsWith(",basis")).toBe(true);
+    for (const line of accrualLines.slice(1)) expect(line.endsWith(",accrual")).toBe(true);
+    await ledger.locator("#pg-own-basis").selectOption("cash");
     // From after To is said and nothing is fetched.
     await ledger.locator("#pg-own-from").fill(centralDay(2));
     await ledger.getByRole("button", { name: "Export CSV", exact: true }).first().click();

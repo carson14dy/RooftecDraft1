@@ -1,3 +1,4 @@
+import { IncludeSample } from "../../kit/IncludeSample";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
@@ -370,6 +371,7 @@ export function IndexPage() {
       {/* data-sh-words: the page reads in the person's language through the word files (app/shell/words.ts). */}
       <div data-sh-words="" style={{ display: "contents" }} ref={root}>
         {Page(values)}
+        {viewer.role === "owner_admin" ? <IncludeSample /> : null}
       </div>
       {/* The popups are drawn outside <main>, as the sample frame draws them (its `after`). The kit's block carries the reason dialog (K6). */}
       {mounted ? createPortal(<div data-sh-words="" style={{ display: "contents" }}>{PageAfter(values)}{showKit ? Kit(values) : null}{showMerge ? Sheets(values) : null}</div>, document.body) : null}

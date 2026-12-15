@@ -24,6 +24,7 @@ import {
 } from "./data";
 import { t, tp } from "./words";
 import { StatusLine } from "../../../ui/StatusLine";
+import { isSampleHead, SAMPLE_NO_SEND } from "../../../lib/sample-send";
 
 type Dlg =
   | null
@@ -619,7 +620,7 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         setUi((u) => ({ ...u, sheet: "", tpOk: null, tpConf: "" }));
         reload();
       },
-      openSend: () => setDlg({ kind: "send" }),
+      openSend: () => (isSampleHead(d().head) ? say(SAMPLE_NO_SEND) : setDlg({ kind: "send" })),
       openSignedCopy: () => {
         keys.current.signed = newKey();
         setDlg({ kind: "signed" });

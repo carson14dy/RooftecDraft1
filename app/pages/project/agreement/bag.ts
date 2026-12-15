@@ -178,7 +178,7 @@ function loaded(i: AgreementInput, head: Exclude<PageData["head"], string>, page
   const retired = head.status === "retired";
   const today = i.now ? todayIn(i.now, i.timeZone ?? "America/Chicago") : null;
   const frame = frameValues({
-    jobId, jobNumber: head.jobNumber, address,
+    sample: head.sample === true, jobId, jobNumber: head.jobNumber, address,
     sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: o ? (retired ? "lost-dead" : o.step.id) : "", label: o ? (retired ? "Lost & Dead" : o.step.label) : "" },
     accountable: o?.step.accountable?.name ?? null, next: o?.step.due?.text ?? null, due: o?.step.due?.on ?? null, today,

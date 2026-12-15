@@ -17,6 +17,7 @@ import { useCloseoutData } from "./data";
 import { pressStorm, runSave } from "./save";
 import { SEND_PURPOSE } from "./send";
 import { useCloseoutSend } from "./SendPanels";
+import { isSampleHead, SAMPLE_NO_SEND } from "../../../lib/sample-send";
 
 // The kit sheets (P-89, P-90, P-94) are the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for other sheets, so it loads on
 // demand, when one of the three opens, and not with the route (client-bundle.test.ts reads static imports only).
@@ -39,6 +40,8 @@ export function Closeout({ office, jobId, role, timeZone, viewing }: { office: B
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload } = useCloseoutData(jobId, role);
+  const dataRef = useRef(data);
+  dataRef.current = data;
   // The clock is read only after mount, so the server's render and the first client render match.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -89,7 +92,7 @@ export function Closeout({ office, jobId, role, timeZone, viewing }: { office: B
         setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "" }));
       },
       notice: say,
-      send: (doc, channel) => sendOpen.current(doc, channel),
+      send: (doc, channel) => (isSampleHead(dataRef.current.head) ? say(SAMPLE_NO_SEND) : sendOpen.current(doc, channel)),
       reload: () => {
         setUi((u) => ({ ...u, msg: "" }));
         reload();

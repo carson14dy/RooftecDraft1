@@ -21,3 +21,19 @@ describe("office routes read the office context's bag", () => {
     for (const f of tabs) expect(readFileSync(new URL(f, dir), "utf8"), f).toMatch(/\{\s*bag:\s*office[^}]*\}\s*=\s*useOffice\(\)/);
   });
 });
+
+describe("the project tabs' save notices (sample 5, CI follow-up)", () => {
+  // The five tabs that say a save in the shell's toast took it as `office.m.toast`, which worked only while `office` was the whole context. The route now
+  // passes the popup manager's toast beside the bag, and no page casts its bag to reach the manager.
+  const pages = ["agreement/Agreement", "closeout/Closeout", "materials/Materials", "payments/Payments", "production/Production"];
+  it("no page reads the popup manager off its bag", () => {
+    for (const p of pages) expect(readFileSync(new URL(`../../app/pages/project/${p}.tsx`, import.meta.url), "utf8"), p).not.toMatch(/office as unknown/);
+  });
+  it("each of those routes hands the toast to its page", () => {
+    for (const p of pages) {
+      const route = readFileSync(new URL(`project-${p.split("/")[0]}.tsx`, dir), "utf8");
+      expect(route, p).toMatch(/\{\s*bag:\s*office,\s*m\s*\}\s*=\s*useOffice\(\)/);
+      expect(route, p).toMatch(/toast=\{m\.toast\}/);
+    }
+  });
+});

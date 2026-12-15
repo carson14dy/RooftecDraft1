@@ -17,9 +17,9 @@ export const links = () => [{ rel: "stylesheet", href: page }];
 
 export default function ProjectPaymentsRoute() {
   // The office layout hands { bag, m, …openers } (app/shell/office-context.ts); the page takes the frame bag, whose shell keys carry $link.
-  const { bag: office } = useOffice();
+  const { bag: office, m } = useOffice();
   const viewer = useViewer();
   const { id = "" } = useParams();
   const zone = useJobZone(id, viewer.timeZone);
-  return <Payments office={office} jobId={id} role={viewer.role} timeZone={zone} />;
+  return <Payments office={office} toast={m.toast} jobId={id} role={viewer.role} timeZone={zone} />;
 }

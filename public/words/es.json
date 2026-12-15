@@ -7862,5 +7862,6 @@
  "app.lead-from-found-by-you-in-x-the-owner-or-an-admin-can-change-this": "Origen del lead: lo encontró usted, en {1}. El Propietario o un Admin puede cambiarlo.",
  "app.lead-from-company-lead-in-x": "Origen del lead: lead de la empresa, en {1}.",
  "app.area": "Área",
- "app.map-area": "Área del mapa"
+ "app.map-area": "Área del mapa",
+ "app.download-each-part-of-the-export": "Descargue cada parte de la exportación."
 }

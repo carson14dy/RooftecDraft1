@@ -4,6 +4,8 @@
 // are ./new-lead.ts and ./log-call.ts.
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { createPortal } from "react-dom";
+
 import { createLatest } from "../../lib/latest";
 import { newKey } from "../../lib/api";
 import type { MemberRole } from "../../lib/viewer";
@@ -147,7 +149,7 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
   };
 
   const v = leadValues(
-    { F, place, errs, msg, busy, offline: !online, results, dup, dupNote: dupState.note, found: role === "estimator", area },
+    { F, place, errs, msg, busy, offline: !online, results, notice: geo?.notice, dup, dupNote: dupState.note, found: role === "estimator", area },
     {
       set: (k, val) => {
         setF((f) => ({ ...f, [k]: val, dupOk: k === "addr" || k === "unit" ? false : f.dupOk }));
@@ -171,7 +173,24 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
       create: (again) => void create(again),
     },
   );
-  return Sheets({ ...bag, ...v });
+  // The Census terms line the pinned block has no place for: a note right under the address matches, the server's words as sent (typed text, so the word walk leaves it).
+  const notice = String((v.kitL as { notice?: string }).notice ?? "");
+  const [spot, setSpot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!notice) return setSpot(null);
+    const list = document.querySelector('ul.kit-res[aria-label="Address matches"]');
+    if (!list) return setSpot(null);
+    const host = document.createElement("div");
+    list.after(host);
+    setSpot(host);
+    return () => host.remove();
+  }, [notice, results.length]);
+  return (
+    <>
+      {Sheets({ ...bag, ...v })}
+      {spot ? createPortal(<p className="kit-p kit-muted" data-testid="geocode-notice" data-sh-nw="">{notice}</p>, spot) : null}
+    </>
+  );
 }
 
 function LogCall({ m, store, bag, role, viewing, online }: HostProps) {

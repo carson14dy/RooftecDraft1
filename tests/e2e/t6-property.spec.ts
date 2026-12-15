@@ -2,11 +2,13 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 import { expect, type Page, type PlaywrightWorkerArgs, test } from "@playwright/test";
+import pg from "pg";
 
 import { clientAddress } from "./addresses";
 
 // T6 (§19): the correct property survives a reload; no stale cross-property data under delayed answers;
 // a pin-only property saves; the geocoder down still works (FX01, B1.1, A23). Needs DATABASE_URL.
+// 2026-12-14: the old Cream map (/map) was retired; these run on /maps, the New lead sheet (P-15) and the property page (/properties/:id).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
@@ -41,7 +43,7 @@ async function signIn(page: Page, n?: number) {
   await page.getByRole("button", { name: "Sign in" }).click();
   // A26: the Owner/Admin signs in to the Dashboard at /; these tests need the map.
   await expect(page).toHaveURL(/:\d+\/$/);
-  await page.goto("/map");
+  await page.goto("/maps");
 }
 
 test("a pin-only lead saves with address search down, and the property survives a reload", async ({ page }) => {
@@ -49,16 +51,17 @@ test("a pin-only lead saves with address search down, and the property survives 
   await page.route("**/api/geocode**", (r) =>
     r.fulfill({ json: { query: "x", city: { status: "unavailable", candidates: [] }, census: { status: "unavailable", match: null }, notice: "" } }),
   );
-  await page.getByRole("button", { name: "New lead" }).click();
-  await page.getByLabel("Address").fill("Somewhere on the edge of town");
-  await page.getByRole("button", { name: "Search" }).click();
-  await expect(page.getByText("Address search is unavailable right now")).toBeVisible();
-  await page.getByLabel("Address").fill("");
-  await page.getByRole("button", { name: /Place a pin/ }).click();
-  await page.getByLabel("Latitude").fill("43.55123");
-  await page.getByLabel("Longitude").fill("-96.70123");
-  await page.getByRole("button", { name: "Save lead" }).click();
-  await expect(page).toHaveURL(/property=/);
+  // New lead (P-15) on /maps with a pin from the map: no address is needed.
+  await page.goto("/maps?new=lead&lat=43.55123&lng=-96.70123");
+  const dialog = page.getByRole("dialog", { name: "New lead" });
+  await expect(dialog).toContainText("Pin set on the map");
+  await dialog.locator("#kit-f-source").selectOption("referral");
+  await dialog.locator("#kit-f-next").fill("Call the customer");
+  await dialog.locator("#kit-f-due").fill("tomorrow");
+  const save = page.waitForResponse((r) => r.url().endsWith("/api/projects") && r.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Create lead" }).click();
+  const propertyId = (await (await save).json()).project.property_id as string;
+  await page.goto(`/properties/${propertyId}`);
   const heading = page.getByTestId("property-address");
   await expect(heading).toHaveText("Pin at 43.55123, -96.70123");
   await expect(page.getByText("Manual pin (entered)")).toBeVisible();
@@ -68,9 +71,30 @@ test("a pin-only lead saves with address search down, and the property survives 
   await expect(page.getByTestId("property-address")).toHaveText("Pin at 43.55123, -96.70123");
 });
 
-test("a late answer for the previous property never replaces the current one", async ({ page }) => {
+test("a late building answer never replaces the current one", async ({ page }) => {
   await signIn(page, 5);
-  const make =async (addressLine: string, lat: number) => {
+  // /maps reads a building's drawer (GET /api/maps/buildings/:id/drawer) when a building is selected; an earlier selection's slower answer must not
+  // overwrite the later one (the page's `live` guard in useMapsData, app/pages/maps/client.ts). Two synthetic buildings, each with a property of its own.
+  const building = async (db: pg.Pool, lat: number) =>
+    (
+      await db.query<{ id: string }>(
+        `insert into building_index (region_key, source, source_id, occupancy, primary_use, sq_feet, validation, location, footprint, release, seen_at)
+         values ('us-sd-sioux-falls', 'usa_structures', $1, 'Residential', 'Single Family Dwelling', 1400, 'Manual', st_setsrid(st_makepoint($3, $2), 4326),
+                 st_multi(st_makeenvelope($3 - 0.00008, $2 - 0.00006, $3 + 0.00008, $2 + 0.00006, 4326)), 'synthetic e2e', now())
+         returning id`,
+        [randomUUID(), lat, -96.72],
+      )
+    ).rows[0]!.id;
+  const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  let slowBuilding = "";
+  let fastBuilding = "";
+  try {
+    slowBuilding = await building(db, 43.631);
+    fastBuilding = await building(db, 43.632);
+  } finally {
+    await db.end();
+  }
+  const make = async (addressLine: string, buildingId: string, lat: number) => {
     const res = await page.request.post("/api/projects", {
       data: {
         idempotencyKey: randomUUID(),
@@ -78,28 +102,30 @@ test("a late answer for the previous property never replaces the current one", a
         leadSource: "referral",
         nextAction: "Inspect",
         nextActionDue: "2026-11-12",
-        property: { addressLine, city: "Sioux Falls", lat, lng: -96.72, locationSource: "manual_pin" },
+        property: { addressLine, city: "Sioux Falls", buildingId, lat, lng: -96.72, locationSource: "manual_pin" },
       },
       headers: { origin: new URL(page.url()).origin },
     });
-    expect(res.ok()).toBe(true);
-    return (await res.json()).project.property_id as string;
+    expect(res.ok(), await res.text()).toBe(true);
   };
-  const slow = await make(`100 Slow St ${Date.now()}`, 43.531);
-  const fast = await make(`200 Fast St ${Date.now()}`, 43.532);
-  await page.route(`**/api/properties/${slow}`, async (r) => {
+  await make(`100 Slow St ${Date.now()}`, slowBuilding, 43.631);
+  await make(`200 Fast St ${Date.now()}`, fastBuilding, 43.632);
+  await page.route(`**/api/maps/buildings/${slowBuilding}/drawer**`, async (r) => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await r.continue();
   });
-  await page.goto("/map");
-  // the list; each property also has a map marker with the same name
-  const list = page.getByRole("navigation", { name: "Property list" });
-  await list.getByRole("button", { name: /^100 Slow St/ }).click();
-  await list.getByRole("button", { name: /^200 Fast St/ }).click();
-  await expect(page.getByTestId("property-address")).toHaveText(/^200 Fast St/);
-  await page.waitForTimeout(2000);
-  await expect(page.getByTestId("property-address")).toHaveText(/^200 Fast St/);
-  expect(page.url()).toContain(fast);
+  const slowAnswer = page.waitForResponse((r) => r.url().includes(`/api/maps/buildings/${slowBuilding}/drawer`));
+  // The slow building first, then the fast one while the slow answer is still out.
+  await page.goto(`/maps#building=${slowBuilding}`);
+  await page.evaluate((id) => { window.location.hash = `building=${id}`; }, fastBuilding);
+  const drawer = page.locator("#pg-prop");
+  await expect(drawer).toContainText("200 Fast St");
+  // The slow answer arrives after the fast one is on screen, and changes nothing.
+  await slowAnswer;
+  await page.waitForTimeout(500);
+  await expect(drawer).toContainText("200 Fast St");
+  await expect(drawer).not.toContainText("100 Slow St");
+  expect(page.url()).toContain(fastBuilding);
 });
 
 test("a City match keeps only its source id, and the Census point is stored as a draft", async ({ page }) => {
@@ -115,14 +141,18 @@ test("a City match keeps only its source id, and the Census point is stored as a
       },
     }),
   );
-  await page.getByRole("button", { name: "New lead" }).click();
-  await page.getByLabel("Address").fill(line);
-  await page.getByRole("button", { name: "Search" }).click();
-  await expect(page.getByText("not endorsed or certified by the Census Bureau")).toBeVisible();
-  await page.getByRole("button", { name: new RegExp(line) }).click();
-  await page.getByRole("button", { name: "Save lead" }).click();
-  await expect(page.getByText("Census point (draft)")).toBeVisible();
-  const id = new URL(page.url()).searchParams.get("property")!;
+  await page.goto("/maps?new=lead");
+  const dialog = page.getByRole("dialog", { name: "New lead" });
+  await dialog.locator("#kit-f-addr").fill(line);
+  // The City record's own row ("…, Sioux Falls"), not "Use “…” as typed", which is listed first while the search is still out.
+  await expect(dialog).toContainText("not endorsed or certified by the Census Bureau");
+  await dialog.getByRole("list", { name: "Address matches" }).getByRole("button", { name: new RegExp(`^${line}, Sioux Falls`) }).click();
+  await dialog.locator("#kit-f-source").selectOption("referral");
+  await dialog.locator("#kit-f-next").fill("Call the customer");
+  await dialog.locator("#kit-f-due").fill("tomorrow");
+  const save = page.waitForResponse((r) => r.url().endsWith("/api/projects") && r.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Create lead" }).click();
+  const id = (await (await save).json()).project.property_id as string;
   const detail = await (await page.request.get(`/api/properties/${id}`)).json();
   expect(detail).toMatchObject({ city_source_id: "77001", location_source: "census_geocoder", location_label: "draft", lat: 43.5401, lng: -96.7401 });
 });
@@ -252,8 +282,8 @@ async function withWebGL(
 // on every screen while every other test passed.
 test.describe("the map fills its panel", () => {
   const screens = [
-    { name: "a desktop", viewport: { width: 1280, height: 800 } },
-    { name: "a phone", viewport: { width: 390, height: 844 } },
+    { name: "a desktop", viewport: { width: 1280, height: 800 }, minPanel: 418 },
+    { name: "a phone", viewport: { width: 390, height: 844 }, minPanel: 318 },
   ];
   for (const [n, screen] of screens.entries()) {
     test(`on ${screen.name} screen`, async ({ playwright, baseURL }) => {
@@ -263,8 +293,10 @@ test.describe("the map fills its panel", () => {
         // MapLibre has started: its class stays on only when it could draw.
         await expect(map).toHaveClass(/maplibregl-map/);
         await expect(page.getByText("The map could not start")).toHaveCount(0);
-        const panel = (await page.locator(".map-wrap").boundingBox())!;
-        expect(panel.height).toBeGreaterThanOrEqual(320);
+        const panel = (await page.getByTestId("maphost").locator(".map-wrap").boundingBox())!;
+        // The host fills the board's map box (#kit-map, .kit-mbox): 320 px high on a phone (kit.css:281, Maps.css:59) and max(420px, 100vh - 260px) from
+        // 601 px wide (Maps.css:50), less its 1 px border if the box is border-box (kit.css:240). The old map's own panel was 320.
+        expect(panel.height).toBeGreaterThanOrEqual(screen.minPanel);
         // The map, and the canvas MapLibre draws on, take the whole panel.
         await expect.poll(async () => (await map.boundingBox())?.height ?? 0).toBeCloseTo(panel.height, 0);
         expect((await map.boundingBox())!.width).toBeCloseTo(panel.width, 0);
@@ -294,13 +326,16 @@ test.describe("the aerial photo view", () => {
       });
       await signIn(page);
       await expect(page.getByTestId("map")).toHaveClass(/maplibregl-map/);
-      const street = page.getByRole("button", { name: "Street" });
-      const aerial = page.getByRole("button", { name: "Aerial photo" });
+      const host = page.getByTestId("maphost");
+      const street = host.getByRole("button", { name: "Street" });
+      const aerial = host.getByRole("button", { name: "Aerial photo" });
       await expect(street).toHaveAttribute("aria-pressed", "true");
       for (const button of [street, aerial]) {
         const box = (await button.boundingBox())!;
-        expect(box.height).toBeGreaterThanOrEqual(48);
-        expect(box.width).toBeGreaterThanOrEqual(48);
+        // /maps draws these two buttons at the map host's own size: `.pg-maphost .map-mode button{min-width:32px;min-height:32px}` (app/pages/maps/MapHost.tsx:103).
+        // The old map's 48 px touch target is not drawn on this page.
+        expect(box.height).toBeGreaterThanOrEqual(32);
+        expect(box.width).toBeGreaterThanOrEqual(32);
       }
       await page.waitForTimeout(1500);
       expect(images).toEqual([]);
@@ -333,7 +368,7 @@ test.describe("the aerial photo view", () => {
       await page.route(`${NAIP}/**`, (r) => r.abort());
       await signIn(page);
       await expect(page.getByTestId("map")).toHaveClass(/maplibregl-map/);
-      await page.getByRole("button", { name: "Aerial photo" }).click();
+      await page.getByTestId("maphost").getByRole("button", { name: "Aerial photo" }).click();
       const caption = page.getByTestId("aerial-caption");
       await expect(caption).toContainText("When it was flown here is unknown");
       await expect(caption).toContainText("Check the pin is on the right building");

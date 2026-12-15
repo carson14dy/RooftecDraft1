@@ -56,7 +56,7 @@ export const fetchCredits = (): Promise<MapsLoad<CreditLine[]>> => toLoad(async 
 /** GET /api/maps/layers */
 export const fetchLayers = (): Promise<MapsLoad<LayerListing[]>> => toLoad(async () => (await api<{ layers: LayerListing[] }>("GET", "/api/maps/layers")).layers);
 /** GET /api/maps/watched?day= (lead.create: the General contractor gets "denied") */
-export const fetchWatched = (day: string): Promise<MapsLoad<WatchedRing>> => toLoad(() => api<WatchedRing>("GET", `/api/maps/watched${q({ day })}`));
+export const fetchWatched = (day: string): Promise<MapsLoad<WatchedRing>> => toLoad(() => api<WatchedRing>("GET", `/api/maps/watched${q({ day, area: currentAreaId() })}`));
 /** GET /api/maps/buildings/:id/drawer?from=&to= */
 export const fetchDrawer = (buildingId: string, range?: { from?: string; to?: string }): Promise<MapsLoad<DrawerBody>> =>
   toLoad(() => api<DrawerBody>("GET", `/api/maps/buildings/${encodeURIComponent(buildingId)}/drawer${q({ from: range?.from, to: range?.to })}`));

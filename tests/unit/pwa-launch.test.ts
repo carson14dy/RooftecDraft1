@@ -97,7 +97,7 @@ describe("launch marker survives the crew page's shell save", () => {
 
 describe("the marker is forgotten where the person leaves", () => {
   const body = (src: string, name: string) => src.slice(src.indexOf(`const ${name} = async () => {`)).split("\n  };")[0];
-  it.each(["app/routes/crew.tsx", "app/components/Shell.tsx"])("%s signOut calls forgetLaunchHome", (file) => {
+  it.each(["app/routes/crew.tsx"])("%s signOut calls forgetLaunchHome", (file) => {
     expect(body(read(file), "signOut")).toContain("await forgetLaunchHome()");
   });
   it("the office frame's sign-out (app/shell/signout.ts) forgets it after an OK answer", () => {

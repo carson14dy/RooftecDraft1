@@ -141,6 +141,15 @@ describe("the line under the documents, and the busy state", () => {
     expect(noteOf(link({ files: [{ kind: "change_order", title: "Change order", sha256: SHA("e") }] }))).toBe("print");
     expect(noteOf(link({ files: [] }))).toBe("print");
   });
+  it("the notice of cancellation on its own has no line: it is not told to sign and return, and no other sentence is added to it", () => {
+    const only = link({ files: [{ kind: "notice", title: "Notice of cancellation (two copies)", sha256: SHA("n") }] });
+    expect(noteOf(only)).toBeNull();
+    // With the contract (an agreement's own documents link) the line is as it was for every other documents link.
+    expect(noteOf(link({ files: [{ kind: "contract", title: "Roof replacement agreement", sha256: SHA("c") }, { kind: "notice", title: "N", sha256: SHA("n") }] }))).toBe("print");
+    const b = bag({ link: only });
+    expect(b).toMatchObject({ pgOk: true, pgH1: "Your documents", pgSign: false, pgErNo: false, pgPayOn: false, pgHeldOn: false });
+    expect((b.pgDocs as Array<{ title: string }>).map((d) => d.title)).toEqual(["Notice of cancellation (two copies)"]);
+  });
   it("View is disabled while a call is in flight (the board's one flag), and only then without the consent hint's id", () => {
     const doc = link({ files: [{ kind: "change_order", title: "Change order", sha256: SHA("e") }] });
     const idle = bag({ link: doc });

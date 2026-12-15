@@ -83,7 +83,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
   const [shown, setShown] = useState<Record<string, HandedMsg>>({});
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<false | "agreement" | "cancellation_notice">(false);
   const [retiring, setRetiring] = useState(false);
   const rowBusy = useRef(false);
   const requeueKeys = useRef<Record<string, string>>({});
@@ -242,7 +242,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
         const m = shownRef.current[id];
         if (m?.uri) window.location.href = m.uri;
       },
-      openSend: () => setSending(true),
+      openSend: (purpose) => setSending(purpose ?? "agreement"),
       openRetire: () => setRetiring(true),
       clearRefuse: () => setUi((u) => ({ ...u, refuse: "" })),
       notice: say,
@@ -322,6 +322,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
           today={todayIn(now, agreementRead.company.timeZone)}
           online={online}
           handoverOnly={!agreementRead.can.send}
+          notice={sending === "cancellation_notice"}
           onClose={() => setSending(false)}
           onDone={(notice) => {
             setSending(false);

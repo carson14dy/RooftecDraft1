@@ -77,6 +77,7 @@ export const SPECS = [
   "a60c-area-clocks",
   "a60d-area-sources",
   "a60e-area-storms",
+  "owner9-sign-in-lockout",
 ] as const;
 
 export type Spec = (typeof SPECS)[number];

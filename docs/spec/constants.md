@@ -20,6 +20,8 @@ The one versioned table of rates, thresholds, clocks and settings (B8). Every mi
 
 **Canvass storm walk list, dated note (A42a-2, 2026-12-10).** A42a-2 adds the CNV-1 to CNV-10 rows below and their machine-readable lines. They are Storm Atlas's numbers (Carson's own app, storm_leads.py), marked Provisional for Carson to confirm; the score code reads them from CONSTANTS. No other value and no version change (the version stays 0.6); the block's hash pins in `tests/unit/a1a-records.test.ts` and `tests/unit/access.test.ts` move with these lines, as they did for PHO-6.
 
+**Sign-in lockout, dated note (owner 9, 2026-12-14).** Carson, 2026-12-14: build with the recommended option; he may change it later. Owner 9 adds the LCK-1 to LCK-5 rows below and their machine-readable lines (`"LCK-1": { "failures": "5" }`, `"LCK-2": { "failures": "10" }`, `"LCK-3": { "seconds": "60" }`, `"LCK-4": { "seconds": "900" }`, `"LCK-5": { "hours": "24" }`), so the server reads the lock schedule from CONSTANTS. No other value and no version change (the version stays 0.6); the block's hash pins in `tests/unit/a1a-records.test.ts` and `tests/unit/access.test.ts` move with these lines, as they did for PHO-6.
+
 **Owner-only mode, dated note (2026-12-14).** 2026-12-14, Carson: "for now lets just focus on making the app a private app for just me as the owner with the ability to access and do everything ... dont focus on other roles." This is a deployment setting, not a rate. It lives in the server's environment as `ROOFTEC_OWNER_ONLY`:
 - `on`, or unset: only the company's Owner signs in or keeps a session. The mode fails closed.
 - `off`: every member signs in as before.
@@ -214,6 +216,18 @@ The storm walk list (A42a-2) scores each building from Storm Atlas's numbers (st
 | CNV-9 | Tier A floor | 55 points and over | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
 | CNV-10 | Tier B floor | 40 points and over (below it: tier C) | Provisional: Storm Atlas's numbers (Carson's own app), for Carson to confirm | Carson | storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10 |
 
+## Sign-in lockout (owner 9, Carson 2026-12-14)
+
+Repeated wrong passwords pause sign-in for that email, or for that address, for a short time that doubles with each new lock up to a cap. A right password resets the counts. Better Auth's own rate limit stays as it is.
+
+| ID | Constant | Value | Status | Signs | Source |
+|---|---|---|---|---|---|
+| LCK-1 | Failed sign-ins before an email is locked | 5 straight wrong passwords for one email (counted for an unknown email too) | Provisional: recommended default, Carson may change it | Carson | Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md) |
+| LCK-2 | Failed sign-ins before an address is locked | 10 straight wrong passwords from one client address (an IPv6 address counts as its /64) | Provisional: recommended default, Carson may change it | Carson | Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md) |
+| LCK-3 | First lock | 60 seconds. Lock n lasts this times 2 to the power n-1, up to LCK-4 | Provisional: recommended default, Carson may change it | Carson | Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md) |
+| LCK-4 | Longest lock | 900 seconds (15 minutes) | Provisional: recommended default, Carson may change it | Carson | Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md) |
+| LCK-5 | Forget after | 24 hours with no failed try. After that, failures and locks start again from 0 | Provisional: recommended default, Carson may change it | Carson | Carson, 2026-12-14: build with the recommended option; he may change it later. (docs/briefs/owner9-sign-in-lockout.md) |
+
 ## Approvals (2026-11-06)
 
 These are approvals by Carson DeYoung, not constants:
@@ -246,6 +260,7 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
 - PHO-5 is written as whole seconds (900).
 - PHO-6 is a percent of the disk used, written as text (80). The test is "more than", worked out in whole bytes, so exactly 80 does not warn.
 - CNV-1 to CNV-10 are points and years written as text (the storm walk list's weights).
+- LCK-1 to LCK-5 are failures, seconds and hours written as text (the sign-in lockout's schedule).
 - PHO-2 carries its 24 hours of data loss, the figure in the table above; the Owner is warned when no backup has completed within it, plus two hours for the nightly run itself.
 
 ```json
@@ -290,7 +305,12 @@ Code reads the values below. `npm run constants` copies them into `packages/doma
   "CNV-7": { "points": "15" },
   "CNV-8": { "points": "10" },
   "CNV-9": { "floor": "55" },
-  "CNV-10": { "floor": "40" }
+  "CNV-10": { "floor": "40" },
+  "LCK-1": { "failures": "5" },
+  "LCK-2": { "failures": "10" },
+  "LCK-3": { "seconds": "60" },
+  "LCK-4": { "seconds": "900" },
+  "LCK-5": { "hours": "24" }
 }
 ```
 

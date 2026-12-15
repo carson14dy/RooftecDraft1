@@ -8,6 +8,7 @@ import type pg from "pg";
 import type { Level } from "@rooftec/domain";
 import type { Actor, Role } from "./authorize";
 import { withTenant } from "./db";
+import { accountKey, clearKeys, confirmFailure, lockKeys, normalizedEmail, releaseTry, reserveTry, type Reservation, SIGN_IN_LOCKED_MESSAGE } from "./sign-in-lock";
 
 /**
  * Authentication (G11, permissions.md): invite-only email and password through Better Auth, with
@@ -50,6 +51,9 @@ export function checkedName(raw: unknown): { name: string } | { message: string 
 /** Name and password changes are audited with no password material: who, which person's record, and the name before and after. */
 type ProfileChange = { userId: string; companyId: string; oldName: string };
 const profileChanges = new WeakMap<object, ProfileChange>();
+
+/** The account whose set-password token a /reset-password request carries, read before the token is used up. */
+const resetAccounts = new WeakMap<object, string>();
 
 export function authOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): AuthOptions {
   const baseURL = env.BETTER_AUTH_URL ?? `http://localhost:${env.PORT ?? "3000"}`;
@@ -109,8 +113,33 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
     // Behind Caddy the client's address arrives in X-Forwarded-For; sign-in rate limits key on it.
     advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"] } },
     hooks: {
-      // Settings, Your profile: remember who is changing what before the change, then write the audit row once it succeeded.
+      // Sign-in lockout (owner 9) comes first and does not depend on auditPool. Then Settings, Your profile: remember who is changing what
+      // before the change, then write the audit row once it succeeded.
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-in/email") {
+          // The try is counted before the password is looked at (reserveTry), so parallel wrong passwords cannot all be verified. A locked
+          // email or address refuses it first, a right password included. The reservation rides to the after hook in the request context.
+          const got = await reserveTry(db, lockKeys((ctx.body as { email?: unknown } | undefined)?.email, ctx.request?.headers ?? ctx.headers));
+          if (got.refused) throw new APIError("TOO_MANY_REQUESTS", { code: "SIGN_IN_LOCKED", message: SIGN_IN_LOCKED_MESSAGE, retryAfterSeconds: got.wait }, { "Retry-After": String(got.wait) });
+          return { context: { signInReservation: got.reservation } };
+        }
+        if (ctx.path === "/reset-password" && ctx.request) {
+          // Never refused. A new password clears the lock of its own account, so the token is read now, before it is used up.
+          const token = (ctx.body as { token?: unknown } | undefined)?.token ?? ctx.query?.token;
+          if (typeof token === "string") {
+            // A failed lookup must not break the reset: it only means the lock is not cleared. The token and body are never logged.
+            try {
+              const { rows } = await db.query<{ email: string }>(
+                `select u."email" from auth_verification v join auth_user u on u."id" = v."value" where v."identifier" = $1`,
+                [`reset-password:${token}`],
+              );
+              if (rows[0]) resetAccounts.set(ctx.request, rows[0].email);
+            } catch (error) {
+              console.error(`reset-password: the sign-in lock lookup failed, the reset goes on: ${(error as Error).message}`);
+            }
+          }
+          return;
+        }
         if (!options.auditPool || (ctx.path !== "/update-user" && ctx.path !== "/change-password") || !ctx.request) return;
         const found = await getSessionFromCtx(ctx).catch(() => null);
         const companyId = (found?.session as { activeCompanyId?: string | null } | undefined)?.activeCompanyId;
@@ -123,6 +152,41 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
         profileChanges.set(ctx.request, { userId: found.user.id, companyId, oldName: found.user.name });
       }),
       after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-in/email") {
+          const reservation = (ctx as { signInReservation?: Reservation }).signInReservation;
+          if (!reservation) return;
+          const returned = ctx.context.returned;
+          // The answer is already decided: a lock-store error here is logged and never turns it into a 500 (a right password has its session).
+          try {
+            if (isAPIError(returned)) {
+              // Only the wrong-password answer keeps its count (and audits a lock it started). A 403 OWNER_ONLY, a 400, a 5xx and a 429 from
+              // Better Auth's own limit give the reservation back.
+              const code = (returned.body as { code?: unknown } | undefined)?.code;
+              if (returned.statusCode === 401 && code === "INVALID_EMAIL_OR_PASSWORD") await confirmFailure(db, reservation);
+              else await releaseTry(db, reservation);
+            } else if (returned instanceof Error) {
+              await releaseTry(db, reservation);
+            } else {
+              // The password was right (a two-factor redirect included): the counts start again, a lock this try started included.
+              await clearKeys(db, reservation.keys);
+            }
+          } catch (error) {
+            console.error(`sign-in: the sign-in lock was not updated after the answer, the answer stands: ${(error as Error).message}`);
+          }
+          return;
+        }
+        if (ctx.path === "/reset-password" && ctx.request) {
+          const email = resetAccounts.get(ctx.request);
+          if (email && !isAPIError(ctx.context.returned) && !(ctx.context.returned instanceof Error)) {
+            // The password is already changed: a failed clear leaves the lock for the Owner's clear, and never turns the answer into an error.
+            try {
+              await clearKeys(db, [{ key: accountKey(email), kind: "account", email: normalizedEmail(email) }]);
+            } catch (error) {
+              console.error(`reset-password: the sign-in lock was not cleared, the reset stands: ${(error as Error).message}`);
+            }
+          }
+          return;
+        }
         if (!options.auditPool || (ctx.path !== "/update-user" && ctx.path !== "/change-password") || !ctx.request) return;
         const who = profileChanges.get(ctx.request);
         if (!who || isAPIError(ctx.context.returned) || ctx.context.returned instanceof Error) return;
@@ -177,6 +241,9 @@ export function createAuth(db: pg.Pool, options: AuthOptions) {
 export type Auth = ReturnType<typeof createAuth>;
 
 const signInPools = new WeakMap<object, pg.Pool>();
+
+/** The sign-in pool this Auth was built on (rooftec_auth in the server): the sign-in lock table is read and cleared through it. */
+export const signInPoolOf = (auth: Auth): pg.Pool | undefined => signInPools.get(auth);
 const ownerOnlyModes = new WeakMap<object, boolean>();
 
 /** True when this Auth was built in owner-only mode. */

@@ -14,6 +14,7 @@ export type SignInResult =
   | { kind: "wrong" }
   | { kind: "ended" }
   | { kind: "limited" }
+  | { kind: "locked" }
   | { kind: "unavailable" };
 
 export type SetPasswordResult = { kind: "ok"; go: string } | { kind: "used-or-expired" } | { kind: "unavailable" };
@@ -52,6 +53,8 @@ export const WORDS = {
   need: "Enter your email and password.",
   wrong: "That email and password do not match a member.",
   limited: "Too many tries. Wait a few seconds.",
+  // The same sentence as the server's SIGN_IN_LOCKED message (server/sign-in-lock.ts).
+  locked: "Too many tries. Sign-in is paused for a few minutes. Try again later.",
   unavailable: "Sign in is not available right now. Try again in a minute.",
   saveUnavailable: "The password was not saved. Try again in a minute.",
   short: "Use 8 or more characters.",
@@ -202,9 +205,9 @@ export class SignInController {
       this.o.env.view("ended");
       return;
     }
-    if (r.kind === "limited") {
+    if (r.kind === "limited" || r.kind === "locked") {
       this.set({ busy: false, lock: true });
-      this.fail(WORDS.limited);
+      this.fail(r.kind === "locked" ? WORDS.locked : WORDS.limited);
       if (this.lockTimer) clearTimeout(this.lockTimer);
       this.lockTimer = setTimeout(() => this.set({ lock: false, err: "" }), HOLD_MS);
       return;

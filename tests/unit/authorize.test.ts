@@ -206,6 +206,17 @@ describe("authorize(): the Roof Layer Studio intake action", () => {
   });
 });
 
+describe("authorize(): the sign-in locks action (owner 9)", () => {
+  it("signin.locks: the Owner or an Admin only, whatever is stored or granted", () => {
+    const roles = ["owner_admin", "project_manager", "estimator", "general_contractor", "crew"] as const;
+    expect(roles.filter((r) => can(actor(r), "signin.locks"))).toEqual(["owner_admin"]);
+    for (const r of ["project_manager", "estimator", "general_contractor", "crew"] as const) {
+      const granted: Actor = { ...actor(r, { internalCostGrant: true, readinessGrant: true, historyConfirmGrant: true }), stored: { roleChanges: { tools: "full" }, added: { tools: "full" } } };
+      expect(can(granted, "signin.locks"), r).toBe(false);
+    }
+  });
+});
+
 describe("authorize(): A23's Activity and Website actions", () => {
   it("activity.read and website.read: every role but Crew, from the Tools area's read; Crew gets neither from a stored row; None closes both", () => {
     expect(ACTIONS.slice(-10, -8)).toEqual(A23_ACTIONS);

@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { useViewer } from "../lib/viewer";
+import { LK } from "../paper/sign-in-locks-live";
 import { TF } from "../paper/two-factor-live";
 import { SettingsPage } from "../pages/settings/SettingsPage";
 import settingsSheet from "../styles/pages/Settings.css?url";
@@ -22,9 +23,14 @@ export default function SettingsRoute() {
     <>
       <SettingsPage />
       {mayEnroll ? (
-        <p data-testid="settings-two-factor" style={{ margin: "16px 24px" }}>
-          <Link to="/account/two-factor">{TF.settingsLink}</Link>
-        </p>
+        <>
+          <p data-testid="settings-two-factor" style={{ margin: "16px 24px" }}>
+            <Link to="/account/two-factor">{TF.settingsLink}</Link>
+          </p>
+          <p data-testid="settings-sign-in-locks" style={{ margin: "16px 24px" }}>
+            <Link to="/account/sign-in-locks">{LK.settingsLink}</Link>
+          </p>
+        </>
       ) : null}
     </>
   );

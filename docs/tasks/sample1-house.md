@@ -39,6 +39,20 @@ Exit lines (rev 17): none touched. The importer is unchanged, and this adds a fi
 - **Provider wait and user wait:** not measured.
 - **Cost:** $0. Blender is free, and no paid service was used.
 
+## Part 2: the full roof replacement in photos
+
+Carson widened the task on 2026-12-15, through the coordinator session: "make it a full roof replacement" and "Take images in blender from each angle you will need". Branch `claude/sample1-phases`, stacked on pull request 275. Change note: [2026-12-15-sample1-phases.md](../changes/2026-12-15-sample1-phases.md).
+
+| Check | Result |
+|---|---|
+| Photo slots | Mapped from `packages/domain/src/photos.ts`, `inspection.ts`, `server/photos.ts` and photo-contract §7 and §7a. The app has upload stages, not named slots; the §7a groups are spec-only |
+| Preview render of the 49 phase photos at 12 samples | 7 min 31 s on 4 CPU cores, measured. Reviewing the contact sheets found the west elevation camera inside a tree canopy, faint hail bruises, a faint gutter dent, too-orange rust and two overlapping missing-shingle patches. All five are fixed |
+| Full render of all 57 photos at 48 samples | 1,568 s of render time (26 min) on 4 CPU cores, measured from the per-image times. 57 JPEGs, 2.9 MB in all; the largest is 104 KB |
+| `npx vitest run tests/unit/sample-house.test.ts tests/unit/studio-intake.test.ts` | 44 of 44 pass, including the manifest test: every stage, inspection line and finding is a real app key, and every file on disk is in the manifest |
+| `npm run typecheck`, `secrets:check`, `licenses:check` | Pass |
+| Measurements after the phase refactor | Byte-identical `sample-house.rooftec.json` and `roof-planes.json` |
+| GPU | None rented. CPU only, well under the coordinator's 2-hour limit |
+
 ## Open questions for Carson
 
 1. The bpy script carries GPL-2.0-or-later (it uses Blender's API). The licence list does not name Blender, because its check refuses any GPL entry. Should GPL developer tools that never ship get their own section in THIRD_PARTY_NOTICES.md?

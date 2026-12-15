@@ -144,9 +144,8 @@ export async function getProject(c: pg.PoolClient, id: string, actor?: Actor) {
   const { rows } = await c.query(`select ${PROJECT_COLUMNS} from project p join property pr on pr.id = p.property_id where p.id = $1`, [id]);
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
   const stepped = withStep(rows, await stepsOf(c, [id]))[0]!;
-  // The source as the company words it: the key (an added source's own, else the enum value) and its label from the list, so a rename shows on old projects.
-  const added = (await c.query<{ source_key: string }>("select source_key from project_lead_source where project_id = $1", [id])).rows[0]?.source_key;
-  const leadSourceKey = added ?? stepped.lead_source;
+  // The source as the company words it: the key is project.lead_source, its label comes from the list, so a rename shows on old projects.
+  const leadSourceKey: string = stepped.lead_source;
   const project = { ...stepped, leadSourceKey, leadSourceLabel: labelOf(await loadLeadSources(c), leadSourceKey) };
   if (!actor || !canSeeCommission(actor)) return project;
   const lead = await c.query<{ lead_type: "company" | "found" }>("select lead_type from project_lead_type where project_id = $1 order by seq desc limit 1", [id]);
@@ -213,12 +212,11 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
   const salesLanguage = b.salesLanguage === undefined ? "en" : oneOf(b, "salesLanguage", SALES_LANGUAGES);
   const workType = oneOf(b, "workType", workTypes);
   // The source is a key of the company's list (owner-finish-lead-sources). A retired one is refused for a person's new lead; the server's own
-  // creators (a filed inquiry) keep their built-in keys whether retired or not. An added source is stored as Other with its name, plus one
-  // project_lead_source row (below), so the enum and the "Other is named" check stay as they are.
+  // creators (a filed inquiry) keep their built-in keys whether retired or not. An added source is stored as its own key (custom_...) with
+  // no "other" name; the "Other is named" check applies to the built-in Other only.
   const sourceKey = typeof b.leadSource === "string" ? b.leadSource : "";
-  let leadSource: LeadSource;
+  let leadSource: string;
   let leadSourceOther: string | undefined;
-  let addedKey: string | null = null;
   if (leadSources.includes(sourceKey as LeadSource)) {
     leadSource = sourceKey as LeadSource;
     if (!internal && (await loadLeadSources(c)).find((e) => e.key === sourceKey)?.retired) throw new HttpError(400, "invalid", "That lead source is retired. Pick one that is in use.", { field: "leadSource" });
@@ -228,9 +226,8 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     const entry = isAddedLeadSourceKey(sourceKey) ? (await loadLeadSources(c)).find((e) => e.key === sourceKey) : undefined;
     if (!entry) throw new HttpError(400, "invalid", `leadSource must be one of ${leadSources.join(", ")} or a source the Owner added.`, { field: "leadSource" });
     if (entry.retired) throw new HttpError(400, "invalid", "That lead source is retired. Pick one that is in use.", { field: "leadSource" });
-    leadSource = "other";
-    leadSourceOther = entry.label;
-    addedKey = entry.key;
+    leadSource = entry.key;
+    leadSourceOther = undefined;
   }
   const accountable = typeof b.accountableUserId === "string" ? b.accountableUserId : actor.userId;
   const problems = nextActionProblems({ accountableUserId: accountable, nextAction: b.nextAction, nextActionDue: b.nextActionDue });
@@ -373,7 +370,6 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     return { created: false, reason: "open_project_exists", project: await getProject(c, open.rows[0]!.id, actor), warnings };
   }
   const projectId = inserted.rows[0].id;
-  if (addedKey) await c.query("insert into project_lead_source (company_id, project_id, source_key) values (app_company_id(), $1, $2)", [projectId, addedKey]);
   // A15b (W51): a lead a Sales person enters himself is found by him; every other lead reads as a company lead until the Owner or an Admin changes it.
   if (actor.role === "estimator") {
     await c.query(

@@ -61,6 +61,12 @@ Carson, 2026-12-14: the focus moves to Missoula, MT, with Kalispell to Hamilton 
   - **Rule:** a company with no area rows keeps the signed pack, exactly as before A60a.
   - **What stays strict:** once a company has any area (Carson's company has two), a job with no area, or with an area whose rule set is null, is held. Nothing falls back to South Dakota there.
   - **Advisor's alternative:** tag every test world with a Sioux Falls area. It is listed as an open item for Carson.
+- **One existing test file gets setup lines** (coordinator with the advisor, 2026-12-15).
+  - **Why:** `tests/integration/a15-sweeps.test.ts` gave its world a rules-unknown area for the areas sweep (A60a). Its unlocated jobs are then correctly held (409 `rule_set_unknown`), and two cases fail.
+  - **Fix:** setup lines in `fresh()` pin those jobs to SD, as an SD area would at create. No assertion or expected value changes.
+  - **Disclosure:** this is a deviation from "no existing test changes", recorded here and in the change note.
+- **The pin is read first.** A pinned `SD` key gives SD even without an area, because the pin only ever comes from an SD area at create.
+- **Execute is gated too.** A draft prepared before this change cannot start South Dakota clocks on a Montana job. Release-hold, void and cancellation are not gated.
 - **No `project.time_zone` column.** The pinned area plus A60a's zone lock already fix a job's zone, and copying the company zone at create would go stale (`t13-agreement-api.test.ts:59-71` changes it).
 
 ## Context pointers

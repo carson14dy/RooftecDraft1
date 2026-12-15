@@ -30,6 +30,17 @@ const input = (d: PageData, over: Partial<AgreementInput> = {}): AgreementInput 
 const bagOf = (p: AgreementPage, over: Partial<AgreementInput> = {}) => agreementBag(input(data(p), over));
 const flat = (b: Record<string, unknown>) => (renderToStaticMarkup(Page(b as never)) + renderToStaticMarkup(PageAfter(b as never))).replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
+const SHA = "a".repeat(64);
+const onFile = (o: Record<string, unknown> = {}) => ({
+  id: "22222222-2222-2222-2222-222222222222", versionId: "v1", versionNumber: 1, version: { id: "v1", number: 1, total: { known: true, value: "9250.00" }, validUntil: { known: true, value: "2026-12-30" } }, state: "approved", shown: "approved", revision: 4,
+  paperOfRecord: "rooftec_pdf", ownerCheck: { source: "county_record", on: "2026-12-01" }, stormAnswer: "unknown", insuranceAnswer: "unknown", warnings: [],
+  rulesPack: { version: "synthetic-1", counsel: "pending", sha256: SHA, current: true, line: "Rules pack vsynthetic-1 - pending counsel" }, timeZone: "America/Chicago", hashes: { quote: SHA, contract: SHA, notice: SHA },
+  documents: [], approved: { by: "u1", name: "Wren Tester", at: "Thu Dec 10, 4:05 pm" }, signers: [], signatures: [], oralNotice: null, executed: null, clocks: { started: false, note: "x" },
+  hold: { status: "held", reasons: ["no_executed_agreement"], reasonText: [], canOverride: false, released: null }, executeCheck: { ok: false, codes: ["signature_missing"] },
+  gate: { practice: false, reasons: [] }, notices: { kinds: [], stormBecause: "unknown" }, salesLanguage: "en", paper: [], refund: null, cancellation: null, voided: null, ...o,
+});
+const plain = (b: Record<string, unknown>) => JSON.stringify(b, (_k, v) => (typeof v === "function" ? "fn" : v));
+
 const MT = { known: false, reason: "Montana rules not set yet" };
 
 describe("the rule set is unknown", () => {
@@ -68,5 +79,35 @@ describe("the rule set is known or absent: the page is as it was", () => {
   });
   it("the file reads every rule-set sentence through t()", () => {
     expect(readFileSync("app/pages/project/agreement/rule-set.ts", "utf8")).toContain('t("This area');
+  });
+});
+
+describe("an agreement already on file is never held by an unknown rule set", () => {
+  it("a job with an agreement draws as it does today, rule set unknown or not", () => {
+    const withIt = bagOf(page({ agreement: onFile(), ruleSet: MT }));
+    const without = bagOf(page({ agreement: onFile() }));
+    expect(plain(withIt)).toBe(plain(without));
+    expect(withIt.pgPrepVoidLine).not.toMatch(/rules not set yet/);
+    expect(flat(withIt)).not.toContain("Montana rules not set yet");
+    expect(withIt).toMatchObject({ pg41On: true });
+  });
+  it("a job with no agreement is still held", () => {
+    expect(bagOf(page({ ruleSet: MT }))).toMatchObject({ pgPrepOwner: false, pgPrepVoid: true });
+  });
+  it("a job with no approved quote and no agreement shows the sentence too", () => {
+    const b = bagOf(page({ eligibleVersions: [], ruleSet: MT }));
+    expect(b).toMatchObject({ pg41Prep: true, pgPrepOwner: false, pgPrepVoid: true });
+    expect(flat(b)).toContain("Montana rules not set yet. This job's cancellation clocks read unknown");
+    expect(flat(b)).not.toContain("Prepare the agreement…");
+  });
+});
+
+describe("the job's time zone", () => {
+  it("reads today in the zone it is given, and in Chicago when it is given none", () => {
+    // The step is due Dec 20: 16:00 UTC that day is still Dec 20 in Chicago and already Dec 21 in Auckland, so the frame's due line differs.
+    const now = new Date("2026-12-20T16:00:00Z");
+    const none = plain(bagOf(page(), { now }));
+    expect(plain(bagOf(page(), { now, timeZone: "America/Chicago" }))).toBe(none);
+    expect(plain(bagOf(page(), { now, timeZone: "Pacific/Auckland" }))).not.toBe(none);
   });
 });

@@ -54,7 +54,7 @@ const FIELD_ID = (k: string): string => (k.startsWith("route:") ? "pg-f-route0" 
 
 const sizeText = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
 
-export function Agreement({ office, jobId, role }: { office: Bag; jobId: string; role: MemberRole }) {
+export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload, reloadCompany } = useAgreementData(jobId, role);
@@ -250,7 +250,7 @@ export function Agreement({ office, jobId, role }: { office: Bag; jobId: string;
     [navigate, reload, send, say, quick, step],
   );
 
-  const v = useMemo(() => agreementBag({ jobId, role, data, now, ui, act, online, office, shown }), [jobId, role, data, now, ui, act, online, office, shown]);
+  const v = useMemo(() => agreementBag({ jobId, role, timeZone, data, now, ui, act, online, office, shown }), [jobId, role, timeZone, data, now, ui, act, online, office, shown]);
 
   // A sheet is modal: Tab stays inside, the page behind is inert, Escape closes it and focus goes back to the control that opened it.
   const sheet = ui.sheet;

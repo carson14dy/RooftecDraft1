@@ -39,6 +39,8 @@ export interface AgreementInput {
   act: Actions;
   /** Whether the browser says it is online (false: a sheet's Save is held and says why). */
   online?: boolean;
+  /** The job's time zone (A60c); the sample build gives none and the page reads in its own literal. */
+  timeZone?: string;
   /** The shell's own values (sh* keys). */
   office?: Bag;
   /** What a hand-off returned, by delivery: the composed message shows once, while the delivery waits for its confirmation (kept by the page, never stored). */
@@ -173,7 +175,7 @@ function loaded(i: AgreementInput, head: Exclude<PageData["head"], string>, page
   const mayOpen = (k: string): boolean => (levels ? (levels[k] ?? "full") !== "none" : true);
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   const retired = head.status === "retired";
-  const today = i.now ? todayIn(i.now, "America/Chicago") : null;
+  const today = i.now ? todayIn(i.now, i.timeZone ?? "America/Chicago") : null;
   const frame = frameValues({
     jobId, jobNumber: head.jobNumber, address,
     sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
@@ -279,8 +281,9 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     storm: opts("storm", ANSWERS), ins: opts("ins", ANSWERS),
   };
 
-  // A60c: the job's rule set is unknown: its reason in words, no Prepare, and the legal clocks read unknown (nothing is guessed from South Dakota).
-  const ruleHeld = ruleSetHeld(page);
+  // A60c: the job's rule set is unknown: its reason in words, no Prepare, and the legal clocks read unknown (nothing is guessed from South Dakota). Only a job with no agreement on file is held:
+  // one already on file draws as it does (the server refuses its execution with 409 rule_set_unknown, said in the sheet like any refusal).
+  const ruleHeld = !a ? ruleSetHeld(page) : null;
   const heldKeys: Bag = ruleHeld === null ? {} : {
     pgPrepOwner: false, pgPrepVoid: true, pgPrepVoidLine: ruleHeld,
     pgXClkOn: true, pgXClk: [{ k: t("Cancellation windows"), v: t("unknown"), btn: false, go: noop, aria: "" }], pgXClkNote: false,

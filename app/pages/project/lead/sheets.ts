@@ -8,6 +8,7 @@
 //     know" are not kept: the sheet says so.
 // Held: the visit kind, the lead source, the roof history entry and the address (their sheets are drawn by the board; nothing here opens them).
 import type { Bag } from "../../../ui/runtime";
+import { kitLive } from "../../../shell/kit-text";
 import type { AppointmentV, LeadHead, PointV } from "./bag";
 import { stamp } from "./bag";
 import { t, tp } from "./words";
@@ -176,7 +177,7 @@ export function sheetBag(i: SheetIn): Bag {
   return {
     shp: { PGCONF: pop === "PG-CONF", PGCONS: pop === "PG-CONS", PGLF: pop === "PG-LF", PGLANG: pop === "PG-LANG" },
     shCloseBtn: i.close, shScrim: i.close, kitAnch: s.anchor,
-    kitStale: !!s.stale, pgStaleText: staleText(s.stale, i.zone), pgStaleReload: i.reload, kitStaleKeep: i.keep,
+    ...kitLive(null, staleText(s.stale, i.zone)), kitStale: !!s.stale, pgStaleText: staleText(s.stale, i.zone), pgStaleReload: i.reload, kitStaleKeep: i.keep,
     pgF: Object.fromEntries(FIELDS.map((k) => [k, F[k] ?? ""])), pgErr: s.E, pgBadA: Object.fromEntries(FIELDS.map((k) => [k, s.E[k] ? "true" : "false"])),
     pgIn: Object.fromEntries(FIELDS.map((k) => [k, inF(k)])),
     pgMsg: s.msg, pgMsgOn: !!s.msg, pgSaveOff: offline || s.busy,

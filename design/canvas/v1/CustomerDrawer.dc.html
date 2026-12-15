@@ -1608,12 +1608,12 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <dl class="kit-dl"><div><dt>Code</dt><dd class="sv-num">{{kitK1.id}}</dd></div><div><dt>Status</dt><dd>{{kitK1.status}}</dd></div><div><dt>Who sets it</dt><dd>{{kitK1.who}}</dd></div></dl>
 <h3 class="kit-h3">What it holds back here</h3><p class="kit-p">{{kitK1.holds}}</p>
 <sc-if value="{{kitK1.owner}}" hint-placeholder-val="{{true}}"><a class="kit-act sv-f" href="{{kitK1.href}}">Open in Settings</a></sc-if>
-<sc-if value="{{kitNotOwner}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Carson sets this.</p></sc-if>
+<sc-if value="{{kitNotOwner}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{kitTx.setsThis}}</p></sc-if>
 </div></sc-if>
 <sc-if value="{{kitSheetK}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div id="kit-k-{{kitSheetId}}" class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="kit-sheet-k-h" style="{{kitSheetW}}" data-sh-pop="{{kitSheetId}}">
 <div class="sh-dlgh"><h2 id="kit-sheet-k-h" tabindex="-1">{{kitSheetTitle}}</h2><button type="button" class="sh-x sv-f" aria-label="{{kitCloseAria}}" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{kitStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{kitStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{kitStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 <sc-if value="{{kitMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{kitMsg}}</p></sc-if>
 
 <sc-if value="{{kitOn.K6}}" hint-placeholder-val="{{false}}">
@@ -1646,7 +1646,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitS31.shut}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-stopline">{{kitS31.shut}}</p><div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Close</button></div></sc-if>
 <sc-if value="{{kitS31.open}}" hint-placeholder-val="{{true}}">
 <sc-for list="{{kitS31.rows}}" as="c" hint-placeholder-count="2"><div class="kit-fixed"><span>{{c.name}}</span><b>Phone {{c.phone}} · email {{c.email}}</b><span class="kit-muted">Consent: {{c.consent}}</span></div></sc-for>
-<label class="sv-lab">The link works until the end of<input id="kit-f-until" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="For example, Nov 30, 2026" value="{{kitF.until}}" aria-invalid="{{kitBad.until}}" aria-describedby="kit-e-until" onChange="{{kitIn.until}}"></label>
+<label class="sv-lab">The link works until the end of<input id="kit-f-until" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.untilEg}}" value="{{kitF.until}}" aria-invalid="{{kitBad.until}}" aria-describedby="kit-e-until" onChange="{{kitIn.until}}"></label>
 <sc-if value="{{kitErr.until}}" hint-placeholder-val="{{false}}"><p id="kit-e-until" class="sv-err">{{kitErr.until}}</p></sc-if>
 <section class="kit-check" aria-labelledby="kit-chk-h"><h3 id="kit-chk-h" class="kit-h3">Before it goes</h3><ul><sc-for list="{{kitS31.checks}}" as="l" hint-placeholder-count="3"><li class="kit-cl"><sc-if value="{{l.ok}}" hint-placeholder-val="{{true}}"><svg class="kit-ok" width="16" height="16" aria-hidden="true"><use href="#kitg-tick"></use></svg><span class="sv-vh">Ready: </span></sc-if><sc-if value="{{l.bad}}" hint-placeholder-val="{{false}}"><svg class="kit-no" width="16" height="16" aria-hidden="true"><use href="#kitg-stop"></use></svg><span class="sv-vh">Stops: </span></sc-if><span>{{l.t}}</span></li></sc-for></ul></section>
 <sc-for list="{{kitS31.whys}}" as="w" hint-placeholder-count="0"><p class="kit-p kit-muted">{{w.t}}</p></sc-for>
@@ -1672,7 +1672,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitS30.step2}}" hint-placeholder-val="{{false}}">
 <p class="kit-p">The message is ready in your app. Once it has gone, record what happened. It is never sent twice.</p>
 <div class="kit-row"><button type="button" class="sv-btn sv-pri sv-f" disabled="{{kitBusy}}" onClick="{{kitS30Sent}}">Mark sent now</button><button type="button" class="sv-btn sv-f" aria-expanded="{{kitS30.earlierOn}}" onClick="{{kitS30Mode.earlier}}">It was sent earlier</button><button type="button" class="sv-btn sv-f" aria-expanded="{{kitS30.whyOn}}" onClick="{{kitS30Mode.why}}">It was not sent</button></div>
-<sc-if value="{{kitS30.earlierOn}}" hint-placeholder-val="{{false}}"><label class="sv-lab">When it was sent, Central<input id="kit-f-earlier" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Fri 4:30 pm" value="{{kitF.earlier}}" aria-invalid="{{kitBad.earlier}}" onChange="{{kitIn.earlier}}"></label><sc-if value="{{kitErr.earlier}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.earlier}}</p></sc-if><div class="sh-acts"><button type="button" class="sv-btn sv-pri sv-f" disabled="{{kitBusy}}" onClick="{{kitS30Earlier}}">Record the time</button></div></sc-if>
+<sc-if value="{{kitS30.earlierOn}}" hint-placeholder-val="{{false}}"><label class="sv-lab">When it was sent, Central<input id="kit-f-earlier" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.earlier}}" value="{{kitF.earlier}}" aria-invalid="{{kitBad.earlier}}" onChange="{{kitIn.earlier}}"></label><sc-if value="{{kitErr.earlier}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.earlier}}</p></sc-if><div class="sh-acts"><button type="button" class="sv-btn sv-pri sv-f" disabled="{{kitBusy}}" onClick="{{kitS30Earlier}}">Record the time</button></div></sc-if>
 <sc-if value="{{kitS30.whyOn}}" hint-placeholder-val="{{false}}"><label class="sv-lab">What happened<input id="kit-f-why" class="sv-fld sv-f" type="text" autocomplete="off" value="{{kitF.why}}" aria-invalid="{{kitBad.why}}" onChange="{{kitIn.why}}"></label><sc-if value="{{kitErr.why}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.why}}</p></sc-if><div class="sh-acts"><button type="button" class="sv-btn sv-pri sv-f" disabled="{{kitBusy}}" onClick="{{kitS30Failed}}">Record it was not sent</button></div></sc-if>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Close and confirm later</button></div>
 </sc-if>
@@ -1686,7 +1686,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <dl class="kit-dl"><div><dt>Starts</dt><dd>{{kitCk.start}}</dd></div><div><dt>Ends</dt><dd>{{kitCk.end}}</dd></div><div><dt>Days counted</dt><dd>{{kitCk.counted}}</dd></div><div><dt>Not counted</dt><dd>{{kitCk.skipped}}</dd></div></dl>
 <sc-if value="{{kitCk.hasHold}}" hint-placeholder-val="{{false}}"><p class="kit-p">Release: <button type="button" class="{{kitChips.CLK6.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.CLK6.aria}}" onClick="{{kitChips.CLK6.open}}">{{kitChips.CLK6.label}}</button></p></sc-if>
 <sc-if value="{{kitCk.refund}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{kitCk.refund}}</p></sc-if>
-<p class="kit-p kit-muted">Rules pack 0.1 · holiday table 2026 to 2028 · Times are Central.</p>
+<p class="kit-p kit-muted">{{kitTx.rulesNote}}</p>
 <p class="kit-p">Counsel: <button type="button" class="{{kitChips.SIGNOFF.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.SIGNOFF.aria}}" onClick="{{kitChips.SIGNOFF.open}}">unknown · Counsel sign-off · counsel</button></p>
 </div></sc-if>
 <sc-if value="{{kitOn.P70}}" hint-placeholder-val="{{false}}"><div id="kit-p70" class="sv-pm sh-pop sh-anch kit-pop" role="dialog" aria-labelledby="kit-p70-h" tabindex="-1" style="{{kitAnch}}" data-sh-pop="P-70">
@@ -1695,7 +1695,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <p class="kit-p"><b>{{kitLn.math}}</b></p>
 <sc-if value="{{kitLn.days}}" hint-placeholder-val="{{true}}"><p class="kit-p kit-muted">{{kitLn.days}}</p></sc-if>
 <p class="kit-p"><button type="button" class="{{kitChips.CLK9.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.CLK9.aria}}" onClick="{{kitChips.CLK9.open}}">{{kitChips.CLK9.label}}</button></p>
-<sc-if value="{{kitLn.owner}}" hint-placeholder-val="{{true}}"><a class="kit-act sv-f" href="Settings.dc.html#set-CLK-9">Open in Settings</a></sc-if><sc-if value="{{kitLn.notOwner}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Carson sets this.</p></sc-if>
+<sc-if value="{{kitLn.owner}}" hint-placeholder-val="{{true}}"><a class="kit-act sv-f" href="Settings.dc.html#set-CLK-9">Open in Settings</a></sc-if><sc-if value="{{kitLn.notOwner}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{kitTx.setsThis}}</p></sc-if>
 </div></sc-if>
 <sc-if value="{{kitOn.P101}}" hint-placeholder-val="{{false}}"><aside id="kit-p101" class="kit-drawer" role="dialog" aria-labelledby="kit-p101-h" tabindex="-1" data-sh-pop="P-101">
 <div class="sh-ph"><h2 id="kit-p101-h">Building from the public index</h2><button type="button" class="sh-x sv-f" aria-label="Close the building" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
@@ -1714,7 +1714,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitBd.held}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-stopline">{{kitBd.heldLine}}</p></sc-if>
 <sc-if value="{{kitBd.tilesOn}}" hint-placeholder-val="{{true}}"><div class="kit-tiles6" role="group" aria-label="Door result"><sc-for list="{{kitBd.tiles}}" as="t" hint-placeholder-count="6"><button type="button" id="{{t.id}}" class="kit-tile6 sv-f" aria-pressed="{{t.pressed}}" aria-haspopup="{{t.popup}}" disabled="{{t.off}}" onClick="{{t.go}}"><span class="{{t.dot}}" aria-hidden="true"></span>{{t.label}}</button></sc-for></div>
 <sc-for list="{{kitBd.why}}" as="w" hint-placeholder-count="0"><p class="kit-p kit-muted">{{w.t}}</p></sc-for></sc-if>
-<sc-if value="{{kitBd.back}}" hint-placeholder-val="{{false}}"><label class="sv-lab">Come back on (optional)<input id="kit-f-back" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Mon Nov 16" value="{{kitF.back}}" aria-invalid="{{kitBad.back}}" onChange="{{kitIn.back}}"></label>
+<sc-if value="{{kitBd.back}}" hint-placeholder-val="{{false}}"><label class="sv-lab">Come back on (optional)<input id="kit-f-back" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.back}}" value="{{kitF.back}}" aria-invalid="{{kitBad.back}}" onChange="{{kitIn.back}}"></label>
 <sc-if value="{{kitErr.back}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.back}}</p></sc-if><div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{kitBdBack}}">Save the date</button></div></sc-if>
 <sc-if value="{{kitBd.write}}" hint-placeholder-val="{{true}}"><label class="sv-lab">Note<textarea id="kit-f-note" class="sv-fld sv-f kit-ta" value="{{kitF.note}}" aria-invalid="{{kitBad.note}}" aria-describedby="kit-bd-nh" onChange="{{kitIn.note}}"></textarea></label>
 <p id="kit-bd-nh" class="kit-p kit-muted">No names, phones or emails.</p>
@@ -1733,17 +1733,17 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="kit-form">
 <label class="sv-lab">Next action<input id="kit-f-next" class="sv-fld sv-f" type="text" autocomplete="off" value="{{kitF.next}}" aria-invalid="{{kitBad.next}}" onChange="{{kitIn.next}}"></label>
 <sc-if value="{{kitErr.next}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.next}}</p></sc-if>
-<label class="sv-lab">Due<input id="kit-f-due" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Mon Nov 16" value="{{kitF.due}}" aria-invalid="{{kitBad.due}}" onChange="{{kitIn.due}}"></label>
+<label class="sv-lab">Due<input id="kit-f-due" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.due}}" value="{{kitF.due}}" aria-invalid="{{kitBad.due}}" onChange="{{kitIn.due}}"></label>
 <sc-if value="{{kitErr.due}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.due}}</p></sc-if>
 <sc-if value="{{kitN.canWho}}" hint-placeholder-val="{{true}}"><label class="sv-lab">Accountable<select id="kit-f-who" class="sv-fld sv-f" value="{{kitF.who}}" onChange="{{kitIn.who}}"><sc-for list="{{kitPeople}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></label></sc-if>
-<sc-if value="{{kitN.whoLock}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Carson changes who is accountable.</p></sc-if>
+<sc-if value="{{kitN.whoLock}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{kitTx.accountable}}</p></sc-if>
 </div>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Cancel</button><button type="button" class="sv-btn sv-pri sv-f" onClick="{{kitNSave}}">{{kitN.label}}</button></div>
 </div></sc-if>
 <sc-if value="{{kitSheetS}}" hint-placeholder-val="{{false}}"><div class="sh-modal"><div class="sh-scrim" aria-hidden="true" onClick="{{shScrim}}"></div>
 <div id="kit-s-{{kitSheetId}}" class="sh-dlg kit-dlg" role="dialog" aria-modal="true" aria-labelledby="kit-sheet-s-h" style="{{kitSheetW}}" data-sh-pop="{{kitSheetId}}">
 <div class="sh-dlgh"><h2 id="kit-sheet-s-h" tabindex="-1">{{kitSheetTitle}}</h2><button type="button" class="sh-x sv-f" aria-label="{{kitCloseAria}}" onClick="{{shCloseBtn}}"><svg width="14" height="14" aria-hidden="true"><use href="#kitg-x"></use></svg></button></div>
-<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>This changed since you opened it. Carson DeYoung edited it at 10:09 am.</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{kitStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
+<sc-if value="{{kitStale}}" hint-placeholder-val="{{false}}"><div class="kit-alert" role="alert"><p>{{kitStaleLine}}</p><div class="kit-row"><button type="button" id="kit-stale-reload" class="kit-act sv-f" onClick="{{kitStaleReload}}">Reload latest</button><button type="button" class="kit-act sv-f" onClick="{{kitStaleKeep}}">Keep my text</button></div></div></sc-if>
 
 <sc-if value="{{kitOn.P15}}" hint-placeholder-val="{{false}}">
 <fieldset class="kit-fs"><legend><span class="kit-n">1</span>Where</legend>
@@ -1782,7 +1782,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitL.stormDay}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Storm day: {{kitL.stormDay}}, set from the map.</p></sc-if>
 <label class="sv-lab">Sales language<select id="kit-f-salesLanguage" class="sv-fld sv-f" value="{{kitF.salesLanguage}}" onChange="{{kitIn.salesLanguage}}"><sc-for list="{{kitL.langs}}" as="o" hint-placeholder-count="2"><option value="{{o.v}}">{{o.v}}</option></sc-for></select></label>
 <sc-if value="{{kitL.otherOn}}" hint-placeholder-val="{{false}}"><label class="sv-lab">Name the source<input id="kit-f-sourceOther" class="sv-fld sv-f" type="text" autocomplete="off" value="{{kitF.sourceOther}}" aria-invalid="{{kitBad.sourceOther}}" onChange="{{kitIn.sourceOther}}"></label><sc-if value="{{kitErr.sourceOther}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.sourceOther}}</p></sc-if></sc-if>
-<sc-if value="{{kitL.tarp}}" hint-placeholder-val="{{false}}"><p class="kit-p">Standing price: <button type="button" class="{{kitChips.TARP.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.TARP.aria}}" onClick="{{kitChips.TARP.open}}">unknown · Carson</button> It still saves.</p></sc-if>
+<sc-if value="{{kitL.tarp}}" hint-placeholder-val="{{false}}"><p class="kit-p">Standing price: <button type="button" class="{{kitChips.TARP.cls}}" aria-haspopup="dialog" aria-label="{{kitChips.TARP.aria}}" onClick="{{kitChips.TARP.open}}">{{kitTx.tarpPrice}}</button> It still saves.</p></sc-if>
 <label class="sv-lab">Inquiry received<input id="kit-f-inquiry" class="sv-fld sv-f" type="text" autocomplete="off" value="{{kitF.inquiry}}" onChange="{{kitIn.inquiry}}"></label>
 <div class="kit-opts"><label class="kit-opt"><input type="checkbox" checked="{{kitF.repeat}}" onChange="{{kitTog.repeat}}"><span class="kit-ind is-box" aria-hidden="true"></span>This is a repeat job on the same property</label></div>
 </fieldset>
@@ -1835,9 +1835,9 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitA.schedule}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Install and delivery write Schedule entries on the job. To move them later, use Reschedule on the job.</p></sc-if>
 <label class="sv-lab">Who goes<select id="kit-f-who" class="sv-fld sv-f" value="{{kitF.who}}" onChange="{{kitIn.who}}"><sc-for list="{{kitPeople}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></label>
 <div class="kit-grid kit-grid3">
-<label class="sv-lab">Date<input id="kit-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Mon Nov 16" value="{{kitF.date}}" aria-invalid="{{kitBad.date}}" onChange="{{kitIn.date}}"></label>
-<label class="sv-lab">Start, Central<input id="kit-f-start" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="9:00 am" value="{{kitF.start}}" aria-invalid="{{kitBad.start}}" onChange="{{kitIn.start}}"></label>
-<label class="sv-lab">End (optional)<input id="kit-f-end" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="10:00 am" value="{{kitF.end}}" onChange="{{kitIn.end}}"></label>
+<label class="sv-lab">Date<input id="kit-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.date}}" value="{{kitF.date}}" aria-invalid="{{kitBad.date}}" onChange="{{kitIn.date}}"></label>
+<label class="sv-lab">Start, Central<input id="kit-f-start" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.start}}" value="{{kitF.start}}" aria-invalid="{{kitBad.start}}" onChange="{{kitIn.start}}"></label>
+<label class="sv-lab">End (optional)<input id="kit-f-end" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.end}}" value="{{kitF.end}}" onChange="{{kitIn.end}}"></label>
 </div>
 <sc-if value="{{kitErr.date}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.date}}</p></sc-if><sc-if value="{{kitErr.start}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.start}}</p></sc-if>
 <fieldset class="kit-fs"><legend>State</legend><div class="kit-opts kit-opts-row"><sc-for list="{{kitA.states}}" as="o" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div></fieldset>
@@ -1889,7 +1889,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitOn.P126}}" hint-placeholder-val="{{false}}">
 <fieldset class="kit-fs"><legend>Keep this record</legend><div class="kit-merge"><sc-for list="{{kitG.recs}}" as="r" hint-placeholder-count="2"><button type="button" class="kit-opt sv-f kit-mcard" aria-pressed="{{r.pressed}}" onClick="{{r.pick}}"><span class="kit-ind" aria-hidden="true"></span><span class="kit-mtx"><b>{{r.name}}</b><span>{{r.job}}</span><span>{{r.phone}} · {{r.email}}</span></span></button></sc-for></div></fieldset>
 <p class="kit-p">Both sets of history are kept. A merge can be undone.</p>
-<sc-if value="{{kitG.noMerge}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">Carson merges records.</p></sc-if>
+<sc-if value="{{kitG.noMerge}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-muted">{{kitTx.mergeWho}}</p></sc-if>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Cancel</button><sc-if value="{{kitG.canMerge}}" hint-placeholder-val="{{true}}"><button type="button" class="sv-btn sv-pri sv-f" disabled="{{kitBusy}}" onClick="{{kitGSave}}">{{kitG.label}}</button></sc-if></div>
 </sc-if>
 
@@ -1908,7 +1908,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitG2.step2}}" hint-placeholder-val="{{false}}">
 <div class="sv-lab"><span>Shown once</span><div class="kit-msgbox">{{kitF.text}}</div></div>
 <div class="kit-row"><button type="button" class="sv-btn sv-f" onClick="{{kitG2Open}}">{{kitG2.openLabel}}</button><button type="button" class="sv-btn sv-f" onClick="{{kitG2Copy}}">{{kitG2.copyLabel}}</button></div>
-<sc-if value="{{kitG2.handed}}" hint-placeholder-val="{{false}}"><p class="kit-p" role="status">Handed 10:14 am, awaiting confirmation.</p></sc-if>
+<sc-if value="{{kitG2.handed}}" hint-placeholder-val="{{false}}"><p class="kit-p" role="status">{{kitTx.handed}}</p></sc-if>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Close and confirm later</button><button type="button" class="sv-btn sv-pri sv-f" disabled="{{kitBusy}}" onClick="{{kitG2Sent}}">Mark sent</button></div>
 </sc-if>
 </sc-if>
@@ -1932,7 +1932,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitAp.on}}" hint-placeholder-val="{{false}}">
 <dl class="kit-dl"><div><dt>Version</dt><dd>{{kitAp.version}}</dd></div><div><dt>{{kitAp.totalLabel}}</dt><dd>{{kitAp.total}}</dd></div><sc-if value="{{kitAp.isCo}}" hint-placeholder-val="{{false}}"><div><dt>Contract after</dt><dd>{{kitAp.after}}</dd></div></sc-if></dl>
 <sc-if value="{{kitAp.unknown}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-stopline">An unknown total is never approved.</p></sc-if>
-<label class="sv-lab">{{kitAp.untilLabel}}<input id="kit-f-until" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Nov 30, 2026" value="{{kitF.until}}" aria-invalid="{{kitBad.until}}" aria-describedby="kit-ap-h" onChange="{{kitIn.until}}"></label>
+<label class="sv-lab">{{kitAp.untilLabel}}<input id="kit-f-until" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.until}}" value="{{kitF.until}}" aria-invalid="{{kitBad.until}}" aria-describedby="kit-ap-h" onChange="{{kitIn.until}}"></label>
 <p id="kit-ap-h" class="kit-p kit-muted">{{kitAp.untilHelp}}</p>
 <sc-if value="{{kitErr.until}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.until}}</p></sc-if>
 <section class="kit-check" aria-labelledby="kit-ap-chg"><h3 id="kit-ap-chg" class="kit-h3">Prices changed from the default</h3>
@@ -1959,7 +1959,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 
 <sc-if value="{{kitOn.P68}}" hint-placeholder-val="{{false}}">
 <sc-if value="{{kitWd.fix}}" hint-placeholder-val="{{false}}"><div class="kit-fixed"><span>Correcting</span><b>{{kitWd.old}}</b></div><p class="kit-p kit-muted">The old row stays, struck, beside the correction.</p></sc-if>
-<label class="sv-lab">Work day<input id="kit-f-day" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Thu Nov 12" value="{{kitF.day}}" aria-invalid="{{kitBad.day}}" onChange="{{kitIn.day}}"></label><sc-if value="{{kitErr.day}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.day}}</p></sc-if>
+<label class="sv-lab">Work day<input id="kit-f-day" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.day}}" value="{{kitF.day}}" aria-invalid="{{kitBad.day}}" onChange="{{kitIn.day}}"></label><sc-if value="{{kitErr.day}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.day}}</p></sc-if>
 <label class="sv-lab">Note<textarea id="kit-f-note" class="sv-fld sv-f kit-ta" value="{{kitF.note}}" onChange="{{kitIn.note}}"></textarea></label>
 <p class="kit-p kit-muted">Count the contractor’s own days on the roof, never crew rows. {{kitWd.now}}</p>
 <p class="kit-p kit-muted">This is recorded and cannot be edited later. A correction is a new entry.</p>
@@ -1998,15 +1998,15 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 
 <sc-if value="{{kitOn.P76}}" hint-placeholder-val="{{false}}">
 <div class="kit-fixed"><span>Now</span><b>{{kitRs.now}}</b></div>
-<div class="kit-grid"><label class="sv-lab">{{kitRs.firstLabel}}<input id="kit-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Thu Nov 19" value="{{kitF.date}}" aria-invalid="{{kitBad.date}}" onChange="{{kitIn.date}}"></label>
-<sc-if value="{{kitRs.apart}}" hint-placeholder-val="{{false}}"><label class="sv-lab">New delivery date<input id="kit-f-ddate" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Thu Nov 19" value="{{kitF.ddate}}" aria-invalid="{{kitBad.ddate}}" onChange="{{kitIn.ddate}}"></label></sc-if></div>
+<div class="kit-grid"><label class="sv-lab">{{kitRs.firstLabel}}<input id="kit-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.date}}" value="{{kitF.date}}" aria-invalid="{{kitBad.date}}" onChange="{{kitIn.date}}"></label>
+<sc-if value="{{kitRs.apart}}" hint-placeholder-val="{{false}}"><label class="sv-lab">New delivery date<input id="kit-f-ddate" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.ddate}}" value="{{kitF.ddate}}" aria-invalid="{{kitBad.ddate}}" onChange="{{kitIn.ddate}}"></label></sc-if></div>
 <sc-if value="{{kitErr.date}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.date}}</p></sc-if><sc-if value="{{kitErr.ddate}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.ddate}}</p></sc-if>
 <sc-if value="{{kitRs.clash}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-notice" role="status">{{kitRs.clash}}</p></sc-if>
 <sc-if value="{{kitRs.both}}" hint-placeholder-val="{{true}}"><div class="kit-opts"><label class="kit-opt"><input type="checkbox" checked="{{kitF.together}}" onChange="{{kitTog.together}}"><span class="kit-ind is-box" aria-hidden="true"></span>Move the delivery with the install</label></div></sc-if>
 <fieldset class="kit-fs"><legend>Reason</legend><div class="kit-opts kit-opts-row"><sc-for list="{{kitRs.reasons}}" as="o" hint-placeholder-count="4"><button type="button" class="kit-opt sv-f" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}"><span class="kit-ind" aria-hidden="true"></span>{{o.label}}</button></sc-for></div>
 <sc-if value="{{kitErr.reason}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.reason}}</p></sc-if></fieldset>
 <label class="sv-lab">Note<textarea id="kit-f-note" class="sv-fld sv-f kit-ta" value="{{kitF.note}}" onChange="{{kitIn.note}}"></textarea></label>
-<section class="kit-check" aria-labelledby="kit-rs-h"><h3 id="kit-rs-h" class="kit-h3">This clears</h3><ul><li class="kit-cl"><span>Schedule</span></li><li class="kit-cl"><span>Site review</span></li><li class="kit-cl"><span>Next: Carson confirms with the customer.</span></li></ul></section>
+<section class="kit-check" aria-labelledby="kit-rs-h"><h3 id="kit-rs-h" class="kit-h3">This clears</h3><ul><li class="kit-cl"><span>Schedule</span></li><li class="kit-cl"><span>Site review</span></li><li class="kit-cl"><span>{{kitTx.confirmNext}}</span></li></ul></section>
 <sc-if value="{{kitMsg}}" hint-placeholder-val="{{false}}"><p class="kit-refuse" role="alert">{{kitMsg}}</p></sc-if>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Cancel</button><button type="button" class="sv-btn sv-pri sv-f" disabled="{{kitOffHold}}" onClick="{{kitRsSave}}">{{kitRs.label}}</button><sc-if value="{{kitOffLine}}" hint-placeholder-val="{{false}}"><p class="sh-off kit-offl" role="status">{{kitOffLine}}</p></sc-if></div>
 </sc-if>
@@ -2045,7 +2045,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div class="kit-fixed"><span>Linked to</span><b>{{kitCb.job}}</b></div>
 <label class="sv-lab">What the customer reported<textarea id="kit-f-what" class="sv-fld sv-f kit-ta" value="{{kitF.what}}" aria-invalid="{{kitBad.what}}" onChange="{{kitIn.what}}"></textarea></label><sc-if value="{{kitErr.what}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.what}}</p></sc-if>
 <div class="kit-row"><button type="button" class="kit-act sv-f" onClick="{{kitPuPhoto}}">{{kitPu.photoLabel}}</button><sc-if value="{{kitF.photo}}" hint-placeholder-val="{{false}}"><span class="kit-p kit-muted" role="status">Photo · On this phone</span></sc-if></div>
-<div class="kit-grid"><label class="sv-lab">Date<input id="kit-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Tue Nov 17" value="{{kitF.date}}" aria-invalid="{{kitBad.date}}" onChange="{{kitIn.date}}"></label>
+<div class="kit-grid"><label class="sv-lab">Date<input id="kit-f-date" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.date}}" value="{{kitF.date}}" aria-invalid="{{kitBad.date}}" onChange="{{kitIn.date}}"></label>
 <label class="sv-lab">Who goes<select id="kit-f-who" class="sv-fld sv-f" value="{{kitF.who}}" onChange="{{kitIn.who}}"><sc-for list="{{kitPeople}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.label}}</option></sc-for></select></label></div>
 <sc-if value="{{kitErr.date}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.date}}</p></sc-if>
 <p class="kit-p">{{kitCb.rule}}</p>
@@ -2086,7 +2086,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <sc-if value="{{kitErr.outcome}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.outcome}}</p></sc-if></fieldset>
 <label class="sv-lab">Note<textarea id="kit-f-note" class="sv-fld sv-f kit-ta" value="{{kitF.note}}" onChange="{{kitIn.note}}"></textarea></label>
 <sc-if value="{{kitVo.needNext}}" hint-placeholder-val="{{true}}"><div class="kit-grid"><label class="sv-lab">Next action<input id="kit-f-next" class="sv-fld sv-f" type="text" autocomplete="off" value="{{kitF.next}}" aria-invalid="{{kitBad.next}}" onChange="{{kitIn.next}}"></label>
-<label class="sv-lab">Due<input id="kit-f-due" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="Mon Nov 16" value="{{kitF.due}}" aria-invalid="{{kitBad.due}}" onChange="{{kitIn.due}}"></label></div>
+<label class="sv-lab">Due<input id="kit-f-due" class="sv-fld sv-f" type="text" autocomplete="off" placeholder="{{kitPh.due}}" value="{{kitF.due}}" aria-invalid="{{kitBad.due}}" onChange="{{kitIn.due}}"></label></div>
 <sc-if value="{{kitErr.next}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.next}}</p></sc-if><sc-if value="{{kitErr.due}}" hint-placeholder-val="{{false}}"><p class="sv-err">{{kitErr.due}}</p></sc-if></sc-if>
 <sc-if value="{{kitVo.retires}}" hint-placeholder-val="{{false}}"><p class="kit-p kit-notice">This outcome retires the lead to Lost &amp; Dead. No next action is needed.</p></sc-if>
 <div class="sh-acts"><button type="button" class="sv-btn sv-f" onClick="{{shCloseBtn}}">Cancel</button><button type="button" class="sv-btn sv-pri sv-f" disabled="{{kitOffHold}}" onClick="{{kitVoSave}}">{{kitVo.label}}</button><sc-if value="{{kitOffLine}}" hint-placeholder-val="{{false}}"><p class="sh-off kit-offl" role="status">{{kitOffLine}}</p></sc-if></div>
@@ -7439,7 +7439,11 @@ const kitOn = {}; this.kitPops().forEach((id) => { kitOn[this.shK(id)] = open ==
 const kitOpenBtn = {}; this.kitPops().forEach((id) => { kitOpenBtn[this.shK(id)] = (e) => this.kitOpen(id, e); });
 const out = { kitF: F, kitIn, kitTog, kitBad: kitBadF, kitErr, kitMsg: st.kitMsg || '', kitOn, kitOpen: kitOpenBtn, kitBusy: !!st.kitBusy, kitIdle: !st.kitBusy, kitOffline: offline,
 kitStale: !!st.kitStale, kitStaleReload: () => this.setState({ kitStale: false, kitStaleOk: true, kitF: Object.assign({}, this._kitF0 || this.kitBlank()), kitE: {}, kitMsg: '', shDirty: false }),
-kitStaleKeep: () => this.setState({ kitStale: false, kitStaleOk: true }), kitNotOwner: !owner };
+kitStaleKeep: () => this.setState({ kitStale: false, kitStaleOk: true }), kitNotOwner: !owner,
+// Sample text of the design lives here, never in the markup: the live app answers these keys with real values (Owner 11).
+kitPh: { back: 'Mon Nov 16', due: 'Mon Nov 16', date: { 'P-76': 'Thu Nov 19', 'P-94': 'Tue Nov 17' }[open] || 'Mon Nov 16', start: '9:00 am', end: '10:00 am', day: 'Thu Nov 12', ddate: 'Thu Nov 19', earlier: 'Fri 4:30 pm', until: 'Nov 30, 2026', untilEg: 'For example, Nov 30, 2026' },
+kitStaleLine: 'This changed since you opened it. Carson DeYoung edited it at 10:09 am.',
+kitTx: { setsThis: 'Carson sets this.', accountable: 'Carson changes who is accountable.', tarpPrice: 'unknown · Carson', mergeWho: 'Carson merges records.', handed: 'Handed 10:14 am, awaiting confirmation.', confirmNext: 'Next: Carson confirms with the customer.', rulesNote: 'Rules pack 0.1 · holiday table 2026 to 2028 · Times are Central.' } };
 
 // K1 chips: one per setting, keyed by ID without the dash (kitChips.CLK10) or by a short name for the rows without an ID (kitChips.TARP).
 const chips = {};

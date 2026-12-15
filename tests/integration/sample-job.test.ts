@@ -69,7 +69,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
       }
     }
     for (const [method, path] of [["GET", "/api/sample-job"], ["POST", "/api/sample-job"], ["DELETE", "/api/sample-job"]] as const) expect((await api(null, method, path)).status).toBe(401);
-    expect((await api(owner(), "GET", "/api/sample-job")).body).toEqual({ present: false, projectId: null, jobNumber: null });
+    expect((await api(owner(), "GET", "/api/sample-job")).body).toEqual({ present: false, projectId: null, jobNumber: null, addressTaken: false });
     const before = await snapshot();
     const refused = await api(owner(), "POST", "/api/sample-job");
     expect(refused.status).toBe(409);
@@ -227,4 +227,78 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
       expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
     });
   });
+
+  it("keeps a real file that shares the sample photo's bytes, whichever table names it", async () => {
+    expect((await api(owner(), "POST", "/api/sample-job")).status).toBe(201);
+    const sample = await sampleProject();
+    const photo = (await q("select blob_key, sha256 from photo where project_id = $1", [sample.id]))[0] as { blob_key: string; sha256: string };
+    expect(existsSync(join(w.blobDir, photo.blob_key))).toBe(true);
+    // A real job_document on a real job, through the file route, with the same bytes: the same content-addressed file.
+    const up = await w.send(owner(), "POST", `/api/projects/${realMissoula.projectId}/job-documents`, readFileSync(join(house, "renders", "front.png")), { "content-type": "image/png", "x-rooftec-idempotency-key": `real-doc-${randomBytes(6).toString("hex")}`, "x-rooftec-kind": "return_photo" });
+    expect(up.status, JSON.stringify(up.body)).toBe(201);
+    expect((await q("select blob_key from job_document where project_id = $1", [realMissoula.projectId]))[0].blob_key).toBe(photo.blob_key);
+    const gone = await api(owner(), "DELETE", "/api/sample-job");
+    expect(gone.status, JSON.stringify(gone.body)).toBe(200);
+    expect(gone.body.files).toMatchObject({ deleted: 0, failed: [] });
+    expect(gone.body.files.kept).toBeGreaterThanOrEqual(1);
+    expect(existsSync(join(w.blobDir, photo.blob_key))).toBe(true);
+  }, 120_000);
+
+  it("names the real job that blocks Remove in plain words, and deletes and edits nothing", async () => {
+    expect((await api(owner(), "POST", "/api/sample-job")).status).toBe(201);
+    const sample = await sampleProject();
+    const sampleProperty = (await q("select property_id from project where id = $1", [sample.id]))[0].property_id as string;
+    // A real job on the sample property (the lead form, naming the property).
+    const realOn = await api(owner(), "POST", "/api/projects", { idempotencyKey: `real-on-sample-${randomBytes(6).toString("hex")}`, workType: "repair", leadSource: "phone_call", nextAction: "Call back", nextActionDue: "2026-12-20", property: { id: sampleProperty } });
+    expect(realOn.status, JSON.stringify(realOn.body)).toBe(201);
+    const realJob = realOn.body.project.job_number as number;
+    const baseline = await snapshot();
+    const refused = await api(owner(), "DELETE", "/api/sample-job");
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(refused.body.error).toBe("sample_purge_refused");
+    expect(refused.body.message).toBe(`A real job (job ${realJob}) is on the sample property; delete or move it first.`);
+    expect(refused.body.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}|RT409/i);
+    expect(differing(baseline, await snapshot())).toEqual([]);
+    expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(1);
+    expect((await api(owner(), "GET", "/api/sample-job")).body).toMatchObject({ present: true });
+  }, 120_000);
+});
+
+describe.skipIf(!hasDatabase)("sample 2: a real property already at the sample address", () => {
+  let w: World;
+  let rt: Awaited<ReturnType<typeof runtimeOn>>;
+  beforeAll(async () => {
+    w = await createWorld({ engineSettings: syntheticFull("sample-addr") });
+    rt = await runtimeOn(w, { engineSettings: syntheticFull("sample-addr"), ownerPool: w.pool });
+  }, 240_000);
+  afterAll(async () => {
+    await rt?.close();
+    await w?.close();
+  });
+
+  it("refuses Add with 409 sample_property_exists and writes nothing", async () => {
+    const api = (method: string, path: string, body?: unknown) => rt.request(w.ownerA, method, path, body);
+    expect((await api("POST", "/api/areas", MISSOULA)).status).toBe(201);
+    const real = await api("POST", "/api/projects", { idempotencyKey: `real-woodford-${randomBytes(6).toString("hex")}`, workType: "replacement", leadSource: "phone_call", nextAction: "Measure", nextActionDue: "2026-12-20", property: { addressLine: "409 Woodford St", city: "Missoula", state: "MT", postalCode: "59801", lat: 46.861041, lng: -114.002366, locationSource: "manual_pin" } });
+    expect(real.status, JSON.stringify(real.body)).toBe(201);
+    expect((await api("GET", "/api/sample-job")).body).toMatchObject({ present: false, addressTaken: true });
+    const tables = (await w.pool.query("select relname as t from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relname not in ('audit_event', 'spatial_ref_sys') order by 1")).rows;
+    const snap = async () => {
+      const out: Record<string, string> = {};
+      for (const { t } of tables) {
+        const r = (await w.pool.query(`select count(*)::int as n, md5(coalesce(string_agg(x::text, '|' order by x::text), '')) as h from ${JSON.stringify(t)} x`)).rows[0];
+        out[t] = `${r.n}:${r.h}`;
+      }
+      return out;
+    };
+    const before = await snap();
+    const auditBefore = (await w.pool.query("select count(*)::int as n from audit_event")).rows[0].n;
+    const refused = await api("POST", "/api/sample-job");
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(refused.body.error).toBe("sample_property_exists");
+    expect(await snap()).toEqual(before);
+    expect((await w.pool.query("select count(*)::int as n from audit_event")).rows[0].n).toBe(auditBefore);
+    expect((await w.pool.query("select count(*)::int as n from project where sample")).rows[0].n).toBe(0);
+    expect((await api("DELETE", "/api/sample-job")).body.status).toBe("nothing_to_remove");
+  }, 120_000);
 });

@@ -12,6 +12,12 @@ describe("sample 2 app words", () => {
   it("names the Missoula area when it is missing", () => {
     expect(sampleFailure(409, "sample_needs_missoula")).toBe("Add the Missoula area first (Settings, Areas).");
   });
+  it("shows the server's own words when a real record blocks Remove or sits at the sample's address", () => {
+    const words = "A real job (job 1023) is on the sample property; delete or move it first.";
+    expect(sampleFailure(409, "sample_purge_refused", words)).toBe(words);
+    expect(sampleFailure(409, "sample_property_exists", "A property at the sample address already exists.")).toBe("A property at the sample address already exists.");
+    expect(sampleFailure(500, undefined, "secret detail")).not.toContain("secret");
+  });
   it("adds includeSample=1 only when ticked", () => {
     expect(withSample("/api/x")).toBe("/api/x");
     setIncludeSample(true);

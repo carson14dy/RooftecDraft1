@@ -62,8 +62,10 @@ export function stepLine(s: SampleStep): string {
 }
 
 /** What the person is told when the server refused: by status and code. */
-export function sampleFailure(status: number, code?: string): string {
+export function sampleFailure(status: number, code?: string, message?: unknown): string {
   if (code === "sample_needs_missoula") return SJ.needsMissoula;
+  // The server's own words, written for people: which real record blocks Remove, or that a real property is at the sample's address.
+  if ((code === "sample_purge_refused" || code === "sample_property_exists") && typeof message === "string" && message !== "") return message;
   if (status === 401) return SJ.signedOut;
   if (status === 403) return SJ.denied;
   return SJ.unavailable;

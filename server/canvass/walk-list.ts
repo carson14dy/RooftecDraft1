@@ -113,7 +113,7 @@ interface Candidate {
 export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddress: boolean, region: string | null) {
   const reports = (await c.query<ReportRow>(
     `select id, kind, magnitude::float8 as magnitude, st_y(location::geometry) as lat, st_x(location::geometry) as lon
-       from storm_report where region_key = $2::text and kind in ('hail', 'wind') and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED} order by id`,
+       from storm_report where region_key = $2::text and kind in ('hail', 'wind') and not sample and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED} order by id`,
     [day, region],
   )).rows;
   const grid = (await c.query<GridRow>(

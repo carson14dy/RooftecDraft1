@@ -21,7 +21,7 @@ export function SampleJobPage() {
     const r = await call("GET", "/api/sample-job").catch(() => ({ status: 0, body: null }));
     const v = r.status === 200 ? sampleView(r.body) : null;
     if (v) setView(v);
-    else setProblem(sampleFailure(r.status, r.body?.error));
+    else setProblem(sampleFailure(r.status, r.body?.error, r.body?.message));
     return v !== null;
   }, []);
 
@@ -39,7 +39,7 @@ export function SampleJobPage() {
     try {
       const r = await call("POST", "/api/sample-job").catch(() => ({ status: 0, body: null }));
       if (r.status !== 200 && r.status !== 201) {
-        setProblem(sampleFailure(r.status, r.body?.error));
+        setProblem(sampleFailure(r.status, r.body?.error, r.body?.message));
         return;
       }
       setNote(r.body?.status === "added" ? SJ.added : SJ.already);
@@ -60,7 +60,7 @@ export function SampleJobPage() {
     try {
       const r = await call("DELETE", "/api/sample-job").catch(() => ({ status: 0, body: null }));
       if (r.status !== 200) {
-        setProblem(sampleFailure(r.status, r.body?.error));
+        setProblem(sampleFailure(r.status, r.body?.error, r.body?.message));
         return;
       }
       setNote(SJ.removed);

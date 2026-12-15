@@ -155,6 +155,7 @@ declare
   v_added bigint;
   v_n bigint;
   v_id text;
+  v_label text;
   v_sql text;
   v_counts jsonb;
   v_blobs jsonb;
@@ -220,16 +221,29 @@ begin
   end loop;
 
   -- Refuse when a real root record is in the set, or is referenced by a record in it: the removal never touches a real job.
+  -- The message names the blocking real record in plain words (a job by its job number, a contact by its name, a property by its address).
   for rec in select r.t from unnest(v_roots) as r (t) loop
-    execute format('select r.id::text from %I r join sample_doomed d on d.tbl = %L and d.row_id = r.ctid where not r.sample limit 1', rec.t, rec.t) into v_id;
+    execute format('select r.id::text, %s from %I r join sample_doomed d on d.tbl = %L and d.row_id = r.ctid where not r.sample limit 1',
+      case rec.t when 'project' then $q$'job ' || r.job_number$q$ when 'contact' then 'r.name' when 'property' then 'r.address_line' else $q$coalesce(r.place, 'a report')$q$ end,
+      rec.t, rec.t) into v_id, v_label;
     if v_id is not null then
-      raise exception 'sample_purge_refused: a real % record (%) depends on the sample job, so the sample job is not removed.', rec.t, v_id using errcode = 'RT409';
+      raise exception 'sample_purge_refused: A real % (%) is %; delete or move it first.',
+        case rec.t when 'project' then 'job' when 'storm_report' then 'storm report' else rec.t end, v_label,
+        case rec.t when 'project' then 'on the sample property' else 'tied to the sample job' end using errcode = 'RT409';
     end if;
   end loop;
   for rec in select f.child, f.parent, f.cond from sample_fk f where f.parent = any (v_roots) and exists (select 1 from sample_doomed d where d.tbl = f.child) loop
-    execute format('select pa.id::text from %I ch join sample_doomed d on d.tbl = %L and d.row_id = ch.ctid join %I pa on %s where not pa.sample limit 1', rec.child, rec.child, rec.parent, rec.cond) into v_id;
+    execute format('select pa.id::text, %s from %I ch join sample_doomed d on d.tbl = %L and d.row_id = ch.ctid join %I pa on %s where not pa.sample limit 1',
+      case rec.parent when 'project' then $q$'job ' || pa.job_number$q$ when 'contact' then 'pa.name' when 'property' then 'pa.address_line' else $q$coalesce(pa.place, 'a report')$q$ end,
+      rec.child, rec.child, rec.parent, rec.cond) into v_id, v_label;
     if v_id is not null then
-      raise exception 'sample_purge_refused: a sample record (%) points at a real % record (%), so the sample job is not removed.', rec.child, rec.parent, v_id using errcode = 'RT409';
+      raise exception 'sample_purge_refused: %; delete or move it first.',
+        case rec.parent
+          when 'project' then format('A sample record (%s) is on a real job (%s)', replace(rec.child, '_', ' '), v_label)
+          when 'contact' then format('A real contact (%s) is on the sample job', v_label)
+          when 'property' then format('A sample record (%s) is on a real property (%s)', replace(rec.child, '_', ' '), v_label)
+          else format('A sample record (%s) points at a real storm report (%s)', replace(rec.child, '_', ' '), v_label)
+        end using errcode = 'RT409';
     end if;
   end loop;
 

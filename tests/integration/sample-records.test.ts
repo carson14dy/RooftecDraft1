@@ -376,7 +376,8 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
     );
     const e = await codeOf(asApp((c) => c.query("select sample_purge()")));
     expect([e?.code, e?.message.startsWith("sample_purge_refused: ")]).toEqual(["RT409", true]);
-    expect(e?.message).toContain(realOnSample);
+    expect(e?.message).toMatch(/^sample_purge_refused: A real job \(job \d+\) is on the sample property; delete or move it first\.$/);
+    expect(e?.message).not.toContain(realOnSample);
     expect((await w.pool.query("select 1 from project where id = $1", [s.projectId])).rowCount).toBe(1);
     expect((await w.pool.query("select 1 from property where id = $1", [s.propertyId])).rowCount).toBe(1);
     await w.pool.query("delete from project where id = $1", [realOnSample]);
@@ -386,8 +387,16 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
     await seed("project_contact", { project_id: lit(s.projectId), contact_id: lit(real.contactId) });
     const e2 = await codeOf(asApp((c) => c.query("select sample_purge()")));
     expect([e2?.code, e2?.message.startsWith("sample_purge_refused: ")]).toEqual(["RT409", true]);
-    expect(e2?.message).toContain(real.contactId);
+    expect(e2?.message).toBe(`sample_purge_refused: A real contact (${(await w.pool.query("select name from contact where id = $1", [real.contactId])).rows[0].name}) is on the sample job; delete or move it first.`);
     expect((await w.pool.query("select 1 from project where id = $1", [s.projectId])).rowCount).toBe(1);
+
+    // The sample contact on a real job is named by the job's number.
+    await w.pool.query("delete from project_contact where project_id = $1", [s.projectId]);
+    const link2 = await seed("project_contact", { project_id: lit(real.projectId), contact_id: lit(s.contactId) });
+    const jobNo = (await w.pool.query("select job_number from project where id = $1", [real.projectId])).rows[0].job_number;
+    const e3 = await codeOf(asApp((c) => c.query("select sample_purge()")));
+    expect([e3?.code, e3?.message]).toEqual(["RT409", `sample_purge_refused: A sample record (project contact) is on a real job (job ${jobNo}); delete or move it first.`]);
+    await w.pool.query("delete from project_contact where id = $1", [link2]);
 
     // With the real link gone the same call succeeds.
     await w.pool.query("delete from project_contact where project_id = $1", [s.projectId]);

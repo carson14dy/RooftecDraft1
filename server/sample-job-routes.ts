@@ -1,17 +1,18 @@
 import type express from "express";
 import type { NextFunction, Request, Response } from "express";
+import { normalizeAddress, normalizeUnit } from "@rooftec/domain";
 import type pg from "pg";
 
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize } from "./authorize";
 import type { BlobStore } from "./blob";
 import { type Handler, headersOf } from "./http";
-import { addSampleJob, purgeSampleJob, withRequester } from "./sample-job";
+import { addSampleJob, purgeSampleJob, SAMPLE_ADDRESS, withRequester } from "./sample-job";
 
 /**
  * Sample 2 (docs/briefs/sample2-missoula-job.md): the Owner's Settings section.
  *
- *   GET    /api/sample-job   {present, projectId, jobNumber}
+ *   GET    /api/sample-job   {present, projectId, jobNumber, addressTaken}; addressTaken: a property at the sample's address (any, real or sample) already exists in the company, so Add would land on it
  *   POST   /api/sample-job   Add: 201 {status:"added", projectId, jobNumber, steps}, or 200 {status:"already_added", ...}; 409 sample_needs_missoula without a Missoula, MT area
  *   DELETE /api/sample-job   Remove: sample_purge() and then the files nothing else names
  *
@@ -30,7 +31,8 @@ export function registerSampleJobRoutes(
 
   api.get("/sample-job", route("sample.manage", async (_req, _actor, c) => {
     const { rows } = await c.query<{ id: string; job_number: number }>("select id, job_number from project where sample and company_id = app_company_id() order by created_at, id limit 1");
-    return { body: { present: rows.length > 0, projectId: rows[0]?.id ?? null, jobNumber: rows[0]?.job_number ?? null } };
+    const taken = await c.query("select 1 from property where normalized_address = $1 and coalesce(normalized_unit, '') = coalesce($2, '') limit 1", [normalizeAddress(SAMPLE_ADDRESS.addressLine, SAMPLE_ADDRESS.city), normalizeUnit(null)]);
+    return { body: { present: rows.length > 0, projectId: rows[0]?.id ?? null, jobNumber: rows[0]?.job_number ?? null, addressTaken: taken.rows.length > 0 } };
   }));
 
   const outside =

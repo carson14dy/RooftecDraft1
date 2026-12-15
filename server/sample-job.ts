@@ -84,6 +84,7 @@ export async function withRequester<T>(router: express.Router, cookie: string, f
   }
 }
 
+const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
@@ -116,8 +117,10 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   if (!area) throw new HttpError(409, "sample_needs_missoula", "The sample job is a Missoula job: add the Missoula, MT service area first (Settings, Areas).");
 
   // b. Idempotent.
-  const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { present: boolean; projectId: string | null; jobNumber: number | null };
+  const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { present: boolean; projectId: string | null; jobNumber: number | null; addressTaken?: boolean };
   if (present.present) return { status: "already_added", projectId: present.projectId!, jobNumber: present.jobNumber! };
+  // A real property already at the sample's address: POST /api/projects would commit a sample-tagged project onto it, which Remove then refuses forever. Refuse before any write.
+  if (present.addressTaken) throw new HttpError(409, "sample_property_exists", "A property at the sample address (409 Woodford St, Missoula) already exists, so the sample job was not made.");
 
   // c. The job: location given directly (no geocoder), the first lead source in use, the people from the brief.
   const sources = must(await request("GET", "/api/lead-sources"), [200], "the lead sources").body.sources as Array<{ key: string; retired: boolean }>;
@@ -370,15 +373,13 @@ export async function purgeSampleJob(db: pg.Pool, tenant: { companyId: string; u
   const keys = [...new Set(purged.blobs.map((b) => b.blob_key))];
   for (const key of keys) {
     try {
-      const named = await withTenant(db, tenant, async (c) =>
-        (
-          await c.query<{ named: boolean }>(
-            `select exists (select 1 from photo where blob_key = $1) or exists (select 1 from job_document where blob_key = $1)
-                 or exists (select 1 from job_model_file where blob_key = $1) or exists (select 1 from studio_import where blob_key = $1) as named`,
-            [key],
-          )
-        ).rows[0]!.named,
-      );
+      const named = await withTenant(db, tenant, async (c) => {
+        // Every public table with a blob_key column, read from the catalog: a file any remaining row names is kept (a table added later is covered too).
+        const tables = (await c.query<{ t: string }>("select c.relname::text as t from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and a.attname = 'blob_key' and not a.attisdropped order by 1")).rows;
+        if (tables.length === 0) return false;
+        const union = tables.map((x) => `select 1 from ${quoteIdent(x.t)} where blob_key = $1`).join(" union all ");
+        return (await c.query<{ named: boolean }>(`select exists (${union}) as named`, [key])).rows[0]!.named;
+      });
       if (named) files.kept++;
       else if (await blobs.delete(key)) files.deleted++;
     } catch {

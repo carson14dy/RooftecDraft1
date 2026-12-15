@@ -118,7 +118,7 @@ export async function applyExport(c: pg.PoolClient, bytes: Buffer, fileName: str
   const keyed = parsed.rows.filter((r) => r.permit_number !== "");
   const numbers = [...new Set(keyed.map((r) => r.permit_number))];
   for (let i = 0; i < numbers.length; i += CHUNK) {
-    const { rows } = await c.query<{ permit_number: string }>("select permit_number from city_permit_facts where permit_number = any($1)", [numbers.slice(i, i + CHUNK)]);
+    const { rows } = await c.query<{ permit_number: string }>("select permit_number from city_permit_facts where permit_number = any($1) and region_key = $2", [numbers.slice(i, i + CHUNK), region]);
     for (const r of rows) matchedNumbers.add(r.permit_number);
   }
   const hit = (r: ExportRow) => matchedNumbers.has(r.permit_number);

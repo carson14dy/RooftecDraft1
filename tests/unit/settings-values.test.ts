@@ -420,17 +420,34 @@ describe("Getting ready, Lists, Notifications, Storm and map data, Words, Your p
     expect([v.pgQc, v.pgQa, v.pgQcN, v.pgQaN]).toEqual([[], [], "", ""]);
     expect(build("ready", data({ company: null })).pgLic).toEqual([]);
   });
-  it("Lists: the fixed lead sources from the domain list, read only and none retired; task lists, retire reasons and the default person are off", () => {
+  it("Lists: the company's lead sources from GET /api/lead-sources, live for the Owner; before they are read the pane says unknown and every write is off; task lists, retire reasons and the default person are off", () => {
     const withLists = { layout: { panes: ["company", "lists"] } };
-    const v = build("lists", data(), withLists);
-    expect(v.pgLists.map((l: { name: string; n: string }) => [l.name, l.n])).toEqual([["Lead sources", `${Object.keys(LEAD_SOURCES).length} in use`]]);
-    expect(v.pgLists[0].items.map((i: { t: string; retired: boolean }) => [i.t, i.retired])).toEqual(Object.values(LEAD_SOURCES).map((t) => [t, false]));
-    expect(v.pgLists[0].items.every((i: { live: boolean; dis: boolean }) => i.live && i.dis)).toBe(true);
-    expect(v.pgLists[0].dis).toBe(true);
+    const unread = build("lists", data(), withLists);
+    expect(unread.pgLists.map((l: { name: string; n: string; dis: boolean }) => [l.name, l.n, l.dis])).toEqual([["Lead sources", "unknown", true]]);
+    expect(unread.pgLists[0].items).toEqual([]);
+    const rows = Object.entries(LEAD_SOURCES).map(([key, label]) => ({ key, label, builtIn: true, retired: key === "yard_sign", revision: 0, projects: 0 }));
+    const a = { ...actions(), addLeadSource: vi.fn(), renameLeadSource: vi.fn(), setLeadSourceRetired: vi.fn() };
+    const v = settingsValues({ viewer: owner, pane: "lists", data: data({ leadSourceList: rows }), actions: a, bag, ...withLists });
+    expect(v.pgLists.map((l: { name: string; n: string }) => [l.name, l.n])).toEqual([["Lead sources", `${rows.length - 1} in use, 1 retired`]]);
+    expect(v.pgLists[0].items.map((i: { t: string; retired: boolean }) => [i.t, i.retired])).toEqual(rows.map((r) => [r.label, r.retired]));
+    expect(v.pgLists[0].items.every((i: { live: boolean; retired: boolean; dis: boolean }) => i.live === !i.retired && !i.dis)).toBe(true);
+    v.pgLists[0].add();
+    v.pgLists[0].items[0].ren();
+    v.pgLists[0].items[0].ret();
+    const yard = v.pgLists[0].items.find((i: { t: string }) => i.t === "Yard sign");
+    yard.ret();
+    expect(a.addLeadSource).toHaveBeenCalledTimes(1);
+    expect(a.renameLeadSource).toHaveBeenCalledWith("phone_call", undefined);
+    expect(a.setLeadSourceRetired.mock.calls).toEqual([["phone_call", true], ["yard_sign", false]]);
+    // Offline, nothing is pressed.
+    const off = settingsValues({ viewer: owner, pane: "lists", data: data({ leadSourceList: rows }), actions: a, bag, offline: true, ...withLists });
+    off.pgLists[0].add();
+    off.pgLists[0].items[0].ret();
+    expect(a.addLeadSource).toHaveBeenCalledTimes(1);
+    expect(a.setLeadSourceRetired).toHaveBeenCalledTimes(2);
     // None of it is read from the public-data source list (/api/sources) or a person's own task lists.
     expect(text(v.pgLists)).not.toMatch(/task list/i);
     expect(v).toMatchObject({ hasRetireReasons: false, hasRetireNote: false, hasDefaultLeadPerson: false, pgLeadOpts: [] });
-    expect(build("lists", data({ leadSources: [{ id: "s1", name: "City permits feed", enabled: false }], toolLists: { lists: [] } } as unknown as Partial<SettingsPageData>), withLists).pgLists.map((l: { items: { t: string }[] }) => l.items.map((i) => i.t))).toEqual(v.pgLists.map((l: { items: { t: string }[] }) => l.items.map((i) => i.t)));
     expect(build("company", data()).pgLists).toEqual([]);
   });
   it("Notifications: one column, the viewer's own choices, with the labels the caller gives; a toggle writes the opposite", () => {

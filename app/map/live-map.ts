@@ -164,6 +164,8 @@ export interface StormDayOnMap {
    * which the screen's style shows beside the mark. Left out with one day: the marks are as before.
    */
   tags?: Readonly<Record<string, string>>;
+  /** The area's IANA time zone for the marks' times (A60e); left out: America/Chicago, as before. */
+  timeZone?: string;
 }
 
 export interface GeoJsonCollection {
@@ -1225,7 +1227,7 @@ export function createLiveMap(options: LiveMapOptions): LiveMap {
     const tags = storm.tags;
     for (const r of storm.reports) {
       const tag = tags && r.day ? tags[r.day] : undefined;
-      const label = reportAria(r, { stormDay: Boolean(tag) });
+      const label = reportAria(r, { stormDay: Boolean(tag), zone: storm.timeZone });
       const el = markButton(`kit-mark sv-f pg-rep${windMarked(r) ? " is-w58" : ""}`, reportLetter(r), label, (b) => options.onReport?.(r.id, b), "dialog");
       if (!el) continue;
       el.dataset.report = r.id;

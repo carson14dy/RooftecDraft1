@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  activeLeadSources,
+  checkLeadSourceLabel,
   DUPLICATE_RADIUS_METERS,
+  isAddedLeadSourceKey,
   LEAD_SOURCES,
+  mergeLeadSources,
   nextActionProblems,
   normalizeAddress,
   normalizeEmail,
@@ -53,5 +57,40 @@ describe("accountability (A18)", () => {
     expect(nextActionProblems({ accountableUserId: "u", nextAction: "Call back", nextActionDue: "2026-11-09" })).toEqual([]);
     expect(nextActionProblems({})).toEqual(["accountable person", "next action", "due date"]);
     expect(nextActionProblems({ accountableUserId: "u", nextAction: "  ", nextActionDue: "Nov 9" })).toEqual(["next action", "due date"]);
+  });
+});
+
+describe("the company's lead-source list (owner-finish-lead-sources)", () => {
+  it("reads exactly the built-ins when nothing is stored", () => {
+    const list = mergeLeadSources([]);
+    expect(list.map((e) => [e.key, e.label])).toEqual(Object.entries(LEAD_SOURCES));
+    expect(list.every((e) => e.builtIn && !e.retired)).toBe(true);
+  });
+  it("lays a rename and a retirement over a built-in without moving it, and puts added sources after Other", () => {
+    const list = mergeLeadSources([
+      { key: "ad", label: "Advertising", retired: false },
+      { key: "yard_sign", label: "Yard sign", retired: true },
+      { key: "custom_0123456789ab", label: "Home show", retired: false },
+    ]);
+    expect(list.map((e) => e.key).slice(0, 13)).toEqual(Object.keys(LEAD_SOURCES));
+    expect(list.find((e) => e.key === "ad")).toMatchObject({ label: "Advertising", builtIn: true, retired: false });
+    expect(list.find((e) => e.key === "yard_sign")).toMatchObject({ label: "Yard sign", retired: true });
+    expect(list.at(-1)).toEqual({ key: "custom_0123456789ab", label: "Home show", builtIn: false, retired: false });
+    expect(activeLeadSources(list).some((e) => e.key === "yard_sign")).toBe(false);
+  });
+  it("knows an added key", () => {
+    expect(isAddedLeadSourceKey("custom_0123456789ab")).toBe(true);
+    for (const k of ["custom_xyz", "custom_0123456789A", "other", "custom_0123456789abc"]) expect(isAddedLeadSourceKey(k)).toBe(false);
+  });
+  it("checks a typed name: trimmed, 1 to 60 characters, not another source's name in any case", () => {
+    const list = mergeLeadSources([]);
+    expect(checkLeadSourceLabel("  Home show ", list)).toEqual({ ok: true, label: "Home show" });
+    expect(checkLeadSourceLabel("   ", list)).toMatchObject({ ok: false });
+    expect(checkLeadSourceLabel(undefined, list)).toMatchObject({ ok: false });
+    expect(checkLeadSourceLabel("x".repeat(61), list)).toMatchObject({ ok: false });
+    expect(checkLeadSourceLabel("x".repeat(60), list)).toMatchObject({ ok: true });
+    expect(checkLeadSourceLabel("phone CALL", list)).toMatchObject({ ok: false, message: "That name is already in the list." });
+    // Its own name is not a duplicate of itself (a rename that only changes the case).
+    expect(checkLeadSourceLabel("phone call", list, "phone_call")).toEqual({ ok: true, label: "phone call" });
   });
 });

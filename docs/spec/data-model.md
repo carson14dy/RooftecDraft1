@@ -24,6 +24,7 @@ This file is entity-level. Column names, types and value lists the plan does not
   - Editable records carry the revision a mutation must quote (invariant 7).
   - Accepted and executed records are immutable (invariant 2).
   - Payments, audit and inbound events are append-only (invariant 5).
+  - A person's own name change and password change (Settings, Your profile) each write one audit row, `table_name` `auth_user`, `record_id` the user's id: before and after `{name}` for a name, and `{"password":"changed","otherSessionsEnded":…}` for a password, never any password material (written by `server/auth.ts` through the request pool; the auth login cannot reach `audit_event`).
 - **Missing values.** A missing value is null and reads as unknown, never 0 (invariant 6).
 
 ## Entities by area
@@ -113,6 +114,8 @@ This file is entity-level. Column names, types and value lists the plan does not
 - **SignatureEvidence:** bound to one document, version and signer, and carries its evidence mode (CG4, invariant 10).
 - **DeadlineClock:** type, trigger, start, due, status and rules-pack version (S31, N18-5).
 - **Hold** (S32).
+- **CancellationRequest** (`cancellation_request`, owner6, migration 230, 2026-12-15): append-only; a customer's written notice sent after every cancellation window that can be shown to have ended (Carson's answer of 2026-12-15; pending counsel): sent and received times, method, postmark, note and file, the Owner's statement about an insurer's denial, and why it is late. The agreement stays executed; at most one request without a decision per agreement.
+- **CancellationDecision** (`cancellation_decision`, owner6, migration 230): append-only; the Owner/Admin's answer to a request: `release` (the agreement is cancelled in the same transaction through the cancellation's own writes; `costs_kept_cents` is a record only, null = not stated, never 0) or `hold` (stays executed; may be released later; once only). The job's History shows it as a money row.
 - **Document lifecycle (§9, A6/P2):** draft → approved → sent → partially signed → executed (`executed_at`, countersign) → void or superseded. Consent events are recorded, and every signer gets the executed copy.
 - **Named fields:** `executed_at`, countersigner, consent time, `refund_due_by`, `oral_notice_at` with its actor, and the customer's acknowledgment of the notice (S24/P1).
 
@@ -292,6 +295,12 @@ Three append-only tables, Owner/Admin only, company RLS, audit, no update or del
 - `pilot_baseline`: one row per entry of the five baseline measures (paperwork fixes per job, minutes from arrival to approved quote, minutes on the roof, office minutes per job, photos and documents per job), each 0 to 9,999; the latest row is current.
 - `pilot_review_result`: one row per recorded exit-review result: the figure (`wipe`, `restore`, `export`, `unaided`, `teachback`), passed or not, the day checked (not after today in the company's zone), who checked it, an optional note; the latest per figure is current.
 
+### Lead sources (owner-finish-lead-sources, migration 191, 2026-12-14)
+
+Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner renames, adds, retires and restores lead sources in Settings > Lists; built-ins keep their keys, a retired source stays on its old leads, and every change is in the history.
+- `company_lead_source`: only changes are stored: a row for a built-in the Owner renamed or retired, and for every source he added. Key (the enum value for a built-in, `custom_` and 12 hex digits for an added one; never changes), name (1 to 60 characters, unique per company in any case), built-in flag, retired time and person, revision. Owner/Admin write only, company RLS, audit, no delete. A company with no rows reads the built-in list (`LEAD_SOURCES`). Other may be renamed, never retired.
+- `project_lead_source`: one row for a project made with an added source (that project stores `lead_source = 'other'` and the name at create). A project's source key is `coalesce(project_lead_source.source_key, project.lead_source::text)`; its words come from the company's list. Removed with the job when it is deleted for good.
+- The `lead_source` enum and `project.lead_source` are unchanged. Changing a project's source after create stays held (G6).
 ### Service areas (A60a, migrations 180 to 182, 2026-12-14)
 
 Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and records are "Tagged by area". This task adds the tag and the table. Nothing reads the area yet (the later lanes in the change note do).
@@ -313,6 +322,12 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
   - Shared stores carry `region_key`, not `area_id`, because they have no `company_id`. This differs from the brief's literal wording ("area_id on every store"); recorded here.
   - The backfill rewrites the column (`alter column ... type ... using`), because the repository forbids switching triggers off. No UPDATE runs, so the append-only guards never see it.
   - Not tagged: `inquiry` and `booking_request` carry addresses but become a property and project when taken up.
+
+### Public-data sources (A60d, migration 220)
+
+- **DataSource (`data_source`).** Global, like `data_region`: written only by migrations, read-only to requests. Primary key `(region_key, layer)` with `layer` permits or parcels. `line_prefix` (the source line printed beside the data), `credit`, `whole_layer` (true only for the Sioux Falls City layers: the database refuses it for any other region), `fields` (the named fields a refresh may read; null exactly when `whole_layer`), `mailing` (whether an owner's mailing address and a permit's contractor name are kept).
+- **Store writers.** `city_store_permit_page`, `city_store_parcel_page` and `city_finish_page` take the source line from `data_source` for the run's region and layer (Sioux Falls lines are unchanged), and refuse a run whose region and layer have no source. For a named-field source a row whose `raw` holds a key outside `fields` is refused and nothing is stored; with `mailing` false the mailing columns and the contractor name are stored null.
+- **Views.** `city_permit_facts`, `city_permit_private`, `city_parcel_site`, `city_parcel_owner` and `city_parcel_private` end with `region_key`. `city_parcel_keys_at(lon, lat)` returns `(region_key, object_id)` for the parcels covering a point (same roles as `city_parcel_at`, which stays). `city_regions_at(lon, lat)` returns the keys of the data regions whose box covers a point, null when none or a coordinate is missing.
 
 ## Open items
 

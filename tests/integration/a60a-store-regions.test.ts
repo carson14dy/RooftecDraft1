@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { settleCityRuns } from "../../server/city-data";
-import { permitFeature, permitNumber, type RecordedLayers, recordedLayers } from "./city-synthetic";
+import { missoulaPermitFeature, missoulaPermitSource, permitFeature, permitNumber, type RecordedLayers, recordedLayers, SYNTHETIC_PERMITS_URL } from "./city-synthetic";
 import { createWorld, hasDatabase, type World } from "./helpers";
 
 // A60a (migration 182): the shared public stores are kept per data region. A second region's rows never overwrite the first's, a refresh
@@ -51,8 +51,9 @@ describe.skipIf(!hasDatabase)("A60a: the shared stores are kept per region", () 
 
   it("a second region's permit with the same OBJECTID does not overwrite the Sioux Falls row", async () => {
     layers.deps.region = MSLA;
+    layers.deps.regions = { [MSLA]: { permits: missoulaPermitSource(SYNTHETIC_PERMITS_URL) } }; // A60d: only Sioux Falls is copied whole, so the second region is a Montana-shaped named source
     try {
-      layers.permits = [permitFeature(1, { PERMITSTATUS: "Void" }), permitFeature(2, { PERMITSTATUS: "Void" }), permitFeature(3, { PERMITSTATUS: "Void" })];
+      layers.permits = [missoulaPermitFeature(1, { RecordStatus: "Void" }), missoulaPermitFeature(2, { RecordStatus: "Void" }), missoulaPermitFeature(3, { RecordStatus: "Void" })];
       const run = await refresh();
       expect(run).toMatchObject({ state: "done", rowsNew: 3 });
       expect(await q("select region_key, area_id from city_refresh_run where id = $1", [run.id])).toEqual([{ region_key: MSLA, area_id: mslaArea }]);
@@ -69,8 +70,9 @@ describe.skipIf(!hasDatabase)("A60a: the shared stores are kept per region", () 
 
   it("refreshing one region removes only that region's unseen rows", async () => {
     layers.deps.region = MSLA;
+    layers.deps.regions = { [MSLA]: { permits: missoulaPermitSource(SYNTHETIC_PERMITS_URL) } }; // A60d: a Montana-shaped named source (only Sioux Falls is copied whole)
     try {
-      layers.permits = [permitFeature(2, { PERMITSTATUS: "Void" })];
+      layers.permits = [missoulaPermitFeature(2, { RecordStatus: "Void" })];
       expect(await refresh()).toMatchObject({ state: "done", rowsRead: 1 });
     } finally {
       layers.deps.region = SF;

@@ -47,7 +47,7 @@ function dayParam(q: express.Request["query"], key: string, fallback: string): s
  * placeholder of the request's region, so two regions' checks never return two rows.
  */
 const notSuperseded = (region: string) => `(source <> 'spc_daily' or occurred_at >= coalesce(
-  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where region_key = ${region}::text and source = 'spc_database' and holds_to is not null),
+  (select (holds_to + 1)::timestamp at time zone region_time_zone(${region}::text) from storm_source_check where region_key = ${region}::text and source = 'spc_database' and holds_to is not null),
   '-infinity'))`;
 
 /**

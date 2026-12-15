@@ -6,9 +6,10 @@ import type pg from "pg";
 
 import type { Auth } from "./auth";
 import { type Actor, type Action, can, HttpError } from "./authorize";
-import { type CityDeps, CITY_LAYERS, type CityLayer, driveRun, isDriving, RUN_COLS, type RunRow, startRun } from "./city-data";
+import { type CityDeps, CITY_LAYERS, type CityLayer, CITY_REGION, driveRun, isDriving, RUN_COLS, type RunRow, sourceOf, startRun } from "./city-data";
 import { cityUploadRoute } from "./city-export";
 import { type Handler, idParam } from "./http";
+import { MISSOULA_REGION, PUBLIC_SOURCES } from "./public-sources";
 
 /**
  * The City's records, read by role (A15c; plan 1.4i; docs/spec/permissions.md "The City's records").
@@ -28,7 +29,19 @@ type Route = (action: Action, handler: Handler) => express.RequestHandler;
 /** The address as the store's address_key writes it: lower case, runs of other characters become one space. */
 export const addressKey = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-export const provenance = (asOf: string | null) => ({ cityDataAsOf: asOf, cityDataAsOfText: cityAsOf(asOf), credit: CITY_CREDIT });
+/** The credit line of a region's layer: the City's for Sioux Falls (and for a row that names no region), else the registry's. */
+export const creditOf = (region: string | null | undefined, layer: CityLayer): string => (region && region !== CITY_REGION ? PUBLIC_SOURCES[region]?.[layer]?.credit : undefined) ?? CITY_CREDIT;
+
+export const provenance = (asOf: string | null, credit: string = CITY_CREDIT) => ({ cityDataAsOf: asOf, cityDataAsOfText: cityAsOf(asOf), credit });
+
+const MISSOULA_ROOF_AGE_UNKNOWN = "Missoula permit rules are not set yet (which statuses and dates count), so the roof age stays unknown.";
+const REGION_KEY = /^[a-z0-9-]{3,60}$/;
+/** The optional `region` of a read or a refresh: a data region's key, or null for "as today" (every region the role's views hold). */
+const regionOf = (v: unknown): string | null => {
+  if (v === undefined) return null;
+  if (typeof v !== "string" || !REGION_KEY.test(v)) throw new HttpError(400, "invalid", "region is a data region key.");
+  return v;
+};
 
 export interface PermitDb {
   object_id: string;
@@ -50,6 +63,7 @@ export interface PermitDb {
   data_as_of: Date | string;
   source_line: string;
   contractor_name?: string | null;
+  region_key?: string;
 }
 
 export const day = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
@@ -112,7 +126,8 @@ export function permitView(r: PermitDb, change: TagChange | undefined, withContr
     point: r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null,
     readAt: r.read_at.toISOString(),
     sourceLine: r.source_line,
-    ...provenance(day(r.data_as_of)),
+    ...(r.region_key && r.region_key !== CITY_REGION ? { regionKey: r.region_key } : {}),
+    ...provenance(day(r.data_as_of), creditOf(r.region_key, "permits")),
     ...(withContractor ? { contractorName: r.contractor_name ?? null } : {}),
   };
 }
@@ -137,7 +152,7 @@ export function roofAgeOf(rows: readonly PermitDb[], tags: (r: PermitDb) => TagC
 }
 
 export const PERMIT_COLS = `object_id, permit_number, permit_type, work_class, status, address, valuation, dwelling_units, applied_ms, issued_ms, finalized_ms, lat, lon, description,
-  description_source, read_at, data_as_of, source_line`;
+  description_source, read_at, data_as_of, source_line, region_key`;
 
 /** The view the actor reads: the private one for Owner/Admin (city.private), the facts for the rest. The view filters rows by role as well. */
 const permitSource = (a: Actor) => (can(a, "city.private") ? "city_permit_private" : "city_permit_facts");
@@ -150,6 +165,7 @@ interface ParcelDb {
   read_at: Date;
   data_as_of: Date | string;
   source_line: string;
+  region_key?: string;
   owner_name1?: string | null;
   owner_name2?: string | null;
   owner_occ_status?: string | null;
@@ -174,7 +190,8 @@ function parcelView(r: ParcelDb, tier: "site" | "owner" | "private") {
     outline: r.outline ? JSON.parse(r.outline) : null,
     readAt: r.read_at.toISOString(),
     sourceLine: r.source_line,
-    ...provenance(day(r.data_as_of)),
+    ...(r.region_key && r.region_key !== CITY_REGION ? { regionKey: r.region_key } : {}),
+    ...provenance(day(r.data_as_of), creditOf(r.region_key, "parcels")),
     ...(tier !== "site" ? { ownerNames: [r.owner_name1, r.owner_name2].filter((x): x is string => !!x), ownerOccupied: OWNER_OCC(r.owner_occ_status) } : {}),
     ...(tier === "private" ? { mailingAddress: { line: r.own_address ?? null, city: r.own_city ?? null, state: r.own_state ?? null, zip: [r.own_zip, r.own_zip2].filter((x): x is string => !!x).join("-") || null } } : {}),
   };
@@ -199,28 +216,30 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
   // ---------- reads ----------
   api.get("/city/permits", route("city.read", async (req, a, c) => {
     const number = typeof req.query.number === "string" ? req.query.number.trim() : "";
+    const region = regionOf(req.query.region);
     let rows: PermitDb[];
     if (number) {
-      rows = (await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1 order by object_id`, [number])).rows;
+      rows = (await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1 and ($2::text is null or region_key = $2) order by object_id`, [number, region])).rows;
     } else {
       const q = addressParam(req);
       rows = (await c.query<PermitDb>(
-        `select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where address_key like $1 || '%' order by issued_ms desc nulls last, permit_number limit $2`,
-        [q, searchLimit(req)],
+        `select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where address_key like $1 || '%' and ($3::text is null or region_key = $3) order by issued_ms desc nulls last, permit_number limit $2`,
+        [q, searchLimit(req), region],
       )).rows;
     }
     const tags = await tagsFor(c, rows);
-    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
-    return { body: { permits: rows.map((r) => permitView(r, tags(r), can(a, "city.private"))), ...provenance(asOf) } };
+    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts where ($1::text is null or region_key = $1)", [region])).rows[0]?.d ?? null);
+    return { body: { permits: rows.map((r) => permitView(r, tags(r), can(a, "city.private"))), ...provenance(asOf, creditOf(region ?? rows[0]?.region_key, "permits")) } };
   }));
 
   api.get("/city/permits/:number", route("city.read", async (req, a, c) => {
     // Permit numbers repeat across rows (MR-08, cause unexplained): every row with this number comes back (`permits`), the first as `permit`.
-    const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1 order by object_id`, [req.params.number]);
+    const region = regionOf(req.query.region);
+    const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS}${can(a, "city.private") ? ", contractor_name" : ""} from ${permitSource(a)} where permit_number = $1 and ($2::text is null or region_key = $2) order by object_id`, [req.params.number, region]);
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
     const tags = await tagsFor(c, rows);
     const views = rows.map((r) => permitView(r, tags(r), can(a, "city.private")));
-    return { body: { permit: views[0], permits: views, ...provenance(day(rows[0].data_as_of)) } };
+    return { body: { permit: views[0], permits: views, ...provenance(day(rows[0].data_as_of), creditOf(rows[0].region_key, "permits")) } };
   }));
 
   api.get("/city/permits/:number/tags", route("city.read", async (req, _a, c) => {
@@ -232,30 +251,33 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
 
   api.get("/city/parcels", route("city.read", async (req, a, c) => {
     const tier = parcelTier(a);
+    const region = regionOf(req.query.region);
     // By the layer's TAG (the parcel key), or by address when the layer publishes one.
     const tag = typeof req.query.tag === "string" ? req.query.tag.trim() : "";
     const { rows } = tag
-      ? await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1 order by object_id`, [tag])
-      : await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where address_key like $1 || '%' order by object_id limit $2`, [addressParam(req), searchLimit(req)]);
-    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_parcel_site")).rows[0]?.d ?? null);
-    return { body: { parcels: rows.map((r) => parcelView(r, tier)), ...provenance(asOf) } };
+      ? await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1 and ($2::text is null or region_key = $2) order by object_id, region_key`, [tag, region])
+      : await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where address_key like $1 || '%' and ($3::text is null or region_key = $3) order by object_id, region_key limit $2`, [addressParam(req), searchLimit(req), region]);
+    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_parcel_site where ($1::text is null or region_key = $1)", [region])).rows[0]?.d ?? null);
+    return { body: { parcels: rows.map((r) => parcelView(r, tier)), ...provenance(asOf, creditOf(region ?? rows[0]?.region_key, "parcels")) } };
   }));
 
   api.get("/city/parcels/:parcelId", route("city.read", async (req, a, c) => {
     const tier = parcelTier(a);
     // A TAG can repeat: every parcel with it comes back (`parcels`), the first as `parcel`.
-    const { rows } = await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1 order by object_id`, [req.params.parcelId]);
+    const region = regionOf(req.query.region);
+    const { rows } = await c.query<ParcelDb>(`select * from ${PARCEL_VIEW[tier]} where parcel_id = $1 and ($2::text is null or region_key = $2) order by object_id, region_key`, [req.params.parcelId, region]);
     if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-    return { body: { parcel: parcelView(rows[0], tier), parcels: rows.map((r) => parcelView(r, tier)), ...provenance(day(rows[0].data_as_of)) } };
+    return { body: { parcel: parcelView(rows[0], tier), parcels: rows.map((r) => parcelView(r, tier)), ...provenance(day(rows[0].data_as_of), creditOf(rows[0].region_key, "parcels")) } };
   }));
 
   // The roof age at an address, read from the stored permits (inferred, never a customer figure). A15d builds the History and the lookup on it.
   api.get("/city/roof-age", route("city.read", async (req, _a, c) => {
     const q = addressParam(req);
-    const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS} from city_permit_facts where address_key = $1 order by issued_ms desc nulls last`, [q]);
+    const region = regionOf(req.query.region);
+    const { rows } = await c.query<PermitDb>(`select ${PERMIT_COLS} from city_permit_facts where address_key = $1 and ($2::text is null or region_key = $2) order by issued_ms desc nulls last`, [q, region]);
     const tags = await tagsFor(c, rows);
     const age = roofAgeOf(rows, tags);
-    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
+    const asOf = rows[0] ? day(rows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts where ($1::text is null or region_key = $1)", [region])).rows[0]?.d ?? null);
     return {
       body: {
         address: q,
@@ -263,9 +285,9 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
         label: "inferred",
         words: ROOF_AGE_WORDS,
         roofAge: age.known ? { roofYear: age.value.value.roofYear, ageYears: age.value.value.ageYears, basis: age.value.value.basis, permitNumber: age.value.value.permitNumber, flag: age.value.value.flag } : null,
-        unknownReason: age.known ? null : age.reason,
+        unknownReason: age.known ? null : ((region ?? rows[0]?.region_key) === MISSOULA_REGION ? MISSOULA_ROOF_AGE_UNKNOWN : age.reason),
         permitsRead: rows.length,
-        ...provenance(asOf),
+        ...provenance(asOf, creditOf(region ?? rows[0]?.region_key, "permits")),
       },
     };
   }));
@@ -277,11 +299,12 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     return rows[0];
   };
 
-  api.get("/city/status", route("city.refresh", async (_req, _a, c) => {
+  api.get("/city/status", route("city.refresh", async (req, _a, c) => {
+    const region = regionOf(req.query.region) ?? deps.city.region;
     const out: Record<string, unknown> = {};
     for (const layer of CITY_LAYERS) {
-      const store = (await c.query("select to_char(data_as_of, 'YYYY-MM-DD') as \"dataAsOf\", last_read_at as \"lastReadAt\", row_count::int as \"rowCount\", stored_rows::int as \"storedRows\" from city_store_status where layer = $1 and region_key = $2", [layer, deps.city.region])).rows[0] ?? null;
-      const last = (await c.query<RunRow>(`select ${RUN_COLS} from city_refresh_run where layer = $1 and region_key = $2 order by started_at desc limit 1`, [layer, deps.city.region])).rows[0] ?? null;
+      const store = (await c.query("select to_char(data_as_of, 'YYYY-MM-DD') as \"dataAsOf\", last_read_at as \"lastReadAt\", row_count::int as \"rowCount\", stored_rows::int as \"storedRows\" from city_store_status where layer = $1 and region_key = $2", [layer, region])).rows[0] ?? null;
+      const last = (await c.query<RunRow>(`select ${RUN_COLS} from city_refresh_run where layer = $1 and region_key = $2 order by started_at desc limit 1`, [layer, region])).rows[0] ?? null;
       const unavailable = last?.state === "failed";
       out[layer] = {
         store,
@@ -290,13 +313,14 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
       };
     }
     const upload = (await c.query("select id, uploaded_at as \"uploadedAt\", file_sha256 as \"fileSha256\", rows_in_file as \"rowsInFile\", matched, unmatched from city_export_upload_log order by uploaded_at desc limit 1")).rows[0] ?? null;
-    return { body: { ...out, lastUpload: upload, schedule: null, credit: CITY_CREDIT } };
+    return { body: { ...out, lastUpload: upload, schedule: null, credit: creditOf(region, "permits") } };
   }));
 
   api.post("/city/refresh", route("city.refresh", async (req, a, c) => {
     const layer = (req.body as { layer?: unknown } | undefined)?.layer;
     if (typeof layer !== "string" || !(CITY_LAYERS as readonly string[]).includes(layer)) throw new HttpError(400, "invalid", "layer is permits or parcels.");
-    const run = await startRun(c, deps.city, layer as CityLayer);
+    const region = regionOf((req.body as { region?: unknown } | undefined)?.region) ?? deps.city.region;
+    const run = await startRun(c, deps.city, layer as CityLayer, region);
     return { status: 202, body: { run }, afterCommit: async () => void driveRun(deps.db, deps.city, tenantOf(a), run.id) };
   }));
 
@@ -306,7 +330,9 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     const run = await runOf(c, idParam(req));
     if (run.state === "done") throw new HttpError(409, "finished", "This refresh has finished.");
     if (run.state === "running" && isDriving(run.id)) throw new HttpError(409, "already_running", "This refresh is still running.");
-    if (!deps.city.layers[run.layer]) throw new HttpError(409, "not_configured", `The City's ${run.layer} layer address is not set.`);
+    // The run's own region decides the source: a Missoula run resumes against the Missoula source, never the Sioux Falls layer.
+    const runRegion = (await c.query<{ region_key: string }>("select region_key from city_refresh_run where id = $1", [run.id])).rows[0]!.region_key;
+    if (!sourceOf(deps.city, runRegion, run.layer)) throw new HttpError(409, "not_configured", `The ${runRegion} ${run.layer} source is not set.`);
     // Any Owner or Admin may resume; the database keeps who resumed it beside who started it.
     await c.query("update city_refresh_run set state = 'running' where id = $1", [run.id]);
     return { status: 202, body: { run: await runOf(c, run.id) }, afterCommit: async () => void driveRun(deps.db, deps.city, tenantOf(a), run.id) };
@@ -333,18 +359,22 @@ export function registerCityRoutes(api: express.Router, route: Route, deps: { db
     const note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 300) : null;
     // Permit numbers repeat across rows. Without objectId the tag covers every row with the number; with it, only the row at that row's address.
     let addressKey: string | null = null;
+    // The area the change is kept under is the one of the permit row's own region (the default region's row first when a number is in two).
+    let region = deps.city.region;
     if (body.objectId !== undefined) {
       if (!Number.isSafeInteger(body.objectId)) throw new HttpError(400, "invalid", "objectId is the whole number of the row tagged.");
-      const row = await c.query<{ address_key: string | null }>("select address_key from city_permit_private where permit_number = $1 and object_id = $2", [req.params.number, body.objectId]);
+      const row = await c.query<{ address_key: string | null; region_key: string }>("select address_key, region_key from city_permit_private where permit_number = $1 and object_id = $2 order by (region_key = $3) desc, region_key limit 1", [req.params.number, body.objectId, deps.city.region]);
       if (!row.rows[0]) throw new HttpError(404, "not_found", "Not found.");
       addressKey = row.rows[0].address_key;
+      region = row.rows[0].region_key;
     } else {
-      const exists = await c.query("select 1 from city_permit_private where permit_number = $1", [req.params.number]);
+      const exists = await c.query<{ region_key: string }>("select region_key from city_permit_private where permit_number = $1 order by (region_key = $2) desc, region_key limit 1", [req.params.number, deps.city.region]);
       if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+      region = exists.rows[0].region_key;
     }
     const { rows } = await c.query<{ id: string; created_by: string; created_at: Date }>(
       "insert into city_tag_change (company_id, area_id, permit_number, address_key, tag, note, created_by) values (app_company_id(), (select a.id from area a where a.company_id = app_company_id() and a.data_region_key = $5 order by a.name, a.id limit 1), $1, $2, $3, $4, app_user_id()) returning id, created_by, created_at",
-      [req.params.number, addressKey, body.tag, note, deps.city.region]);
+      [req.params.number, addressKey, body.tag, note, region]);
     return { status: 201, body: { id: rows[0]!.id, permitNumber: req.params.number, tag: body.tag, by: rows[0]!.created_by, at: rows[0]!.created_at.toISOString() } };
   }));
 }

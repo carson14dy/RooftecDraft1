@@ -52,6 +52,7 @@ import { flightWords } from "../app/map/flight";
 import { isEditableTarget } from "../app/map/geolibre/keys";
 import { COARSE_HIT_PAD, FILL_COVER, FILL_MOVE_OUT, FILL_QUERY, fillLayout, fillPadding, fitExtra, keyFloor, listOpen, LIST_OPEN_MIN_WIDTH, paddedCentre, padRects, readLayoutPrefs, rightSide, segKinds, segOrder, TOP, writeLayoutPrefs } from "../app/map/fill-layout";
 import { pointInRing } from "../app/map/geometry";
+import { currentAreaZone } from "../app/shell/current-area";
 import { createLiveMap, MARK_MOVE_RADII, RAIL_MOVE_RADII } from "../app/map/live-map";
 import { escapeStep, isGhostOfMapTap, isMapTap, needsRoom, notePinRadius, notePinReach, panClearOfStack, railKeyEvent, railModel, ringSideLengths, toolbarArrow, toolGrid, wholeRailHeight } from "../app/map/rail";
 import {
@@ -1580,8 +1581,8 @@ export function liveMapsClass(Base) {
       const chosen = this.rtChosen(st), reps = this.rtReps(st, chosen), rad = this.rtRadar(chosen), out = this.rtOutlookDay(chosen);
       put("outlook", out ? out.day.date : "", () => L.setOutlook(out ? out.outlook : null));
       const dates = chosen.map((p) => p.day.date);
-      put("day", dates.join(",") + ":" + reps.map((r) => r.id).join(","), () =>
-        L.setStormDay(chosen.length ? Object.assign({ day: dates[dates.length - 1], reports: reps, radarGeo: rad.geo }, chosen.length > 1 ? { tags: dayTags(dates) } : {}) : null),
+      put("day", dates.join(",") + "@" + (currentAreaZone() ?? "") + ":" + reps.map((r) => r.id).join(","), () =>
+        L.setStormDay(chosen.length ? Object.assign({ day: dates[dates.length - 1], reports: reps, radarGeo: rad.geo }, chosen.length > 1 ? { tags: dayTags(dates) } : {}, currentAreaZone() ? { timeZone: currentAreaZone() } : {}) : null),
       );
       // Part G: the job pins (each by the step the board holds now) and the storm opportunity leads of the days on the map.
       put("jpins", pinsOn ? this.rtPinsView(st) : [], (list) => L.setPins?.(list));
@@ -2380,7 +2381,7 @@ function stormTools(L, st, pn, chosen) {
 }
 
 /** A report named in the unknown-size note: its kind, its place and when it came in. */
-const reportNamed = (r) => KIND_WORDS[r.kind] + " report, " + reportSize(r) + ", " + (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r);
+const reportNamed = (r) => KIND_WORDS[r.kind] + " report, " + reportSize(r) + ", " + (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r, currentAreaZone());
 
 /** The New lead sheet's pin line for a storm opportunity being filed (UX review 13, Proposed). */
 export const OPP_PIN_LINE = "Pinned on a building from the public index.";
@@ -2479,7 +2480,7 @@ function oppTools(L, st, chosen) {
 }
 
 /** A group's report, named briefly: its place and when it came in. */
-const reportNamedShort = (r) => (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r);
+const reportNamedShort = (r) => (reportPlace(r)[0] || "place not given") + ", " + reportWhen(r, currentAreaZone());
 /** A day whose opportunity leads are all outside the map view (UX review 8, Proposed). */
 export const noneInView = (n) => "None of this day's " + fmt(n) + (n === 1 ? " storm opportunity lead is" : " storm opportunity leads is") + " in the map view.";
 
@@ -2527,7 +2528,7 @@ export function patchBag(L, v) {
   // daily reports are preliminary, "early report"; with several days on, its storm day too (S2, Proposed).
   let rep = null;
   for (const p of packedDays()) rep = rep || p.reports.find((r) => r.id === st.pgRep) || null;
-  if (rep) v.pgRepV = Object.assign({}, v.pgRepV, { title: reportTitle(rep), line: reportLine(rep) + (multi && rep.day ? " · storm day " + dayLabel(rep.day) : "") });
+  if (rep) v.pgRepV = Object.assign({}, v.pgRepV, { title: reportTitle(rep), line: reportLine(rep, undefined, currentAreaZone()) + (multi && rep.day ? " · storm day " + dayLabel(rep.day) : "") });
 
   // Layers: the pinned five, then the two the decision 2 line adds (O16, O17), both off at first.
   const row = (k, label) => ({ label, on: lay[k] === true ? "true" : "false", off: "false", dis: false, why: "", tog: () => L.setState({ pgLay: Object.assign({}, S().pgLay, { [k]: S().pgLay[k] !== true }) }) });

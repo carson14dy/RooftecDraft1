@@ -135,7 +135,7 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     "material-orders": "material_order", "material-order-lines": "material_order_line", "work-orders": "work_order_version", "crew-members": "crew_member",
     "job-documents": "job_document", "model-file": "job_model_file", photos: "photo", buildings: "building_index", territories: "territory", deliveries: "delivery", links: "signed_link",
     pipeline: "project", appointments: "appointment", history: "roof_history_entry", "inbound-events": "inbound_event", contacts: "contact", "closeout-documents": "closeout_document",
-    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import", "work-day-proposals": "work_day_proposal", "change-requests": "change_request",
+    refresh: "city_refresh_run", "export-uploads": "city_export_upload", products: "product", jobs: "project", suppliers: "supplier", "commission-lines": "commission_line", returns: "agreement_return_file", "change-return-files": "change_order_return_file", signatures: "agreement_signature", inquiries: "inquiry", "contact-points": "contact_point", events: "calendar_event", bookings: "booking_request", notifications: "notification", customers: "contact", notes: "tool_note", tasks: "tool_task", lists: "tool_list", support: "support_message", "studio-imports": "studio_import", "work-day-proposals": "work_day_proposal", "change-requests": "change_request", "cancellation-requests": "cancellation_request",
     areas: "area", // A60a: its own line
     watched: "watched_address", // A41: its own line, so other lanes' edits to the lines above do not conflict with it
   };
@@ -280,6 +280,14 @@ describe.skipIf(!hasDatabase)("A15: the sweeps over every registered route", () 
     await backdateExecution(w, gabes.agreementId, 30);
     const gabesPage = await agreementOf(w, gabes.projectId);
     expect((await w.request(w.ownerA, "POST", `/api/agreements/${gabes.agreementId}/release-hold`, { revision: gabesPage.agreement.revision, override: { reason: "Synthetic: both windows ended; mail grace is not set" } })).status).toBe(200);
+    // owner6: one late cancellation request row, so the decision route's :requestId resolves. Written with the triggers off: it is a seed row
+    // only (the agreement stays executed, and no sweep call succeeds in deciding it); the route's own behaviour is tests/integration/owner6-late-cancellation.test.ts.
+    await w.pool.query(
+      `begin; set local session_replication_role = replica;
+       insert into cancellation_request (company_id, agreement_id, sent_at, received_at, method, why, recorded_by)
+         values ('${w.companyA}', '${gabes.agreementId}', now() - interval '2 hours', now() - interval '1 hour', 'mail', 'sent_after_both_windows', '${w.ownerA.userId}');
+       commit;`,
+    );
     const gabesOrder = (await w.request(w.ownerA, "GET", `/api/projects/${gabes.projectId}/materials`)).body.orders.find((o: { source: string }) => o.source === "execution_draft");
     const rc = await w.request(w.ownerA, "POST", `/api/material-orders/${gabesOrder.id}/receipts`, { idempotencyKey: key("rcpt"), subtotal: "100.00", tax: "7.00", total: "107.00", rebate: "5.00", occurredOn: day });
     expect(rc.status, JSON.stringify(rc.body)).toBe(201);

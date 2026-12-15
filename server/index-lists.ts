@@ -10,6 +10,7 @@ import { heldBack, type ListedKind } from "./document-rows";
 import { RESTORE_WINDOW_DAYS } from "./index-delete";
 import { mayOpenProjectFile } from "./job-documents";
 import { loadLedger } from "./payment-ledger";
+import { changedLabel, loadLeadSources, SOURCE_JOIN_SQL, SOURCE_KEY_SQL } from "./lead-sources";
 import { stepsOf } from "./steps";
 import type { BinaryHandler } from "./buildings/routes";
 import type { Route } from "./tools/common";
@@ -142,15 +143,16 @@ async function jobsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise
     accountable_user_id: string; sold_by: string | null; last_worked: string; source: string; source_other: string | null; contract_cents: string | null;
   }>(
     `select p.id, p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, ${ASSIGNED} as assigned, p.accountable_user_id, p.sold_by,
-            ${ISO_US("p.updated_at")} as last_worked, p.lead_source::text as source, p.lead_source_other as source_other,
+            ${ISO_US("p.updated_at")} as last_worked, ${SOURCE_KEY_SQL} as source, p.lead_source_other as source_other,
             (select ps.contract_cents::text from payment_schedule ps where ps.project_id = p.id order by ps.created_at desc, ps.schedule_number desc limit 1) as contract_cents
-       from project p join property pr on pr.id = p.property_id
+       from project p join property pr on pr.id = p.property_id ${SOURCE_JOIN_SQL}
       where p.status = 'open' and ${LIVE} order by p.job_number desc`,
     args,
   );
   const steps = await stepsOf(c, rows.map((r) => r.id));
   const names = await memberNames(c, rows.map((r) => r.accountable_user_id));
   const removed = actor.stored?.roleChanges?.amounts === "none";
+  const sources = await loadLeadSources(c);
   let withheld = false;
   const out: Listing["rows"] = [];
   for (const r of rows) {
@@ -165,7 +167,8 @@ async function jobsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise
       step: STEP_LABELS[steps.get(r.id)!] ?? null,
       accountable: names.get(r.accountable_user_id) ?? null,
       lastWorked: r.last_worked,
-      source: r.source === "other" ? (r.source_other ?? "other") : r.source,
+      // An added or renamed source reads as the company's word for it; a built-in nobody renamed reads as it always did.
+      source: r.source === "other" ? (r.source_other ?? changedLabel(sources, "other") ?? "other") : (changedLabel(sources, r.source) ?? r.source),
       contract: mayAmounts && r.contract_cents !== null ? formatDollars(BigInt(r.contract_cents)) : null,
       balance: balanceWord(actor.role, await balanceState(c, r.id)),
       projectId: r.id,

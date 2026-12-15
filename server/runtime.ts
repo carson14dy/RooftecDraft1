@@ -27,7 +27,7 @@ export async function startRuntime(owner: pg.Pool, ownerUrl: string, secret: str
     await Promise.allSettled([pools.requests.end(), pools.auth.end()]);
   };
   try {
-    const auth = createAuth(pools.auth, authOptions);
+    const auth = createAuth(pools.auth, { ...authOptions, auditPool: pools.requests });
     const router = createApi(pools.requests, auth, apiOptions);
     return { requests: pools.requests, authPool: pools.auth, auth, router, health: () => checkHealth(pools.requests), end };
   } catch (error) {

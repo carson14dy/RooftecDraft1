@@ -137,7 +137,7 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   await expect(main.getByRole("switch").first()).toBeVisible();
   for (const s of NOTICES_OFF) expect(await domText(page), `notices: ${s}`).not.toContain(s);
 
-  // Getting ready, Lists and Storm and map data: each draws, with no peddler row, no retire reasons and no alert settings; Lists' writes are disabled.
+  // Getting ready, Lists and Storm and map data: each draws, with no peddler row, no retire reasons and no alert settings; Lists' writes are live for the Owner (owner-finish lead sources, 2026-12-14).
   await page.goto("/settings/ready");
   await expect(main.getByRole("heading", { name: "Getting ready", exact: true })).toBeVisible();
   await expect(main.getByText("City contractor license", { exact: true })).toBeVisible();
@@ -145,14 +145,16 @@ test("the Owner reads Data and backups, Data sources, Words and Your profile; Sa
   await expect(main.getByRole("button", { name: "Not required" })).toHaveCount(0);
   await page.goto("/settings/lists");
   await expect(main.getByRole("heading", { name: "Lists", exact: true })).toBeVisible();
-  // The lead sources are the app's fixed list (packages/domain LEAD_SOURCES), none retired; task lists are each person's own and are not drawn.
+  // The lead sources: the built-in list (packages/domain LEAD_SOURCES) with the Owner's changes, none retired in this world; task lists are each person's own and are not drawn.
   await expect(main.getByRole("heading", { name: /^Lead sources/ })).toBeVisible();
   await expect(main.getByText("Phone call", { exact: true })).toBeVisible();
   await expect(main.getByText("Retired", { exact: true })).toHaveCount(0);
   await expect(main.getByRole("heading", { name: /^Task lists/ })).toHaveCount(0);
   const writes = main.getByRole("button", { name: /^(Add a value|Rename|Retire|Restore)/ });
   expect(await writes.count()).toBeGreaterThan(1);
-  expect(await writes.evaluateAll((els) => els.filter((e) => !(e as HTMLButtonElement).disabled).length)).toBe(0);
+  // The Owner adds, renames and retires ("Other" alone cannot be retired, so its Retire may be off).
+  await expect(main.getByRole("button", { name: /^Rename Phone call/ })).toBeEnabled();
+  expect(await writes.evaluateAll((els) => els.filter((e) => !(e as HTMLButtonElement).disabled).length)).toBeGreaterThan(1);
   await page.goto("/settings/storm");
   await expect(main.getByRole("heading", { name: "Storm and map data", exact: true })).toBeVisible();
   await expect(main.locator("#pg-alert")).toHaveCount(0);
@@ -287,4 +289,65 @@ test("every pane renders for the Owner in English and Español, and the gated pa
     }
   }
   await context.close();
+});
+
+test("Lists: the Owner adds, renames and retires lead sources, and New lead offers the added and renamed ones and not the retired one", async ({ browser, baseURL }) => {
+  const { context, page } = await signedIn(browser, baseURL!, null, "owner", 5);
+  const main = page.locator("main");
+  const tag = randomUUID().slice(0, 6);
+  const added = `Home show ${tag}`;
+  const renamed = `Word of mouth ${tag}`;
+  try {
+    await page.goto("/settings/lists");
+    await expect(main.getByRole("heading", { name: /^Lead sources/ })).toBeVisible();
+    const sheet = page.getByRole("dialog", { name: /^Add a value|^Rename a value/ });
+
+    // Add: the pane's control opens the sheet; the new value is drawn live.
+    await main.getByRole("button", { name: "Add a value…" }).click();
+    await expect(sheet).toBeVisible();
+    await sheet.locator("#pg-f-name").fill(added);
+    await sheet.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(main.getByText(added, { exact: true })).toBeVisible();
+
+    // Rename a built-in source.
+    await main.getByRole("button", { name: "Rename Phone call", exact: true }).click();
+    await expect(sheet).toBeVisible();
+    await sheet.locator("#pg-f-name").fill(renamed);
+    await sheet.getByRole("button", { name: "Rename", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(main.getByText(renamed, { exact: true })).toBeVisible();
+    await expect(main.getByText("Phone call", { exact: true })).toHaveCount(0);
+
+    // Retire another: it reads as retired in the pane, with Restore in place of Rename and Retire.
+    await main.getByRole("button", { name: "Retire Referral", exact: true }).click();
+    const retired = main.locator("li").filter({ has: page.getByText("Retired", { exact: true }) });
+    await expect(retired).toHaveCount(1);
+    await expect(retired).toContainText("Referral");
+    await expect(retired.getByRole("button", { name: "Restore Referral", exact: true })).toBeVisible();
+
+    // The change holds after a reload.
+    await page.reload();
+    await expect(main.getByText(added, { exact: true })).toBeVisible();
+    await expect(main.getByText(renamed, { exact: true })).toBeVisible();
+    await expect(main.locator("li").filter({ has: page.getByText("Retired", { exact: true }) })).toContainText("Referral");
+
+    // New lead: its source picker offers the added and the renamed source, and not the retired one.
+    const access = page.waitForResponse((r) => r.url().includes("/api/me/access"));
+    await page.goto("/pipeline");
+    await access;
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+    await page.waitForTimeout(300); // the layout draws the answer
+    await page.keyboard.press("n");
+    const dialog = page.getByRole("dialog", { name: "New lead" });
+    await expect(dialog).toBeVisible();
+    const picker = dialog.locator("#kit-f-source");
+    await expect(picker.locator("option", { hasText: added })).toHaveCount(1);
+    await expect(picker.locator("option", { hasText: renamed })).toHaveCount(1);
+    await expect(picker.locator("option", { hasText: "Phone call" })).toHaveCount(0);
+    await expect(picker.locator("option", { hasText: "Referral" })).toHaveCount(0);
+    await expect(picker.locator("option", { hasText: "Website" })).toHaveCount(1);
+  } finally {
+    await context.close();
+  }
 });

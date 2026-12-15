@@ -700,3 +700,14 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
 9. **The page address is `/account/practice-job`.** The route table keeps the word "sample" for the design's sample test build; the page and its link read "Sample job".
 10. **Sample 1's files in the production image.** The Dockerfile copies only the build, the two server scripts and the migrations, and must not name the design's sample build. Wiring sample 1's house in has to bring its `.rooftec.json` and renders into the image (for example bundled into the server build).
 11. **Found and fixed:** quoting a roof whose area came from a Roof Layer Studio confirm answered 500 on main (the quote snapshot refused `roofWholeRoofStudio`); fixed in this lane with existing snapshot hashes unchanged.
+12. **The cul-de-sac (Carson, 2026-12-15, through the coordinator: "an entire culdesac of different generated homes of about 12").** Carson, 2026-12-15: build with the recommended option; he may change it later.
+    - **Place.** The twelve sample homes move to one fictional street, **Sample Court**, laid around a cul-de-sac centred at 46.8995, -114.081. That is open field in west Missoula, off the Mullan area, so no made-up house sits on a real person's home.
+    - **Checks, 2026-12-15 22:06 UTC (counts and IDs only, no owner field):**
+      - `City_Limits_mso`: the block -114.0835,46.8980 to -114.0785,46.9010 lies within the city limits (envelope "within", count 1).
+      - City `Missoula Address Points_mso`: no address point in that block (count 0); the nearest is about 412 m away.
+      - FEMA/ORNL `USA_Structures_View`: no structure within a 500 m box of the centre.
+      - The field is one large private parcel. So sample properties must never join to a parcel, an owner on record or a permit, and the follow-up makes the readers skip those joins for a sample property.
+    - **Follow-up PR.** The move of the main job from 409 Woodford St, the eleven neighbours and the canvass walk come in a follow-up PR once sample 1's cul-de-sac manifest is on main. It also switches #277's job.
+13. **Neighbour stages a Missoula job cannot reach.** "Signed", "in production" and "completed" need an executed agreement, and the Montana rule set is unset (`packages/domain/src/rule-sets.ts:40-46` returns a known rule set only for South Dakota). So those neighbours stop at "quoted" and say held, like the main job.
+    - **Open for Carson:** wait for counsel on MTR-1 to MTR-5, or decide otherwise. No sample-only exemption was built.
+14. **Canvass states need buildings.** A canvass visit needs a building in the shared building index, and the field has none. The recommended way is sample buildings through the buildings importer's own write path, tagged sample and removed with the rest. This is in the follow-up.

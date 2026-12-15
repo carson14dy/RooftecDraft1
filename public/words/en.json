@@ -3126,7 +3126,11 @@
  "pages.a-separate-roof-not-measured-neither-in-nor-out": "a separate roof, not measured, neither in nor out of scope yet",
  "pages.x-the-time-opens-again-the-entry-stays-struck": "{1}. The time opens again; the entry stays, struck through.",
  "pages.no-messages-yet": "No messages yet",
+ "app.choose-this-one-x-x": "Choose this one: {1}, {2}",
+ "app.chosen-source-x-x": "Chosen source: {1}. {2}",
  "app.close-the-work-day": "Close the work day",
+ "app.roof-history-could-not-be-read-right-now": "Roof history could not be read right now.",
+ "app.source-given-by-x": "Source given by {1}",
  "app.this-work-day-has-changed-since-the-page-was-read-so-nothing-was-recorded-close-this-and-l": "This work day has changed since the page was read, so nothing was recorded. Close this and look at the list again.",
  "app.enter-the-day-like-thu-nov-12": "Enter the day, like Thu Nov 12.",
  "app.the-note-is-at-most-500-characters": "The note is at most 500 characters.",
@@ -7967,9 +7971,5 @@
  "app.the-owner-changes-who-is-accountable": "The Owner changes who is accountable.",
  "app.the-owner-merges-records": "The Owner merges records.",
  "app.next-confirm-with-the-customer": "Next: confirm with the customer.",
- "app.for-example-x": "For example, {1}",
- "app.roof-history-could-not-be-read-right-now": "Roof history could not be read right now.",
- "app.source-given-by-x": "Source given by {1}",
- "app.chosen-source-x-x": "Chosen source: {1}. {2}",
- "app.choose-this-one-x-x": "Choose this one: {1}, {2}"
+ "app.for-example-x": "For example, {1}"
 }

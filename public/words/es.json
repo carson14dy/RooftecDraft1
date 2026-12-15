@@ -7855,7 +7855,6 @@
  "app.x-retired-earlier-prices-stay-in-the-history": "{1} retirado. Los precios anteriores quedan en el historial.",
  "app.this-document-is-not-on-a-job-so-there-is-no-job-tab-to-send-it-from-nothing-was-sent": "Este documento no está en un trabajo, así que no hay pestaña del trabajo desde la cual enviarlo. No se envió nada.",
  "app.a-completion-certificate-or-warranty-is-not-sent-from-this-page-yet-and-the-closeout-tab-h": "Un certificado de finalización o una garantía todavía no se envía desde esta página, y la pestaña Cierre no tiene envío para ellos. No se envió nada.",
- "app.the-delivery-engine-has-no-way-to-send-a-cancellation-notice-so-it-is-not-sent-from-here-n": "El motor de entregas no puede enviar un aviso de cancelación, así que no se envía desde aquí. No se envió nada.",
  "app.this-kind-of-document-is-not-sent-from-here-nothing-was-sent": "Este tipo de documento no se envía desde aquí. No se envió nada.",
  "app.this-changed-since-you-opened-it-the-list-is-up-to-date-now-try-again": "Esto cambió desde que lo abrió. La lista ya está al día; inténtelo de nuevo.",
  "app.retiring-a-product": "Retirar un producto",
@@ -7878,5 +7877,13 @@
  "app.send-the-completion-certificate-by-email": "Enviar el certificado de finalización por correo electrónico",
  "app.send-the-completion-certificate-by-text": "Enviar el certificado de finalización por mensaje de texto",
  "app.send-it-to": "Enviarlo a",
- "app.a-change-order-is-a-practice-copy-until-counsel-answers-so-it-is-not-sent-nothing-was-sent": "Una orden de cambio es una copia de práctica hasta que responda el abogado, así que no se envía. No se envió nada."
+ "app.a-change-order-is-a-practice-copy-until-counsel-answers-so-it-is-not-sent-nothing-was-sent": "Una orden de cambio es una copia de práctica hasta que responda el abogado, así que no se envía. No se envió nada.",
+ "app.send-the-door-to-door-notice-of-cancellation": "Enviar el aviso de cancelación de puerta en puerta",
+ "app.send-the-notice-of-cancellation": "Enviar el aviso de cancelación",
+ "app.the-stored-notice-of-cancellation-goes-on-its-own-as-it-was-stored-it-changes-no-date-and": "El aviso de cancelación guardado se envía por separado, tal como se guardó. No cambia ninguna fecha ni ningún plazo.",
+ "app.the-notice-of-cancellation-goes-on-its-own-only-on-an-executed-agreement-nothing-was-sent": "El aviso de cancelación se envía por separado solo en un acuerdo ejecutado. No se envió nada.",
+ "app.the-notice-of-cancellation-is-a-recorded-send-never-a-practice-one-nothing-was-sent": "El aviso de cancelación es un envío registrado, nunca de práctica. No se envió nada.",
+ "app.enter-the-last-day-the-link-works-there-is-no-default-lifetime": "Escriba el último día en que funciona el enlace. No hay duración predeterminada.",
+ "app.notice-sent-on-its-own-to-x": "Aviso enviado por separado a {1}",
+ "app.notice-send-to-x-x": "Envío del aviso a {1}: {2}"
 }

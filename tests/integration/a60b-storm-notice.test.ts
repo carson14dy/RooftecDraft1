@@ -114,7 +114,7 @@ describe.skipIf(!hasDatabase)("A60b: the storm-day notice per area", () => {
   });
 
   it("a watched address tagged with no area is counted in the notice of the region whose report is near it", async () => {
-    expect((await q("select area_id from watched_address wa join property p on p.id = wa.property_id where p.address_line = '6 Untagged Test Ave'"))[0].area_id).toBeNull();
+    expect((await q("select wa.area_id from watched_address wa join property p on p.id = wa.property_id where p.address_line = '6 Untagged Test Ave'"))[0].area_id).toBeNull();
     expect(await noticeStormDay(w.pool, DAY3)).toBe(1); // Missoula only: the Sioux Falls region has no report that day
     expect(await q("select area_id, watched_count from storm_day_notice_sent where company_id = $1 and storm_day = $2::date", [w.companyA, DAY3])).toEqual([
       { area_id: mslaArea, watched_count: 1 },

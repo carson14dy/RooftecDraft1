@@ -4631,7 +4631,6 @@
  "app.choose-a-file-first": "Choose a file first.",
  "app.attaching-the-model-file": "Attaching the model file…",
  "app.model-file-attached": "Model file attached.",
- "app.photos-are-added-from-the-crew-phone-for-now-this-page-does-not-upload-photos-yet": "Photos are added from the crew phone for now. This page does not upload photos yet.",
  "app.loading-the-job": "Loading the job…",
  "app.the-job-was-retired": "The job was retired.",
  "app.close-retire-job": "Close retire job",
@@ -7967,5 +7966,10 @@
  "app.the-owner-changes-who-is-accountable": "The Owner changes who is accountable.",
  "app.the-owner-merges-records": "The Owner merges records.",
  "app.next-confirm-with-the-customer": "Next: confirm with the customer.",
- "app.for-example-x": "For example, {1}"
+ "app.for-example-x": "For example, {1}",
+ "app.adding-photos": "Adding photos…",
+ "app.1-photo-was-added": "1 photo was added.",
+ "app.x-photos-were-added": "{1} photos were added.",
+ "app.it-could-not-be-uploaded-yet-it-stays-on-this-device-and-uploads-when-it-can": "It could not be uploaded yet. It stays on this device and uploads when it can.",
+ "app.read-only-this-role-does-not-add-photos-they-come-from-the-crew-phone": "Read only: this role does not add photos. They come from the crew phone."
 }

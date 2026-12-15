@@ -4631,7 +4631,6 @@
  "app.choose-a-file-first": "Elija un archivo primero.",
  "app.attaching-the-model-file": "Adjuntando el archivo del modelo…",
  "app.model-file-attached": "Archivo del modelo adjuntado.",
- "app.photos-are-added-from-the-crew-phone-for-now-this-page-does-not-upload-photos-yet": "Por ahora las fotos se agregan desde el teléfono de la cuadrilla. Esta página aún no sube fotos.",
  "app.loading-the-job": "Cargando el trabajo…",
  "app.the-job-was-retired": "El trabajo se retiró.",
  "app.close-retire-job": "Cerrar retirar trabajo",
@@ -7967,5 +7966,10 @@
  "app.the-owner-changes-who-is-accountable": "El Propietario cambia quién es el responsable.",
  "app.the-owner-merges-records": "El Propietario une los registros.",
  "app.next-confirm-with-the-customer": "Siguiente: confirmar con el cliente.",
- "app.for-example-x": "Por ejemplo, {1}"
+ "app.for-example-x": "Por ejemplo, {1}",
+ "app.adding-photos": "Agregando fotos…",
+ "app.1-photo-was-added": "Se agregó 1 foto.",
+ "app.x-photos-were-added": "Se agregaron {1} fotos.",
+ "app.it-could-not-be-uploaded-yet-it-stays-on-this-device-and-uploads-when-it-can": "Aún no se pudo subir. Se queda en este dispositivo y se sube cuando se pueda.",
+ "app.read-only-this-role-does-not-add-photos-they-come-from-the-crew-phone": "Solo lectura: este rol no agrega fotos. Vienen del teléfono de la cuadrilla."
 }

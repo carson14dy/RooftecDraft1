@@ -50,7 +50,7 @@ describe.skipIf(!hasDatabase)("A60a: service areas API", () => {
     const a = await create(w.ownerA);
     expect(a.status, JSON.stringify(a.body)).toBe(201);
     first = a.body.area;
-    expect(first).toMatchObject({ name: "Missoula, MT", state: "MT", country: "US", timeZone: "America/Denver", centre: { lon: -113.994, lat: 46.872 }, zoom: 11.5, bbox: [-114.75, 45.95, -113.65, 48.45], isDefault: true, ruleSetKey: null, dataRegionKey: null, revision: 1 });
+    expect(first).toMatchObject({ name: "Missoula, MT", state: "MT", country: "US", timeZone: "America/Denver", centre: { lon: -113.994, lat: 46.872 }, zoom: 11.5, bbox: [-114.75, 45.95, -113.65, 48.45], isDefault: true, ruleSetKey: null, dataRegionKey: "us-mt-missoula", revision: 1 });
     const b = await create(w.ownerA, BILLINGS);
     expect(b.status).toBe(201);
     second = b.body.area;

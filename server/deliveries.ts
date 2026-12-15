@@ -734,8 +734,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       const purpose = d.purpose === "agreement" || d.purpose === "reminder" ? "review_and_sign" : "documents";
       const { rows: link } = await c.query<{ id: string }>(
         `insert into signed_link (company_id, project_id, version_id, agreement_id, project_contact_id, purpose, files, token_sha256, expires_at)
-         values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, local_midnight_after($8::date, $9)) returning id`,
-        [d.project_id, d.version_id, d.agreement_id, d.project_contact_id, purpose, JSON.stringify(d.files), sha256Hex(token), d.link_expires_on, co.time_zone],
+         values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, local_midnight_after($8::date, project_time_zone(app_company_id(), $1))) returning id`,
+        [d.project_id, d.version_id, d.agreement_id, d.project_contact_id, purpose, JSON.stringify(d.files), sha256Hex(token), d.link_expires_on],
       );
       const url = `${linkOrigin.replace(/\/+$/, "")}/l#t=${token}`;
       const message = composeOr409({

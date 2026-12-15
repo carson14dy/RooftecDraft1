@@ -35,12 +35,19 @@ export interface JobHead {
   sample?: boolean;
 }
 
-/** The source as words on the frame: the company's label for an added or renamed source, else the old word for the enum value. */
-export function headSourceWord(h: Pick<JobHead, "lead_source" | "leadSourceKey" | "leadSourceLabel">, word: (s: string) => string): string {
-  if (!h.lead_source) return "";
-  const builtIn = (LEAD_SOURCES as Record<string, string>)[h.lead_source];
-  const changed = h.leadSourceLabel && (!builtIn || h.leadSourceLabel !== builtIn);
-  return changed ? h.leadSourceLabel! : word(h.lead_source);
+/**
+ * The lead source as words, one rule for the frame's sub line on every job tab and the Lead page: an added source by the company's
+ * label; Other by the name typed with it; a built-in the Owner renamed by its new label; any other built-in by its list label
+ * ("Neighbor of a Rooftec job", never the key's title case "Neighbor of rooftec job", found by sample 4 on 2026-12-15); "" when none.
+ * `word` only words a key no list knows (an older server's value).
+ */
+export function headSourceWord(h: Pick<JobHead, "lead_source" | "leadSourceKey" | "leadSourceLabel"> & { lead_source_other?: string | null }, word: (s: string) => string): string {
+  const code = h.lead_source;
+  if (!code) return "";
+  if (!Object.hasOwn(LEAD_SOURCES, code) && h.leadSourceLabel) return h.leadSourceLabel;
+  if (code === "other" && h.lead_source_other) return h.lead_source_other;
+  const builtIn = (LEAD_SOURCES as Record<string, string>)[code];
+  return h.leadSourceLabel && builtIn && h.leadSourceLabel !== builtIn ? h.leadSourceLabel : builtIn ?? word(code);
 }
 
 /** One read: still loading, cannot be read (error), refused (403), not there (404), or the answer. */

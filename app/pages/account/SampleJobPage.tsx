@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate } from "react-router";
 
 import { useViewer } from "../../lib/viewer";
-import { sampleFailure, sampleView, SJ, stepLine, type SampleStep, type SampleView } from "../../paper/sample-job-live";
+import { alreadyNote, sampleFailure, sampleView, SJ, stepLine, type SampleStep, type SampleView } from "../../paper/sample-job-live";
 import { call } from "../../paper/two-factor-live";
 
 export function SampleJobPage() {
@@ -42,7 +42,7 @@ export function SampleJobPage() {
         setProblem(sampleFailure(r.status, r.body?.error, r.body?.message));
         return;
       }
-      setNote(r.body?.status === "added" ? SJ.added : SJ.already);
+      setNote(r.body?.status === "added" ? SJ.added : alreadyNote(r.body));
       setSteps(Array.isArray(r.body?.steps) ? r.body.steps : []);
       await read();
     } finally {

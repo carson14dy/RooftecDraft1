@@ -47,6 +47,17 @@ Carson, 2026-12-15: "I want you to create a sample house in blender using cycles
 - **The page address is `/account/practice-job`.** `app/routes.ts` keeps the word "sample" for the design's sample test build (`tests/unit/port-isolation.test.ts`). The page and link read "Sample job".
 - **The send buttons answer a sample job with the reason** (a toast, and the same sentence on the frame of every tab) rather than greying out. The generated boards have no disabled slot.
 
+### Added after the first review (2026-12-15)
+- **Guard.** `sample_no_send` lets a delivery in `draft` through, so receipts and other drafts work on a sample job. Queued, handed and sent are still refused, and so are signed links and review requests.
+- **New Add steps:**
+  - an inspection finding with hail damage;
+  - a fictional permit `SAMPLE-0001` ("City of Missoula (sample)");
+  - a delivery schedule entry.
+- **Held steps.** Every step past the agreement is listed as held with `rule_set_unknown`. The review request is held as "nothing leaves the app".
+- **Re-running Add.** A second Add answers "already added" with the hint "Remove, then Add, to pick up the sample house and any new steps."
+- **Photos.** They follow sample 1's `renders/manifest.json` (phase, shot, slot, file) into the four photo phases.
+- **Walk test.** `tests/integration/sample-walk.test.ts` walks a sample-tagged job on a South Dakota test company (a test vehicle, never sample data) through payment schedule, deposit, receipts, change order, schedule, work day, permit, completion, warranty and closeout papers. A sample job's in-person signature and execute stay refused by the guard (open-items "Sample 2", line 15).
+
 ### Waiting
 - **Sample 1's house** (`fixtures/sample-missoula/house/*.rooftec.json` and its renders). Until it is in the repository, Add answers `waiting_for_sample_house` for measurements and photos, and the quote waits for measurements.
 - The tests run the full chain with `fixtures/studio/synthetic-v1.rooftec.json` as a test-only stand-in.

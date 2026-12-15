@@ -711,3 +711,8 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
 13. **Neighbour stages a Missoula job cannot reach.** "Signed", "in production" and "completed" need an executed agreement, and the Montana rule set is unset (`packages/domain/src/rule-sets.ts:40-46` returns a known rule set only for South Dakota). So those neighbours stop at "quoted" and say held, like the main job.
     - **Open for Carson:** wait for counsel on MTR-1 to MTR-5, or decide otherwise. No sample-only exemption was built.
 14. **Canvass states need buildings.** A canvass visit needs a building in the shared building index, and the field has none. The recommended way is sample buildings through the buildings importer's own write path, tagged sample and removed with the rest. This is in the follow-up.
+15. **A sample job cannot be signed or executed, even in person (found 2026-12-15).** This holds even once MTR-1 to MTR-5 are signed.
+    - The signature needs a delivery already `sent` (`server/agreements.ts:1391`), and execute queues an executed copy for each signer (`:1691`). The no-send guard refuses both.
+    - Delivery drafts, payment receipts, the change order, permits, schedule, completion, warranty and closeout papers work for a sample job; `tests/integration/sample-walk.test.ts` walks them on a South Dakota test company.
+    - Open for Carson: let an in-person hand-over through for a sample job (it sends nothing outward), or keep the stop. Kept for now.
+16. **The review request has no draft state.** Its insert records who it was handed to, so for a sample job it is held as "nothing leaves the app".

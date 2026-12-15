@@ -15,9 +15,12 @@
 --     (estimate_version_guard, agreement_guard, agreement_signature_guard, delivery_guard, signed_link_guard) let a DELETE through
 --     only while the transaction-local flag rooftec_sample.purge is on AND the statement does not run as rooftec_app. The flag is set
 --     only by sample_purge(), whose owner rights are the only way to reach it: the app role has no DELETE of its own.
---   * nothing leaves the app: sample_no_send() refuses (RT409 sample_no_send) a delivery insert, a delivery update that moves its status
---     past draft, a link and a review request when the job is a sample. A delivery carries every notice and payment paper, so no
---     separate payment-link table exists to guard.
+--   * nothing leaves the app: sample_no_send() refuses (RT409 sample_no_send) a delivery row that is not a draft (an insert at queued or
+--     beyond, or an update that moves its status past draft: queued, handed, sent), a link and a review request when the job is a sample.
+--     A DRAFT delivery is only a stored paper that nothing has handed to anyone (the receipt that follows a recorded payment, an invoice, a
+--     reminder, a change order, a warranty), so it may be created: a sample job can then record payments and prepare its papers. A review
+--     request has no draft state (its insert names the person who sends it, handed_to), so it stays refused. A delivery carries every
+--     notice and payment paper, so no separate payment-link table exists to guard.
 -- Every function that is rewritten is rewritten from its stored definition (the 112 pattern), each edit counted.
 
 -- ---------- the tag ----------
@@ -127,9 +130,9 @@ create function sample_no_send() returns trigger
   language plpgsql set search_path = public, pg_temp
   as $$
 begin
-  if tg_table_name = 'delivery' and tg_op = 'UPDATE' then
-    -- Only a move past draft is a send; any other update of a delivery row passes.
-    if new.status is not distinct from old.status or new.status = 'draft' then
+  if tg_table_name = 'delivery' then
+    -- Only a row past draft is a send: a draft (inserted, or an update that leaves the status alone) hands nothing to anyone.
+    if new.status = 'draft' or (tg_op = 'UPDATE' and new.status is not distinct from old.status) then
       return new;
     end if;
   end if;

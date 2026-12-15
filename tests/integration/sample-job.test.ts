@@ -51,6 +51,9 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     writeFileSync(join(house, "synthetic.rooftec.json"), V1);
     mkdirSync(join(house, "renders"));
     writeFileSync(join(house, "renders", "front.png"), png());
+    // The manifest names the render and its phase; an image it does not list is not uploaded (the manifest replaces globbing renders/).
+    writeFileSync(join(house, "renders", "unlisted.png"), png());
+    writeFileSync(join(house, "renders", "manifest.json"), JSON.stringify([{ phase: "finished_cleanup", shot: "front", slot: "a", file: "front.png" }]));
     setSampleHouseDir(house);
     w = await createWorld({ engineSettings: syntheticFull("sample") });
     rt = await runtimeOn(w, { engineSettings: syntheticFull("sample"), ownerPool: w.pool });
@@ -117,11 +120,21 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect(got.quote?.result, JSON.stringify(steps)).toBe("added, approved");
     // Montana's agreement rules are unset, so the real preview route refuses.
     expect(got.agreement).toMatchObject({ result: "held", reason: "rule_set_unknown" });
+    // The steps a Missoula job can reach, each through the real route; everything past the agreement is held with the agreement's own reason.
+    expect(got.inspection, JSON.stringify(steps)).toMatchObject({ result: "added" });
+    expect(got.schedule_delivery, JSON.stringify(steps)).toMatchObject({ result: "added" });
+    expect(got.permit, JSON.stringify(steps)).toMatchObject({ result: "added" });
+    for (const step of ["payment_schedule", "deposit_invoice", "payment", "change_order", "material_order", "work_day", "closeout"]) expect(got[step], step).toEqual({ step, result: "held", reason: "rule_set_unknown" });
+    expect(got.review_request).toMatchObject({ result: "held", reason: "nothing_leaves_the_app" });
 
     // The address, the point, the people and the labels.
     const prop = (await q("select pr.address_line, pr.city, pr.state, pr.postal_code, pr.sample, st_y(pr.location::geometry) as lat, st_x(pr.location::geometry) as lng, ct.name, ct.sample as csample, (select string_agg(value, ',' order by value) from contact_point where contact_id = ct.id) as points from project p join property pr on pr.id = p.property_id join project_contact pc on pc.project_id = p.id join contact ct on ct.id = pc.contact_id where p.id = $1", [p.id]))[0];
     expect(prop).toMatchObject({ address_line: "409 Woodford St", city: "Missoula", state: "MT", postal_code: "59801", sample: true, lat: 46.861041, lng: -114.002366, name: "Sam Sample", csample: true });
     expect(prop.points).toBe("406-555-0142,sam.sample@example.com");
+    // The inspection finding and the permit entry are the sample's, plainly labelled; the permit is no real City record.
+    expect((await q("select kind, note from inspection_finding where project_id = $1", [p.id]))).toEqual([{ kind: "pre_existing_damage", note: expect.stringMatching(/^Sample: hail damage/) }]);
+    expect((await q("select permit_required, permit_number, authority from permit where project_id = $1", [p.id]))).toEqual([{ permit_required: "yes", permit_number: "SAMPLE-0001", authority: "City of Missoula (sample)" }]);
+    expect((await q("select kind from schedule_entry where project_id = $1 order by kind", [p.id])).map((r) => r.kind)).toEqual(["delivery", "install"]);
     const notes = await q("select title from tool_note where project_id = $1", [p.id]);
     expect(notes.map((n) => n.title)).toEqual(["Sample: what this job is"]);
     expect((await q("select title from tool_task where project_id = $1", [p.id])).map((t) => t.title)).toEqual(["Sample: look over the quote"]);
@@ -129,7 +142,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     // A measured measurement exists, and the quote is approved.
     expect((await q("select count(*)::int as n from measurement where project_id = $1 and label = 'measured'", [p.id]))[0].n).toBeGreaterThan(0);
     expect((await q("select state from estimate_version where project_id = $1", [p.id])).map((v) => v.state)).toEqual(["approved"]);
-    expect((await q("select count(*)::int as n from photo where project_id = $1 and state = 'synced'", [p.id]))[0].n).toBe(1);
+    expect((await q("select stage, state from photo where project_id = $1", [p.id]))).toEqual([{ stage: "finished_cleanup", state: "synced" }]);
     // The job number sequence of the real jobs is untouched, and no real record is a sample.
     expect((await q("select count(*)::int as n from project where sample")) [0].n).toBe(1);
     expect((await q("select last_number from job_counter where company_id = $1", [w.companyA]))[0].last_number).toBeLessThan(90001);
@@ -145,7 +158,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     const auditOnce = await auditCount();
     const again = await api(owner(), "POST", "/api/sample-job");
     expect(again.status).toBe(200);
-    expect(again.body).toMatchObject({ status: "already_added" });
+    expect(again.body).toMatchObject({ status: "already_added", hint: "Remove, then Add, to pick up the sample house and any new steps." });
     expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(1);
     expect(differing(once, await snapshot())).toEqual([]);
     expect(await auditCount()).toBe(auditOnce);

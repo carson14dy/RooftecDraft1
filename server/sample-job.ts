@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 import type { StormReport } from "@rooftec/domain";
 import express from "express";
@@ -84,6 +84,53 @@ export async function withRequester<T>(router: express.Router, cookie: string, f
   }
 }
 
+/** The four photo phases the database knows (db/migrations/005_photos.sql photo_stage). Anything else in a manifest is held, never guessed at. */
+export const PHOTO_PHASES = ["before_work", "decking_repairs", "underlayment_flashing", "finished_cleanup"] as const;
+export type PhotoPhase = (typeof PHOTO_PHASES)[number];
+export interface ManifestPhoto {
+  phase: PhotoPhase;
+  shot: string;
+  slot: string;
+  /** Absolute path, always inside the renders folder. */
+  path: string;
+}
+
+/**
+ * The sample house's renders/manifest.json: a list (or {entries: [...]}) of {phase, shot, slot, file}, `file` relative to renders/. Returns null when
+ * there is no manifest (the caller falls back to the folder's images), else the photos in the manifest's order and the problems found. An entry with a
+ * phase the database does not have, a missing field or a file that is not an image inside renders/ is a problem and is left out: nothing is guessed.
+ */
+export async function readPhotoManifest(rendersDir: string): Promise<{ photos: ManifestPhoto[]; problems: string[] } | null> {
+  let text: string;
+  try {
+    text = await readFile(join(rendersDir, "manifest.json"), "utf8");
+  } catch {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { photos: [], problems: ["manifest_not_json"] };
+  }
+  const list: unknown = Array.isArray(parsed) ? parsed : (parsed as { entries?: unknown } | null)?.entries;
+  if (!Array.isArray(list)) return { photos: [], problems: ["manifest_has_no_entries"] };
+  const problems: string[] = [];
+  const root = resolve(rendersDir);
+  const photos: ManifestPhoto[] = [];
+  list.forEach((entry, i) => {
+    const e = (entry ?? {}) as Record<string, unknown>;
+    const phase = e.phase;
+    if (typeof phase !== "string" || !(PHOTO_PHASES as readonly string[]).includes(phase)) return void problems.push(`entry_${i}_unknown_phase`);
+    if (typeof e.file !== "string" || !/\.(png|jpe?g)$/i.test(e.file)) return void problems.push(`entry_${i}_file_is_not_an_image`);
+    const path = resolve(root, e.file);
+    const rel = relative(root, path);
+    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return void problems.push(`entry_${i}_file_outside_renders`);
+    photos.push({ phase: phase as PhotoPhase, shot: typeof e.shot === "string" ? e.shot : "", slot: typeof e.slot === "string" ? e.slot : "", path });
+  });
+  return { photos, problems };
+}
+
 const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -101,7 +148,9 @@ export interface AddOptions {
 }
 
 type Added = { status: "added"; projectId: string; jobNumber: number; steps: StepResult[] };
-type Already = { status: "already_added"; projectId: string; jobNumber: number };
+type Already = { status: "already_added"; projectId: string; jobNumber: number; hint: string };
+/** Said with "already_added": a second Add changes nothing, so a newer sample house or new steps need a Remove first. */
+export const ALREADY_HINT = "Remove, then Add, to pick up the sample house and any new steps.";
 export type AddOutcome = Added | Already;
 
 export async function addSampleJob(request: Requester, options: AddOptions = {}): Promise<AddOutcome> {
@@ -118,7 +167,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
 
   // b. Idempotent.
   const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { present: boolean; projectId: string | null; jobNumber: number | null; addressTaken?: boolean };
-  if (present.present) return { status: "already_added", projectId: present.projectId!, jobNumber: present.jobNumber! };
+  if (present.present) return { status: "already_added", projectId: present.projectId!, jobNumber: present.jobNumber!, hint: ALREADY_HINT };
   // A real property already at the sample's address: POST /api/projects would commit a sample-tagged project onto it, which Remove then refuses forever. Refuse before any write.
   if (present.addressTaken) throw new HttpError(409, "sample_property_exists", "A property at the sample address (409 Woodford St, Missoula) already exists, so the sample job was not made.");
 
@@ -175,6 +224,20 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     return null;
   });
 
+  // d2. An inspection finding with the storm damage found (the inspection routes refuse once a quote is accepted, so it goes first). The finding has no
+  // link field for a storm report, so the note names the sample storm in words.
+  await attempt("inspection", async () => {
+    heldUnless(
+      await request("POST", `/api/projects/${projectId}/inspection/findings`, {
+        idempotencyKey: `${SAMPLE_KEY}-finding`,
+        kind: "pre_existing_damage",
+        note: "Sample: hail damage on the south slope shingles, bruised and cracked, from the sample hail report of 2026-07-14 (1.25 in).",
+      }),
+      [201],
+    );
+    return null;
+  });
+
   // e. The house: measurements from the studio file, photos from the renders.
   const dir = resolve(options.sourceDir ?? houseDir);
   const studioFiles = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".rooftec.json")).sort();
@@ -209,16 +272,22 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
           return "added";
         });
 
-  if (renderFiles.length === 0) steps.push({ step: "photos", result: "waiting_for_sample_house" });
-  else {
+  // Photos: the house's manifest names each render and its phase; with no manifest every image in renders/ goes in as before_work.
+  const manifest = await readPhotoManifest(join(dir, "renders"));
+  const photoList: Array<{ phase: PhotoPhase; path: string }> = manifest ? manifest.photos : renderFiles.map((f) => ({ phase: "before_work" as const, path: join(dir, "renders", f) }));
+  if (photoList.length === 0) {
+    if (manifest && manifest.problems.length > 0) steps.push({ step: "photos", result: "held", reason: manifest.problems[0]! });
+    else steps.push({ step: "photos", result: "waiting_for_sample_house" });
+  } else {
     await attempt("photos", async () => {
       let n = 0;
-      for (const file of renderFiles) {
-        await uploadPhoto(request, projectId, sectionId, join(dir, "renders", file), now);
+      for (const photo of photoList) {
+        await uploadPhoto(request, projectId, sectionId, photo.path, photo.phase, now);
         n++;
       }
       return `added ${n}`;
     });
+    if (manifest && manifest.problems.length > 0) steps.push({ step: "photos_skipped", result: "held", reason: manifest.problems.join(",") });
   }
 
   // f. The quote: only what the app prices from the recorded rates (direct rate, cash); no price is entered and an unset value stays unknown.
@@ -258,6 +327,34 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     );
     return "added";
   });
+
+  // h2. A delivery date for the materials (the schedule's other kind), tentative.
+  await attempt("schedule_delivery", async () => {
+    const day = isoDay(addDays(now, 29));
+    heldUnless(
+      await request("POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: `${SAMPLE_KEY}-delivery`, kind: "delivery", expectedHeadEntryId: null, startsOn: day, endsOn: day, status: "tentative" }),
+      [201],
+    );
+    return "added";
+  });
+
+  // h3. A permit entry, plainly a sample: a fictional number and no real City record (the permit route holds no holder, owner or contact).
+  await attempt("permit", async () => {
+    heldUnless(
+      await request("POST", `/api/projects/${projectId}/permits`, { idempotencyKey: `${SAMPLE_KEY}-permit`, expectedCurrentPermitId: null, permitRequired: "yes", status: "drafted", authority: "City of Missoula (sample)", permitNumber: "SAMPLE-0001" }),
+      [201],
+    );
+    return "added";
+  });
+
+  // h4. Everything after the agreement waits for it, with the agreement's own reason (Montana's rule set is unset, so rule_set_unknown): the payment
+  // schedule, a deposit invoice draft and a recorded payment, a change order, a material order, work days, closeout and its documents. None is
+  // tried: each needs an executed agreement (payment-ledger.ts:160, change-orders.ts:92, materials.ts:941, work-days).
+  const agreementStep = steps.find((x) => x.step === "agreement");
+  const past = agreementStep?.reason ?? "agreement_not_executed";
+  for (const step of ["payment_schedule", "deposit_invoice", "payment", "change_order", "material_order", "work_day", "closeout"]) steps.push({ step, result: "held", reason: past });
+  // A review request is the handoff itself (it names the person who sends it, and there is no draft state), so it never exists for a sample job.
+  steps.push({ step: "review_request", result: "held", reason: "nothing_leaves_the_app" });
 
   // i. One synthetic Missoula hail report, through the storm importer's own write function (the request login cannot write storm_report).
   await attempt("storm", async () => {
@@ -321,13 +418,13 @@ function heldUnless(r: Reply, ok: readonly number[]): Reply {
 }
 
 /** One render through the real photo routes: the record, then the bytes (chunks on disk, the signed link and confirm on S3). */
-async function uploadPhoto(request: Requester, projectId: string, sectionId: string | null, file: string, now: Date): Promise<void> {
+async function uploadPhoto(request: Requester, projectId: string, sectionId: string | null, file: string, stage: PhotoPhase, now: Date): Promise<void> {
   const bytes = await readFile(file);
   const mime = /\.png$/i.test(file) ? "image/png" : "image/jpeg";
   const sha256 = sha256Of(bytes);
   const id = randomUUID();
   const made = heldUnless(
-    await request("POST", "/api/photos", { id, projectId, ...(sectionId ? { sectionId } : {}), stage: "before_work", mime, sizeBytes: bytes.length, sha256, capturedAt: now.toISOString() }),
+    await request("POST", "/api/photos", { id, projectId, ...(sectionId ? { sectionId } : {}), stage, mime, sizeBytes: bytes.length, sha256, capturedAt: now.toISOString() }),
     [200, 201],
   ).body as { photo: { state: string }; upload?: { url: string; headers: Record<string, string> } };
   if (made.photo.state === "synced") return;

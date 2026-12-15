@@ -211,20 +211,29 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
     const seedAs = (table: string, job: Job, version: string, extra: Record<string, string> = {}) =>
       seed(table, { project_id: lit(job.projectId), ...(table === "review_request" ? {} : { version_id: lit(version) }), ...extra });
 
-    it.each(["delivery", "signed_link", "review_request"])("%s: refused for a sample job, allowed for a real one", async (table) => {
+    it.each(["signed_link", "review_request"])("%s: refused for a sample job, allowed for a real one", async (table) => {
       expect(await codeOf(seedAs(table, real, realVersion)), `${table} real`).toBeNull();
       const e = await codeOf(seedAs(table, sample, sampleVersion));
       // seed() wraps the database error in its own text; the words and the code are in the message.
       expect(e?.message, `${table} sample`).toContain("sample_no_send: This is a sample job. Nothing for a sample job leaves the app.");
     });
 
+    it("delivery: a DRAFT may be created for a sample job (a stored paper nothing has handed to anyone); a row past draft is refused, and allowed for a real one", async () => {
+      expect(await codeOf(seedAs("delivery", sample, sampleVersion)), "sample draft").toBeNull();
+      expect(await codeOf(seedAs("delivery", real, realVersion)), "real draft").toBeNull();
+      const queued = { status: "'queued'", approved_by: "gen_random_uuid()", approved_at: "now()" };
+      expect(await codeOf(seedAs("delivery", real, realVersion, queued)), "real queued").toBeNull();
+      const e = await codeOf(seedAs("delivery", sample, sampleVersion, queued));
+      expect(e?.message, "sample queued").toContain("sample_no_send: This is a sample job. Nothing for a sample job leaves the app.");
+    });
+
     it("the refusal is the database's RT409 with the sample_no_send words (what pgError turns into a 409)", async () => {
-      await relax("delivery");
+      await relax("signed_link");
       const c = await w.pool.connect();
       try {
         await c.query("begin");
         await c.query("set local session_replication_role = replica");
-        const e = await codeOf(c.query(`insert into delivery (company_id, project_id, version_id) select $1, $2, gen_random_uuid()`, [A(), sample.projectId]));
+        const e = await codeOf(c.query(`insert into signed_link (company_id, project_id, version_id) select $1, $2, gen_random_uuid()`, [A(), sample.projectId]));
         expect(refused(e)).toEqual(["RT409", true]);
       } finally {
         await c.query("rollback").catch(() => undefined);

@@ -17,6 +17,7 @@ export const SJ = {
   confirmNo: "Keep it",
   added: "The sample job was added.",
   already: "The sample job was already there.",
+  alreadyHint: "Remove, then Add, to pick up the sample house and any new steps.",
   removed: "The sample job was removed.",
   stepsTitle: "What was done",
   needsMissoula: "Add the Missoula area first (Settings, Areas).",
@@ -34,7 +35,19 @@ const STEP_NAMES: Record<string, string> = {
   photos: "Photos",
   quote: "The quote",
   agreement: "The agreement",
-  schedule: "The schedule",
+  inspection: "The inspection (storm damage)",
+  schedule: "The install date",
+  schedule_delivery: "The material delivery date",
+  permit: "A permit entry",
+  payment_schedule: "The payment schedule",
+  deposit_invoice: "A deposit invoice",
+  payment: "A recorded payment",
+  change_order: "A change order",
+  material_order: "A material order",
+  work_day: "A work day",
+  closeout: "Closeout and its documents",
+  review_request: "A review request",
+  photos_skipped: "Photos left out",
   storm: "A storm report",
 };
 
@@ -44,13 +57,22 @@ const RESULT_WORDS: Record<string, string> = {
   waiting_for_sample_house: "waiting for the sample house files",
   waiting_for_measurements: "waiting for measurements",
   waiting_for_quote: "waiting for the quote",
+  waiting_for_agreement: "waiting for the agreement",
 };
 
 const REASON_WORDS: Record<string, string> = {
   no_route_adds_a_second_contact: "the app has no way yet to add a second contact",
+  rule_set_unknown: "Montana's rules are not set yet, so a Missoula job stops at the agreement",
+  agreement_not_executed: "it needs an executed agreement",
+  nothing_leaves_the_app: "nothing for a sample job leaves the app",
 };
 
 export type SampleStep = { step: string; result: string; reason?: string };
+/** The sentence after an Add that found the job already there: the server's own hint, else the fixed one. */
+export function alreadyNote(body: any): string {
+  return `${SJ.already} ${typeof body?.hint === "string" && body.hint !== "" ? body.hint : SJ.alreadyHint}`;
+}
+
 export type SampleView = { present: boolean; projectId: string | null; jobNumber: number | null };
 
 /** One step as a sentence: "The quote: waiting for measurements." A reason the app refused with is added in words, never as a code. */

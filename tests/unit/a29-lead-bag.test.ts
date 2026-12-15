@@ -136,7 +136,7 @@ describe("the lead source as the company words it (owner-finish-lead-sources)", 
     expect(src({ leadSourceKey: "referral", leadSourceLabel: "Referral" }).pgSrcRoT).toBe("Referral");
     const renamed = src({ leadSourceKey: "referral", leadSourceLabel: "Word of mouth plus" });
     expect([renamed.pgSrcRoT, renamed.pgSrc]).toEqual(["Word of mouth plus", "referral"]);
-    const added = src({ lead_source: "other", lead_source_other: "Home show", leadSourceKey: "custom_0123456789ab", leadSourceLabel: "Home and garden show" });
+    const added = src({ lead_source: "custom_0123456789ab", leadSourceKey: "custom_0123456789ab", leadSourceLabel: "Home and garden show" });
     expect([added.pgSrcRoT, added.pgSrc]).toEqual(["Home and garden show", "custom_0123456789ab"]);
     expect((added.pgSrcs as { v: string; label: string }[]).filter((o) => o.v === "custom_0123456789ab")).toEqual([{ v: "custom_0123456789ab", label: "Home and garden show" }]);
     // Other keeps the name typed with it.

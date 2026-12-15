@@ -1,0 +1,36 @@
+# Owner 10, lead sources as keys (2026-12-15)
+
+- Mission: owner 10, lead sources as keys (brief docs/briefs/owner10-lead-source-keys.md). Tier L (schema). PR 270, branch claude/owner10-lead-source-keys.
+- Who: builder (server and pages); reviewer (no blocker, 4 nits, one taken); advisor at the plan gate and the done gate. Scribe wrote this note from the coordinator's summary (not re-checked against git here).
+- What:
+  - Project lead source is stored as a key that points at the company's lead-source list (company_lead_source). The 13 built-in sources are seeded rows for every company, and a trigger seeds new companies.
+  - Old fixed values become list entries; project_lead_source and lead_source_other are kept as history.
+- When: PR 270 as named by the coordinator. `git log --oneline -5` not run by the scribe (unchecked).
+- Where: repo `RooftecDraft1`, branch `claude/owner10-lead-source-keys`. Files named by the coordinator (unchecked against git):
+  - db/migrations/280_project_lead_source_key.sql
+  - server/projects.ts, server/lead-sources.ts, server/export.ts
+  - app/pages/project/lead/bag.ts, app/pages/project/overview/data.ts
+  - packages/domain/src/leads.ts (comment only)
+  - tests/integration/owner10-lead-source-keys.test.ts (new)
+  - tests/integration/owner-finish-lead-sources.test.ts
+  - two unit tests
+  - docs: data-model, open-items, change note, task record, CURRENT_STATE
+- Why: lead sources become editable list entries, with projects pointing at them by key, so a source can be added without a code change.
+- How:
+  - Approach: the column is converted by table rewrite (ALTER COLUMN TYPE with a USING function), so no project updated_at, revision, area or audit row moves. The enum type is kept.
+  - Checks (as reported by the coordinator): typecheck 0 errors; `npm test` 6313 passed; 13 database files / 236 tests passed locally; end-to-end 23 passed; CI green on PR 270 (3 PostgreSQL 18 shards). Not re-run by the scribe.
+  - Lessons:
+    - A column rewrite with a USING function avoids every row trigger (the migration 181 pattern).
+    - Local PostgreSQL 16 needs the postgresql-16 package upgraded to match the PostGIS package.
+    - Local Playwright needs BETTER_AUTH_URL=http://127.0.0.1:3100, or Better Auth refuses the origin.
+  - Verify again: `git log --oneline -5`; `npm run typecheck`; `npm test`; `npm run test:integration` with `TEST_DATABASE_URL` set; `npx vitest run tests/integration/owner10-lead-source-keys.test.ts`.
+- Decisions for Carson's yes:
+  - project.lead_source is text holding the key, with a foreign key to company_lead_source. Proposed by the advisor at the plan gate (seed rows and a real foreign key rather than a validation trigger, because the brief asked that the old fixed values become list entries). Carson, 2026-12-14: "build with the recommended option; he may change it later."
+  - Column conversion by table rewrite, keeping project_lead_source and lead_source_other as history, and keeping the enum type. Proposed by the coordinator. Not yet recorded as Carson's choice (unchecked).
+- Held: none recorded.
+- Cost: $0 (not measured).
+- Vault: DYT Brain (`../dyt-brain`) not reachable this session; this note is parked in `docs/brain-inbox/`. Finish steps skipped. Carry this note into `00 Inbox` when the vault is back.
+- Next (open):
+  - A new built-in source later needs an enum value, a seed row and a seed function line in one migration.
+  - The record-PDF line for an added source has no test.
+  - Dropping project_lead_source and the enum is a later choice for Carson.

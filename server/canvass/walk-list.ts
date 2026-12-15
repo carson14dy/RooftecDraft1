@@ -9,6 +9,7 @@ import type express from "express";
 import type pg from "pg";
 
 import { type Action, can, HttpError } from "../authorize";
+import { CITY_REGION } from "../city-data";
 import { addressKey, type PermitDb, PERMIT_COLS, provenance, tagsFor } from "../city-routes";
 import { type Handler } from "../http";
 import { SELECTION_LIMIT } from "./routes";
@@ -179,11 +180,17 @@ export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddre
   // The roof, set-based: the parcels under all the buildings, then the Roof permits at those parcels' addresses. "No City roof record" counts only
   // when the City permits layer has been searched: the company has a completed permits refresh run (Storm Atlas gives +10 only for a searched source,
   // storm_leads.py MIN_LINKED_RECORDS). Without one the roof part is unknown.
+  // The run must be of a region that covers the buildings (city_regions_at); one building outside every region leaves the run unscoped, as before.
+  const roofBuildings = rows.map((o) => ({ id: candidates[o.building]!.id, lng: o.at[0], lat: o.at[1] }));
+  const regionsOf = await regionsAt(c, roofBuildings);
   const run = (await c.query<{ d: string | null }>(
-    "select to_char(data_as_of, 'YYYY-MM-DD') as d from city_refresh_run where layer = 'permits' and state = 'done' and rows_read > 0 order by started_at desc limit 1",
+    "select to_char(data_as_of, 'YYYY-MM-DD') as d from city_refresh_run where layer = 'permits' and state = 'done' and rows_read > 0 and ($1::text[] is null or region_key = any($1)) order by started_at desc limit 1",
+    [regionsOf.all],
   )).rows[0];
   const permitsSearched = run !== undefined;
-  const roofOf = await roofRecords(c, rows.map((o) => ({ id: candidates[o.building]!.id, lng: o.at[0], lat: o.at[1] })), day, permitsSearched);
+  // Which regions have a completed permits run: a building counts as searched only when a region that covers it does.
+  const searchedRegions = new Set((await c.query<{ region_key: string }>("select distinct region_key from city_refresh_run where layer = 'permits' and state = 'done' and rows_read > 0")).rows.map((r) => r.region_key));
+  const roofOf = await roofRecords(c, roofBuildings, day, permitsSearched, regionsOf, searchedRegions);
 
   const scored = rows.map((o) => {
     const b = candidates[o.building]!;
@@ -213,8 +220,23 @@ interface RoofRecord {
   address: string | null;
 }
 
+interface BuildingRegions {
+  /** Each building's data regions, by id; null when it lies in none. */
+  each: Map<string, string[] | null>;
+  /** The regions that cover the buildings together; null when any building lies in none (the reads then stay unscoped). */
+  all: string[] | null;
+}
+
+async function regionsAt(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>): Promise<BuildingRegions> {
+  if (!buildings.length) return { each: new Map(), all: null };
+  const lists = (await c.query<{ r: string[] | null }>(
+    "select city_regions_at(b.lng, b.lat) as r from unnest($1::float8[], $2::float8[]) as b(lng, lat)", [buildings.map((b) => b.lng), buildings.map((b) => b.lat)])).rows;
+  const each = new Map(buildings.map((b, i) => [b.id, lists[i]?.r ?? null] as const));
+  return { each, all: lists.some((x) => x.r === null) ? null : [...new Set(lists.flatMap((x) => x.r!))] };
+}
+
 /** The roof record of each building: the latest completed Roof permit at its one parcel's address and on that parcel, none at a known address, or unknown. */
-async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>, stormDay: string, permitsSearched: boolean): Promise<Map<string, RoofRecord>> {
+async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>, stormDay: string, permitsSearched: boolean, regionsOf: BuildingRegions, searchedRegions: Set<string>): Promise<Map<string, RoofRecord>> {
   const out = new Map<string, RoofRecord>();
   if (!buildings.length) return out;
   // The City permits layer has not been refreshed to the end by this company: nothing was searched, so no roof part is known (never "none", never 0).
@@ -247,10 +269,9 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
   }
 
   // One query for the permits at those addresses: the house number opens the match, the drawer's addressMatches then decides.
-  // The data regions that cover the buildings (city_regions_at); one building outside every region leaves the permit read unscoped, as before.
-  const regionLists = (await c.query<{ r: string[] | null }>(
-    "select city_regions_at(b.lng, b.lat) as r from unnest($1::float8[], $2::float8[]) as b(lng, lat)", [buildings.map((b) => b.lng), buildings.map((b) => b.lat)])).rows;
-  const regions = regionLists.some((x) => x.r === null) ? null : [...new Set(regionLists.flatMap((x) => x.r!))];
+  const regions = regionsOf.all;
+  // A permit's key is its region and OBJECTID: two regions' layers can number a permit the same.
+  const keyOf = (p: PermitDb) => `${p.region_key ?? CITY_REGION}:${p.object_id}`;
   const patterns = [...new Set([...addresses].map((a) => addressKey(a).split(" ")[0]).filter((h): h is string => !!h && /^[a-z0-9]+$/.test(h)).map((h) => `${h} %`))];
   const permits = patterns.length
     ? (await c.query<PermitDb>(`select ${PERMIT_COLS} from city_permit_facts where address_key like any($1::text[]) and ($2::text[] is null or region_key = any($2)) order by issued_ms desc nulls last, object_id`, [patterns, regions])).rows
@@ -266,7 +287,7 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     const rows = (await c.query<{ permit_id: string; object_id: string }>(
       `select a.id as permit_id, at.region_key || ':' || at.object_id::text as object_id
          from unnest($1::text[], $2::float8[], $3::float8[]) as a(id, lon, lat) cross join lateral city_parcel_keys_at(a.lon, a.lat) as at(region_key, object_id)`,
-      [pointed.map((p) => p.object_id), pointed.map((p) => p.lon), pointed.map((p) => p.lat)],
+      [pointed.map(keyOf), pointed.map((p) => p.lon), pointed.map((p) => p.lat)],
     )).rows;
     for (const r of rows) permitParcels.set(r.permit_id, (permitParcels.get(r.permit_id) ?? new Set()).add(r.object_id));
   }
@@ -274,7 +295,7 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     const d = layerDay(p.finalized_ms === null ? null : Number(p.finalized_ms)) ?? layerDay(p.issued_ms === null ? null : Number(p.issued_ms));
     const point = p.lat !== null && p.lon !== null ? { lat: p.lat, lon: p.lon } : null;
     // A42a-2 review: a Roof permit with no date is still a record. It makes the roof part unknown, never "no City roof record".
-    return [{ address: p.address, day: d ? d.day : null, point, parcels: permitParcels.get(p.object_id) ?? new Set<string>() }];
+    return [{ address: p.address, day: d ? d.day : null, point, parcels: permitParcels.get(keyOf(p)) ?? new Set<string>() }];
   });
 
   // A permit can match an address only with the same first word of the normalized form (the house number), so the permits are grouped by it:
@@ -288,7 +309,11 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
 
   for (const b of buildings) {
     const { count, one } = parcelOf(b.id);
-    if (count > 1) out.set(b.id, { input: { kind: "unknown", why: "more than one parcel under the building" }, address: null });
+    const own = regionsOf.each.get(b.id) ?? null;
+    // A building in a known region other than Sioux Falls: that region's permit rules are not set, so its roof record is unknown, never "none".
+    if (own !== null && !own.includes(CITY_REGION)) out.set(b.id, { input: { kind: "unknown", why: "no permit rules are set for this building's data region" }, address: null });
+    else if (own !== null && !own.some((r) => searchedRegions.has(r))) out.set(b.id, { input: { kind: "unknown", why: "City permits not loaded" }, address: null });
+    else if (count > 1) out.set(b.id, { input: { kind: "unknown", why: "more than one parcel under the building" }, address: null });
     else if (!one) out.set(b.id, { input: { kind: "unknown", why: "no City parcel at the building" }, address: null });
     else if ((one.address ?? "").trim() === "") out.set(b.id, { input: { kind: "unknown", why: "the parcel has no site address" }, address: null });
     else {

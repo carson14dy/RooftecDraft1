@@ -174,6 +174,7 @@ async function cityRows(deps: CityDeps, by: By, readOn: string): Promise<PermitD
       applied_ms: m.applied_ms === null ? null : String(m.applied_ms), issued_ms: m.issued_ms === null ? null : String(m.issued_ms), finalized_ms: m.finalized_ms === null ? null : String(m.finalized_ms),
       lat: m.lat, lon: m.lon, description: null, description_source: null, read_at: new Date(), data_as_of: readOn,
       source_line: `City of Sioux Falls Building Permits layer, read ${readOn} (one permit, asked on a person's request)`,
+      region_key: CITY_REGION,
     });
   }
   return out;
@@ -264,8 +265,10 @@ async function lookup(c: pg.PoolClient, deps: CityDeps, secret: string, actor: A
   const by: By | null = number !== null ? { number } : ((h) => (h ? { house: h, word: streetNameWord(job.line), ask: askOf(job.line) } : null))(houseNumber(job.line));
   if (by === null) return { state: "none", message: NO_CITY_RECORD, cityNote: null, ...empty };
   const readOn = now.toISOString().slice(0, 10);
+  // Keyed by region and OBJECTID: two regions' layers can number a permit the same.
+  const mergeKey = (r: PermitDb) => `${r.region_key ?? CITY_REGION}:${r.object_id}`;
   const merged = new Map<string, Row>();
-  for (const r of await storedRows(c, by, job.region)) merged.set(r.object_id, { source: "stored", db: r });
+  for (const r of await storedRows(c, by, job.region)) merged.set(mergeKey(r), { source: "stored", db: r });
   let cityNote: string | null = null;
   let askNote: string | null = null;
   // The live ask is the Sioux Falls layer's: a job of another data region reads its stored copy only and says so (nothing is fetched).
@@ -273,7 +276,7 @@ async function lookup(c: pg.PoolClient, deps: CityDeps, secret: string, actor: A
   else if (askCity && !("number" in by) && by.ask === null) askNote = STREET_NOT_ASKABLE;
   else if (askCity) {
     try {
-      for (const r of await cityRows(deps, by, readOn)) merged.set(r.object_id, { source: "city", db: r });
+      for (const r of await cityRows(deps, by, readOn)) merged.set(mergeKey(r), { source: "city", db: r });
     } catch (e) {
       if (!(e instanceof CityUnavailable)) throw e;
       cityNote = CITY_UNAVAILABLE;
@@ -490,7 +493,8 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
     const tags = await tagsFor(c, dbRows);
     // A row on another parcel is listed with its flag but does not date the roof.
     const age = roofAgeOf(dbRows.filter((r) => !otherParcel.has(r)), tags);
-    const asOf = dbRows[0] ? day(dbRows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null);
+    // With no row, the newest read of the job's own region (unscoped when the job has none).
+    const asOf = dbRows[0] ? day(dbRows[0].data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts where ($1::text is null or region_key = $1)", [job.region])).rows[0]?.d ?? null);
     const permits = dbRows.map((r) => ({ ...cityPermitView(r, tags(r), false), flags: mine.find((j) => j.row.db === r)!.flags }));
     return {
       body: {

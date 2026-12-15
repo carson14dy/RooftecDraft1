@@ -358,8 +358,8 @@ export function driveRun(db: pg.Pool, deps: CityDeps, tenant: Tenant, runId: str
 async function drive(db: pg.Pool, deps: CityDeps, tenant: Tenant, runId: string): Promise<void> {
   const run = await withTenant(db, tenant, async (c) => (await c.query<{ layer: CityLayer; region: string; offset: number; after: string | null; state: string }>("select layer, region_key as region, resume_offset as offset, resume_after::text as after, state from city_refresh_run where id = $1", [runId])).rows[0]);
   if (!run || run.state !== "running") return;
-  const source = sourceOf(deps, run.region, run.layer);
   try {
+    const source = sourceOf(deps, run.region, run.layer);
     if (!source) throw new CityUnavailable("the layer address is not set");
     // The region's box, read from the database, only for a source that is cut to it; no box means no request, never an unbounded one.
     const box: Box | null = source.kind === "named" && source.inBox
@@ -375,7 +375,9 @@ async function drive(db: pg.Pool, deps: CityDeps, tenant: Tenant, runId: string)
       const map = source.kind === "named" ? source.map : run.layer === "permits" ? mapPermit : mapParcel;
       const rows = features.map((f) => map(f)).filter((r) => r !== null);
       const last = rows.reduce((m, r) => Math.max(m, r!.object_id), Number.NEGATIVE_INFINITY);
-      const done = features.length === 0 || (features.length < PAGE_SIZE && body?.exceededTransferLimit !== true);
+      // A named source (another region's layer) ends only on an empty page: a short page without exceededTransferLimit never ends the run, so the
+      // end-of-run delete of unseen rows (city_finish_page) cannot fire early. The Sioux Falls whole-layer rule is unchanged.
+      const done = features.length === 0 || (source.kind === "whole" && features.length < PAGE_SIZE && body?.exceededTransferLimit !== true);
       const fn = run.layer === "permits" ? "city_store_permit_page" : "city_store_parcel_page";
       if (!done && !(last > (after ?? Number.NEGATIVE_INFINITY))) throw new CityUnavailable("a page of the layer has no OBJECTID past the last one stored");
       await withTenant(db, tenant, (c) => c.query(`select * from ${fn}($1, $2::jsonb, $3, $4, $5::date)`, [runId, JSON.stringify(rows), offset + features.length, done, asOf]));

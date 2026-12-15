@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { applyExport } from "../../server/city-export";
 import { createWorld, hasDatabase, type Member, type World } from "./helpers";
 
 // A60d (migration 220): the public-data sources per region and layer. A named-field source keeps no mailing address or contractor and refuses a
@@ -114,5 +115,24 @@ describe.skipIf(!hasDatabase)("A60d: public-data sources", () => {
     expect((await as("select * from city_parcel_owner", gc)).rowCount).toBe(0);
     await expect(as("select owner_name1 from city_parcel_site", gc)).rejects.toThrow();
     await expect(as("select owner_name1 from city_parcel", gc)).rejects.toThrow(/permission/);
+  });
+
+  it("the City export joins only Sioux Falls permits: a Montana permit with the same number gets no description or contractor and does not match", async () => {
+    const { withTenant } = await import("../../server/db");
+    // Two invented permits share one number in the two regions.
+    const mt = await startRun(MT, "permits");
+    await storePermits(mt, [
+      { permit_number: "SYN-SHARED-1", object_id: 21, address: "3 Invented Way", raw: { OBJECTID: 21, RecordID: "SYN-SHARED-1" } },
+      { permit_number: "SYN-R-1", object_id: 22, address: "4 Invented Way", raw: { OBJECTID: 22, RecordID: "SYN-R-1" } },
+    ]);
+    const sf = await startRun(SF, "permits");
+    await storePermits(sf, [{ permit_number: "SYN-SHARED-1", object_id: 21, address: "3 Invented Way", raw: { OBJECTID: 21 } }]);
+    const csv = "Permit Number,Description,Contractor\nSYN-SHARED-1,Invented work,SYNTHETIC EXPORT CO\nSYN-R-1,Montana only,SYNTHETIC EXPORT CO\n";
+    const out = await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) => applyExport(c, Buffer.from(csv), "invented.csv", today(), SF));
+    // SYN-R-1 exists only in Montana: unmatched. SYN-SHARED-1 matches (the Sioux Falls copy).
+    expect(out).toMatchObject({ matched: 1, unmatched: 1, descriptionsAdded: 1 });
+    const seen = (await as("select region_key, description, contractor_name from city_permit_private where permit_number = 'SYN-SHARED-1' order by region_key")).rows;
+    expect(seen).toEqual([{ region_key: MT, description: null, contractor_name: null }, { region_key: SF, description: "Invented work", contractor_name: "SYNTHETIC EXPORT CO" }]);
+    expect((await as("select region_key, description from city_permit_facts where permit_number = 'SYN-R-1'")).rows).toEqual([{ region_key: MT, description: null }]);
   });
 });

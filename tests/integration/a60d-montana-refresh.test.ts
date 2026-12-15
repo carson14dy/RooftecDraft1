@@ -1,10 +1,12 @@
 import { CITY_CREDIT } from "@rooftec/domain";
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { settleCityRuns } from "../../server/city-data";
 import { MONTANA_SOURCES } from "../../server/public-sources";
 import { missoulaParcelFeature, missoulaPermitFeature, parcelFeature, permitFeature, type MissoulaLayers, type RecordedLayers, recordedLayers, withMissoula } from "./city-synthetic";
-import { createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { createWorld, hasDatabase, type Member, newProject, type World } from "./helpers";
 
 // A60d: the Missoula parcel and permit refresh (named fields only), beside the Sioux Falls whole-layer stores. Invented layers only: every
 // request goes to a stub, none to Montana or the City.
@@ -116,8 +118,10 @@ describe.skipIf(!hasDatabase)("A60d: the Missoula refresh", () => {
     const parcelQ = queries.filter((u) => u.includes("/parcels/"));
     const permitQ = queries.filter((u) => u.includes("/permits/"));
     for (const u of parcelQ) expect(new URL(u).searchParams.get("geometry")).toBe("-114.75,45.95,-113.65,48.45");
+    // The first page is the filter alone; the page after it (a named source ends only on an empty page) adds the keyset.
+    expect(new URL(permitQ[0]!).searchParams.get("where")).toBe("(B1_PER_TYPE = 'Roofing')");
     for (const u of permitQ) {
-      expect(new URL(u).searchParams.get("where")).toBe("(B1_PER_TYPE = 'Roofing')");
+      expect(new URL(u).searchParams.get("where")).toMatch(/^\(B1_PER_TYPE = 'Roofing'\)( AND OBJECTID > \d+)?$/);
       expect(new URL(u).searchParams.has("geometry")).toBe(false);
     }
   });
@@ -210,11 +214,89 @@ describe.skipIf(!hasDatabase)("A60d: the Missoula refresh", () => {
     expect(Number((await q("select count(*) as n from city_parcel where region_key = $1", [MT]))[0].n)).toBe(3);
   });
 
+  it("a named source ends a run only on an empty page: a short page without exceededTransferLimit asks for the next one, and no row is lost", async () => {
+    const before = mt.requests.length;
+    expect(await refresh({ layer: "parcels", region: MT })).toMatchObject({ state: "done", rowsRead: 3 });
+    const asked = mt.requests.slice(before).filter((u) => u.includes("/parcels/") && new URL(u).pathname.endsWith("/query"));
+    expect(asked).toHaveLength(2);
+    expect(new URL(asked[1]!).searchParams.get("where")).toMatch(/OBJECTID > 3/);
+    expect(Number((await q("select count(*) as n from city_parcel where region_key = $1", [MT]))[0].n)).toBe(3);
+    // The Sioux Falls whole-layer rule is unchanged: the short page ends the run at once.
+    const sfBefore = sf.requests.length;
+    expect(await refresh({ layer: "permits" })).toMatchObject({ state: "done", rowsRead: 2 });
+    expect(sf.requests.slice(sfBefore).filter((u) => u.startsWith("https://synthetic.invalid/city/permits/") && new URL(u).pathname.endsWith("/query"))).toHaveLength(1);
+  });
+
+  it("a lookup for a job with no data region keeps two regions' permits that share an OBJECTID apart", async () => {
+    const job = await newProject(w, w.ownerA, "101 Synthetic Ave");
+    expect((await q("select object_id::int as id, region_key from city_permit where address = '101 Synthetic Ave' order by region_key"))).toEqual([{ id: 1, region_key: MT }, { id: 1, region_key: SF }]);
+    const r = await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/permit-lookup`, { storedOnly: true });
+    expect(r.status).toBe(200);
+    expect(r.body.results).toHaveLength(2);
+  });
+
   it("the stored field lists equal the registry's", async () => {
     const rows = await q("select region_key, layer, fields from data_source where not whole_layer order by layer");
     expect(rows).toEqual([
       { region_key: MT, layer: "parcels", fields: [...MONTANA_SOURCES[MT].parcels.fields] },
       { region_key: MT, layer: "permits", fields: [...MONTANA_SOURCES[MT].permits.fields] },
     ]);
+  });
+});
+
+// A60d review: the storm walk list reads its roof part by region. Invented buildings, parcels and hail reports in two regions.
+describe.skipIf(!hasDatabase)("A60d: the storm walk list by region", () => {
+  const DAY = "2026-06-10";
+  const SF_AT = { lat: 43.55, lng: -96.73 };
+  const MT_AT = { lat: 46.87, lng: -113.99 };
+  let w: World;
+  const ids: Record<string, string> = {};
+
+  async function building(name: string, p: { lat: number; lng: number }, region: string, address: string, objectId: number) {
+    const b = { lat: p.lat + 0.0004, lng: p.lng + 0.0008 };
+    ids[name] = (await w.pool.query<{ id: string }>(
+      `insert into building_index (region_key, source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
+       values ($4, 'usa_structures', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint($3, $2), 4326),
+               st_multi(st_makeenvelope($3 - 0.0001, $2 - 0.0001, $3 + 0.0001, $2 + 0.0001, 4326)), 'synthetic', now()) returning id`,
+      [randomUUID(), b.lat, b.lng, region])).rows[0]!.id;
+    await w.pool.query(
+      `insert into city_parcel (region_key, object_id, parcel_id, address, outline, raw, data_as_of, source_line)
+       values ($1, $2, $3, $4, st_multi(st_makeenvelope($6::float8 - 0.00015, $5::float8 - 0.00015, $6::float8 + 0.00015, $5::float8 + 0.00015, 4326)), '{}', current_date, 'synthetic line')`,
+      [region, objectId, `SYN-WALK-${name}`, address, b.lat, b.lng]);
+  }
+  const report = (p: { lat: number; lng: number }) => w.pool.query(
+    `insert into storm_report (region_key, source, source_key, kind, occurred_at, magnitude, unit, location, preliminary)
+     values ($4, 'spc_daily', $1, 'hail', $2, 1.75, 'in', st_setsrid(st_makepoint($3, $5), 4326)::geography, true)`,
+    [`walk-${randomUUID()}`, `${DAY}T22:00:00Z`, p.lng, p.lat < 45 ? "us-sd-sioux-falls" : "us-mt-missoula", p.lat]);
+  const run = (region: string) => w.pool.query("insert into city_refresh_run (region_key, company_id, layer, started_by, state, pages, rows_read, rows_new, data_as_of, finished_at) values ($3, $1, 'permits', $2, 'done', 1, 1, 1, '2026-12-01', now())", [w.companyA, w.ownerA.userId, region]);
+  const list = async () => {
+    const r = await w.request(w.ownerA, "GET", `/api/canvass/storm-walk-list?day=${DAY}`);
+    expect(r.status).toBe(200);
+    return new Map<string, { score: number | null; parts: Array<{ points: number | null; label: string }> }>(r.body.rows.map((x: { buildingId: string }) => [Object.keys(ids).find((k) => ids[k] === x.buildingId)!, x]));
+  };
+
+  beforeAll(async () => {
+    w = await createWorld({});
+    await report(SF_AT);
+    await report(MT_AT);
+    await building("sf", SF_AT, SF, "100 Walk Ave", 7001);
+    await building("mt", MT_AT, MT, "100 Walk Ave", 7001);
+  }, 120_000);
+  afterAll(async () => w?.close());
+
+  it("a region with no completed permits run is not searched: the Sioux Falls building stays unknown while only Missoula was read", async () => {
+    await run(MT);
+    const rows = await list();
+    expect(rows.get("sf")).toMatchObject({ score: null });
+    expect(rows.get("sf")!.parts[1]).toMatchObject({ points: null });
+  });
+
+  it("with the Sioux Falls run done, a Sioux Falls building with no Roof permit is 'no City record', a Missoula one is unknown (its permit rules are not set)", async () => {
+    await run(SF);
+    const rows = await list();
+    expect(rows.get("sf")).toMatchObject({ score: 63 });
+    expect(rows.get("sf")!.parts[1]!.label).toBe("no City roof record since 2015");
+    expect(rows.get("mt")).toMatchObject({ score: null });
+    expect(rows.get("mt")!.parts[1]).toMatchObject({ points: null });
   });
 });

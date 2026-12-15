@@ -194,7 +194,7 @@ create or replace view city_permit_facts as
     from city_permit p
     left join lateral (
       select e.description, e.source from city_permit_export e
-       where e.company_id = (select app_company_id()) and e.permit_number = p.permit_number and e.description is not null
+       where p.region_key = 'us-sd-sioux-falls' and e.company_id = (select app_company_id()) and e.permit_number = p.permit_number and e.description is not null
        order by e.seq desc limit 1) d on true
    where is_active_member((select app_company_id()), array['owner_admin', 'project_manager', 'estimator', 'general_contractor']::member_role[]);
 
@@ -207,11 +207,11 @@ create or replace view city_permit_private as
     from city_permit p
     left join lateral (
       select e.description, e.source from city_permit_export e
-       where e.company_id = (select app_company_id()) and e.permit_number = p.permit_number and e.description is not null
+       where p.region_key = 'us-sd-sioux-falls' and e.company_id = (select app_company_id()) and e.permit_number = p.permit_number and e.description is not null
        order by e.seq desc limit 1) d on true
     left join lateral (
       select e.contractor from city_permit_export e
-       where e.company_id = (select app_company_id()) and e.permit_number = p.permit_number and e.contractor is not null
+       where p.region_key = 'us-sd-sioux-falls' and e.company_id = (select app_company_id()) and e.permit_number = p.permit_number and e.contractor is not null
        order by e.seq desc limit 1) c on true
    where is_active_member((select app_company_id()), array['owner_admin']::member_role[]);
 

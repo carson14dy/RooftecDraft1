@@ -244,7 +244,7 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
   // "unverified" never claims "no City record": the line says unknown, inferred, and why.
   const reason = state === "unverified" ? HISTORY_UNVERIFIED : age && !age.known ? age.reason : undefined;
 
-  const asOf = dbRows[0] ? day(dbRows[0].data_as_of) : (one ? day(one.data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts")).rows[0]?.d ?? null));
+  const asOf = dbRows[0] ? day(dbRows[0].data_as_of) : (one ? day(one.data_as_of) : ((await c.query<{ d: string | null }>("select to_char(max(data_as_of), 'YYYY-MM-DD') as d from city_permit_facts where ($1::text[] is null or region_key = any($1))", [regions])).rows[0]?.d ?? null));
   const permits = listed.map((j) => {
     const v = permitView(j.r, tags(j.r), can(a, "city.private"));
     return {

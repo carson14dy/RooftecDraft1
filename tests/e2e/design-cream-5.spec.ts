@@ -7,11 +7,11 @@ import { type APIRequestContext, type Browser, expect, type Page, request as api
 
 import { clientFor } from "./addresses";
 
-// Design draft 1 (Cream), stage 5: the Crew view (template 19) and the project's crew panel. As Crew at 1440 x 900,
+// Design draft 1 (Cream), stage 5: the Crew view (template 19). As Crew at 1440 x 900,
 // 390 x 844 and 320 x 568, on /crew with no job, a job list, a job picked, photos queued offline, uploading, synced and
 // failed: no sideways scroll, every visible control 48 x 48 or more, text contrast 4.5:1 (3:1 for large text), the 2 px
 // focus outline, and no money on the page (no "$", no price, cost or balance). The rail has its four items at 1440; Crew
-// on /map lands on /crew; the Owner's crew panel on the property page draws no "Open crew view" (2026-12-14). With DESIGN_SHOTS_DIR set,
+// on an office address (/pipeline) lands on /crew. (The project's crew panel left with the old property page, owner-map part 1, 2026-12-14.) With DESIGN_SHOTS_DIR set,
 // each state is saved as a full-page screenshot. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial" });
@@ -455,10 +455,10 @@ test("the rail at 1440 px has Assigned jobs, Photos, Sync status and Sign out, a
   }
 });
 
-test("Crew on /map lands on /crew, with no office controls", async ({ browser }) => {
+test("Crew on an office address (/pipeline) lands on /crew, with no office controls", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, crew, 31, VIEWPORTS[1]);
   try {
-    await page.goto("/map");
+    await page.goto("/pipeline");
     await expect(page).toHaveURL(/\/crew$/);
     await expect(page.locator(".crew-app")).toBeVisible();
     await expect(page.getByRole("link", { name: "+ Project" })).toHaveCount(0);

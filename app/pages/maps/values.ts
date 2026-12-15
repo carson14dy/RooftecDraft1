@@ -209,7 +209,7 @@ const SHELL_KEY = /^(sh|kitAnch$|kitChips$|\$link$)/;
  */
 export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, actions: MapsActions, office?: Readonly<Record<string, unknown>>): Bag {
   const zone = viewer.timeZone;
-  const canLead = mayCreateLead(viewer); // lead.create: New lead (hands off to /map) and Stop watching
+  const canLead = mayCreateLead(viewer); // lead.create: New lead (hands off to a lead form on an office page) and Stop watching
   const now = state.now;
   const shell = Object.fromEntries(Object.entries(office ?? {}).filter(([k]) => SHELL_KEY.test(k)));
   const wxUnset = Boolean((office as { kitChips?: { WX1?: unknown } } | undefined)?.kitChips?.WX1);
@@ -274,7 +274,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
       label, stat: `${label}: ${bits}.${radarSentence}`, lines, key,
       watch: ring && ringedCount > 0 ? `${ringedCount} watched past-customer ${ringedCount === 1 ? "address lies" : "addresses lie"} within ${ring.km} km of a hail report.` : "",
       watchBtn: ringedCount === 1 ? "Show it first on Properties" : "Show them first on Properties",
-      select: "", // off: the design links to Canvass, which stays on /map until A42
+      select: "", // off: the design links to Canvass, which is /canvass (A42b)
     };
   }
   const pgWx = pgOn !== null && L.radar && wxUnset && chosen !== null && chosen.radarMaxMm !== null;

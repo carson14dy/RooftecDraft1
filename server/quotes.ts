@@ -46,6 +46,8 @@ import {
   formatDollars,
   formatLongDay,
   freezeQuote,
+  type OutOfDateReason,
+  quoteOutOfDate,
   percent,
   pinnedIds,
   quoteFromSnapshot,
@@ -456,6 +458,72 @@ function overheadOverrideState(s: EngineSettings) {
   return { allowed: true as const, reason: null, max: percentValue(s.overheadOverrideMax) };
 }
 
+interface OutOfDateFlag {
+  known: true;
+  value: boolean;
+  reasons: readonly OutOfDateReason[];
+}
+
+const FLAGGED_STATES: readonly string[] = ["draft", "approved", "issued"];
+
+/**
+ * Advisory only: whether a version a person can still act on no longer matches what a new prepare would read (a section measured
+ * again, added or removed, a changed price setting or product). Read at request time and never stored. Only a draft, approved or
+ * issued version that is not superseded gets a value; every other version reads null. The live inputs load once, and only when
+ * some version needs them.
+ */
+async function outOfDateFlags(c: pg.PoolClient, rows: readonly VersionRow[], settingsFor: SettingsFor): Promise<Map<string, OutOfDateFlag>> {
+  const flags = new Map<string, OutOfDateFlag>();
+  const need = rows.filter((r) => FLAGGED_STATES.includes(r.state) && !r.superseded);
+  if (need.length === 0) return flags;
+  const { rows: stored } = await c.query<{ id: string; snapshot_json: string }>("select id, snapshot_json from estimate_version where id = any($1::uuid[])", [need.map((r) => r.id)]);
+  const snapshots = new Map(stored.map((s) => [s.id, snapshotFromCanonical(s.snapshot_json)]));
+  const liveSettings = await settingsFor(c);
+  const lives = new Map<string, Awaited<ReturnType<typeof loadPricingInputs>>>();
+  const nowMs = BigInt(Date.now());
+  for (const r of need) {
+    const snapshot = snapshots.get(r.id)!;
+    let live = lives.get(snapshot.meta.propertyId);
+    if (live === undefined) {
+      live = await loadPricingInputs(c, snapshot.meta.propertyId, nowMs);
+      lives.set(snapshot.meta.propertyId, live);
+    }
+    const result = quoteOutOfDate(snapshot, {
+      sections: live.input.sections.map((s) => ({ id: s.id, revision: live.sectionRevisions.get(s.id) ?? 1, measurementIds: s.measurementIds })),
+      structures: live.input.structures.map((s) => ({ id: s.id, revision: live.structureRevisions.get(s.id) ?? 1, measurementIds: s.measurementIds })),
+      // A change order prices with its accepted root's frozen settings (A18), so a later rate change is not its news.
+      settings: r.amends_id === null ? liveSettings : snapshot.settings,
+      products: live.products,
+    });
+    flags.set(r.id, { known: true, value: result.outOfDate, reasons: result.reasons });
+  }
+  return flags;
+}
+
+/**
+ * The advisory flags, or none when the live load fails: the flag is a hint, so a failure to compute it leaves every flag null and
+ * never fails the read. A savepoint keeps the read's transaction usable after a failed query. Nothing else is caught here.
+ */
+async function outOfDateFlagsOrNone(c: pg.PoolClient, rows: readonly VersionRow[], settingsFor: SettingsFor): Promise<Map<string, OutOfDateFlag>> {
+  await c.query("savepoint out_of_date_flags");
+  try {
+    // A hint never waits behind a table lock (a migration, or a test holding price_event): after 500 ms the read gives up and the
+    // flags read null. The timeout is local to this savepoint: a rollback undoes it, and the success path puts the old value back.
+    const { rows: prior } = await c.query<{ v: string }>("select current_setting('lock_timeout') as v");
+    await c.query("select set_config('lock_timeout', '500ms', true)");
+    const flags = await outOfDateFlags(c, rows, settingsFor);
+    await c.query("select set_config('lock_timeout', $1, true)", [prior[0]!.v]);
+    await c.query("release savepoint out_of_date_flags");
+    return flags;
+  } catch {
+    await c.query("rollback to savepoint out_of_date_flags");
+    return new Map();
+  }
+}
+
+/** The version's header with its advisory out-of-date flag: null for a version that gets none. */
+const withFlag = (r: VersionRow, flags: ReadonlyMap<string, OutOfDateFlag>) => ({ ...versionHeader(r), outOfDate: flags.get(r.id) ?? null });
+
 /** The version's header: its state (with superseded and expired derived, never written), mode, total and people. */
 export function versionHeader(r: VersionRow) {
   const valid = validity(r);
@@ -621,6 +689,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       [project.id],
     );
     const { rows } = await c.query<VersionRow>(`${VERSION_SELECT} where v.project_id = $1 order by o.position, v.number`, [project.id]);
+    // The General contractor sees no costs, so no rates or prices reason reaches that role: null, never a flag.
+    const flags = actor.role === "general_contractor" ? new Map<string, OutOfDateFlag>() : await outOfDateFlagsOrNone(c, rows, settingsFor);
     return {
       body: {
         project: { id: project.id, propertyId: project.property_id, addressLine: project.address_line, unit: project.unit, city: project.city },
@@ -635,7 +705,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         },
         ...(can(actor, "cost.read") ? { adjustments: { overheadOverride: overheadOverrideState(settings) } } : {}),
         options: opts.map((o) => ({ id: o.id, position: o.position, name: o.name, createdAt: o.created_at.toISOString() })),
-        versions: rows.map(versionHeader),
+        versions: rows.map((r) => withFlag(r, flags)),
       },
     };
   }));
@@ -950,7 +1020,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       prepared: { by: v.prepared_name, at: v.created_at.toISOString() },
     });
     return {
-      version: versionHeader(v),
+      version: withFlag(v, actor.role === "general_contractor" ? new Map() : await outOfDateFlagsOrNone(c, [v], settingsFor)),
       changedPrices: costs ? changed : withoutCostAmounts(changed),
       view: costWarnings ? row.view : withoutCostWarnings(row.view),
       warnings: costWarnings ? row.warnings : withoutCostWarnings({ warnings: row.warnings }).warnings,

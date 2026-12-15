@@ -86,12 +86,12 @@ describe("the address map (app/shell/links.ts)", () => {
     expect(shellHref("Pipeline", "#step=quote")).toBe("/pipeline#step=quote");
     expect(OLD["Artboard-brj7"]).toBe("/"); // A51 step 1: a replaced file's old entry names its live page, not an old Planned page
     // A51 step 1: no replaced file's old entry leads to an old Planned page or the old map any more. 2026-12-14: no old entry at all leads to a Planned page;
-    // TeamHub's conversation links (#chat=…) reach the live Team Hub, /team, until A44b (parked). Field-Sales (A40, parked) is the one entry on an old screen, /map.
+    // TeamHub's conversation links (#chat=…) reach the live Team Hub, /team, until A44b (parked). no entry leads to an old screen; Field-Sales (A40, parked) leads to /maps.
     for (const file of REPLACED) expect(OLD[file] ?? "", file).not.toMatch(/^\/(planned\/|map(?![\w-]))/);
     for (const [file, to] of Object.entries(OLD)) expect(to, file).not.toMatch(/^\/planned\//);
     expect(OLD.TeamHub).toBe("/team");
     expect(shellHref("TeamHub", "#chat=c-1")).toBe("/team");
-    expect(OLD["Field-Sales"]).toBe("/map");
+    expect(OLD["Field-Sales"]).toBe("/maps"); // Sales land on /maps (app/paper/landing.ts); the old map was retired 2026-12-14
     expect(shellHref("Canvass")).toBe("/canvass"); // A42b: the live Canvass page (Carson found the nav still led to the old map, 2026-12-12)
     expect(shellHref("Maps")).toBe("/maps"); // A41b: the live Maps page
     expect(shellHref("Maps", "#storms=2026-11-13")).toBe("/maps#storms=2026-11-13");

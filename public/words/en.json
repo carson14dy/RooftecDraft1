@@ -5185,6 +5185,7 @@
  "app.the-customer-document-is-stored-with-its-fingerprint-it-never-changes": "The customer document is stored with its fingerprint. It never changes.",
  "app.withdrawn-by-the-preparer": "Withdrawn by the preparer",
  "app.superseded-by-version-x-it-can-no-longer-be-approved-or-accepted": "Superseded by version {1}. It can no longer be approved or accepted.",
+ "app.measurements-or-prices-changed-after-version-x-was-prepared-prepare-version-x-to-price-the": "Measurements or prices changed after version {1} was prepared. Prepare version {2} to price the change.",
  "app.voided-x-it-can-no-longer-be-sent-or-accepted": "Voided: {1}. It can no longer be sent or accepted.",
  "app.declined-by-the-customer-x": "Declined by the customer: {1}.",
  "app.withdrawing-needs-a-connection-nothing-was-saved": "Withdrawing needs a connection. Nothing was saved.",
@@ -7857,5 +7858,6 @@
  "app.retiring-a-product": "Retiring a product",
  "app.import-from-roof-layer-studio": "Import from Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} lines confirmed.",
- "app.x-line-confirmed": "{1} line confirmed."
+ "app.x-line-confirmed": "{1} line confirmed.",
+ "app.download-each-part-of-the-export": "Download each part of the export."
 }

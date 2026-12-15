@@ -142,7 +142,7 @@ const allowedHere = (path: string, short: string, line: string) =>
 describe("no template leftovers in app/", () => {
   it("finds the app's source files", () => {
     expect(sources.length).toBeGreaterThan(20);
-    expect(sources.some((s) => s.path.endsWith("Shell.tsx"))).toBe(true);
+    expect(sources.some((s) => s.path.endsWith("crew.tsx"))).toBe(true);
     expect(sources.some((s) => s.path.endsWith(".css"))).toBe(true);
   });
 

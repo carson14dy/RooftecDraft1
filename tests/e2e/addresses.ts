@@ -46,7 +46,6 @@ export const SPECS = [
   "debug-error-words",
   "debug-session-switch",
   "design-cream-1",
-  "design-cream-2",
   "design-cream-3",
   "design-cream-4",
   "design-cream-5",

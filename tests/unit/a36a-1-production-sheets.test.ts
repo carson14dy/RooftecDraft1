@@ -208,7 +208,9 @@ describe("the sheets' keys", () => {
   });
 
   it("the move is the kit's P-76 sheet with the four reasons and the install's own date", () => {
-    const v = live("owner_admin", {}, { ui: ui({ sheet: "move", entId: "e1", f: { reason: "crew", date: "Dec 20" } }) });
+    const v = live("owner_admin", {}, { ui: ui({ sheet: "move", entId: "e1", f: { reason: "crew", date: "Dec 20" } }), now: new Date("2026-12-10T16:00:00Z") });
+    // Owner 11: the date placeholders are today's day, and the sheet's person sentence names the role.
+    expect(v).toMatchObject({ kitPh: { date: "Dec 10, 2026", ddate: "Dec 10, 2026" }, kitTx: { confirmNext: "Next: confirm with the customer." }, kitStaleLine: "This changed since you opened it." });
     expect(v).toMatchObject({ kitSheetS: true, kitSheetId: "P-76", kitOn: { P76: true }, kitSheetTitle: "Reschedule the install · P-2001" });
     const rs = v.kitRs as { now: string; reasons: Array<{ label: string; pressed: string }> };
     expect(rs.now).toBe("Install dates on Dec 14, 2026 to Dec 15, 2026");

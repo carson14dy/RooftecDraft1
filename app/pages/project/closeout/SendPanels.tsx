@@ -2,6 +2,7 @@
 // "Send by text" first ask for the link's last day and who it goes to, then queue the send on one idempotency key, approve it at once (the Owner or an Admin is the one sending, so
 // his own approval is recorded and no second person is waited on), and hand it off. The hand-off's link (sms: or mailto:) is shown once for the person to open in their own app:
 // the page opens nothing and nothing is sent by the app. A hand-off the server's pre-send check stops shows the server's reason and sends nothing. Then the person says sent or failed.
+import { dayText } from "../../../shell/ProjectFrame";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { newKey } from "../../../lib/api";
@@ -204,7 +205,7 @@ export function useCloseoutSend(i: SendPanelsInput): { open: (doc: SendKind, cha
           <label className="kit-p" htmlFor="pg-csend-day">
             {t("The link works until the end of")}
           </label>
-          <input id="pg-csend-day" className="kit-input" type="text" value={ask.day} placeholder={t("Thu Nov 12")} onChange={(e) => setAsk({ ...ask, day: e.target.value, err: "" })} />
+          <input id="pg-csend-day" className="kit-input" type="text" value={ask.day} placeholder={today ? dayText(today) : ""} onChange={(e) => setAsk({ ...ask, day: e.target.value, err: "" })} />
           {!askHanded && data.deliveries === null ? (
             <p className="kit-p" role="alert">
               {UNREAD_SEND}

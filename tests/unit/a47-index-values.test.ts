@@ -300,6 +300,7 @@ describe("the Index reviewed (A47 P review)", () => {
     const b = build({ actions: act, ui: { cmp: { key: "a>b", keep: 1, busy: false } } });
     expect(b.kitSheetS).toBe(true);
     expect(b.kitSheetId).toBe("P-126");
+    expect(b.kitTx.mergeWho).toBe("The Owner merges records."); // Owner 11: the role, not "Carson merges records."
     expect(b.kitOn).toEqual({ P126: true });
     expect(b.kitG.recs.map((r: { name: string; job: string; pressed: string }) => [r.name, r.job, r.pressed])).toEqual([
       ["Robin Example", "P-2042 · 42 Example Ave · Open", "false"], ["Robin Example", "P-2043 · 43 Example Ave · Open", "true"],

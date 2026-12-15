@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PaymentsData as Body } from "../../app/components/payments/payments-view";
 import { NO_ACTIONS, NO_UI, paymentsBag, type PaymentsInput, type UiState } from "../../app/pages/project/payments/bag";
 import type { PageData } from "../../app/pages/project/payments/data";
-import { planSheet, runSheet } from "../../app/pages/project/payments/save";
+import { parseDay, planSheet, runSheet } from "../../app/pages/project/payments/save";
 
 // A34d1, ticket 2: the lien card's work-day controls (add a work day, correct a work day). The proposed day (accept, return) stays hidden. Synthetic data only.
 const JOB = "11111111-1111-1111-1111-111111111111";
@@ -66,6 +66,10 @@ describe("the lien card's work-day controls", () => {
     expect(add.shp).toMatchObject({ P68: true });
     expect(add).toMatchObject({ kitSheetS: true, kitSheetId: "P-68", kitSheetTitle: "Add a work day", kitOn: { P68: true } });
     expect(add.kitWd).toMatchObject({ fix: false, old: "", label: "Add", now: "Lien deadline now: Jan 20, 2027" });
+    // Owner 11: the day field's placeholder is today's day (Chicago), the form parseDay reads; no sample text.
+    expect(add.kitPh).toMatchObject({ day: "Dec 10, 2026" });
+    expect(parseDay((add.kitPh as { day: string }).day, "2026-12-10")).toBe("2026-12-10");
+    expect(add.kitStaleLine).toBe("This changed since you opened it.");
     const fix = paymentsBag(input(data(two), { ui: { ...NO_UI, sheet: "wd", workFor: id(1) } as UiState }));
     expect(fix).toMatchObject({ kitSheetTitle: "Correct a work day" });
     expect(fix.kitWd).toMatchObject({ fix: true, old: "Dec 3, 2026", label: "Correct" });

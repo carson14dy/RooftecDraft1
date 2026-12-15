@@ -44,12 +44,14 @@ const regionOf = (v: unknown): string | null => {
   return v;
 };
 
-/** The box of a data region other than Sioux Falls (data_region.bbox); undefined for Sioux Falls, no region, or a region with no box (the Sioux Falls check stays as it was). */
+/** The box of a data region other than Sioux Falls (data_region.bbox); undefined for Sioux Falls or no region (the Sioux Falls check stays as it was). A
+ *  region with no data_region row is refused, never judged against the Sioux Falls box. */
 export async function regionExtent(c: pg.PoolClient, region: string | null): Promise<Extent | undefined> {
   if (region === null || region === CITY_REGION) return undefined;
   const { rows } = await c.query<{ west: number; south: number; east: number; north: number }>(
     "select st_xmin(bbox) as west, st_ymin(bbox) as south, st_xmax(bbox) as east, st_ymax(bbox) as north from data_region where key = $1", [region],
   );
+  if (!rows[0]) throw new HttpError(409, "no_region_box", "This data region has no recorded box, so its permits cannot be placed.", { region });
   return rows[0];
 }
 

@@ -4,6 +4,8 @@ import { NO_PERMIT_SOURCE } from "@rooftec/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { settleCityRuns } from "../../server/city-data";
+import { regionExtent } from "../../server/city-routes";
+import { CITY_FIELDS } from "../../server/permit-lookup";
 import { MONTANA_SOURCES } from "../../server/public-sources";
 import {
   DATE_ONLY_EPOCH, missoulaParcelFeature, missoulaPermitFeature, type MissoulaLayers, permitFeature, permitNumber, type RecordedLayers, recordedLayers, SYNTHETIC_MT_PARCELS_URL,
@@ -174,12 +176,54 @@ describe.skipIf(!hasDatabase)("A60e: the permit lookup per area", () => {
     const asks = sf.requests.slice(sfBefore).filter((u) => u.includes("/query"));
     expect(asks).toHaveLength(1);
     expect(params(asks[0]!).get("where")).toBe("UPPER(MAINADDRESS) LIKE '102 %' AND UPPER(MAINADDRESS) LIKE '%SYNTHETIC%'");
-    expect(params(asks[0]!).get("outFields")).toBe("OBJECTID,PERMITNUMBER,PERMITTYPE,PERMITSTATUS,WORKCLASS,APPLYDATE,ISSUEDATE,FINALIZEDATE,VALUATION,DwellingUnits,MAINADDRESS");
+    expect(params(asks[0]!).get("outFields")).toBe(CITY_FIELDS);
     expect(mt.requests.length).toBe(mtBefore);
     expect(r.body.cityDataAsOfText).toMatch(/^City data as of /);
     expect(r.body.credit).toContain("City of Sioux Falls");
     // its area's stored rows are Sioux Falls's: none of the Missoula rows, which sit in the store beside them
     expect(r.body.results.every((x: { regionKey?: string }) => x.regionKey === undefined)).toBe(true);
+  });
+
+  it("the permit sheet's defaults and a first manual save use the job's region authority: City of Missoula for a Missoula job, Required still Unknown", async () => {
+    const id = await job("77 Synthetic Ave", "Missoula", "MT", missoulaArea);
+    const read = await w.request(w.ownerA, "GET", `/api/projects/${id}/permit`);
+    expect(read.status).toBe(200);
+    expect(read.body.defaults).toEqual({ permitRequired: "unknown", authority: "City of Missoula" });
+    // a first save that says the permit is required and names no authority takes the region's
+    const saved = await post(w.ownerA, `/api/projects/${id}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "yes" });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    expect(saved.body.permit.authority).toBe("City of Missoula");
+    // Sioux Falls is unchanged
+    const sfJob = await job("78 Synthetic Ave", "Sioux Falls", "SD", siouxArea);
+    expect((await w.request(w.ownerA, "GET", `/api/projects/${sfJob}/permit`)).body.defaults).toEqual({ permitRequired: "yes", authority: "City of Sioux Falls" });
+    // a region with no permits source keeps Unknown and no authority
+    const bz = await job("6 Willow Rd", "Bozeman", "MT", bozemanArea);
+    expect((await w.request(w.ownerA, "GET", `/api/projects/${bz}/permit`)).body.defaults).toEqual({ permitRequired: "unknown", authority: null });
+  });
+
+  it("'Use these' on a Missoula-region job whose address text says Sioux Falls still saves the region's authority", async () => {
+    // The Sioux Falls job of the test above, now pinned to the Missoula area: its address text says Sioux Falls, its region is Missoula.
+    const id = (await w.pool.query("select p.id from project p join property pr on pr.id = p.property_id where pr.city = 'Sioux Falls' and pr.address_line = '102 Synthetic Ave'")).rows[0].id as string;
+    await w.pool.query("alter table project disable trigger area_pin");
+    await w.pool.query("update project set area_id = $2 where id = $1", [id, missoulaArea]);
+    await w.pool.query("alter table project enable trigger area_pin");
+    const found = await lookup(id, { storedOnly: true });
+    expect(found.body.results).toHaveLength(1);
+    const used = await post(w.ownerA, `/api/projects/${id}/permit-lookup/use`, { idempotencyKey: key("use"), token: found.body.results[0].token });
+    expect(used.status, JSON.stringify(used.body)).toBe(201);
+    expect((await w.pool.query("select authority from permit where project_id = $1", [id])).rows[0].authority).toBe("City of Missoula");
+  });
+
+  it("a data region with no recorded box is refused, never judged against the Sioux Falls box", async () => {
+    const c = await w.pool.connect();
+    try {
+      await expect(regionExtent(c, "us-xx-nowhere")).rejects.toMatchObject({ status: 409, code: "no_region_box" });
+      expect(await regionExtent(c, SF)).toBeUndefined();
+      expect(await regionExtent(c, null)).toBeUndefined();
+      expect(await regionExtent(c, MT)).toMatchObject({ west: -114.75, east: -113.65 });
+    } finally {
+      c.release();
+    }
   });
 
   describe("city_parcel_at with a region", () => {

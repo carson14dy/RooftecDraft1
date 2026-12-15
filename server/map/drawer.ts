@@ -233,7 +233,7 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
   }
 
   // A building of another data region is judged against that region's box, not the Sioux Falls one (A60e).
-  const extent = own !== null ? await regionExtent(c, own) : undefined;
+  const extent = creditRegion !== null ? await regionExtent(c, creditRegion) : undefined;
   // Each row's point against the building's parcel (city_same_parcel, migration 052); a row on another parcel is listed with its flag, never dates the roof.
   const judged = [];
   for (const r of rows) {

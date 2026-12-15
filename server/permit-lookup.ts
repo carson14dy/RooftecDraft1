@@ -130,7 +130,7 @@ const houseNumber = (line: string | null): string | null => /^\s*(\d[\dA-Za-z-]*
 // ---------- reading the stored copy and the City ----------
 
 const NO_AREA_PERMITS_SOURCE = "This job's area has no permit source yet, so nothing was asked of a City. The stored copy for this job's area was read.";
-const CITY_FIELDS = "OBJECTID,PERMITNUMBER,PERMITTYPE,PERMITSTATUS,WORKCLASS,APPLYDATE,ISSUEDATE,FINALIZEDATE,VALUATION,DwellingUnits,MAINADDRESS";
+export const CITY_FIELDS = "OBJECTID,PERMITNUMBER,PERMITTYPE,PERMITSTATUS,WORKCLASS,APPLYDATE,ISSUEDATE,FINALIZEDATE,VALUATION,DwellingUnits,MAINADDRESS";
 
 type Source = "stored" | "city";
 interface Row {
@@ -381,7 +381,7 @@ async function saveResult(c: pg.PoolClient, actor: Actor, r: Result, key: string
                          applied_on, issued_on, finaled_on, inspections, posted_card_photo_id, file_ids, sources, supersedes_id, idempotency_key, request_sha256)
      values (app_company_id(), $1, 'yes', null, $2, $3, $4, $5::bigint, $6::bigint, $7::date, $8::date, $9::date, $10::jsonb, $11, $12::uuid[], $13::jsonb, $14, $15, $16)
      returning ${PERMIT_COLS.replace(/\bp\./g, "")}`,
-    [r.p, next.status, prior?.authority ?? defaults.authority ?? permitAuthorityOf(job.region) ?? "City of Sioux Falls", next.permitNumber, prior?.fee_cents ?? null, prior?.card_fee_cents ?? null, next.appliedOn, next.issuedOn, next.finaledOn,
+    [r.p, next.status, prior?.authority ?? permitAuthorityOf(job.region) ?? defaults.authority ?? "City of Sioux Falls", next.permitNumber, prior?.fee_cents ?? null, prior?.card_fee_cents ?? null, next.appliedOn, next.issuedOn, next.finaledOn,
       JSON.stringify(prior?.inspections ?? []), prior?.posted_card_photo_id ?? null, prior?.file_ids ?? [], JSON.stringify(sources), prior?.id ?? null, key, requestSha256],
   );
   return rows[0]!;

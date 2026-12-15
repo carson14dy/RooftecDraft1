@@ -617,6 +617,9 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 2. **For counsel:** a copy sent after both cancellation windows end is allowed (no clock gate); the message reads "<Company>: your roof replacement notice of cancellation for <property>: <link>" and carries no date; the customer page still prints its "Works until the end of …" line beside the notice.
 3. **Protective choices (coordinator):** the link's last day is the typed day only (no cap from the long-past quote valid-until day); a notice is never simulated; a notice-only link stays open after a change order or a cancellation and closes only when the agreement is voided.
 4. **Document page for other roles (coordinator):** its Send on a notice still draws for Sales and the Project manager, who land on the Agreement tab with no notice send (owner-only use: not built).
+## Owner finish: the consent stamp after a contact change (2026-12-14)
+
+1. **Clear the stamp.** Carson, 2026-12-14: build with the recommended option; he may change it later. A changed phone or email clears the consent stamp (the more protective option): migration 190 replaces 057's trigger so a change of the point's normalized value empties `consent_recorded_by` and `consent_recorded_at` unless consent is answered in the same write. Closes "The consent stamp after a reset" in "Owner reach: editing the lead's contact".
 ## Owner finish: /crew for the Owner (2026-12-14)
 
 1. **The crew phone for the Owner.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner who opens `/crew` goes to `/projects/<id>/production` (with `?job=<id>`) or to the Dashboard; the crew phone page and its code stay for Crew (A39 parked). He stays on `/crew` while the device holds photos not yet on the server, so photos kept on a crew phone are recovered under his sign-in (photo contract). The old property page's "Open crew view" was already hidden for him (owner-reach).

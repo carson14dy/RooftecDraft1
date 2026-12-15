@@ -43,7 +43,7 @@ const TABLES: TableSpec[] = [
   },
   // Service areas (A60a, migration 180): the company's own list, with each box as GeoJSON. data_region is a global list and has no company_id, so it has
   // no file of its own; each area row carries the name, box and time zone of the region it names (A60e), so a region made for a new area (not seeded
-  // anywhere else) can be made again from the export alone, and area.data_region_key never points at nothing.
+  // anywhere else) is described in the export by hand-readable values. Nothing reads the export back in: a restore is pg_restore of the whole database.
   {
     table: "area",
     sql: `select a.id, a.company_id, a.name, a.state, a.country, a.time_zone, a.centre_lon, a.centre_lat, a.zoom, st_asgeojson(a.bbox, 6) as bbox, a.is_default, a.rule_set_key, a.data_region_key,

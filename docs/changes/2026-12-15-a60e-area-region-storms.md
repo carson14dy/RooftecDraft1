@@ -19,5 +19,5 @@
 
 - **New region box and name (migration 254).** A new data region's box is the area's box cut to at most 3.0 by 3.0 degrees centred on the area's centre; its name is generic (`MT bozeman`: the state and the slug), never the company's area name. The Settings button imports the region's own box (`ownRegionBox`), not the union with every area's box.
 - **Stale run (server/storm/area-import.ts).** A "running" row that nothing in this process drives is treated as ended only after 10 minutes; a younger one gets 409 `already_running`, so a second press in the gap before the runner registers starts nothing. A concurrent insert stopped by the one-running index also answers 409.
-- **Export.** The `area` CSV carries `data_region_name`, `data_region_bbox` and `data_region_time_zone`, so a region made for a new area can be made again from the export alone. A database restore (pg_restore) already holds `data_region`; no code restores from the CSV.
+- **Export.** The `area` CSV carries `data_region_name`, `data_region_bbox` and `data_region_time_zone`, so the export describes a region made for a new area. A database restore (pg_restore) already holds `data_region`; no code restores from the CSV.
 - **Failure to record a result** is logged, not swallowed.

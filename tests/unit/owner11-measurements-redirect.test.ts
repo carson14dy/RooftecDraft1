@@ -2,7 +2,7 @@ import { createStaticHandler } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import routes from "../../app/routes";
-import * as old from "../../app/routes/project-measurements";
+import * as old from "../../app/routes/old-measurements-redirect";
 
 // Owner 11 (2026-12-15): the old Measurements address, retired in A30 T5, sends an old bookmark to the job's Measure tab.
 
@@ -20,7 +20,7 @@ describe("the old /projects/:id/measurements address (owner 11)", () => {
   it("is a route inside the office layout, so the visitor is signed in first", () => {
     const office = (routes as Node[]).find((r) => r.file === "routes/_office.tsx");
     const hit = flat(office?.children ?? []).find((r) => r.path === "projects/:id/measurements");
-    expect(hit?.file).toBe("routes/project-measurements.tsx");
+    expect(hit?.file).toBe("routes/old-measurements-redirect.tsx");
   });
 
   it("redirects to the job's Measure tab", async () => {

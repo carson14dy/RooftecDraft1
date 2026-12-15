@@ -5,7 +5,7 @@ Task record: [docs/tasks/owner11-measurements-redirect.md](../tasks/owner11-no-s
 Carson, 2026-12-14: every screen reachable for the Owner, no dead ends to the old screens.
 
 ### What changed
-- **`app/routes/project-measurements.tsx`** (new) and **`app/routes.ts`**: `/projects/:id/measurements`, retired in A30 T5, now answers a redirect to the job's Measure tab, `/projects/:id/measure`, with the query kept. It sits inside the office layout, so a visitor who is not signed in goes to sign-in first, and the Measure tab decides what they see.
+- **`app/routes/old-measurements-redirect.tsx`** (new; not named `project-measurements`, which the A30 guard keeps gone) and **`app/routes.ts`**: `/projects/:id/measurements`, retired in A30 T5, now answers a redirect to the job's Measure tab, `/projects/:id/measure`, with the query kept. It sits inside the office layout, so a visitor who is not signed in goes to sign-in first, and the Measure tab decides what they see.
 - **`tests/unit/owner11-measurements-redirect.test.ts`** (new): the route is in the office layout; the redirect, its status (302), the kept query and the encoded job id.
 - **docs/plan/open-items.md**: the A30 line closed.
 

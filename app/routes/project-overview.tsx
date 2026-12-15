@@ -40,5 +40,5 @@ export default function ProjectOverviewRoute() {
   }, [id, wantsOverview]);
   if (!wantsOverview && step === undefined) return null;
   if (!wantsOverview && step && LEAD_STEPS.has(step)) return <Navigate to={`/projects/${encodeURIComponent(id)}/lead`} replace />;
-  return <Overview office={office} openLogCall={openLogCall} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={zone} />;
+  return <Overview office={office} openLogCall={openLogCall} jobId={id} userId={viewer.userId} companyId={viewer.companyId} role={viewer.role} timeZone={zone} />;
 }

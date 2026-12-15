@@ -56,6 +56,7 @@ The field app wins by **never losing a photo** and never changing the layout mid
     - Five jobs come to about 2–3 GB: roughly 100 photos per job at 4–6 MB each, plus a copy.
     - Uploads stop at the cap ([constants.md](constants.md) PHO-1).
     - Photos go to a private AWS S3 bucket through upload links that the server signs with its own role, with no stored storage key (Carson, 2026-11-18). They are copied, encrypted, to the S3 backup bucket and to the storage account outside AWS the same night (§19, [backup-restore.md](backup-restore.md)).
+    - Files the app itself receives (a job file, the model file sent in the POST, a Roof Layer Studio file) go to the same bucket in one write by the server's role, under the same content-addressed key and with the same SHA-256 and never-overwrite guards (owner 8; Carson, 2026-12-14: build with the recommended option; he may change it later).
 11. **Evidence use.**
     - Insurance evidence is the unaltered vendor PDF or an NCEI-certified copy. Rooftec screens are never sent as evidence (W5).
     - Geometry photos stay separate from evidence photos (§16, post-pilot).

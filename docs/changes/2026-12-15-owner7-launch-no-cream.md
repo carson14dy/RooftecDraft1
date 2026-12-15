@@ -55,3 +55,7 @@
   - (b) **Offline Owner.** An Owner with no connection, or whose phone does not answer within 4 seconds, and an icon that opens `/crew` still gets the saved crew page, if that phone ever saved it. The server cannot be asked offline.
   - (c) **Other roles on an old icon.** A Project manager, General contractor or Sales person on an old icon keeps the client hop from `/crew` (PR 198); only the Owner is redirected on the server. Re-adding the icon removes it for them too.
   - (d) **The service worker passes the redirect through, proven in Chromium only.** On the iPhone it needs one launch after the deploy to confirm.
+  - (e) **Signed out on an old icon.** When the Owner's session has ended (signed out or expired) and the icon still opens `/crew`, the server does not know the person, so the crew page still draws and then moves on to sign-in. It is a short cream flash.
+    - Re-adding the icon (item a) removes this: the new icon starts at `/`, which sends a signed-out visitor to sign in on the server.
+    - Not changed here, so the crew phone's signed-out path stays as it is.
+  - **Inferred, not observed:** the cause of the Cream page, Carson's icon still opening `/crew`, is read from the code. If Carson already re-added the icon after 2026-12-13, the diagnosis needs another look.

@@ -45,6 +45,19 @@ export interface StormRegion {
 export const DEFAULT_STORM_REGIONS: readonly StormRegion[] = [{ key: SERVICE_AREA_REGION, ...SERVICE_AREA }];
 
 /**
+ * One data region's own box, data_region.bbox and nothing else (A60e): the Settings button fetches this, so one area with a huge box
+ * cannot widen what a press downloads. null when the region does not exist.
+ */
+export async function ownRegionBox(pool: pg.Pool, key: string): Promise<StormRegion | null> {
+  const { rows } = await pool.query<{ west: number; south: number; east: number; north: number }>(
+    "select st_xmin(bbox)::float8 as west, st_ymin(bbox)::float8 as south, st_xmax(bbox)::float8 as east, st_ymax(bbox)::float8 as north from data_region where key = $1",
+    [key],
+  );
+  const r = rows[0];
+  return r ? { key, west: Number(r.west), south: Number(r.south), east: Number(r.east), north: Number(r.north) } : null;
+}
+
+/**
  * The regions to import (A60b): every data region some area (of any company) names, each with the envelope of its
  * data_region.bbox and the boxes of all areas naming it. Read by the owner login, which reads every company
  * (server/owner-reach.ts: a superuser or BYPASSRLS role; area is under forced row-level security). Only keys and boxes are read. No area naming a region: today's Sioux Falls box.

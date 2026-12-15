@@ -134,7 +134,7 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
       const today = todayIn(now, page.company.timeZone);
       const company = typeof d.company === "string" ? null : d.company;
       const deliveries = typeof d.deliveries === "string" ? [] : d.deliveries.deliveries;
-      const env = { ui: as === "attach" ? { ...cur, sheet: "attach" as const, signer: over!.signer } : cur, page, company, file: as === "attach" ? over!.file : file.current, today, key: key.current, deliveries, insurerNone: insurerRef.current };
+      const env = { ui: as === "attach" ? { ...cur, sheet: "attach" as const, signer: over!.signer } : cur, page, company, file: as === "attach" ? over!.file : file.current, today, linkToday: todayIn(now, timeZone ?? page.company.timeZone), key: key.current, deliveries, insurerNone: insurerRef.current };
       const plan = planSheet(env, as === "preview" ? "preview" : "save");
       if (!plan.ok) {
         if (as === "attach") return say(plan.msg);
@@ -326,7 +326,7 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
       {sending && agreementRead && now ? (
         <SendPanel
           page={agreementRead}
-          today={todayIn(now, agreementRead.company.timeZone)}
+          today={todayIn(now, timeZone ?? agreementRead.company.timeZone)}
           online={online}
           handoverOnly={!agreementRead.can.send}
           notice={sending === "cancellation_notice"}

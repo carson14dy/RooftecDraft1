@@ -21,7 +21,7 @@ import { migrate, type MigrationResult } from "./migrate";
 import { recordBackupFinish } from "./notifications";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
-import { daysBetween, importMeshDay, importSpcDay, importSpcYear, listStormRegions, SERVICE_AREA } from "./storm/import";
+import { daysBetween, importMeshDay, importSpcDay, importSpcYear, listStormRegions, ownRegionBox, SERVICE_AREA } from "./storm/import";
 import { areaFields, insertArea } from "./areas";
 import { importStructures } from "./buildings/import";
 import { noticeStormDay } from "./map/watched";
@@ -285,32 +285,53 @@ export interface StormImportDeps {
  * notice (server/map/watched.ts noticeStormDay), unless `notify` is false (--no-notify). SPC database years are
  * back-fills and never notify. A person starts this; no timer or queue entry does.
  */
+export interface StormImportSummary {
+  /** Reports the SPC sources stored (years and days). */
+  reports: number;
+  /** MESH days stored. */
+  meshDays: number;
+  /** Source-days that answered "unavailable": shown as such, never as "no storms". */
+  unavailable: number;
+}
+
 export async function importStorms(
-  input: { from?: string; to?: string; years?: number[]; sources: string[]; notify?: boolean },
+  // `region` (A60e, the Settings button): fetch only that data region; no key = every region some area names, as the command does.
+  input: { from?: string; to?: string; years?: number[]; sources: string[]; notify?: boolean; region?: string },
   emit: (line: string) => void,
   deps: StormImportDeps = {},
-): Promise<void> {
+): Promise<StormImportSummary> {
+  const summary: StormImportSummary = { reports: 0, meshDays: 0, unavailable: 0 };
   const pool = deps.pool ?? livePool();
   await migrate(pool);
   const year = deps.importSpcYear ?? importSpcYear;
   const spcDay = deps.importSpcDay ?? importSpcDay;
   const meshDay = deps.importMeshDay ?? importMeshDay;
-  const regions = await listStormRegions(pool);
+  const all = await listStormRegions(pool);
+  // A button press fetches the region's own box (data_region.bbox), not the union with every area's box that the command uses.
+  const own = input.region === undefined ? null : await ownRegionBox(pool, input.region);
+  const regions = input.region === undefined ? all : all.filter((r) => r.key === input.region).map((r) => own ?? r);
+  if (input.region !== undefined && regions.length === 0) throw new Error(`no area names the data region ${input.region}`);
   for (const y of input.years ?? []) {
     const r = await year(pool, y, fetch, regions);
+    if (r.ok) summary.reports += r.stored;
+    else summary.unavailable++;
     emit(`${r.source} ${r.day}: ${r.ok ? `${r.stored} reports in the service area` : `unavailable (${r.reason})`}`);
   }
-  if (!input.from || !input.to) return;
+  if (!input.from || !input.to) return summary;
   for (const day of daysBetween(input.from, input.to)) {
     let stored = false;
     if (input.sources.includes("spc_daily")) {
       const r = await spcDay(pool, day, fetch, regions);
       stored ||= r.ok;
+      if (r.ok) summary.reports += r.stored;
+      else summary.unavailable++;
       emit(`${r.source} ${r.day}: ${r.ok ? `${r.stored} reports in the service area` : `unavailable (${r.reason})`}`);
     }
     if (input.sources.includes("mesh")) {
       const r = await meshDay(pool, day, fetch, regions);
       stored ||= r.ok;
+      if (r.ok) summary.meshDays++;
+      else summary.unavailable++;
       emit(`${r.source} ${r.day}: ${r.ok ? "stored" : `unavailable (${r.reason})`}`);
     }
     if (stored && input.notify !== false) {
@@ -318,6 +339,7 @@ export async function importStorms(
       if (n > 0) emit(`storm day ${day}: ${n} ${n === 1 ? "company" : "companies"} told`);
     }
   }
+  return summary;
 }
 
 

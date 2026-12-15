@@ -45,10 +45,14 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revoked_at, revision, created_at, updated_at, language, team_id, is_owner
           from membership order by created_at`,
   },
-  // Service areas (A60a, migration 180): the company's own list, with each box as GeoJSON. data_region is a global list and is not exported.
+  // Service areas (A60a, migration 180): the company's own list, with each box as GeoJSON. data_region is a global list and has no company_id, so it has
+  // no file of its own; each area row carries the name, box and time zone of the region it names (A60e), so a region made for a new area (not seeded
+  // anywhere else) is described in the export by hand-readable values. Nothing reads the export back in: a restore is pg_restore of the whole database.
   {
     table: "area",
-    sql: `select id, company_id, name, state, country, time_zone, centre_lon, centre_lat, zoom, st_asgeojson(bbox, 6) as bbox, is_default, rule_set_key, data_region_key, revision, created_at, updated_at from area order by created_at, id`,
+    sql: `select a.id, a.company_id, a.name, a.state, a.country, a.time_zone, a.centre_lon, a.centre_lat, a.zoom, st_asgeojson(a.bbox, 6) as bbox, a.is_default, a.rule_set_key, a.data_region_key,
+                 r.name as data_region_name, st_asgeojson(r.bbox, 6) as data_region_bbox, r.time_zone as data_region_time_zone, a.revision, a.created_at, a.updated_at
+            from area a left join data_region r on r.key = a.data_region_key order by a.created_at, a.id`,
   },
   // The permission store (A14): a role's stored changes and the permissions added for one person, with their whole history.
   { table: "role_permission", sql: "select seq, id, company_id, role, area, level, created_by, created_at from role_permission order by seq" },
@@ -332,6 +336,7 @@ const TABLES: TableSpec[] = [
   // The export lines (description and contractor) are read through the Owner/Admin view: a request role has no grant on those columns.
   { table: "city_permit_export", sql: "select l.seq, l.company_id, l.upload_id, l.line, l.permit_number, l.description, l.contractor, l.source, x.area_id from city_permit_export_log l join city_permit_export x on x.seq = l.seq order by l.seq" },
   { table: "city_refresh_run", sql: "select id, company_id, layer, started_by, started_at, state, pages, rows_read, rows_new, rows_changed, resume_offset, resume_after, to_char(data_as_of, 'YYYY-MM-DD') as data_as_of, finished_at, failure, resumed_by, resumed_at, area_id, region_key from city_refresh_run order by started_at, id" },
+  { table: "storm_import_run", sql: "select id, company_id, region_key, started_by, started_at, to_char(day_from, 'YYYY-MM-DD') as day_from, to_char(day_to, 'YYYY-MM-DD') as day_to, sources, state, reports_stored, mesh_days, source_days_unavailable, finished_at, failure from storm_import_run order by started_at, id" },
   { table: "city_export_upload", sql: "select l.seq, l.id, l.company_id, l.uploaded_by, l.uploaded_at, l.file_name, l.file_sha256, l.rows_in_file, l.matched, l.unmatched, l.has_contractor_column, l.unmatched_rows, x.area_id from city_export_upload_log l join city_export_upload x on x.seq = l.seq order by l.seq" },
   { table: "source_definition", sql: "select id, company_id, namespace, name, publisher, product_version, urls, reviewed_on, rights, attribution, capability_mode, enabled, revision from source_definition order by namespace" },
   { table: "source_record", sql: "select id, company_id, source_definition_id, raw_key, payload_hash, retrieved_at, capability_mode from source_record order by retrieved_at, id" },

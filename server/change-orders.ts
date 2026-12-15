@@ -164,12 +164,12 @@ export async function changeOrderView(c: pg.PoolClient, versionId: string) {
 
 // ---------- the change-order document ----------
 
-/** The approval day and the day the price hold ends, in the company's time zone ("valid until" is null while CLK-10 is unset). */
-export async function holdDays(c: pg.PoolClient, hold: number | null): Promise<{ dated: string; validUntil: string | null }> {
+/** The approval day and the day the price hold ends, in the job's time zone (its area's, else the company's; A60e). "Valid until" is null while CLK-10 is unset. */
+export async function holdDays(c: pg.PoolClient, projectId: string, hold: number | null): Promise<{ dated: string; validUntil: string | null }> {
   const { rows } = await c.query<{ dated: string; valid_until: string | null }>(
     `select to_char(d, 'YYYY-MM-DD') as dated, case when $1::int is null then null else to_char(d + $1::int, 'YYYY-MM-DD') end as valid_until
-       from (select (now() at time zone time_zone)::date as d from company where id = app_company_id()) x`,
-    [hold],
+       from (select (now() at time zone project_time_zone(app_company_id(), $2))::date as d) x`,
+    [hold, projectId],
   );
   return { dated: rows[0]!.dated, validUntil: rows[0]!.valid_until };
 }
@@ -236,9 +236,9 @@ export async function renderChangeDocument(c: pg.PoolClient, v: { id: string; am
 }
 
 /** What approval would print for a draft change, or null when it cannot be built yet (the reason is the approval's own 409). */
-export async function changeDocumentPreview(c: pg.PoolClient, v: { id: string; amends_id: string | null; hold_days: number | null }): Promise<ChangeOrderDocument | null> {
+export async function changeDocumentPreview(c: pg.PoolClient, v: { id: string; project_id: string; amends_id: string | null; hold_days: number | null }): Promise<ChangeOrderDocument | null> {
   try {
-    const { validUntil } = await holdDays(c, v.hold_days);
+    const { validUntil } = await holdDays(c, v.project_id, v.hold_days);
     return await buildChangeDocument(c, v, validUntil);
   } catch (error) {
     if (error instanceof HttpError) return null;

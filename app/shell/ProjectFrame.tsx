@@ -216,7 +216,7 @@ export function frameValues(i: FrameInput): Bag {
   const acts = nextTab === "overview" || !i.mayOpen(nextTab) ? [] : frameActions([{ label: OPEN[nextTab] ?? "", href: projectTabHref(nextTab, i.jobId) }]);
   return {
     kitFrOn: true, kitFrEmpty: false, kitFrFull: true, kitFrModeText: "", kitFrFirst: { title: "", text: "" },
-    kitFrCrumb: t("Pipeline"), kitFrCrumbJob: i.address ? createElement(Fragment, null, i.jobNumber + " ", typedText(i.address)) : i.jobNumber + " " + t("no address yet"), kitFrCrumbHref: projectTabHref("overview", i.jobId), kitFrCrumbTab: t("Overview"),
+    kitFrCrumb: t("Pipeline"), kitFrCrumbJob: i.address ? createElement("span", null, i.jobNumber + " ", typedText(i.address)) : i.jobNumber + " " + t("no address yet"), kitFrCrumbHref: projectTabHref("overview", i.jobId), kitFrCrumbTab: t("Overview"),
     kitFrTitle: i.address ? typedText(i.address) : t("Property without an address"), kitFrSub: i.sample === true ? createElement(Fragment, null, createElement(SampleLabel), " ", createElement("span", { "data-testid": "sample-no-send" }, SAMPLE_NO_SEND), " ", i.sub.filter(Boolean).join(" · ")) : i.sub.filter(Boolean).join(" · "),
     kitFrActs: acts, kitFrHasActs: acts.length > 0,
     kitFrTabsList: JOB_TABS.filter(([k]) => i.mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, i.jobId) }, "overview", [])),

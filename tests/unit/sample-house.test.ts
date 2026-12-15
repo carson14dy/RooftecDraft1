@@ -4,6 +4,8 @@
 // from the dimensions the script states. Blender is not needed here.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { FINDING_KINDS, INSPECTION_LINES } from "../../packages/domain/src/inspection";
+import { PHOTO_STAGES, UPLOAD_STAGES } from "../../packages/domain/src/photos";
 import { isConfirmable, parseStudioExport, type ParsedStudioExport } from "../../packages/domain/src/studio-intake";
 
 const DIR = "fixtures/sample-missoula/house";
@@ -166,14 +168,41 @@ describe("synthetic Missoula sample house", () => {
   });
 
   it("keeps the renders and model small", () => {
-    const renders = readdirSync(`${DIR}/renders`).filter((f) => f.endsWith(".jpg"));
-    expect(renders.length).toBeGreaterThanOrEqual(6);
+    const files = [...readdirSync(`${DIR}/renders`), ...["before", "during", "after"].flatMap((p) => readdirSync(`${DIR}/renders/${p}`).map((f) => `${p}/${f}`))]
+      .filter((f) => f.endsWith(".jpg"));
+    expect(files.length).toBeGreaterThanOrEqual(50);
     let total = statSync(`${DIR}/sample-house.glb`).size;
-    for (const f of renders) {
+    for (const f of files) {
       const size = statSync(`${DIR}/renders/${f}`).size;
       expect(size, f).toBeLessThan(400_000);
       total += size;
     }
     expect(total).toBeLessThan(5_000_000);
+  });
+
+  it("files every rendered photo under one of the app's own photo stages", () => {
+    type Photo = { phase: string; shot: string; stage: string; group: string | null; inspectionLine: string | null; finding: string | null; file: string; width: number; height: number; captureDay: number };
+    const manifest = JSON.parse(readFileSync(`${DIR}/renders/manifest.json`, "utf8")) as { synthetic: boolean; photos: Photo[] };
+    expect(manifest.synthetic).toBe(true);
+    const files = new Set<string>();
+    for (const p of manifest.photos) {
+      expect(Object.keys(UPLOAD_STAGES), p.file).toContain(p.stage);
+      if (p.inspectionLine !== null) expect(Object.keys(INSPECTION_LINES), p.file).toContain(p.inspectionLine);
+      if (p.finding !== null) expect(Object.keys(FINDING_KINDS), p.file).toContain(p.finding);
+      if (p.group !== null) expect(p.group, p.file).toMatch(/^(side:(front|back|left|right)|roof-section:[a-z-]+|accessory:[a-z0-9-]+|drone:[a-z-]+)$/);
+      expect(statSync(`${DIR}/${p.file}`).size, p.file).toBeGreaterThan(0);
+      expect(files.has(p.file), p.file).toBe(false);
+      files.add(p.file);
+      expect(p.captureDay).toBe({ before: 0, during: 1, after: 2 }[p.phase]);
+    }
+    // Every required closeout stage has photos, and each roof section is photographed from above before and after.
+    for (const stage of Object.keys(PHOTO_STAGES)) expect(manifest.photos.some((p) => p.stage === stage), stage).toBe(true);
+    for (const plane of model.planes) {
+      for (const phase of ["before", "after"]) expect(manifest.photos.some((p) => p.phase === phase && p.group === `roof-section:${plane.id}`), `${phase} ${plane.id}`).toBe(true);
+    }
+    for (const side of ["front", "back", "left", "right"]) expect(manifest.photos.filter((p) => p.group === `side:${side}`).length, side).toBeGreaterThanOrEqual(2);
+    // Every image in renders/ is in the manifest.
+    const onDisk = [...readdirSync(`${DIR}/renders`).filter((f) => f.endsWith(".jpg")), ...["before", "during", "after"].flatMap((ph) => readdirSync(`${DIR}/renders/${ph}`).map((f) => `${ph}/${f}`))];
+    expect(onDisk.map((f) => `renders/${f}`).sort()).toEqual([...files].sort());
   });
 });

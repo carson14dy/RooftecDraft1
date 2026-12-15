@@ -208,11 +208,12 @@ describe("the frame's tabs are the pinned design's, for every role (A28 done gat
 });
 
 describe("the Photos tab", () => {
-  it("draws no Add photos control (the page uploads nothing), and says so, or that the job is not the General contractor's", () => {
-    for (const role of ["owner_admin", "project_manager", "estimator"] as const) {
-      expect(bag({ role, tab: "photos" })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Photos are added from the crew phone for now. This page does not upload photos yet." });
+  it("draws Add photos for the Owner/Admin and for a General contractor on his assigned job only; the others read, and are told so (2026-12-15: revises A28's no-control reading)", () => {
+    expect(bag({ role: "owner_admin", tab: "photos" })).toMatchObject({ pgPhCanAdd: true, pgPhRO: false });
+    for (const role of ["project_manager", "estimator"] as const) {
+      expect(bag({ role, tab: "photos" })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Read only: this role does not add photos. They come from the crew phone." });
     }
-    expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: true }) })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: expect.stringContaining("crew phone") });
+    expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: true }) })).toMatchObject({ pgPhCanAdd: true, pgPhRO: false });
     for (const assigned of [false, null]) {
       expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: assigned }) })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Read only: this job is not assigned to you." });
     }

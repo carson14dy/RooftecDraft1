@@ -314,11 +314,20 @@ export type JobFallback =
 const COMPASS = "northwest|northeast|southwest|southeast|north|south|east|west";
 const HALF_OF: Record<string, "north" | "south" | "east" | "west"> = { N: "north", S: "south", E: "east", W: "west" };
 
-/** The town a street line names after its comma ("67 Prairie Wind Rd, Brandon": Brandon), or null (Sioux Falls too). */
-export function townOf(addr: string | null | undefined): string | null {
+/** The town and state a pack treats as home: its own town is not "another town". Sioux Falls, SD unless the caller names another (A60e). */
+export interface PackHome {
+  town: string;
+  /** The two-letter code and the full name, as an address may spell the state after the town ("Missoula, MT"). */
+  state: { code: string; name: string };
+}
+const SIOUX_FALLS_HOME: PackHome = { town: "Sioux Falls", state: { code: "SD", name: "South Dakota" } };
+
+/** The town a street line names after its comma ("67 Prairie Wind Rd, Brandon": Brandon), or null (the home town too). */
+export function townOf(addr: string | null | undefined, home: PackHome = SIOUX_FALLS_HOME): string | null {
   const parts = String(addr ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-  const t = parts.length > 1 ? parts[1]!.replace(/\s+(SD|South Dakota)$/i, "") : "";
-  return t && /^[A-Za-z][A-Za-z .'-]*$/.test(t) && !/^sioux falls$/i.test(t) ? t : null;
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const t = parts.length > 1 ? parts[1]!.replace(new RegExp(`\\s+(${esc(home.state.code)}|${esc(home.state.name)})$`, "i"), "") : "";
+  return t && /^[A-Za-z][A-Za-z .'-]*$/.test(t) && t.toLowerCase() !== home.town.toLowerCase() ? t : null;
 }
 
 /** The half of the city a street line names by its direction word ("3310 S Juniper Ln": south), or null. */
@@ -340,8 +349,8 @@ export function placeHint(where: string | null | undefined): Exclude<JobFallback
 }
 
 /** The fallback for a job no geocoder found (see JobFallback). */
-export function jobFallback(job: { addr?: string | null; where?: string | null }): JobFallback {
-  const town = townOf(job.addr);
+export function jobFallback(job: { addr?: string | null; where?: string | null }, home: PackHome = SIOUX_FALLS_HOME): JobFallback {
+  const town = townOf(job.addr, home);
   if (town) return { kind: "town", town };
   const hint = placeHint(job.where);
   if (hint) return hint;

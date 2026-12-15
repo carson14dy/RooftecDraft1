@@ -146,11 +146,13 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "add_company(text)",
       "app_request_context()",
       "app_tenant_context()",
+      "assign_area_region(text,text,numeric,numeric,geometry,text)",
       "auth_first_company_id(text)",
       "auth_has_ended_access(text)",
       "auth_owner_company_id(text)",
       "auth_owns_company(text,uuid)",
       "city_parcel_at(double precision,double precision)",
+      "city_parcel_at(double precision,double precision,text)",
       "city_parcel_keys_at(double precision,double precision)",
       "city_same_parcel(double precision,double precision,double precision,double precision)",
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)",
@@ -170,12 +172,14 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "index_purge_project(uuid,text)": ["rooftec_app"], // A47: delete for good; checks the company and that the job is deleted inside, and the foreign keys refuse the rest
       "my_companies()": ["rooftec_app"], // A13: the person's own live memberships, by app_user_id()
       "project_take_job_number()": [], // A17: a trigger function, not executable by any request role
+      "city_parcel_at(double precision,double precision,text)": ["rooftec_app"], // A60e: the same, scoped to one data region
       "city_parcel_at(double precision,double precision)": ["rooftec_app"], // A41: the object ids of the stored parcels that cover a point, nothing else; the four office roles only (checked inside)
   "city_parcel_keys_at(double precision,double precision)": ["rooftec_app"], // A60d: the region and object id of the stored parcels that cover a point; the same four office roles (checked inside)
       "city_same_parcel(double precision,double precision,double precision,double precision)": ["rooftec_app"], // A15d: whether two points sit on one stored parcel; no owner or parcel row is returned, the four office roles only (checked inside)
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: a page of the Owner/Admin's own running refresh, checked inside
       "city_store_permit_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: the same, for permits
       "app_request_context()": ["rooftec_app"],
+      "assign_area_region(text,text,numeric,numeric,geometry,text)": ["rooftec_app"], // A60e: the data region of a new area; an active Owner/Admin only (checked inside)
       "app_tenant_context()": ["rooftec_app"],
       "auth_first_company_id(text)": ["rooftec_auth"],
       "auth_has_ended_access(text)": ["rooftec_auth"], // A24: one boolean for one user id, asked only after a correct password

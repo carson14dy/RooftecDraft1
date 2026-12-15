@@ -30,6 +30,12 @@ export interface NamedSource {
   map: (f: Feature) => PermitRow | ParcelRow | null;
   /** The credit printed beside the rows. */
   credit: string;
+  /** The body that issues these records ("City of Missoula"): the permit authority default and the source line of a live row (A60e). */
+  authority?: string;
+  /** The field names a live one-permit ask puts in its question: the permit number's and the address's (A60e). Absent: the source is never asked live. */
+  askFields?: { number: string; address: string };
+  /** The IANA zone this source's dates are shown in (A60e); absent keeps the signed fixed UTC-6 rule. */
+  timeZone?: string;
 }
 
 export type LayerSource = WholeSource | NamedSource;
@@ -130,6 +136,7 @@ export const MONTANA_SOURCES: Readonly<Record<typeof MISSOULA_REGION, Readonly<R
       inBox: true,
       map: mapMontanaParcel,
       credit: "Montana State Library, Department of Revenue",
+      timeZone: "America/Denver",
     },
     permits: {
       kind: "named",
@@ -139,9 +146,23 @@ export const MONTANA_SOURCES: Readonly<Record<typeof MISSOULA_REGION, Readonly<R
       inBox: false,
       map: mapMissoulaPermit,
       credit: "City of Missoula",
+      authority: "City of Missoula",
+      askFields: { number: "RecordID", address: "Address" },
+      timeZone: "America/Denver",
     },
   },
 };
 
 /** Every named source the app knows, by region and layer. */
 export const PUBLIC_SOURCES: Readonly<Record<string, Partial<Record<CityLayer, NamedSource>>>> = MONTANA_SOURCES;
+
+/** The permits source of a data region other than Sioux Falls, from a registry (the app's own, or the one a test passes); null when the region has none. */
+export const permitsSourceOf = (region: string | null | undefined, registry: Readonly<Record<string, Partial<Record<CityLayer, NamedSource>>>> = PUBLIC_SOURCES): NamedSource | null =>
+  region && region !== WHOLE_REGION ? (registry[region]?.permits ?? null) : null;
+
+/** The zone a region's layer dates are shown in; undefined for Sioux Falls and any region that names none (the signed UTC-6 rule). */
+export const layerZoneOf = (region: string | null | undefined, layer: CityLayer = "permits"): string | undefined =>
+  region && region !== WHOLE_REGION ? PUBLIC_SOURCES[region]?.[layer]?.timeZone : undefined;
+
+/** The permit authority of a region's permits source ("City of Missoula"); null for Sioux Falls and any region with none. */
+export const permitAuthorityOf = (region: string | null | undefined): string | null => permitsSourceOf(region)?.authority ?? null;

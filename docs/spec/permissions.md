@@ -101,6 +101,7 @@ An answer that carries a customer amount also needs the person's Customer amount
 - Sales commission: the Owner or an Admin read all, Sales read their own; the Project manager and the General contractor never (rows W36, W54). No stored row changes the cells.
 - The City's records: owner names on record never reach the General contractor or Crew; an owner's mailing address, a permit's contractor name and refreshing the City's records are the Owner's or an Admin's.
 - Montana public data (A60d, 2026-12-15): the same views and rights cover every data region. Montana parcels carry owner names on record only (no mailing address is requested), and Missoula permits carry no contractor; refreshing an area's sources from Settings → Areas is `city.refresh` (the Owner or an Admin).
+- Areas (A60e, 2026-12-15): "Import storms" for an area (free NOAA sources, the area's region, at most 90 days a press) is `area.manage` (the Owner or an Admin); a new area's data region is assigned by the database for the same roles. A person presses it: no timer.
 - Payments, Customer amounts and Margin and overhead can be added as Read, never as Full.
 - No one, the Owner included, gets a legal or safety override the recorded rules do not give.
 

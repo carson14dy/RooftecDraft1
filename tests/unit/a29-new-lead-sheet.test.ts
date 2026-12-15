@@ -164,6 +164,19 @@ describe("New lead: words and the parts the server has no field for", () => {
   });
 });
 
+describe("New lead: the geocoder's notice", () => {
+  const NOTICE = "This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.";
+  const acts = { set: () => {}, toggle: () => {}, pick: () => {}, change: () => {}, anyway: () => {}, repeat: () => {}, create: () => {} };
+  const v = (notice: string | undefined, place: typeof typed | null = null) =>
+    leadValues({ F: form(), place, errs: {}, msg: "", busy: false, offline: false, results: place ? [] : [{ kind: "typed", text: "123 Test St" }], notice, dup: null, dupNote: "", found: false }, acts) as Record<string, any>;
+  it("carries the server's notice word for word while matches show, and omits it otherwise", () => {
+    expect(v(NOTICE).kitL.notice).toBe(NOTICE);
+    expect(v("").kitL.notice).toBe("");
+    expect(v(undefined).kitL.notice).toBe("");
+    expect(v(NOTICE, typed).kitL.notice).toBe("");
+  });
+});
+
 describe("New lead: a pin, the address keeps its name, and where Create goes", () => {
   it("drops only the pin placeholder, never an address that starts with Pin", () => {
     const named = blankLead({ lat: 43.55, lng: -96.7, address: "Pinewood Dr" }).place!;

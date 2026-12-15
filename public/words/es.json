@@ -4969,6 +4969,8 @@
  "app.rail-cal-the-calendar-could-not-be-refreshed": "No se pudo actualizar el calendario. Lo que se muestra puede estar desactualizado.",
  "app.agreement-gate-city-license-not-set": "Falta el número de licencia de contratista de la Ciudad.",
  "app.agreement-gate-excise-license-not-set": "Falta el número de licencia de impuesto selectivo del Estado.",
+ "app.warning-the-city-contractor-license-number-is-not-set-the-contract-and-the-notices-print-n": "Aviso: falta el número de licencia de contratista de la Ciudad. El contrato y los avisos imprimen “sin definir” en su lugar; aún puede preparar el acuerdo.",
+ "app.warning-the-state-excise-license-number-is-not-set-the-contract-and-the-notices-print-not": "Aviso: falta el número de licencia de impuesto especial del Estado. El contrato y los avisos imprimen “sin definir” en su lugar; aún puede preparar el acuerdo.",
  "app.agreement-gate-legal-name-not-set": "Falta el nombre legal de la empresa.",
  "app.agreement-gate-total-not-set": "Falta el total.",
  "app.agreement-gate-extras-not-set": "Faltan los extras.",
@@ -7859,6 +7861,5 @@
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
  "app.x-line-confirmed": "{1} línea confirmada.",
- "app.warning-the-city-contractor-license-number-is-not-set-the-contract-and-the-notices-print-n": "Aviso: falta el número de licencia de contratista de la Ciudad. El contrato y los avisos imprimen “sin definir” en su lugar; aún puede preparar el acuerdo.",
- "app.warning-the-state-excise-license-number-is-not-set-the-contract-and-the-notices-print-not": "Aviso: falta el número de licencia de impuesto especial del Estado. El contrato y los avisos imprimen “sin definir” en su lugar; aún puede preparar el acuerdo."
+ "app.download-each-part-of-the-export": "Descargue cada parte de la exportación."
 }

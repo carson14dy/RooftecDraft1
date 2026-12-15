@@ -164,6 +164,7 @@ Row D1:
 - Typed final price with extra or discount lines: do the lines stay on paper? Drawn: quote and contract print the final price only, "Extras: not set"; Quote tab keeps the lines under the typed total.
 - Pitch add-on typed as $0.00: refuse, or count as set? Drawn: stored "$0.00 per square · Custom"; Quote stays blocked, Total unknown.
 - Measure correction or rate change after v2 is approved: flag v2 out of date and ask for v3? Drawn: no flag.
+  **Carson, 2026-12-14: build with the recommended option; he may change it later.** Built: flag it. A draft, approved or issued version that is not superseded reads `outOfDate` at read time when a section or structure was added, removed or measured again, a frozen price setting changed, or a pinned product changed since it was prepared (`quoteOutOfDate`, `packages/domain/src/quote-staleness.ts`); the version card says "Measurements or prices changed after version N was prepared. Prepare version N+1 to price the change." Advisory only: approval and acceptance are not blocked and no stored version changes (invariant 2). A change-order version compares against its own frozen settings. Closed ([change note](../changes/2026-12-14-owner-open-quote-out-of-date.md)).
 - Versions after v2 on the sales phone, homeowner page and frame. Drawn: v3 has no customer copy; phone and homeowner page keep "Version 2".
 - Measure tab scope buttons on an approved version: lock, or set the next version's scope? Drawn: one press changes v2's live map.
 - A section added after v2 was prepared: joins draft v2 or waits for v3? Drawn: joins v2.
@@ -523,6 +524,15 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 3. **Adding people and adding companies are refused under the mode; switching to a company where he is not the Owner is refused.** Carson, 2026-12-14: build with the recommended option; he may change it later. Changing or removing an existing member still works for the Owner. The multi-role code stays and returns when the flag is `off`.
 4. **Recovery is a server command, `node server/cli.js reset-password --email …`, printing a one-time token valid 24 hours.** Carson, 2026-12-14: build with the recommended option; he may change it later. It is free (no email provider). A new token cancels earlier ones, and using it ends every session of that account (the more protective option).
 5. **Open for Carson:** with adding people off, View as previews only members who already exist in the company. If none exist, View as has nobody to show.
+
+## Owner two-factor sign-in (2026-12-14)
+
+Change note: [2026-12-14-owner-two-factor.md](../changes/2026-12-14-owner-two-factor.md).
+
+1. **Stronger Owner sign-in is an opt-in authenticator-app code with backup codes (Better Auth's built-in `twoFactor` plugin).** Carson, 2026-12-14: build with the recommended option; he may change it later. It is free: no SMS or email provider. It is opt-in, not required, because with one user a forced second step and a lost phone would lock him out; the server command `two-factor-off` is the way back.
+2. **"Trust this device for 30 days" is offered and off by default.** Carson, 2026-12-14: build with the recommended option; he may change it later. The 30 days is Better Auth's default.
+3. **Open for Carson:** whether to require the second step for the Owner, and which actions count as sensitive (permissions.md open item 2).
+4. **Open for Carson:** the two new pages (`/sign-in/code`, `/account/two-factor`) are English only; no Spanish rows were added, and `words:check` does not require them.
 
 ## A43b (2026-12-13)
 

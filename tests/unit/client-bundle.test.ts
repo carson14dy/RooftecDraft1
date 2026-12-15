@@ -508,7 +508,7 @@ describe("client bundle: the office shell stays off the phone and public pages (
     const paper = manifest.routes["routes/_paper"] as ManifestRoute & { css?: string[] };
     expect(paper, "the paper layout route").toBeDefined();
     expect(paper.css ?? []).toEqual([]);
-    expect(Object.keys(manifest.routes).filter((k) => manifest.routes[k]!.parentId === "routes/_paper").sort()).toEqual(["routes/set-password", "routes/sign-in"]);
+    expect(Object.keys(manifest.routes).filter((k) => manifest.routes[k]!.parentId === "routes/_paper").sort()).toEqual(["routes/set-password", "routes/sign-in", "routes/sign-in-code"]);
     const set = chunkSet(sources, manifest, "routes/_paper");
     expect(set.has(manifest.routes["routes/_office"]!.module)).toBe(false);
     const office = sharedSheets(sources, chunkSet(sources, manifest, "routes/_office"));

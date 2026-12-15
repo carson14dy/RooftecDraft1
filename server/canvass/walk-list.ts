@@ -222,13 +222,13 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     for (const b of buildings) out.set(b.id, { input: { kind: "unknown", why: "City permits not loaded" }, address: null });
     return out;
   }
-  // One query: the parcels' object_ids under every building (city_parcel_at, migration 151), then the role's own view by object_id.
-  const parcelRows = (await c.query<{ building_id: string; object_id: string; parcel_id: string | null; address: string | null }>(
-    `select a.id as building_id, v.object_id, v.parcel_id, v.address
+  // One query: the parcels' (region, object_id) keys under every building (city_parcel_keys_at, migration 220), then the role's own view by key.
+  const parcelRows = (await c.query<{ building_id: string; region_key: string; object_id: string; parcel_id: string | null; address: string | null }>(
+    `select a.id as building_id, v.region_key, v.object_id, v.parcel_id, v.address
        from unnest($1::uuid[], $2::float8[], $3::float8[]) as a(id, lng, lat)
-       cross join lateral city_parcel_at(a.lng, a.lat) as at(object_id)
-       join city_parcel_site v on v.object_id = at.object_id
-      order by a.id, v.object_id`,
+       cross join lateral city_parcel_keys_at(a.lng, a.lat) as at(region_key, object_id)
+       join city_parcel_site v on v.region_key = at.region_key and v.object_id = at.object_id
+      order by a.id, v.object_id, v.region_key`,
     [buildings.map((b) => b.id), buildings.map((b) => b.lng), buildings.map((b) => b.lat)],
   )).rows;
   const byBuilding = new Map<string, typeof parcelRows>();
@@ -247,21 +247,25 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
   }
 
   // One query for the permits at those addresses: the house number opens the match, the drawer's addressMatches then decides.
+  // The data regions that cover the buildings (city_regions_at); one building outside every region leaves the permit read unscoped, as before.
+  const regionLists = (await c.query<{ r: string[] | null }>(
+    "select city_regions_at(b.lng, b.lat) as r from unnest($1::float8[], $2::float8[]) as b(lng, lat)", [buildings.map((b) => b.lng), buildings.map((b) => b.lat)])).rows;
+  const regions = regionLists.some((x) => x.r === null) ? null : [...new Set(regionLists.flatMap((x) => x.r!))];
   const patterns = [...new Set([...addresses].map((a) => addressKey(a).split(" ")[0]).filter((h): h is string => !!h && /^[a-z0-9]+$/.test(h)).map((h) => `${h} %`))];
   const permits = patterns.length
-    ? (await c.query<PermitDb>(`select ${PERMIT_COLS} from city_permit_facts where address_key like any($1::text[]) order by issued_ms desc nulls last, object_id`, [patterns])).rows
+    ? (await c.query<PermitDb>(`select ${PERMIT_COLS} from city_permit_facts where address_key like any($1::text[]) and ($2::text[] is null or region_key = any($2)) order by issued_ms desc nulls last, object_id`, [patterns, regions])).rows
     : [];
   const tags = await tagsFor(c, permits);
   const roofPermits = permits.filter((p) => isCompletedWork(p.status) && (tags(p)?.tag ?? tagPermit({ workClass: p.work_class, description: p.description }).tag) === "Roof");
-  // Each Roof permit's point against the parcels (city_parcel_at, set-based, as the drawer's city_same_parcel): the object_ids of the parcels that cover it.
+  // Each Roof permit's point against the parcels (city_parcel_keys_at, set-based, as the drawer's city_same_parcel): the region and object_id of the parcels that cover it.
   // A permit whose point lies on none of the building's parcels, or outside the City's extent, is flagged and never dates the roof; a permit with no point
   // is "parcel not checked" and still counts, as in the drawer (server/map/drawer.ts).
   const pointed = roofPermits.filter((p) => p.lat !== null && p.lon !== null);
   const permitParcels = new Map<string, Set<string>>();
   if (pointed.length) {
     const rows = (await c.query<{ permit_id: string; object_id: string }>(
-      `select a.id as permit_id, at.object_id::text as object_id
-         from unnest($1::text[], $2::float8[], $3::float8[]) as a(id, lon, lat) cross join lateral city_parcel_at(a.lon, a.lat) as at(object_id)`,
+      `select a.id as permit_id, at.region_key || ':' || at.object_id::text as object_id
+         from unnest($1::text[], $2::float8[], $3::float8[]) as a(id, lon, lat) cross join lateral city_parcel_keys_at(a.lon, a.lat) as at(region_key, object_id)`,
       [pointed.map((p) => p.object_id), pointed.map((p) => p.lon), pointed.map((p) => p.lat)],
     )).rows;
     for (const r of rows) permitParcels.set(r.permit_id, (permitParcels.get(r.permit_id) ?? new Set()).add(r.object_id));
@@ -288,7 +292,7 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     else if (!one) out.set(b.id, { input: { kind: "unknown", why: "no City parcel at the building" }, address: null });
     else if ((one.address ?? "").trim() === "") out.set(b.id, { input: { kind: "unknown", why: "the parcel has no site address" }, address: null });
     else {
-      const mine = new Set((byBuilding.get(b.id) ?? []).map((r) => r.object_id));
+      const mine = new Set((byBuilding.get(b.id) ?? []).map((r) => `${r.region_key}:${r.object_id}`));
       const onParcel = (p: (typeof dated)[number]) => p.point === null || (inCityExtent(p.point) !== false && [...p.parcels].some((o) => mine.has(o)));
       const here = (byHouse.get(firstWord(one.address) ?? "") ?? []).filter((p) => addressMatches(one.address, p.address) && onParcel(p));
       const latest = here.map((p) => p.day).filter((d): d is string => d !== null).sort().pop();

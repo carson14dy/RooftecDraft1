@@ -2,13 +2,14 @@ import type pg from "pg";
 
 import { HttpError } from "./authorize";
 import { type Tenant, withTenant } from "./db";
+import { assertSource, type Box, type LayerSource, namedQueryUrl, type NamedSource, PUBLIC_SOURCES, wholeSource } from "./public-sources";
 
 /**
  * The City permit store and the City parcel store: the refresh (A15c; plan 1.4i; docs/spec/permits-lead-source.md).
  *
  * - **A person starts every refresh.** Nothing here is scheduled: no timer, no schedule, no queue entry. A refresh runs only after an Owner or
  *   an Admin presses the button (POST /city/refresh) or resumes a failed run, and it runs inside that request's process, a page at a time.
- * - **The layer is copied whole**: every field it publishes is kept in `raw`, with a typed column for each field the app reads. 1,000 rows a
+ * - **The Sioux Falls layer is copied whole** (other regions: named fields only, public-sources.ts): every field it publishes is kept in `raw`, with a typed column for each field the app reads. 1,000 rows a
  *   page, an update by key (so the same layer twice gives the same rows), resumable from the run's `resume_offset`.
  * - **An outage keeps the stored copy.** A failed page marks the run failed with a reason and changes nothing already stored.
  * - **No phone number and no email address** is kept from a public source: a key that names one is dropped from the raw record.
@@ -30,10 +31,22 @@ export interface CityDeps {
   region: string;
   /** The layer's query endpoint, from CITY_PERMITS_LAYER_URL and CITY_PARCELS_LAYER_URL (Carson sets them; tests pass a synthetic address). */
   layers: Readonly<Record<CityLayer, string | undefined>>;
+  /** The named-field sources of the other data regions (A60d), by region and layer. Only `region` below may be copied whole. */
+  regions?: Record<string, Partial<Record<CityLayer, NamedSource>>>;
+}
+
+/** The source a region's layer is read from: the whole Sioux Falls layer from the settings addresses, a named source from the registry, else none. */
+export function sourceOf(deps: CityDeps, region: string, layer: CityLayer): LayerSource | null {
+  if (region === CITY_REGION) {
+    const url = deps.layers[layer];
+    return url ? wholeSource(CITY_REGION, url) : null;
+  }
+  const named = deps.regions?.[region]?.[layer];
+  return named ? assertSource(region, named) : null;
 }
 
 export function cityDepsFromEnv(env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): CityDeps {
-  return { fetch: fetchImpl, region: CITY_REGION, layers: { permits: env.CITY_PERMITS_LAYER_URL, parcels: env.CITY_PARCELS_LAYER_URL } };
+  return { fetch: fetchImpl, region: CITY_REGION, layers: { permits: env.CITY_PERMITS_LAYER_URL, parcels: env.CITY_PARCELS_LAYER_URL }, regions: { ...PUBLIC_SOURCES } };
 }
 
 // ---------- mapping a feature to a row ----------
@@ -67,7 +80,7 @@ const pick = (attrs: Attrs, ...names: string[]): unknown => {
   }
   return null;
 };
-const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
+export const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
 /**
  * A finite number, from a number or a string of digits (with an optional single point), and inside the column's bound (`limit`: the absolute value
  * must be below it); anything else (a blank, "0x10", a boolean, a value too large for its column) is null, and the raw value stays in raw.
@@ -79,7 +92,7 @@ const num = (v: unknown, limit = Number.MAX_SAFE_INTEGER): number | null => {
   return n !== null && Number.isFinite(n) && Math.abs(n) < limit ? n : null;
 };
 /** A whole number of epoch milliseconds, or an id, as the layer sent it: a whole number, or a string of digits only. Anything else is null (the raw value stays in raw_dates). */
-const epoch = (v: unknown): number | null => {
+export const epoch = (v: unknown): number | null => {
   if (typeof v === "number") return Number.isSafeInteger(v) ? v : null;
   if (typeof v === "string" && /^-?\d{1,16}$/.test(v)) {
     const n = Number(v);
@@ -113,6 +126,12 @@ export interface PermitRow {
   lat: number | null;
   raw: Attrs;
 }
+
+/** A permit row with only its key and raw record set: a named-field source fills the columns it has a field for. */
+export const blankPermit = (objectId: number, raw: Attrs): PermitRow => ({
+  permit_number: null, object_id: objectId, dwelling_units: null, permit_type: null, work_class: null, status: null, address: null, contractor_name: null,
+  valuation: null, applied_ms: null, issued_ms: null, finalized_ms: null, raw_dates: {}, lon: null, lat: null, raw,
+});
 
 /** A permit feature to its row, or null when it has no permit number (the key). */
 export function mapPermit(f: Feature): PermitRow | null {
@@ -188,6 +207,12 @@ export function ringsToGeoJson(rings: number[][][] | undefined): string | null {
   }
   return polygons.length ? JSON.stringify({ type: "MultiPolygon", coordinates: polygons }) : null;
 }
+
+/** A parcel row with only its key and raw record set (the mailing columns stay null: a named-field source never keeps them). */
+export const blankParcel = (objectId: number, raw: Attrs): ParcelRow => ({
+  parcel_id: null, object_id: objectId, county_id: null, county: null, legal: null, form_signedby: null, form_comments: null, address: null, owner_name1: null,
+  owner_name2: null, own_address: null, own_city: null, own_state: null, own_zip: null, own_zip2: null, owner_occ_status: null, outline: null, raw,
+});
 
 export function mapParcel(f: Feature): ParcelRow | null {
   const a = f.attributes ?? {};
@@ -291,15 +316,26 @@ export const settleCityRuns = async (): Promise<void> => {
 
 const failedWords = (reason: string): string => reason.slice(0, 480);
 
-/** Starts a run for the layer: refused when its address is not set or a run of the layer is already running. Returns the new run. */
-export async function startRun(c: pg.PoolClient, deps: CityDeps, layer: CityLayer): Promise<RunRow> {
-  if (!deps.layers[layer]) throw new HttpError(409, "not_configured", `The City's ${layer} layer address is not set (CITY_${layer.toUpperCase()}_LAYER_URL).`);
-  const running = await c.query<{ id: string }>("select id from city_refresh_run where layer = $1 and region_key = $2 and state = 'running'", [layer, deps.region]);
+/**
+ * Starts a run for the layer of a data region (the default is `deps.region`): refused when the region has no source for it, when another region's
+ * name is no area of the company's, or when a run of the layer is already running. Returns the new run.
+ */
+export async function startRun(c: pg.PoolClient, deps: CityDeps, layer: CityLayer, region: string = deps.region): Promise<RunRow> {
+  if (!sourceOf(deps, region, layer)) {
+    throw new HttpError(409, "not_configured", region === CITY_REGION
+      ? `The City's ${layer} layer address is not set (CITY_${layer.toUpperCase()}_LAYER_URL).`
+      : `No ${layer} source is set for the region ${region}.`);
+  }
+  if (region !== deps.region) {
+    const named = await c.query("select 1 from area where company_id = app_company_id() and data_region_key = $1 limit 1", [region]);
+    if (!named.rows[0]) throw new HttpError(409, "not_configured", `No area of this company names the region ${region}.`);
+  }
+  const running = await c.query<{ id: string }>("select id from city_refresh_run where layer = $1 and region_key = $2 and state = 'running'", [layer, region]);
   if (running.rows[0]) throw new HttpError(409, "already_running", `A ${layer} refresh is already running.`, { runId: running.rows[0].id });
   const { rows } = await c.query<RunRow>(`insert into city_refresh_run (company_id, layer, region_key, area_id, started_by)
      values (app_company_id(), $1, $2, (select a.id from area a where a.company_id = app_company_id() and a.data_region_key = $2 order by a.name, a.id limit 1), app_user_id())
      returning ${RUN_COLS}`,
-    [layer, deps.region],
+    [layer, region],
   );
   return rows[0]!;
 }
@@ -320,18 +356,24 @@ export function driveRun(db: pg.Pool, deps: CityDeps, tenant: Tenant, runId: str
 }
 
 async function drive(db: pg.Pool, deps: CityDeps, tenant: Tenant, runId: string): Promise<void> {
-  const run = await withTenant(db, tenant, async (c) => (await c.query<{ layer: CityLayer; offset: number; after: string | null; state: string }>("select layer, resume_offset as offset, resume_after::text as after, state from city_refresh_run where id = $1", [runId])).rows[0]);
+  const run = await withTenant(db, tenant, async (c) => (await c.query<{ layer: CityLayer; region: string; offset: number; after: string | null; state: string }>("select layer, region_key as region, resume_offset as offset, resume_after::text as after, state from city_refresh_run where id = $1", [runId])).rows[0]);
   if (!run || run.state !== "running") return;
-  const base = deps.layers[run.layer];
+  const source = sourceOf(deps, run.region, run.layer);
   try {
-    if (!base) throw new CityUnavailable("the layer address is not set");
-    const asOf = asOfDay(await getJson(deps, metaUrl(base)), new Date());
+    if (!source) throw new CityUnavailable("the layer address is not set");
+    // The region's box, read from the database, only for a source that is cut to it; no box means no request, never an unbounded one.
+    const box: Box | null = source.kind === "named" && source.inBox
+      ? await withTenant(db, tenant, async (c) => (await c.query<Box>("select st_xmin(bbox) as west, st_ymin(bbox) as south, st_xmax(bbox) as east, st_ymax(bbox) as north from data_region where key = $1", [run.region])).rows[0] ?? null)
+      : null;
+    if (source.kind === "named" && source.inBox && box === null) throw new CityUnavailable("the region's box is not known");
+    const asOf = asOfDay(await getJson(deps, metaUrl(source.url)), new Date());
     let offset = run.offset;
     let after = run.after === null ? null : Number(run.after);
     for (;;) {
-      const body = await getJson(deps, queryUrl(base, after));
+      const body = await getJson(deps, source.kind === "whole" ? queryUrl(source.url, after) : namedQueryUrl(source, after, box, PAGE_SIZE));
       const features: Feature[] = Array.isArray(body?.features) ? body.features : [];
-      const rows = (run.layer === "permits" ? features.map(mapPermit) : features.map(mapParcel)).filter((r) => r !== null);
+      const map = source.kind === "named" ? source.map : run.layer === "permits" ? mapPermit : mapParcel;
+      const rows = features.map((f) => map(f)).filter((r) => r !== null);
       const last = rows.reduce((m, r) => Math.max(m, r!.object_id), Number.NEGATIVE_INFINITY);
       const done = features.length === 0 || (features.length < PAGE_SIZE && body?.exceededTransferLimit !== true);
       const fn = run.layer === "permits" ? "city_store_permit_page" : "city_store_parcel_page";

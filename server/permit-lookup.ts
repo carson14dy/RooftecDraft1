@@ -10,7 +10,7 @@ import type pg from "pg";
 import { obj } from "./agreements";
 import type { Auth } from "./auth";
 import { type Actor, type Action, HttpError } from "./authorize";
-import { CityUnavailable, type CityDeps, getJson, mapPermit } from "./city-data";
+import { CITY_REGION, CityUnavailable, type CityDeps, getJson, mapPermit } from "./city-data";
 import { day, type PermitDb, PERMIT_COLS as CITY_COLS, permitView as cityPermitView, provenance, roofAgeOf, tagsFor } from "./city-routes";
 import { type Handler, idParam } from "./http";
 import { keyReused } from "./job-documents";
@@ -98,17 +98,20 @@ interface Job {
   city: string | null;
   state: string | null;
   point: { lat: number; lon: number } | null;
+  /** The data region of the job's area (area.data_region_key); null when the job has no area or its area names none (the stored reads stay unscoped). */
+  region: string | null;
 }
 
 async function jobOf(c: pg.PoolClient, projectId: string): Promise<Job> {
-  const { rows } = await c.query<{ id: string; job_number: number; status: string; address_line: string | null; city: string | null; state: string | null; lat: number | null; lon: number | null }>(
-    `select p.id, p.job_number, p.status, pr.address_line, pr.city, pr.state, st_y(pr.location::geometry) as lat, st_x(pr.location::geometry) as lon
+  const { rows } = await c.query<{ id: string; job_number: number; status: string; address_line: string | null; city: string | null; state: string | null; lat: number | null; lon: number | null; region: string | null }>(
+    `select p.id, p.job_number, p.status, pr.address_line, pr.city, pr.state, st_y(pr.location::geometry) as lat, st_x(pr.location::geometry) as lon,
+            (select ar.data_region_key from area ar where ar.id = p.area_id) as region
        from project p join property pr on pr.id = p.property_id where p.id = $1`,
     [projectId],
   );
   const r = rows[0];
   if (!r) throw new HttpError(404, "not_found", "Not found.");
-  return { id: r.id, jobNumber: r.job_number, status: r.status, line: r.address_line, city: r.city, state: r.state, point: r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null };
+  return { id: r.id, jobNumber: r.job_number, status: r.status, line: r.address_line, city: r.city, state: r.state, point: r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null, region: r.region };
 }
 
 /**
@@ -125,6 +128,7 @@ const houseNumber = (line: string | null): string | null => /^\s*(\d[\dA-Za-z-]*
 
 // ---------- reading the stored copy and the City ----------
 
+const LIVE_SIOUX_FALLS_ONLY = "The live City lookup is for Sioux Falls only. The stored copy for this job's area was read.";
 const CITY_FIELDS = "OBJECTID,PERMITNUMBER,PERMITTYPE,PERMITSTATUS,WORKCLASS,APPLYDATE,ISSUEDATE,FINALIZEDATE,VALUATION,DwellingUnits,MAINADDRESS";
 
 type Source = "stored" | "city";
@@ -135,13 +139,14 @@ interface Row {
 
 type By = { number: string } | { house: string; word: string | null; ask: { house: string; word: string } | null };
 
-async function storedRows(c: pg.PoolClient, by: By): Promise<PermitDb[]> {
-  if ("number" in by) return (await c.query<PermitDb>(`select ${CITY_COLS} from city_permit_facts where permit_number = $1 order by object_id`, [by.number])).rows;
+async function storedRows(c: pg.PoolClient, by: By, region: string | null): Promise<PermitDb[]> {
+  const regions = region === null ? null : [region];
+  if ("number" in by) return (await c.query<PermitDb>(`select ${CITY_COLS} from city_permit_facts where permit_number = $1 and ($2::text[] is null or region_key = any($2)) order by object_id`, [by.number, regions])).rows;
   // The street's name word is in the question to the database too, so the house number alone cannot fill the page; a street whose word has a letter the store's key drops is read by house number.
   const word = by.word !== null && /^[A-Za-z0-9]+$/.test(by.word) ? by.word.toLowerCase() : null;
   return (await c.query<PermitDb>(
-    `select ${CITY_COLS} from city_permit_facts where address_key like $1 || ' %' and ($2::text is null or strpos(address_key, $2) > 0) order by issued_ms desc nulls last, object_id limit 3000`,
-    [by.house.toLowerCase(), word],
+    `select ${CITY_COLS} from city_permit_facts where address_key like $1 || ' %' and ($2::text is null or strpos(address_key, $2) > 0) and ($3::text[] is null or region_key = any($3)) order by issued_ms desc nulls last, object_id limit 3000`,
+    [by.house.toLowerCase(), word, regions],
   )).rows;
 }
 
@@ -260,10 +265,12 @@ async function lookup(c: pg.PoolClient, deps: CityDeps, secret: string, actor: A
   if (by === null) return { state: "none", message: NO_CITY_RECORD, cityNote: null, ...empty };
   const readOn = now.toISOString().slice(0, 10);
   const merged = new Map<string, Row>();
-  for (const r of await storedRows(c, by)) merged.set(r.object_id, { source: "stored", db: r });
+  for (const r of await storedRows(c, by, job.region)) merged.set(r.object_id, { source: "stored", db: r });
   let cityNote: string | null = null;
   let askNote: string | null = null;
-  if (askCity && !("number" in by) && by.ask === null) askNote = STREET_NOT_ASKABLE;
+  // The live ask is the Sioux Falls layer's: a job of another data region reads its stored copy only and says so (nothing is fetched).
+  if (askCity && job.region !== null && job.region !== CITY_REGION) askNote = LIVE_SIOUX_FALLS_ONLY;
+  else if (askCity && !("number" in by) && by.ask === null) askNote = STREET_NOT_ASKABLE;
   else if (askCity) {
     try {
       for (const r of await cityRows(deps, by, readOn)) merged.set(r.object_id, { source: "city", db: r });
@@ -472,7 +479,7 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
       return { body: { projectId, state: "no_permit_source", message: NO_PERMIT_SOURCE, permits: [], roofAge: null, roofAgeLine: null, ...provenance(null) } };
     }
     const house = houseNumber(job.line);
-    const stored = house ? await storedRows(c, { house, word: streetNameWord(job.line), ask: null }) : [];
+    const stored = house ? await storedRows(c, { house, word: streetNameWord(job.line), ask: null }, job.region) : [];
     const rows = stored.filter((r) => addressMatches(job.line, r.address));
     const judged = await judge(c, secret(), actor, job, null, rows.map((db) => ({ source: "stored" as const, db })), Date.now());
     // Every row at this address is history (a Cancelled one included); a row on another parcel or outside the City's extent never is.

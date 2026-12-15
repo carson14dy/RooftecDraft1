@@ -49,7 +49,7 @@ const NOT_SUPERSEDED = `(source <> 'spc_daily' or occurred_at >= coalesce(
   '-infinity'))`;
 
 const PARCEL_VIEW = { site: "city_parcel_site", owner: "city_parcel_owner", private: "city_parcel_private" } as const;
-const SITE_COLS = "object_id, parcel_id, address, read_at, data_as_of, source_line";
+const SITE_COLS = "region_key, object_id, parcel_id, address, read_at, data_as_of, source_line";
 const TIER_COLS: Record<ParcelTier, string> = {
   site: SITE_COLS,
   owner: `${SITE_COLS}, owner_name1, owner_name2, owner_occ_status`,
@@ -59,6 +59,7 @@ const TIER_COLS: Record<ParcelTier, string> = {
 const tierOf = (a: Actor): ParcelTier => (can(a, "city.private") ? "private" : can(a, "city.owner") ? "owner" : "site");
 
 interface ParcelRow {
+  region_key: string;
   object_id: string;
   parcel_id: string | null;
   address: string | null;
@@ -192,12 +193,14 @@ async function watchedOf(c: pg.PoolClient, a: Actor, propertyId: string | null):
 
 async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: BuildingRow, props: PropertyRow[]) {
   const tier = tierOf(a);
-  // The parcels at the building's point: city_parcel_at (migration 151) finds their object_ids on the base table's spatial index and returns nothing else.
-  // The owner fields are then read only through the view this role has, by object_id, so the database repeats can().
+  // The parcels at the building's point: city_parcel_keys_at (migration 220) finds their (region, object_id) keys on the base table's spatial index and
+  // returns nothing else (two regions may use the same OBJECTID). The owner fields are then read only through the view this role has, by key, so the database repeats can().
   const parcels = (await c.query<ParcelRow>(
     `select ${TIER_COLS[tier]} from ${PARCEL_VIEW[tier]} v
-      where v.object_id in (select city_parcel_at(b.lng, b.lat) from (select $1::float8 as lng, $2::float8 as lat) b)
-      order by v.object_id`, [b.lng, b.lat])).rows;
+      where (v.region_key, v.object_id) in (select k.region_key, k.object_id from city_parcel_keys_at($1::float8, $2::float8) k)
+      order by v.object_id, v.region_key`, [b.lng, b.lat])).rows;
+  // The data regions whose box covers the building: null when none (the permit reads then stay unscoped, as before).
+  const regions = (await c.query<{ r: string[] | null }>("select city_regions_at($1::float8, $2::float8) as r", [b.lng, b.lat])).rows[0]?.r ?? null;
   const count = distinctParcels(parcels.map((r) => ({ parcelId: r.parcel_id, objectId: Number(r.object_id) })));
   const one = count === 1 ? parcels[0]! : null;
 
@@ -216,8 +219,8 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
       const contractor = can(a, "city.private");
       rows = (await c.query<PermitDb>(
         `select ${PERMIT_COLS}${contractor ? ", contractor_name" : ""} from ${contractor ? "city_permit_private" : "city_permit_facts"}
-          where address_key like $1 || ' %' and ($2::text is null or strpos(address_key, $2) > 0)
-          order by issued_ms desc nulls last, object_id limit ${MAX_PERMITS}`, [house.toLowerCase(), w])).rows.filter((r) => addressMatches(address, r.address));
+          where address_key like $1 || ' %' and ($2::text is null or strpos(address_key, $2) > 0) and ($3::text[] is null or region_key = any($3))
+          order by issued_ms desc nulls last, object_id limit ${MAX_PERMITS}`, [house.toLowerCase(), w, regions])).rows.filter((r) => addressMatches(address, r.address));
     }
   }
 

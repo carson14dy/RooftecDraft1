@@ -86,3 +86,28 @@ The City's Building Permits layer covers City limits only. Facts from read-only 
 | 3 | Whether LP3 goes ahead (§2 row 30), and its age threshold in years | **Threshold decided 2026-11-08: 10 years** (Carson: "roofs over 10 years old should be lead candidates"). The age comes only from the most recent matched Finaled re-shingle permit; no permit means unknown, not old ([reconciliation](../plan/map-storm-expansion.md#6-the-roof-age-candidate-rule-reconciled)). Whether LP3 goes live still waits on the City's permit rights | Carson |
 | 4 | Whether Repair and Remodel rows show as "possible roof work, unreviewed" | **Decided 2026-11-17: they are kept and tagged** (Carson: "I want the repair and remodel permits if it has anything to do with the roof, gutters, solar, anything roof related."). One counts toward roof age only once it is tagged or marked as roof work | Carson |
 | 5 | Which second signal LP3 uses | **Reconciled 2026-11-08:** with the age taken only from a matched completed permit, the second signal is an optional filter, not a gate ([map-storm-expansion.md §6](../plan/map-storm-expansion.md#6-the-roof-age-candidate-rule-reconciled)). Carson confirms | Carson |
+
+## Montana sources (A60d, 2026-12-15)
+
+Carson, 2026-12-14: the focus moves to Missoula, MT (Kalispell to Hamilton, Missoula first), and the Sioux Falls information stays. Each area names a data region (`area.data_region_key`, A60a), and each region names its sources (`server/public-sources.ts`, mirrored by the `data_source` table of migration 220). The Sioux Falls City stores above are unchanged: they alone are copied whole (`outFields=*`). Every other source is requested by named fields only.
+
+| Region | Layer | Service | Fields requested | Filter |
+|---|---|---|---|---|
+| `us-mt-missoula` | Parcels | Montana State Library, Montana Cadastral Framework: `gisservice.mt.gov/ArcGIS/rest/services/msdi_cadastral_map_v1/MapServer/1` | OBJECTID, PARCELID, CountyName, AddressLine1, CityStateZip, OwnerName, outline | The region's box (about 197,000 parcels on 2026-12-14) |
+| `us-mt-missoula` | Permits | City of Missoula, `AddressesWithPermits_mso` FeatureServer/0 (ArcGIS Online item owned by "City of Missoula") | OBJECTID, RecordID, B1_PER_TYPE, RecordStatus, RecordStatusDate, ApplicationDate, Address, point | `B1_PER_TYPE = 'Roofing'` (1,050 rows on 2026-12-14) |
+
+- **Not requested:** the owner's mailing address (OwnerAddress1–3, OwnerCity, OwnerState, OwnerZipCode), CareOfTaxpayer, DbaName, assessed values and acreages; the permit's DescriptionOfWork (free text that may carry a phone number or email address). The Missoula layer has no contractor field. Mailing for Montana rows is therefore off by construction: the store writes no mailing or contractor columns for a named-field source, and refuses a raw key outside the field list.
+- **Same rules as the City stores:** a person (Owner/Admin) presses Refresh on Settings → Areas, never a timer; owner names on record are shown to Owner/Admin, the Project manager and Sales only; no phone number or email address is taken; nothing is resold; no call, text or mail goes to a contact from these rows.
+- **Roof age stays unknown for Missoula.** Roof age counts only a "Finaled" permit tagged Roof; Missoula's statuses read "Final", "Closed", "Inspections Complete" and others, and a Missoula row has no work class or description, so it tags Unclear. Which Missoula statuses and dates count is open item 6.
+- **Licence and attribution.** Montana parcels: "Montana State Library, Department of Revenue" (the layer's copyright text); the data are maintained by the Department of Revenue and, for Missoula, Ravalli and Flathead, by the counties. Missoula permits: "City of Missoula"; its licence text says it "is not a survey product … No reliance should be placed on the completeness or the accuracy of this information without first consulting original records".
+- **Dates.** The Missoula layer's dates are read by the layer date rule above (UTC−6, Sioux Falls's reference); Missoula is UTC−7, so a time-of-day value near midnight could show one day off (open item 9).
+
+## Montana open items
+
+| # | Item | Settled by | Owner |
+|---|---|---|---|
+| 6 | Which Missoula permit statuses count as completed work, and whether RecordStatusDate stands as the finalize date. Recommended: "Final" counts, RecordStatusDate is its date, and a Roofing permit tags Roof. Until answered, Missoula roof age stays unknown | Needs Carson decision (a product rule) | Carson |
+| 7 | **LAWYER:** Montana MCA 2-6-1017 limits the commercial use of lists of persons obtained from public agencies. Owner names from the cadastral layer are stored for the Owner's own lookup only; any mailing or list use of Montana rows stays off until Carson and counsel answer | Needs Carson and counsel | Carson, counsel |
+| 8 | The cadastral layer is rebuilt monthly and its OBJECTIDs may change: a resume across a rebuild can repeat or skip pages until the next full refresh (a finished run deletes the region's rows it did not see, so the store is right at the end) | Known limit | — |
+| 9 | The UTC−6 layer date rule applied to Missoula (UTC−7) dates | Needs Carson decision | Carson |
+| 10 | Whether "City data as of" wording fits Montana State Library rows | Open | Carson |

@@ -4969,6 +4969,8 @@
  "app.rail-cal-the-calendar-could-not-be-refreshed": "The calendar could not be refreshed. What is shown may be out of date.",
  "app.agreement-gate-city-license-not-set": "The City contractor license number is not set.",
  "app.agreement-gate-excise-license-not-set": "The State excise license number is not set.",
+ "app.warning-the-city-contractor-license-number-is-not-set-the-contract-and-the-notices-print-n": "Warning: the City contractor license number is not set. The contract and the notices print “not set” where it goes; you can still prepare the agreement.",
+ "app.warning-the-state-excise-license-number-is-not-set-the-contract-and-the-notices-print-not": "Warning: the State excise license number is not set. The contract and the notices print “not set” where it goes; you can still prepare the agreement.",
  "app.agreement-gate-legal-name-not-set": "The company's legal name is not set.",
  "app.agreement-gate-total-not-set": "The total is not set.",
  "app.agreement-gate-extras-not-set": "The extras are not set.",
@@ -7864,5 +7866,17 @@
  "app.lead-from-company-lead-in-x": "Lead from: company lead, in {1}.",
  "app.area": "Area",
  "app.map-area": "Map area",
- "app.download-each-part-of-the-export": "Download each part of the export."
+ "app.download-each-part-of-the-export": "Download each part of the export.",
+ "app.sent-to-x-by-x-on-x": "Sent to {1} by {2} on {3}",
+ "app.handed-to-x-by-x-on-x-awaiting-your-confirmation": "Handed to {1} by {2} on {3}. Awaiting your confirmation",
+ "app.failed-to-send-to-x-x": "Failed to send to {1}: {2}",
+ "app.not-handed-to-x-x": "Not handed to {1}: {2}",
+ "app.not-handed-over-yet-to-x": "Not handed over yet to {1}",
+ "app.choose-who-to-send-it-to": "Choose who to send it to.",
+ "app.send-the-warranty-by-email": "Send the warranty by email",
+ "app.send-the-warranty-by-text": "Send the warranty by text",
+ "app.send-the-completion-certificate-by-email": "Send the completion certificate by email",
+ "app.send-the-completion-certificate-by-text": "Send the completion certificate by text",
+ "app.send-it-to": "Send it to",
+ "app.a-change-order-is-a-practice-copy-until-counsel-answers-so-it-is-not-sent-nothing-was-sent": "A change order is a practice copy until counsel answers, so it is not sent. Nothing was sent."
 }

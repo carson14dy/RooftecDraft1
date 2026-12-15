@@ -4969,6 +4969,8 @@
  "app.rail-cal-the-calendar-could-not-be-refreshed": "No se pudo actualizar el calendario. Lo que se muestra puede estar desactualizado.",
  "app.agreement-gate-city-license-not-set": "Falta el número de licencia de contratista de la Ciudad.",
  "app.agreement-gate-excise-license-not-set": "Falta el número de licencia de impuesto selectivo del Estado.",
+ "app.warning-the-city-contractor-license-number-is-not-set-the-contract-and-the-notices-print-n": "Aviso: falta el número de licencia de contratista de la Ciudad. El contrato y los avisos imprimen “sin definir” en su lugar; aún puede preparar el acuerdo.",
+ "app.warning-the-state-excise-license-number-is-not-set-the-contract-and-the-notices-print-not": "Aviso: falta el número de licencia de impuesto especial del Estado. El contrato y los avisos imprimen “sin definir” en su lugar; aún puede preparar el acuerdo.",
  "app.agreement-gate-legal-name-not-set": "Falta el nombre legal de la empresa.",
  "app.agreement-gate-total-not-set": "Falta el total.",
  "app.agreement-gate-extras-not-set": "Faltan los extras.",
@@ -7864,5 +7866,17 @@
  "app.lead-from-company-lead-in-x": "Origen del lead: lead de la empresa, en {1}.",
  "app.area": "Área",
  "app.map-area": "Área del mapa",
- "app.download-each-part-of-the-export": "Descargue cada parte de la exportación."
+ "app.download-each-part-of-the-export": "Descargue cada parte de la exportación.",
+ "app.sent-to-x-by-x-on-x": "Enviado a {1} por {2} el {3}",
+ "app.handed-to-x-by-x-on-x-awaiting-your-confirmation": "Entregado a {1} por {2} el {3}. Espera su confirmación",
+ "app.failed-to-send-to-x-x": "No se pudo enviar a {1}: {2}",
+ "app.not-handed-to-x-x": "No se entregó a {1}: {2}",
+ "app.not-handed-over-yet-to-x": "Aún no se ha entregado a {1}",
+ "app.choose-who-to-send-it-to": "Elija a quién enviarlo.",
+ "app.send-the-warranty-by-email": "Enviar la garantía por correo electrónico",
+ "app.send-the-warranty-by-text": "Enviar la garantía por mensaje de texto",
+ "app.send-the-completion-certificate-by-email": "Enviar el certificado de finalización por correo electrónico",
+ "app.send-the-completion-certificate-by-text": "Enviar el certificado de finalización por mensaje de texto",
+ "app.send-it-to": "Enviarlo a",
+ "app.a-change-order-is-a-practice-copy-until-counsel-answers-so-it-is-not-sent-nothing-was-sent": "Una orden de cambio es una copia de práctica hasta que responda el abogado, así que no se envía. No se envió nada."
 }

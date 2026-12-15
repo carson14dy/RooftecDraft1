@@ -416,7 +416,7 @@ describe("a sheet", () => {
 
 describe("the page's words", () => {
   it("has every fixed sentence this page writes in both word files, with the same markers", () => {
-    const files = ["bag", "save", "data", "Closeout"].map((f) => `app/pages/project/closeout/${f}.ts${f === "Closeout" ? "x" : ""}`);
+    const files = ["bag", "save", "data", "Closeout", "send", "SendPanels"].map((f) => `app/pages/project/closeout/${f}.ts${f === "Closeout" || f === "SendPanels" ? "x" : ""}`);
     const found = new Set<string>();
     for (const f of files) for (const m of read(f).matchAll(/\bt[p]?\(\s*"((?:[^"\\]|\\.)*)"/g)) found.add(JSON.parse(`"${m[1]}"`));
     expect(found.size).toBeGreaterThan(150);

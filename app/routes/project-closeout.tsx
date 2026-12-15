@@ -17,5 +17,5 @@ export default function ProjectCloseoutRoute() {
   const office = useOutletContext<Bag>();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Closeout office={office} jobId={id} role={viewer.role} timeZone={viewer.timeZone} />;
+  return <Closeout office={office} jobId={id} role={viewer.role} timeZone={viewer.timeZone} viewing={!!viewer.viewingAs} />;
 }

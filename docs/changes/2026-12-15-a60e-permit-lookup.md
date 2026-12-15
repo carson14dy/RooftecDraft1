@@ -23,6 +23,6 @@ Task record: [docs/tasks/A60e.md](../tasks/A60e.md) (filed with part 4). Branch 
 
 ### Open items
 - Which Missoula permit statuses and dates count toward roof age (Carson, from A60d). LAWYER: MCA 2-6-1017 mailing (from A60d).
-- Whether a Missoula roofing permit is required (Required stays Unknown). A permit saved from a lookup records Required "yes", as for Sioux Falls, because the City holds a permit for the job.
+- Whether a Missoula roofing permit is required (Required stays Unknown). A permit saved from a lookup records Required "yes", as for Sioux Falls, because the City holds a permit for the job. **Superseded by areas 6b (Carson, 2026-12-15, recommended answer approved):** a new job in the Missoula area with a Montana address starts at Required Yes ([areas 6b change note](2026-12-15-areas6b-missoula-final-permit.md)).
 - `city_parcel_at(lon, lat, region)` and the map pack's home town have no live caller yet (the server reads `city_parcel_keys_at`; the pack's only caller is the sample build).
 - The City of Missoula layer does not document whether its dates are local midnight; they show in America/Denver.

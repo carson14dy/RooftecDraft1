@@ -1,6 +1,6 @@
 import {
-  addressMatches, distanceMetres, inCityExtent, isCompletedWork, layerDay, normalizeAddress, OPPORTUNITY_CAUTION, type OpportunityRadarGrid, type OpportunityReport, OPPORTUNITY_RULE,
-  stormOpportunities, tagPermit,
+  addressMatches, distanceMetres, inCityExtent, layerDay, normalizeAddress, OPPORTUNITY_CAUTION, type OpportunityRadarGrid, type OpportunityReport, OPPORTUNITY_RULE,
+  stormOpportunities,
 } from "@rooftec/domain";
 import {
   compareStormLeads, scoreStormLead, type StormHailInput, type StormRoofInput, type StormScore,
@@ -11,7 +11,7 @@ import type pg from "pg";
 import { regionFor } from "../area-region";
 import { type Action, can, HttpError } from "../authorize";
 import { CITY_REGION } from "../city-data";
-import { addressKey, type PermitDb, PERMIT_COLS, provenance, tagsFor } from "../city-routes";
+import { addressKey, type PermitDb, PERMIT_COLS, provenance, rowFacts, tagsFor } from "../city-routes";
 import { type Handler } from "../http";
 import { layerZoneOf } from "../public-sources";
 import { SELECTION_LIMIT } from "./routes";
@@ -281,7 +281,7 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
     ? (await c.query<PermitDb>(`select ${PERMIT_COLS} from city_permit_facts where address_key like any($1::text[]) and ($2::text[] is null or region_key = any($2)) order by issued_ms desc nulls last, object_id`, [patterns, regions])).rows
     : [];
   const tags = await tagsFor(c, permits);
-  const roofPermits = permits.filter((p) => isCompletedWork(p.status) && (tags(p)?.tag ?? tagPermit({ workClass: p.work_class, description: p.description }).tag) === "Roof");
+  const roofPermits = permits.filter((p) => { const f = rowFacts(p); return f.completed && (tags(p)?.tag ?? f.auto.tag) === "Roof"; });
   // Each Roof permit's point against the parcels (city_parcel_keys_at, set-based, as the drawer's city_same_parcel): the region and object_id of the parcels that cover it.
   // A permit whose point lies on none of the building's parcels, or outside the City's extent, is flagged and never dates the roof; a permit with no point
   // is "parcel not checked" and still counts, as in the drawer (server/map/drawer.ts).
@@ -297,7 +297,7 @@ async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng:
   }
   const dated = roofPermits.flatMap((p) => {
     const zone = layerZoneOf(p.region_key);
-    const d = layerDay(p.finalized_ms === null ? null : Number(p.finalized_ms), zone) ?? layerDay(p.issued_ms === null ? null : Number(p.issued_ms), zone);
+    const d = layerDay(rowFacts(p).finalizedMs, zone) ?? layerDay(p.issued_ms === null ? null : Number(p.issued_ms), zone);
     const point = p.lat !== null && p.lon !== null ? { lat: p.lat, lon: p.lon } : null;
     // A42a-2 review: a Roof permit with no date is still a record. It makes the roof part unknown, never "no City roof record".
     return [{ address: p.address, day: d ? d.day : null, point, parcels: permitParcels.get(keyOf(p)) ?? new Set<string>() }];

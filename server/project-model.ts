@@ -5,7 +5,6 @@ import type pg from "pg";
 import { type Auth, resolveActor } from "./auth";
 import { type Action, type Actor, authorize, HttpError } from "./authorize";
 import { type BlobStore, photoKey, type UploadLink } from "./blob";
-import { randomUUID } from "node:crypto";
 import { withTenant } from "./db";
 import { type Handler, headersOf, idParam } from "./http";
 import { assertJobVisible } from "./job-scope";
@@ -227,10 +226,8 @@ export function registerProjectModelRoutes(api: express.Router, route: Route, de
       }
       const out = await tenant(actor, async (c) => {
         await liveJob(c, projectId);
-        // Written the way a job document is: a partial, then moved into place under the content-addressed key.
-        const uploadId = randomUUID();
-        await blobs.writePartial(actor.companyId, uploadId, 0, bytes);
-        await blobs.commitPartial(actor.companyId, uploadId, sha256, await areaOf(c, projectId));
+        // Written the way a job document is: one whole write under the content-addressed key (owner 8).
+        await blobs.put(actor.companyId, sha256, bytes, await areaOf(c, projectId));
         return attach(c, actor, projectId, { sha256, sizeBytes: bytes.length, fileName: cleanName(name), mime: mime as ModelMedia });
       });
       res.status(out.status).json(out.body);

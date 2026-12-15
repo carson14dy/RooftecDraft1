@@ -11,6 +11,8 @@ import type { AddressInfo } from "node:net";
  *   * PUT /<bucket>/<key> checks the presigned URL as S3 does: the SigV4 signature over the method, the path, the
  *     query and the signed headers (so another key, another method, another size, type or checksum fails), the
  *     expiry, and the SHA-256 the link signed against the bytes that arrived. It keeps the bytes and the checksum.
+ *   * PUT /<bucket>/<key> signed in its Authorization header (the app's own write with the role, `put`, owner 8) checks
+ *     the SigV4 signature and payload hash, the x-amz-checksum-sha256 against the bytes, and if-none-match: * (412).
  *   * HEAD and GET /<bucket>/<key> (with Range) read an object back, the way the app's stat and read do. HEAD
  *     reports x-amz-checksum-sha256 unless `reportChecksum` is off (a bucket that cannot say, so the app reads back).
  *   * OPTIONS answers the browser's preflight, as the bucket's browser rule will.
@@ -108,6 +110,36 @@ export function checkPresigned(req: IncomingMessage, url: URL, now: Date): strin
   return createHmac("sha256", key).update(toSign).digest("hex") === signature ? null : "signature does not match";
 }
 
+/**
+ * Why a request signed in its Authorization header (the app's own SDK call with the role, e.g. `put`, owner 8) is not
+ * valid, or null when it is: the SigV4 signature over the method, path, query, signed headers and payload hash, and the
+ * payload hash against the bytes that arrived when the request signed them.
+ */
+export function checkHeaderSigned(req: IncomingMessage, url: URL, bytes: Buffer): string | null {
+  const auth = /^AWS4-HMAC-SHA256 Credential=([^,]+), ?SignedHeaders=([^,]+), ?Signature=([0-9a-f]+)$/.exec(String(req.headers.authorization ?? ""));
+  const date = String(req.headers["x-amz-date"] ?? "");
+  const payload = String(req.headers["x-amz-content-sha256"] ?? "");
+  if (!auth || !date || !payload) return "not a signed request";
+  const [, credential, signedHeaders, signature] = auth;
+  const [accessKey, day, region, service] = credential!.split("/");
+  if (accessKey !== TEST_ACCESS_KEY || service !== "s3") return "unknown access key";
+  if (payload !== "UNSIGNED-PAYLOAD" && payload !== sha(bytes)) return "payload hash does not match";
+  const names = signedHeaders!.split(";");
+  const canonicalHeaders = names.map((n) => `${n}:${String(req.headers[n] ?? "").trim().replace(/\s+/g, " ")}\n`).join("");
+  const query = [...url.searchParams.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${enc(k)}=${enc(v)}`)
+    .join("&");
+  const path = url.pathname.split("/").map((p) => enc(decodeURIComponent(p))).join("/");
+  const canonical = [req.method, path, query, canonicalHeaders, signedHeaders, payload].join("\n");
+  const scope = `${day}/${region}/${service}/aws4_request`;
+  const toSign = ["AWS4-HMAC-SHA256", date, scope, sha(canonical)].join("\n");
+  const key = hmac(hmac(hmac(hmac(`AWS4${TEST_SECRET}`, day!), region!), service!), "aws4_request");
+  return createHmac("sha256", key).update(toSign).digest("hex") === signature ? null : "signature does not match";
+}
+
+const xmlError = (code: string, message: string) => `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${message}</Message></Error>`;
+
 async function body(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
@@ -157,7 +189,18 @@ export async function startFakeBucket(opts: FakeBucketOptions = {}): Promise<Fak
           log.push({ key, status, reason });
           send(res, status, cors(req), reason);
         };
-        if (options.enforce) {
+        if (options.enforce && req.headers.authorization) {
+          // The app's own PUT with the role (owner 8, `put`): S3's checks for a header-signed request, answered in S3's XML.
+          const fail = (status: number, code: string, message: string) => {
+            log.push({ key, status, reason: `${code}: ${message}` });
+            send(res, status, { "content-type": "application/xml" }, xmlError(code, message));
+          };
+          const problem = checkHeaderSigned(req, url, bytes);
+          if (problem) return fail(403, "SignatureDoesNotMatch", problem);
+          const claimed = req.headers["x-amz-checksum-sha256"];
+          if (claimed !== undefined && createHash("sha256").update(bytes).digest("base64") !== String(claimed)) return fail(400, "BadDigest", "The SHA256 you specified did not match the calculated checksum.");
+          if (req.headers["if-none-match"] === "*" && objects.has(key)) return fail(412, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold");
+        } else if (options.enforce) {
           const problem = checkPresigned(req, url, state.clock());
           if (problem) return reject(403, `SignatureDoesNotMatch: ${problem}`);
           const names = (url.searchParams.get("X-Amz-SignedHeaders") ?? "").split(";");

@@ -120,6 +120,7 @@ The app plan's "Before A1a can start", item 5, gave the canvas build six faults 
 ## A28 (2026-12-10, the project frame and the Overview)
 
 - Job documents have no server-side write on the S3 store (`server/blob/s3.ts` refuses `commitPartial`), so Add file fails while `PHOTO_BUCKET` is set. Pre-existing since A10; the model file uses the photo upload link instead. Owner: the first deploy on the go-live stack (A54) or a job-documents follow-up.
+  **Fixed by owner 8 (2026-12-15):** the blob store has a whole-file `put` on both adapters; job files, the model file sent in the POST and Roof Layer Studio files use it, so they upload and download on the S3 store as on disk ([change note](../changes/2026-12-15-owner8-blob-store.md)). Closed.
 - The nightly backup copies photo rows only (`ops/backup/backup.sh`), so job documents and model files are in the export but not in the nightly backup. Pre-existing for job documents. Owner: a backup follow-up before real customer records (exit line B1.6).
 - The project frame draws all eight tabs for every role, as the pinned design does (`_shell.logic.ts`, `hide = []`). For the General contractor, Sales and the Project manager, Payments leads to a page that refuses them. Question for Carson: hide a tab whose access is "none", or keep the design's tabs and let each page show its permission panel?
 - `Survey2-Project.dc.html`, draft-reply panel stale alert: the design types "Carson changed this at 10:09 am" in the markup (never drawn live; the live alert names the person and time from the 409). Fixed by A44a.
@@ -647,3 +648,7 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 
 1. **The crew phone for the Owner.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner who opens `/crew` goes to `/projects/<id>/production` (with `?job=<id>`) or to the Dashboard; the crew phone page and its code stay for Crew (A39 parked). He stays on `/crew` while the device holds photos not yet on the server, so photos kept on a crew phone are recovered under his sign-in (photo contract). The old property page's "Open crew view" was already hidden for him (owner-reach).
 2. **The old-screens layout (coordinator):** `/crew` still mounts under the `old-screens-phone` layout, so the layout is still used after the map lane's PRs; deleting it is A51's, not this lane's.
+
+## Owner 8: job files on the S3 store (2026-12-15)
+
+1. **One whole write for files the server receives.** Carson, 2026-12-14: build with the recommended option; he may change it later. A job file, the model file sent in the POST and a Roof Layer Studio file are written by the app with the server's own role, in one PUT to the same private photo bucket, under the same content-addressed key and with the same two guards an upload link signs (the SHA-256 and `if-none-match: *`). No new bucket, no upload link for these files, no infra change: the role already holds `s3:PutObject` on the photo bucket (`infra/aws/iam.tf`), and nothing costs money ([change note](../changes/2026-12-15-owner8-blob-store.md)).

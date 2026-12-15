@@ -521,7 +521,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
       retLine: x!.state === "returned" ? tp("{1}: {2}", x!.withdrawn ? t("Withdrawn by the preparer") : t("Returned"), x!.stateReason ?? t("no reason recorded")) : "",
       supLine: x!.superseded && !!sup && !["accepted", "voided", "declined"].includes(x!.state) ? tp("Superseded by version {1}. It can no longer be approved or accepted.", sup.number) : "",
       endLine: x!.state === "voided" ? tp("Voided: {1}. It can no longer be sent or accepted.", x!.stateReason ?? t("no reason recorded")) : x!.state === "declined" ? tp("Declined by the customer: {1}.", x!.stateReason ?? t("no reason recorded")) : "",
-      noteLine: "", showBlocks: editable && (blocks.length > 0 || marginWarn), blocks,
+      noteLine: !gc && x!.outOfDate?.value === true ? tp("Measurements or prices changed after version {1} was prepared. Prepare version {2} to price the change.", x!.number, x!.number + 1) : "", showBlocks: editable && (blocks.length > 0 || marginWarn), blocks,
       apActs: can.approve && editable, apOff: !approvable || offline || busy, apWhy,
       tpOff: offline || busy, tpWhy: offline ? t("Approving needs a connection. Nothing was saved.") : "",
       salesActs: sales && editable && mine && can.prepare, subNot: false, subYes: true, subOff: true, subWhy: "", offLine: t("Withdrawing needs a connection. Nothing was saved."),

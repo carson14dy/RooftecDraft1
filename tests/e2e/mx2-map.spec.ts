@@ -6,9 +6,10 @@ import pg from "pg";
 
 import { clientAddress } from "./addresses";
 
-// MX2 (2026-11-08): the shared building index as dots on the Cream map, the building drawer, create-or-open from a
-// dot without a duplicate, the Storms panel over MX3's data, and Full screen and back. Synthetic buildings and storms
-// only, seeded at the map's opening centre (−96.73, 43.545). Needs DATABASE_URL.
+// MX2 (2026-11-08), re-pointed to /maps on 2026-12-14 when the old Cream map (/map) was retired: the shared building index as
+// dots, the building drawer, create-or-open from a building without a duplicate, a storm day over MX3's data, and Full screen
+// and back. Synthetic buildings and storms only, seeded at the map's opening centre (−96.73, 43.545). Needs DATABASE_URL.
+// The drawer's owner, mailing and contractor lines, the New lead sheet from a building and the storm-day link are in a41-maps.spec.ts.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
 const TILEJSON = { tilejson: "2.2.0", tiles: ["https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 };
@@ -96,7 +97,7 @@ test.beforeAll(async ({ request, baseURL }) => {
   }
 });
 
-/** A browser with software WebGL (as on a phone), its own client address, signed in and on the map. */
+/** A browser with software WebGL (as on a phone), its own client address, signed in and on /maps. */
 async function onMap(
   { playwright, baseURL }: { playwright: PlaywrightWorkerArgs["playwright"]; baseURL: string | undefined },
   n: number,
@@ -115,8 +116,8 @@ async function onMap(
     await page.getByLabel("Email").fill(who === "owner" ? owner : estimator);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page).toHaveURL(who === "owner" ? /:\d+\/$/ : /\/map/);
-    await page.goto("/map");
+    await expect(page).toHaveURL(who === "owner" ? /:\d+\/$/ : /\/maps$/);
+    await page.goto("/maps");
     await expect(page.getByTestId("map")).toHaveClass(/maplibregl-map/);
     await body(page);
   } finally {
@@ -128,7 +129,7 @@ async function onMap(
 async function zoomToDots(page: Page) {
   const tiles = page.waitForResponse((r) => /\/api\/buildings\/tiles\/1[45]\//.test(r.url()) && r.status() === 200);
   for (let i = 0; i < 4; i++) {
-    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByTestId("maphost").getByRole("button", { name: "Zoom in" }).click();
     await page.waitForTimeout(350);
   }
   await tiles;
@@ -141,118 +142,101 @@ async function tapCentre(page: Page) {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+/** The storm day the seeded report and radar grid fall on: 06:00 UTC two days ago, a day that started 12:00 UTC the day before. */
+function seededStormDay(): string {
+  const t = new Date();
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() - 2, 6) - 12 * 3_600_000).toISOString().slice(0, 10);
+}
+
 test.describe("building dots (MX2)", () => {
-  test("the map asks the app for building tiles, shows the index line, and a tap on a dot opens the building", async ({ playwright, baseURL }) => {
+  test("the map asks the app for building tiles, and a tap on a dot opens the building's drawer", async ({ playwright, baseURL }) => {
     await onMap({ playwright, baseURL }, 1, { width: 1440, height: 900 }, "owner", async (page) => {
-      await expect(page.getByTestId("index-line")).toContainText("residential buildings from synthetic e2e, incomplete and without addresses");
       await zoomToDots(page);
       await tapCentre(page);
-      const panel = page.getByTestId("building-panel");
-      await expect(panel).toContainText("Building from the public index");
-      await expect(panel).toContainText("Single Family Dwelling (source's class)");
-      await expect(panel).toContainText("Not in the index");
-      await expect(panel).toContainText("not a lead and not a damage report");
-      await expect(page).toHaveURL(new RegExp(`building=${houseId}`));
-      // The drawer opens in the column beside the map, and Back returns to the list.
-      await expect(page.locator(".map-results").getByTestId("building-panel")).toBeVisible();
-      // Storms near the building: the seeded report, as reported, and the radar estimate, labelled.
-      await expect(panel).toContainText("Hail 1.25 in reported");
-      await expect(panel).toContainText("radar estimate above zero: any size, even a trace");
-      await expect(panel.getByTestId("radar-note")).toContainText("a trace estimate and a large one read the same");
-      await expect(panel).not.toContainText("hail likely");
-      await expect(panel).not.toContainText("roof was hit");
-      await page.getByRole("button", { name: /Back to the list/ }).click();
-      await expect(page.getByTestId("building-panel")).toHaveCount(0);
-      await expect(page.getByRole("heading", { name: /Property results/ })).toBeVisible();
+      // The drawer opens beside the map (a41-maps.spec.ts holds its owner, mailing and contractor lines). /maps' drawer (#pg-prop) never prints the
+      // source's class ("Single Family Dwelling"); for a building the company has no property at it prints "Address unknown" and the jobs line.
+      const drawer = page.locator("#pg-prop");
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByRole("heading", { name: "Saved property" })).toBeVisible();
+      await expect(drawer).toContainText("Address unknown");
+      await expect(drawer.getByRole("list").first()).toContainText("No open job");
+      await expect(drawer).not.toContainText("hail likely");
+      await expect(drawer).not.toContainText("roof was hit");
+      // The page's foot names the building index's release, read from the same drawer answer (the seed's release).
+      await expect(page.getByText("The building index: release synthetic e2e.")).toBeVisible();
     });
   });
 
-  test("a lead started from a dot is saved once: the building then opens that property, and a second try opens it again", async ({ playwright, baseURL }) => {
+  test("a lead started from a building is saved once: a second try through the API opens the same property", async ({ playwright, baseURL }) => {
+    // The New lead sheet opening from a building's drawer with the building's point placed is a41-maps.spec.ts's; this is the create-or-open rule under it.
     await onMap({ playwright, baseURL }, 2, { width: 1440, height: 900 }, "owner", async (page) => {
-      await page.goto(`/map?building=${houseId}`);
-      await page.getByRole("button", { name: "New lead at this building" }).click();
-      await expect(page.getByTestId("lead-building")).toContainText("From the building index");
-      await expect(page.getByRole("button", { name: /Place a pin/ })).toHaveAttribute("aria-pressed", "true");
-      await page.getByLabel("Next action", { exact: true }).fill("Knock and ask about an inspection");
-      const save = page.waitForResponse((r) => r.url().endsWith("/api/projects") && r.request().method() === "POST");
-      await page.getByRole("button", { name: "Save lead" }).click();
-      const created = await (await save).json();
+      const lead = () =>
+        page.request.post("/api/projects", {
+          headers: { origin: baseURL! },
+          data: {
+            idempotencyKey: randomUUID(), workType: "replacement", leadSource: "phone_call", nextAction: "Knock and ask about an inspection", nextActionDue: "2026-12-01",
+            property: { buildingId: houseId, lat: CENTRE.lat, lng: CENTRE.lng, locationSource: "manual_pin" },
+          },
+        });
+      const created = await (await lead()).json();
       expect(created.created).toBe(true);
-      await expect(page).toHaveURL(/property=/);
-      // The building now opens the company's property instead of offering a new lead.
-      await page.goto(`/map?building=${houseId}`);
-      await expect(page.getByRole("link", { name: "Open your property" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "New lead at this building" })).toHaveCount(0);
-      // The same building through the API again: no second property, the open project comes back.
-      const again = await page.request.post("/api/projects", {
-        headers: { origin: baseURL! },
-        data: {
-          idempotencyKey: randomUUID(), workType: "replacement", leadSource: "phone_call", nextAction: "Again", nextActionDue: "2026-12-01",
-          property: { buildingId: houseId, lat: CENTRE.lat, lng: CENTRE.lng, locationSource: "manual_pin" },
-        },
-      });
-      const body = await again.json();
+      // The same building again: no second property, the open project comes back.
+      const body = await (await lead()).json();
       expect(body).toMatchObject({ created: false, reason: "open_project_exists" });
       expect(body.project.property_id).toBe(created.project.property_id);
+      // The building's link now opens its drawer on /maps.
+      await page.goto(`/maps#building=${houseId}`);
+      const drawer = page.locator("#pg-prop");
+      await expect(drawer).toBeVisible();
+      // The Owner's property now stands at the building: its job is listed and the drawer opens it.
+      await expect(drawer.getByRole("link", { name: "Open job" })).toBeVisible();
+      await expect(drawer).not.toContainText("No open job");
     });
   });
 
-  test("an Estimator opens a building link: the map comes to the building, and no lead can be started from it", async ({ playwright, baseURL }) => {
+  test("Sales open a building link: the drawer comes to the building, and Sales may start a lead from it (lead.create)", async ({ playwright, baseURL }) => {
     await onMap({ playwright, baseURL }, 3, { width: 1440, height: 900 }, "estimator", async (page) => {
-      // The map opens at zoom 11.5; only bringing the building into view asks for roof-zoom tiles.
-      const roofZoom = page.waitForResponse((r) => /\/api\/buildings\/tiles\/16\//.test(r.url()) && r.status() === 200);
-      await page.goto(`/map?building=${quietHouseId}`);
-      await expect(page.getByTestId("building-panel")).toContainText("Building from the public index");
-      await roofZoom;
-      await expect(page.getByText("Only an Owner/Admin starts a lead.")).toBeVisible();
-      await expect(page.getByRole("button", { name: "New lead at this building" })).toHaveCount(0);
+      await page.goto(`/maps#building=${quietHouseId}`);
+      const drawer = page.locator("#pg-prop");
+      await expect(drawer).toBeVisible();
+      await expect(drawer).toContainText("Address unknown");
+      await expect(page.getByRole("button", { name: "New lead", exact: true })).toBeVisible();
     });
   });
 });
 
 test.describe("storms and full screen (MX2)", () => {
-  test("the Storms tab lists the storm day, shows it on the map with its legend, and keeps radar and reports apart", async ({ playwright, baseURL }) => {
+  test("a storm day shows on the map, with its report and radar estimate kept apart", async ({ playwright, baseURL }) => {
     await onMap({ playwright, baseURL }, 4, { width: 1440, height: 900 }, "owner", async (page) => {
-      await page.getByRole("tab", { name: "Storms" }).click();
-      const panel = page.getByTestId("storm-panel");
-      // Each worker start seeds one report, so the count is not pinned; the largest reported size is.
-      const day = panel.getByRole("button", { name: /Storm day .* \d+ hail \(largest 1\.25 in reported\) · radar estimate above zero/ });
-      await expect(day).toBeVisible();
-      // NOAA's credits join the map's corner only once a storm day is on the map.
-      const credits = page.locator(".maplibregl-ctrl-attrib-inner");
-      await expect(credits).not.toContainText("NOAA");
-      const reports = page.waitForResponse((r) => r.url().includes("/api/storms/reports") && r.status() === 200);
-      await day.click();
-      await reports;
-      await expect(credits).toContainText("Storm reports: NOAA/NWS SPC");
-      await expect(credits).toContainText("Radar hail: derived from NOAA MRMS");
-      await expect(panel.getByRole("status").filter({ hasText: /\d+ reports? shown; radar estimates above zero shaded/ })).toBeVisible();
-      await expect(panel).toContainText("Outside radar coverage: no estimate, not \"no hail\"");
-      await expect(panel).toContainText("Not endorsed by NOAA");
-      for (const k of ["Hail", "Wind", "Tornado"]) {
-        const tile = panel.getByRole("button", { name: k, exact: true });
-        const box = (await tile.boundingBox())!;
-        expect(box.height).toBeGreaterThanOrEqual(48);
-      }
+      const day = seededStormDay();
+      await page.goto(`/maps#storms=${day}`);
+      await expect(page.getByRole("tab", { name: /Storms/ })).toHaveAttribute("aria-selected", "true");
+      const row = page.locator(`[id="pg-day-${day}"]`);
+      await expect(row).toHaveAttribute("aria-pressed", "true");
+      await expect(row).toContainText("On the map");
+      // Each worker start seeds one report, so the count is not pinned; the largest reported size is. The radar estimate is labelled, not a report.
+      await expect(row).toContainText("largest 1.25 in reported");
+      await expect(row).toContainText("radar estimate stored");
+      await expect(page.getByText("Outside radar coverage: no estimate, not “no hail”").first()).toBeVisible();
     });
   });
 
   test("on a phone, Full screen fills the screen and the same button, or Esc, returns", async ({ playwright, baseURL }) => {
     await onMap({ playwright, baseURL }, 5, { width: 390, height: 844 }, "owner", async (page) => {
-      const button = page.getByRole("button", { name: "Full screen" });
-      await button.click();
-      const exit = page.getByRole("button", { name: "Exit full screen" });
+      const host = page.getByTestId("maphost");
+      await host.getByRole("button", { name: "Full screen" }).click();
+      const exit = host.getByRole("button", { name: "Exit full screen" });
       await expect(exit).toHaveAttribute("aria-pressed", "true");
-      await expect(page.locator(".map-wrap")).toHaveClass(/is-full/);
-      await expect.poll(async () => (await page.locator(".map-wrap").boundingBox())?.height ?? 0).toBeGreaterThan(800);
+      await expect(host.locator(".map-wrap")).toHaveClass(/is-full/);
+      await expect.poll(async () => (await host.locator(".map-wrap").boundingBox())?.height ?? 0).toBeGreaterThan(800);
       await exit.click();
-      await expect(page.getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false");
-      await expect.poll(async () => (await page.locator(".map-wrap").boundingBox())?.height ?? 9999).toBeLessThan(800);
+      await expect(host.getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false");
+      await expect.poll(async () => (await host.locator(".map-wrap").boundingBox())?.height ?? 9999).toBeLessThan(800);
       // Esc leaves too.
-      await page.getByRole("button", { name: "Full screen" }).click();
-      await expect(page.getByRole("button", { name: "Exit full screen" })).toBeVisible();
+      await host.getByRole("button", { name: "Full screen" }).click();
+      await expect(host.getByRole("button", { name: "Exit full screen" })).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: "Full screen" })).toBeVisible();
+      await expect(host.getByRole("button", { name: "Full screen" })).toBeVisible();
     });
   });
 });

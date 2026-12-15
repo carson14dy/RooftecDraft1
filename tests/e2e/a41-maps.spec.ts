@@ -245,3 +245,33 @@ test("a storm-day link opens that day: #storms=<day> puts it on the Storms tab a
     await ctx.close();
   }
 });
+
+test("the map source down: the board says so, the property list stays, and Retry brings the map back", async ({ playwright, baseURL }) => {
+  // The map's TileJSON cannot be reached, as the deleted /map tests did (design-cream-review-R3 F26, design-cream-2). MapView draws its own `.map-down`
+  // panel ("Source unavailable"); the host reports it and the page replaces it with the board's own panel (.pg-mapfail, app/pages/maps/MapHost.tsx:56).
+  const browser = await playwright.chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  const { ctx, page } = await open(browser, baseURL, "owner", 9);
+  try {
+    await page.route("https://tiles.openfreemap.org/planet", (r) => r.abort()); // the last route registered answers first
+    await page.goto("/maps");
+    const down = page.locator(".pg-mapfail");
+    await expect(down).toBeVisible({ timeout: 20000 });
+    await expect(down.getByText("The map could not start on this device.")).toBeVisible();
+    await expect(down.getByRole("button", { name: "Retry" })).toBeVisible();
+    await expect(page.getByTestId("maphost")).toHaveCount(0);
+    await expect(page.getByText("The building index is not loaded. Properties and pins still work.")).toBeVisible();
+    // The list still works while the map is down.
+    await page.getByRole("tab", { name: /Storms/ }).click();
+    await expect(page.getByRole("tab", { name: /Storms/ })).toHaveAttribute("aria-selected", "true");
+    await down.getByRole("button", { name: "Use the property list" }).click();
+    await expect(page.getByRole("tab", { name: /Properties/ })).toHaveAttribute("aria-selected", "true");
+    // The source answers again; Retry starts the map.
+    await page.route("https://tiles.openfreemap.org/planet", (r) => r.fulfill({ json: TILEJSON }));
+    await down.getByRole("button", { name: "Retry" }).click();
+    await expect(down).toHaveCount(0);
+    await expect(page.getByTestId("map")).toHaveClass(/maplibregl-map/, { timeout: 20000 });
+  } finally {
+    await ctx.close();
+    await browser.close();
+  }
+});

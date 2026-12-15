@@ -96,7 +96,8 @@ export function finalizedMsIn(
   if (regionKey !== MISSOULA_PERMIT_REGION || !isCompletedWorkIn(row.status, regionKey)) return null;
   const v = row.rawDates?.RecordStatusDate;
   const n = typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
-  return Number.isSafeInteger(n) ? n : null;
+  // A whole number of milliseconds a date can hold (±8.64e15); anything else stays unknown rather than failing the page.
+  return Number.isSafeInteger(n) && Math.abs(n) <= 8.64e15 ? n : null;
 }
 
 // ---------- dates (the signed dates rule) ----------

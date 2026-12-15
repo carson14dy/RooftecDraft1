@@ -60,6 +60,7 @@ describe("tag and day of a Missoula row", () => {
     expect(finalizedMsIn({ finalizedMs: null, status: "Issued", rawDates: { RecordStatusDate: JUNE_2021 } }, MSO)).toBeNull();
     expect(finalizedMsIn({ finalizedMs: null, status: "Final", rawDates: { RecordStatusDate: "June 2021" } }, MSO)).toBeNull();
     expect(finalizedMsIn({ finalizedMs: null, status: "Final", rawDates: {} }, MSO)).toBeNull();
+    expect(finalizedMsIn({ finalizedMs: null, status: "Final", rawDates: { RecordStatusDate: 9e15 } }, MSO)).toBeNull();
     expect(finalizedMsIn({ finalizedMs: null, status: "Finaled", rawDates: { RecordStatusDate: JUNE_2021 } }, SF)).toBeNull();
     expect(finalizedMsIn({ finalizedMs: 5, status: "Final", rawDates: { RecordStatusDate: JUNE_2021 } }, MSO)).toBe(5);
   });

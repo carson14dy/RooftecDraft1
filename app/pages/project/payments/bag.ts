@@ -17,6 +17,7 @@ import type { MemberRole } from "../../../lib/viewer";
 import { settingChip } from "../../../kit/SettingChip";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
+import { headSourceWord } from "../overview/data";
 import { momentText } from "../overview/bag";
 import { reasonView } from "../../../kit/ReasonDialog";
 import { opensPage, readsLedger, type BalanceBody, type CommissionBody, type CommissionLine, type DeliveryView, type PageData, type PaymentsBody } from "./data";
@@ -208,7 +209,7 @@ function loaded(i: PaymentsInput, head: Exclude<PageData["head"], string>): Bag 
   const today = i.now ? todayIn(i.now, zone ?? "America/Chicago") : null;
   const frame = frameValues({
     jobId, jobNumber: head.jobNumber, address,
-    sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", o && o.sections.some((s) => s.measured) ? tp("{1} squares measured", squares.toFixed(2)) : "", head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
+    sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", o && o.sections.some((s) => s.measured) ? tp("{1} squares measured", squares.toFixed(2)) : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: o ? (retired ? "lost-dead" : o.step.id) : "", label: o ? (retired ? "Lost & Dead" : o.step.label) : "" },
     accountable: o?.step.accountable?.name ?? null, next: o?.step.due?.text ?? null, due: o?.step.due?.on ?? null, today,
     mayOpen, moreOpen: false, moreToggle: noop, menuKey: act.menuKey, moreItems: [],

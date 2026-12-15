@@ -16,6 +16,7 @@ import { RETIRE_REASONS } from "../overview/bag";
 import { type Actions, agreementBag, agreementWaiting, companyReadFailed, NO_UI, type UiState } from "./bag";
 import { useAgreementData } from "./data";
 import { type FileLike, type HandoffOutcome, type Outcome, planSheet, runApprove, runHandoff, runMarkSent, runPreview, runSheet } from "./save";
+import { LateCancellation } from "./LateCancellation";
 import { SendPanel } from "./Send";
 import type { HandedMsg } from "./ui";
 import { t } from "./words";
@@ -84,6 +85,10 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const [sending, setSending] = useState<false | "agreement" | "cancellation_notice">(false);
+  // owner6: the Owner's answer to the insurer-denial question (LateCancellation.tsx), sent with a cancellation only when it is "no denial".
+  const [insurerNone, setInsurerNone] = useState(false);
+  const insurerRef = useRef(insurerNone);
+  insurerRef.current = insurerNone;
   const [retiring, setRetiring] = useState(false);
   const rowBusy = useRef(false);
   const requeueKeys = useRef<Record<string, string>>({});
@@ -98,6 +103,7 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
     setUi(NO_UI);
     setShown({});
     setSending(false);
+    setInsurerNone(false);
     setRetiring(false);
     requeueKeys.current = {};
   }, [jobId]);
@@ -128,7 +134,7 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
       const today = todayIn(now, page.company.timeZone);
       const company = typeof d.company === "string" ? null : d.company;
       const deliveries = typeof d.deliveries === "string" ? [] : d.deliveries.deliveries;
-      const env = { ui: as === "attach" ? { ...cur, sheet: "attach" as const, signer: over!.signer } : cur, page, company, file: as === "attach" ? over!.file : file.current, today, key: key.current, deliveries };
+      const env = { ui: as === "attach" ? { ...cur, sheet: "attach" as const, signer: over!.signer } : cur, page, company, file: as === "attach" ? over!.file : file.current, today, key: key.current, deliveries, insurerNone: insurerRef.current };
       const plan = planSheet(env, as === "preview" ? "preview" : "save");
       if (!plan.ok) {
         if (as === "attach") return say(plan.msg);
@@ -301,6 +307,7 @@ export function Agreement({ office, jobId, role, timeZone }: { office: Bag; jobI
   return (
     <div data-sh-words style={{ display: "contents" }}>
       {Page(v)}
+      {agreementRead ? <LateCancellation page={agreementRead} insurerNone={insurerNone} onInsurer={(none) => ((key.current = newKey()), setInsurerNone(none))} onDone={(n) => (n && say(n), reload())} online={online} /> : null}
       {waiting ? (
         <p className="kit-p" role="status">
           {t("Loading the agreement…")}

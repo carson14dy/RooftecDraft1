@@ -61,6 +61,7 @@ export const SPECS = [
   "f12-wiring",
   "mx2-map",
   "mx4-canvass",
+  "owner6-late-cancellation",
   "pwa-launch",
   "studio-intake",
   "t11-measurements",

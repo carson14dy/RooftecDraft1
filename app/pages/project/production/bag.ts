@@ -10,6 +10,7 @@
 import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameValues, JOB_TABS, frameTab, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
+import { headSourceWord } from "../overview/data";
 import { gcMayWrite, mayDoAction } from "../access";
 import { applySheets, impactTiles } from "./co-apply";
 import { changeOrders, money, signed } from "./co-bag";
@@ -197,7 +198,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const today = i.now ? todayIn(i.now, zone) : null;
   const frame = frameValues({
     jobId, jobNumber: head.jobNumber, address,
-    sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
+    sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: o ? (retired ? "lost-dead" : o.step.id) : "", label: o ? (retired ? "Lost & Dead" : o.step.label) : "" },
     accountable: o?.step.accountable?.name ?? null, next: o?.step.due?.text ?? null, due: o?.step.due?.on ?? null, today,
     mayOpen, moreOpen: false, moreToggle: noop, menuKey: act.menuKey, moreItems: [],

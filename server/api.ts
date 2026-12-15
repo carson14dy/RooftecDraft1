@@ -39,6 +39,7 @@ import { refuseWritesWhileViewing, registerViewAsRoutes } from "./view-as";
 import { registerAreaRoutes } from "./areas";
 import { registerStormImportRoutes } from "./storm/area-import";
 import { registerWordRoutes } from "./words";
+import { registerLeadSourceRoutes } from "./lead-sources";
 import { registerPricebookRoutes } from "./pricebook";
 import { registerApprovalRoutes } from "./approvals";
 import { registerDashboardCardRoutes } from "./dashboard-cards";
@@ -195,6 +196,7 @@ export function createApi(db: RequestPool, auth: Auth, options: ApiOptions = {})
 
   // ---------- words and each person's language (A39a) ----------
   registerWordRoutes(api, route);
+  registerLeadSourceRoutes(api, route); // owner-finish-lead-sources: the company's lead-source list (Settings > Lists)
 
   // ---------- service areas (A60a) ----------
   registerAreaRoutes(api, route);

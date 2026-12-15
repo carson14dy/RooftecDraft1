@@ -1,0 +1,37 @@
+# Owner 5, owner-finish lane (2026-12-14)
+
+- Mission: follow-ups the owner-reach lane left. Tier M overall; pieces 2 (audit), 1 (schema) and 4b (legal notice) tier L with advisor plan and done gates. Carson's direction that day: owner-only app, "just do recommended".
+- Who: lane "owner 5 / owner-finish". Scribe wrote this note from the coordinator's summary (not re-checked against git here).
+- What:
+  - PR 250: /crew sends the Owner to the job's Production tab (?job=) or the Dashboard, but he stays while the phone holds photos not yet uploaded (found by CI: photo recovery on a crew phone).
+  - PR 251: migration 190 clears the consent stamp (and the choices) when a contact's phone or email value changes without a consent answer.
+  - PR 252: server-side name limits (1-100 after trim) on Better Auth update-user; an audit_event row per name or password change, with no password material, written via the app pool in Better Auth hooks (rooftec_auth cannot write audit_event); a session with no company is refused, and no session gets Better Auth's 401.
+  - PR 253: Closeout tab sends the completion certificate and warranty through the $0 delivery engine (approved straight away for the Owner); change orders stay unsent as practice copies (Q47).
+  - PR 254: lead sources editable in Settings > Lists (migration 191: company_lead_source stores only changes and additions; project_lead_source links added sources; enum and project untouched, because lane A60a tags project).
+  - PR 255: standalone notice of cancellation, sent on executed agreements only (migrations 192-193, purpose cancellation_notice, notice file only, documents link; no clock touched).
+- When: PRs 250-255 as named by the coordinator. `git log --oneline -5` not run by the scribe (unchecked).
+- Where: repo `RooftecDraft1`, branch `claude/owner-finish-notice-send`. Files and folders not listed by the coordinator (unchecked).
+- Why: finish the owner-reach follow-ups and get the legal notice path in place without touching any clock.
+- How:
+  - Checks: not reported in the summary (unchecked).
+  - Lessons:
+    - A draft PR with a merge conflict gets no CI run at all (pull_request workflows need a mergeable head); merge main first.
+    - Worktree builders need node_modules links, with the workspace package pointing at the worktree's own packages/.
+    - Local PostgreSQL 16 with PostGIS works for the integration suite after upgrading the server package (otherwise a PostGIS symbol mismatch).
+  - Verify again: `git log --oneline -5`; `npm run typecheck`; `npm test`; `npm run test:integration` with `TEST_DATABASE_URL` set.
+- Decisions for Carson's yes (each: "Carson, 2026-12-14: build with the recommended option; he may change it later."):
+  - Owner goes to the Production tab or Dashboard from /crew, staying while photos are unuploaded (PR 250).
+  - Consent stamp cleared on contact value change without a new answer (PR 251).
+  - Name limits and audit rows written through the app pool (PR 252).
+  - Closeout documents sent through the $0 engine; change orders kept unsent (PR 253).
+  - Lead sources editable in Settings > Lists with change-only storage (PR 254).
+  - Cancellation notice on executed agreements only, no clock touched (PR 255).
+- Held: none recorded.
+- Cost: $0 (not measured).
+- Vault: DYT Brain (`../dyt-brain`) not reachable this session; this note is parked in `docs/brain-inbox/`. Finish steps skipped. Carry this note into `00 Inbox` when the vault is back.
+- Next (open for Carson or counsel):
+  - Notice copy after both windows.
+  - Notice message wording.
+  - "Works until" line beside the notice.
+  - Change orders unsent until counsel (Q47).
+  - Convert project.lead_source to a key column after PR 247.

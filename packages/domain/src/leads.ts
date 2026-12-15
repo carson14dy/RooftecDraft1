@@ -112,3 +112,54 @@ export function nextActionProblems(input: { accountableUserId?: unknown; nextAct
   if (typeof input.nextActionDue !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.nextActionDue)) problems.push("due date");
   return problems;
 }
+
+// ---------- The company's lead-source list (owner-finish-lead-sources; docs/briefs/owner-finish-lead-sources.md) ----------
+// The Owner renames, adds, retires and restores sources. Only changes are stored: a stored row exists for a built-in that was renamed or
+// retired, and for every source added. A company with no rows reads exactly LEAD_SOURCES. Keys never change.
+
+/** The longest a source's name is, in characters (migration 191). */
+export const LEAD_SOURCE_LABEL_MAX = 60;
+
+/** One source as the company reads it. */
+export interface LeadSourceEntry {
+  key: string;
+  label: string;
+  builtIn: boolean;
+  retired: boolean;
+}
+/** A stored change: a renamed or retired built-in, or an added source. */
+export interface LeadSourceRow {
+  key: string;
+  label: string;
+  retired: boolean;
+}
+
+/** An added source's key: custom_ and 12 hex digits (migration 191). */
+export function isAddedLeadSourceKey(key: string): boolean {
+  return /^custom_[0-9a-f]{12}$/.test(key);
+}
+
+/** The built-ins in their order with the stored changes laid over them, then the added sources in the order given. */
+export function mergeLeadSources(rows: readonly LeadSourceRow[]): LeadSourceEntry[] {
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const built = (Object.keys(LEAD_SOURCES) as LeadSource[]).map((key) => {
+    const r = byKey.get(key);
+    return { key: key as string, label: r?.label ?? LEAD_SOURCES[key], builtIn: true, retired: r?.retired ?? false };
+  });
+  const added = rows.filter((r) => !(r.key in LEAD_SOURCES)).map((r) => ({ key: r.key, label: r.label, builtIn: false, retired: r.retired }));
+  return [...built, ...added];
+}
+
+/** A typed name: trimmed, 1 to 60 characters, and not the name of another source (any case). Answers the trimmed name or a plain sentence. */
+export function checkLeadSourceLabel(label: unknown, list: readonly LeadSourceEntry[], exceptKey?: string): { ok: true; label: string } | { ok: false; message: string } {
+  const t = typeof label === "string" ? label.trim() : "";
+  if (!t) return { ok: false, message: "Enter a name for the lead source." };
+  if (t.length > LEAD_SOURCE_LABEL_MAX) return { ok: false, message: `A lead source name is ${LEAD_SOURCE_LABEL_MAX} characters or fewer.` };
+  if (list.some((e) => e.key !== exceptKey && e.label.toLowerCase() === t.toLowerCase())) return { ok: false, message: "That name is already in the list." };
+  return { ok: true, label: t };
+}
+
+/** The sources a new lead may pick: not retired. */
+export function activeLeadSources(list: readonly LeadSourceEntry[]): LeadSourceEntry[] {
+  return list.filter((e) => !e.retired);
+}

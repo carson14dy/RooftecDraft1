@@ -15,7 +15,7 @@ import type { MemberRole } from "../../../lib/viewer";
 import { settingChip } from "../../../kit/SettingChip";
 import { frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
-import type { JobHead, Load } from "../overview/data";
+import { headSourceWord, type JobHead, type Load } from "../overview/data";
 import { fileValueText, momentText } from "../overview/bag";
 import { repinKeys } from "./repin-keys";
 import { t, tp } from "./words";
@@ -383,7 +383,7 @@ function frameOf(i: MeasureInput, head: JobHead): Bag {
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   const frame = frameValues({
     jobId: i.jobId, jobNumber: head.jobNumber, address,
-    sub: [head.jobNumber, wordOf(head.work_type), head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
+    sub: [head.jobNumber, wordOf(head.work_type), head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: retired ? "lost-dead" : step.id, label: retired ? "Lost & Dead" : step.label },
     accountable: step.accountable ?? null, next: step.next ?? null, due: step.due ?? null,
     today: i.now ? todayIn(i.now, zone) : null,

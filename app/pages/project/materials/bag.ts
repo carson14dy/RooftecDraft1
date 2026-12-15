@@ -18,6 +18,7 @@ import { formatDollars, known, lineExtension, unknown } from "@rooftec/domain";
 import type { MemberRole } from "../../../lib/viewer";
 import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref, todayIn, wordOf } from "../../../shell/ProjectFrame";
 import type { Bag } from "../../../ui/runtime";
+import { headSourceWord } from "../overview/data";
 import { momentText } from "../overview/bag";
 import type { EventView, Figures, LineView, MaterialsBody, MaterialsData, Money, OrderView, ScheduleEntry, SupplierView } from "./data";
 import { repinKeys } from "./repin-keys";
@@ -320,7 +321,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
   const squares = o ? o.sections.filter((s) => s.measured && s.squares !== null).reduce((n, s) => n + Number(s.squares), 0) : 0;
   const frame = frameValues({
     jobId, jobNumber: head.jobNumber, address,
-    sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", o && o.sections.some((s) => s.measured) ? tp("{1} squares measured", squares.toFixed(2)) : "", head.lead_source ? `Source: ${wordOf(head.lead_source)}` : ""],
+    sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", o && o.sections.some((s) => s.measured) ? tp("{1} squares measured", squares.toFixed(2)) : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: o ? (retired ? "lost-dead" : o.step.id) : "", label: o ? (retired ? "Lost & Dead" : o.step.label) : "" },
     accountable: o?.step.accountable?.name ?? null, next: o?.step.due?.text ?? null, due: o?.step.due?.on ?? null, today: i.now ? todayIn(i.now, zone ?? "America/Chicago") : null,
     mayOpen, moreOpen: false, moreToggle: noop, menuKey: act.menuKey, moreItems: [],

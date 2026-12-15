@@ -24,7 +24,7 @@ import { body, hashOf, keyOf, plain, type Route } from "./tools/common";
  * Tables the purge empties first: draft or log rows that hold no approved, used or append-only business data of their own. A22 (migration 090):
  * a job's calendar events are deleted with it, and a booking request that matched it keeps its row and loses the match (index_purge_project).
  */
-export const PURGE_EMPTIED = ["project_stage_status", "project_step_entered", "project_lead_type", "project_contact", "calendar_event", "booking_request"] as const;
+export const PURGE_EMPTIED = ["project_stage_status", "project_step_entered", "project_lead_type", "project_contact", "calendar_event", "booking_request", "project_lead_source"] as const;
 
 /** Every other table with a key onto project (or onto project_contact, see PURGE_CONTACT_REFS), and what its rows are called when they refuse. */
 export const PURGE_REASONS: Record<string, string> = {

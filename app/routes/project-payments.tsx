@@ -1,5 +1,6 @@
 import { useOutletContext, useParams } from "react-router";
 
+import { useJobZone } from "../lib/job-zone";
 import { useViewer } from "../lib/viewer";
 import { Payments } from "../pages/project/payments/Payments";
 import type { Bag } from "../ui/runtime";
@@ -18,5 +19,6 @@ export default function ProjectPaymentsRoute() {
   const office = useOutletContext<Bag>();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Payments office={office} jobId={id} role={viewer.role} timeZone={viewer.timeZone} />;
+  const zone = useJobZone(id, viewer.timeZone);
+  return <Payments office={office} jobId={id} role={viewer.role} timeZone={zone} />;
 }

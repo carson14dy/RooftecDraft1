@@ -19,6 +19,7 @@ import { dayText, frameValues, frameTab, JOB_TABS, projectTabHref, todayIn, word
 import type { Bag } from "../../../ui/runtime";
 import { dollarText } from "../payments/save";
 import { repinKeys } from "./repin-keys";
+import { ruleSetHeld } from "./rule-set";
 import { type AgreementBody, type AgreementPage, type PageData } from "./data";
 import { cancelKeys, deliveryKeys, holdKeys, mailGraceChip } from "./executed";
 import { ANSWERS, CAME, METHOD, PAPER, REL, ROUTES, SOURCE, SOURCES, type Actions, type HandedMsg, type OpenInit, type Sheet, type St, type UiState } from "./ui";
@@ -278,6 +279,13 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     storm: opts("storm", ANSWERS), ins: opts("ins", ANSWERS),
   };
 
+  // A60c: the job's rule set is unknown: its reason in words, no Prepare, and the legal clocks read unknown (nothing is guessed from South Dakota).
+  const ruleHeld = ruleSetHeld(page);
+  const heldKeys: Bag = ruleHeld === null ? {} : {
+    pgPrepOwner: false, pgPrepVoid: true, pgPrepVoidLine: ruleHeld,
+    pgXClkOn: true, pgXClk: [{ k: t("Cancellation windows"), v: t("unknown"), btn: false, go: noop, aria: "" }], pgXClkNote: false,
+  };
+
   // ---- the signers
   const sigRows = signers.map((s) => {
     const nm = first(s.name);
@@ -430,6 +438,7 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
     shp: { PG50: open === "p50", PG51: open === "p51", PG52: open === "p52", PG53: open === "p53", PG54: open === "p54", PG55: open === "p55", PG56: open === "ovr", PG57: open === "can" }, shCloseBtn: act.close, shScrim: act.close,
     ...voidSheet(i, busy, online),
     ...companySheet(i, busy, online, company, actName),
+    ...heldKeys,
   };
 }
 

@@ -7857,5 +7857,11 @@
  "app.retiring-a-product": "Retirar un producto",
  "app.import-from-roof-layer-studio": "Importar desde Roof Layer Studio…",
  "app.x-lines-confirmed": "{1} líneas confirmadas.",
- "app.x-line-confirmed": "{1} línea confirmada."
+ "app.x-line-confirmed": "{1} línea confirmada.",
+ "app.this-area-s-rules-are-not-set-yet": "Las reglas de esta área aún no están fijadas",
+ "app.this-job-has-no-area-yet-so-its-rules-are-unknown": "Este trabajo aún no tiene un área, así que sus reglas se desconocen",
+ "app.x-rules-not-set-yet": "Las reglas de {1} aún no están fijadas",
+ "app.the-x-rules-are-not-in-this-version-of-rooftec": "Las reglas de {1} no están en esta versión de Rooftec",
+ "app.x-this-job-s-cancellation-clocks-read-unknown-and-the-agreement-stays-held-until-its-rules": "{1}. Los plazos de cancelación de este trabajo figuran como desconocidos, y el contrato queda retenido hasta que se fijen sus reglas.",
+ "app.cancellation-windows": "Plazos de cancelación"
 }

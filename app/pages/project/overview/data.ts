@@ -25,6 +25,8 @@ export interface JobHead {
   address_line: string | null;
   unit: string | null;
   city: string | null;
+  /** The job's time zone (A60c): its area's, else the company's. Absent on an older read. */
+  time_zone?: string;
 }
 
 /** One read: still loading, cannot be read (error), refused (403), not there (404), or the answer. */

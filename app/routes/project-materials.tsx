@@ -1,5 +1,6 @@
 import { useOutletContext, useParams } from "react-router";
 
+import { useJobZone } from "../lib/job-zone";
 import { useViewer } from "../lib/viewer";
 import { Materials } from "../pages/project/materials/Materials";
 import type { Bag } from "../ui/runtime";
@@ -18,5 +19,6 @@ export default function ProjectMaterialsRoute() {
   const office = useOutletContext<Bag>();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Materials office={office} jobId={id} role={viewer.role} timeZone={viewer.timeZone} />;
+  const zone = useJobZone(id, viewer.timeZone);
+  return <Materials office={office} jobId={id} role={viewer.role} timeZone={zone} />;
 }

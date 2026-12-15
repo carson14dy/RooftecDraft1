@@ -309,6 +309,12 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
         // W52: Owner/Admin only. Whether the job has a seller, so the page can say closing trues up his commission. No name, no amount.
         commission: canSeeCommission(actor) ? { ...(await commissionBasis(c, project.id)), hasSeller: await jobHasSeller(c, project.id) } : null,
         money: s === null || !can(actor, "payment.read") ? null : { contract: formatDollars(s.contract), collected: formatDollars(s.collected), outstanding: formatDollars(s.outstanding) },
+        // Sample 5: who takes the follow-up and the review request's hand-over (followUpPerson), by name, so the page names that person, as the design
+        // does, instead of "the follow-up person" (which also opened a sentence in lower case). A company member's name; null when no one could take it.
+        followUpName: await (async () => {
+          const who = await followUpPerson(c, project.id);
+          return who ? ((await memberNames(c, [who.userId])).get(who.userId) ?? null) : null;
+        })(),
         note: "Paid status is tracked separately.",
       },
     };

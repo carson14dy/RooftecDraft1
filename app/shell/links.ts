@@ -51,8 +51,9 @@ export const NAV_OF: Readonly<Record<string, NavKey | null>> = {
  * Where no old screen exists, the nearest one: the old shell's own "Planned" page for that item, or the page that
  * holds the part (Index's export is on the old Settings page). Carson may move any of these (open question in A4.md).
  * A51 step 1 (2026-12-13): a replaced file never reaches its entry here, so the entries that named an old Planned page or
- * the old map now name the live page instead. 2026-12-14 (Carson: the Owner reaches every screen, no Planned pages): the Team Hub's
- * People and conversations lead to the live Team Hub, /team. Only Field-Sales (A40, parked) still leads to an old screen, /map.
+ * the old map now name the live page instead; only the Team Hub's People and conversations (A46, A44b), parked, still lead to an old
+ * screen. 2026-12-14 (Carson: the Owner reaches every screen, no Planned pages): the Team Hub's People and conversations lead to the
+ * live Team Hub, /team, and Field-Sales (A40, parked) leads to /maps, where Sales land (the old map page was retired). No entry leads to an old screen now.
  */
 export const OLD: Readonly<Record<string, string>> = {
   "Artboard-brj7": "/",
@@ -70,7 +71,7 @@ export const OLD: Readonly<Record<string, string>> = {
   "Project-Production": "/pipeline",
   "Project-Closeout": "/pipeline",
   Document: "/pipeline",
-  "Field-Sales": "/map",
+  "Field-Sales": "/maps",
   "Survey2-Crew": "/crew",
   "Customer-Link": "/pipeline",
   Maps: "/maps",

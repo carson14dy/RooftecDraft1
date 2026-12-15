@@ -308,6 +308,20 @@ cd /opt/siouxfallsapp/deploy && docker compose exec app node server/cli.js reset
 It prints a new one-time token, valid for 24 hours. Open `https://app.rooftecstudio.com/set-password?token=THE_TOKEN` and choose a new
 password. A new token cancels any earlier one. Setting the password signs out every device signed in to that account.
 
+### Two-factor sign-in (optional) and a lost phone
+
+The Owner can turn on a second sign-in step in the app: the **Two-factor sign-in** link below Settings (`/account/two-factor`). It uses an
+authenticator app's six-digit code. When it is turned on, the app shows ten one-time backup codes; keep them somewhere safe.
+If the phone is lost and no backup code is at hand, turn the second step off on the server:
+
+```bash
+cd /opt/siouxfallsapp/deploy && docker compose exec app node server/cli.js two-factor-off --email YOUR_EMAIL
+```
+
+It also forgets every device trusted for 30 days and signs out every device signed in to the account, the lost phone
+included. Then sign in with the password alone and turn it on again with the new phone. If the password is also forgotten, run
+`reset-password` above as well: the two commands together restore access.
+
 ## Step 12: Backups
 
 The deploy installs the nightly backup timer. The first offsite copy is the S3 backup bucket (`backup_bucket` in the

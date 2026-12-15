@@ -33,6 +33,7 @@ const STEP_NAMES: Record<string, string> = {
   task: "A task",
   measurements: "Measurements",
   photos: "Photos",
+  photo_links: "Photos linked to the inspection",
   quote: "The quote",
   agreement: "The agreement",
   inspection: "The inspection (storm damage)",

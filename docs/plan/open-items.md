@@ -712,10 +712,10 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
 4. **Sample job numbers start at 90001.** So the real numbering has no gap after a Remove.
 5. **The sample stops where a real Missoula job stops.** The Montana rule set (MTR-1 to MTR-5) is unset, so the agreement is held (`rule_set_unknown`). The payment schedule, change order, material order and closeout need an executed agreement, so their screens show held or not ready on the sample. No Montana value is invented, and none is borrowed from South Dakota. Those steps come to the sample by themselves once Carson and counsel sign MTR-1 to MTR-5.
 6. **No canvass visit on the sample.** A visit needs a building from the shared building index, and the one nearest the sample point is a real house. Open for Carson: allow a sample visit on a real footprint, or leave it out (chosen).
-7. **Waiting for sample 1.** The measurements (through the Roof Layer Studio importer) and the job photos (sample 1's Cycles renders, through the photo upload) come from sample 1's `fixtures/sample-missoula/house/`. Until that merges, Add skips both, and the quote waits for measurements.
+7. **Sample 1's house is wired in (resolved 2026-12-15).** Add uses sample 1's `fixtures/sample-missoula/house/` (merged as #275, then part 2): the measurements come through the studio importer and the 57 photos through the photo upload, by the manifest.
 8. **Household member held.** No API adds a second contact to a job, so the sample job has Sam Sample only; Sasha Sample waits for such a route.
 9. **The page address is `/account/practice-job`.** The route table keeps the word "sample" for the design's sample test build; the page and its link read "Sample job".
-10. **Sample 1's files in the production image.** The Dockerfile copies only the build, the two server scripts and the migrations, and must not name the design's sample build. Wiring sample 1's house in has to bring its `.rooftec.json` and renders into the image (for example bundled into the server build).
+10. **Sample 1's files in the production image (resolved 2026-12-15).** They ride inside the server build (`server/sample-house-files.ts`), and `.dockerignore` lets only `fixtures/sample-missoula/house/` into the build stage; a real `docker build` of the context showed exactly that folder.
 11. **Found and fixed:** quoting a roof whose area came from a Roof Layer Studio confirm answered 500 on main (the quote snapshot refused `roofWholeRoofStudio`); fixed in this lane with existing snapshot hashes unchanged.
 12. **The cul-de-sac (Carson, 2026-12-15, through the coordinator: "an entire culdesac of different generated homes of about 12").** Carson, 2026-12-15: build with the recommended option; he may change it later.
     - **Place.** The twelve sample homes move to one fictional street, **Sample Court**, laid around a cul-de-sac centred at 46.8995, -114.081. That is open field in west Missoula, off the Mullan area, so no made-up house sits on a real person's home.
@@ -733,7 +733,16 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - Delivery drafts, payment receipts, the change order, permits, schedule, completion, warranty and closeout papers work for a sample job; `tests/integration/sample-walk.test.ts` walks them on a South Dakota test company.
     - Open for Carson: let an in-person hand-over through for a sample job (it sends nothing outward), or keep the stop. Kept for now.
 16. **The review request has no draft state.** Its insert records who it was handed to, so for a sample job it is held as "nothing leaves the app".
-17. **The sample quote stays a draft (2026-12-15).**
-    - With sample 1's house, the quote's total is unknown: the house file leaves ice and water barrier, vents, nails and deck repair unknown. So the version is held as `total_unknown` and never approved; unknown is not zero.
-    - To show an approved quote, the house file needs those quantities (sample 1's lane), or Carson enters them on the sample's Measure tab.
-    - The house's files ride inside the server build (`server/sample-house-files.ts`), and `.dockerignore` lets only `fixtures/sample-missoula/house/` into the build stage. Docker was not run here.
+17. **The sample quote stays a draft (2026-12-15).** With the real constants its total is unknown, so it is held as `total_unknown` and never approved; unknown is not zero, and nothing is filled in. The causes:
+    - QTY-3 (waste), PRC-5 (overhead), PRC-6 (margin), PRC-7 and PRC-10 (hidden-condition unit prices) are unset in constants.md;
+    - a new company's price book is empty;
+    - vent, ice-and-water, nail and deck-sheet counts are not read from a Roof Layer Studio file (`packages/domain/src/studio-intake.ts:306`; the file format carries them).
+    - Open for Carson: set those constants and price-book lines. Reading the extra studio counts is a change for the studio-intake owner.
+18. **Remove leaves the photo files in S3 (production).**
+    - The server's role has no `s3:DeleteObject` (`infra/aws/iam.tf:34-36`, "No delete"), and the photo bucket is versioned (`infra/aws/storage.tf:55-65`). So Remove deletes every sample record, but its photo files stay in the bucket, unreferenced, and Remove reports them as not deleted.
+    - On local disk the files are deleted.
+    - Open for Carson: grant delete on the photos bucket with a noncurrent-version expiry (an infra PR), or accept the leftover files.
+19. **A real job at the sample's exact address would open the sample job (found 2026-12-15).**
+    - `POST /projects` reuses an existing property and its open project at the same normalized address (`server/projects.ts:307`, `:370`). So while the sample exists, a real lead typed as "409 Woodford St" would land in the sample job, and Remove would take it out.
+    - The house number does not exist in Missoula, so this is unlikely.
+    - Fix for a later lane: refuse a real create at a sample property's address with a sentence ("the sample job holds this address; remove it first").

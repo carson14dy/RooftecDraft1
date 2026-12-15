@@ -40,6 +40,9 @@ test("the Owner adds the sample job, sees it labelled everywhere, and removes it
   await expect(page.getByTestId("sample-note")).toHaveText(/^The sample job (was added|was already there)\.$/, { timeout: 120_000 });
   await expect(page.getByTestId("sample-steps")).toContainText("The job: added.");
   await expect(page.getByTestId("sample-steps")).toContainText("A second household contact: held back");
+  // The house's measurements and photos were added (not "waiting for the sample house files").
+  await expect(page.getByTestId("sample-steps")).toContainText("Measurements: added.");
+  await expect(page.getByTestId("sample-steps")).toContainText(/Photos: added \d+\./);
   const link = page.getByTestId("sample-job-link");
   await expect(link).toBeVisible();
   expect(Number((await link.innerText()).replace(/\D/g, ""))).toBeGreaterThanOrEqual(90001);

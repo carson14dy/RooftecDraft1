@@ -216,7 +216,8 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
   // The credit and the "as of" words are the one region's when the building has exactly one; else the City's, as before.
   const creditRegion = own ?? (regions?.length === 1 ? regions[0]! : null);
   const regionHasPermits = (regions ?? []).some((r) => permitsSourceOf(r) !== null);
-  const fallback = props.find((p) => (p.address_line ?? "").trim() !== "" && hasPermitSource({ city: p.city, state: p.state }, regionHasPermits));
+  // A sample property (migration 310) never lends its address to a real parcel's permits.
+  const fallback = props.find((p) => !p.sample && (p.address_line ?? "").trim() !== "" && hasPermitSource({ city: p.city, state: p.state }, regionHasPermits));
   const address = one ? ((one.address ?? "").trim() !== "" ? one.address : (fallback?.address_line ?? null)) : null;
 
   let rows: PermitDb[] = [];

@@ -48,8 +48,9 @@ Carson, 2026-12-15: "make sample data for everything for testing instead of me u
    - Copies already in a backup stay until that backup expires.
 6. **Job numbers.** Sample projects take numbers from a separate counter starting at 90001, so the real sequence has no gap after Remove.
 7. **Nothing leaves the app.**
-   - A database trigger refuses with RT409 `sample_no_send` (pgError turns it into a 409 with the words): inserting or advancing a `delivery`, creating a public link, a review request, a notice delivery, or any payment link for a sample project.
-   - The screens' send buttons are disabled for a sample job, with the reason.
+   - A database trigger refuses with RT409 `sample_no_send` (pgError turns it into a 409 with the words): a `delivery` that leaves draft (queued, handed or sent), a signed link, or a review request for a sample project.
+   - A delivery may be created and kept in draft (amended 2026-12-15 after the walk test: receipts and other drafts are records, not sends).
+   - The screens' send buttons answer a sample job with the reason.
 8. **Left out of totals.**
    - The CPA export, the reports' totals and the dashboard money totals leave sample projects out unless the Owner ticks "Include sample job". So does the Index CSV.
    - Lists (Index, pipeline, map) still show the sample job, with a **SAMPLE** label, so Carson can open it.

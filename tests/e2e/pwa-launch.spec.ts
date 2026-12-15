@@ -158,7 +158,11 @@ test("Crew phone with no signal opens the start URL on the crew page", async ({ 
 
 // Owner 7 (Carson, 2026-12-15): no cream screen on the Owner's launch. The server moves the Owner off /crew before any HTML.
 test("Owner's /crew document is a server redirect", async ({ browser, baseURL }) => {
-  const { ctx } = await phone(browser, baseURL, "owner", 8, false);
+  // The session moves to a context with no page, so the office layout's photos-waiting sync cannot clear the cookie set below.
+  const signed = await phone(browser, baseURL, "owner", 8, false);
+  const storageState = await signed.ctx.storageState();
+  await signed.ctx.close();
+  const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: client(12), storageState });
   const r = await ctx.request.get("/crew", { maxRedirects: 0 });
   expect(r.status()).toBe(302);
   expect(new URL(r.headers()["location"]!, baseURL).pathname).toBe("/");

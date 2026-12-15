@@ -1,6 +1,6 @@
 ## 2026-12-15: Owner 11, the old Measurements address redirects to the Measure tab
 
-Task record: [docs/tasks/owner11-no-sample-text.md](../tasks/owner11-no-sample-text.md). Branch `claude/owner11-measurements-redirect`.
+Task record: [docs/tasks/owner11-measurements-redirect.md](../tasks/owner11-no-sample-text.md). Branch `claude/owner11-measurements-redirect`.
 
 Carson, 2026-12-14: every screen reachable for the Owner, no dead ends to the old screens.
 
@@ -13,7 +13,7 @@ Carson, 2026-12-14: every screen reachable for the Owner, no dead ends to the ol
 - Carson, 2026-12-14: build with the recommended option; he may change it later. A plain temporary (302) redirect, with no "this page moved" notice, so a later change of address is not held in browsers' caches.
 
 ### Release freeze
-No pilot job is between Agreement and Closeout (no production deploy yet), so no freeze applies to this route change.
+CURRENT_STATE.md records no pilot job between Agreement and Closeout (the pilot window, C9, is still an open decision for Carson; CURRENT_STATE.md:465), so no freeze applies to this route change.
 
 ### Checks
 - `npx vitest run tests/unit/owner11-measurements-redirect.test.ts tests/unit/a51-inventory.test.ts tests/unit/not-found-page.test.ts tests/unit/shell-links.test.ts`: 4 files, 28 tests passed.

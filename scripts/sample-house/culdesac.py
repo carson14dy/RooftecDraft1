@@ -175,6 +175,7 @@ def make_materials():
         "cap": M("Ridge cap", (0.10, 0.095, 0.09), rough=0.9),
         "old_cap": M("Old ridge cap", (0.22, 0.21, 0.19), rough=0.95),
         "valley_metal": M("Valley metal", (0.13, 0.10, 0.08), rough=0.45, metal=0.5),
+        "rust": M("Rusted metal", (0.20, 0.10, 0.055), rough=0.85),
         "wood_fence": M("Fence boards", (0.38, 0.27, 0.17), rough=0.85),
         "chain_link": M("Chain link", (0.45, 0.46, 0.47), rough=0.5, metal=1.0),
         "lawn": bh.grass_material(),
@@ -395,13 +396,15 @@ def build_sample(coll, mats, roof_mat):
     m = dict(mats)
     m["shingle"] = roof_mat
     m["cap"] = mats["old_cap"]
-    roof = bh.build_roof(coll, roof_mat)
+    roof = bh.build_roof(coll, [roof_mat])
     measured = bh.measure_roof(roof)
     solid = roof.modifiers.new("Thickness", "SOLIDIFY")
     solid.thickness, solid.offset = 0.06, -1.0
     bh.build_house(coll, m)
-    bh.build_roof_trim(roof, measured[1], coll, m)
+    bh.build_roof_trim(measured[1], coll, m)
     bh.add_roof_items(coll, m)
+    bh.caps_and_valleys(roof, coll, mats["old_cap"], mats["valley_metal"])  # the old roof, as in the sample's "before" phase
+    bh.boots_and_flashing(coll, mats["rust"], mats["rust"])
     door = (bh.GXM, bh.GAR_FRONT)
     return roof, measured, {"door": door, "front_y": bh.GAR_FRONT, "W": bh.HOUSE_W, "D": bh.HOUSE_D, "fd": 23.0, "plate": bh.FLOOR_Z + bh.WALL_H}
 

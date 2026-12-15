@@ -401,10 +401,121 @@ def garage_door_material():
     return m
 
 
+def mnode(nt, operation, *args):
+    """A Math node fed by sockets or numbers; returns its output socket."""
+    n = nt.nodes.new("ShaderNodeMath")
+    n.operation = operation
+    for i, x in enumerate(args):
+        if isinstance(x, (int, float)):
+            n.inputs[i].default_value = x
+        else:
+            nt.links.new(x, n.inputs[i])
+    return n.outputs[0]
+
+
+def uv_xy(nt):
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(nt.nodes.new("ShaderNodeTexCoord").outputs["UV"], sep.inputs["Vector"])
+    return sep.outputs["X"], sep.outputs["Y"]
+
+
+def mix_rgb(nt, factor, a, b, blend="MIX"):
+    """A colour Mix node; `factor`, `a` and `b` are sockets or constants. Returns the colour output."""
+    n = nt.nodes.new("ShaderNodeMix")
+    n.data_type = "RGBA"
+    n.blend_type = blend
+    for name, kind, x in (("Factor", "VALUE", factor), ("A", "RGBA", a), ("B", "RGBA", b)):
+        sock = socket(n.inputs, name, kind)
+        if isinstance(x, (int, float)):
+            sock.default_value = x
+        elif isinstance(x, tuple):
+            sock.default_value = (*x, 1.0)
+        else:
+            nt.links.new(x, sock)
+    return socket(n.outputs, "Result", "RGBA")
+
+
+def add_wear(m):
+    """Old shingles: hail bruises (dark dots, about one per square metre) and patches of granule loss."""
+    nt = m.node_tree
+    b = principled(m)
+    src = b.inputs["Base Color"].links[0].from_socket
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    vor = nt.nodes.new("ShaderNodeTexVoronoi")
+    vor.inputs["Scale"].default_value = 1.0
+    nt.links.new(tc.outputs["UV"], vor.inputs["Vector"])
+    hail = mnode(nt, "LESS_THAN", vor.outputs["Distance"], 0.05)
+    loss = nt.nodes.new("ShaderNodeTexNoise")
+    loss.inputs["Scale"].default_value = 0.8
+    loss.inputs["Detail"].default_value = 4.0
+    nt.links.new(tc.outputs["UV"], loss.inputs["Vector"])
+    patch = nt.nodes.new("ShaderNodeMapRange")
+    patch.inputs["From Min"].default_value, patch.inputs["From Max"].default_value = 0.56, 0.66
+    nt.links.new(loss.outputs["Fac"], patch.inputs["Value"])
+    worn = mix_rgb(nt, mnode(nt, "MULTIPLY", patch.outputs["Result"], 0.75), src, (0.035, 0.033, 0.03))
+    bruised = mix_rgb(nt, hail, worn, (0.18, 0.18, 0.18), "MULTIPLY")
+    nt.links.new(bruised, b.inputs["Base Color"])
+    return m
+
+
+def deck_material():
+    """OSB roof deck: wood flakes and the 4 x 8 ft sheet seams."""
+    m = material("Roof deck (OSB)", (0.55, 0.42, 0.26), rough=0.85)
+    nt = m.node_tree
+    b = principled(m)
+    u, v = uv_xy(nt)
+    flakes = nt.nodes.new("ShaderNodeTexNoise")
+    flakes.inputs["Scale"].default_value = 45.0
+    flakes.inputs["Detail"].default_value = 3.0
+    nt.links.new(nt.nodes.new("ShaderNodeTexCoord").outputs["UV"], flakes.inputs["Vector"])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.36, 0.25, 0.13, 1)
+    ramp.color_ramp.elements[1].color = (0.68, 0.54, 0.34, 1)
+    nt.links.new(flakes.outputs["Fac"], ramp.inputs["Fac"])
+    seam_u = mnode(nt, "LESS_THAN", mnode(nt, "FRACT", mnode(nt, "DIVIDE", u, 8 * FT)), 0.0025)
+    seam_v = mnode(nt, "LESS_THAN", mnode(nt, "FRACT", mnode(nt, "DIVIDE", v, 4 * FT)), 0.005)
+    seam = mnode(nt, "MAXIMUM", seam_u, seam_v)
+    nt.links.new(mix_rgb(nt, seam, ramp.outputs["Color"], (0.10, 0.07, 0.04)), b.inputs["Base Color"])
+    return m
+
+
+def underlay_material():
+    """Ice and water shield on the first 3 ft up from each eave (dark), synthetic underlayment above it with lap lines."""
+    m = material("Underlayment", (0.70, 0.71, 0.70), rough=0.45)
+    nt = m.node_tree
+    b = principled(m)
+    _u, v = uv_xy(nt)
+    lap = mnode(nt, "LESS_THAN", mnode(nt, "FRACT", mnode(nt, "DIVIDE", v, 3 * FT)), 0.015)
+    synthetic = mix_rgb(nt, lap, (0.72, 0.73, 0.72), (0.30, 0.34, 0.42))
+    ice = mnode(nt, "LESS_THAN", v, 3 * FT)
+    nt.links.new(mix_rgb(nt, ice, synthetic, (0.035, 0.035, 0.04)), b.inputs["Base Color"])
+    nt.links.new(mix_rgb(nt, ice, (0.45, 0.45, 0.45), (0.7, 0.7, 0.7)), b.inputs["Roughness"])
+    return m
+
+
+def partial_material(color_a, color_b, done_up_to):
+    """New shingles from the eave up to `done_up_to` metres; bare synthetic underlayment above (work in progress)."""
+    m = shingle_material("Shingles going on", color_a, color_b)
+    nt = m.node_tree
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    shingles = principled(m)
+    bare = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bare.inputs["Base Color"].default_value = (0.72, 0.73, 0.72, 1)
+    bare.inputs["Roughness"].default_value = 0.45
+    _u, v = uv_xy(nt)
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(mnode(nt, "GREATER_THAN", v, done_up_to), mix.inputs[0])
+    nt.links.new(shingles.outputs[0], mix.inputs[1])
+    nt.links.new(bare.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    return m
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # The roof: one welded surface, one n-gon per plane (no thickness; that is added later, for the render only).
 # ---------------------------------------------------------------------------------------------------------------------
-def build_roof(coll, mat):
+def build_roof(coll, roof_mats):
+    """`roof_mats` fill the material slots in PHASE_ROOF order; every plane starts on slot 0 (the new shingles)."""
     keys, verts, faces, plane_ids = {}, [], [], []
     for idx, (_pid, _name, zfn, outline) in enumerate(ROOF_PLANES):
         pts = list(outline)
@@ -424,11 +535,13 @@ def build_roof(coll, mat):
             face.append(i)
         faces.append(face)
         plane_ids.append(idx)
-    obj = mesh_obj("Roof", verts, faces, coll, mat)
+    obj = mesh_obj("Roof", verts, faces, coll, roof_mats[0])
+    for m in roof_mats[1:]:
+        obj.data.materials.append(m)
     attr = obj.data.attributes.new("plane", "INT", "FACE")
     for i, v in enumerate(plane_ids):
         attr.data[i].value = v
-    # Shingle courses: u along the eave, v up the slope, in metres.
+    # Shingle courses: u along the eave, v up the slope from the plane's eave (v = 0 at the eave), in metres.
     uv = obj.data.uv_layers.new(name="UVMap")
     for poly in obj.data.polygons:
         n = poly.normal
@@ -437,9 +550,10 @@ def build_roof(coll, mat):
         up = n.cross(along).normalized()
         if up.z < 0:
             up = -up
-        for li in poly.loop_indices:
-            co = obj.data.vertices[obj.data.loops[li].vertex_index].co
-            uv.data[li].uv = (co.dot(along), co.dot(up))
+        cos = [obj.data.vertices[obj.data.loops[li].vertex_index].co for li in poly.loop_indices]
+        v0 = min(co.dot(up) for co in cos)
+        for li, co in zip(poly.loop_indices, cos):
+            uv.data[li].uv = (co.dot(along), co.dot(up) - v0)
     return obj
 
 
@@ -645,28 +759,49 @@ def folded(name, a, b, sides, half_width, lift, coll, mat, thickness):
     return obj
 
 
-def build_roof_trim(roof, roof_edges, coll, mats):
-    """Ridge and hip caps, valley metal, fascia, gutters and downspouts, placed on the measured roof lines."""
-    up = Vector((0, 0, 1))
+def caps_and_valleys(roof, coll, cap_mat, valley_mat, valley_half=0.22, ridge_vent_mat=None):
+    """Ridge and hip caps and valley lining on the measured roof lines. With `ridge_vent_mat`, the main ridge gets a ridge vent."""
     for kind, a, b, sides in folded_strips(roof, ("ridge", "hip", "valley")):
         if kind == "valley":
             lo, hi = (a, b) if a.z < b.z else (b, a)
             hi = hi - (hi - lo).normalized() * 0.45  # stop short of the garage ridge, where the two valleys meet
-            folded("Valley metal", lo, hi, sides, 0.22, 0.004, coll, mats["valley_metal"], 0.002)
+            folded("Valley lining", lo, hi, sides, valley_half, 0.004, coll, valley_mat, 0.002)
+        elif kind == "ridge" and ridge_vent_mat is not None and abs(a.z - Z_RIDGE * FT) < 0.01:
+            folded("Ridge vent", a, b, sides, 0.21, 0.055, coll, ridge_vent_mat, 0.03)
         else:
-            folded("Ridge cap" if kind == "ridge" else "Hip cap", a, b, sides, 0.17, 0.025, coll, mats["cap"], 0.02)
+            folded("Ridge cap" if kind == "ridge" else "Hip cap", a, b, sides, 0.17, 0.025, coll, cap_mat, 0.02)
+
+
+def drip_edge(roof_edges, coll, mat):
+    """Metal drip edge along every eave and rake."""
+    up = Vector((0, 0, 1))
+    for e in roof_edges:
+        if e["kind"] not in ("eave", "rake"):
+            continue
+        a, b = Vector(e["from"]), Vector(e["to"])
+        out = eave_out(a, b) if e["kind"] == "eave" else Vector((0, -1, 0))
+        beam("Drip edge", a + out * 0.012 - up * 0.02, b + out * 0.012 - up * 0.02, 0.012, 0.06, up, coll, mat)
+
+
+def eave_out(a, b):
+    """The level direction away from the roof at an eave a-b."""
+    d = (b - a).normalized()
+    out = Vector((d.y, -d.x, 0))
+    probe = ((a + b) / 2 + out * 0.5) / FT  # half a metre to one side, in feet: under the roof or not?
+    under = (X0 < probe.x < X1 and Y0 < probe.y < Y1) or (GX0 < probe.x < GX1 and GY0 < probe.y < Y0)
+    return -out if under else out
+
+
+def build_roof_trim(roof_edges, coll, mats):
+    """Fascia, gutters and downspouts, placed on the measured roof lines (the same in every phase)."""
+    up = Vector((0, 0, 1))
     for e in roof_edges:
         a, b = Vector(e["from"]), Vector(e["to"])
         if e["kind"] == "rake":
             out = Vector((0, -1, 0))  # the only rakes are on the garage front gable
             beam("Rake fascia", a + out * 0.03 - up * 0.1, b + out * 0.03 - up * 0.1, 0.03, 0.2, up, coll, mats["trim"])
         elif e["kind"] == "eave":
-            d = (b - a).normalized()
-            out = Vector((d.y, -d.x, 0))
-            probe = ((a + b) / 2 + out * 0.5) / FT  # half a metre to one side, in feet: under the roof or not?
-            under = (X0 < probe.x < X1 and Y0 < probe.y < Y1) or (GX0 < probe.x < GX1 and GY0 < probe.y < Y0)
-            if under:
-                out = -out
+            out = eave_out(a, b)
             beam("Fascia", a + out * 0.015 - up * 0.1, b + out * 0.015 - up * 0.1, 0.03, 0.2, up, coll, mats["trim"])
             beam("Gutter", a + out * 0.09 - up * 0.1, b + out * 0.09 - up * 0.1, 0.13, 0.12, up, coll, mats["gutter"])
             beam("Gutter channel", a + out * 0.09 - up * 0.039, b + out * 0.09 - up * 0.039, 0.10, 0.001, up, coll, mats["pipe"])
@@ -680,22 +815,106 @@ def build_roof_trim(roof, roof_edges, coll, mats):
         beam("Downspout elbow", Vector((foot.x, foot.y, z_top)), Vector((corner.x, corner.y, z_top + 0.05)), 0.08, 0.08, up, coll, mats["gutter"])
 
 
-def add_roof_items(coll, mats):
-    """Plumbing vents, box vents and a wood-stove flue on the back (north) plane."""
-    def on_back(x, y):
-        return P(x, y, main_back(x, y))
+PIPES = ((18.0, 21.0), (36.0, 22.0))  # plumbing vents on the back plane, feet
+BOX_VENTS = ((24.0, 24.0), (30.0, 24.0))
+FLUE = (10.0, 19.0)
+BACK_TILT = Matrix.Rotation(-math.atan(SM), 3, "X")  # lies flat on the back (north) plane
+FRONT_TILT = Matrix.Rotation(math.atan(SM), 3, "X")  # lies flat on the main front (south) plane
 
-    for x, y in ((18.0, 21.0), (36.0, 22.0)):
-        base = on_back(x, y)
-        cylinder("Plumbing vent", base - Vector((0, 0, 0.1)), 0.045, 0.45, coll, mats["pipe"])
-        box("Vent boot", base + Vector((0, 0, 0.01)), (0.32, 0.32, 0.03), coll, mats["boot"], Matrix.Rotation(-math.atan(SM), 3, "X"))
-    for x in (24.0, 30.0):
-        base = on_back(x, 24.0)
-        box("Box vent", base + Vector((0, 0, 0.09)), (0.45, 0.45, 0.18), coll, mats["boot"], Matrix.Rotation(-math.atan(SM), 3, "X"))
-    flue = on_back(10.0, 19.0)
+
+def on_back(x, y, lift=0.0):
+    return P(x, y, main_back(x, y)) + Vector((0, 0, lift))
+
+
+def on_front(x, y, lift=0.0):
+    return P(x, y, main_front(x, y)) + Vector((0, 0, lift))
+
+
+def add_roof_items(coll, mats):
+    """The plumbing vent pipes and the wood-stove flue on the back (north) plane (the same in every phase)."""
+    for x, y in PIPES:
+        cylinder("Plumbing vent", on_back(x, y) - Vector((0, 0, 0.1)), 0.045, 0.45, coll, mats["pipe"])
+    flue = on_back(*FLUE)
     cylinder("Stove flue", flue - Vector((0, 0, 0.1)), 0.10, 1.2, coll, mats["flue"])
     cylinder("Flue cap", flue + Vector((0, 0, 1.06)), 0.18, 0.12, coll, mats["flue"])  # sits on the pipe top (1.10)
-    box("Flue flashing", flue + Vector((0, 0, 0.01)), (0.6, 0.6, 0.03), coll, mats["boot"], Matrix.Rotation(-math.atan(SM), 3, "X"))
+
+
+def boots_and_flashing(coll, boot_mat, box_vent_mat=None):
+    """Pipe boots and flue flashing; box vents only on the old roof (the new one has a ridge vent instead)."""
+    for x, y in PIPES:
+        box("Vent boot", on_back(x, y, 0.01), (0.32, 0.32, 0.03), coll, boot_mat, BACK_TILT)
+    box("Flue flashing", on_back(*FLUE, 0.01), (0.6, 0.6, 0.03), coll, boot_mat, BACK_TILT)
+    if box_vent_mat is not None:
+        for x, y in BOX_VENTS:
+            box("Box vent", on_back(x, y, 0.09), (0.45, 0.45, 0.18), coll, box_vent_mat, BACK_TILT)
+
+
+# Damage on the old roof, in feet: missing shingles (felt showing) and creased tabs on the main front plane.
+MISSING = ((8.0, 4.0), (10.5, 3.2), (34.0, 21.5))
+CREASED = ((12.0, 6.0), (13.5, 5.5))
+LIFTED_CAP_X = 22.0
+DENT_X = 4.0  # along the front gutter, west of the porch
+
+
+def build_phase_before(roof, coll, mats):
+    caps_and_valleys(roof, coll, mats["old_cap"], mats["old_valley"])
+    boots_and_flashing(coll, mats["rust"], mats["rust"])
+    for i, (x, y) in enumerate(MISSING):
+        tilt, at = (FRONT_TILT, on_front) if y < YM else (BACK_TILT, on_back)
+        box(f"Missing shingle {i + 1}", at(x, y, 0.004), (0.92, 0.29, 0.004), coll, mats["felt"], tilt)
+    for i, (x, y) in enumerate(CREASED):
+        lift = Matrix.Rotation(math.atan(SM) + math.radians(14), 3, "X")
+        box(f"Creased tab {i + 1}", on_front(x, y, 0.03), (0.33, 0.15, 0.008), coll, mats["old_tab"], lift)
+    # A ridge cap piece blown loose: lifted 25 degrees at its downwind end.
+    a = P(LIFTED_CAP_X, YM, Z_RIDGE) + Vector((0, 0, 0.05))
+    box("Lifted ridge cap", a, (0.33, 0.34, 0.02), coll, mats["old_cap"], Matrix.Rotation(math.radians(25), 3, "Y"))
+    # A dent in the front gutter: a pushed-in, darker crease on its face.
+    face = P(DENT_X, Y0, Z_EAVE) + Vector((0, -0.14, -0.1))
+    box("Gutter dent", face, (0.55, 0.03, 0.1), coll, mats["dent"], Matrix.Rotation(math.radians(16), 3, "Z"))
+
+
+def build_phase_during(roof, edges, coll, mats):
+    """Tear-off and dry-in: deck, ice and water, underlayment, new drip edge, a dumpster and yard protection."""
+    for kind, a, b, sides in folded_strips(roof, ("valley",)):
+        folded("Valley ice and water", a, b, sides, 0.46, 0.003, coll, mats["ice"], 0.001)
+    drip_edge(edges, coll, mats["drip"])
+    # Two replaced deck sheets on the torn-off back plane (fresh OSB), 4 x 8 ft each.
+    for i, (x, y) in enumerate(((20.0, 24.0), (32.0, 20.0))):
+        box(f"New deck sheet {i + 1}", on_back(x, y, 0.004), (8 * FT, 4 * FT, 0.004), coll, mats["new_osb"], BACK_TILT)
+    # Shingle bundles staged near the main ridge.
+    for i, x in enumerate((17.0, 19.0, 21.0, 23.0)):
+        box(f"Shingle bundle {i + 1}", on_front(x, 12.0, 0.06), (1.0, 0.33, 0.1), coll, mats["bundle"], FRONT_TILT)
+    # A 20-yard roll-off dumpster in the driveway, on boards, with the tear-off inside.
+    dx, dy, L, Wd, H, t = GXM * FT, -34.0 * FT, 6.1, 2.44, 1.37, 0.06
+    for name, c, size in (("Dumpster floor", (dx, dy, 0.12), (Wd, L, 0.08)),
+                          ("Dumpster side", (dx - Wd / 2, dy, H / 2 + 0.1), (t, L, H)), ("Dumpster side", (dx + Wd / 2, dy, H / 2 + 0.1), (t, L, H)),
+                          ("Dumpster end", (dx, dy - L / 2, H / 2 + 0.1), (Wd, t, H)), ("Dumpster end", (dx, dy + L / 2, H / 2 + 0.1), (Wd, t, H))):
+        box(name, c, size, coll, mats["dumpster"])
+    box("Tear-off", (dx, dy, 0.85), (Wd - 0.1, L - 0.1, 1.2), coll, mats["felt"])
+    rnd = random.Random(11)
+    for i in range(40):
+        p = Vector((dx + rnd.uniform(-1.0, 1.0), dy + rnd.uniform(-2.8, 2.8), 1.47 + rnd.uniform(0, 0.12)))
+        rot = Matrix.Rotation(rnd.uniform(-0.5, 0.5), 3, "X") @ Matrix.Rotation(rnd.uniform(0, 3.1), 3, "Z")
+        box(f"Old shingle {i + 1}", p, (0.9, 0.3, 0.01), coll, mats["old_tab"] if i % 3 else mats["felt"], rot)
+    for i, off in enumerate((-1.6, 1.6)):
+        box(f"Driveway board {i + 1}", (dx, dy + off, 0.06), (2.9, 1.2, 0.02), coll, mats["new_osb"])
+    # Tarps over the shrubs and along the front foundation; a ladder at the front-west corner.
+    for i, x in enumerate((2.5, 8.5, 18.0)):
+        box(f"Shrub tarp {i + 1}", (x * FT, -0.8, 0.45), (1.6, 1.25, 0.9), coll, mats["tarp"])
+    box("Ground tarp", (13.5 * FT, -1.9, 0.015), (27 * FT, 1.6, 0.01), coll, mats["tarp"])
+    lx, top = 1.2, Z_EAVE * FT + 0.9
+    for side in (-0.22, 0.22):
+        beam("Ladder rail", Vector((lx + side, -2.0, 0)), Vector((lx + side, Y0 * FT - 0.18, top)), 0.03, 0.07, Vector((0, 1, 0)), coll, mats["ladder"])
+    for r in range(1, 12):
+        t = r / 12
+        y, z = -2.0 + (Y0 * FT - 0.18 + 2.0) * t, top * t
+        beam("Ladder rung", Vector((lx - 0.22, y, z)), Vector((lx + 0.22, y, z)), 0.03, 0.03, Vector((0, 0, 1)), coll, mats["ladder"])
+
+
+def build_phase_after(roof, edges, coll, mats):
+    caps_and_valleys(roof, coll, mats["cap"], mats["valley_metal"], ridge_vent_mat=mats["ridge_vent"])
+    drip_edge(edges, coll, mats["drip"])
+    boots_and_flashing(coll, mats["boot"])
 
 
 def build_site(coll, mats):
@@ -711,7 +930,7 @@ def build_site(coll, mats):
     box("Boulevard", (27 * FT, -52 * FT, 0.01), (300, 7 * FT, 0.03), coll, mats["lawn"])
     box("Street", (27 * FT, -72 * FT, 0.0), (300, 34 * FT, 0.04), coll, mats["asphalt"])
     # Conifers (ponderosa pine and Douglas fir shapes) around the yard, clear of the camera lines.
-    spots = [(-38, 2, 60), (-34, 46, 70), (-10, 74, 52), (104, 72, 66), (80, -8, 48), (98, 8, 40), (-46, 22, 44), (22, 84, 74), (118, 40, 58)]
+    spots = [(-40, -24, 60), (-34, 46, 70), (-10, 74, 52), (104, 72, 66), (84, -34, 48), (112, 4, 40), (-46, 22, 44), (22, 84, 74), (118, 40, 58)]
     for i, (x, y, h) in enumerate(spots):
         x, y, h = x * FT, y * FT, h * FT * (1 + 0.15 * (random.random() - 0.5))  # heights in feet
         cylinder(f"Trunk {i + 1}", (x, y, 0), 0.04 * h ** 0.8, h * 0.3, coll, mats["bark"], segments=8)
@@ -749,6 +968,196 @@ def build_site(coll, mats):
     mtn = mesh_obj("Mountains", verts, faces, coll, mats["mountains"])
     for poly in mtn.data.polygons:
         poly.use_smooth = True
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Phases of the roof replacement, and the shots the app's photo steps ask for (packages/domain/src/photos.ts,
+# packages/domain/src/inspection.ts, docs/spec/photo-contract.md 7 and 7a)
+# ---------------------------------------------------------------------------------------------------------------------
+PHASES = ("before", "during", "after")
+ROOF_SLOTS = ("new", "old", "deck", "underlay", "partial")  # the roof's material slots, in build_roof order
+PHASE_ROOF = {
+    "before": lambda pid: "old",
+    "during": lambda pid: {"main-back": "deck", "main-front": "partial"}.get(pid, "underlay"),
+    "after": lambda pid: "new",
+}
+CAPTURE_DAY = {"before": 0, "during": 1, "after": 2}  # days after the first visit, for a sample job's capture times
+
+
+def apply_phase(phase, roof, colls):
+    for name, c in colls.items():
+        c.hide_render = name != phase
+    layer = roof.data.attributes["plane"]
+    for poly in roof.data.polygons:
+        pid = ROOF_PLANES[layer.data[poly.index].value][0]
+        poly.material_index = ROOF_SLOTS.index(PHASE_ROOF[phase](pid))
+
+
+def house_centre():
+    return Vector((HOUSE_W / 2 * FT, (HOUSE_D + GAR_FRONT) / 2 * FT, 2.6))
+
+
+def cam_spec(loc, target, lens=28.0, ortho=None):
+    return {"loc": Vector(loc), "target": Vector(target), "lens": lens, "ortho": ortho}
+
+
+def base_cams():
+    """The eight base views (the finished house), by file name."""
+    c = house_centre()
+    sh = on_back(30.0, 21.0)
+    vm = P(GX0, Y0, Z_EAVE).lerp(P(GXM, GY_MEET, Z_GRIDGE), 0.55)
+    pv = on_back(18.0, 21.0)
+    ge = P(GX0, GAR_FRONT + 2.0, Z_EAVE)
+    hp = P(X0 + HW, YM, Z_RIDGE)  # the west ridge end, away from where the garage valleys meet
+    mid = ((X0 + X1) / 2 * FT, (GY0 + Y1) / 2 * FT)
+    return {
+        "front-3q": (cam_spec((-5.0, -17.0, 1.7), c + Vector((-0.5, 0, 0.9)), 24), (1280, 853)),
+        "rear-3q": (cam_spec((25.0, 21.0, 1.8), c + Vector((0.5, 2.5, 1.0)), 24), (1280, 853)),
+        "top-down": (cam_spec((*mid, 60.0), (*mid, 0), ortho=19.5), (1024, 1024)),
+        "closeup-shingles": (cam_spec(sh + Vector((0.4, -0.9, 1.1)), sh + Vector((0, 0.5, 0))), (1024, 768)),
+        "closeup-valley": (cam_spec(vm + Vector((-2.2, -2.0, 1.6)), vm + Vector((0.2, 0.2, -0.3))), (1024, 768)),
+        "closeup-vent": (cam_spec(pv + Vector((0.9, -0.9, 0.9)), pv + Vector((0, 0, 0.2)), 30), (1024, 768)),
+        "closeup-gutter": (cam_spec(ge + Vector((-1.6, -2.4, 0.15)), ge + Vector((0, 1.5, -0.1)), 26), (1024, 768)),
+        "closeup-hip-ridge": (cam_spec(hp + Vector((-1.8, -2.6, 1.3)), hp + Vector((0.4, 0, -0.2))), (1024, 768)),
+    }
+
+
+# The base views as photos of the finished job (phase "after"): shot, §7a group, description.
+BASE_SHOTS = {
+    "front-3q": ("walk-around-front", "side:front", "Final walk-around: the front and the garage, clean yard"),
+    "rear-3q": ("walk-around-back", "side:back", "Final walk-around: the back and the deck"),
+    "top-down": ("drone-straight-down", "drone:straight-down", "Straight down over the whole finished roof"),
+    "closeup-shingles": ("shingles-closeup", "roof-section:main-back", "New laminated shingles and box-vent-free back slope"),
+    "closeup-valley": ("valley", "accessory:valley-west", "New open metal valley where the garage roof meets the main roof"),
+    "closeup-vent": ("pipe-boot", "accessory:plumbing-vent-1", "New pipe boot on a plumbing vent"),
+    "closeup-gutter": ("gutter-drip-edge", "accessory:gutter-garage", "Drip edge, fascia and gutter at the garage front corner"),
+    "closeup-hip-ridge": ("hip-and-ridge-caps", "accessory:ridge", "Hip and ridge caps where the west hips meet the ridge, with the stove flue"),
+}
+
+
+def elevation_cams():
+    return {
+        "front": cam_spec((8.2, -27.0, 1.7), (8.2, 0.0, 3.0), 28),
+        "back": cam_spec((8.2, 21.5, 1.7), (8.2, 4.0, 3.0), 20),
+        "left": cam_spec((-10.3, 1.5, 1.7), (0.0, 1.5, 2.8), 20),
+        "right": cam_spec((28.0, 1.0, 1.7), (16.0, 1.0, 2.8), 22),
+    }
+
+
+def drone_angle_cams():
+    c = house_centre()
+    return {side: cam_spec(c + Vector((dx, dy, 0)) * 20 + Vector((0, 0, 21)), c + Vector((0, 0, 1.0)), 30)
+            for side, dx, dy in (("front", 0, -1), ("back", 0, 1), ("left", -1, 0), ("right", 1, 0))}
+
+
+def plane_cams(roof):
+    layer = roof.data.attributes["plane"]
+    cams = {}
+    for poly in roof.data.polygons:
+        pid = ROOF_PLANES[layer.data[poly.index].value][0]
+        c = roof.matrix_world @ poly.center
+        cams[pid] = cam_spec(c + poly.normal * 12.0, c, 24)
+    return cams
+
+
+def shot(phase, name, stage, group, desc, spec, res=(1024, 683), line=None, finding=None):
+    return {"phase": phase, "shot": name, "stage": stage, "group": group, "inspectionLine": line, "finding": finding,
+            "description": desc, "spec": spec, "res": res, "file": f"renders/{phase}/{name}.jpg"}
+
+
+def phase_shots(phase, roof):
+    """Every shot for one phase. Stages are the app's upload stages; groups are photo-contract 7a's sections."""
+    shots = []
+    sides, drones, planes, base = elevation_cams(), drone_angle_cams(), plane_cams(roof), base_cams()
+    names = {pid: name for pid, name, _f, _o in ROOF_PLANES}
+    close = (960, 720)
+    if phase in ("before", "after"):
+        stage = "before_work" if phase == "before" else "finished_cleanup"
+        word = "Before work" if phase == "before" else "Finished"
+        for side, spec in sides.items():
+            shots.append(shot(phase, f"side-{side}", stage, f"side:{side}", f"{word}: the {side} of the house", spec))
+        for side, spec in drones.items():
+            shots.append(shot(phase, f"drone-angle-{side}", stage, "drone:angle", f"{word}: about 45 degrees over the {side} of the house", spec))
+        for pid, spec in planes.items():
+            st = "inspection" if phase == "before" else stage
+            shots.append(shot(phase, f"plane-{pid}", st, f"roof-section:{pid}", f"{word}: {names[pid]}, from above", spec))
+    if phase == "before":
+        top, _ = base["top-down"]
+        shots.append(shot(phase, "drone-straight-down", "before_work", "drone:straight-down", "The old roof, straight down", top, (1024, 1024)))
+        dmg = "pre_existing_damage"
+        def near(target, off, lens=28):
+            return cam_spec(target + Vector(off), target, lens)
+        shots += [
+            shot(phase, "hail-bruises", "inspection", "roof-section:main-back", "Hail bruises and granule loss on the back slope",
+                 base["closeup-shingles"][0], close, finding=dmg),
+            shot(phase, "missing-shingles", "inspection", "roof-section:main-front", "Wind-blown missing shingles, felt showing",
+                 near(on_front(8.6, 4.3), (0.4, -1.4, 1.3)), close, finding=dmg),
+            shot(phase, "creased-tabs", "inspection", "roof-section:main-front", "Creased and lifted shingle tabs",
+                 near(on_front(12.7, 5.8), (0.4, -1.3, 1.1)), close, finding=dmg),
+            shot(phase, "lifted-ridge-cap", "inspection", "accessory:ridge", "A ridge cap lifted by wind",
+                 near(P(LIFTED_CAP_X, YM, Z_RIDGE), (1.2, -1.8, 0.9)), close, finding=dmg),
+            shot(phase, "box-vent-rust", "inspection", "accessory:box-vent-1", "Rusted box vent",
+                 near(on_back(*BOX_VENTS[0]), (0.7, 1.4, 1.4)), close, line="ventilation", finding=dmg),
+            shot(phase, "pipe-boot-worn", "inspection", "accessory:plumbing-vent-1", "Worn, rusted pipe flashing",
+                 base["closeup-vent"][0], close, line="flashing"),
+            shot(phase, "valley-worn", "inspection", "accessory:valley-west", "The worn valley where the garage meets the main roof",
+                 base["closeup-valley"][0], close, line="flashing"),
+            shot(phase, "gutter-dent", "inspection", "accessory:gutter-front", "A dent in the front gutter",
+                 near(P(DENT_X, Y0, Z_EAVE) + Vector((0, -0.14, -0.1)), (0.9, -2.0, 0.4), 30), close, line="gutters", finding=dmg),
+            shot(phase, "access-driveway", "inspection", None, "Access: the driveway and the street side for the dumpster",
+                 base["front-3q"][0], line="access"),
+        ]
+    if phase == "during":
+        top, _ = base["top-down"]
+        eave_pt = P(GX0 + 2.0, -10.0, gar_west(GX0 + 2.0, -10.0))
+        shots += [
+            shot(phase, "drone-straight-down", "decking_repairs", "drone:straight-down",
+                 "Tear-off: the deck exposed on the back slope, the rest dried in", top, (1024, 1024)),
+            shot(phase, "walk-around-front", "decking_repairs", "side:front", "Work in progress from the street", base["front-3q"][0]),
+            shot(phase, "dumpster-yard-protection", "decking_repairs", None, "The dumpster on boards in the drive, tarps over the shrubs and lawn",
+                 cam_spec((-2.0, -17.0, 2.4), (8.0, -5.0, 1.2), 24), line="access"),
+            shot(phase, "plane-main-back", "decking_repairs", "roof-section:main-back", "The back slope torn off to the deck",
+                 planes["main-back"]),
+            shot(phase, "deck-replaced-sheets", "decking_repairs", "roof-section:main-back", "Two rotted deck sheets replaced with new OSB",
+                 cam_spec(on_back(20.0, 24.0) + Vector((0.5, 2.6, 2.6)), on_back(20.0, 24.0), 24), close, line="decking"),
+            shot(phase, "ice-water-eave", "underlayment_flashing", "accessory:eaves", "Ice and water shield 3 ft up from the eave, drip edge on",
+                 cam_spec(eave_pt + Vector((-2.0, -0.6, 1.4)), eave_pt, 26), close, line="flashing"),
+            shot(phase, "valley-ice-water", "underlayment_flashing", "accessory:valley-west", "Ice and water shield down the valley",
+                 base["closeup-valley"][0], close, line="flashing"),
+            shot(phase, "drip-edge", "underlayment_flashing", "accessory:drip-edge", "New drip edge at the eave and rake",
+                 base["closeup-gutter"][0], close, line="flashing"),
+            shot(phase, "plane-main-west", "underlayment_flashing", "roof-section:main-west", "Synthetic underlayment on the west hip",
+                 planes["main-west"]),
+            shot(phase, "plane-main-front", "underlayment_flashing", "roof-section:main-front", "Starter and the first courses of new shingles going on",
+                 planes["main-front"]),
+        ]
+    if phase == "after":
+        rv = P(27.0, YM, Z_RIDGE)
+        shots.append(shot(phase, "ridge-vent", "finished_cleanup", "accessory:ridge", "The new ridge vent on the main ridge",
+                          cam_spec(rv + Vector((1.0, -2.2, 1.2)), rv, 28), close))
+    return shots
+
+
+def write_manifest(out, roof):
+    photos = []
+    for phase in PHASES:
+        for sh in phase_shots(phase, roof):
+            photos.append({k: sh[k] for k in ("phase", "shot", "stage", "group", "inspectionLine", "finding", "description", "file")}
+                          | {"width": sh["res"][0], "height": sh["res"][1], "captureDay": CAPTURE_DAY[phase]})
+    for name, (spec, res) in base_cams().items():
+        sname, group, desc = BASE_SHOTS[name]
+        photos.append({"phase": "after", "shot": sname, "stage": "finished_cleanup", "group": group, "inspectionLine": None, "finding": None,
+                       "description": desc, "file": f"renders/{name}.jpg", "width": res[0], "height": res[1], "captureDay": CAPTURE_DAY["after"]})
+    manifest = {
+        "synthetic": True,
+        "note": "Synthetic sample house, not a real property. Rendered photos for a sample roof replacement; stage keys are the app's "
+                "upload stages (packages/domain/src/photos.ts), groups follow docs/spec/photo-contract.md 7a, inspectionLine and finding "
+                "are packages/domain/src/inspection.ts keys. captureDay is days after the first visit.",
+        "photos": photos,
+    }
+    with open(os.path.join(out, "renders", "manifest.json"), "w") as fh:
+        json.dump(manifest, fh, indent=1)
+        fh.write("\n")
 
 
 def setup_world_and_render(samples):
@@ -798,11 +1207,13 @@ def setup_world_and_render(samples):
         pass
 
 
-def render(name, cam, out, res, only):
+def render(name, spec, out, res, only, quality=82):
     if only and name != only:
         return
     scene = bpy.context.scene
+    cam = camera(name, spec["loc"], spec["target"], spec["lens"], spec["ortho"])
     scene.camera = cam
+    scene.render.image_settings.quality = quality
     scene.render.resolution_x, scene.render.resolution_y = res
     scene.render.resolution_percentage = 100
     scene.render.filepath = os.path.join(out, "renders", name + ".jpg")
@@ -815,7 +1226,7 @@ def point_on(zfn, x, y, lift=0.0):
     return P(x, y, zfn(x, y)) + Vector((0, 0, lift))
 
 
-def export_glb(out, house_coll, roof):
+def export_glb(out, colls, roof):
     """The house alone (no site, trees or mountains), with plain colours, no textures and a zero-thickness roof."""
     roof.modifiers.clear()
     for m in bpy.data.materials:
@@ -828,8 +1239,9 @@ def export_glb(out, house_coll, roof):
         for link in list(b.inputs["Normal"].links):
             m.node_tree.links.remove(link)
     bpy.ops.object.select_all(action="DESELECT")
-    for o in house_coll.all_objects:
-        o.select_set(True)
+    for c in colls:
+        for o in c.all_objects:
+            o.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=os.path.join(out, "sample-house.glb"),
         export_format="GLB",
@@ -850,6 +1262,7 @@ def main():
     ap.add_argument("--samples", type=int, default=48)
     ap.add_argument("--skip-render", action="store_true")
     ap.add_argument("--only")
+    ap.add_argument("--views", choices=("all", "base", "phases"), default="all")
     args = ap.parse_args(argv)
     out = os.path.abspath(args.out)
     os.makedirs(os.path.join(out, "renders"), exist_ok=True)
@@ -857,10 +1270,29 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     house = collection("House")
     site = collection("Site")
+    new_a, new_b = (0.075, 0.068, 0.062), (0.16, 0.145, 0.125)  # weathered-wood laminate
     mats = {
-        "shingle": shingle_material("Shingles", (0.075, 0.068, 0.062), (0.16, 0.145, 0.125)),  # weathered-wood laminate
+        "shingle": shingle_material("Shingles", new_a, new_b),
+        "old_shingle": add_wear(shingle_material("Old shingles", (0.15, 0.14, 0.13), (0.27, 0.25, 0.22))),
+        "deck_osb": deck_material(),
+        "underlay": underlay_material(),
+        "partial": partial_material(new_a, new_b, 2.6),
         "cap": material("Ridge cap", (0.10, 0.095, 0.09), rough=0.9),
+        "ridge_vent": material("Ridge vent", (0.08, 0.075, 0.07), rough=0.85),
+        "old_cap": material("Old ridge cap", (0.22, 0.21, 0.19), rough=0.95),
         "valley_metal": material("Valley metal", (0.13, 0.10, 0.08), rough=0.45, metal=0.5),
+        "old_valley": material("Old valley metal", (0.30, 0.20, 0.12), rough=0.8, metal=0.3),
+        "rust": material("Rusted metal", (0.20, 0.10, 0.055), rough=0.85),
+        "felt": material("Old felt", (0.025, 0.025, 0.028), rough=0.9),
+        "old_tab": material("Old shingle tab", (0.20, 0.19, 0.17), rough=0.95),
+        "dent": material("Gutter dent", (0.16, 0.16, 0.15), rough=0.6),
+        "ice": material("Ice and water shield", (0.035, 0.035, 0.04), rough=0.6),
+        "drip": material("Drip edge", (0.85, 0.85, 0.82), rough=0.35, metal=0.3),
+        "new_osb": material("New OSB", (0.74, 0.60, 0.38), rough=0.8),
+        "bundle": material("Shingle bundle wrap", (0.55, 0.56, 0.58), rough=0.4),
+        "dumpster": material("Dumpster steel", (0.06, 0.20, 0.26), rough=0.6),
+        "tarp": material("Blue tarp", (0.04, 0.16, 0.50), rough=0.5),
+        "ladder": material("Ladder aluminium", (0.75, 0.76, 0.78), rough=0.3, metal=1.0),
         "siding": siding_material("Siding", (0.42, 0.47, 0.40)),  # sage green lap siding
         "trim": material("Trim", (0.85, 0.84, 0.80), rough=0.5),
         "foundation": material("Concrete", (0.50, 0.49, 0.46), rough=0.9),
@@ -881,7 +1313,7 @@ def main():
         "mountains": mountain_material(),
     }
 
-    roof = build_roof(house, mats["shingle"])
+    roof = build_roof(house, [mats[k] for k in ("shingle", "old_shingle", "deck_osb", "underlay", "partial")])
     planes, edges, totals, area = measure_roof(roof)
     project = write_measurements(out, planes, edges, totals, area)
     print("sample-house: measured", json.dumps(project["measured"]), "waste", project["waste"]["pct"], "pitches", project["measure"]["gauges"], flush=True)
@@ -890,34 +1322,32 @@ def main():
     solid.thickness = 0.06
     solid.offset = -1.0
     build_house(house, mats)
-    build_roof_trim(roof, edges, house, mats)
+    build_roof_trim(edges, house, mats)
     add_roof_items(house, mats)
+    phases = {p: collection("Phase " + p) for p in PHASES}
+    build_phase_before(roof, phases["before"], mats)
+    build_phase_during(roof, edges, phases["during"], mats)
+    build_phase_after(roof, edges, phases["after"], mats)
 
     if not args.skip_render:
         build_site(site, mats)
         setup_world_and_render(args.samples)
-        c = Vector((HOUSE_W / 2 * FT, (HOUSE_D + GAR_FRONT) / 2 * FT, 2.6))
-        views = [
-            ("front-3q", camera("Front 3/4", (-5.0, -17.0, 1.7), c + Vector((-0.5, 0, 0.9)), lens=24), (1280, 853)),
-            ("rear-3q", camera("Rear 3/4", (25.0, 21.0, 1.8), c + Vector((0.5, 2.5, 1.0)), lens=24), (1280, 853)),
-            ("top-down", camera("Top down", ((X0 + X1) / 2 * FT, (GY0 + Y1) / 2 * FT, 60.0), ((X0 + X1) / 2 * FT, (GY0 + Y1) / 2 * FT, 0), ortho=19.5), (1024, 1024)),
-        ]
-        sh = point_on(main_back, 30.0, 21.0)
-        views.append(("closeup-shingles", camera("Shingles", sh + Vector((0.4, -0.9, 1.1)), sh + Vector((0, 0.5, 0)), lens=28), (1024, 768)))
-        vm = P(GX0, Y0, Z_EAVE).lerp(P(GXM, GY_MEET, Z_GRIDGE), 0.55)
-        views.append(("closeup-valley", camera("Valley", vm + Vector((-2.2, -2.0, 1.6)), vm + Vector((0.2, 0.2, -0.3)), lens=28), (1024, 768)))
-        pv = point_on(main_back, 18.0, 21.0)
-        views.append(("closeup-vent", camera("Vent", pv + Vector((0.9, -0.9, 0.9)), pv + Vector((0, 0, 0.2)), lens=30), (1024, 768)))
-        ge = P(GX0, GAR_FRONT + 2.0, Z_EAVE)
-        views.append(("closeup-gutter", camera("Gutter", ge + Vector((-1.6, -2.4, 0.15)), ge + Vector((0, 1.5, -0.1)), lens=26), (1024, 768)))
-        hp = P(X0 + HW, YM, Z_RIDGE)  # the west ridge end, away from where the garage valleys meet
-        views.append(("closeup-hip-ridge", camera("Hip and ridge", hp + Vector((-1.8, -2.6, 1.3)), hp + Vector((0.4, 0, -0.2)), lens=28), (1024, 768)))
-        for name, cam, res in views:
-            render(name, cam, out, res, args.only)
+        if args.views in ("all", "base"):
+            apply_phase("after", roof, phases)
+            for name, (spec, res) in base_cams().items():
+                render(name, spec, out, res, args.only)
+        if args.views in ("all", "phases"):
+            for phase in PHASES:
+                os.makedirs(os.path.join(out, "renders", phase), exist_ok=True)
+                apply_phase(phase, roof, phases)
+                for sh in phase_shots(phase, roof):
+                    render(f"{phase}/{sh['shot']}", sh["spec"], out, sh["res"], args.only, quality=80)
+        if not args.only:
+            write_manifest(out, roof)
 
-    export_glb(out, house, roof)
+    apply_phase("after", roof, phases)
+    export_glb(out, [house, phases["after"]], roof)
     print("sample-house: wrote", out, flush=True)
-
 
 if __name__ == "__main__":  # Blender runs -P scripts as __main__; culdesac.py imports this file as a library
     main()

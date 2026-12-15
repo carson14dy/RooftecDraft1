@@ -31,6 +31,12 @@ Carson, 2026-12-15, relayed by the coordinator session: "i want you to create an
 
   `tests/unit/roof-geometry.ts` holds the shared recomputation.
 
+### After pull request 279 merged
+- `build_house.py` now has #279's phase-aware version, with the library changes re-applied on top.
+- `culdesac.py` builds lot 7 through #279's functions (`build_roof` with a material list, `build_roof_trim`, `caps_and_valleys`, `boots_and_flashing`). Lot 7 shows the sample's "before" details: rusty boots and box vents, and old caps.
+- Every measurement file is byte-identical, and the renders are re-rendered.
+- A compiled `__pycache__` file that slipped into the first commit is removed, and `.gitignore` now ignores Python bytecode.
+
 ### Choices made ("just do recommended")
 1. The homes come from a fixed table in the script rather than a random draw, so each style, roof shape and condition the canvass sample needs is present and stays put.
 2. Two-storey homes have their garage inside the main footprint. A one-storey garage wing would meet a two-storey wall instead of the roof, which needs flashing this model does not draw.

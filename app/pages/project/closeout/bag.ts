@@ -393,7 +393,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
           kitPu: { item: (c.punch.find((p) => p.id === ui.punchId)?.text ?? "") + " · " + t("open"), photoLabel: t("Take a photo"), addLabel: "", resLabel: busy ? t("Saving…") : t("Resolve"), off: saveOff },
           kitPuPhoto: notice(t("A photo of a closeout item is taken from the phone camera, which is not on this page yet. The item saves without one.")), kitPuResolve: act.save }
       : sheetOn("cb")
-        ? { ...kitBase, kitPh: { ...kitLive(today).kitPh, date: today ?? "" }, kitOn: { P94: true }, kitSheetS: true, kitSheetId: "P-94", kitSheetTitle: tp("Create a callback · {1}", jobNo(head)), kitSheetW: "width:480px", kitCloseAria: t("Close the callback"),
+        ? { ...kitBase, kitPh: { ...(kitBase as Bag).kitPh, date: today ?? "" }, kitOn: { P94: true }, kitSheetS: true, kitSheetId: "P-94", kitSheetTitle: tp("Create a callback · {1}", jobNo(head)), kitSheetW: "width:480px", kitCloseAria: t("Close the callback"),
             kitCb: { job: [jobNo(head), addr].filter(Boolean).join(" · "), rule: cbRule, held: gc && manyGc ? twoGc : "", off: saveOff || !physical, label: busy ? t("Creating…") : t("Create") },
             kitPu: { item: "", photoLabel: t("Take a photo"), addLabel: "", resLabel: "", off: true }, kitPuPhoto: notice(t("A photo of a closeout item is taken from the phone camera, which is not on this page yet. The item saves without one.")), kitCbGo: act.save }
         : { kitOn: {} };

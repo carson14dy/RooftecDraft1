@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../../../lib/api";
 import type { MemberRole } from "../../../lib/viewer";
 import type { LeadData, LeadHead, LeadStep } from "./bag";
+import type { Entry } from "../../property/values";
 import type { Load } from "../overview/data";
 
 export type { LeadData, LeadHead, Load };
@@ -40,6 +41,12 @@ export function useLeadData(jobId: string, who: { userId: string; role: MemberRo
     void read(api<LeadHead>("GET", `/api/projects/${jobId}`, undefined, ctl.signal)).then((head) => {
       set({ head });
       if (typeof head !== "string" && !ctl.signal.aborted) setReadAt(new Date());
+      // The property's roof history: its own read, so a refusal or a failure there never touches the rest of the page.
+      if (typeof head !== "string" && head.property_id) {
+        void api<{ history: Entry[] }>("GET", `/api/properties/${head.property_id}`, undefined, ctl.signal)
+          .then((p) => set({ history: Array.isArray(p?.history) ? p.history : "unavailable" }))
+          .catch((e) => set({ history: e instanceof ApiError && e.status === 403 ? "denied" : "unavailable" }));
+      }
     });
     void api<OverviewStep>("GET", `/api/projects/${jobId}/overview`, undefined, ctl.signal).then((o) => set({ step: stepOf(o) })).catch(() => set({ step: null }));
     void api<{ areas: Array<{ area: string; level: string }> }>("GET", "/api/me/access", undefined, ctl.signal)

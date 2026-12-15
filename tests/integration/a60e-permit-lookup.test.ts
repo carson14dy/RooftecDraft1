@@ -130,12 +130,13 @@ describe.skipIf(!hasDatabase)("A60e: the permit lookup per area", () => {
     expect(params(u).get("outFields")).toBe(MT_FIELDS);
   });
 
-  it("'Final' is not a state the repo records: the row is shown, cannot be used, is not completed work, and nothing is saved", async () => {
+  // Areas 6b (Carson, 2026-12-15, recommended answer approved): "Final" is completed work for roof age, but still maps to no permit state here.
+  it("'Final' is not a state the repo records: the row is shown, cannot be used, and nothing is saved; it reads as completed work (roof age)", async () => {
     const id = await job("101 Synthetic Ave", "Missoula", "MT", missoulaArea);
     const r = await lookup(id, { storedOnly: true });
     expect(r.body.state).toBe("found");
     const row = r.body.results[0];
-    expect(row).toMatchObject({ status: "Final", savedAs: null, usable: false, completedWork: false, token: null });
+    expect(row).toMatchObject({ status: "Final", savedAs: null, usable: false, completedWork: true, token: null });
     expect(row.refusal).toContain('"Final" is not one of the six permit states');
     expect(Number((await w.pool.query("select count(*) as n from permit where project_id = $1", [id])).rows[0].n)).toBe(0);
   });
@@ -184,11 +185,12 @@ describe.skipIf(!hasDatabase)("A60e: the permit lookup per area", () => {
     expect(r.body.results.every((x: { regionKey?: string }) => x.regionKey === undefined)).toBe(true);
   });
 
-  it("the permit sheet's defaults and a first manual save use the job's region authority: City of Missoula for a Missoula job, Required still Unknown", async () => {
+  // Areas 6b (Carson, 2026-12-15, recommended answer approved): a new Missoula-area job with a Montana address starts at Required Yes.
+  it("the permit sheet's defaults and a first manual save use the job's region authority: City of Missoula for a Missoula job, Required Yes", async () => {
     const id = await job("77 Synthetic Ave", "Missoula", "MT", missoulaArea);
     const read = await w.request(w.ownerA, "GET", `/api/projects/${id}/permit`);
     expect(read.status).toBe(200);
-    expect(read.body.defaults).toEqual({ permitRequired: "unknown", authority: "City of Missoula" });
+    expect(read.body.defaults).toEqual({ permitRequired: "yes", authority: "City of Missoula" });
     // a first save that says the permit is required and names no authority takes the region's
     const saved = await post(w.ownerA, `/api/projects/${id}/permits`, { idempotencyKey: key("permit"), expectedCurrentPermitId: null, permitRequired: "yes" });
     expect(saved.status, JSON.stringify(saved.body)).toBe(201);

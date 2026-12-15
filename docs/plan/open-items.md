@@ -645,6 +645,21 @@ Open questions from this lane:
 - The hour in the storm-day words is 12:00 UTC in the zone's standard time, as the Sioux Falls words read CST: Missoula says "about 5 am" though in summer (MDT) the day starts at 6 am, as Sioux Falls says "about 6 am" though in summer (CDT) it starts at 7 am. Carson may prefer the summer hour, when hail falls.
 - Whether a Missoula job's "Permit required" should default to "yes" now that the City and County both require a re-roof permit.
 
+## Areas 6b: Carson's answers on the areas 6 open questions (2026-12-15)
+
+Carson, 2026-12-15, answered the three open questions of areas 6 with "Use recommended answers" (relayed by the coordinator after #273 merged). [Change note](../changes/2026-12-15-areas6b-missoula-final-permit.md), [task record](../tasks/areas6b-missoula-final-permit.md). Item 1 replaces areas 6 item 1 ("Finaled only").
+
+1. Carson, 2026-12-15: roof age for Missoula also counts the City of Missoula's "Final" status (what its records use) as a finished permit: "Final" and "Finaled" count toward roof age; "Issued" is read but does not set roof age; exact matches only, other words stay refused; Sioux Falls rules unchanged (recommended answer approved). Built.
+   - Choices made for Carson (the A60d recommendation, without which item 1 changes nothing on the City's real rows, which carry no finalize date and no description): a counted Missoula row is dated by its RecordStatusDate, and a Missoula row of permit type "Roofing" tags Roof. An Owner/Admin tag change still wins.
+   - Kept as built (the more protective side): the job permit lookup still maps "Final" to no permit state, so a Missoula "Final" row still cannot be saved with "Use these" and never passes readiness or the close gate by itself. The lookup sheet now shows such a row as completed work (the roof-age reading).
+2. Carson, 2026-12-15: "Permit required" defaults to Yes for a new job in the Missoula area (the City and the County both require a re-roof permit); the Owner can still change it per job; existing jobs are not changed; Sioux Falls default unchanged (recommended answer approved). Built: a job whose area reads the us-mt-missoula data region and whose address is in Montana (or names no state) starts at Yes, with the region's authority "City of Missoula" as A60e built. A saved permit record keeps its own value.
+3. Carson, 2026-12-15: the storm-day hour stays the winter hour (5 am Mountain), as built (recommended answer approved). Record only.
+
+Open questions from this lane:
+- Whether the job permit lookup should also map Missoula's "Final" to Completed (it would let "Use these" save such a row and could pass readiness line 4 and the close gate). Kept unmapped.
+- The us-mt-missoula region reaches Kalispell (Flathead County) and Hamilton (Ravalli County), which were not researched: a Montana job there in the Missoula area also starts at Yes, and its authority reads "City of Missoula" (A60e). The Owner changes both per job.
+- A Missoula County job outside city limits gets the authority "City of Missoula" when Required is Yes (A60e); the County's permit office is the right one there.
+
 ## Owner finish: audit and limits for your name and password (2026-12-14)
 
 1. **Audit rows and server limits.** Carson, 2026-12-14: build with the recommended option; he may change it later. A name or password change writes an audit row with no password material; the server checks the name's limits (1 to 100 characters after trimming). Closes items 4 and 5 of "Owner reach: your name and password in Settings".

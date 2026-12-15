@@ -61,6 +61,44 @@ export function isCompletedWork(status: string | null): boolean {
   return flat(status) === "finaled";
 }
 
+// ---------- the City of Missoula's rows (areas 6b) ----------
+//
+// Carson, 2026-12-15 (recommended answer approved, relayed by the coordinator): a City of Missoula row counts toward roof age when its status
+// is exactly "Final" (the City's own word) or "Finaled"; "Issued" is read but never sets roof age; every other word is refused. Choices made
+// for Carson with the recommended option (A60d): such a row's day is RecordStatusDate (the day its status was set), and a row of permit type
+// "Roofing" (the only type the store asks for) tags Roof. Sioux Falls rows keep the rules above, unchanged. "Exactly" is the word itself, with
+// letter case and surrounding spaces ignored, as everywhere here. The job permit lookup's state words are not changed (cityStatusToState).
+
+/** The City of Missoula's data region (server/public-sources.ts MISSOULA_REGION). */
+export const MISSOULA_PERMIT_REGION = "us-mt-missoula";
+const MISSOULA_COMPLETED = ["final", "finaled"];
+
+/** Completed work, by the row's region: Missoula's "Final" or "Finaled"; every other region isCompletedWork (Finaled only). */
+export function isCompletedWorkIn(status: string | null, regionKey: string | null | undefined): boolean {
+  return regionKey === MISSOULA_PERMIT_REGION ? MISSOULA_COMPLETED.includes(flat(status)) : isCompletedWork(status);
+}
+
+/** The automatic tag, by the row's region: a Missoula row of permit type "Roofing" is Roof; every other row is tagPermit's. */
+export function tagPermitIn(input: TaggerInput & { readonly permitType?: string | null }, regionKey: string | null | undefined): Tagged {
+  if (regionKey === MISSOULA_PERMIT_REGION && flat(input.permitType ?? null) === "roofing") return { tag: "Roof", reason: "City of Missoula permit type Roofing" };
+  return tagPermit(input);
+}
+
+/**
+ * The finalize instant, by the row's region: the stored one when there is one; for a completed Missoula row with none, its RecordStatusDate
+ * (kept as the layer sent it, epoch milliseconds). Anything that is not a whole number of milliseconds stays unknown (null), never zero.
+ */
+export function finalizedMsIn(
+  row: { readonly finalizedMs: number | null; readonly status: string | null; readonly rawDates?: Readonly<Record<string, unknown>> | null },
+  regionKey: string | null | undefined,
+): number | null {
+  if (row.finalizedMs !== null) return row.finalizedMs;
+  if (regionKey !== MISSOULA_PERMIT_REGION || !isCompletedWorkIn(row.status, regionKey)) return null;
+  const v = row.rawDates?.RecordStatusDate;
+  const n = typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
+  return Number.isSafeInteger(n) ? n : null;
+}
+
 // ---------- dates (the signed dates rule) ----------
 
 const DAY_MS = 86_400_000;

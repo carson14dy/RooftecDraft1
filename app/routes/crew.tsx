@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Icon } from "../components/Icon";
 import { api, ApiError } from "../lib/api";
-import { coldLaunchHome, isColdCrewLaunch, ownerCrewHome, readLaunch } from "../lib/launch";
+import { coldLaunchHome, isColdCrewLaunch, markPhotosWaiting, ownerCrewHome, readLaunch } from "../lib/launch";
 import { forgetLaunchHome, registerServiceWorker, saveShell, setLaunchHome, type StorageState, storageState } from "../lib/offline";
 import { getMeta, type LocalPhoto, listPhotos, savePhoto, setMeta } from "../lib/photo-store";
 import { forgetWho } from "../shell/old-words";
@@ -72,7 +72,9 @@ export default function CrewPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
-    setPhotos(await listPhotos());
+    const all = await listPhotos();
+    markPhotosWaiting(all.filter((p) => p.state !== "synced").length); // owner7: the server reads this before /crew draws
+    setPhotos(all);
     setLastSync((await getMeta<string>("lastSync")) ?? null);
   }, []);
 
@@ -98,6 +100,7 @@ export default function CrewPage() {
         const unsent = fresh.role === "owner_admin" ? (await listPhotos()).filter((p) => p.state !== "synced").length : 0;
         const ownerHome = ownerCrewHome(fresh.role, new URLSearchParams(window.location.search).get("job"), unsent);
         if (ownerHome) {
+          markPhotosWaiting(unsent); // unsent is 0 here: clears a stale cookie
           await setLaunchHome(fresh.role);
           window.location.replace(ownerHome);
           return;

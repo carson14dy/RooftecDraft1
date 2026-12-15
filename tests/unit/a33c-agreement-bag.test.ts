@@ -84,6 +84,11 @@ describe("A33d3: the loading line, the re-pinned sentences and the failed compan
     expect(html(bare)).toContain("Times are local time (America/Chicago)");
     expect(flat(html(bare))).toContain("prepared from quote version 2: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.");
     expect(bagOf(approved({ timeZone: "America/Denver" })).pgZoneLine).toBe("Times are local time (America/Denver)");
+    // Sample 4 (2026-12-15): before an agreement exists the line names the job's zone (a Missoula job, Mountain), not the company's alone;
+    // a prepared agreement's own zone still wins, and with no job zone given (the sample build) the company's stays.
+    expect(bagOf(data(read_({}, null)), { timeZone: "America/Denver" }).pgZoneLine).toBe("Times are local time (America/Denver)");
+    expect(html(bagOf(data(read_({}, null)), { timeZone: "America/Denver" }))).not.toContain("America/Chicago");
+    expect(bagOf(approved({ timeZone: "America/Chicago" }), { timeZone: "America/Denver" }).pgZoneLine).toBe("Times are local time (America/Chicago)");
     // No approved version: the sentence keeps the drawn words and names no number.
     // (Both licence numbers set here: an unset one adds the owner6 warning, tests/unit/owner6-licence-warning.test.ts.)
     const none = bagOf(data({ ...read_({ company: { ...company, notSet: [] } }, null), eligibleVersions: [] } as never));

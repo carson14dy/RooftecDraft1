@@ -29,11 +29,12 @@ Facts the rules rest on: an invoice row carries no amount (`payment_document.amo
 
 Not in the export (for the CPA): `cost_entry` job costs (no paid date; supplier costs come through supplier invoices); progress earned by percent complete instead of by invoice. Same-day events are ordered by a fixed rank (invoice, money in, credit memo, refund, reversal). The Reports note now says what the accrual basis adds (English and Spanish rows; the Spanish is unreviewed).
 
-- **CSV cells:** a number or bigint cell is never given the spreadsheet-formula apostrophe (`packages/domain/src/csv.ts`), so a negative amount reads as a number; a typed text cell that starts with a minus is still escaped. The cash export prints no negative number, so its bytes are unchanged.
+- **CSV cells:** a number or bigint cell is never given the spreadsheet-formula apostrophe (`packages/domain/src/csv.ts`), so a negative amount reads as a number; a typed text cell that starts with a minus is still escaped. The cash export prints no negative number, so its bytes are unchanged. The other callers of `csvCell`/`toCsvRow` are `server/index-lists.ts` (the Index lists) and `server/project-export.ts` (the job export): a negative number there now reads as a number too; typed text is escaped as before.
 
 Checks:
 
 - `npx vitest run packages/domain/test/owner6-accrual.test.ts tests/unit/a48a-reports.test.ts tests/unit/reports-values.test.ts`: 3 files, 143 passed.
 - `npm test`: 328 files passed, 1 skipped. `npm run typecheck`: pass. `node scripts/words-check.mjs`: ok, 7861 keys each.
-- `tests/integration/owner6-accrual-export.test.ts` (byte-identical cash, the accrual header and sequences, closing rows, 400 on another basis, the guards): needs PostgreSQL with PostGIS (none in this session); CI's database job is its first run. It writes its supplier rows and some dates through SQL, because the supplier route waits on the execution hold.
+- `tests/integration/owner6-accrual-export.test.ts` (7 tests: byte-identical cash, the accrual header and sequences, closing rows, 400 on another basis, the guards): CI, PostgreSQL 18 + PostGIS. First run: 2 failed, a defect found and fixed: the shared CSV writer put the spreadsheet-formula apostrophe before every negative amount (`'-300000`), so a CPA's spreadsheet would have read signed cents as text; number cells now skip it (`packages/domain/test/csv.test.ts` pins both cases). Second run: 7 passed, every CI job green on `2089748b`.
+- `tests/e2e/a48b-reports.spec.ts`: picking Accrual downloads `cpa-export-accrual-…csv` whose header ends in `basis` and every row in `accrual`; Cash keeps its own name.
 - No golden fixture, constants.md value, schema or pixel reference changed.

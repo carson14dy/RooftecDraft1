@@ -238,6 +238,61 @@ export function cancellationTimeliness(i: CancellationTimeInput): CancellationTi
   return { known: true, onTime, because: onTime ? "sent_by_window_end" : "sent_after_window_end" };
 }
 
+/** The Owner's statement about SDCL 37-24-51's second trigger: the insurer's denial told to the customer in the 72 hours before the notice was sent. */
+export type InsurerDenialStatement = "none_within_72_hours" | "denied_within_72_hours";
+
+/** Why a notice is a cancellation (every window cannot be shown to have ended, or the notice is inside one) or a late request. */
+export type CancellationClassReason =
+  | "postmark_unreadable"
+  | "sent_time_not_stated"
+  | "window_row_missing"
+  | "window_end_unknown"
+  | "sent_within_window"
+  | "notice_not_properly_given"
+  | "insurer_denial_given"
+  | "storm_job_no_statement"
+  | "sent_after_both_windows"
+  | "sent_after_both_windows_no_insurer_denial";
+
+export interface CancellationClassInput {
+  readonly method: "mail" | "hand_delivery" | "email" | "other";
+  readonly postmark?: "readable" | "unreadable";
+  /** When the customer sent it, epoch ms; null when not stated. */
+  readonly sentAtMs: bigint | null;
+  /** The stored SD (CLK-3) and FTC (CLK-4) window ends: null when the clock row does not exist, unknown when its end is. */
+  readonly sdEndMs: Maybe<bigint> | null;
+  readonly ftcEndMs: Maybe<bigint> | null;
+  /** noticesRequired(...).stormBecause !== null: the storm notice is required for the job (an unanswered answer counts as yes). */
+  readonly stormNoticeRequired: boolean;
+  /** The notice of the right to cancel was properly given: the oral notice recorded before execution and every counting signer's acknowledgment on record. False when either is missing or unknown. */
+  readonly noticeProperlyGiven: boolean;
+  readonly insurerDenial?: InsurerDenialStatement | null;
+}
+
+export type CancellationClass =
+  | { readonly kind: "cancellation"; readonly why: CancellationClassReason }
+  | { readonly kind: "late_request"; readonly why: "sent_after_both_windows" | "sent_after_both_windows_no_insurer_denial" };
+
+/**
+ * A customer's written notice is a late request only when every cancellation window is shown to have ended before it was sent (owner6):
+ * not a mailed notice with an unreadable postmark; the sent time stated; both window ends known and before the sent time; and either the
+ * storm notice is not required or the Owner states no insurer denial reached the customer in the 72 hours before. Anything else is a
+ * cancellation, as before. Unknown is never taken as late.
+ */
+export function classifyCancellationNotice(i: CancellationClassInput): CancellationClass {
+  if (i.method === "mail" && i.postmark === "unreadable") return { kind: "cancellation", why: "postmark_unreadable" };
+  if (i.sentAtMs === null) return { kind: "cancellation", why: "sent_time_not_stated" };
+  if (i.sdEndMs === null || i.ftcEndMs === null) return { kind: "cancellation", why: "window_row_missing" };
+  if (!i.sdEndMs.known || !i.ftcEndMs.known) return { kind: "cancellation", why: "window_end_unknown" };
+  if (i.sentAtMs <= i.sdEndMs.value || i.sentAtMs <= i.ftcEndMs.value) return { kind: "cancellation", why: "sent_within_window" };
+  // If the notice of the right to cancel was never properly given, the window never started, so the cancellation counts.
+  if (!i.noticeProperlyGiven) return { kind: "cancellation", why: "notice_not_properly_given" };
+  if (i.insurerDenial === "denied_within_72_hours") return { kind: "cancellation", why: "insurer_denial_given" };
+  if (!i.stormNoticeRequired) return { kind: "late_request", why: "sent_after_both_windows" };
+  if (i.insurerDenial === "none_within_72_hours") return { kind: "late_request", why: "sent_after_both_windows_no_insurer_denial" };
+  return { kind: "cancellation", why: "storm_job_no_statement" };
+}
+
 // ---------- the order hold (CLK-6, CLK-7)
 
 /** The two reasons the hold's release time can be unknown. The deadline row stores these texts exactly. */

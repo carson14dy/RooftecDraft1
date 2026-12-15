@@ -164,6 +164,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "my_companies()",
       "project_take_job_number()",
       "resolve_signed_link(text)",
+      "sample_purge()",
       "schema_version()",
       "set_my_language(text)",
     ]);
@@ -190,6 +191,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "auth_sign_in_lock_audit(text,text,timestamp with time zone,integer)": ["rooftec_auth"], // owner 9: writes the one audit row of a lock start, which the sign-in login cannot write itself
       "company_member_names()": ["rooftec_app"],
       "resolve_signed_link(text)": ["rooftec_app"],
+      "sample_purge()": ["rooftec_app"], // sample 2: deletes the company's sample records only; a signed-in member (checked inside)
       "schema_version()": ["rooftec_app"],
       "set_my_language(text)": ["rooftec_app"], // A39a: a member sets their own language, on their own live membership only
     });

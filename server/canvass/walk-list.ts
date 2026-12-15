@@ -8,6 +8,7 @@ import {
 import type express from "express";
 import type pg from "pg";
 
+import { regionFor } from "../area-region";
 import { type Action, can, HttpError } from "../authorize";
 import { addressKey, type PermitDb, PERMIT_COLS, provenance, tagsFor } from "../city-routes";
 import { type Handler } from "../http";
@@ -34,7 +35,7 @@ type Route = (action: Action, handler: Handler) => express.RequestHandler;
 /** A storm day runs 12:00 UTC to 12:00 UTC and is named by the day it starts (as server/storm/routes.ts and server/map/drawer.ts). */
 const REPORT_DAY = "((occurred_at at time zone 'UTC') - interval '12 hours')::date";
 const NOT_SUPERSEDED = `(source <> 'spc_daily' or occurred_at >= coalesce(
-  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where source = 'spc_database' and holds_to is not null),
+  (select (holds_to + 1)::timestamp at time zone 'America/Chicago' from storm_source_check where region_key = $2::text and source = 'spc_database' and holds_to is not null),
   '-infinity'))`;
 const GRID_DAY = "((valid_at at time zone 'UTC') - interval '24 hours')::date";
 
@@ -107,25 +108,25 @@ interface Candidate {
 }
 
 /** Every row of one storm day's walk list before the limit, with the counts. Exported for the tests of the order. */
-export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddress: boolean) {
+export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddress: boolean, region: string | null) {
   const reports = (await c.query<ReportRow>(
     `select id, kind, magnitude::float8 as magnitude, st_y(location::geometry) as lat, st_x(location::geometry) as lon
-       from storm_report where kind in ('hail', 'wind') and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED} order by id`,
-    [day],
+       from storm_report where region_key = $2::text and kind in ('hail', 'wind') and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED} order by id`,
+    [day, region],
   )).rows;
   const grid = (await c.query<GridRow>(
-    `select north, west, rows, cols, di, dj, values_mm from storm_grid where source = 'mrms_mesh_max_1440' and ${GRID_DAY} = $1::date order by valid_at desc limit 1`,
-    [day],
+    `select north, west, rows, cols, di, dj, values_mm from storm_grid where region_key = $2::text and source = 'mrms_mesh_max_1440' and ${GRID_DAY} = $1::date order by valid_at desc limit 1`,
+    [day, region],
   )).rows[0] ?? null;
 
   const boxes = candidateBoxes(reports, grid);
   const candidates: Candidate[] = boxes.length
     ? (await c.query<Candidate>(
         `select b.id, st_x(b.location) as lng, st_y(b.location) as lat from building_index b
-          where b.gone_at is null and b.residential
+          where b.region_key = $5::text and b.gone_at is null and b.residential
             and exists (select 1 from unnest($1::float8[], $2::float8[], $3::float8[], $4::float8[]) bx(w, s, e, n) where b.location && st_makeenvelope(bx.w, bx.s, bx.e, bx.n, 4326))
           order by b.id`,
-        [boxes.map((x) => x[0]), boxes.map((x) => x[1]), boxes.map((x) => x[2]), boxes.map((x) => x[3])],
+        [boxes.map((x) => x[0]), boxes.map((x) => x[1]), boxes.map((x) => x[2]), boxes.map((x) => x[3]), region],
       )).rows
     : [];
   const ids = candidates.map((b) => b.id);
@@ -309,7 +310,9 @@ export function registerWalkListRoutes(api: express.Router, route: Route): void 
     const day = req.query.day;
     if (!isCalendarDay(day)) throw new HttpError(400, "invalid", "day is a calendar day, YYYY-MM-DD.");
     const limit = limitParam(req.query);
-    const list = await stormWalkList(c, day, can(a, "city.private"));
+    // The region is the request's area, else the default area; an area with no data region has no storms or buildings (A60b).
+    const region = await regionFor(c, req.query.area);
+    const list = await stormWalkList(c, day, can(a, "city.private"), region);
     const shown = list.scored.slice(0, limit);
     return {
       body: {

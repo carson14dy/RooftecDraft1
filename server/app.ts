@@ -21,7 +21,7 @@ import { migrate, type MigrationResult } from "./migrate";
 import { recordBackupFinish } from "./notifications";
 import { compareFacts, type DatabaseFacts, reconcile } from "./reconcile";
 import { resumePayments } from "./payments";
-import { daysBetween, importMeshDay, importSpcDay, importSpcYear, listStormRegions, SERVICE_AREA } from "./storm/import";
+import { daysBetween, importMeshDay, importSpcDay, importSpcYear, listStormRegions, ownRegionBox, SERVICE_AREA } from "./storm/import";
 import { areaFields, insertArea } from "./areas";
 import { importStructures } from "./buildings/import";
 import { noticeStormDay } from "./map/watched";
@@ -307,7 +307,9 @@ export async function importStorms(
   const spcDay = deps.importSpcDay ?? importSpcDay;
   const meshDay = deps.importMeshDay ?? importMeshDay;
   const all = await listStormRegions(pool);
-  const regions = input.region === undefined ? all : all.filter((r) => r.key === input.region);
+  // A button press fetches the region's own box (data_region.bbox), not the union with every area's box that the command uses.
+  const own = input.region === undefined ? null : await ownRegionBox(pool, input.region);
+  const regions = input.region === undefined ? all : all.filter((r) => r.key === input.region).map((r) => own ?? r);
   if (input.region !== undefined && regions.length === 0) throw new Error(`no area names the data region ${input.region}`);
   for (const y of input.years ?? []) {
     const r = await year(pool, y, fetch, regions);

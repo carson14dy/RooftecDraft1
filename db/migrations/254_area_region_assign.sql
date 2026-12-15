@@ -1,7 +1,10 @@
 -- 254: a new area gets a data region (A60e). assign_area_region() answers the data region an area's public data comes from:
 --   1. the existing region whose box holds the area's centre and whose key leads with the area's state (us-<state>-...), the smallest box
 --      when several do (Missoula's seeded region for a Missoula area);
---   2. otherwise a new region, key us-<state>-<slug of the name>, made unique, named for the area, with the area's box and time zone.
+--   2. otherwise a new region, key us-<state>-<slug of the name>, made unique, with the area's time zone and the area's box clamped to at
+--      most 3.0 degrees of longitude by 3.0 degrees of latitude centred on the area's centre (a real metro area fits; one huge box does not
+--      become a shared region that Import storms would fetch whole). The region is global data every company can read, so its name is
+--      generic ("MT bozeman": the state and the slug) and never the company's own area name.
 -- data_region stays written only by migrations and this one function (security definer; an active Owner/Admin, or the database owner's
 -- bootstrap). The region's box is not changed when the area's box is edited later, and a seeded region's row is never touched.
 -- The routes call it on create and on update while data_region_key is null; they never overwrite a region that is set.
@@ -14,6 +17,11 @@ declare
   v_slug text;
   v_base text;
   v_n integer := 1;
+  v_half constant float8 := 1.5;
+  v_w float8;
+  v_s float8;
+  v_e float8;
+  v_nn float8;
   v_owner oid := (select c.relowner from pg_catalog.pg_class c where c.oid = 'public.data_region'::regclass);
 begin
   if not (app_company_id() is not null and is_active_member(app_company_id(), array['owner_admin']::member_role[]))
@@ -38,8 +46,19 @@ begin
     v_n := v_n + 1;
     v_key := v_base || '-' || v_n;
   end loop;
+  -- The area's box cut to the 3 x 3 degree square round its centre; when the two do not overlap, the square itself.
+  v_w := greatest(st_xmin(p_box), p_lon::float8 - v_half, -180);
+  v_s := greatest(st_ymin(p_box), p_lat::float8 - v_half, -90);
+  v_e := least(st_xmax(p_box), p_lon::float8 + v_half, 180);
+  v_nn := least(st_ymax(p_box), p_lat::float8 + v_half, 90);
+  if not (v_w < v_e and v_s < v_nn) then
+    v_w := greatest(p_lon::float8 - v_half, -180);
+    v_s := greatest(p_lat::float8 - v_half, -90);
+    v_e := least(p_lon::float8 + v_half, 180);
+    v_nn := least(p_lat::float8 + v_half, 90);
+  end if;
   insert into data_region (key, name, bbox, time_zone)
-  values (v_key, left(case when p_name ~* (',\s*' || p_state || '\s*$') then p_name else p_name || ', ' || p_state end, 120), p_box, p_zone);
+  values (v_key, upper(p_state) || ' ' || trim(both '-' from left(v_slug, 40)), st_makeenvelope(v_w, v_s, v_e, v_nn, 4326), p_zone);
   return v_key;
 end
 $$;

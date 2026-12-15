@@ -57,11 +57,11 @@ describe.skipIf(!hasDatabase)("A60e: an area's data region and its storm import"
     expect(await q("select count(*)::int as n from data_region")).toEqual([{ n: 2 }]);
   });
 
-  it("an area outside every region makes a new one: key, name, box and time zone from the area", async () => {
+  it("an area outside every region makes a new one: key and box from the area, a generic name, and the time zone", async () => {
     const bz = await area(BOZEMAN);
     expect(bz.dataRegionKey).toBe("us-mt-bozeman");
     const [r] = await q("select key, name, time_zone, st_xmin(bbox)::float8 as w, st_ymin(bbox)::float8 as s, st_xmax(bbox)::float8 as e, st_ymax(bbox)::float8 as n from data_region where key = 'us-mt-bozeman'");
-    expect(r).toEqual({ key: "us-mt-bozeman", name: "Bozeman, MT", time_zone: "America/Denver", w: -111.3, s: 45.55, e: -110.8, n: 45.8 });
+    expect(r).toEqual({ key: "us-mt-bozeman", name: "MT bozeman", time_zone: "America/Denver", w: -111.3, s: 45.55, e: -110.8, n: 45.8 });
     // A second company's area in the same place shares the region instead of making another.
     const again = await area(BOZEMAN, w.ownerB);
     expect(again.dataRegionKey).toBe("us-mt-bozeman");
@@ -162,6 +162,13 @@ describe.skipIf(!hasDatabase)("A60e: an area's data region and its storm import"
       "insert into storm_import_run (company_id, region_key, started_by, day_from, day_to, sources, state) values ($1, 'us-mt-missoula', $2, current_date - 3, current_date - 1, '{mesh}', 'running')",
       [w.companyA, w.ownerA.userId],
     );
+    // Started a moment ago and driven by nothing: it is still starting, so a press is refused (the gap before the runner registers).
+    const fresh = await press(mt.id);
+    expect(fresh.status).toBe(409);
+    expect(fresh.body.error).toBe("already_running");
+    expect(calls).toEqual([]);
+    // The trigger sets started_at on insert; the owner login moves it back past the 10 minutes.
+    await q("update storm_import_run set started_at = now() - interval '11 minutes' where state = 'running' and region_key = 'us-mt-missoula'");
     expect((await press(mt.id)).status).toBe(202);
     await settleStormImports();
     expect(await q("select count(*)::int as n from storm_import_run where failure = 'the import stopped when the server restarted'")).toEqual([{ n: 1 }]);
@@ -188,5 +195,62 @@ describe.skipIf(!hasDatabase)("A60e: an area's data region and its storm import"
     expect(r.status).toBe(409);
     expect(r.body.error).toBe("no_region");
     expect((await last(id))).toEqual({ regionKey: null, run: null });
+  });
+  it("a new region's box is clamped to 3 x 3 degrees round the area's centre, and its name is generic, not the company's area name", async () => {
+    const huge = await area({ name: "Lewistown Secret Name, MT", state: "MT", timeZone: "America/Denver", centre: { lon: -109.4, lat: 47.1 }, zoom: 8, bbox: [-118.0, 40.0, -100.0, 52.0] });
+    expect(huge.dataRegionKey).toBe("us-mt-lewistown-secret-name");
+    const [r] = await q("select name, st_xmin(bbox)::float8 as w, st_ymin(bbox)::float8 as s, st_xmax(bbox)::float8 as e, st_ymax(bbox)::float8 as n from data_region where key = 'us-mt-lewistown-secret-name'");
+    expect(r.name).toBe("MT lewistown-secret-name");
+    expect(r.name).not.toContain("Secret Name");
+    expect(r.e - r.w).toBeLessThanOrEqual(3.0000001);
+    expect(r.n - r.s).toBeLessThanOrEqual(3.0000001);
+    expect(r.w).toBeCloseTo(-110.9, 6);
+    expect(r.e).toBeCloseTo(-107.9, 6);
+    expect(r.s).toBeCloseTo(45.6, 6);
+    expect(r.n).toBeCloseTo(48.6, 6);
+    // An area box that sits off its centre is cut to the overlap; the area's own row keeps its whole box.
+    const off = await area({ name: "Offcentre, MT", state: "MT", timeZone: "America/Denver", centre: { lon: -104.0, lat: 46.0 }, zoom: 8, bbox: [-104.2, 45.0, -96.0, 46.2] });
+    expect(off.dataRegionKey).toBe("us-mt-offcentre");
+    const [o] = await q("select st_xmin(bbox)::float8 as w, st_xmax(bbox)::float8 as e from data_region where key = 'us-mt-offcentre'");
+    expect(o.w).toBeCloseTo(-104.2, 6);
+    expect(o.e).toBeCloseTo(-102.5, 6);
+    expect((await w.request(w.ownerA, "GET", "/api/areas")).body.areas.find((a: any) => a.id === off.id).bbox).toEqual([-104.2, 45.0, -96.0, 46.2]);
+  });
+
+  it("Import storms fetches the region's own box, not the union with an oversized area box", async () => {
+    const { ownRegionBox } = await import("../../server/storm/import");
+    const box = await ownRegionBox(w.pool, "us-mt-lewistown-secret-name");
+    expect(box).not.toBeNull();
+    expect(box!.east - box!.west).toBeLessThanOrEqual(3.0000001);
+    expect(box!.north - box!.south).toBeLessThanOrEqual(3.0000001);
+    expect(await ownRegionBox(w.pool, "us-xx-none")).toBeNull();
+  });
+
+  it("two presses back to back: the second is 409 and one run starts (even before the first's runner registers)", async () => {
+    const mt = (await w.request(w.ownerA, "GET", "/api/areas")).body.areas.find((a: any) => a.name === "Missoula, MT");
+    let release!: () => void;
+    gate = new Promise((r) => (release = r));
+    const [a, b] = await Promise.all([press(mt.id), press(mt.id)]);
+    expect([a.status, b.status].sort(), JSON.stringify([a.body, b.body])).toEqual([202, 409]);
+    expect([a, b].find((x) => x.status === 409)!.body.error).toBe("already_running");
+    release();
+    await settleStormImports();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("the record export's area file carries each area's data region (name, box, zone), so a made region can be made again", async () => {
+    const { unzipSync, strFromU8 } = await import("fflate");
+    const res = await fetch(`${w.baseURL}/api/exports`, { method: "POST", headers: { cookie: w.ownerA.cookie, origin: w.baseURL } });
+    expect(res.status).toBe(200);
+    const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    const text = strFromU8(files["csv/area.csv"]!);
+    const header = text.split("\r\n")[0]!.split(",");
+    expect(header).toEqual(expect.arrayContaining(["data_region_key", "data_region_name", "data_region_bbox", "data_region_time_zone"]));
+    expect(text).toContain("us-mt-bozeman");
+    expect(text).toContain("MT bozeman");
+    expect(text).toContain("America/Denver");
+    // Each area row has its region's box: a region never left behind, none of another company's.
+    const rows = await q("select count(*)::int as n from area a join data_region r on r.key = a.data_region_key where a.company_id = $1", [w.companyA]);
+    expect(rows[0].n).toBeGreaterThan(0);
   });
 });

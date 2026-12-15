@@ -41,10 +41,14 @@ const TABLES: TableSpec[] = [
     sql: `select id, company_id, user_id, role, readiness_grant, internal_cost_grant, history_confirm_grant, revoked_at, revision, created_at, updated_at, language, team_id, is_owner
           from membership order by created_at`,
   },
-  // Service areas (A60a, migration 180): the company's own list, with each box as GeoJSON. data_region is a global list and is not exported.
+  // Service areas (A60a, migration 180): the company's own list, with each box as GeoJSON. data_region is a global list and has no company_id, so it has
+  // no file of its own; each area row carries the name, box and time zone of the region it names (A60e), so a region made for a new area (not seeded
+  // anywhere else) can be made again from the export alone, and area.data_region_key never points at nothing.
   {
     table: "area",
-    sql: `select id, company_id, name, state, country, time_zone, centre_lon, centre_lat, zoom, st_asgeojson(bbox, 6) as bbox, is_default, rule_set_key, data_region_key, revision, created_at, updated_at from area order by created_at, id`,
+    sql: `select a.id, a.company_id, a.name, a.state, a.country, a.time_zone, a.centre_lon, a.centre_lat, a.zoom, st_asgeojson(a.bbox, 6) as bbox, a.is_default, a.rule_set_key, a.data_region_key,
+                 r.name as data_region_name, st_asgeojson(r.bbox, 6) as data_region_bbox, r.time_zone as data_region_time_zone, a.revision, a.created_at, a.updated_at
+            from area a left join data_region r on r.key = a.data_region_key order by a.created_at, a.id`,
   },
   // The permission store (A14): a role's stored changes and the permissions added for one person, with their whole history.
   { table: "role_permission", sql: "select seq, id, company_id, role, area, level, created_by, created_at from role_permission order by seq" },

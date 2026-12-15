@@ -31,7 +31,22 @@ This is the G7 record. It holds measured values only; anything not measured says
   - Lock-start audit rows can grow under a large botnet with rotating emails, at 5 failures per row.
   - Clients behind one NAT64 /64 share an address key.
   - A right password from an address resets that address's count. Only the Owner has a working password.
-- **CI:** see pull request 268. It is marked ready only on a green head.
+- **Re-review** of the fix round and of ticket B. No blocker. It raised two should-fix items, both fixed in `c6ad281`:
+  - A lock-store error after a right password could turn the answer into a 500. It is now logged instead.
+  - The audit-trigger exemption is narrowed to `table_name = 'auth_sign_in_lock'`.
+  - A page nit is also fixed: the note shows even when the re-read fails.
+  - After the fix, integration (owner9, t4, a24, two-factor) passes 55 of 55.
+  - The re-review found no e2e flake risk from the count-before-check rule. Each spec has its own Owner email, tests within a spec run in order, and no spec signs in in parallel.
+- **CLI smoke from the production build**, on a fresh database: `clear-sign-in-locks --email` exits 0 and removes that email's lock and the address locks. A bare `--email` exits 2. No flag clears everything.
+- **CI on `cbf2d2f`.** Every pull-request job passed:
+  - Node 26 checks;
+  - Playwright and the sample smoke;
+  - integration, 3 of 3 shards on PostgreSQL 18;
+  - pixel gate, 2 of 2 shards;
+  - canvas checks, 4 of 4 shards;
+  - OpenTofu.
+  The final head, after the next main merge, is on the pull request. The PR is marked ready only on a green head.
+- **Done gate.** The advisor asked for four things before ready, and all are done: CI on the current head, a re-review of the code that ships, a CLI smoke, and a PR body that names the shared trigger change.
 
 ## Exit lines
 - G11 (sign-in hardening): passed for the failed-try limit. The values are provisional for Carson.

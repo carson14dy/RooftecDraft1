@@ -31,6 +31,10 @@ A24 (2026-12-09) found that `server/auth.ts` had no failed sign-in limit. The ap
   - It is backed by `GET /api/account/sign-in-locks` and `POST /api/account/sign-in-locks/clear` under the new Owner/Admin action `signin.locks` (permissions.md). The clear is audited, with the Owner as actor.
 - **The sign-in page.** A paused sign-in shows "Too many tries. Sign-in is paused for a few minutes. Try again later." Better Auth's short limit keeps its own "Wait a few seconds".
 
+### Backup and trade-offs
+- `auth_sign_in_lock` is an ordinary table, so the nightly `pg_dump` covers it. It is global auth state, not company records, so the company record export leaves it out, as it does `auth_two_factor`.
+- A try is counted before the password check. Right-password sign-ins for one email that are in flight at the same moment count against each other until the first succeeds. With one person signing in this does not happen in practice, and the end-to-end specs each sign in as their own Owner.
+
 ### Choices made for Carson
 Each choice is "Carson, 2026-12-14: build with the recommended option; he may change it later" (also in [open-items.md](../plan/open-items.md), "Owner 9: sign-in lockout"):
 1. The values: 5 tries per email, 10 per address, 1 minute doubling to 15 minutes, forgotten after 24 hours. They are recommended defaults in constants.md, marked Provisional.

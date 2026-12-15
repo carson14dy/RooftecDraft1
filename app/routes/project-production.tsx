@@ -1,5 +1,6 @@
 import { useOutletContext, useParams } from "react-router";
 
+import { useJobZone } from "../lib/job-zone";
 import { useViewer } from "../lib/viewer";
 import { Production } from "../pages/project/production/Production";
 import type { Bag } from "../ui/runtime";
@@ -17,5 +18,6 @@ export default function ProjectProductionRoute() {
   const office = useOutletContext<Bag>();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Production office={office} jobId={id} role={viewer.role} timeZone={viewer.timeZone} />;
+  const zone = useJobZone(id, viewer.timeZone);
+  return <Production office={office} jobId={id} role={viewer.role} timeZone={zone} />;
 }

@@ -7967,5 +7967,7 @@
  "app.the-owner-changes-who-is-accountable": "El Propietario cambia quién es el responsable.",
  "app.the-owner-merges-records": "El Propietario une los registros.",
  "app.next-confirm-with-the-customer": "Siguiente: confirmar con el cliente.",
- "app.for-example-x": "Por ejemplo, {1}"
+ "app.for-example-x": "Por ejemplo, {1}",
+ "app.times-are-in-the-job-s-time-zone-x": "Las horas son de la zona horaria del trabajo, {1}.",
+ "app.business-minutes-count-the-company-s-business-hours-in-the-company-s-time-zone": "Los minutos hábiles cuentan el horario laboral de la empresa, en la zona horaria de la empresa."
 }

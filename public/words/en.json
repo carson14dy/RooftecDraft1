@@ -7967,5 +7967,7 @@
  "app.the-owner-changes-who-is-accountable": "The Owner changes who is accountable.",
  "app.the-owner-merges-records": "The Owner merges records.",
  "app.next-confirm-with-the-customer": "Next: confirm with the customer.",
- "app.for-example-x": "For example, {1}"
+ "app.for-example-x": "For example, {1}",
+ "app.times-are-in-the-job-s-time-zone-x": "Times are in the job's time zone, {1}.",
+ "app.business-minutes-count-the-company-s-business-hours-in-the-company-s-time-zone": "Business minutes count the company's business hours, in the company's time zone."
 }

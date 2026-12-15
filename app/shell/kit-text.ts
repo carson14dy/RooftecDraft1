@@ -1,5 +1,5 @@
 // The kit sheets' holes (Owner 11): the date placeholders, the stale line and the person sentences the shell template used to draw as sample text
-// ("Thu Nov 12", "Carson DeYoung edited it at 10:09 am.", "Carson sets this."). Every live page that opens a kit sheet spreads `kitLive` into its bag.
+// (sample days, the sample owner's name and edit time). Every live page that opens a kit sheet spreads `kitLive` into its bag.
 // `t("English text")` marks a fixed sentence: the word files hold it as the key `app.<slug>` in both languages (tests/unit/owner11-live-kit-text.test.ts checks it).
 import type { Bag } from "../ui/runtime";
 import { t, tp } from "../pages/project/overview/words";

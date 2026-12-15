@@ -31,6 +31,7 @@ Each is "Carson, 2026-12-14: build with the recommended option; he may change it
 
 ### Not done (listed in open-items)
 - `SHELL:HEADER`: "As of 10:12 am" (offline stamp) and "Back to Carson" (view-as) are still literals.
+- The page boards' own blocks (Settings, Reports, Team Hub People) carry the same stale sentence, and `_shell/Popups.tsx` a sample booking card: each needs its board's re-pin. The client-bundle check reads the client files that hold the sheets block; the server build is one file with every page, so it is left to the sample-name sentinel until those re-pins.
 - The day parsers' error hints still give a sample day as the example ("like Thu Nov 12") in `payments/save.ts`, `production/save.ts`, `permit-save.ts`, `co-save.ts` and `closeout/save.ts`.
 
 ### Checks

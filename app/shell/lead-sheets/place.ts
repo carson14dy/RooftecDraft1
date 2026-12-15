@@ -31,7 +31,11 @@ export interface AreaLike {
   id: string;
   name: string;
   state: string;
+  /** The data region the area reads (server/areas.ts); "us-sd-sioux-falls" is today's Sioux Falls. */
+  dataRegionKey?: string | null;
 }
+/** The area to read city and state from: none for the Sioux Falls area, so a Sioux Falls company gets exactly today's values on every branch. */
+export const placeArea = (a?: AreaLike | null): AreaLike | null => (a && a.dataRegionKey !== "us-sd-sioux-falls" ? a : null);
 const cityOfArea = (a: AreaLike) => a.name.split(",")[0]!.trim();
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_m, b: string, c: string) => b + c.toUpperCase());
 
@@ -44,7 +48,8 @@ export function censusCityState(address: string, area: AreaLike): { city: string
 }
 
 /** The Property part of POST /api/projects for a chosen place. With no area: Sioux Falls, SD as always. */
-export function propertyFor(place: Place, area?: AreaLike | null): Record<string, unknown> {
+export function propertyFor(place: Place, areaIn?: AreaLike | null): Record<string, unknown> {
+  const area = placeArea(areaIn);
   const city = area ? cityOfArea(area) : "Sioux Falls";
   const state = area ? area.state : "SD";
   if (place.kind === "city") {
@@ -62,7 +67,8 @@ export function propertyFor(place: Place, area?: AreaLike | null): Record<string
 }
 
 /** The same address, as GET /api/duplicates reads it: the fields the create sends, so the two normalize alike. */
-export function addressOf(place: Place | null, typed: string, area?: AreaLike | null): { addressLine?: string; city?: string; lat?: number; lng?: number } {
+export function addressOf(place: Place | null, typed: string, areaIn?: AreaLike | null): { addressLine?: string; city?: string; lat?: number; lng?: number } {
+  const area = placeArea(areaIn);
   if (!place) return typed.trim().length >= 3 ? { addressLine: typed.trim(), city: area ? cityOfArea(area) : "Sioux Falls" } : {};
   const p = propertyFor(place, area);
   return {

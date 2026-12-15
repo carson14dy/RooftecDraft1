@@ -17,6 +17,16 @@ describe("A60b lead-sheet place with and without an area", () => {
     expect(addressOf(null, "5 Oak St")).toEqual({ addressLine: "5 Oak St", city: "Sioux Falls" });
     expect(addressOf(typed, "")).toEqual({ addressLine: "5 Oak St", city: "Sioux Falls" });
   });
+  it("the Sioux Falls area is exactly no area, on every branch", () => {
+    const sf = { id: "s1", name: "Sioux Falls, SD", state: "SD", dataRegionKey: "us-sd-sioux-falls" };
+    const other = { kind: "census", text: "1 X ST", match: { address: "1 X ST, HAMILTON, MT, 59840", point: { lat: 46.2, lng: -114.1 }, sourceId: null } } as Place;
+    for (const p of [census, other, city, typed, pin]) {
+      expect(propertyFor(p, sf)).toEqual(propertyFor(p));
+      expect(addressOf(p, "", sf)).toEqual(addressOf(p, ""));
+    }
+    expect(propertyFor(census, sf)).toMatchObject({ city: "Sioux Falls", state: "SD" });
+    expect(addressOf(null, "5 Oak St", sf)).toEqual(addressOf(null, "5 Oak St"));
+  });
   it("a Census match uses its own city and state; the area's when the address does not say", () => {
     expect(propertyFor(census, missoula)).toMatchObject({ addressLine: "123 MAIN ST", city: "Hamilton", state: "MT" });
     expect(censusCityState("5 ELM ST", missoula)).toEqual({ city: "Missoula", state: "MT" });

@@ -42,6 +42,25 @@ export interface GeocodeArea {
 
 const SIOUX_FALLS_REGION = "us-sd-sioux-falls";
 
+const STATE_NAMES: Record<string, string> = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia",
+  FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana",
+  ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska",
+  NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma",
+  OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont",
+  VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
+};
+
+/** The Census query for a search held to a (non-Sioux Falls) area: as typed when it names the area's state after a comma; with the state added when it names a city; with the area's city and state added when it names neither. */
+export function areaQuery(q: string, area: Pick<GeocodeArea, "name" | "state">): string {
+  const st = area.state.trim().toUpperCase();
+  const full = STATE_NAMES[st];
+  const names = new RegExp(`,\\s*(${st}${full ? `|${full}` : ""})\\b`, "i");
+  if (names.test(q)) return q;
+  if (q.includes(",")) return `${q}, ${st}`;
+  return `${q}, ${area.name.split(",")[0]!.trim()}, ${st}`;
+}
+
 type Fetch = typeof fetch;
 
 async function getJson(fetchImpl: Fetch, url: URL, timeoutMs: number): Promise<any> {
@@ -64,13 +83,9 @@ export async function geocode(query: string, options: { fetchImpl?: Fetch; timeo
     f: "json",
   }).toString();
   const area = options.area && options.area.dataRegionKey !== SIOUX_FALLS_REGION ? options.area : null;
-  const areaCity = area ? area.name.split(",")[0]!.trim() : "";
-  const mentions = area
-    ? q.toLowerCase().includes(`, ${area.state.toLowerCase()}`) || (areaCity !== "" && q.toLowerCase().includes(areaCity.toLowerCase()))
-    : false;
   const censusUrl = new URL(CENSUS_GEOCODER);
   censusUrl.search = new URLSearchParams({
-    address: area ? (mentions ? q : `${q}, ${areaCity}, ${area.state}`) : /sioux falls|,\s*sd\b/i.test(q) ? q : `${q}, Sioux Falls, SD`,
+    address: area ? areaQuery(q, area) : /sioux falls|,\s*sd\b/i.test(q) ? q : `${q}, Sioux Falls, SD`,
     benchmark: "Public_AR_Current",
     format: "json",
   }).toString();

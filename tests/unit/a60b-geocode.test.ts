@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { geocode, type GeocodeArea } from "../../server/geocode";
+import { areaQuery, geocode, type GeocodeArea } from "../../server/geocode";
 
 // A60b part 1: the search follows the area. Synthetic coordinates only.
 const missoula: GeocodeArea = { name: "Missoula, MT", state: "MT", bbox: [-114.75, 45.95, -113.65, 48.45], dataRegionKey: "us-mt-missoula" };
@@ -39,12 +39,20 @@ describe("geocode follows the area (A60b)", () => {
     expect(r.census.match?.point).toEqual({ lat: 46.87, lng: -114.0 });
   });
 
-  it("leaves the query alone when it already names the state or the city", async () => {
-    for (const q of ["123 Main St, MT", "123 Main St Missoula"]) {
+  it("sends the query as typed only when it names the area's state after a comma", async () => {
+    for (const q of ["123 Main St, MT", "123 Main St, Missoula, Montana", "123 Main St, Hamilton, mt 59840"]) {
       const f = fakeFetch(census(-114.0, 46.87));
       await geocode(q, { fetchImpl: f.impl, area: missoula });
       expect(f.urls[0]!.searchParams.get("address")).toBe(q);
     }
+  });
+
+  it("areaQuery: a city after a comma gets the state, a bare street gets city and state, a look-alike is not the state", () => {
+    expect(areaQuery("123 Main St, Hamilton", missoula)).toBe("123 Main St, Hamilton, MT");
+    expect(areaQuery("123 Main St, Montana", missoula)).toBe("123 Main St, Montana");
+    expect(areaQuery("123 Main St, Mtn View", missoula)).toBe("123 Main St, Mtn View, MT");
+    expect(areaQuery("123 Main St", missoula)).toBe("123 Main St, Missoula, MT");
+    expect(areaQuery("123 Main St Missoula", missoula)).toBe("123 Main St Missoula, Missoula, MT");
   });
 
   it("a Census match outside the area's box is no match", async () => {

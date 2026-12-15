@@ -12,7 +12,7 @@ import { LEAD_SOURCES, typedDay as readTypedDay, WORK_TYPES } from "@rooftec/dom
 
 import type { Bag } from "../../ui/runtime";
 import type { Geocode, Place } from "./place";
-import { addressOf, type AreaLike, censusCityState, propertyFor } from "./place";
+import { addressOf, type AreaLike, censusCityState, placeArea, propertyFor } from "./place";
 import { t, tp } from "./words";
 
 export type Fetch = typeof fetch;
@@ -281,7 +281,8 @@ export function placesFrom(geo: Geocode | null, typed: string): Place[] {
   return out;
 }
 /** The city a result is shown in: Sioux Falls with no area; the City's records are Sioux Falls always; a Census match its own city; anything else the area's. */
-export function cityLabel(p: Place, area?: AreaLike | null): string {
+export function cityLabel(p: Place, areaIn?: AreaLike | null): string {
+  const area = placeArea(areaIn);
   if (!area || p.kind === "city") return "Sioux Falls";
   return p.kind === "census" ? censusCityState(p.match.address, area).city : area.name.split(",")[0]!.trim();
 }

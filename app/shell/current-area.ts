@@ -11,6 +11,8 @@ export interface AreaItem {
   centre: { lon: number; lat: number };
   zoom: number;
   bbox?: [number, number, number, number];
+  /** The data region the area reads; "us-sd-sioux-falls" is today's Sioux Falls (server/areas.ts). */
+  dataRegionKey?: string | null;
   isDefault: boolean;
 }
 
@@ -50,6 +52,8 @@ interface Snapshot {
 }
 let snap: Snapshot = { areas: null, area: null };
 let started = false;
+/** Bumped by resetAreas: an answer that was asked for before a reset belongs to the old session and is dropped. */
+let generation = 0;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -58,14 +62,24 @@ function set(areas: AreaItem[] | null) {
   emit();
 }
 
-/** Loads GET /api/areas once. Any failure leaves the current area null. */
+/** Loads GET /api/areas once. A failure (not ok, not JSON, no network) leaves the current area null and lets the next use try again. */
 export function loadAreas(fetcher: typeof fetch = fetch): Promise<void> {
   if (started) return Promise.resolve();
   started = true;
+  const mine = generation;
   return fetcher("/api/areas", { credentials: "same-origin", headers: { accept: "application/json" } })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((body) => set(readAreas(body)))
-    .catch(() => set(null));
+    .then((r) => {
+      if (!r.ok) throw new Error(`status ${r.status}`);
+      return r.json();
+    })
+    .then((body) => {
+      if (mine === generation) set(readAreas(body));
+    })
+    .catch(() => {
+      if (mine !== generation) return;
+      started = false;
+      set(null);
+    });
 }
 
 /** The viewer picks an area: kept in this browser, and the map and the lead sheet follow. */
@@ -79,8 +93,9 @@ export function chooseCurrentArea(id: string): void {
   emit();
 }
 
-/** Test seam: forget what was loaded. */
+/** Forget what was loaded, so the next use asks again: on sign-out (another company may sign in) and after an area is saved in Settings. */
 export function resetAreas(): void {
+  generation += 1;
   started = false;
   snap = { areas: null, area: null };
 }

@@ -4,7 +4,7 @@ import { Link } from "react-router";
 
 import { api, ApiError, newKey } from "../lib/api";
 import { createLatest } from "../lib/latest";
-import { censusCityState, type AreaLike } from "../shell/lead-sheets/place";
+import { censusCityState, placeArea, type AreaLike } from "../shell/lead-sheets/place";
 import { useCurrentArea } from "../shell/current-area";
 import { Icon } from "./Icon";
 
@@ -50,7 +50,8 @@ export function useAddressSearch() {
 }
 
 /** The Property part of the POST /api/projects body for a chosen place, or null when none is usable yet. */
-export function propertyFor(place: Place | null, query: string, pinPoint: { lat: number; lng: number } | null, area?: AreaLike | null): Record<string, unknown> | null {
+export function propertyFor(place: Place | null, query: string, pinPoint: { lat: number; lng: number } | null, areaIn?: AreaLike | null): Record<string, unknown> | null {
+  const area = placeArea(areaIn);
   const city = area ? area.name.split(",")[0]!.trim() : "Sioux Falls";
   if (place?.kind === "city") {
     const property: Record<string, unknown> = { addressLine: place.candidate.address, city: "Sioux Falls", state: "SD", citySourceId: place.candidate.sourceId ?? undefined };

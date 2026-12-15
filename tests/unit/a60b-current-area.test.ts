@@ -28,6 +28,33 @@ describe("A60b current area", () => {
     await loadAreas(vi.fn().mockResolvedValue({ ok: false }) as unknown as typeof fetch);
     expect(AREA_KEY).toBe("rooftec.area");
   });
+  it("a failed call is tried again on the next use; a good one is not asked twice", async () => {
+    const bad = [vi.fn().mockRejectedValue(new Error("offline")), vi.fn().mockResolvedValue({ ok: false }), vi.fn().mockResolvedValue({ ok: true, json: () => Promise.reject(new Error("<html>")) })];
+    for (const f of bad) {
+      resetAreas();
+      await loadAreas(f as unknown as typeof fetch);
+      const good = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ areas: [mt] }) });
+      await loadAreas(good as unknown as typeof fetch);
+      expect(good).toHaveBeenCalledTimes(1);
+      const again = vi.fn();
+      await loadAreas(again as unknown as typeof fetch);
+      expect(again).not.toHaveBeenCalled();
+    }
+  });
+  it("resetAreas drops an answer still on its way and lets the next use ask again", async () => {
+    let release!: (r: unknown) => void;
+    const slow = vi.fn().mockReturnValue(new Promise((r) => (release = r)));
+    const first = loadAreas(slow as unknown as typeof fetch);
+    resetAreas();
+    const fresh = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ areas: [mt] }) });
+    await loadAreas(fresh as unknown as typeof fetch);
+    expect(fresh).toHaveBeenCalledTimes(1);
+    release({ ok: true, json: async () => ({ areas: [sf] }) });
+    await first;
+    const seen = vi.fn();
+    await loadAreas(seen as unknown as typeof fetch);
+    expect(seen).not.toHaveBeenCalled();
+  });
   it("the lead body and geocode words follow the area", () => {
     const { F } = blankLead({});
     const place = { kind: "typed", text: "5 Oak St" } as const;

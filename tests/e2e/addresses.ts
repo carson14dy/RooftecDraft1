@@ -73,6 +73,7 @@ export const SPECS = [
   "a60a-areas",
   "a60b-area",
   "a60c-area-clocks",
+  "a60d-area-sources",
 ] as const;
 
 export type Spec = (typeof SPECS)[number];

@@ -1,4 +1,5 @@
 import type { CityDeps, Feature } from "../../server/city-data";
+import { MONTANA_SOURCES, type NamedSource } from "../../server/public-sources";
 
 /**
  * A15c: a recorded, invented copy of the City's two layers, for tests only. Nothing here is a row of the real layers: every permit number starts
@@ -133,6 +134,103 @@ export function recordedLayers(permits: Feature[], parcels: Feature[]): Recorded
       .sort((x, y) => Number(x.attributes!.OBJECTID) - Number(y.attributes!.OBJECTID));
     const count = Math.min(Number(u.searchParams.get("resultRecordCount") ?? 1000), 1000);
     return json({ features: all.slice(0, count), exceededTransferLimit: count < all.length });
+  }) as typeof fetch;
+  return state;
+}
+
+// ---------- A60d: invented Missoula layers, shaped like the two Montana services (named fields only) ----------
+
+export const SYNTHETIC_MT_PERMITS_URL = "https://synthetic.invalid/mt/permits/FeatureServer/0";
+export const SYNTHETIC_MT_PARCELS_URL = "https://synthetic.invalid/mt/parcels/MapServer/1";
+
+/** A Missoula permit feature: the service's field names, invented values. The extra fields are ones the app never names; they must never be stored. */
+export function missoulaPermitFeature(n: number, over: Record<string, unknown> = {}): Feature {
+  return {
+    attributes: {
+      OBJECTID: n,
+      RecordID: permitNumber(n),
+      B1_PER_TYPE: "Roofing",
+      RecordStatus: "Final",
+      RecordStatusDate: TIMED_EPOCH + (n % 700) * DAY,
+      ApplicationDate: DATE_ONLY_EPOCH + (n % 700) * DAY,
+      Address: `${100 + (n % 400)} Synthetic Ave`,
+      DescriptionOfWork: "SYNTHETIC free text, call 000-000-0000",
+      ContactEmail: "someone@example.invalid",
+      ...over,
+    },
+    geometry: { x: -113.99 + (n % 50) * 0.0001, y: 46.87 + (n % 50) * 0.0001 },
+  };
+}
+
+/** A Montana parcel feature: the service's field names, invented values; its mailing fields are ones the app never names. `at` places the outline. */
+export function missoulaParcelFeature(n: number, over: Record<string, unknown> = {}, at: { x: number; y: number } = { x: -113.99 + (n % 50) * 0.001, y: 46.87 }): Feature {
+  return {
+    attributes: {
+      OBJECTID: n,
+      PARCELID: `SYN-MT-P${String(n).padStart(5, "0")}`,
+      CountyName: "Synthetic",
+      AddressLine1: `${n} Example Rd`,
+      CityStateZip: "Samplecity ZZ 00000",
+      OwnerName: `SYNTHETIC MT OWNER ${n}`,
+      OwnerAddress1: `${n} Example Mailing Rd`,
+      CareOfTaxpayer: "SYNTHETIC CARE OF",
+      ...over,
+    },
+    geometry: { rings: [ring(at.x, at.y)] },
+  };
+}
+
+/** A Missoula permit source that asks the invented address instead of the real one (and no service filter), for a test that serves it itself. */
+export const missoulaPermitSource = (url: string, where?: string): NamedSource => ({ ...MONTANA_SOURCES["us-mt-missoula"].permits, url, where });
+export const missoulaParcelSource = (url: string): NamedSource => ({ ...MONTANA_SOURCES["us-mt-missoula"].parcels, url });
+
+export interface MissoulaLayers {
+  deps: CityDeps;
+  /** Every request the app made to the invented Missoula services, in order. */
+  requests: string[];
+  permits: Feature[];
+  parcels: Feature[];
+}
+
+/**
+ * The Sioux Falls recorded layers plus two invented Montana services, served the way ArcGIS does: the service filter and the OBJECTID keyset are
+ * read from `where`, the box from `geometry`, and a request that names no fields, or "*", throws. The Montana sources keep their real fields and
+ * mappers; only the addresses are invented.
+ */
+export function withMissoula(sf: RecordedLayers, permits: Feature[], parcels: Feature[]): MissoulaLayers {
+  const state: MissoulaLayers = { deps: sf.deps, requests: [], permits, parcels };
+  const sfFetch = sf.deps.fetch;
+  sf.deps.regions = {
+    "us-mt-missoula": {
+      permits: missoulaPermitSource(SYNTHETIC_MT_PERMITS_URL, MONTANA_SOURCES["us-mt-missoula"].permits.where),
+      parcels: missoulaParcelSource(SYNTHETIC_MT_PARCELS_URL),
+    },
+  };
+  sf.deps.fetch = (async (input: unknown, init?: unknown) => {
+    const url = String(input);
+    const layer = url.startsWith(SYNTHETIC_MT_PERMITS_URL) ? "permits" : url.startsWith(SYNTHETIC_MT_PARCELS_URL) ? "parcels" : null;
+    if (!layer) return sfFetch(input as never, init as never);
+    state.requests.push(url);
+    const u = new URL(url);
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+    if (!u.pathname.endsWith("/query")) return json({ name: layer });
+    const fields = u.searchParams.get("outFields") ?? "";
+    if (!fields || fields === "*") throw new Error("a Montana source asks for named fields only");
+    const where = u.searchParams.get("where") ?? "";
+    const after = /OBJECTID > (\d+)/.exec(where)?.[1];
+    const roofingOnly = /B1_PER_TYPE = 'Roofing'/.test(where);
+    const box = u.searchParams.get("geometry")?.split(",").map(Number);
+    const hit = (layer === "permits" ? state.permits : state.parcels)
+      .filter((f) => after === undefined || Number(f.attributes!.OBJECTID) > Number(after))
+      .filter((f) => !roofingOnly || f.attributes!.B1_PER_TYPE === "Roofing")
+      .filter((f) => {
+        if (!box) return true;
+        const [x, y] = f.geometry!.rings![0]![0]!;
+        return x! >= box[0]! && x! <= box[2]! && y! >= box[1]! && y! <= box[3]!;
+      })
+      .sort((p, q) => Number(p.attributes!.OBJECTID) - Number(q.attributes!.OBJECTID));
+    const count = Math.min(Number(u.searchParams.get("resultRecordCount") ?? 1000), 1000);
+    return json({ features: hit.slice(0, count), exceededTransferLimit: count < hit.length });
   }) as typeof fetch;
   return state;
 }

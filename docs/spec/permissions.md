@@ -100,6 +100,7 @@ An answer that carries a customer amount also needs the person's Customer amount
 - Change a role, add or remove a permission, invite, remove access, manage devices; change a setting or the revenue-totals switch (stored per role, off for every role by default and checked by every route that answers a company total: A16a, [data-model.md](data-model.md)); delete for good; export everything: the Owner or an Admin. Only the Owner makes or removes an Admin, and nobody changes the Owner's own role or removes the Owner.
 - Sales commission: the Owner or an Admin read all, Sales read their own; the Project manager and the General contractor never (rows W36, W54). No stored row changes the cells.
 - The City's records: owner names on record never reach the General contractor or Crew; an owner's mailing address, a permit's contractor name and refreshing the City's records are the Owner's or an Admin's.
+- Montana public data (A60d, 2026-12-15): the same views and rights cover every data region. Montana parcels carry owner names on record only (no mailing address is requested), and Missoula permits carry no contractor; refreshing an area's sources from Settings → Areas is `city.refresh` (the Owner or an Admin).
 - Payments, Customer amounts and Margin and overhead can be added as Read, never as Full.
 - No one, the Owner included, gets a legal or safety override the recorded rules do not give.
 

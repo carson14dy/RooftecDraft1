@@ -10,14 +10,15 @@ import type pg from "pg";
 import { obj } from "./agreements";
 import type { Auth } from "./auth";
 import { type Actor, type Action, HttpError } from "./authorize";
-import { CITY_REGION, CityUnavailable, type CityDeps, getJson, mapPermit } from "./city-data";
-import { day, type PermitDb, PERMIT_COLS as CITY_COLS, permitView as cityPermitView, provenance, roofAgeOf, tagsFor } from "./city-routes";
+import { CITY_REGION, CityUnavailable, type CityDeps, getJson, mapPermit, type PermitRow as MappedPermit } from "./city-data";
+import { creditOf, day, type PermitDb, PERMIT_COLS as CITY_COLS, permitView as cityPermitView, provenance, regionExtent, roofAgeOf, tagsFor } from "./city-routes";
 import { type Handler, idParam } from "./http";
 import { keyReused } from "./job-documents";
 import { assertGcScope } from "./job-scope";
 import { headPermit, PERMIT_COLS, type PermitRow, permitNames, permitView, keyLock } from "./production";
 import { idempotency } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { assertSource, layerZoneOf, type NamedSource, permitAuthorityOf, permitsSourceOf, PUBLIC_SOURCES } from "./public-sources";
 
 /**
  * The permit lookup and the roof history (A15d; plan 1.4g, 1.4i; docs/spec/permits-lead-source.md).
@@ -128,8 +129,8 @@ const houseNumber = (line: string | null): string | null => /^\s*(\d[\dA-Za-z-]*
 
 // ---------- reading the stored copy and the City ----------
 
-const LIVE_SIOUX_FALLS_ONLY = "The live City lookup is for Sioux Falls only. The stored copy for this job's area was read.";
-const CITY_FIELDS = "OBJECTID,PERMITNUMBER,PERMITTYPE,PERMITSTATUS,WORKCLASS,APPLYDATE,ISSUEDATE,FINALIZEDATE,VALUATION,DwellingUnits,MAINADDRESS";
+const NO_AREA_PERMITS_SOURCE = "This job's area has no permit source yet, so nothing was asked of a City. The stored copy for this job's area was read.";
+export const CITY_FIELDS = "OBJECTID,PERMITNUMBER,PERMITTYPE,PERMITSTATUS,WORKCLASS,APPLYDATE,ISSUEDATE,FINALIZEDATE,VALUATION,DwellingUnits,MAINADDRESS";
 
 type Source = "stored" | "city";
 interface Row {
@@ -150,11 +151,22 @@ async function storedRows(c: pg.PoolClient, by: By, region: string | null): Prom
   )).rows;
 }
 
+/** A mapped permit as the stored copy's row, read live: nothing about it is saved until a person presses "Use these". */
+function liveRow(m: MappedPermit, readOn: string, sourceLine: string, region: string): PermitDb {
+  return {
+    object_id: String(m.object_id), permit_number: m.permit_number, permit_type: m.permit_type, work_class: m.work_class, status: m.status, address: m.address,
+    valuation: m.valuation === null ? null : String(m.valuation), dwelling_units: m.dwelling_units === null ? null : String(m.dwelling_units),
+    applied_ms: m.applied_ms === null ? null : String(m.applied_ms), issued_ms: m.issued_ms === null ? null : String(m.issued_ms), finalized_ms: m.finalized_ms === null ? null : String(m.finalized_ms),
+    lat: m.lat, lon: m.lon, description: null, description_source: null, read_at: new Date(), data_as_of: readOn, source_line: sourceLine, region_key: region,
+  };
+}
+
+const quote = (s: string) => s.replace(/'/g, "''");
+
 /** Asks the City for one permit number, or for the permits at one street number. Named fields only, never the whole record. */
 async function cityRows(deps: CityDeps, by: By, readOn: string): Promise<PermitDb[]> {
   const base = deps.layers.permits;
   if (!base) throw new CityUnavailable("the permits layer address is not set");
-  const quote = (s: string) => s.replace(/'/g, "''");
   // By address the street is in the question (a house number alone matches the whole city and would pass the page limit); a street with an odd character is not asked.
   if (!("number" in by) && by.ask === null) throw new CityUnavailable("this street cannot be asked by name");
   const where = "number" in by ? `PERMITNUMBER = '${quote(by.number)}'` : `UPPER(MAINADDRESS) LIKE '${by.ask!.house} %' AND UPPER(MAINADDRESS) LIKE '%${by.ask!.word}%'`;
@@ -168,14 +180,33 @@ async function cityRows(deps: CityDeps, by: By, readOn: string): Promise<PermitD
   for (const f of features) {
     const m = mapPermit(f as never);
     if (!m) continue;
-    out.push({
-      object_id: String(m.object_id), permit_number: m.permit_number, permit_type: m.permit_type, work_class: m.work_class, status: m.status, address: m.address,
-      valuation: m.valuation === null ? null : String(m.valuation), dwelling_units: m.dwelling_units === null ? null : String(m.dwelling_units),
-      applied_ms: m.applied_ms === null ? null : String(m.applied_ms), issued_ms: m.issued_ms === null ? null : String(m.issued_ms), finalized_ms: m.finalized_ms === null ? null : String(m.finalized_ms),
-      lat: m.lat, lon: m.lon, description: null, description_source: null, read_at: new Date(), data_as_of: readOn,
-      source_line: `City of Sioux Falls Building Permits layer, read ${readOn} (one permit, asked on a person's request)`,
-      region_key: CITY_REGION,
-    });
+    out.push(liveRow(m, readOn, `City of Sioux Falls Building Permits layer, read ${readOn} (one permit, asked on a person's request)`, CITY_REGION));
+  }
+  return out;
+}
+
+/**
+ * The same ask of another region's own permits source (A60e): that source's address, its named fields only (never outFields=*), its own service filter
+ * AND the one permit number or street, and its own mapper. Never the Sioux Falls address.
+ */
+async function regionRows(deps: CityDeps, region: string, source: NamedSource, by: By, readOn: string): Promise<PermitDb[]> {
+  assertSource(region, source);
+  const ask = source.askFields;
+  if (!ask) throw new CityUnavailable("this source cannot be asked for one permit");
+  if (!("number" in by) && by.ask === null) throw new CityUnavailable("this street cannot be asked by name");
+  const one = "number" in by ? `${ask.number} = '${quote(by.number)}'` : `UPPER(${ask.address}) LIKE '${by.ask!.house} %' AND UPPER(${ask.address}) LIKE '%${by.ask!.word}%'`;
+  const where = source.where ? `(${source.where}) AND ${one}` : one;
+  const u = new URL(`${source.url.replace(/\/+$/, "")}/query`);
+  u.search = new URLSearchParams({ where, outFields: source.fields.join(","), returnGeometry: "true", outSR: "4326", f: "json", resultRecordCount: "200" }).toString();
+  const body = await getJson(deps, u.toString());
+  if (body?.exceededTransferLimit === true) throw new CityUnavailable("the answer was longer than one page");
+  const features: unknown[] = Array.isArray(body?.features) ? body.features : [];
+  const authority = source.authority ?? source.credit;
+  const out: PermitDb[] = [];
+  for (const f of features) {
+    const m = source.map(f as never) as MappedPermit | null;
+    if (!m) continue;
+    out.push(liveRow(m, readOn, `${authority} permits layer, read ${readOn} (one permit, asked on a person's request)`, region));
   }
   return out;
 }
@@ -184,13 +215,14 @@ async function cityRows(deps: CityDeps, by: By, readOn: string): Promise<PermitD
 
 const savedFields = (p: PermitRow | null): SavedPermitFields => ({ permitNumber: p?.permit_number ?? null, status: p?.status ?? null, appliedOn: p?.applied_on ?? null, issuedOn: p?.issued_on ?? null, finaledOn: p?.finaled_on ?? null });
 
-const dayOf = (ms: string | null): string | null => layerDay(ms === null ? null : Number(ms))?.day ?? null;
+const dayOf = (ms: string | null, zone?: string): string | null => layerDay(ms === null ? null : Number(ms), zone)?.day ?? null;
 
 /** What a result would write on the record: the signed state, and the three days (the finaled day only when the City published one). */
 function proposedOf(r: PermitDb): SavedPermitFields | null {
   const status = cityStatusToState(r.status);
   if (status === null) return null;
-  return { permitNumber: r.permit_number, status, appliedOn: dayOf(r.applied_ms), issuedOn: dayOf(r.issued_ms), finaledOn: dayOf(r.finalized_ms) };
+  const zone = layerZoneOf(r.region_key);
+  return { permitNumber: r.permit_number, status, appliedOn: dayOf(r.applied_ms, zone), issuedOn: dayOf(r.issued_ms, zone), finaledOn: dayOf(r.finalized_ms, zone) };
 }
 
 interface Judged {
@@ -204,16 +236,18 @@ interface Judged {
 
 async function judge(c: pg.PoolClient, secret: string, actor: Actor, job: Job, head: PermitRow | null, rows: Row[], now: number): Promise<Judged[]> {
   const out: Judged[] = [];
+  // A region other than Sioux Falls is judged against its own box, never the Sioux Falls one (A60e).
+  const extent = await regionExtent(c, job.region);
   for (const row of rows) {
     const r = row.db;
     const point = r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : null;
     const parcel = job.point && point
       ? ((await c.query<{ p: "same" | "different" | "unknown" }>("select city_same_parcel($1, $2, $3, $4) as p", [job.point.lon, job.point.lat, point.lon, point.lat])).rows[0]?.p ?? "unknown")
       : "unknown";
-    const verdict = judgeCandidate({ jobAddress: job.line, permitAddress: r.address, permitPoint: point, parcel, status: r.status });
+    const verdict = judgeCandidate({ jobAddress: job.line, permitAddress: r.address, permitPoint: point, parcel, status: r.status, extent });
     const proposed = verdict.usable ? proposedOf(r) : null;
     const flags = [...verdict.flags];
-    if (cityStatusToState(r.status) === "completed" && layerDay(r.finalized_ms === null ? null : Number(r.finalized_ms)) === null) flags.push("No finalize date: the issue date is shown");
+    if (cityStatusToState(r.status) === "completed" && layerDay(r.finalized_ms === null ? null : Number(r.finalized_ms), layerZoneOf(r.region_key)) === null) flags.push("No finalize date: the issue date is shown");
     let token: string | null = null;
     if (verdict.usable && proposed && proposed.status !== null) {
       token = seal(secret, {
@@ -261,7 +295,9 @@ interface Lookup {
 /** Stored copy first; then, when `askCity`, the City for that one permit. Merged by the layer's OBJECTID, the City's fresh row winning. Saves nothing. */
 async function lookup(c: pg.PoolClient, deps: CityDeps, secret: string, actor: Actor, job: Job, head: PermitRow | null, number: string | null, askCity: boolean, now: Date): Promise<Lookup> {
   const empty: Pick<Lookup, "results" | "judged"> = { results: [], judged: [] };
-  if (!hasPermitSource({ city: job.city, state: job.state })) return { state: "no_permit_source", message: NO_PERMIT_SOURCE, cityNote: null, ...empty };
+  // A job whose data region has a permits source of its own (Missoula) has a permit source, whatever its city text; else the Sioux Falls address rule.
+  const live = permitsSourceOf(job.region, deps.regions ?? PUBLIC_SOURCES);
+  if (!hasPermitSource({ city: job.city, state: job.state }, live !== null)) return { state: "no_permit_source", message: NO_PERMIT_SOURCE, cityNote: null, ...empty };
   const by: By | null = number !== null ? { number } : ((h) => (h ? { house: h, word: streetNameWord(job.line), ask: askOf(job.line) } : null))(houseNumber(job.line));
   if (by === null) return { state: "none", message: NO_CITY_RECORD, cityNote: null, ...empty };
   const readOn = now.toISOString().slice(0, 10);
@@ -271,12 +307,14 @@ async function lookup(c: pg.PoolClient, deps: CityDeps, secret: string, actor: A
   for (const r of await storedRows(c, by, job.region)) merged.set(mergeKey(r), { source: "stored", db: r });
   let cityNote: string | null = null;
   let askNote: string | null = null;
-  // The live ask is the Sioux Falls layer's: a job of another data region reads its stored copy only and says so (nothing is fetched).
-  if (askCity && job.region !== null && job.region !== CITY_REGION) askNote = LIVE_SIOUX_FALLS_ONLY;
+  // The live ask is the job's own region's: Sioux Falls asks its layer as it always did; another region asks its own permits source; a region with none
+  // reads its stored copy only and says so (nothing is fetched, and never the Sioux Falls layer).
+  if (askCity && job.region !== null && job.region !== CITY_REGION && live === null) askNote = NO_AREA_PERMITS_SOURCE;
   else if (askCity && !("number" in by) && by.ask === null) askNote = STREET_NOT_ASKABLE;
   else if (askCity) {
     try {
-      for (const r of await cityRows(deps, by, readOn)) merged.set(mergeKey(r), { source: "city", db: r });
+      const fresh = live !== null && job.region !== null && job.region !== CITY_REGION ? await regionRows(deps, job.region, live, by, readOn) : await cityRows(deps, by, readOn);
+      for (const r of fresh) merged.set(mergeKey(r), { source: "city", db: r });
     } catch (e) {
       if (!(e instanceof CityUnavailable)) throw e;
       cityNote = CITY_UNAVAILABLE;
@@ -343,7 +381,7 @@ async function saveResult(c: pg.PoolClient, actor: Actor, r: Result, key: string
                          applied_on, issued_on, finaled_on, inspections, posted_card_photo_id, file_ids, sources, supersedes_id, idempotency_key, request_sha256)
      values (app_company_id(), $1, 'yes', null, $2, $3, $4, $5::bigint, $6::bigint, $7::date, $8::date, $9::date, $10::jsonb, $11, $12::uuid[], $13::jsonb, $14, $15, $16)
      returning ${PERMIT_COLS.replace(/\bp\./g, "")}`,
-    [r.p, next.status, prior?.authority ?? defaults.authority ?? "City of Sioux Falls", next.permitNumber, prior?.fee_cents ?? null, prior?.card_fee_cents ?? null, next.appliedOn, next.issuedOn, next.finaledOn,
+    [r.p, next.status, prior?.authority ?? permitAuthorityOf(job.region) ?? defaults.authority ?? "City of Sioux Falls", next.permitNumber, prior?.fee_cents ?? null, prior?.card_fee_cents ?? null, next.appliedOn, next.issuedOn, next.finaledOn,
       JSON.stringify(prior?.inspections ?? []), prior?.posted_card_photo_id ?? null, prior?.file_ids ?? [], JSON.stringify(sources), prior?.id ?? null, key, requestSha256],
   );
   return rows[0]!;
@@ -374,7 +412,7 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
       body: {
         projectId, state: result.state, message: result.message, cityNote: result.cityNote, askNote: result.askNote ?? null,
         saved: head ? { permitNumber: head.permit_number, status: head.status } : null,
-        results: result.results, ...provenance(asOf),
+        results: result.results, ...provenance(asOf, creditOf(job.region, "permits")),
       },
     };
   }));
@@ -478,7 +516,7 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
   api.get("/projects/:id/permit-history", route("city.read", async (req, actor, c) => {
     const projectId = idParam(req);
     const job = await jobOf(c, projectId);
-    if (!hasPermitSource({ city: job.city, state: job.state })) {
+    if (!hasPermitSource({ city: job.city, state: job.state }, permitsSourceOf(job.region, deps.city.regions ?? PUBLIC_SOURCES) !== null)) {
       return { body: { projectId, state: "no_permit_source", message: NO_PERMIT_SOURCE, permits: [], roofAge: null, roofAgeLine: null, ...provenance(null) } };
     }
     const house = houseNumber(job.line);
@@ -508,7 +546,7 @@ export function registerPermitLookupRoutes(api: express.Router, route: Route, de
         words: ROOF_AGE_WORDS,
         roofAge: age.known ? { roofYear: age.value.value.roofYear, ageYears: age.value.value.ageYears, basis: age.value.value.basis, permitNumber: age.value.value.permitNumber, flag: age.value.value.flag } : null,
         roofAgeLine: age.known ? `${ROOF_AGE_WORDS}: ${age.value.value.roofYear}, ${age.value.value.ageYears} years` : age.reason,
-        ...provenance(asOf),
+        ...provenance(asOf, creditOf(job.region, "permits")),
       },
     };
   }));

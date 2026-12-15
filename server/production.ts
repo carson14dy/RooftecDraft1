@@ -21,6 +21,7 @@ import { type Handler, idParam, oneOf } from "./http";
 import { jobFacts } from "./job-scope";
 import { keyReused } from "./job-documents";
 import { type MaybeView, maybeView } from "./measurements";
+import { permitAuthorityOf } from "./public-sources";
 import { idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
 
@@ -295,11 +296,14 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
   // ---------- permits: the current permit is the latest row; each write is the whole record (permit.record) ----------
   /** The Required line a new record starts with, by the job's address (1.4g). */
   async function addressDefault(c: pg.PoolClient, projectId: string) {
-    const { rows } = await c.query<{ city: string | null; state: string | null }>(
-      "select pr.city, pr.state from project p join property pr on pr.id = p.property_id where p.id = $1",
+    const { rows } = await c.query<{ city: string | null; state: string | null; region: string | null }>(
+      `select pr.city, pr.state, (select ar.data_region_key from area ar where ar.id = p.area_id) as region
+         from project p join property pr on pr.id = p.property_id where p.id = $1`,
       [projectId],
     );
-    return permitDefaultByAddress({ city: rows[0]?.city ?? null, state: rows[0]?.state ?? null });
+    const byAddress = permitDefaultByAddress({ city: rows[0]?.city ?? null, state: rows[0]?.state ?? null });
+    // A job in a data region with a permits source takes that region's authority (A60e); Required stays the address default (Unknown outside Sioux Falls).
+    return { required: byAddress.required, authority: permitAuthorityOf(rows[0]?.region) ?? byAddress.authority };
   }
 
   const money = (b: Record<string, unknown>, key: string): string | null => {

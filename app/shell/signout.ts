@@ -1,7 +1,7 @@
 // Sign out from the office frame's profile menu (P-07; A5). The shell template draws "Sign out" as a plain link to the
 // sign-in page (`<a role="menuitem" href=SignIn>`), with no handler of its own, and the sign-in page ends no session.
 // The office layout therefore catches a press on that item and ends the session (POST /api/auth/sign-out, as the old
-// shell does, app/components/Shell.tsx). Only when the server answers OK does it go to the sign-in page. A failed
+// shell did). Only when the server answers OK does it go to the sign-in page. A failed
 // sign-out (an error answer, or no answer offline) leaves the session valid, so the person stays on the page and a
 // toast says so: on a shared office computer they must not believe they are signed out (the old shell went to the
 // sign-in page either way; A5's review 3 changed that here). The link stays a link, so it is still announced and

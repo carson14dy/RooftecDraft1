@@ -146,6 +146,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "add_company(text)",
       "app_request_context()",
       "app_tenant_context()",
+      "assign_area_region(text,text,numeric,numeric,geometry,text)",
       "auth_first_company_id(text)",
       "auth_has_ended_access(text)",
       "auth_owner_company_id(text)",
@@ -176,6 +177,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "city_store_parcel_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: a page of the Owner/Admin's own running refresh, checked inside
       "city_store_permit_page(uuid,jsonb,integer,boolean,date)": ["rooftec_app"], // A15c: the same, for permits
       "app_request_context()": ["rooftec_app"],
+      "assign_area_region(text,text,numeric,numeric,geometry,text)": ["rooftec_app"], // A60e: the data region of a new area; an active Owner/Admin only (checked inside)
       "app_tenant_context()": ["rooftec_app"],
       "auth_first_company_id(text)": ["rooftec_auth"],
       "auth_has_ended_access(text)": ["rooftec_auth"], // A24: one boolean for one user id, asked only after a correct password

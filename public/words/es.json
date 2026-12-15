@@ -7905,5 +7905,13 @@
  "app.the-notice-of-cancellation-is-a-recorded-send-never-a-practice-one-nothing-was-sent": "El aviso de cancelación es un envío registrado, nunca de práctica. No se envió nada.",
  "app.enter-the-last-day-the-link-works-there-is-no-default-lifetime": "Escriba el último día en que funciona el enlace. No hay duración predeterminada.",
  "app.notice-sent-on-its-own-to-x": "Aviso enviado por separado a {1}",
- "app.notice-send-to-x-x": "Envío del aviso a {1}: {2}"
+ "app.notice-send-to-x-x": "Envío del aviso a {1}: {2}",
+ "app.area-sources-none": "Aún no hay fuentes de datos para esta área",
+ "app.area-sources-no-region": "Esta área aún no tiene una región de datos.",
+ "app.storm-import-button": "Importar tormentas",
+ "app.storm-import-none": "Aún no hay importación de tormentas.",
+ "app.storm-import-running": "Importando tormentas del {1} al {2}…",
+ "app.storm-import-failed": "La última importación de tormentas falló.",
+ "app.storm-import-done": "Última importación de tormentas: del {1} al {2}. {3} informes y {4} días de radar guardados.",
+ "app.storm-import-unavailable": "{1} días de fuente no disponibles."
 }

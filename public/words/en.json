@@ -7905,5 +7905,13 @@
  "app.the-notice-of-cancellation-is-a-recorded-send-never-a-practice-one-nothing-was-sent": "The notice of cancellation is a recorded send, never a practice one. Nothing was sent.",
  "app.enter-the-last-day-the-link-works-there-is-no-default-lifetime": "Enter the last day the link works. There is no default lifetime.",
  "app.notice-sent-on-its-own-to-x": "Notice sent on its own to {1}",
- "app.notice-send-to-x-x": "Notice send to {1}: {2}"
+ "app.notice-send-to-x-x": "Notice send to {1}: {2}",
+ "app.area-sources-none": "No data sources yet for this area",
+ "app.area-sources-no-region": "This area has no data region yet.",
+ "app.storm-import-button": "Import storms",
+ "app.storm-import-none": "No storm import yet.",
+ "app.storm-import-running": "Importing storms for {1} to {2}…",
+ "app.storm-import-failed": "Last storm import failed.",
+ "app.storm-import-done": "Last storm import: {1} to {2}. {3} reports and {4} radar days stored.",
+ "app.storm-import-unavailable": "{1} source days unavailable."
 }

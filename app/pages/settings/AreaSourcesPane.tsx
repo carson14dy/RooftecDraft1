@@ -88,12 +88,19 @@ export function AreaSourcesPane({ online }: { online: boolean }) {
     });
   };
 
-  if (!regions.length && !sioux.length) return null;
+  // An area whose region has no public-data source, or that has no region at all, says so plainly (A60e).
+  const without = areas.filter((a) => !a.dataRegionKey || !(NAMED_REGIONS.includes(a.dataRegionKey) || a.dataRegionKey === SIOUX_FALLS_REGION));
+  if (!regions.length && !sioux.length && !without.length) return null;
   return (
     <section data-testid="settings-area-sources" aria-label="Area data sources">
       <h3 className="kit-h3">Area data sources</h3>
       {err ? <p className="pg-warn" role="alert" data-testid="settings-area-sources-error" data-sh-nw>{err}</p> : null}
       {sioux.length ? <p className="kit-p kit-muted" data-testid="area-sources-sioux-falls">Sioux Falls City data refreshes from Data sources.</p> : null}
+      {without.map((a) => (
+        <p key={a.id} className="kit-p kit-muted" data-testid="area-sources-none" data-area={a.name}>
+          <b data-sh-nw>{a.name}</b>: {a.dataRegionKey ? "" : "This area has no data region yet. "}No data sources yet for this area
+        </p>
+      ))}
       {regions.map((region) => {
         const names = areas.filter((a) => a.dataRegionKey === region).map((a) => a.name).join(", ");
         const st = status[region];

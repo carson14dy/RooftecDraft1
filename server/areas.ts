@@ -17,8 +17,9 @@ import { idParam, revision } from "./http";
  *   POST   /api/areas/:id/default     make this the company's default (the old default is unset in the same transaction)
  *   DELETE /api/areas/:id             refused 409 area_in_use for the default area and for any area a record still carries
  *
- * Writes need area.manage (Owner/Admin only). ruleSetKey and dataRegionKey are read-only here: the Montana rule set and the
- * data regions come with later work, so a request that sends them is refused.
+ * Writes need area.manage (Owner/Admin only). ruleSetKey and dataRegionKey are read-only here: a request that sends them is refused.
+ * The data region is assigned by the database (migration 254, assign_area_region): an existing region whose box holds the centre, else a
+ * new one; on create, and on update while it is still null. It is never changed once set (A60e).
  */
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
@@ -182,8 +183,9 @@ export async function insertArea(c: pg.PoolClient, companyId: string, f: Fields,
   const { rows } = await c.query("select 1 from pg_timezone_names where name = $1", [f.timeZone]);
   if (!rows[0]) throw bad(`${f.timeZone} is not an IANA time zone name.`, "timeZone");
   const out = await c.query<{ id: string }>(
-    `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default)
-     values ($1, $2, $3, $4, $5, $6, $7, st_makeenvelope($8, $9, $10, $11, 4326), $12) returning id`,
+    `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default, data_region_key)
+     values ($1, $2, $3, $4, $5, $6, $7, st_makeenvelope($8, $9, $10, $11, 4326), $12,
+             assign_area_region($2, $3, $5::numeric, $6::numeric, st_makeenvelope($8, $9, $10, $11, 4326), $4)) returning id`,
     [companyId, f.name, f.state, f.timeZone, f.centre.lon, f.centre.lat, f.zoom, ...f.bbox, isDefault],
   );
   return out.rows[0]!.id;
@@ -213,8 +215,9 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
     await c.query("select pg_advisory_xact_lock(hashtextextended('areas:' || app_company_id()::text, 0))");
     const first = !(await defaultArea(c));
     const { rows } = await c.query<AreaRow>(
-      `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default)
-       values (app_company_id(), $1, $2, $3, $4, $5, $6, st_makeenvelope($7, $8, $9, $10, 4326), $11) returning ${COLS}`,
+      `insert into area (company_id, name, state, time_zone, centre_lon, centre_lat, zoom, bbox, is_default, data_region_key)
+       values (app_company_id(), $1, $2, $3, $4, $5, $6, st_makeenvelope($7, $8, $9, $10, 4326), $11,
+               assign_area_region($1, $2, $4::numeric, $5::numeric, st_makeenvelope($7, $8, $9, $10, 4326), $3)) returning ${COLS}`,
       [f.name, f.state, f.timeZone, f.centre.lon, f.centre.lat, f.zoom, ...f.bbox, first],
     );
     return { status: 201, body: { area: view(rows[0]!) } };
@@ -242,7 +245,8 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
       }
     }
     const { rows } = await c.query<AreaRow>(
-      `update area set name = $2, state = $3, time_zone = $4, centre_lon = $5, centre_lat = $6, zoom = $7, bbox = st_makeenvelope($8, $9, $10, $11, 4326)
+      `update area set name = $2, state = $3, time_zone = $4, centre_lon = $5, centre_lat = $6, zoom = $7, bbox = st_makeenvelope($8, $9, $10, $11, 4326),
+              data_region_key = coalesce(data_region_key, assign_area_region($2, $3, $5::numeric, $6::numeric, st_makeenvelope($8, $9, $10, $11, 4326), $4))
         where company_id = app_company_id() and id = $1 and revision = $12 returning ${COLS}`,
       [id, f.name, f.state, f.timeZone, f.centre.lon, f.centre.lat, f.zoom, ...f.bbox, rev],
     );

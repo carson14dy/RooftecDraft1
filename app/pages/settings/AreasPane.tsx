@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "../../lib/api";
 import { resetAreas } from "../../shell/current-area";
+import { StormImport } from "./StormImport";
 
 // Settings, Areas (A60a, docs/briefs/a60a-areas-foundation.md): the company's service areas, for the Owner/Admin only (area.manage; the API
 // enforces it, and values.ts never lists the pane for another role). The design has no such pane, so it is built from the kit's own classes.
@@ -18,6 +19,7 @@ export interface AreaItem {
   bbox: [number, number, number, number];
   isDefault: boolean;
   ruleSetKey: string | null;
+  dataRegionKey?: string | null;
   revision: number;
   rowCount?: number;
 }
@@ -145,6 +147,7 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
                   <button type="button" className="kit-act sv-f" aria-label={`Delete ${a.name}`} disabled={!online} onClick={() => remove(a)}>Delete</button>
                 ) : null}
               </div>
+              {a.dataRegionKey ? <StormImport areaId={a.id} areaName={a.name} online={online} /> : null}
             </li>
           ))}
         </ul>

@@ -308,11 +308,20 @@ export function useCanvassData(sel: CanvassSelectionIn): {
   }, [dotsKey, tick]);
 
   const walk = useRef<string | null>(null);
-  // A walk list already asked for is the old area's: ask for the day again in the new one (nothing when none was asked for).
+  // Each walk-list read takes the next number; an answer is drawn only while its number is the latest, so an older area's or day's answer that comes late is dropped.
+  const walkSeq = useRef(0);
+  const askWalkList = (day: string) => {
+    const n = ++walkSeq.current;
+    void fetchWalkList(day).then((v) => { if (walkSeq.current === n && walk.current === day) setData((d) => ({ ...d, walkList: v })); });
+  };
+  // A walk list already asked for is the old area's: show "loading", not that list, and ask for the day again in the new area (nothing when none was asked for).
   useEffect(() => {
     const day = walk.current;
     if (day === null) return;
-    void fetchWalkList(day).then((v) => { if (walk.current === day) setData((d) => ({ ...d, walkList: v })); });
+    setData((d) => ({ ...d, walkList: LOADING }));
+    askWalkList(day);
+    // askWalkList only reads refs and the state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areaId]);
   const writes: CanvassWrites = {
     recordResult: (id, status, reason) => afterAction(() => postResult(id, status, reason), reload),
@@ -326,7 +335,7 @@ export function useCanvassData(sel: CanvassSelectionIn): {
     loadWalkList: (day) => {
       walk.current = day;
       setData((d) => ({ ...d, walkList: LOADING }));
-      void fetchWalkList(day).then((v) => { if (walk.current === day) setData((d) => ({ ...d, walkList: v })); });
+      askWalkList(day);
     },
     exportCsv: downloadExport,
   };

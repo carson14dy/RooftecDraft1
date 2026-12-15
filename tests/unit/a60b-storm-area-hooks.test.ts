@@ -112,4 +112,32 @@ describe("A60b storm reads follow the current area", () => {
     expect(storm().some((u) => u.startsWith("/api/storms/days") && u.includes("area=s"))).toBe(true);
     expect(storm().some((u) => u.startsWith("/api/canvass/storm-walk-list") && u.includes("day=2026-07-10") && u.includes("area=s"))).toBe(true);
   });
+
+  it("Canvass: an older area's walk-list answer that comes after a newer one's is ignored, and the old list is not shown while the new one loads", async () => {
+    const held = new Map<string, (r: Response) => void>();
+    const answer = (area: string, rows: string) => held.get(area)!(new Response(JSON.stringify({ marker: rows }), { status: 200 }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      if (url === "/api/areas") return new Response(JSON.stringify({ areas: [area("m", true), area("s", false)] }), { status: 200 });
+      if (url.startsWith("/api/canvass/storm-walk-list")) return new Promise<Response>((res) => held.set(/area=(\w+)/.exec(url)![1]!, res));
+      return new Response(JSON.stringify(body(url)), { status: 200 });
+    }));
+    let out!: ReturnType<typeof useCanvassData>;
+    mount(() => (out = useCanvassData({ source: null, filters: new Set(), buildingId: null, canManage: false, dotsBox: null })));
+    await flush();
+    out.writes.loadWalkList("2026-07-10");
+    await flush();
+    expect(held.has("m")).toBe(true);
+    chooseCurrentArea("s");
+    await flush();
+    expect(held.has("s")).toBe(true);
+    // The old area's list is still unanswered, and the page shows "loading" rather than any list.
+    expect(out.data.walkList.status).toBe("loading");
+    answer("s", "new area");
+    await flush();
+    expect(out.data.walkList).toEqual({ status: "ok", data: { marker: "new area" } });
+    answer("m", "old area");
+    await flush();
+    expect(out.data.walkList).toEqual({ status: "ok", data: { marker: "new area" } });
+  });
 });

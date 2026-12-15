@@ -79,7 +79,8 @@ describe("A33d3: the loading line, the re-pinned sentences and the failed compan
   it("the status pill names the zone (the agreement's, else the company's) and the Prepare sentence names the quote version", () => {
     const bare = bagOf(data(read_({}, null)));
     expect(bare.pgZoneLine).toBe("Times are local time (America/Chicago)");
-    expect(bare.pgPrepText).toContain("prepared from quote version 2: who signs");
+    // (This company has both licence numbers unset, so the owner6 warnings follow the sentence as separate text nodes: the first is the sentence.)
+    expect([bare.pgPrepText].flat()[0]).toContain("prepared from quote version 2: who signs");
     expect(html(bare)).toContain("Times are local time (America/Chicago)");
     expect(flat(html(bare))).toContain("prepared from quote version 2: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.");
     expect(bagOf(approved({ timeZone: "America/Denver" })).pgZoneLine).toBe("Times are local time (America/Denver)");

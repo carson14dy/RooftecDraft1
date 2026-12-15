@@ -32,12 +32,20 @@ export function licenceWarnings(notSet: readonly string[] = []): string[] {
   ];
 }
 
+/**
+ * The Prepare card's text: the sentence alone, or with warnings an array of separate strings, so each is its own text node and the word walk
+ * (app/shell/words.ts, one row per text node) gives each its Spanish row; one joined string would match no row.
+ */
+function prepText(sentence: string, warnings: readonly string[]): string | string[] {
+  return warnings.length === 0 ? sentence : [sentence, ...warnings.flatMap((w) => [" ", w])];
+}
+
 /** The holes' live values. `version` is the rules pack the app holds (the agreement page's `rulesPack.version`); with none read the button says so and names no version. */
 export function repinKeys(jobNumber = "", version: string | null = null, page: RepinPage | null = null): Bag {
   return {
     pgZoneLine: page ? tp("Times are local time ({1})", page.zone) : "",
-    pgPrepText: [page && page.quoteNumber !== null
+    pgPrepText: prepText(page && page.quoteNumber !== null
       ? tp("The agreement is prepared from quote version {1}: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.", page.quoteNumber)
-      : t("The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation."), ...licenceWarnings(page?.notSet)].join(" "),
+      : t("The agreement is prepared from the accepted quote version: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation."), licenceWarnings(page?.notSet)),
     pgStaleLine: "", pgDlgJob: jobNumber, pgOvrJob: jobNumber, pgExecLine: "", pgFileNote: t("(required, also for paper signed in person)"), pgMatHref: "", pgQuoteHref: "", pgSamLine: "", pgRulesLabel: version ? tp("Rules pack version {1}", version) : "" };
 }

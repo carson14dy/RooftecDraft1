@@ -9,6 +9,7 @@ import es from "../../public/words/es.json";
 // owner6 (Carson, 2026-12-15: "1. No"): an unset City or excise licence number does not block preparing an agreement. The Owner sees a plain
 // warning on the Prepare card; the papers print "not set" where the number goes; the practice-copy gate is unchanged. docs/changes/2026-12-15-owner6-licence-warning.md.
 
+const flat = (x: unknown): string => [x].flat().join("");
 const DRAWN = "The agreement is prepared from quote version 3: who signs, the paper of record and the ownership check. Preparing stores the contract and the notice of cancellation.";
 
 describe("owner6: the licence warning on the Prepare card", () => {
@@ -20,11 +21,14 @@ describe("owner6: the licence warning on the Prepare card", () => {
   });
 
   it("an unset licence adds one plain warning each, after the drawn sentence; other unset values add none", () => {
-    const city = repinKeys("P-1", "0.1", { zone: "America/Chicago", quoteNumber: 3, notSet: ["cityLicenseNo"] }).pgPrepText as string;
+    const cityParts = repinKeys("P-1", "0.1", { zone: "America/Chicago", quoteNumber: 3, notSet: ["cityLicenseNo"] }).pgPrepText;
+    // Separate strings, so each is its own text node with its own Spanish row.
+    expect(cityParts).toEqual([DRAWN, " ", licenceWarnings(["cityLicenseNo"])[0]]);
+    const city = flat(cityParts);
     expect(city.startsWith(DRAWN)).toBe(true);
     expect(city).toContain("Warning: the City contractor license number is not set.");
     expect(city).not.toContain("excise");
-    const both = repinKeys("P-1", "0.1", { zone: "America/Chicago", quoteNumber: 3, notSet: ["cityLicenseNo", "exciseLicenseNo", "legalName"] }).pgPrepText as string;
+    const both = flat(repinKeys("P-1", "0.1", { zone: "America/Chicago", quoteNumber: 3, notSet: ["cityLicenseNo", "exciseLicenseNo", "legalName"] }).pgPrepText);
     expect(both).toContain("City contractor license number is not set");
     expect(both).toContain("State excise license number is not set");
     expect(both).toContain("you can still prepare the agreement");

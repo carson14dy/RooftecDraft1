@@ -24,9 +24,15 @@ This is the G7 record. It holds measured values only; anything not measured says
 - **New tests:**
   - `areas6-storm-day-words`: 9 tests. They cover no area, Sioux Falls, Missoula, other zones, the UTC fallback, Spanish for every sentence, the board's tree unchanged for Sioux Falls, and Missoula's popup changed in that one sentence only.
   - `areas6-missoula-statuses`: 3 tests.
-- **CI on pull request 273:** recorded in the PR.
-- **Pixel references:** the board and the design are not edited, and with no area (the sample build and the pixel gate) the tree is returned as the same object, so no reference changes. Pixel gate and canvas results are in CI.
-- **Defects:** none found before review. The reviewer's findings are in the PR.
+- **CI on pull request 273:**
+  - The first run, at `6798f3c`, failed "Checks (Node 26)". `draft:check:prod` refused the build because the new module's comment named the design file (`.dc.html` is a production sentinel). The comment was reworded in `45d4228`, and `npm run build` then `npm run draft:check:prod` locally gave "draft:check passed (258 files scanned for 11 sentinels)".
+  - At `b2ae155`, before the merge of main, CI was green: Checks (Node 26), End-to-end and the sample build smoke all passed.
+  - Pixel gate, canvas checks and integration were skipped by CI's changed-file rules, since no screen, design, style or server file changed. The final head's run is in the PR.
+- **Pixel references:** the board and the design are not edited. With no area (the sample build and the pixel gate), the tree is returned as the same object, so no reference changes.
+- **Defects:**
+  - The production sentinel above.
+  - The reviewer found no blocker or should-fix. Its nit, that the A60d brief and change note still read the old "Final counts" recommendation, was fixed by marking it withdrawn.
+  - Nits left as they are: the key names, the reliance on full ICU data (Node 24 and 26 have it, and the UTC sentence is the fallback), and the Spanish "hora de las montañas".
 
 ## Exit lines
 - B2.3 Missing or contradictory inputs never become facts: passed. A zone with no row reads the UTC sentence, never Sioux Falls time; "Final" stays not completed.

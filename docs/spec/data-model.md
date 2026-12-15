@@ -313,6 +313,12 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
   - The backfill rewrites the column (`alter column ... type ... using`), because the repository forbids switching triggers off. No UPDATE runs, so the append-only guards never see it.
   - Not tagged: `inquiry` and `booking_request` carry addresses but become a property and project when taken up.
 
+### Public-data sources (A60d, migration 220)
+
+- **DataSource (`data_source`).** Global, like `data_region`: written only by migrations, read-only to requests. Primary key `(region_key, layer)` with `layer` permits or parcels. `line_prefix` (the source line printed beside the data), `credit`, `whole_layer` (true only for the Sioux Falls City layers: the database refuses it for any other region), `fields` (the named fields a refresh may read; null exactly when `whole_layer`), `mailing` (whether an owner's mailing address and a permit's contractor name are kept).
+- **Store writers.** `city_store_permit_page`, `city_store_parcel_page` and `city_finish_page` take the source line from `data_source` for the run's region and layer (Sioux Falls lines are unchanged), and refuse a run whose region and layer have no source. For a named-field source a row whose `raw` holds a key outside `fields` is refused and nothing is stored; with `mailing` false the mailing columns and the contractor name are stored null.
+- **Views.** `city_permit_facts`, `city_permit_private`, `city_parcel_site`, `city_parcel_owner` and `city_parcel_private` end with `region_key`. `city_parcel_keys_at(lon, lat)` returns `(region_key, object_id)` for the parcels covering a point (same roles as `city_parcel_at`, which stays). `city_regions_at(lon, lat)` returns the keys of the data regions whose box covers a point, null when none or a coordinate is missing.
+
 ## Open items
 
 | # | Item | Settled in | Owner |

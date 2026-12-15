@@ -1120,5 +1120,70 @@ export const SETTINGS_LIST: readonly SettingsListEntry[] = [
     ],
     "source": "storm-atlas e969d5e storm_leads.py, A42a-2, 2026-12-10",
     "holdsBack": null
+  },
+  {
+    "id": "MTR-1",
+    "name": "Montana home-solicitation cancellation window",
+    "value": "—",
+    "status": "Unset",
+    "signed": "Unset",
+    "setters": [
+      "Counsel",
+      "Owner"
+    ],
+    "source": "Source to confirm with counsel: MCA 30-14-501 to 30-14-508",
+    "holdsBack": null
+  },
+  {
+    "id": "MTR-2",
+    "name": "Business-day rule for the Montana cancellation window",
+    "value": "—",
+    "status": "Unset",
+    "signed": "Unset",
+    "setters": [
+      "Counsel",
+      "Owner"
+    ],
+    "source": "Source to confirm with counsel: MCA 1-1-216",
+    "holdsBack": null
+  },
+  {
+    "id": "MTR-3",
+    "name": "Lien notice (the notice of right to claim a construction lien, and its deadline)",
+    "value": "—",
+    "status": "Unset",
+    "signed": "Unset",
+    "setters": [
+      "Counsel",
+      "Owner"
+    ],
+    "source": "Source to confirm with counsel: MCA Title 71, chapter 3, part 5",
+    "holdsBack": null
+  },
+  {
+    "id": "MTR-4",
+    "name": "Sales or excise tax on a Montana job",
+    "value": "—",
+    "status": "Unset",
+    "signed": "Unset",
+    "setters": [
+      "Counsel",
+      "Owner"
+    ],
+    "source": "Research says Montana has no general sales tax; confirm with the CPA and counsel",
+    "holdsBack": null
+  },
+  {
+    "id": "MTR-5",
+    "name": "Holiday table for Montana clocks",
+    "value": "—",
+    "status": "Unset",
+    "signed": "Unset",
+    "setters": [
+      "Counsel",
+      "Owner"
+    ],
+    "source": "Source to confirm with counsel: MCA 1-1-216",
+    "holdsBack": null
   }
 ];

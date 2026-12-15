@@ -1,5 +1,6 @@
 import { useOutletContext, useParams } from "react-router";
 
+import { useJobZone } from "../lib/job-zone";
 import { useViewer } from "../lib/viewer";
 import { Quote } from "../pages/project/quote/Quote";
 import type { Bag } from "../ui/runtime";
@@ -18,5 +19,6 @@ export default function ProjectQuoteRoute() {
   const office = useOutletContext<Bag>();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Quote key={id} office={office} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={viewer.timeZone} />;
+  const zone = useJobZone(id, viewer.timeZone);
+  return <Quote key={id} office={office} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={zone} />;
 }

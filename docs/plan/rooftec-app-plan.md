@@ -1901,6 +1901,12 @@ These tasks were first planned for the end, which is why they are numbered A52 a
 - Builds: the current area; map centre and switcher; address search by area; New lead city, state and area; storm import boxes from the areas; storm readers and the storm-day notice by region (migration 200). See [the change note](../changes/2026-12-15-a60b-read-the-area.md).
 - Done when: the Owner opens Missoula, finds an address there and starts a lead tagged Missoula; Sioux Falls behaves as before; Missoula and Sioux Falls storms never mix.
 
+**A60c · Time zones and rule sets by area** — new on 2026-12-14 (Carson's Missoula focus); built, in review (PR #258)
+- Depends on: A60a. Ports: none.
+- Builds: US zone abbreviations in the local time text (CLK-2 refusals kept); a pure rule-set resolver `ruleSetFor` (the pinned key first; an area with a null rule set, or a job with no area in a company with areas, is unknown; a company with no areas keeps the signed pack); the Montana lines MTR-1 to MTR-5 in `docs/spec/constants.md`, all Unset; the agreement preview, create and execute refuse 409 `rule_set_unknown` with the reason; the Agreement tab shows the reason with no Prepare; job pages read the job's zone. No migration. The full account is in [the change note](../changes/2026-12-15-a60c-area-clocks.md) and [the task record](../tasks/A60c.md).
+- Done when: a Missoula job shows Mountain time and its legal clocks read unknown; its agreement stays held with "Montana rules not set yet"; nothing falls back to South Dakota; a Sioux Falls job works as before.
+- Later lanes, not started: the Montana values (Carson and counsel); the SQL triggers that still use the company zone; the storm readers' America/Chicago literals (A60b, A60d).
+
 ### The go-live checklist (for a real company; nothing here is raised during the build)
 
 Carson, 2026-11-18: "We dont need to worry about the city until selling to customers" and "this is all testing for development. DeYoung contracting isn't even a company right now." These are the steps a real company takes before it sells to real customers. They are kept here and nowhere else. No session acts on one, contacts anyone or spends anything for it, and none is a task or an open item of the build. Each is yours to start when that day comes.

@@ -2,6 +2,7 @@ import { useParams } from "react-router";
 
 import { useOffice } from "../shell/office-context";
 
+import { useJobZone } from "../lib/job-zone";
 import { useViewer } from "../lib/viewer";
 import { Lead } from "../pages/project/lead/Lead";
 import page from "../styles/pages/Project-Lead.css?url";
@@ -19,5 +20,6 @@ export default function ProjectLeadRoute() {
   const { bag: office, m, openLogCall } = useOffice();
   const viewer = useViewer();
   const { id = "" } = useParams();
-  return <Lead office={office} toast={(text) => m.toast.show(text)} openLogCall={openLogCall} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={viewer.timeZone} viewing={viewer.viewingAs !== null} />;
+  const zone = useJobZone(id, viewer.timeZone);
+  return <Lead office={office} toast={(text) => m.toast.show(text)} openLogCall={openLogCall} jobId={id} userId={viewer.userId} role={viewer.role} timeZone={zone} viewing={viewer.viewingAs !== null} />;
 }

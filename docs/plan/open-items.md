@@ -618,6 +618,9 @@ Carson, 2026-12-14: "for now lets just focus on making the app a private app for
 3. **Purge (coordinator):** `project_lead_source` is in `PURGE_EMPTIED` and `index_purge_project` (migration 191) empties it; a later lane that redefines the purge function must keep it.
 4. **Pickers still on the built-in list (coordinator):** the old map's `NewLeadForm` (being retired by the map lane) and the Lead page's other source pickers (G6, changing the source after create, held) still read the built-in list.
 5. **Index list and CSV (coordinator):** an unrenamed built-in shows its stored key text as before; the project CSV adds `lead_source_key` and `lead_source_label`.
+## Owner finish: the consent stamp after a contact change (2026-12-14)
+
+1. **Clear the stamp.** Carson, 2026-12-14: build with the recommended option; he may change it later. A changed phone or email clears the consent stamp (the more protective option): migration 190 replaces 057's trigger so a change of the point's normalized value empties `consent_recorded_by` and `consent_recorded_at` unless consent is answered in the same write. Closes "The consent stamp after a reset" in "Owner reach: editing the lead's contact".
 ## Owner finish: /crew for the Owner (2026-12-14)
 
 1. **The crew phone for the Owner.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner who opens `/crew` goes to `/projects/<id>/production` (with `?job=<id>`) or to the Dashboard; the crew phone page and its code stay for Crew (A39 parked). He stays on `/crew` while the device holds photos not yet on the server, so photos kept on a crew phone are recovered under his sign-in (photo contract). The old property page's "Open crew view" was already hidden for him (owner-reach).

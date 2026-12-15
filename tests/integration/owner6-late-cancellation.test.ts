@@ -141,6 +141,18 @@ describe.skipIf(!hasDatabase)("owner6: a late cancellation notice becomes a requ
     );
     expect(rows).toEqual([{ same: true, sent_same: true, received_same: true, due_same: true }]);
     expect(await counts(a.id)).toEqual({ refund: 1, requests: 1, decisions: 2 });
+    // The job's History lists the request and both decisions for the Owner, and never a stored value: no kept-costs figure.
+    const hist = await w.request(w.ownerA, "GET", `/api/projects/${a.projectId}/history`);
+    expect(hist.status, JSON.stringify(hist.body)).toBe(200);
+    const text = JSON.stringify(hist.body);
+    expect(text).toContain("Late cancellation request");
+    expect(text).toContain("Late cancellation decision");
+    expect(text).not.toContain("125000");
+    expect(text).not.toContain("1,250.00");
+    // Sales see no money-kind row (the decision may carry the costs kept), and no figure either.
+    const sales = await w.request(w.estimatorA, "GET", `/api/projects/${a.projectId}/history`);
+    expect(JSON.stringify(sales.body)).not.toContain("Late cancellation decision");
+    expect(JSON.stringify(sales.body)).not.toContain("125000");
     // released: no further decision, and no new request on a cancelled agreement
     const more = await decide(a.id, rid, { decision: "hold", revision: ag.revision });
     expect(more.status).toBe(409);

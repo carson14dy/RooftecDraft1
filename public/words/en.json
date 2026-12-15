@@ -2634,6 +2634,8 @@
  "people.withdraw-2": "Withdraw…",
  "people.rates-in-settings": "Rates in Settings",
  "people.crew-record": "Crew record",
+  "app.data-as-of-x": "Data as of {1}",
+  "app.data-as-of-unknown": "Data as of: unknown",
  "people.edit-crew-record": "Edit crew record…",
  "people.change-your-pay-rate": "Change your pay rate",
  "people.change": "Change…",
@@ -7905,7 +7907,5 @@
  "app.the-notice-of-cancellation-is-a-recorded-send-never-a-practice-one-nothing-was-sent": "The notice of cancellation is a recorded send, never a practice one. Nothing was sent.",
  "app.enter-the-last-day-the-link-works-there-is-no-default-lifetime": "Enter the last day the link works. There is no default lifetime.",
  "app.notice-sent-on-its-own-to-x": "Notice sent on its own to {1}",
- "app.notice-send-to-x-x": "Notice send to {1}: {2}",
- "app.data-as-of-x": "Data as of {1}",
- "app.data-as-of-unknown": "Data as of: unknown"
+ "app.notice-send-to-x-x": "Notice send to {1}: {2}"
 }

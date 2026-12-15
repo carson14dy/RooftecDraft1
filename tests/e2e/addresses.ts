@@ -13,6 +13,7 @@ export const SPECS = [
   "a23-tools",
   "a25a-dashboard",
   "a25b-dashboard",
+  "a60e-area-label",
   "a26-dashboard",
   "a27a-pipeline",
   "a27b-pipeline",
@@ -74,7 +75,6 @@ export const SPECS = [
   "a60b-area",
   "a60c-area-clocks",
   "a60d-area-sources",
-  "a60e-area-label",
 ] as const;
 
 export type Spec = (typeof SPECS)[number];

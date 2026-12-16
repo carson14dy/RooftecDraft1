@@ -111,7 +111,7 @@ export async function ringOf(c: pg.PoolClient, day: string, km: number = alertKm
             min(st_distance(p.location, r.location)) filter (where r.magnitude is null) as nearest_unknown_m
        from watched_address wa
        join property p on p.company_id = wa.company_id and p.id = wa.property_id and p.location is not null
-       join storm_report r on r.region_key = $4::text and r.kind = 'hail' and st_dwithin(p.location, r.location, $2::float8 * 1000) and not r.sample and ${REPORT_DAY} = $1::date and ${notSuperseded("$4")}
+       join storm_report r on r.region_key = $4::text and r.kind = 'hail' and st_dwithin(p.location, r.location, $2::float8 * 1000) and r.sample = p.sample and (not r.sample or r.sample_company_id = p.company_id) and ${REPORT_DAY} = $1::date and ${notSuperseded("$4")}
       where ($5::uuid is null or wa.area_id = $5::uuid or ($6::boolean and wa.area_id is null))
         and (select e.kind from watched_address_event e where e.watched_address_id = wa.id order by e.seq desc limit 1) = 'started'
       group by wa.id, wa.property_id, p.address_line, p.city
@@ -178,14 +178,14 @@ export async function startWatch(c: pg.PoolClient, propertyId: string): Promise<
   return { id, started: true };
 }
 
-/** Stops a watch. The events stay: a stop is one more row. */
+/** Stops a watch. The events stay: a stop is one more row. A watch that is not on stays as it is and answers the same success. */
 export async function stopWatch(c: pg.PoolClient, watchedId: string, reason: string | null): Promise<void> {
   if (!UUID.test(watchedId)) throw new HttpError(404, "not_found", "Not found.");
   const found = await c.query("select id from watched_address where id = $1", [watchedId]);
   if (!found.rows[0]) throw new HttpError(404, "not_found", "Not found.");
   await c.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [watchedId]);
   const head = await c.query<{ kind: string }>("select kind from watched_address_event where watched_address_id = $1 order by seq desc limit 1", [watchedId]);
-  if (head.rows[0]?.kind !== "started") throw new HttpError(409, "not_watching", "This address is not being watched.");
+  if (head.rows[0]?.kind !== "started") return; // Gates 3: nothing is wrong when the watch is already off; the answer is the same success and no stop row is written
   await c.query("insert into watched_address_event (company_id, watched_address_id, kind, reason) values (app_company_id(), $1, 'stopped', $2)", [watchedId, reason]);
 }
 

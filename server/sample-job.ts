@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -8,6 +8,10 @@ import express from "express";
 import type pg from "pg";
 
 import { HttpError } from "./authorize";
+import { insertStructures, type StructureRow } from "./buildings/import";
+import { MISSOULA_REGION } from "./public-sources";
+import { culdesacFront, culdesacLots, culdesacRigList, culdesacRigPhoto, culdesacStudio, type CuldesacLot } from "./sample-culdesac-files";
+import { CITY, footprintOf, LOT_STAGES, lotAddress, lotAddressLine, lotPerson, lotSourceId, MAIN_LOT, photoIdFor, scenePoint, type LotStage } from "./sample-culdesac-layout";
 import { bundledSampleHouse } from "./sample-house-files";
 import type { BlobStore } from "./blob";
 import { withTenant } from "./db";
@@ -47,9 +51,8 @@ export function setSampleHouseDir(dir: string | null): void {
   if (process.env.NODE_ENV === "production") throw new Error("the sample house directory is a test seam and is refused under NODE_ENV=production (sample 2)");
   houseDir = dir;
 }
-export const SAMPLE_ADDRESS = { addressLine: "409 Woodford St", city: "Missoula", state: "MT", postalCode: "59801", lat: 46.861041, lng: -114.002366 } as const;
 const STUDIO_MEDIA_TYPE = "application/vnd.rooftec-studio+json";
-const SAMPLE_KEY = "sample-job-409-woodford-st-missoula";
+const SAMPLE_KEY = "sample-job-107-sample-ct-missoula";
 
 /** A loopback listener on the same router for the length of `fn`; `cookie` is the Owner's own (or the CLI's short-lived session). */
 export async function withRequester<T>(router: express.Router, cookie: string, fn: (request: Requester) => Promise<T>): Promise<T> {
@@ -178,16 +181,127 @@ const reasonOf = (r: Reply): string => (r.body && typeof r.body === "object" && 
 export interface AddOptions {
   /** A folder to read the sample house from (the command's --source-dir); the default is the house bundled into the server build. */
   sourceDir?: string;
-  /** The owner's pool, for the storm report only. Null: that step is held. */
+  /** The owner's pool, for the sample buildings and the storm report only (the request login cannot write them). Null: those steps are held. */
   ownerPool?: pg.Pool | null;
   now?: () => Date;
 }
 
-type Added = { status: "added"; projectId: string; jobNumber: number; steps: StepResult[] };
-type Already = { status: "already_added"; projectId: string; jobNumber: number; hint: string };
+/** Every lot's result: its stage and each step the app answered (added, present, held with its reason, or waiting). */
+export interface LotResult {
+  lot: number;
+  address: string;
+  stage: LotStage;
+  steps: StepResult[];
+}
+export interface MainResult {
+  projectId: string;
+  jobNumber: number;
+  steps: StepResult[];
+}
 /** Said with "already_added": a second Add changes nothing, so a newer sample house or new steps need a Remove first. */
+/** An older sample job (409 Woodford St) is there: Add would make a second main job beside it, so it answers 409 until Remove. */
+export const LEGACY_SENTENCE = "Remove the old sample job first, then Add.";
 export const ALREADY_HINT = "Remove, then Add, to pick up the sample house and any new steps.";
-export type AddOutcome = Added | Already;
+export interface AddOutcome {
+  status: "added" | "already_added";
+  /** The main job (lot 7), kept at the top for the command and the older readers. */
+  projectId: string;
+  jobNumber: number;
+  steps: StepResult[];
+  lots: LotResult[];
+  main: MainResult;
+  hint?: string;
+  /** Steps that broke (a server error, a failed file upload): their lots are not marked complete, and a second Add retries them. Absent when none failed. */
+  failedSteps?: Array<{ lot: number; step: string; reason: string }>;
+}
+
+/** The note every sample job ends with: its presence says the lot's steps all ran, so a second Add skips the lot. */
+export const MARKER_TITLE = "Sample: what this job is";
+export const SAMPLE_RELEASE = "Sample Court (synthetic)";
+const KEY = (lot: number) => `sample-court-lot-${String(lot).padStart(2, "0")}`;
+/** What each lot's steps are, besides its building (the brief's stage table). */
+interface LotPlan {
+  canvass?: "no_answer" | "not_interested" | "interested" | "come_back";
+  lead?: boolean;
+  calendar?: boolean;
+  finding?: boolean;
+  measure?: boolean;
+  quote?: boolean;
+  /** A later stage no neighbour can reach: the step the lot stands for. It is held; the reason says why (see laterStage). */
+  later?: { step: string };
+}
+const PLANS: Readonly<Record<number, LotPlan>> = {
+  1: {},
+  2: { canvass: "no_answer" },
+  3: { canvass: "not_interested" },
+  4: { canvass: "interested", lead: true },
+  5: { lead: true, calendar: true },
+  6: { lead: true, finding: true, measure: true },
+  8: { lead: true, measure: true, quote: true },
+  9: { lead: true, measure: true, quote: true, later: { step: "signed" } },
+  10: { lead: true, measure: true, quote: true, later: { step: "in_production" } },
+  11: { canvass: "come_back" },
+  12: { lead: true, measure: true, quote: true, later: { step: "completed" } },
+};
+
+interface LotInfo {
+  lot: number;
+  style: string;
+  roofCondition: string;
+  roofColour: string;
+  builtAbout: number;
+  addressLine: string;
+  point: { lat: number; lng: number };
+  rows: StructureRow;
+  rig: ReturnType<typeof culdesacRigList>;
+}
+function lotInfo(l: CuldesacLot, companyId: string): LotInfo {
+  const point = scenePoint(l.sceneMetres.x, l.sceneMetres.y);
+  const fp = footprintOf(l.style, l.sceneMetres.x, l.sceneMetres.y, l.facingDegrees);
+  return {
+    lot: l.lot,
+    style: l.style,
+    roofCondition: l.roofCondition,
+    roofColour: l.roofColour,
+    builtAbout: l.builtAbout,
+    addressLine: lotAddressLine(l.lot),
+    rig: culdesacRigList(l),
+    point,
+    rows: {
+      sourceId: lotSourceId(l.lot, companyId), buildId: null, occupancy: "Residential", primaryUse: "Single Family Dwelling", secondaryUse: null, sqFeet: fp.areaSqft,
+      imageDate: null, productionDate: null, validation: null, lat: point.lat, lon: point.lng, footprint: fp.polygon,
+    },
+  };
+}
+
+/** The sample buildings, through the importer's own insert step in a transaction with rooftec_sample.add on; only the missing lots are inserted. */
+async function ensureBuildings(pool: pg.Pool, companyId: string, lots: LotInfo[], now: Date): Promise<{ ids: Map<number, string>; added: number }> {
+  const idsOf = async () => {
+    const { rows } = await pool.query<{ id: string; source_id: string }>("select id, source_id from building_index where source = 'sample' and sample_company_id = $3 and region_key = $1 and source_id = any($2)", [MISSOULA_REGION, lots.map((l) => l.rows.sourceId), companyId]);
+    return new Map(rows.map((r) => [r.source_id, r.id]));
+  };
+  const have = await idsOf();
+  const missing = lots.filter((l) => !have.has(l.rows.sourceId));
+  if (missing.length > 0) {
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query("select set_config('rooftec_sample.company', $1, true)", [companyId]);
+      await insertStructures(c, missing.map((l) => l.rows), SAMPLE_RELEASE, now, MISSOULA_REGION, "sample");
+      await c.query("commit");
+    } catch (error) {
+      await c.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      c.release();
+    }
+  }
+  const all = await idsOf();
+  return { ids: new Map(lots.flatMap((l) => (all.has(l.rows.sourceId) ? [[l.lot, all.get(l.rows.sourceId)!] as [number, string]] : []))), added: missing.length };
+}
+
+const wrote = (steps: StepResult[]) => steps.some((s) => s.result.startsWith("added"));
 
 export async function addSampleJob(request: Requester, options: AddOptions = {}): Promise<AddOutcome> {
   const now = (options.now ?? (() => new Date()))();
@@ -201,112 +315,380 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   const area = areas.find((a) => a.state === "MT" && /missoula/i.test(a.name));
   if (!area) throw new HttpError(409, "sample_needs_missoula", "The sample job is a Missoula job: add the Missoula, MT service area first (Settings, Areas).");
 
-  // b. Idempotent.
-  const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { present: boolean; projectId: string | null; jobNumber: number | null; addressTaken?: boolean };
-  if (present.present) return { status: "already_added", projectId: present.projectId!, jobNumber: present.jobNumber!, hint: ALREADY_HINT };
-  // A real property already at the sample's address: POST /api/projects would commit a sample-tagged project onto it, which Remove then refuses forever. Refuse before any write.
-  if (present.addressTaken) throw new HttpError(409, "sample_property_exists", "A property at the sample address (409 Woodford St, Missoula) already exists, so the sample job was not made.");
+  // b. What is there already, lot by lot. A real property at any of the twelve addresses is refused before any write.
+  const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { companyId?: string; addressTaken?: boolean; legacy?: boolean; lots?: Array<{ lot: number; projectId: string | null; jobNumber: number | null; complete: boolean }> };
+  if (present.addressTaken) throw new HttpError(409, "sample_property_exists", "A property at one of the Sample Court addresses (101 to 112 Sample Ct, Missoula) already exists, so the sample job was not made.");
+  if (present.legacy) throw new HttpError(409, "sample_legacy_job", LEGACY_SENTENCE);
+  const companyId = present.companyId;
+  if (!companyId) throw new HttpError(500, "sample_step_failed", "Adding the sample job stopped at the sample job's status: it names no company.");
+  const done = new Map((present.lots ?? []).map((l) => [l.lot, l]));
 
-  // c. The job: location given directly (no geocoder), the first lead source in use, the people from the brief.
-  const sources = must(await request("GET", "/api/lead-sources"), [200], "the lead sources").body.sources as Array<{ key: string; retired: boolean }>;
-  const source = sources.find((s) => !s.retired);
-  const made = must(
-    await request("POST", "/api/projects", {
-      idempotencyKey: SAMPLE_KEY,
-      workType: "replacement",
-      leadSource: source?.key ?? "other",
-      ...(source ? {} : { leadSourceOther: "Sample" }),
-      nextAction: "Sample: try every screen",
-      nextActionDue: isoDay(addDays(now, 14)),
-      areaId: area.id,
-      property: { ...SAMPLE_ADDRESS, locationSource: "manual_pin" },
-      contact: { name: "Sam Sample", phone: "406-555-0142", email: "sam.sample@example.com" },
-    }),
-    [201],
-    "the project",
-  ).body;
-  if (made.created !== true || made.propertyReused === true) {
-    throw new HttpError(409, "sample_property_exists", "A property at the sample address already exists, so the sample job was not made.");
+  const manifest = culdesacLots();
+  const infos = manifest.map((l) => lotInfo(l, companyId));
+  const mainInfo = infos.find((l) => l.lot === MAIN_LOT);
+  if (!mainInfo) throw new HttpError(500, "sample_files_missing", "The sample cul-de-sac files are not in this build, so the sample job was not made.");
+
+  // c. The twelve buildings (the owner's pool only); with no pool they are held and the main job is still made, without a building.
+  const buildingStep: StepResult[] = [];
+  let buildingIds = new Map<number, string>();
+  if (!options.ownerPool) buildingStep.push({ step: "buildings", result: "held", reason: "no_owner_connection" });
+  else {
+    const built = await ensureBuildings(options.ownerPool, companyId, infos, now);
+    buildingIds = built.ids;
+    buildingStep.push({ step: "buildings", result: built.added > 0 ? `added ${built.added}` : "present" });
   }
-  const projectId: string = made.project.id;
-  const propertyId: string = made.project.property_id;
-  const jobNumber: number = made.project.job_number;
-  const steps: StepResult[] = [{ step: "project", result: "added" }];
 
-  /** A step the app may refuse: its answer is the result; nothing is retried or worked around. */
-  const attempt = async (step: string, run: () => Promise<StepResult["result"] | null>): Promise<boolean> => {
-    try {
-      const result = await run();
-      steps.push({ step, result: result ?? "added" });
-      return true;
-    } catch (error) {
-      if (error instanceof Held) {
-        steps.push({ step, result: error.result, reason: error.reason });
-        return false;
-      }
-      throw error;
+  const sources = must(await request("GET", "/api/lead-sources"), [200], "the lead sources").body.sources as Array<{ key: string; retired: boolean }>;
+  const live = sources.filter((s) => !s.retired);
+  const source = live.find((s) => /door|knock|canvass/i.test(s.key)) ?? live[0];
+
+  const lots: LotResult[] = [];
+  let main: MainResult | null = null;
+  for (const info of infos) {
+    const stage = LOT_STAGES[info.lot]!;
+    const address = lotAddress(info.lot);
+    const have = done.get(info.lot);
+    if (have?.complete) {
+      lots.push({ lot: info.lot, address, stage, steps: [{ step: "lot", result: "present" }] });
+      if (info.lot === MAIN_LOT) main = { projectId: have.projectId!, jobNumber: have.jobNumber!, steps: [{ step: "lot", result: "present" }] };
+      continue;
     }
+    const steps: StepResult[] = [];
+    if (info.lot === MAIN_LOT) {
+      const out = await addMainJob(request, { now, area, source, info, buildingId: buildingIds.get(info.lot) ?? null, options, steps });
+      main = out;
+    } else {
+      await addNeighbour(request, { now, area, source, info, buildingId: buildingIds.get(info.lot) ?? null, steps });
+    }
+    if (info.lot === 1) steps.unshift(...buildingStep);
+    lots.push({ lot: info.lot, address, stage, steps });
+  }
+  if (!main) throw new HttpError(500, "sample_files_missing", "The sample cul-de-sac files have no lot 7, so the sample job was not made.");
+
+  // d. One synthetic Missoula hail report on Sample Court, through the storm importer's own write function (the request login cannot write storm_report).
+  const stormSteps: StepResult[] = [];
+  await attemptTo(stormSteps, "storm", async () => {
+    if (!options.ownerPool) throw new Held("held", "no_owner_connection");
+    const c = await options.ownerPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query("select set_config('rooftec_sample.company', $1, true)", [companyId]);
+      const have = await c.query("select 1 from storm_report where sample and sample_company_id = $2 and region_key = 'us-mt-missoula' and source_key = $1", [stormKey(companyId), companyId]);
+      if (have.rows[0]) {
+        await c.query("commit");
+        return "present";
+      }
+      await upsertReports(c, [stormReport(companyId)], "us-mt-missoula");
+      await c.query("commit");
+    } catch (error) {
+      await c.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      c.release();
+    }
+    return "added";
+  });
+  main.steps.push(...stormSteps);
+  lots.find((l) => l.lot === MAIN_LOT)?.steps.push(...stormSteps);
+
+  const wroteAny = lots.some((l) => wrote(l.steps));
+  const failedSteps = lots.flatMap((l) => l.steps.filter((s) => s.result === FAILED).map((s) => ({ lot: l.lot, step: s.step, reason: s.reason ?? "" })));
+  return {
+    status: wroteAny ? "added" : "already_added",
+    projectId: main.projectId,
+    jobNumber: main.jobNumber,
+    steps: main.steps,
+    lots,
+    main,
+    ...(failedSteps.length > 0 ? { failedSteps, hint: `${failedSteps.length === 1 ? "One step" : `${failedSteps.length} steps`} failed (${failedSteps.map((f) => `lot ${f.lot} ${f.step}: ${f.reason}`).join("; ")}). Add again to retry them.` } : wroteAny ? {} : { hint: ALREADY_HINT }),
   };
+}
+
+/** A step the app may refuse: its answer is the result; nothing is retried or worked around. */
+async function attemptTo(steps: StepResult[], step: string, run: () => Promise<StepResult["result"] | null>): Promise<boolean> {
+  try {
+    const result = await run();
+    steps.push({ step, result: result ?? "added" });
+    return true;
+  } catch (error) {
+    if (error instanceof Held) {
+      steps.push({ step, result: error.result, reason: error.reason });
+      return false;
+    }
+    throw error;
+  }
+}
+
+interface LotEnv {
+  now: Date;
+  area: { id: string };
+  source: { key: string } | undefined;
+  info: LotInfo;
+  buildingId: string | null;
+  steps: StepResult[];
+}
+
+/** The lead for a lot: the real project route, the building named when there is one (so the property and project inherit the sample tag). */
+async function makeLead(request: Requester, env: LotEnv, input: { key: string; addressLine: string; person: { name: string; phone: string; email: string }; nextAction: string; postalCode: string }): Promise<{ projectId: string; propertyId: string; jobNumber: number; created: boolean }> {
+  const { info, source, area, now } = env;
+  const made = await request("POST", "/api/projects", {
+    idempotencyKey: input.key,
+    workType: "replacement",
+    leadSource: source?.key ?? "other",
+    ...(source ? {} : { leadSourceOther: "Sample" }),
+    nextAction: input.nextAction,
+    nextActionDue: isoDay(addDays(now, 14)),
+    areaId: area.id,
+    property: { addressLine: input.addressLine, city: CITY.city, state: CITY.state, postalCode: input.postalCode, lat: info.point.lat, lng: info.point.lng, locationSource: "manual_pin", ...(env.buildingId ? { buildingId: env.buildingId } : {}) },
+    contact: input.person,
+  });
+  if (made.status !== 200 && made.status !== 201) throw new HttpError(made.status >= 400 && made.status < 600 ? made.status : 500, typeof made.body?.error === "string" ? made.body.error : "sample_step_failed", `Adding the sample job stopped at the project for ${input.addressLine}: ${made.body?.message ?? made.status}`);
+  if (made.body.created === true && made.body.propertyReused === true && !env.buildingId) {
+    throw new HttpError(409, "sample_property_exists", `A property at ${input.addressLine}, Missoula already exists, so the sample job was not made.`);
+  }
+  return { projectId: made.body.project.id, propertyId: made.body.project.property_id, jobNumber: made.body.project.job_number, created: made.body.created === true };
+}
+
+/** A canvass status on the building through the real canvass route; with no peddler licence on file the app refuses it and the step is held (a licence is never entered). */
+async function canvassStep(request: Requester, env: LotEnv, status: NonNullable<LotPlan["canvass"]>): Promise<string> {
+  if (!env.buildingId) throw new Held("held", "no_sample_building");
+  const r = await request("POST", `/api/canvass/buildings/${env.buildingId}/events`, { idempotencyKey: `${KEY(env.info.lot)}-${status}`, kind: "status", status });
+  if (r.status === 409 && r.body?.error === "peddler_licence_required") throw new Held("held", "no_peddler_licence_on_file");
+  heldUnless(r, [200, 201]);
+  return r.status === 201 ? "added" : "present";
+}
+
+/** The studio import chain (preview, structure, section, save, confirm) for one job's own file. Returns the section's id, or null when held. */
+async function measureJob(request: Requester, steps: StepResult[], job: { projectId: string; propertyId: string }, keyBase: string, bytes: Buffer | null): Promise<string | null> {
+  if (bytes === null) {
+    steps.push({ step: "measurements", result: "waiting_for_sample_house" });
+    return null;
+  }
+  let sectionId: string | null = null;
+  await attemptTo(steps, "measurements", async () => {
+    const studio = { "content-type": STUDIO_MEDIA_TYPE };
+    const base = `/api/projects/${job.projectId}/studio-imports`;
+    const preview = heldUnless(await request("POST", `${base}/preview`, bytes, studio), [200]).body;
+    const structure = heldUnless(await request("POST", `/api/properties/${job.propertyId}/structures`, { name: "House", kind: "house", idempotencyKey: `${keyBase}-structure` }), [200, 201]).body;
+    const pitchLine = (preview.lines as Array<{ kind: string; value: number | null }>).find((l) => l.kind === "pitch");
+    const section = heldUnless(
+      await request("POST", `/api/structures/${structure.id}/sections`, {
+        idempotencyKey: `${keyBase}-section`,
+        name: "Main roof",
+        system: "asphalt_shingle",
+        stories: 1,
+        layers: 1,
+        // The pitch is the file's own gauge reading, entered as such; with no reading it stays unknown (never a literal).
+        ...(pitchLine?.value != null ? { pitch: String(pitchLine.value), pitchLabel: "entered", pitchSource: "Roof Layer Studio field gauge" } : {}),
+      }),
+      [200, 201],
+    ).body;
+    sectionId = section.id;
+    const saved = heldUnless(await request("POST", base, bytes, studio), [200, 201]).body.set;
+    heldUnless(await request("POST", `${base}/${saved.id}/confirm`, { all: true, structureId: structure.id, sectionId: section.id }), [200]);
+    return "added";
+  });
+  return sectionId;
+}
+
+/** The draft quote at the recorded direct rate, cash; an unknown total needs the Owner's acknowledgement before approval, which Add leaves to the Owner, so it stays a draft (held, acknowledge_required). Returns the prepared version's id (a draft when the approval is held) or null. */
+async function quoteJob(request: Requester, steps: StepResult[], projectId: string, keyBase: string): Promise<{ id: string | null; approved: boolean }> {
+  let versionId: string | null = null;
+  let approved = false;
+  await attemptTo(steps, "quote", async () => {
+    const page = heldUnless(await request("GET", `/api/projects/${projectId}/quote`), [200]).body;
+    const option = (page.options as Array<{ id: string; position: number }>).find((o) => o.position === 1);
+    const head = option ? ((page.versions as Array<{ id: string; optionId: string }>).filter((v) => v.optionId === option.id).at(-1)?.id ?? null) : null;
+    const prepared = heldUnless(
+      await request("POST", `/api/projects/${projectId}/quote-versions`, { idempotencyKey: `${keyBase}-quote`, pricing: { mode: "direct-rate", basis: "cash" }, expectedHeadVersionId: head }),
+      [200, 201],
+    ).body;
+    const id: string = prepared.version.id;
+    versionId = id;
+    const read = heldUnless(await request("GET", `/api/quote-versions/${id}`), [200]).body;
+    heldUnless(await request("POST", `/api/quote-versions/${id}/approve`, { revision: read.version.revision, snapshotSha256: read.hashes.snapshotSha256 }), [200]);
+    approved = true;
+    return "added, approved";
+  });
+  return { id: versionId, approved };
+}
+
+/**
+ * Lots 9, 10 and 12 stand for signed, in production and completed. Legal 1 made a Montana agreement warn instead of stop, so when the quote is approved the
+ * agreement is drafted through the real route (a legal warning acknowledged, the lot's one contact the signer). Executing it is still refused for a sample job
+ * (the no-send guard: an executed copy is a sendable paper), so the stage itself is held until practice signing is built: practice_signature_pending.
+ * With no approved quote (a total the recorded rates leave unknown) there is nothing to draft, and the stage waits on the agreement.
+ */
+async function laterStage(request: Requester, steps: StepResult[], projectId: string, keyBase: string, later: { step: string }, quoted: { id: string | null; approved: boolean }): Promise<void> {
+  let drafted = false;
+  if (quoted.id === null || !quoted.approved) steps.push({ step: "agreement", result: "waiting_for_quote" });
+  else {
+    drafted = await attemptTo(steps, "agreement", async () => {
+      const page = heldUnless(await request("GET", `/api/projects/${projectId}/agreement`), [200]).body;
+      const signer = (page.contacts as Array<{ projectContactId: string }> | undefined)?.[0];
+      if (!signer) throw new Held("held", "no_signer_on_file");
+      const body = { idempotencyKey: `${keyBase}-agreement`, signers: [{ projectContactId: signer.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf", ownerCheck: { source: "county_record", on: isoDay(new Date(SAMPLE_FIRST_VISIT)) } };
+      const path = `/api/quote-versions/${quoted.id}/agreements`;
+      let r = await request("POST", path, body);
+      if (r.status === 409 && r.body?.error === "acknowledge_required") {
+        const prints = (r.body.warnings as Array<{ fingerprint: string; acknowledged: unknown }>).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+        r = await request("POST", path, { ...body, acknowledge: prints });
+      }
+      if (r.status === 409 && r.body?.error === "key_reused") return "present";
+      heldUnless(r, [200, 201]);
+      return r.status === 201 ? "drafted" : "present";
+    });
+  }
+  steps.push({ step: later.step, result: "held", reason: drafted ? "practice_signature_pending" : "agreement_not_executed" });
+}
+
+/** The last step of a lot, written only when no step failed (each is added, present or held for the app's own reason): the note that marks the lot complete. */
+async function markerNote(request: Requester, steps: StepResult[], projectId: string, keyBase: string, text: string): Promise<void> {
+  if (steps.some((s) => s.result === FAILED)) return;
+  await attemptTo(steps, "note", async () => {
+    const r = heldUnless(await request("POST", "/api/tools/notes", { idempotencyKey: `${keyBase}-note`, title: MARKER_TITLE, body: text, projectId }), [200, 201]);
+    return r.status === 201 ? "added" : "present";
+  });
+}
+
+/** A neighbour: its canvass result, and for the lots with a lead the lead and what the stage needs. Photos: its front photo as before_work on its job. */
+async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResult[] }): Promise<void> {
+  const { info, steps } = env;
+  const plan = PLANS[info.lot] ?? {};
+  const keyBase = KEY(info.lot);
+  const person = lotPerson(info.lot);
+  if (!env.buildingId) steps.push({ step: "building", result: "held", reason: "no_sample_building" });
+  if (plan.canvass) await attemptTo(steps, plan.canvass, () => canvassStep(request, env, plan.canvass!));
+  else if (!plan.lead) steps.push({ step: "not_visited", result: "present" });
+  if (!plan.lead) return;
+
+  const stage = LOT_STAGES[info.lot]!;
+  const lead = await makeLead(request, env, { key: keyBase, addressLine: info.addressLine, person, postalCode: CITY.postalCode, nextAction: `Sample: ${STAGE_ACTIONS[stage] ?? "follow up"}` });
+  steps.push({ step: "project", result: lead.created ? "added" : "present" });
+  const job = { projectId: lead.projectId, propertyId: lead.propertyId };
+
+  if (plan.calendar) {
+    await attemptTo(steps, "inspection_booking", async () => {
+      const r = await request("POST", "/api/tools/calendar/events", { idempotencyKey: `${keyBase}-inspection`, kind: "inspection", title: `Sample: roof inspection at ${info.addressLine}`, startsOn: isoDay(addDays(env.now, 3)), state: "tentative", projectId: lead.projectId, notes: "Sample: a made-up booking. Nothing is sent to anyone." });
+      if (r.status === 409 && r.body?.error === "key_reused") return "present";
+      heldUnless(r, [200, 201]);
+      return r.status === 201 ? "added" : "present";
+    });
+  }
+  if (plan.finding) {
+    await attemptTo(steps, "inspection", async () => {
+      heldUnless(
+        await request("POST", `/api/projects/${lead.projectId}/inspection/findings`, {
+          idempotencyKey: `${keyBase}-finding`,
+          kind: "pre_existing_damage",
+          note: `Sample: hail damage on the old ${info.roofColour} tile roof (built about ${info.builtAbout}): cracked and chipped tiles, from the sample hail report of 2026-07-14 (1.25 in).`,
+        }),
+        [200, 201],
+      );
+      return "added";
+    });
+  }
+  let sectionId: string | null = null;
+  if (plan.measure) sectionId = await measureJob(request, steps, job, keyBase, culdesacStudio(info.lot));
+  let quoted: { id: string | null; approved: boolean } = { id: null, approved: false };
+  if (plan.quote) {
+    if (sectionId === null) steps.push({ step: "quote", result: "waiting_for_measurements" });
+    else quoted = await quoteJob(request, steps, lead.projectId, keyBase);
+  }
+  if (plan.later) await laterStage(request, steps, lead.projectId, keyBase, plan.later, quoted);
+
+  await attemptTo(steps, "photos", async () => {
+    const bytes = await culdesacFront(info.lot);
+    if (bytes === null) throw new Held("waiting_for_sample_house", "no_front_photo");
+    await uploadPhoto(request, lead.projectId, sectionId, "front.jpg", bytes, "before_work", new Date(SAMPLE_FIRST_VISIT), photoIdFor(lead.projectId, `lot-${info.lot}/front.jpg`));
+    return "added 1";
+  });
+  // The lot's rig photos (sample 1's eight per home), each in its manifest stage through the same upload. An unknown stage or a missing file is held and
+  // the rest still go in; an upload that breaks is a failed step, and a second Add redoes only what is missing (the photo ids are fixed, so a photo already
+  // synced is not sent again).
+  if (info.rig.length > 0) {
+    await attemptTo(steps, "rig_photos", async () => {
+      let n = 0;
+      const held: string[] = [];
+      for (const r of info.rig) {
+        if (!PHOTO_STAGES_ACCEPTED.includes(r.stage as UploadStage)) {
+          held.push(`${r.shot || r.file}_unknown_stage`);
+          continue;
+        }
+        const bytes = await culdesacRigPhoto(r.file);
+        if (bytes === null) {
+          held.push(`${r.shot || r.file}_file_missing`);
+          continue;
+        }
+        const capturedAt = new Date(Date.parse(SAMPLE_FIRST_VISIT) + (r.captureDay ?? 0) * 86_400_000);
+        await uploadPhoto(request, lead.projectId, sectionId, r.file, bytes, r.stage as UploadStage, capturedAt, photoIdFor(lead.projectId, `lot-${info.lot}/${r.file}`));
+        n++;
+      }
+      if (held.length > 0) throw new Held("held", `${held.join(",")}${n > 0 ? `; added ${n}` : ""}`);
+      return `added ${n}`;
+    });
+  }
+  await markerNote(request, steps, lead.projectId, keyBase, `Sample: a made-up home on Sample Court (${person.name}, ${person.phone}), shown at the stage "${STAGE_WORDS[stage]}". Remove it from Settings when you are done.`);
+}
+
+const STAGE_WORDS: Record<string, string> = {
+  interested: "Interested: a lead",
+  inspection_booked: "Inspection booked",
+  inspected: "Inspected with storm damage",
+  quoted: "Quoted",
+  signed: "Signed (held: practice signing not built yet)",
+  in_production: "In production (held: practice signing not built yet)",
+  completed: "Completed (held: practice signing not built yet)",
+};
+const STAGE_ACTIONS: Record<string, string> = {
+  interested: "call back about an inspection",
+  inspection_booked: "do the booked inspection",
+  inspected: "talk through the storm damage",
+  quoted: "go over the draft quote",
+  signed: "the agreement is drafted and waits for a practice signature",
+  in_production: "the work waits for a practice signature",
+  completed: "the closeout waits for a practice signature",
+};
+
+/** The main full-replacement job on lot 7: sample 1's house, every step the app allows, then the marker note. */
+async function addMainJob(request: Requester, env: LotEnv & { options: AddOptions; steps: StepResult[] }): Promise<MainResult> {
+  const { info, steps, now, options } = env;
+  const keyBase = SAMPLE_KEY;
+  const person = { name: "Sam Sample", phone: "406-555-0142", email: "sam.sample@example.com" };
+  const lead = await makeLead(request, env, { key: keyBase, addressLine: info.addressLine, person, postalCode: CITY.postalCode, nextAction: "Sample: try every screen" });
+  const projectId = lead.projectId;
+  steps.push({ step: "project", result: lead.created ? "added" : "present" });
+  const attempt = (step: string, run: () => Promise<StepResult["result"] | null>) => attemptTo(steps, step, run);
 
   steps.push({ step: "household", result: "held", reason: "no_route_adds_a_second_contact" });
 
-  // d. One tool note and one task on the job.
-  await attempt("note", async () => {
-    heldUnless(await request("POST", "/api/tools/notes", { idempotencyKey: `${SAMPLE_KEY}-note`, title: "Sample: what this job is", body: "Sample: a made-up Missoula job (Sam Sample and Sasha Sample, 406-555-0142 and 0143). Remove it from Settings when you are done.", projectId }), [201]);
-    return null;
-  });
+  // A task on the job (the marker note comes last).
   await attempt("task", async () => {
-    heldUnless(await request("POST", "/api/tools/tasks", { idempotencyKey: `${SAMPLE_KEY}-task`, title: "Sample: look over the quote", projectId }), [201]);
+    heldUnless(await request("POST", "/api/tools/tasks", { idempotencyKey: `${keyBase}-task`, title: "Sample: look over the quote", projectId }), [200, 201]);
     return null;
   });
 
-  // d2. An inspection finding with the storm damage found (the inspection routes refuse once a quote is accepted, so it goes first). The finding has no
+  // An inspection finding with the storm damage found (the inspection routes refuse once a quote is accepted, so it goes first). The finding has no
   // link field for a storm report, so the note names the sample storm in words.
   const findingIds = new Map<string, string>();
   await attempt("inspection", async () => {
     const finding = heldUnless(
       await request("POST", `/api/projects/${projectId}/inspection/findings`, {
-        idempotencyKey: `${SAMPLE_KEY}-finding`,
+        idempotencyKey: `${keyBase}-finding`,
         kind: "pre_existing_damage",
         note: "Sample: hail damage on the south slope shingles, bruised and cracked, from the sample hail report of 2026-07-14 (1.25 in).",
       }),
-      [201],
+      [200, 201],
     ).body.finding as { id: string };
     findingIds.set("pre_existing_damage", finding.id);
     return null;
   });
 
-  // e. The house: measurements from the studio file, photos from the renders.
+  // The house: measurements from the studio file, photos from the renders.
   const house = await loadHouse(options.sourceDir ?? houseDir);
-
-  let sectionId: string | null = null;
-  const measured =
-    house.studio === null
-      ? (steps.push({ step: "measurements", result: "waiting_for_sample_house" }), false)
-      : await attempt("measurements", async () => {
-          const bytes = house.studio!;
-          const studio = { "content-type": STUDIO_MEDIA_TYPE };
-          const base = `/api/projects/${projectId}/studio-imports`;
-          const preview = heldUnless(await request("POST", `${base}/preview`, bytes, studio), [200]).body;
-          const structure = heldUnless(await request("POST", `/api/properties/${propertyId}/structures`, { name: "House", kind: "house", idempotencyKey: `${SAMPLE_KEY}-structure` }), [200, 201]).body;
-          const pitchLine = (preview.lines as Array<{ kind: string; value: number | null }>).find((l) => l.kind === "pitch");
-          const section = heldUnless(
-            await request("POST", `/api/structures/${structure.id}/sections`, {
-              idempotencyKey: `${SAMPLE_KEY}-section`,
-              name: "Main roof",
-              system: "asphalt_shingle",
-              stories: 1,
-              layers: 1,
-              // The pitch is the file's own gauge reading, entered as such; with no reading it stays unknown (never a literal).
-              ...(pitchLine?.value != null ? { pitch: String(pitchLine.value), pitchLabel: "entered", pitchSource: "Roof Layer Studio field gauge" } : {}),
-            }),
-            [200, 201],
-          ).body;
-          sectionId = section.id;
-          const saved = heldUnless(await request("POST", base, bytes, studio), [200, 201]).body.set;
-          heldUnless(await request("POST", `${base}/${saved.id}/confirm`, { all: true, structureId: structure.id, sectionId: section.id }), [200]);
-          return "added";
-        });
+  const sectionId = await measureJob(request, steps, { projectId, propertyId: lead.propertyId }, keyBase, house.studio);
+  const measured = sectionId !== null;
 
   // Photos: the house's manifest names each render, its upload stage and, where it shows one, an inspection line and finding; with no manifest every
   // image under renders/ goes in as before_work. Only the fields the real upload route takes are sent (stage, section, capturedAt): it has no caption or group field.
@@ -321,7 +703,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
       let n = 0;
       for (const { name, photo } of photoList) {
         const capturedAt = photo?.captureDay != null ? new Date(Date.parse(SAMPLE_FIRST_VISIT) + photo.captureDay * 86_400_000) : photo ? new Date(SAMPLE_FIRST_VISIT) : now;
-        const id = await uploadPhoto(request, projectId, sectionId, name, await house.read(name), photo?.stage ?? "before_work", capturedAt);
+        const id = await uploadPhoto(request, projectId, sectionId, name, await house.read(name), photo?.stage ?? "before_work", capturedAt, photoIdFor(projectId, name));
         if (photo) uploaded.push({ id, photo });
         n++;
       }
@@ -330,7 +712,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     if (manifest && manifest.problems.length > 0) steps.push({ step: "photos_skipped", result: "held", reason: manifest.problems.join(",") });
   }
 
-  // e2. The photos that show an inspection line or finding are linked to it through the real inspection route (before the quote: it refuses once one is accepted).
+  // The photos that show an inspection line or finding are linked to it through the real inspection route (before the quote: it refuses once one is accepted).
   const toLink = uploaded.filter((u) => u.photo.inspectionLine !== null || u.photo.finding !== null);
   if (toLink.length > 0) {
     await attempt("photo_links", async () => {
@@ -344,7 +726,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
           targets.push({ findingId });
         }
         for (const target of targets) {
-          heldUnless(await request("POST", `/api/projects/${projectId}/inspection/photos`, { photoId: id, target }), [201]);
+          heldUnless(await request("POST", `/api/projects/${projectId}/inspection/photos`, { photoId: id, target }), [200, 201]);
           n++;
         }
       }
@@ -352,24 +734,10 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     });
   }
 
-  // f. The quote: only what the app prices from the recorded rates (direct rate, cash); no price is entered and an unset value stays unknown.
+  // The quote: only what the app prices from the recorded rates (direct rate, cash); no price is entered and an unset value stays unknown.
   let versionId: string | null = null;
   if (!measured) steps.push({ step: "quote", result: "waiting_for_measurements" });
-  else {
-    await attempt("quote", async () => {
-      const page = heldUnless(await request("GET", `/api/projects/${projectId}/quote`), [200]).body;
-      const option = (page.options as Array<{ id: string; position: number }>).find((o) => o.position === 1);
-      const head = option ? ((page.versions as Array<{ id: string; optionId: string }>).filter((v) => v.optionId === option.id).at(-1)?.id ?? null) : null;
-      const prepared = heldUnless(
-        await request("POST", `/api/projects/${projectId}/quote-versions`, { idempotencyKey: `${SAMPLE_KEY}-quote`, pricing: { mode: "direct-rate", basis: "cash" }, expectedHeadVersionId: head }),
-        [201],
-      ).body;
-      versionId = prepared.version.id;
-      const read = heldUnless(await request("GET", `/api/quote-versions/${versionId}`), [200]).body;
-      heldUnless(await request("POST", `/api/quote-versions/${versionId}/approve`, { revision: read.version.revision, snapshotSha256: read.hashes.snapshotSha256 }), [200]);
-      return "added, approved";
-    });
-  }
+  else versionId = (await quoteJob(request, steps, projectId, keyBase)).id;
 
   // g. The agreement: the real read route; a Montana job's rule set is unknown, which no longer stops it (it prepares and executes with the federal rule only),
   // so the step reads that the page loads and records that the quote is ready for the agreement. Preparing needs a signer chosen by a person.
@@ -381,31 +749,31 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     });
   }
 
-  // h. A tentative install date (the real schedule route).
+  // A tentative install date (the real schedule route).
   await attempt("schedule", async () => {
     const start = isoDay(addDays(now, 30));
     heldUnless(
-      await request("POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: `${SAMPLE_KEY}-install`, kind: "install", expectedHeadEntryId: null, startsOn: start, endsOn: start, status: "tentative" }),
-      [201],
+      await request("POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: `${keyBase}-install`, kind: "install", expectedHeadEntryId: null, startsOn: start, endsOn: start, status: "tentative" }),
+      [200, 201],
     );
     return "added";
   });
 
-  // h2. A delivery date for the materials (the schedule's other kind), tentative.
+  // A delivery date for the materials (the schedule's other kind), tentative.
   await attempt("schedule_delivery", async () => {
     const day = isoDay(addDays(now, 29));
     heldUnless(
-      await request("POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: `${SAMPLE_KEY}-delivery`, kind: "delivery", expectedHeadEntryId: null, startsOn: day, endsOn: day, status: "tentative" }),
-      [201],
+      await request("POST", `/api/projects/${projectId}/schedule-entries`, { idempotencyKey: `${keyBase}-delivery`, kind: "delivery", expectedHeadEntryId: null, startsOn: day, endsOn: day, status: "tentative" }),
+      [200, 201],
     );
     return "added";
   });
 
-  // h3. A permit entry, plainly a sample: a fictional number and no real City record (the permit route holds no holder, owner or contact).
+  // A permit entry, plainly a sample: a fictional number and no real City record (the permit route holds no holder, owner or contact).
   await attempt("permit", async () => {
     heldUnless(
-      await request("POST", `/api/projects/${projectId}/permits`, { idempotencyKey: `${SAMPLE_KEY}-permit`, expectedCurrentPermitId: null, permitRequired: "yes", status: "drafted", authority: "City of Missoula (sample)", permitNumber: "SAMPLE-0001" }),
-      [201],
+      await request("POST", `/api/projects/${projectId}/permits`, { idempotencyKey: `${keyBase}-permit`, expectedCurrentPermitId: null, permitRequired: "yes", status: "drafted", authority: "City of Missoula (sample)", permitNumber: "SAMPLE-0001" }),
+      [200, 201],
     );
     return "added";
   });
@@ -419,46 +787,28 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   // A review request is the handoff itself (it names the person who sends it, and there is no draft state), so it never exists for a sample job.
   steps.push({ step: "review_request", result: "held", reason: "nothing_leaves_the_app" });
 
-  // i. One synthetic Missoula hail report, through the storm importer's own write function (the request login cannot write storm_report).
-  await attempt("storm", async () => {
-    if (!options.ownerPool) throw new Held("held", "no_owner_connection");
-    const c = await options.ownerPool.connect();
-    try {
-      await c.query("begin");
-      await c.query("select set_config('rooftec_sample.add', 'on', true)");
-      const have = await c.query("select 1 from storm_report where sample and region_key = 'us-mt-missoula' and source_key = $1", [STORM_KEY]);
-      if (!have.rows[0]) {
-        await upsertReports(c, [stormReport()], "us-mt-missoula");
-      }
-      await c.query("commit");
-    } catch (error) {
-      await c.query("rollback").catch(() => undefined);
-      throw error;
-    } finally {
-      c.release();
-    }
-    return "added";
-  });
-
-  return { status: "added", projectId, jobNumber, steps };
+  await markerNote(request, steps, projectId, keyBase, "Sample: a made-up Missoula job (Sam Sample and Sasha Sample, 406-555-0142 and 0143). Remove it from Settings when you are done.");
+  return { projectId, jobNumber: lead.jobNumber, steps };
 }
 
-const STORM_KEY = "sample-missoula-hail-2026-07-14";
-function stormReport(): StormReport {
+/** Each company has its own sample storm (migration 311): the company is part of the key, so two companies never share a row. */
+const stormKey = (companyId: string): string => `sample-missoula-hail-2026-07-14-sample-ct-${companyId}`;
+function stormReport(companyId: string): StormReport {
+  const at = scenePoint(0, 90);
   return {
     source: "spc_daily",
-    sourceKey: STORM_KEY,
+    sourceKey: stormKey(companyId),
     kind: "hail",
     evidence: "reported",
     occurredAt: "2026-07-14T22:30:00.000Z",
     magnitude: 1.25,
     unit: "in",
     fScale: null,
-    lat: 46.861,
-    lon: -114.002,
+    lat: at.lat,
+    lon: at.lng,
     endLat: null,
     endLon: null,
-    place: "SAMPLE: made-up hail report near Woodford St, Missoula",
+    place: "SAMPLE: made-up hail report near Sample Ct, Missoula",
     county: "Missoula",
     state: "MT",
     office: "MSO",
@@ -466,6 +816,8 @@ function stormReport(): StormReport {
   };
 }
 
+/** The result of a step that did not run because something broke (not because the app refused it): it keeps its lot open. */
+export const FAILED = "failed";
 class Held extends Error {
   constructor(
     readonly result: string,
@@ -474,10 +826,15 @@ class Held extends Error {
     super(reason);
   }
 }
-/** A reply that is not one of the expected statuses becomes the step's "held: <the app's own code>". */
+/**
+ * A reply that is not one of the expected statuses. The app's own refusal (403 or 409 with its code: no licence, the rule set unknown, nothing to send)
+ * is a business reason and the step is "held: <the app's own code>". Anything else (a 5xx, an answer with no code, a bad request) is a failure:
+ * the step is "failed", the lot is not marked complete, and a second Add retries it.
+ */
 function heldUnless(r: Reply, ok: readonly number[]): Reply {
-  if (!ok.includes(r.status)) throw new Held("held", reasonOf(r));
-  return r;
+  if (ok.includes(r.status)) return r;
+  const refused = (r.status === 403 || r.status === 409) && typeof r.body?.error === "string";
+  throw new Held(refused ? "held" : FAILED, reasonOf(r));
 }
 
 interface LoadedHouse {
@@ -525,18 +882,19 @@ async function loadHouse(source: string | null): Promise<LoadedHouse> {
 }
 
 /** One render through the real photo routes: the record, then the bytes (chunks on disk, the signed link and confirm on S3). */
-async function uploadPhoto(request: Requester, projectId: string, sectionId: string | null, file: string, bytes: Buffer, stage: UploadStage, capturedAt: Date): Promise<string> {
+async function uploadPhoto(request: Requester, projectId: string, sectionId: string | null, file: string, bytes: Buffer, stage: UploadStage, capturedAt: Date, id: string): Promise<string> {
   const mime = /\.png$/i.test(file) ? "image/png" : "image/jpeg";
   const sha256 = sha256Of(bytes);
-  const id = randomUUID();
   const made = heldUnless(
     await request("POST", "/api/photos", { id, projectId, ...(sectionId ? { sectionId } : {}), stage, mime, sizeBytes: bytes.length, sha256, capturedAt: capturedAt.toISOString() }),
     [200, 201],
   ).body as { photo: { state: string }; upload?: { url: string; headers: Record<string, string> } };
   if (made.photo.state === "synced") return id;
   if (made.upload) {
-    const put = await fetch(made.upload.url, { method: "PUT", headers: made.upload.headers, body: new Uint8Array(bytes) });
-    if (!put.ok && put.status !== 412) throw new Held("held", `upload_link_${put.status}`);
+    // A refused or unreachable upload link is a failure, never a business hold: the photo is not there, so the lot stays open for a retry.
+    const put = await fetch(made.upload.url, { method: "PUT", headers: made.upload.headers, body: new Uint8Array(bytes) }).catch(() => null);
+    if (!put) throw new Held(FAILED, "upload_link_unreachable");
+    if (!put.ok && put.status !== 412) throw new Held(FAILED, `upload_link_${put.status}`);
     heldUnless(await request("POST", `/api/photos/${id}/confirm`, {}), [200]);
     return id;
   }

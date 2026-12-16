@@ -2,15 +2,17 @@
 // sample data. The meaning of each key follows the design's logic (app/ui/legacy/Project-Production.logic.ts), read and not imported.
 //   * Upload the signed form and Apply are the Owner's and the Admins' (estimate.accept) and are drawn only on an approved or issued change order that is not superseded. The General contractor,
 //     Sales and the Project manager are offered neither, and read no amount here.
-//   * Apply is always off (D113.10, plan: no real change order is made until an attorney answers or Carson records a dated decision): every change order is a practice copy, so the design's
-//     first reason, "Practice copy: it changes nothing until a real change order is allowed.", always stands, on the card and on the sheet. Nothing is accepted from this page.
+//   * Apply is on (Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"; this is the dated decision D113.10 waited for). It
+//     calls the accept route. A rule the server warns about (no signed form on file, the job is closed) comes back as a warning, the sheet lists it, and its button then reads "Acknowledge and apply":
+//     one more press sends the request again with the acknowledgement. The design's "Practice copy" line is no longer a permanent reason; with no signed form the card and the sheet say so, and
+//     nothing stops the Owner (docs/spec/acknowledge.md).
 //   * The tiles read the newest applied (accepted) change order: the Owner's change-order read names its number; for the others the request read says only that one was applied. Materials, Dates and
 //     Invoices have no record on this page, so they say "Check ... against change order vN"; Crew and Readiness read the work-order and readiness reads. No design sample text is in this file.
 //   * An amount is shown only to the Owner and Admins, only as the server sent it: text in, text out.
 import { dayText } from "../../../shell/ProjectFrame";
 import { sizeText } from "../materials/actions";
 import type { Bag } from "../../../ui/runtime";
-import { HOWS, HOW_WORD, PRACTICE_COPY } from "./co-apply-save";
+import { HOWS, HOW_WORD, NO_SIGNED_FORM } from "./co-apply-save";
 import type { ChangeOrderRow, ChangeOrdersBody, ImpactItemView } from "./co-data";
 import type { PageData } from "./data";
 import type { Actions, UiState } from "./ui";
@@ -24,12 +26,12 @@ export function applyCard(a: { owner: boolean; online: boolean; superseded: bool
   const files = ver?.returnFiles ?? [];
   const last = files[files.length - 1];
   const open = a.owner && !!ver && !a.superseded && live(ver);
-  const blocks = [PRACTICE_COPY(), !last ? t("Upload the signed form first.") : ""].filter(Boolean);
+  const blocks = [!last ? NO_SIGNED_FORM() : "", open && !a.online ? t("Applying needs a connection.") : ""].filter(Boolean);
   return {
     signed: a.owner && last ? tp("Signed form recorded {1} · {2}", a.dayOf(last.createdAt), HOW_WORD(last.method)) : "", hasSigned: a.owner && !!last,
     canUpload: open, upOff: !a.online, upload: () => ver && act.open("up", { entId: ver.versionId, f: {} }), upWhy: open && !a.online ? t("Uploading needs a connection.") : "",
-    canApply: open, applyOff: true, apply: () => ver && act.applyOpen(ver.versionId), applyWhy: open ? blocks.map((x) => ({ t: x })) : [],
-    hasApplyWhy: open,
+    canApply: open, applyOff: !a.online, apply: () => ver && act.applyOpen(ver.versionId), applyWhy: open ? blocks.map((x) => ({ t: x })) : [],
+    hasApplyWhy: open && blocks.length > 0,
   };
 }
 
@@ -65,7 +67,10 @@ export function applySheets(c: { money: (c: string | null | undefined) => string
   const n = ver?.number ?? 0;
   const a = sheet === "ap" ? ui.apply : null;
   const files = ver?.returnFiles ?? [];
-  const blocks = [PRACTICE_COPY(), files.length === 0 ? t("Upload the signed form first.") : ""].filter(Boolean);
+  // What the sheet says before and after a press: the server's own warnings once it has sent them (those not yet acknowledged), else the one thing the page already knows.
+  const asked = a?.warnings ?? [];
+  const pending = asked.filter((x) => !x.acknowledged);
+  const blocks = pending.length > 0 ? pending.map((x) => x.text) : files.length === 0 ? [NO_SIGNED_FORM()] : [];
   const base = ver && orders ? (orders.contractVersionId === orders.root?.versionId ? (orders.root?.number ?? null) : (orders.changes.find((v) => v.versionId === orders.contractVersionId)?.number ?? null)) : null;
   const items = orders?.impact ?? [];
   const bag: Bag = {
@@ -78,8 +83,8 @@ export function applySheets(c: { money: (c: string | null | undefined) => string
     pgApSched: lines(items.filter((i) => i.area === "invoices")),
     pgApUntil: !a ? "" : a.state === "loading" ? t("Reading the change order…") : a.state === "failed" ? a.message : a.until ? tp("Price valid until {1}, set when it was approved.", dayText(a.until)) : t("No valid-until date on this version."),
     pgApImpact: lines(items.filter((i) => i.area !== "invoices")),
-    pgApBlocks: blocks.map((x) => ({ t: x })), pgApBlocked: sheet === "ap" && blocks.length > 0, pgApOff: true,
-    pgApLabel: ui.busy ? t("Applying…") : t("Apply"), pgApSave: act.save,
+    pgApBlocks: blocks.map((x) => ({ t: x })), pgApBlocked: sheet === "ap" && blocks.length > 0, pgApOff: ui.busy || a?.state !== "ready",
+    pgApLabel: ui.busy ? t("Applying…") : pending.length > 0 ? t("Acknowledge and apply") : t("Apply"), pgApSave: act.save,
     // The generated page's file input is shared by the sheets that take a file; PG-85's is this one.
     ...(sheet === "up" ? { pgFileAsk: () => {}, pgFileIn: fileIn(act), pgFileName: ui.file ? `${ui.file.name} · ${sizeText(ui.file.size)}` : "", pgFileHint: true } : {}),
   };

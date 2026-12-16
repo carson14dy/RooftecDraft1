@@ -2,6 +2,7 @@
 // The design has no such pane: it is in values.ts's REGISTRY (so a layout can draw it) but not in PANES, which the sample build uses.
 import { describe, expect, it, vi } from "vitest";
 
+import { offersDelete } from "../../app/pages/settings/AreasPane";
 import { PANES, settingsValues, type SettingsActions, type SettingsPageData } from "../../app/pages/settings/values";
 import { viewerFrom, type ViewerRecord } from "../../app/lib/viewer";
 
@@ -41,5 +42,12 @@ describe("the Areas pane", () => {
     // No `areas` key at all: the bag of a layout without the pane is key for key what it was (settings-values.test.ts hashes it).
     expect("areas" in v.pgIs).toBe(false);
     expect(v.pgIs.company).toBe(true);
+  });
+});
+
+describe("the Areas pane's Delete", () => {
+  it("is offered on every area while there is another one, so the default and an area with records can warn and go (2026-12-16)", () => {
+    expect([0, 1].map(offersDelete)).toEqual([false, false]);
+    expect([2, 5].map(offersDelete)).toEqual([true, true]);
   });
 });

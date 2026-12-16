@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import { newKey } from "../../lib/api";
+import { offerLeavePreview } from "../../lib/view-as-retry";
 import type { MemberRole } from "../../lib/viewer";
 import { syncModal, trapTab } from "../../kit/Sheet";
 import { useOnline } from "../../shell/hooks";
@@ -138,7 +139,11 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   }, []);
   // No reason: the engine has no route for it. A reason: the control is off for this person (viewing as someone else, or the server's `may`).
   const held = useCallback(
-    (why?: HeldWhy) => say(why === "viewing" ? t("Nothing changes while you view as someone else.") : why === "role" ? t("Your role does not change this.") : t("This sheet is not built yet. Nothing was changed.")),
+    (why?: HeldWhy) => {
+      // Gates 3: while previewing, the same message comes with the one button that leaves the preview (nothing was sent, so there is nothing to repeat).
+      if (why === "viewing") offerLeavePreview({ message: t("Nothing changes while you view as someone else."), repeat: null });
+      say(why === "viewing" ? t("Nothing changes while you view as someone else.") : why === "role" ? t("Your role does not change this.") : t("This sheet is not built yet. Nothing was changed."));
+    },
     [],
   );
   const rowOf = useCallback((id: string) => (typeof dataRef.current.book === "string" ? null : rowsOf(dataRef.current.book, timeZone).find((r) => r.id === id) ?? null), [timeZone]);

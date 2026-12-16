@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { AcknowledgeWarnings } from "../../kit/AcknowledgeWarnings";
+import { acknowledgeRequired, withAcknowledged, type WarningView } from "../../lib/acknowledge";
 import { api, ApiError } from "../../lib/api";
 import { resetAreas } from "../../shell/current-area";
 import { StormImport } from "./StormImport";
@@ -31,6 +33,9 @@ const LABELS: Record<Field, string> = { name: "Name", state: "State", timeZone: 
 const BLANK: Form = { name: "", state: "", timeZone: "", lon: "", lat: "", zoom: "", west: "", south: "", east: "", north: "" };
 const formOf = (a: AreaItem): Form => ({ name: a.name, state: a.state, timeZone: a.timeZone, lon: String(a.centre.lon), lat: String(a.centre.lat), zoom: String(a.zoom), west: String(a.bbox[0]), south: String(a.bbox[1]), east: String(a.bbox[2]), north: String(a.bbox[3]) });
 
+/** Delete is offered on every area while the company has another one: the default and an area with records warn first (409 acknowledge_required), the only area is kept. */
+export const offersDelete = (areaCount: number): boolean => areaCount > 1;
+
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Could not save. Check the connection and try again.");
 
 /** The request body for a form, or the first field that is not a number. */
@@ -49,6 +54,8 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  /** A save or delete the server asked to acknowledge: the warnings show with an Acknowledge button, which sends the same request again. */
+  const [ask, setAsk] = useState<{ warnings: WarningView[]; resend: (fingerprint: string) => void } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -69,10 +76,11 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
   };
   const close = () => {
     setEditing(null);
+    setAsk(null);
     setErr("");
   };
 
-  const save = async () => {
+  const save = async (fingerprints: readonly string[] = []) => {
     if (busy || !online || !editing) return;
     const out = bodyOf(form);
     if ("bad" in out) return setErr(`${LABELS[out.bad]} is a number.`);
@@ -80,16 +88,20 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
     setErr("");
     try {
       if (editing === "new") await api("POST", "/api/areas", out.body);
-      else await api("PATCH", `/api/areas/${editing}`, { ...out.body, revision: areas?.find((a) => a.id === editing)?.revision });
+      else await api("PATCH", `/api/areas/${editing}`, withAcknowledged({ ...out.body, revision: areas?.find((a) => a.id === editing)?.revision }, fingerprints));
+      setAsk(null);
       resetAreas(); // the map and the lead sheet read the areas again after a change here (A60b)
       close();
       setNotice("");
       await load();
       toast("The area is saved.");
     } catch (e) {
-      if (e instanceof ApiError && e.code === "stale_revision") {
+      const warnings = acknowledgeRequired(e);
+      if (warnings) setAsk({ warnings, resend: (fp) => void save([...fingerprints, fp]) });
+      else if (e instanceof ApiError && e.code === "stale_revision") {
         // Someone else saved this area: close the form so a second Save cannot write the old typing over their change.
         close();
+        setAsk(null);
         setNotice(message(e));
         await load();
       } else setErr(message(e));
@@ -102,10 +114,13 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
     setNotice("");
     api("POST", `/api/areas/${a.id}/default`).then(() => (resetAreas(), load()), (e) => setNotice(message(e)));
   };
-  const remove = (a: AreaItem) => {
+  const remove = (a: AreaItem, fingerprints: readonly string[] = []) => {
     if (!online) return setNotice("Saving needs a connection. Nothing was saved.");
     setNotice("");
-    api("DELETE", `/api/areas/${a.id}`).then(() => (resetAreas(), load()), async (e) => {
+    api("DELETE", `/api/areas/${a.id}`, withAcknowledged({}, fingerprints)).then(() => (setAsk(null), resetAreas(), load()), async (e) => {
+      const warnings = acknowledgeRequired(e);
+      if (warnings) return setAsk({ warnings, resend: (fp) => remove(a, [...fingerprints, fp]) });
+      setAsk(null);
       setNotice(message(e));
       await load();
     });
@@ -116,6 +131,7 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
       <p className="kit-p kit-muted">The areas this company works in. An area holds its map centre and zoom, its box, its time zone and the rule set its jobs follow.</p>
       {failed ? <p className="pg-warn" role="alert">Areas are unavailable.</p> : null}
       {notice ? <p className="pg-warn" role="alert" data-testid="settings-areas-notice">{notice}</p> : null}
+      {ask ? <AcknowledgeWarnings warnings={ask.warnings} busy={busy || !online} onAcknowledge={ask.resend} /> : null}
       {areas === null ? (
         failed ? null : <p className="kit-p kit-muted">unknown</p>
       ) : areas.length === 0 ? (
@@ -143,7 +159,7 @@ export function AreasPane({ online, toast }: { online: boolean; toast: (text: st
                 {a.isDefault ? null : (
                   <button type="button" className="kit-act sv-f" aria-label={`Set ${a.name} as default`} disabled={!online} onClick={() => makeDefault(a)}>Set as default</button>
                 )}
-                {!a.isDefault && a.rowCount === 0 ? (
+                {offersDelete(areas.length) ? (
                   <button type="button" className="kit-act sv-f" aria-label={`Delete ${a.name}`} disabled={!online} onClick={() => remove(a)}>Delete</button>
                 ) : null}
               </div>

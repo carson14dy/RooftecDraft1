@@ -355,6 +355,8 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
 - `sample_purge()`: SECURITY DEFINER, executable by `rooftec_app` only, the one way sample records are deleted; it refuses (RT409 `sample_purge_refused`) when the set reaches or points at a real root record. `append_only()` and the immutability guards allow a DELETE only inside it.
 - Send guard: a `delivery`, `signed_link` or `review_request` for a sample project is refused (RT409 `sample_no_send`), except (migration 313, Carson, 2026-12-16: "practice only") a `delivery` that is in person (`channel = 'in_person'`), manual, linkless, of purpose `agreement` or `executed_copy`, at status `queued` or `sent`: the practice signature of a sample job. A sample job's executed agreement, payments and clocks stay out of company-wide totals and lists unless asked for.
 
+- Migration 311 (2026-12-16, sample 2b): `building_index.sample` (tagged at insert, fixed after; `source` allows `sample`). A property on a sample building, and a project on a sample property, are sample by inheritance. `sample_purge()` seeds every public table with a `sample` boolean column, read from the catalog, company-scoped where the table has `company_id`, otherwise installation-wide. The buildings importer never updates or gone-marks a sample row.
+
 ## Open items
 
 | # | Item | Settled in | Owner |

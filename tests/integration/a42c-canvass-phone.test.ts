@@ -199,8 +199,8 @@ describe.skipIf(!hasDatabase)("the canvass phone's server answer and the phone's
     it("Do not knock needs no licence and is saved with its reason; without a reason it is refused 400 and held", async () => {
       const b = await building(w, 44.4004, -96.4004);
       const none = await w.request(pm, "POST", events(b), status("do_not_knock", { observedAt: new Date(Date.now() - 60_000).toISOString() }));
-      expect(none.status).toBe(400);
-      expect(none.body.error).toBe("dnk_reason_required");
+      expect(none.status).toBe(409);
+      expect(none.body.error).toBe("acknowledge_required");
       const ok = await w.request(pm, "POST", events(b), status("do_not_knock", { dnkReason: "sign_posted", observedAt: new Date(Date.now() - 60_000).toISOString() }));
       expect(ok.status).toBe(201);
     });

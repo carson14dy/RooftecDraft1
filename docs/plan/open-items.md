@@ -817,3 +817,22 @@ This lane converts every stop outside legal (lane legal 1) and documents and mon
     - Open for Carson: build them, or leave them.
 10. **A pitch correction's reason** is still asked for on the Measure tab (the server never requires it). Pull request 321 makes it warn instead.
 11. **Warn with Acknowledge is for the Owner and Admins only.** Decided 2026-12-16 by the recommended default (relayed by the coordinator); Carson may revisit. Carson's rule, 2026-12-16, is "Nothing for the owner should be blocked", so when other roles can sign in again they keep the original stops: they see the same messages, with no Acknowledge button. Today only the Owner signs in, and legal 1's block lets any active member acknowledge. That needs a change when other roles return.
+
+### Gates 2 after the lane (2026-12-16)
+
+Choices taken for Carson ("just do recommended"); he may change any of them. Details are in [docs/tasks/gates2-documents-money.md](../tasks/gates2-documents-money.md), "Shipped differently".
+
+1. **Unknown values print "not set"**, the app's existing customer wording, not "unknown". Switching would change every stored document's text and hash.
+2. **No "estimate, not measured" label.** Draft values stay off customer documents (R8), and the total reads "not set" instead.
+3. **Kept as stops, each saying what to do:**
+   - a change order whose lines do not add up;
+   - a change with an unknown new total;
+   - credits past the installments invoiced;
+   - an internal word on a customer document;
+   - a schedule on a never-executed agreement;
+   - sending a draft version;
+   - return or void of an accepted version;
+   - a second accepted version.
+4. **Option ceiling:** 200 options and 1000 versions in the database, with a warning past 20 and 100.
+5. **On the screen, still without Acknowledge** (the server already warns): commission Approve and Pay out; per-row Approve and Hand off on Payments and Quote; an option past 20. A later screen PR.
+6. **For legal 1:** executing an agreement on a version with unset validity still stops. Its message should say "record acceptance first".

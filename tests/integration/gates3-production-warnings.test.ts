@@ -120,6 +120,36 @@ describe.skipIf(!hasDatabase)("gates 3: production warnings", () => {
     });
   });
 
+  describe("permit (route), a second reasonless save", () => {
+    it('each "No permit needed" without a reason asks for its own press; a replay of the first asks nothing', async () => {
+      const pid = await fresh();
+      const k1 = "g3-permit-two-a-" + randomUUID();
+      const k2 = "g3-permit-two-b-" + randomUUID();
+      const write = async (k: string, over: Record<string, unknown> = {}) =>
+        w.request(w.ownerA, "POST", url(pid, "permits"), {
+          idempotencyKey: k, expectedCurrentPermitId: (await w.pool.query("select id from permit p where project_id = $1 and not exists (select 1 from permit n where n.supersedes_id = p.id)", [pid])).rows[0]?.id ?? null,
+          permitRequired: "no", ...over,
+        });
+      const ask1 = await write(k1);
+      expect([ask1.status, keysOf(ask1.body)]).toEqual([409, ["permit.no_permit_reason_missing"]]);
+      const first = await write(k1, { acknowledge: ackOf(ask1.body) });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      // a second, different save on the same job asks again
+      const ask2 = await write(k2);
+      expect([ask2.status, ask2.body.error, keysOf(ask2.body)]).toEqual([409, "acknowledge_required", ["permit.no_permit_reason_missing"]]);
+      expect(ackOf(ask2.body)).not.toEqual(ackOf(ask1.body));
+      const borrowed = await write(k2, { acknowledge: ackOf(ask1.body) });
+      expect([borrowed.status, borrowed.body.error]).toEqual([409, "acknowledge_required"]);
+      const second = await write(k2, { acknowledge: ackOf(ask2.body) });
+      expect(second.status, JSON.stringify(second.body)).toBe(201);
+      expect(await acks(pid, "permit.no_permit_reason_missing")).toBe(2);
+      // the first request again, same key: a replay, no question
+      const replay = await write(k1, { expectedCurrentPermitId: null });
+      expect([replay.status, replay.body.permit.id]).toEqual([200, first.body.permit.id]);
+      expect(await acks(pid, "permit.no_permit_reason_missing")).toBe(2);
+    });
+  });
+
   describe("work days and work orders before the agreement is executed", () => {
     it("a work day before execution is still refused (it feeds the lien ledger): the proposal answers 409 not_executed, and the database guard raises it even with a press on record", async () => {
       const gc = await w.addMember(w.companyA, "general_contractor", "gc-g3@company-a.test");

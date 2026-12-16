@@ -335,7 +335,8 @@ export function registerReadinessRoutes(api: express.Router, route: Route): void
       warnings.push({
         key: "readiness.work_order_or_install_missing",
         text: "Install readiness: the job has no work order or no install entry yet, so the sign-off names none.",
-        values: { workOrder: loaded.workOrderVersionId !== null, installEntry: loaded.scheduleEntryId !== null },
+        // `request` is this sign-off's own key, so one Acknowledge does not cover a later sign-off; the database's twin (subject + key) stays as it is.
+        values: { workOrder: loaded.workOrderVersionId !== null, installEntry: loaded.scheduleEntryId !== null, request: key },
       });
     }
     const acknowledged = await requireAcknowledged(c, { table: "project", id: projectId, projectId }, warnings, req.body);

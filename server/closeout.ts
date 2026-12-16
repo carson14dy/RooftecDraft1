@@ -436,7 +436,9 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
         warnings.push(...codeWarnings(verdict.codes));
       }
     }
-    await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, warnings, req.body);
+    // `request` is this record's own key: the project is long-lived, so without it one Acknowledge would cover every later completion with the same gaps.
+    // The database's twins (warning_acknowledged, subject + key) stay as they are; the route always asks first.
+    await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, warnings.map((w) => ({ ...w, values: { ...w.values, request: key } })), req.body);
     try {
       const { rows } = await c.query<{ id: string }>(
         `insert into completion_record (company_id, project_id, kind, completed_on, supersedes_id, idempotency_key, request_sha256)
@@ -486,8 +488,9 @@ export function registerCloseoutRoutes(api: express.Router, route: Route, _deps?
     const agreement = await executedAgreement(c, original.id);
     if (!agreement) throw new HttpError(409, "not_executed", "The original job has no executed agreement.");
     // A callback before the original is physically complete warns (Carson, 2026-12-16); the agreement it works on is still needed.
+    // `request` is this callback's own key, so one Acknowledge does not cover a later callback; the database's twin (subject + key) stays as it is.
     await requireAcknowledged(c, { table: "project", id: original.id, projectId: original.id }, done.rowCount ? [] : [{
-      key: "closeout.callback_before_completion", text: "A callback is opened on a job that is physically complete, and the original job is not recorded as physically complete.", values: {} }], req.body);
+      key: "closeout.callback_before_completion", text: "A callback is opened on a job that is physically complete, and the original job is not recorded as physically complete.", values: { request: key } }], req.body);
     const version = (await c.query<{ v: string }>("select agreement_contract_version(app_company_id(), $1) as v", [agreement.id])).rows[0]!.v;
     const { rows } = await c.query<{ id: string }>(
       `insert into project (company_id, property_id, work_type, idempotency_key, lead_source, lead_source_other, accountable_user_id, next_action, next_action_due,

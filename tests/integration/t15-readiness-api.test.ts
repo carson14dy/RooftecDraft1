@@ -290,6 +290,46 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
       expect(done.status, JSON.stringify(done.body)).toBe(201);
     });
 
+    it("FX11-1c: the no-work-order-or-install-entry press is for its own sign-off: a second key asks again, a replay of the first does not", async () => {
+      // paid, released, permitted, crewed and scheduled, with no work order or materials: every open line warns
+      const e = await executedAt(w, "10000.00");
+      const pid = e.projectId;
+      expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+      expect((await pay(w, e.agreementId, settled("3000.00", "deposit", await today(w)))).status).toBe(201);
+      await release(e);
+      expect((await permit(pid, { permitRequired: "no" })).status).toBe(201);
+      expect((await w.request(w.ownerA, "POST", url(pid, "crew"), { userId: w.crewA.userId })).status).toBe(201);
+      const en = await entry(pid);
+      expect(en.status, JSON.stringify(en.body)).toBe(201);
+      expect((await review(pid, en.body.entry.id)).status).toBe(201);
+      const warnKey = "readiness.work_order_or_install_missing";
+      const acks = () => count("select count(*) as n from warning_ack where project_id = $1 and warning_key = $2", [pid, warnKey]);
+      const g = await readiness(pid);
+      const send = (k: string, over: Record<string, unknown> = {}) => w.request(w.ownerA, "POST", url(pid, "readiness-signoffs"), { idempotencyKey: k, expectedFactsSha256: g.body.factsSha256, ...over });
+      const mine = (x: { body: { warnings: { fingerprint: string; key: string }[] } }) => x.body.warnings.filter((y) => y.key === warnKey).map((y) => y.fingerprint);
+      const all = (x: { body: { warnings: { fingerprint: string }[] } }) => x.body.warnings.map((y) => y.fingerprint);
+      const k1 = key("sign");
+      const k2 = key("sign");
+      const ask1 = await send(k1);
+      expect([ask1.status, ask1.body.error], JSON.stringify(ask1.body)).toEqual([409, "acknowledge_required"]);
+      expect(mine(ask1).length).toBe(1);
+      const first = await send(k1, { acknowledge: all(ask1) });
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      expect(await acks()).toBe(1);
+      // a second sign-off on the same facts is a new action and asks for the missing work order or entry again
+      const ask2 = await send(k2);
+      expect([ask2.status, ask2.body.error, mine(ask2).length]).toEqual([409, "acknowledge_required", 1]);
+      expect(mine(ask2)).not.toEqual(mine(ask1));
+      const borrowed = await send(k2, { acknowledge: all(ask1) });
+      expect([borrowed.status, borrowed.body.error]).toEqual([409, "acknowledge_required"]);
+      const second = await send(k2, { acknowledge: all(ask2) });
+      expect(second.status, JSON.stringify(second.body)).toBe(201);
+      expect(await acks()).toBe(2);
+      // the first request again: a replay, no question
+      const replay = await send(k1);
+      expect([replay.status, replay.body.replayed]).toEqual([200, true]);
+    });
+
     it("FX11-2: WO v2 and the crew's rejection clear crew only", async () => {
       const { j } = await signed();
       const pid = j.e.projectId;

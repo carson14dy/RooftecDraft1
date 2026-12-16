@@ -153,7 +153,7 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     expect(missing.status).toBe(409);
     expect(missing.body.error).toBe("acknowledge_required");
     expect(keys(missing)).toEqual(["closeout.missing_stage_photo"]);
-    expect(missing.body.warnings[0].values).toEqual({ stages: ["finished_cleanup"] });
+    expect(missing.body.warnings[0].values).toEqual({ stages: ["finished_cleanup"], request: expect.any(String) });
     expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(0);
     await addPhoto(e.projectId, "finished_cleanup");
     const open = await punch(e.projectId, { text: "Synthetic: re-seal the vent boot", status: "open" });
@@ -503,12 +503,13 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     await addPhoto(e.projectId, "before_work");
     expect((await punch(e.projectId, { text: "Synthetic: touch up the trim", status: "open" })).status).toBe(201);
     const body = { kind: "physical", completedOn: await day(0) };
-    const first = await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: key("p"), ...body });
+    // the screen sends the same request again, so the key stays the same: the press belongs to this request
+    const k = key("p");
+    const first = await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: k, ...body });
     expect([first.status, first.body.error]).toEqual([409, "acknowledge_required"]);
     expect(keys(first).sort()).toEqual(["closeout.missing_stage_photo", "closeout.punch_open"]);
     expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(0);
     expect(await count("select count(*) as n from warning_ack where project_id = $1", [e.projectId])).toBe(0);
-    const k = key("p");
     const done = await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: k, ...body, acknowledge: prints(first) });
     expect(done.status, JSON.stringify(done.body)).toBe(201);
     expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).toBe(1);
@@ -521,10 +522,61 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     // a callback before the original is physically complete: the subject is the original job
     const h = await executedAt(w, "10000.00");
     const cbBody = { nextAction: "Synthetic: look at the ridge", nextActionDue: "2026-12-01" };
-    const early = await w.request(w.ownerA, "POST", at(h.projectId, "/callbacks"), { idempotencyKey: key("cb"), ...cbBody });
+    const cbKey = key("cb");
+    const early = await w.request(w.ownerA, "POST", at(h.projectId, "/callbacks"), { idempotencyKey: cbKey, ...cbBody });
     expect(early.status).toBe(409);
-    const made = await w.request(w.ownerA, "POST", at(h.projectId, "/callbacks"), { idempotencyKey: key("cb"), ...cbBody, acknowledge: prints(early) });
+    const made = await w.request(w.ownerA, "POST", at(h.projectId, "/callbacks"), { idempotencyKey: cbKey, ...cbBody, acknowledge: prints(early) });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     expect(await count("select count(*) as n from warning_ack where project_id = $1 and warning_key = 'closeout.callback_before_completion'", [h.projectId])).toBe(1);
+  });
+
+  it("q. a press covers only its own request: a second callback before completion asks again, a replay does not, and a press from another request is no press", async () => {
+    const e = await executedAt(w, "10000.00");
+    const cb = (k: string, extra: Record<string, unknown> = {}) =>
+      w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), { idempotencyKey: k, nextAction: "Synthetic: look at the flashing", nextActionDue: "2026-12-01", ...extra });
+    const warnKey = "closeout.callback_before_completion";
+    const acks = () => count("select count(*) as n from warning_ack where project_id = $1 and warning_key = $2", [e.projectId, warnKey]);
+    const k1 = key("cb");
+    const ask1 = await cb(k1);
+    expect([ask1.status, keys(ask1)]).toEqual([409, [warnKey]]);
+    expect((await cb(k1, { acknowledge: prints(ask1) })).status).toBe(201);
+    expect(await acks()).toBe(1);
+    // a second, different callback on the same job asks for its own press
+    const k2 = key("cb");
+    const ask2 = await cb(k2);
+    expect([ask2.status, ask2.body.error, keys(ask2)]).toEqual([409, "acknowledge_required", [warnKey]]);
+    expect(prints(ask2)).not.toEqual(prints(ask1));
+    // the first request's press does not stand in for the second's
+    const borrowed = await cb(k2, { acknowledge: prints(ask1) });
+    expect([borrowed.status, borrowed.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(1);
+    expect((await cb(k2, { acknowledge: prints(ask2) })).status).toBe(201);
+    expect(await acks()).toBe(2);
+    expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(2);
+    // a replay of the first request asks nothing
+    const replay = await cb(k1);
+    expect([replay.status, replay.body.replayed]).toEqual([200, true]);
+    expect(await acks()).toBe(2);
+  });
+
+  it("r. a completion's press is for its own request: the stage-photo warning of another key is a new question", async () => {
+    const e = await executedAt(w, "10000.00");
+    await addPhoto(e.projectId, "before_work");
+    const body = { kind: "physical", completedOn: await day(0) };
+    const send = (k: string, extra: Record<string, unknown> = {}) => w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: k, ...body, ...extra });
+    const k1 = key("p");
+    const k2 = key("p");
+    const ask1 = await send(k1);
+    const ask2 = await send(k2);
+    expect([ask1.status, keys(ask1), ask2.status, keys(ask2)]).toEqual([409, ["closeout.missing_stage_photo"], 409, ["closeout.missing_stage_photo"]]);
+    expect(prints(ask2)).not.toEqual(prints(ask1));
+    // a press for the first request is not one for the second
+    const borrowed = await send(k2, { acknowledge: prints(ask1) });
+    expect([borrowed.status, borrowed.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(await count("select count(*) as n from warning_ack where project_id = $1", [e.projectId])).toBe(0);
+    expect((await send(k1, { acknowledge: prints(ask1) })).status).toBe(201);
+    expect(await count("select count(*) as n from warning_ack where project_id = $1 and warning_key = 'closeout.missing_stage_photo'", [e.projectId])).toBe(1);
+    const replay = await send(k1);
+    expect([replay.status, replay.body.replayed]).toEqual([200, true]);
   });
 });

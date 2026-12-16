@@ -408,8 +408,10 @@ export function registerProductionRoutes(api: express.Router, route: Route): voi
       if (actor.role !== "owner_admin") throw new HttpError(403, "forbidden", 'Only the Owner or an Admin records "No permit needed".');
       noReason = optText(b, "noPermitReason", 500);
       if (noReason === null) {
+        // `request` is this save's own key: the project is long-lived, so without it one Acknowledge would cover every later reasonless "No permit needed".
+        // The database's twin (warning_acknowledged, subject + key) stays as it is; the route always asks first.
         await requireAcknowledged(c, { table: "project", id: projectId, projectId }, [
-          { key: "permit.no_permit_reason_missing", text: '"No permit needed" is kept with a reason, and none is given.', values: {} },
+          { key: "permit.no_permit_reason_missing", text: '"No permit needed" is kept with a reason, and none is given.', values: { request: key } },
         ], b);
         noReason = NO_REASON;
       }

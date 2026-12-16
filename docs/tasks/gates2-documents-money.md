@@ -200,3 +200,54 @@ None touched by PR 1. Each later PR records the invariant lines it changes (inva
   - Golden pins after keeping FX06 byte-identical: 195 passed.
 - Not run locally: Playwright and the pixel gate (CI).
 - Defect found and fixed: the first version of the change edited the signed FX06 fixture, which the golden pin tests refuse. Reverted, and the test now reads the signed value as the warning's rule.
+
+## Lane result (2026-12-16)
+
+| PR | What | State |
+|---|---|---|
+| 301 | Inventory, brief, open items | merged |
+| 304 | Customer documents print "not set" for an acknowledged missing value (domain) | merged |
+| 310 | Quote approval: unknown total, superseded, option and version limits, signed copy on a closed version (migration 350) | merged |
+| 314 | Change orders: no signed copy, closed job, returned file on a draft; Apply on (migration 351) | merged |
+| 323 | Payments, deposits, invoices, credit memos, receipts, commissions (migrations 352 to 354) | merged |
+| 325 | Sending and the price book (migration 355) | merged |
+| 330 | Accept with unknown validity; prepare on an accepted version as a change order (migration 356) | merged |
+
+- **What the Owner can now do.** The W and V rows of the inventory warn with Acknowledge and then proceed, except the rows listed under "Shipped differently" below. The acknowledgement is recorded in `warning_ack` and shown in the job's History. The X rows still stop, each saying what to add.
+
+### Shipped differently from the inventory
+
+Kept as stops, each with a sentence saying what to do:
+- `server/quotes.ts:881`: a change whose new total is unknown. It also answers `contract_total_unknown` when the contract total is unknown.
+- `server/quotes.ts:886`: `lines_mismatch`. The stored change order's decoder refuses lines that do not add up, so allowing them would store a document that cannot be read back.
+- `server/quotes.ts:1181`: return or void of an accepted version. Accepted versions never change, and the edit path is a change order (#330).
+- `server/quotes.ts:1104` and `:1257`, `server/change-orders.ts:341`: approving or accepting a second version while one is accepted (CG3). The sentence says to start a change order on the accepted version (#330).
+- `server/payment-documents.ts:214`: an internal word or constant ID on a customer document (R8, the database backstop).
+- `server/payment-documents.ts:477`: credits past the installments invoiced through the invoice. Allowing them makes the ledger summary throw; that needs a money-domain change (#323).
+- `server/payment-ledger.ts:160` on a never-executed agreement: there is no contract to schedule. A cancelled agreement warns (#323).
+- `server/deliveries.ts:525`, `:612`: sending a draft version says "Approve this version first", because the document is made at approval (#325).
+
+The server warns, but the screen has no Acknowledge yet, so the Owner is still stopped on the screen:
+- commission Approve and Pay out: the generated card's button is always off;
+- per-row Approve and Hand off on the Payments and Quote pages;
+- adding an option past 20: the pilot screens show option 1 only.
+
+Built but not wired or not tested:
+- `buildChangeOrder`'s `total_unknown` and `required_fields` acknowledgements (#304) have no caller: `server/change-orders.ts:213` passes none, and the server refuses `contract_total_unknown` first. The payment documents' `required_fields` acknowledgement is wired (#323).
+- `quote.version_limit` has no test.
+
+Not built: an "estimate, not measured" label on customer documents. R8 keeps draft and inferred values off every customer document (`packages/domain/src/labels.ts:43`). A quote whose values are draft has an unknown total, which approves after Acknowledge and prints "not set". Choice for Carson.
+
+### Migration order
+Production applies migrations in merge order, and CI applies them in name order on a fresh database. On the local PostgreSQL 16, both orders were replayed (name order; and main's merge order, 310 to 355, then 356). Every function, constraint and index is identical except `canvass_event_guard`: legal 1's migration 370 reached main after the merge-order list was taken, so that replay never applied it. Every guard that 350 to 356 patch is identical in both orders.
+- **Money.** Every amount is computed as before, and unknown stays unknown: a document prints "not set". The accrual export counts one invoice per installment.
+- **Kept.** Accepted versions are immutable (the change-order path is one step), arithmetic on an unknown contract total stops ("set the total first"), and the concurrency, idempotency and role checks stay.
+- **Checks.** Each PR's change note lists its local runs and the flipped tests. CI was green on every PR's head before it was marked ready (16 jobs, including the pixel gate and the canvas checks).
+- **Reviews.** Every PR had a review. Blockers found and fixed:
+  - #310: a job whose contract total was unknown broke the read pages;
+  - #323: the credit-memo acknowledgement looked under the wrong subject, and a second invoice was counted twice in the accrual export.
+- **Defects of the lane itself.** A `node_modules` symlink from a worktree was committed with #314. main removed it (661d6fb) before this lane's own fix PR (#322, closed as redundant). The `.gitignore` line now matches a link too.
+- **Open for Carson and other lanes:** the rows under "Shipped differently", and:
+  - executing an agreement on a version with unset validity (legal 1, `executeCheck`; its message should say "record acceptance first");
+  - a certificate or warranty on an agreement that is not executed (gates 3, closeout).
+- **Exit lines.** Invariants 2 and 6 and the rules in `c-asphalt.md` now say "warns with Acknowledge for the Owner". The acceptance-pack line FX06 is recorded as passed in CI; its signed fixture is unchanged.

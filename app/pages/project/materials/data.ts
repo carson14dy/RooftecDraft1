@@ -32,6 +32,12 @@ export interface Figures {
   reorderable: string;
 }
 
+/** What a return may take: the units recorded delivered or accepted, less those returned (never below none). The server's `fulfilled` is held at the ordered units, so a line delivered 12 of 10 reads 12 here. */
+export const returnableOf = (f: Figures): bigint => {
+  const n = BigInt(f.delivered) + BigInt(f.substitutionAccepted) - BigInt(f.returned);
+  return n < 0n ? 0n : n;
+};
+
 export type EventKind = "purchase" | "supplier_ack" | "delivered" | "delivered_wrong" | "shorted" | "cancelled_by_supplier" | "substitution_accepted" | "substitution_refused" | "returned";
 
 export interface EventView {

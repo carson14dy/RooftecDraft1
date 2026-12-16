@@ -329,6 +329,31 @@ describe("the Order card", () => {
     expect(bagOf(data(body([pick]), { schedule: sched(entry()) })).pgFind).not.toContain("store not named");
   });
 
+  it("says no delivery day is recorded for a delivery on an order made as pick-up and changed to delivery, and only for that", () => {
+    const NOTE = "This order was made as pick-up, so this delivery is not recorded as a lien delivery day.";
+    const changed = boughtJob(false, { fulfilment: "pickup", effectiveFulfilment: "delivery" });
+    const b = bagOf(data(body([changed]), { schedule: sched(entry()) }));
+    expect(b).toMatchObject({ pgDelOn: true, pgDelNote: NOTE });
+    expect((b.pgTl as Array<{ t: string }>).filter((x) => x.t.includes(NOTE)).map((x) => x.t).sort()).toEqual(["Test cap: 4 delivered · " + NOTE, "Test shingle: 15 delivered · " + NOTE]);
+    const open = bagOf(data(body([changed]), { schedule: sched(entry()) }), { ui: { ...NO_UI, line: id(1) } });
+    expect((open.pgLnHist as Array<{ t: string }>).some((x) => x.t.includes(NOTE))).toBe(true);
+    // a plain delivery order, a pick-up order and one changed the other way (the stored receipt says picked up) say nothing of the kind
+    for (const o of [boughtJob(false, { fulfilment: "delivery" }), boughtJob(false, { fulfilment: "pickup" }), boughtJob(false, { fulfilment: "delivery", effectiveFulfilment: "pickup" })]) {
+      const r = bagOf(data(body([o]), { schedule: sched(entry()) }));
+      expect(text(r)).not.toContain(NOTE);
+    }
+  });
+
+  it("reads the units a return may take from the recorded counts, not the server's figure held at the ordered units", () => {
+    // 12 recorded delivered against 10 ordered (acknowledged): the server holds `fulfilled` at 10, the recorded counts say 12.
+    const l = line(1, "Test shingle", 10, [ev(id(1), "purchase", 10)]);
+    const over: LineView = { ...l, fulfilment: { known: true, value: { ordered: "10", delivered: "12", deliveredWrong: "0", shorted: "0", cancelled: "0", substitutionAccepted: "0", substitutionRefused: "0", returned: "0", reordered: "0", fulfilled: "10", pendingSubstitution: "0", outstanding: "0", reorderable: "0" } } };
+    const m = modelOf(body([order(10, "execution_draft", [over], { fulfilment: "pickup" })]));
+    expect(m.rows[0]!.figs!.returnable).toBe(12n);
+    const back = { ...over, fulfilment: { known: true as const, value: { ...(over.fulfilment as { value: Figures }).value, returned: "5" } } };
+    expect(modelOf(body([order(10, "execution_draft", [back], { fulfilment: "pickup" })])).rows[0]!.figs!.returnable).toBe(7n);
+  });
+
   it("reads the server's effective supplier id and mode, and the full supplier record only when it came with the order", () => {
     const own = boughtJob(false, { fulfilment: "pickup", supplierId: null });
     expect(bagOf(data(body([own]))).pgFulWord).toBe("Pickup");
@@ -418,28 +443,31 @@ describe("who may act: the design's role rule cut down by the access levels and 
     expect(at("general_contractor", data(body([placed()], { suppliers: [SUP] }), { levels: { ...LEVELS, materials: "read" } }))).toMatchObject({ pgSupChange: false, pgSupAdd: false });
   });
 
-  it("draws pickup or delivery as choices only on an order made undecided and not complete, else as words", () => {
+  it("draws pickup or delivery as choices for the doers on any order (a change of a decided or complete order warns, Gates 3), else as words", () => {
     const o = placed({ fulfilment: "undecided", effectiveFulfilment: "undecided" });
     const b = at("general_contractor", data(body([o], { suppliers: [SUP] })));
     expect(b).toMatchObject({ pgFulDo: true, pgFulRead: false });
     expect((b.pgFuls as Array<{ label: string; pressed: string }>).map((x) => [x.label, x.pressed])).toEqual([["Pickup", "false"], ["Delivery", "false"], ["Undecided", "true"]]);
-    expect(at("general_contractor", data(body([placed({ fulfilment: "delivery" })], { suppliers: [SUP] })))).toMatchObject({ pgFulDo: false, pgFulRead: true });
-    expect(at("owner_admin", data(body([placed({ complete: true })], { suppliers: [SUP] })))).toMatchObject({ pgFulDo: false, pgFulRead: true, pgSupChange: false });
+    expect(at("general_contractor", data(body([placed({ fulfilment: "delivery" })], { suppliers: [SUP] })))).toMatchObject({ pgFulDo: true, pgFulRead: false });
+    expect(at("owner_admin", data(body([placed({ complete: true })], { suppliers: [SUP] })))).toMatchObject({ pgFulDo: true, pgFulRead: false, pgSupChange: true });
     expect(at("estimator", data(body([o], { suppliers: [] })))).toMatchObject({ pgFulDo: false, pgFulRead: true });
   });
 
-  it("hides the supplier, mode and delivery-day controls of an order whose complete is true, and every event control of a row with nothing left to record", () => {
+  it("hides the delivery-day controls of an order whose complete is true, keeps the supplier and mode controls (Gates 3), and Record delivery waits for a row with a unit open", () => {
     const o = placed({ complete: true });
     const b = at("owner_admin", data(body([o], { suppliers: [SUP] }), { schedule: sched(entry()) }));
-    expect(b).toMatchObject({ pgConfOn: false, pgMoveOn: false, pgDelOn: false, pgSupChange: false, pgFulDo: false });
+    expect(b).toMatchObject({ pgConfOn: false, pgMoveOn: false, pgDelOn: false, pgSupChange: true, pgFulDo: true });
     // Every unit delivered: nothing to record on the line, no Record delivery in the frame.
     const done = order(10, "execution_draft", [line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "delivered", 10)], { prices: true, cents: "3900" })], { fulfilment: "undecided", effectiveFulfilment: "delivery", effectiveSupplierId: SUP.id, effectiveSupplier: SUP, complete: true, total: { known: false, reason: "x" } });
     const d = data(body([done], { suppliers: [SUP] }));
     expect((at("owner_admin", d).kitFrActs as Array<{ label: string }>).map((a) => a.label)).not.toContain("Record delivery");
-    // Only a return is left to record (A35b): a line delivered in full has nothing open and can still be returned, by the Owner.
+    // Gates 3: a line delivered in full still offers every action (none is disabled for having no unit open); a count past the order warns on the server.
     const sheet = bagOf(d, { ui: { ...NO_UI, line: id(1) } });
-    expect((sheet.pgLnActs as Array<{ label: string }>).map((a) => a.label)).toEqual(["Record a return…"]);
-    expect(bagOf(d, { role: "general_contractor", ui: { ...NO_UI, line: id(1) } })).toMatchObject({ pgLnActsOn: false, pgLnDecOn: false, pgLnRead: true, pgLnReadT: "Nothing more to record on this line." });
+    expect((sheet.pgLnActs as Array<{ label: string; off: boolean }>).map((a) => [a.label, a.off])).toEqual([["Delivered wrong…", false], ["Mark short…", false], ["Cancelled by the store…", false], ["Reorder…", false], ["Record a return…", false]]);
+    // The General contractor files no return (A35b), and has the others.
+    const gc = bagOf(d, { role: "general_contractor", ui: { ...NO_UI, line: id(1) } });
+    expect((gc.pgLnActs as Array<{ label: string }>).map((a) => a.label)).toEqual(["Delivered wrong…", "Mark short…", "Cancelled by the store…", "Reorder…"]);
+    expect(gc).toMatchObject({ pgLnActsOn: true, pgLnRead: false });
   });
 
   it("keeps Record delivery for a row whose own order is complete while the units it reordered are still to come (the reorder line sits on an order of its own)", () => {
@@ -449,7 +477,7 @@ describe("who may act: the design's role rule cut down by the access levels and 
     const orders = [order(10, "execution_draft", [root], { fulfilment: "delivery", complete: true, effectiveSupplierId: SUP.id, effectiveSupplier: SUP, total: { known: false, reason: "x" } }), order(11, "reorder", [re], { fulfilment: "delivery", total: { known: false, reason: "x" } })];
     const b = at("owner_admin", data(body(orders, { suppliers: [SUP] })));
     expect((b.kitFrActs as Array<{ label: string }>).map((a) => a.label)).toContain("Record delivery");
-    expect(b.pgSupChange).toBe(false); // the order itself is complete: its supplier stays
+    expect(b.pgSupChange).toBe(true); // the order itself is complete: its supplier can still change, after a warning (Gates 3)
   });
 
   it("draws Confirm delivery for the Owner and the General contractor, and Move delivery for the Owner or the General contractor on his assigned job", () => {
@@ -544,7 +572,7 @@ describe("the fold: a reorder line is no row, and no unit counts twice", () => {
     expect((sheet.pgLnFacts as Array<{ k: string; v: string }>).find((x) => x.k === "Ordered")!.v).toBe("20");
     expect(sheet).toMatchObject({ pgLnActsOn: true, pgLnRead: false });
     // 20 shorted 8 and 8 were reordered: nothing is left to reorder, and the control says so.
-    expect((sheet.pgLnActs as Array<{ label: string; off: boolean }>).find((a) => a.label === "Reorder…")).toMatchObject({ off: true });
+    expect((sheet.pgLnActs as Array<{ label: string; off: boolean }>).find((a) => a.label === "Reorder…")).toMatchObject({ off: false });
     const tl = (b.pgTl as Array<{ t: string }>).map((x) => x.t);
     expect(tl.filter((x) => x === "Test shingle: 5 delivered")).toHaveLength(1);
   });

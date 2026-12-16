@@ -35,6 +35,7 @@ import { assertQuoteNotAccepted, getProjectRef, maybeView, measurementsView, sec
 import { seesSupplierPrices, statusView } from "./pricebook";
 import { idempotencyKey } from "./properties";
 import { type SettingsFor } from "./settings";
+import { requireAcknowledged } from "./warnings";
 
 /**
  * The Measure tab's server side (A30, plan row A30; docs/briefs/a30-measure-engine.md). Every record is per Project and append-only: a change is
@@ -507,9 +508,9 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
     if (sheets !== null && (typeof sheets !== "number" || !Number.isInteger(sheets) || sheets < 0 || sheets > 100_000)) throw new HttpError(400, "invalid", "sheets is a whole number of sheets, or absent when not counted.");
     const note = optionalText(b, "note", 1000) ?? null;
     const supersedes = optionalUuid(b, "supersedesId");
-    const raw = b.photoIds;
-    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 20 || !raw.every((p) => isUuid(p))) {
-      throw new HttpError(400, "invalid", "photoIds is 1 to 20 photos of this job: a hidden condition is reported with a photo.");
+    const raw = b.photoIds === undefined || b.photoIds === null ? [] : b.photoIds;
+    if (!Array.isArray(raw) || raw.length > 20 || !raw.every((p) => isUuid(p))) {
+      throw new HttpError(400, "invalid", "photoIds is up to 20 photos of this job.");
     }
     const photoIds = [...new Set((raw as string[]).map((p) => p.toLowerCase()))];
     const { rows: found } = await c.query("select id from photo where project_id = $1 and id = any($2::uuid[])", [project.id, photoIds]);
@@ -522,6 +523,17 @@ export function registerInspectionRoutes(api: express.Router, route: Route, opti
         [sectionId, project.property_id],
       );
       if (!rows[0]) throw new HttpError(404, "not_found", "That section is not on this job's property.");
+    }
+    // A hidden condition is normally reported with a photo; without one the person is warned and it is recorded without (not a block).
+    // The values carry what this report says (note, sheets) as well as where it sits (supersedes), so an Acknowledge covers this report and not a later, different one.
+    // The 365 trigger twin reads subject and key only; this route always asks first.
+    if (photoIds.length === 0) {
+      await requireAcknowledged(
+        c,
+        { table: "project", id: project.id, projectId: project.id },
+        [{ key: "inspection.hidden_condition_without_photo", text: "A hidden condition is normally reported with at least one photo of it, and this one has none. It is recorded without a photo.", values: { what, sectionId, supersedes, sheets, note } }],
+        req.body,
+      );
     }
     const { rows } = await c.query(
       `insert into hidden_condition (company_id, project_id, what, section_id, sheets, note, supersedes_id) values (app_company_id(), $1, $2, $3, $4, $5, $6) returning id`,

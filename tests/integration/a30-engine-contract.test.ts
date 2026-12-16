@@ -352,9 +352,11 @@ describe.skipIf(!hasDatabase)("A30: the engine contract for the Measure screen",
       expect(await rows()).toBe(before + 3);
     });
 
-    it("needs the shared reason for a correction", async () => {
+    it("asks for the shared reason for a correction: without one the server warns (acknowledge_required) and writes none", async () => {
+      const before = await rows();
       const r = await post(sales, path(), { structureId: structureOf(batchJob), items: [{ ...edge("hip", "22"), supersedes: await headId(batchJob, "hip") }] });
-      expect(r.status).toBe(400);
+      expect([r.status, r.body.error, r.body.warnings[0].key]).toEqual([409, "acknowledge_required", "measurement.correction_without_reason"]);
+      expect(await rows()).toEqual(before);
     });
 
     it("refuses a value that repeats a measured kind without supersedes, and writes none of the batch", async () => {

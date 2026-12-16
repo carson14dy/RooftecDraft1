@@ -20,7 +20,7 @@ import { dayText, frameActions, frameTab, frameValues, JOB_TABS, projectTabHref,
 import type { Bag } from "../../../ui/runtime";
 import { headSourceWord } from "../overview/data";
 import { momentText } from "../overview/bag";
-import type { EventView, Figures, LineView, MaterialsBody, MaterialsData, Money, OrderView, ScheduleEntry, SupplierView } from "./data";
+import { returnableOf, type EventView, type Figures, type LineView, type MaterialsBody, type MaterialsData, type Money, type OrderView, type ScheduleEntry, type SupplierView } from "./data";
 import { repinKeys } from "./repin-keys";
 import { costRows, costStates } from "./costs";
 import { canRecord, gatesOf, sheetKeys } from "./sheets";
@@ -99,7 +99,7 @@ export interface Row {
 
 const figsOf = (f: Figures): Figs => ({
   ordered: big(f.ordered), delivered: big(f.delivered), open: big(f.outstanding), short: big(f.shorted), cancelled: big(f.cancelled), reordered: big(f.reordered), wrong: big(f.deliveredWrong),
-  returned: big(f.returned), pending: big(f.pendingSubstitution), accepted: big(f.substitutionAccepted), refused: big(f.substitutionRefused), reorderable: big(f.reorderable), returnable: big(f.fulfilled),
+  returned: big(f.returned), pending: big(f.pendingSubstitution), accepted: big(f.substitutionAccepted), refused: big(f.substitutionRefused), reorderable: big(f.reorderable), returnable: returnableOf(f),
 });
 const addFigs = (a: Figs, b: Figs): Figs => Object.fromEntries((Object.keys(a) as Array<keyof Figs>).map((k) => [k, a[k] + b[k]])) as unknown as Figs;
 
@@ -307,7 +307,14 @@ const LN_EVENT: Record<string, (units: string) => string> = {
   substitution_refused: (u) => tp("{1} substituted, refused", u),
   returned: (u) => tp("{1} units returned", u),
 };
-const eventText = (e: EventView, label?: string): string => (label ? `${label}: ` : "") + LN_EVENT[e.kind]!(e.units) + (e.note ? ` · ${e.note}` : "");
+/**
+ * An order made as pick-up and then changed to delivery: its own column still says pick-up, which is what the lien day follows (migration 030), so a
+ * delivery recorded on it writes no delivery day. The server stores no stated receipt for it; this page says so beside the delivery card. The schedule's delivery day is a separate record and is still confirmed or moved as before.
+ */
+const NO_DAY_RECORDED = (): string => t("This order was made as pick-up, so this delivery is not recorded as a lien delivery day.");
+const noLienDay = (o: OrderView, e: EventView): boolean => e.kind === "delivered" && o.fulfilment === "pickup" && o.effectiveFulfilment === "delivery";
+const eventText = (e: EventView, label?: string, o?: OrderView): string =>
+  (label ? `${label}: ` : "") + LN_EVENT[e.kind]!(e.units) + (e.note ? ` · ${e.note}` : "") + (o && noLienDay(o, e) ? ` · ${NO_DAY_RECORDED()}` : "");
 
 function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>, mats: MaterialsData["materials"]): Bag {
   const { jobId, tab, ui, act } = i;
@@ -392,6 +399,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
   const noDay = m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) !== "undecided" && scheduleRead && !dv;
   const conf = dv?.status === "confirmed";
   const moved = dv?.rescheduleReason && !conf ? MOVED[dv.rescheduleReason] ?? "" : "";
+  const dayless = !!exec && exec.lines.some((l) => l.events.some((e) => noLienDay(exec, e)));
 
   // ---- readiness, as Production reads it
   const stillOpen = open.filter((r) => r.figs!.open > 0n || r.figs!.reorderable > 0n).length;
@@ -503,7 +511,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
           seen.add(k);
           const tx = e.kind === "purchase" ? [t("Purchased"), sup && sup !== "withheld" && od.id === exec?.id ? supName : "", e.purchaseRef ? `ref ${e.purchaseRef}` : ""].filter(Boolean).join(" · ") : t("Supplier acknowledged");
           tl.push({ key: e.occurredOn + "T23:59:59.999Z", t: tx, meta: day(e.occurredOn) });
-        } else tl.push({ key: e.occurredOn + "T23:59:59.999Z", t: eventText(e, l.label), meta: day(e.occurredOn) });
+        } else tl.push({ key: e.occurredOn + "T23:59:59.999Z", t: eventText(e, l.label, od), meta: day(e.occurredOn) });
       }
     }
   }
@@ -516,7 +524,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     ? [[t("Ordered"), qt(row.qty)], [t("Delivered"), row.figs ? row.figs.delivered.toString() : t("unknown")], [t("Open"), row.figs ? row.figs.open.toString() : t("unknown")], [t("Short"), row.figs ? row.figs.short.toString() : t("unknown")],
       [t("Cancelled by the store"), row.figs ? row.figs.cancelled.toString() : t("unknown")], [t("Reordered"), row.figs ? row.figs.reordered.toString() : t("unknown")], [t("Delivered wrong"), row.figs ? row.figs.wrong.toString() : t("unknown")], [t("Returned"), row.figs ? row.figs.returned.toString() : t("unknown")]].map((x) => ({ k: x[0]!, v: x[1]! }))
     : [];
-  const hist = row ? [...row.events].map((e, n) => ({ n, key: e.occurredOn, t: `${eventText(e)} · ${day(e.occurredOn)}` })).sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : b.n - a.n)).map((x) => ({ t: x.t })) : [];
+  const hist = row ? [...row.events].map((e, n) => ({ n, key: e.occurredOn, t: `${eventText(e, undefined, row.order)} · ${day(e.occurredOn)}` })).sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : b.n - a.n)).map((x) => ({ t: x.t })) : [];
   const flag = row && row.order.source === "change_order" ? t("Added by a change order.") : "";
 
   const dlBase = exec ? `/api/material-orders/${encodeURIComponent(exec.id)}` : "";
@@ -539,7 +547,7 @@ function loaded(i: MaterialsInput, head: Exclude<MaterialsData["head"], string>,
     pgHoldOn: m.held, pgHoldReasons: holdReasons,
     pgFulOn: !!exec, pgFulRead: !!exec, pgFulWord: word,
     pgDelOn: delShown || noDay, pgDelCls: "pg-ent" + (conf ? " is-confirmed" : ""), pgDelLine: dv ? tp("Delivery on {1}", day(dv.startsOn)) : noDay ? t("No delivery day is saved for this order.") : "", pgDelTag: noDay ? t("not set") : conf ? t("confirmed") : t("tentative"), pgDelTagCls: conf ? "kit-pill is-sent" : "kit-pill is-draft pg-pu",
-    pgDelNote: conf && dv?.confirmationNote ? tp("Confirmed how: {1}", dv.confirmationNote) : moved,
+    pgDelNote: [conf && dv?.confirmationNote ? tp("Confirmed how: {1}", dv.confirmationNote) : moved, dayless ? NO_DAY_RECORDED() : ""].filter(Boolean).join(" "),
     pgPickOn: m.bought && !m.complete && !!exec && !exec.complete && effMode(exec) === "pickup" && !noDay, pgPickLine: tp("The pickup is at {1}", supName ?? t("the store")) + ` · ${dv ? day(dv.startsOn) : t("day not set")}`,
     pgRdWord: rd[0], pgRdCls: rd[0] === t("Ready") ? "kit-pill is-sent" : "kit-pill is-failed", pgRdWhy: rd[1], pgRdHref: tabHref("production"), pgRdLink: mayOpen("production"),
     pgTilesOn: ready && m.bought, pgTilesWait: ready && !m.bought, pgTiles: tiles.map(([label, v]) => ({ label, v: real.length ? v.toString() : t("unknown") })), pgTilesNote: tilesNote,

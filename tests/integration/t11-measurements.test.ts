@@ -225,7 +225,7 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
       expect(old.status).toBe(409);
       expect(old.body.error).toBe("stale_revision");
       expect(old.body.headId).toBe(fix.body.measurement.id);
-      expect((await measure({ sectionId: section.id, kind: "roof_area", value: "1260", method: "sloped_area_on_roof", source: "x", supersedes: fix.body.measurement.id })).status).toBe(400);
+      expect((await measure({ sectionId: section.id, kind: "roof_area", value: "1260", method: "sloped_area_on_roof", source: "x", supersedes: fix.body.measurement.id })).status).toBe(409);
     });
 
     it("makes a retracted value unknown, never 0", async () => {

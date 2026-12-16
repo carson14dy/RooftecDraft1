@@ -167,16 +167,23 @@ describe("a hidden condition", () => {
     await plan.run(f, "job1", W.newTicket());
     expect(calls[0]!.body).toEqual({ what: "soft_decking", sectionId: null, sheets: 2, photoIds: ["p1", "p2"] });
   });
-  it("needs a photo, a kind, the words for Other and a whole number of sheets, and sends nothing without them", () => {
-    expect(planHidden({ ...F, photoIds: "", photos: "0" }, body())).toMatchObject({ E: { photos: "Add at least one photo of it first." } });
+  it("needs a kind, the words for Other and a whole number of sheets, and sends nothing without them; no photo is the server's warning, not a stop", () => {
+    expect(planHidden({ ...F, photoIds: "", photos: "0" }, body())).not.toHaveProperty("E");
     expect(planHidden({ ...F, what: "" }, body())).toMatchObject({ E: { what: "Choose what you found." } });
     expect(planHidden({ ...F, other: " " }, body())).toMatchObject({ E: { other: "Say what it is." } });
     for (const n of ["", "0", "1.5", "two", "100001"]) expect(planHidden({ ...F, n }, body()), n).toMatchObject({ E: { n: "Enter how many sheets, as a whole number like 2." } });
   });
-  it("refuses to write without a photo even when called directly", async () => {
-    const { f, calls } = fake();
-    expect((await I.reportHidden(f, "job1", { what: "extra_layer", sectionId: null, sheets: 1, note: null, photoIds: [], supersedesId: null })).ok).toBe(false);
-    expect(calls).toHaveLength(0);
+  it("sends no photo as it is (the server warns, Acknowledge records it without one) and carries the acknowledged fingerprints", async () => {
+    const { f, calls } = fake({ status: 201 });
+    expect((await I.reportHidden(f, "job1", { what: "extra_layer", sectionId: null, sheets: 1, note: null, photoIds: [], supersedesId: null })).ok).toBe(true);
+    expect(calls[0]!.body).toEqual({ what: "extra_layer", sectionId: null, sheets: 1, photoIds: [] });
+    await I.reportHidden(f, "job1", { what: "extra_layer", sectionId: null, sheets: 1, note: null, photoIds: [], supersedesId: null }, ["fp1"]);
+    expect(calls[1]!.body).toMatchObject({ photoIds: [], acknowledge: ["fp1"] });
+  });
+  it("hands the server's 409 acknowledge_required warnings to the page", async () => {
+    const warning = { key: "inspection.hidden_condition_without_photo", text: "No photo.", values: {}, fingerprint: "fp1", acknowledged: null };
+    const { f } = fake({ status: 409, body: { error: "acknowledge_required", message: "No photo.", warnings: [warning] } });
+    expect(await I.reportHidden(f, "job1", { what: "extra_layer", sectionId: null, sheets: 1, note: null, photoIds: [], supersedesId: null })).toMatchObject({ ok: false, warnings: [warning] });
   });
   it("reads its 409 in the sheet's message line (the board has no stale alert here) with who changed it", async () => {
     const { f } = fake({ status: 409, body: { error: "stale_revision", message: "x", headId: "h2", details: { changedBy: "Gabe", changedAt: "2026-12-10T16:09:00.000Z" } } });

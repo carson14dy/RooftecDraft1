@@ -2,7 +2,7 @@ import { lineFulfilment, type MaterialEventInput } from "@rooftec/domain";
 import { describe, expect, it } from "vitest";
 
 import {
-  allocate, confirmBody, dayBody, keyFor, type KeyBook, moveBody, parseDay, placeOrder, placeTotal, priceText, scheduleBody, togetherBodies,
+  allocate, confirmBody, dayBody, keyFor, type KeyBook, moveBody, parseDay, placeOrder, placeTotal, priceText, scheduleBody, togetherBodies, warningsOf, withAcknowledgement,
 } from "../../app/pages/project/materials/actions";
 import { modelOf, NO_UI, type UiState } from "../../app/pages/project/materials/bag";
 import type { EventView, Figures, LineView, MaterialsBody, OrderView, ScheduleEntry } from "../../app/pages/project/materials/data";
@@ -261,11 +261,14 @@ describe("Record delivery and the line events", () => {
     expect(calls[0]!.body.idempotencyKey.length).toBeGreaterThanOrEqual(8);
   });
 
-  it("starts each line at what is open, refuses more than that, and wants at least one unit", async () => {
+  it("starts each line at what is open, sends more than that (the server warns), and wants at least one unit", async () => {
     const a = fake();
     await saveSheet(env({ orders: [placed()], f: a.f, ui: { sheet: "rec" } }));
     expect(a.calls.map((c) => c.body.units)).toEqual(["10", "4"]);
-    expect(await saveSheet(env({ orders: [placed()], ui: { sheet: "rec", f: { ["q:" + id(1)]: "11" } } }))).toMatchObject({ done: false, err: { ["q:" + id(1)]: "That is more than is open on this line." } });
+    // Gates 3: a count past what is open is not refused here; the server answers 409 acknowledge_required and the page asks.
+    const past = fake();
+    expect(await saveSheet(env({ orders: [placed()], f: past.f, ui: { sheet: "rec", f: { ["q:" + id(1)]: "11" } } }))).toMatchObject({ done: true });
+    expect(past.calls.map((c) => c.body.units)).toEqual(["11", "4"]);
     expect(await saveSheet(env({ orders: [placed()], ui: { sheet: "rec", f: { ["q:" + id(1)]: "0", ["q:" + id(2)]: "0" } } }))).toMatchObject({ done: false, msg: "Enter what came on at least one line." });
   });
 
@@ -278,7 +281,9 @@ describe("Record delivery and the line events", () => {
     const root = line(1, "Test shingle", 10, [ev(id(1), "purchase", 10), ev(id(1), "shorted", 4)], null, 4);
     const re = line(2, "Test shingle", 4, [ev(id(2), "purchase", 4)], id(1));
     expect(allocate([root, re], 8n, (f) => f.outstanding)).toEqual([{ lineId: id(1), units: 6n }, { lineId: id(2), units: 2n }]);
-    expect(allocate([root, re], 11n, (f) => f.outstanding)).toBeNull();
+    // past what the lines can take: the rest goes on the first line, and the server warns
+    expect(allocate([root, re], 11n, (f) => f.outstanding)).toEqual([{ lineId: id(1), units: 7n }, { lineId: id(2), units: 4n }]);
+    expect(allocate([line(3, "x", null)], 1n, (f) => f.outstanding)).toBeNull();
     expect(allocate([root, line(3, "x", null)], 1n, (f) => f.outstanding)).toEqual([{ lineId: id(1), units: 1n }]);
   });
 
@@ -309,8 +314,13 @@ describe("Record delivery and the line events", () => {
     const r = fake();
     expect(await saveSheet(env({ orders: [bought()], f: r.f, ui: { sheet: "act", mode: "reorder", actRow: id(1), f: { units: "3" } } }))).toMatchObject({ done: true });
     expect(r.calls[0]).toMatchObject({ path: `/api/material-order-lines/${id(1)}/reorder`, body: { units: "3" } });
-    expect(await saveSheet(env({ orders: [bought()], ui: { sheet: "act", mode: "reorder", actRow: id(1), f: { units: "4" } } }))).toMatchObject({ done: false, err: { units: "You can reorder up to 3." } });
-    expect(await saveSheet(env({ orders: [bought()], ui: { sheet: "act", mode: "short", actRow: id(1), f: { units: "6" } } }))).toMatchObject({ done: false, err: { units: "That is more than is open on this line." } });
+    // Gates 3: more than the line's room is sent, not refused; the server warns and the page asks for the Acknowledge.
+    const more = fake();
+    expect(await saveSheet(env({ orders: [bought()], f: more.f, ui: { sheet: "act", mode: "reorder", actRow: id(1), f: { units: "4" } } }))).toMatchObject({ done: true });
+    expect(more.calls[0]).toMatchObject({ path: `/api/material-order-lines/${id(1)}/reorder`, body: { units: "4" } });
+    const six = fake();
+    expect(await saveSheet(env({ orders: [bought()], f: six.f, ui: { sheet: "act", mode: "short", actRow: id(1), f: { units: "6" } } }))).toMatchObject({ done: true });
+    expect(six.calls[0]).toMatchObject({ body: { kind: "shorted", units: "6" } });
   });
 
   it("accepts a substitution at once and refuses one only with a reason", async () => {
@@ -346,12 +356,13 @@ describe("the supplier and pickup or delivery", () => {
     expect(await saveSheet(env({ orders: [o()], ui: { sheet: "supadd", f: { sname: " " } } }))).toMatchObject({ done: false, err: { sname: "Enter the supplier’s name." } });
   });
 
-  it("sets pickup or delivery with the head it read, and names an order that is complete", async () => {
+  it("sets pickup or delivery with the head it read, and passes a warning on a complete order to the page", async () => {
     const { f, calls } = fake();
     expect(await chooseFulfilment(env({ orders: [o()], f }), { kind: "fulfil", value: "pickup" })).toEqual({ done: true, notice: "Set to pickup." });
     expect(calls[0]!.body).toMatchObject({ fulfilment: "pickup", expectedSettingId: id(60) });
-    const done = fake(() => ({ status: 409, body: { error: "order_complete", message: "x" } }));
-    expect(await chooseFulfilment(env({ orders: [o()], f: done.f }), { kind: "fulfil", value: "delivery" })).toMatchObject({ done: false, msg: "This order is complete. Its supplier and pickup or delivery no longer change." });
+    // Gates 3: a complete or decided order is not refused; the server answers a warning, and its sentence is what the page says until it is acknowledged.
+    const done = fake(() => ({ status: 409, body: { error: "acknowledge_required", message: "Everything on this order is delivered, and its supplier or pick-up or delivery is being changed." } }));
+    expect(await chooseFulfilment(env({ orders: [o()], f: done.f }), { kind: "fulfil", value: "delivery" })).toMatchObject({ done: false, msg: "Everything on this order is delivered, and its supplier or pick-up or delivery is being changed." });
     expect(await chooseFulfilment(env({ orders: [order(10, "execution_draft", [line(1, "x", 1)], { effectiveFulfilment: "pickup" })] }), { kind: "fulfil", value: "pickup" })).toEqual({ done: false });
   });
 
@@ -408,5 +419,46 @@ describe("a filed document follows its file only until the sheet is done", () =>
     expect(await run()).toBe(0); // the map still holds it
     filed.clear(); // Materials.tsx does this when a write finishes and when a sheet closes
     expect(await run()).toBe(1);
+  });
+});
+
+describe("warnings that never stop a write (Gates 3)", () => {
+  it("adds the acknowledged fingerprints to the body of a warned write only, keeping the request's own key", () => {
+    const init = { method: "POST", body: JSON.stringify({ idempotencyKey: "k-0001-abcd", units: "4" }) };
+    const sent = withAcknowledgement(`/api/material-order-lines/${id(1)}/reorder`, init, ["f1", "f2"]);
+    expect(JSON.parse(String(sent!.body))).toEqual({ idempotencyKey: "k-0001-abcd", units: "4", acknowledge: ["f1", "f2"] });
+    expect(withAcknowledgement(`/api/material-order-lines/${id(1)}/reorder`, init, [])).toBe(init);
+    // a write that has no warnings, and a file upload, are sent as they are
+    expect(withAcknowledgement("/api/projects/p/schedule-entries", init, ["f1"])).toBe(init);
+    const bytes = { method: "POST", body: new Uint8Array([1]) as unknown as BodyInit };
+    expect(withAcknowledgement("/api/suppliers", bytes, ["f1"])).toBe(bytes);
+    for (const path of [`/api/material-order-lines/${id(1)}/events`, `/api/material-orders/${id(9)}/settings`, `/api/material-orders/${id(9)}/purchase`, `/api/projects/${id(8)}/material-orders`, "/api/suppliers", `/api/suppliers/${id(7)}`]) {
+      expect(JSON.parse(String(withAcknowledgement(path, init, ["f1"])!.body)).acknowledge, path).toEqual(["f1"]);
+    }
+  });
+
+  it("reads the warnings of an acknowledge_required answer, and nothing else", () => {
+    const w = [{ key: "materials.over_fulfilled", text: "More units.", values: {}, fingerprint: "f1", acknowledged: null }];
+    expect(warningsOf(409, { error: "acknowledge_required", message: "More units.", warnings: w })).toEqual(w);
+    expect(warningsOf(409, { error: "stale_revision" })).toBeNull();
+    expect(warningsOf(400, { error: "acknowledge_required", warnings: w })).toBeNull();
+  });
+
+  it("resends the same intent under the same key with the fingerprint, and the write goes through", async () => {
+    const book: KeyBook = new Map();
+    const bodies: Array<Record<string, unknown>> = [];
+    const send = (async (path: string, init?: RequestInit) => {
+      const b = JSON.parse(String(init!.body)) as Record<string, unknown>;
+      bodies.push(b);
+      const ok = Array.isArray(b.acknowledge);
+      return new Response(JSON.stringify(ok ? {} : { error: "acknowledge_required", message: "More units.", warnings: [{ key: "materials.over_fulfilled", text: "More units.", values: {}, fingerprint: "f1", acknowledged: null }] }), { status: ok ? 201 : 409 });
+    }) as unknown as typeof fetch;
+    const f = ((path: string, init?: RequestInit) => send(path, withAcknowledgement(path, init, bodies.length ? ["f1"] : []))) as typeof fetch;
+    const bought = order(10, "execution_draft", [line(1, "Test shingle", 10, [ev(id(1), "purchase", 10)])], { fulfilment: "delivery", effectiveFulfilment: "delivery" });
+    const run = () => saveSheet(env({ orders: [bought], f, keys: book, ui: { sheet: "rec", f: { ["q:" + id(1)]: "11" } } }));
+    expect(await run()).toMatchObject({ done: false });
+    expect(await run()).toMatchObject({ done: true });
+    expect(bodies[1]).toMatchObject({ acknowledge: ["f1"], units: "11", idempotencyKey: bodies[0]!.idempotencyKey });
+    expect(bodies[0]!.acknowledge).toBeUndefined();
   });
 });

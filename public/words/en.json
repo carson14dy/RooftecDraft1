@@ -8280,5 +8280,7 @@
  "app.the-owner-changes-who-is-accountable": "The Owner changes who is accountable.",
  "app.the-owner-merges-records": "The Owner merges records.",
  "app.next-confirm-with-the-customer": "Next: confirm with the customer.",
- "app.for-example-x": "For example, {1}"
+ "app.for-example-x": "For example, {1}",
+ "app.no-signed-form-is-on-file-for-this-change-order-you-can-still-apply-it-you-will-be-asked-t": "No signed form is on file for this change order. You can still apply it: you will be asked to acknowledge that none was on file.",
+ "app.acknowledge-and-apply": "Acknowledge and apply"
 }

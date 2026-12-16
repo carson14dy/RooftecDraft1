@@ -37,6 +37,7 @@ import { type Action, type Actor, authorize, can, HttpError } from "./authorize"
 import { isUuid, withTenant } from "./db";
 import { type Handler, headersOf, idParam, revision, staleOrMissing } from "./http";
 import { rawUpload } from "./raw-upload";
+import { requireAcknowledged, type Warning } from "./warnings";
 import { getProjectRef } from "./measurements";
 import { renderChangeOrderPdf } from "./change-order-pdf";
 import { SAMPLE_PRICES_NOTE, versionIsSample } from "./sample-prices";
@@ -265,7 +266,7 @@ interface FileRow {
   media_type: string;
   byte_size: number;
   sha256: string;
-  document_sha256: string;
+  document_sha256: string | null;
   created_at: Date;
 }
 
@@ -279,6 +280,16 @@ const fileView = (r: FileRow) => ({
   documentSha256: r.document_sha256,
   createdAt: r.created_at.toISOString(),
 });
+
+/** The evidence method of an acceptance the Owner acknowledged with no returned signed copy on file (migration 351 reads it). */
+const NO_SIGNED_COPY = "acknowledged_no_signed_copy";
+
+/** A raw upload has no JSON body: the fingerprints of the warnings it acknowledges travel in the header x-rooftec-acknowledge, comma separated (as server/quotes.ts reads it). */
+function acknowledgeHeader(req: Request): string[] | undefined {
+  const h = req.headers["x-rooftec-acknowledge"];
+  if (typeof h !== "string" || h.trim() === "") return undefined;
+  return h.split(",").map((x) => x.trim()).filter((x) => x !== "");
+}
 
 /** The schedule a change's acceptance wrote (by its own key), or null when the agreement had none. */
 async function scheduleOfChange(c: pg.PoolClient, agreementId: string, versionId: string): Promise<{ id: string; number: number } | null> {
@@ -327,7 +338,7 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
   const v = await lockedVersion(c, id);
   // Close takes this lock too: a change accepted while the job closes waits for it, then meets the closed record.
   await c.query("select pg_advisory_xact_lock(hashtextextended('closeout:' || $1::text, 0))", [v.project_id]);
-  const detailOf = { documentSha256: v.document_sha256, returnFileId, method: "change_order_returned", note, customerAcceptedOn };
+  const sentFile = { documentSha256: v.document_sha256, returnFileId, method: "change_order_returned", note, customerAcceptedOn };
   const { rows: keyed } = await c.query<{ id: string; accepted_evidence_id: string; detail: Record<string, unknown> }>(
     `select v.id, v.accepted_evidence_id, e.detail from estimate_version v
        left join evidence e on e.company_id = v.company_id and e.id = v.accepted_evidence_id
@@ -335,23 +346,22 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
     [key],
   );
   if (keyed[0]) {
-    const same = keyed[0].id === id && Object.entries(detailOf).every(([k, value]) => (keyed[0]!.detail[k] ?? null) === value);
+    // An acceptance recorded without a signed copy (acknowledged) names no file; one that names a file is compared with the file the retry sends.
+    const noCopy = keyed[0].detail.method === NO_SIGNED_COPY;
+    const same = keyed[0].id === id && Object.entries(sentFile).every(([k, value]) => (k === "method" || (noCopy && k === "returnFileId")) || (keyed[0]!.detail[k] ?? null) === value);
     if (!same) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
     const agreementId = (await c.query<{ id: string }>("select id from agreement where version_id = $1 and state = 'executed' limit 1", [v.amends_id])).rows[0]?.id;
     return { body: { version: versionHeader(await getVersion(c, id)), evidenceId: keyed[0].accepted_evidence_id, schedule: agreementId ? await scheduleOfChange(c, agreementId, id) : null } };
   }
   if (v.state === "accepted") throw new HttpError(409, "already_accepted", `Version ${v.number} is already accepted.`);
-  if ((await c.query("select 1 from completion_record where project_id = $1 and kind = 'closed'", [v.project_id])).rowCount! > 0) {
-    throw new HttpError(409, "job_closed", "The job is closed; a change cannot be accepted on it.");
-  }
+  const jobClosed = (await c.query("select 1 from completion_record where project_id = $1 and kind = 'closed'", [v.project_id])).rowCount! > 0;
   const check = acceptCheck({ state: v.state, superseded: v.superseded, validUntil: v.valid_until, today: v.today });
   if (!check.ok) throw new HttpError(409, check.code, CHANGE_ACCEPT_MESSAGES(v)[check.code]);
   if (await projectHasAcceptedVersion(c, v.project_id, id)) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");
   if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
-  const missing = () => new HttpError(409, "change_evidence_missing", "Upload the customer's signed change order first.");
-  if (returnFileId === null) throw missing();
-  const { rows: file } = await c.query<{ id: string; document_sha256: string }>("select id, document_sha256 from change_order_return_file where id = $1 and version_id = $2", [returnFileId, id]);
-  if (!file[0] || file[0].document_sha256 !== v.document_sha256) throw missing();
+  // The customer's signed copy: the returned file this request names, when it is this version's own and was returned for this document.
+  const { rows: file } = returnFileId === null ? { rows: [] } : await c.query<{ id: string; document_sha256: string | null }>("select id, document_sha256 from change_order_return_file where id = $1 and version_id = $2", [returnFileId, id]);
+  const hasSignedCopy = file[0] !== undefined && v.document_sha256 !== null && file[0].document_sha256 === v.document_sha256;
   if (claimedSha !== undefined && claimedSha !== null && claimedSha !== v.document_sha256) {
     throw new HttpError(409, "document_mismatch", "That is not the hash of this change order's document.");
   }
@@ -363,6 +373,26 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
   if (!ag[0]) throw new HttpError(409, "change_needs_executed_agreement", "A change order needs the executed agreement.");
   const agreementId = ag[0].id;
   await lockPayments(c, agreementId);
+
+  // Rules that warn and never stop (Carson, 2026-12-16; docs/spec/acknowledge.md). Every refusal above and below this call throws, so a refused
+  // request rolls the recorded acknowledgement back with everything else.
+  const warnings: Warning[] = [];
+  if (jobClosed) {
+    warnings.push({
+      key: "change_order.accept_job_closed",
+      text: `Rule: a change order is accepted while the job is open. The job is closed, and change order v${v.number} is accepted on it all the same.`,
+      values: { versionNumber: v.number },
+    });
+  }
+  if (!hasSignedCopy) {
+    warnings.push({
+      key: "change_order.accept_without_signed_copy",
+      text: `Rule: a change order is accepted on the customer's returned signed copy. No signed copy of change order v${v.number} is on file. It is accepted without one, and the record says none was on file.`,
+      values: { versionNumber: v.number, documentSha256: v.document_sha256 },
+    });
+  }
+  if (warnings.length > 0) await requireAcknowledged(c, { table: "estimate_version", id, projectId: v.project_id }, warnings, b);
+  const detailOf = hasSignedCopy ? sentFile : { ...sentFile, returnFileId: null, method: NO_SIGNED_COPY };
 
   const { rows: ev } = await c.query<{ id: string }>(
     `insert into evidence (company_id, kind, capability_mode, captured_by, subject_table, subject_id, detail)
@@ -474,8 +504,9 @@ export function registerChangeOrderRoutes(api: express.Router, route: Route, dep
       const method = String(req.headers["x-rooftec-method"] ?? "");
       if (!(METHODS as readonly string[]).includes(method)) throw new HttpError(400, "invalid", `x-rooftec-method must be one of ${METHODS.join(", ")}.`);
       const v = await lockedVersion(c, id);
-      if (v.amends_id === null || (v.state !== "approved" && v.state !== "issued")) {
-        throw new HttpError(409, "change_closed", "Only an approved or issued change order takes a returned file.");
+      // A plain quote has no returned file, and an accepted change order stays as it is (its record is never overwritten).
+      if (v.amends_id === null || v.state === "accepted") {
+        throw new HttpError(409, "change_closed", v.amends_id === null ? "Only a change order takes a returned file." : `Change order v${v.number} is accepted: its record stays as it is, so a returned file is not added to it.`);
       }
       const fileSha = sha256Hex(file.bytes);
       const requestSha256 = sha256Hex(canonicalJson({ versionId: id, method, mediaType: file.mediaType, sha256: fileSha }));
@@ -483,6 +514,14 @@ export function registerChangeOrderRoutes(api: express.Router, route: Route, dep
       if (keyed[0]) {
         if (keyed[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
         return { body: { file: fileView(keyed[0]) } };
+      }
+      if (v.state !== "approved" && v.state !== "issued") {
+        // A draft, returned, voided or declined change order has no live signed copy to attach to; the file is kept with it after a warning (Carson, 2026-12-16).
+        await requireAcknowledged(c, { table: "estimate_version", id, projectId: v.project_id }, [{
+          key: "change_order.returned_file_on_draft",
+          text: `Rule: a returned signed file goes with an approved or issued change order. Change order v${v.number} is ${v.withdrawn ? "withdrawn" : v.state}${v.document_sha256 === null ? " and has no customer document yet, so the file names none and cannot be its signed copy" : ""}; the file is kept with it.`,
+          values: { versionNumber: v.number, state: v.withdrawn ? "withdrawn" : v.state },
+        }], { acknowledge: acknowledgeHeader(req) });
       }
       const { rows } = await c.query<FileRow>(
         `insert into change_order_return_file (company_id, version_id, method, media_type, bytes, byte_size, sha256, document_sha256, idempotency_key, request_sha256)
@@ -553,7 +592,7 @@ export function registerChangeOrderRoutes(api: express.Router, route: Route, dep
       [contract.rootId],
     );
     const { rows: files } = await c.query<{ id: string; version_id: string; method: string; created_at: Date }>(
-      "select f.id, f.version_id, f.method, f.created_at from change_order_return_file f join change_order co on co.company_id = f.company_id and co.version_id = f.version_id where co.root_version_id = $1 order by f.created_at, f.id",
+      "select f.id, f.version_id, f.method, f.created_at from change_order_return_file f join change_order co on co.company_id = f.company_id and co.version_id = f.version_id where co.root_version_id = $1 and f.document_sha256 is not null order by f.created_at, f.id",
       [contract.rootId],
     );
     const { rows: cv } = await c.query<{ number: number }>("select number from estimate_version where id = $1", [contract.baseId]);

@@ -270,7 +270,8 @@ describe.skipIf(!hasDatabase)("legal 1: an unknown rule set warns and does not b
     expect(view.federal).toEqual({ lastDay: by("ftc").due_local_day, endsLocal: expect.stringMatching(/CST|CDT/), rule: "federal rule only" });
     expect(view.clocks.sd.ends).toEqual({ known: false, reason: RULE_SET_UNKNOWN_CLOCK.sdSigning });
     expect(view.clocks.hold.ends).toEqual({ known: false, reason: RULE_SET_UNKNOWN_CLOCK.hold });
-    expect(view.hold).toMatchObject({ status: "held", canOverride: false });
+    // Legal 1: an override waits for nothing now; an open or unknown window is a warning the Owner acknowledges (migration 342).
+    expect(view.hold).toMatchObject({ status: "held", canOverride: true });
     expect((await agreementOf(w, sd.projectId)).agreement).toMatchObject({ ruleSet: "SD", federal: null });
   });
 

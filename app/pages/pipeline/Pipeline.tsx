@@ -319,7 +319,8 @@ export function Pipeline({ who }: { who: Who }) {
       {PageAfter(v)}
       {/* The sheets are drawn outside <main>, as the sample frame draws them. Kit carries the shared icon symbols and the reason dialog. */}
       {move && move.warnings.length && typeof document !== "undefined" ? createPortal(
-        <div data-sh-words style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 1000, width: 420, maxWidth: "92vw", background: "#fff", borderRadius: 8, boxShadow: "0 8px 30px rgba(0,0,0,.25)", padding: 16 }}>
+        // Top right, clear of the centred Move sheet: at the bottom it sat on the sheet's Cancel and Move buttons.
+        <div data-sh-words style={{ position: "fixed", right: 16, top: 16, zIndex: 1000, width: 340, maxWidth: "calc(100vw - 32px)", background: "#fff", borderRadius: 8, boxShadow: "0 8px 30px rgba(0,0,0,.25)", padding: 16 }}>
           <AcknowledgeWarnings
             warnings={move.warnings.filter((w) => !move.acked.includes(w.fingerprint))}
             busy={move.busy}

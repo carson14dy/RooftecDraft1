@@ -68,10 +68,10 @@ Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers st
 | `payment.schedule_not_executed` | the agreement | an installment schedule | `state` |
 | `payment.deposit_over_cap` | the agreement | a schedule's deposit, or a payment on the deposit, past the MNY-7 cap; a schedule so entered is stored with cap check `over_cap_acknowledged` | `installment`, `amountCents`, `capCents` (and `paidCents` for a payment) |
 | `payment.schedule_replaces_invoiced` | the agreement | a new schedule for the same contract after an invoice exists; the new schedule supersedes, issued invoices stay as issued | `scheduleNumber`, `invoiceId` |
-| `payment.record_not_executed` | the agreement | a payment recorded on an agreement that is not executed (a refund or reversal on a cancelled one never asked) | `state`, `kind`, `amountCents` |
+| `payment.record_not_executed` | the agreement | a payment recorded on an agreement that is not executed (a refund or reversal on a cancelled one never asked) | `state`, `kind`, `amountCents`, `paymentsSoFar` (payments recorded or in flight on the agreement, so each further one asks again) |
 | `payment.invoice_not_executed` | the agreement | an invoice | `state`, `installment` |
-| `payment.credit_memo_not_executed` | the agreement | a credit memo on an agreement that is not executed or cancelled | `state` |
-| `payment.second_invoice` | the agreement | a second invoice for an installment; the first stays | `installment`, `existingInvoiceId` |
+| `payment.credit_memo_not_executed` | the invoice it corrects | a credit memo on an agreement that is not executed or cancelled | `state` |
+| `payment.second_invoice` | the agreement | a second invoice for an installment; the first stays | `installment`, `existingInvoiceId`, `invoicesSoFar` (so a third asks again) |
 | `payment.credit_exceeds_due` | the invoice | credits past the invoice's amount due, within the installments invoiced through it | the amounts in cents |
 | `payment_document.required_fields` | the agreement | an invoice, credit memo or receipt with the contractor's legal name or address, the customer's name or the property's address not set; the paper prints "not set" there, and a payment is recorded either way | `document`, `missing` |
 | `commission.approve_unknown_amount` | the commission line | approve a line whose amount is unknown; it stays unknown, never 0 | `reason` |

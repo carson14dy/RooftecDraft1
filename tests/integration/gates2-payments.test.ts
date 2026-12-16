@@ -122,6 +122,24 @@ describe.skipIf(!hasDatabase)("gates2 payments: warnings that never stop (cap of
     expect((await history(e.projectId)).some((h) => h.record.startsWith("Warning acknowledged"))).toBe(true);
   });
 
+  it("a third invoice for an installment asks again: the count of invoices so far is in the facts of payment.second_invoice", async () => {
+    const e = await withSchedule();
+    expect((await invoice(w, e.agreementId, "deposit")).status).toBe(201);
+    const second = await invoice(w, e.agreementId, "deposit");
+    expect(second.body.warnings[0].values).toMatchObject({ invoicesSoFar: 1 });
+    const post = (extra: Record<string, unknown>) => w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/invoices`, { idempotencyKey: key("inv"), installment: "deposit", ...extra });
+    expect((await post({ acknowledge: fingerprintsOf(second) })).status).toBe(201);
+    const third = await invoice(w, e.agreementId, "deposit");
+    expect([third.status, keys(third)]).toEqual([409, ["payment.second_invoice"]]);
+    expect(third.body.warnings[0].values).toMatchObject({ invoicesSoFar: 2 });
+    expect(third.body.warnings[0].fingerprint).not.toBe(second.body.warnings[0].fingerprint);
+    const stale = await post({ acknowledge: fingerprintsOf(second) });
+    expect([stale.status, stale.body.error]).toEqual([409, "acknowledge_required"]);
+    expect((await counts(w, e.agreementId)).invoices).toBe(2);
+    expect((await post({ acknowledge: fingerprintsOf(third) })).status).toBe(201);
+    expect((await counts(w, e.agreementId)).invoices).toBe(3);
+  });
+
   it("a new schedule after an invoice warns (payment.schedule_replaces_invoiced); acknowledged, it supersedes and the invoice stays as issued", async () => {
     const e = await withSchedule();
     const inv = await invoice(w, e.agreementId, "deposit");
@@ -165,6 +183,40 @@ describe.skipIf(!hasDatabase)("gates2 payments: warnings that never stop (cap of
     expect([over.status, over.body.error]).toEqual([409, "exceeds_due"]);
     expect(over.body.message).toContain("$6,000.00");
     expect((await counts(w, e.agreementId)).creditMemos).toBe(1);
+  });
+
+  it("a credit memo on an agreement that is neither executed nor cancelled warns (payment.credit_memo_not_executed) under the invoice; acknowledged, it is written", async () => {
+    // Not reachable through the API (an invoice needs a schedule and a schedule needs an executed agreement, and an executed one is never voided), so the state is set by SQL
+    // after the invoice, with the triggers off for that one update; the credit memo itself goes through the route and its guard.
+    const e = await withSchedule();
+    const inv = await invoice(w, e.agreementId, "deposit");
+    expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+    const id = inv.body.document.id as string;
+    const owner = w.ownerA.userId;
+    const client = await w.pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("set local session_replication_role = replica");
+      await client.query(
+        `update agreement set state = 'voided', voided_by = $2, voided_at = now(), void_reason = 'Synthetic: state set by SQL for the test',
+          executed_at = null, executed_by = null, executed_xact = null, execution_key = null, acceptance_evidence_id = null where id = $1`,
+        [e.agreementId, owner],
+      );
+      await client.query("commit");
+    } catch (err) {
+      await client.query("rollback");
+      throw err;
+    } finally {
+      client.release();
+    }
+    const warn = await credit(id, "500.00");
+    expect([warn.status, warn.body.error, keys(warn)]).toEqual([409, "acknowledge_required", ["payment.credit_memo_not_executed"]]);
+    expect(warn.body.warnings[0].values).toEqual({ state: "voided" });
+    expect((await counts(w, e.agreementId)).creditMemos).toBe(0);
+    const done = await credit(id, "500.00", { acknowledge: fingerprintsOf(warn) });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    expect((await rows("select amount_cents::text as a from payment_document where agreement_id = $1 and kind = 'credit_memo'", [e.agreementId])).map((r) => r.a)).toEqual(["50000"]);
+    expect((await acks(id)).map((a) => a.warning_key)).toEqual(["payment.credit_memo_not_executed"]);
   });
 
   it("missing contractor, customer or property fields warn (payment_document.required_fields); the payment is recorded and its receipt prints not set", async () => {
@@ -330,5 +382,39 @@ describe.skipIf(!hasDatabase)("gates2 payments: commission warns", () => {
     const again = await post("/commission/rates", { companyLead: "9", foundByRep: "14", startDay: day });
     expect([again.status, again.body.error]).toEqual([409, "start_day_taken"]);
     expect((await w.pool.query("select warning_key from warning_ack where subject_table = 'company'")).rows).toEqual([{ warning_key: "commission.rates_start_day" }]);
+  });
+
+  it("only a stored pair makes a day taken: the base pair (not stored) does not, and a day the database cannot hold is a plain invalid", async () => {
+    const body = { companyLead: "10", foundByRep: "15" };
+    const none = await post("/commission/rates", { ...body, startDay: "0000-01-01" });
+    expect([none.status, none.body.error]).toEqual([400, "invalid"]);
+    const early = await post("/commission/rates", { ...body, startDay: "0001-01-01" });
+    expect([early.status, early.body.error, keys(early)]).toEqual([409, "acknowledge_required", ["commission.rates_start_day"]]);
+    const done = await post("/commission/rates", { ...body, startDay: "0001-01-01", acknowledge: fingerprintsOf(early) });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    expect((await w.pool.query("select to_char(start_day, 'YYYY-MM-DD') as d from commission_rate order by start_day")).rows.map((r) => r.d)).toEqual(["0001-01-01", day]);
+    expect((await post("/commission/rates", { ...body, startDay: "0001-01-01" })).body.error).toBe("start_day_taken");
+  });
+
+  it("an acknowledged payment on a cancelled agreement does not cover the next one: the count of payments so far is in the facts, so each asks again (payment.record_not_executed)", async () => {
+    const e = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, e.agreementId, SPLIT)).status).toBe(201);
+    const cancelAgreement = await agreementOf(w, e.projectId);
+    const r = await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/cancellation`, {
+      customerSentAt: new Date(Date.now() - 600_000).toISOString(), receivedAt: new Date(Date.now() - 300_000).toISOString(), method: "hand_delivery", revision: cancelAgreement.agreement.revision,
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const first = await pay(w, e.agreementId, settled("100.00", "deposit", day));
+    expect([first.status, keys(first)]).toEqual([409, ["payment.record_not_executed"]]);
+    const k1 = key("pay");
+    const one = await pay(w, e.agreementId, { ...settled("100.00", "deposit", day), idempotencyKey: k1, acknowledge: fingerprintsOf(first) });
+    expect(one.status, JSON.stringify(one.body)).toBe(201);
+    const second = await pay(w, e.agreementId, settled("100.00", "deposit", day));
+    expect([second.status, keys(second)]).toEqual([409, ["payment.record_not_executed"]]);
+    expect(second.body.warnings[0].values).toMatchObject({ paymentsSoFar: 1 });
+    expect(second.body.warnings[0].fingerprint).not.toBe(first.body.warnings[0].fingerprint);
+    // The first press does not cover the second payment of the same figures.
+    const stale = await pay(w, e.agreementId, { ...settled("100.00", "deposit", day), acknowledge: fingerprintsOf(first) });
+    expect([stale.status, stale.body.error]).toEqual([409, "acknowledge_required"]);
   });
 });

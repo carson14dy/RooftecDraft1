@@ -2,7 +2,7 @@
 -- acknowledge button but nevers stops you. Only warns with acknowledge"; "Nothing for the owner should be blocked"; docs/spec/acknowledge.md).
 -- payment_document_guard (as 027 has it) lets a write through when the press is on record in warning_ack (warning_acknowledged(), migration 360):
 --   * payment.invoice_not_executed       an invoice on an agreement that is not executed            (subject: the agreement)
---   * payment.credit_memo_not_executed   a credit memo on an agreement that is not executed or cancelled (subject: the agreement)
+--   * payment.credit_memo_not_executed   a credit memo on an agreement that is not executed or cancelled (subject: the invoice it corrects, where the route asks it with credit_exceeds_due)
 --   * payment.record_not_executed        the receipt of a payment that was recorded on such an agreement (the payment's own warning)
 --   * payment.second_invoice             an invoice for an installment that already has one             (subject: the agreement)
 --   * payment.credit_exceeds_due         credits that pass the invoice's amount due (subject: the invoice)
@@ -33,7 +33,8 @@ select pg_temp.patch_once('payment_document_guard()'::regprocedure,
   $q$  if new.kind = 'invoice' and a.state <> 'executed' and not warning_acknowledged('agreement', a.id::text, 'payment.invoice_not_executed') then
     raise exception 'not_executed: an invoice is written on an executed agreement' using errcode = 'RT409';
   elsif new.kind <> 'invoice' and a.state not in ('executed', 'cancelled')
-        and not warning_acknowledged('agreement', a.id::text, case when new.kind = 'credit_memo' then 'payment.credit_memo_not_executed' else 'payment.record_not_executed' end) then$q$,
+        and not (case when new.kind = 'credit_memo' then warning_acknowledged('payment_document', new.corrects_document_id::text, 'payment.credit_memo_not_executed')
+                      else warning_acknowledged('agreement', a.id::text, 'payment.record_not_executed') end) then$q$,
   'the not-executed refusal');
 
 select pg_temp.patch_once('payment_document_guard()'::regprocedure,

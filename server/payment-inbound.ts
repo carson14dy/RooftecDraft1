@@ -153,10 +153,16 @@ export async function recordManualInbound(c: pg.PoolClient, agreementId: string,
   const schedule = await currentSchedule(c, agreementId);
   if (!schedule) throw new HttpError(409, "no_schedule", "Enter the installment schedule first.");
   if (!(a.state === "executed" || (a.state === "cancelled" && moneyBack))) {
+    // The count of payments already recorded (or in flight) is part of the facts, so each further one on such an agreement asks again.
+    const recorded = Number((await c.query<{ n: string }>(
+      `select ((select count(*) from payment_event where agreement_id = $1)
+             + (select count(*) from inbound_event i where i.agreement_id = $1 and i.source = 'manual' and i.conflicts_with_id is null
+                   and not exists (select 1 from payment_event p where p.inbound_event_id = i.id)))::text as n`,
+      [agreementId])).rows[0]!.n);
     warnings.push({
       key: "payment.record_not_executed",
       text: `Payments are recorded on an executed agreement, and this agreement is ${a.state}. Acknowledge to record it anyway.`,
-      values: { state: a.state, kind: input.kind, amountCents: input.amount.toString() },
+      values: { state: a.state, kind: input.kind, amountCents: input.amount.toString(), paymentsSoFar: recorded },
     });
   }
 

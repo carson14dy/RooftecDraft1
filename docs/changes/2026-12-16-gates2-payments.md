@@ -52,9 +52,16 @@ New: `tests/integration/gates2-payments.test.ts`. For each converted stop: witho
 
 ### Not converted here
 - The commission card on the Payments page has no live Approve or Pay out control (the generated card draws one disabled button), so there is no screen for those two warnings yet. The server answers them.
-- `payment.credit_memo_not_executed` has no test: a credit memo needs a schedule, and a schedule needs an accepted contract, so no agreement reaches that state through the app. The trigger carries it.
+- `payment.credit_memo_not_executed`: no agreement reaches that state through the app (see Review fixes for how the test builds it).
 - Change orders and closeout documents still call `customerDocumentFacts` and stop on missing fields; they belong to other branches.
 - MNY-7: counsel checks the deposit against the cancellation window, so legal 1 is told that a deposit over the cap can now be recorded.
 
 ### Migration note
 Migrations 352 to 354 patch the live text of eight guard functions (`pg_get_functiondef`) and fail loudly unless each refusal is found exactly once. They run before 360 on a fresh database; the trigger text only calls `warning_acknowledged()` when it runs.
+
+### Review fixes (2026-12-16)
+- **Credit memo not executed (blocker).** The route asked `payment.credit_memo_not_executed` under the invoice (`payment_document/<invoiceId>`, with `payment.credit_exceeds_due`) while trigger 353 looked under the agreement, so an acknowledged credit memo on a voided or approved agreement was still refused by the database. Migration 353 now checks that key under the invoice the memo corrects (`new.corrects_document_id`); `docs/spec/acknowledge.md` says so. Test: `gates2-payments.test.ts` (409 without Acknowledge, 201 with, `warning_ack` row under the invoice). The state is not reachable through the app (the executed fields are tied to the state by a check), so the test sets it by SQL with triggers off for that one update; the credit memo itself goes through the route and the guard.
+- **Accrual double count (blocker).** An acknowledged second invoice for an installment was counted again in `agreementBalance`, doubling revenue and receivable in the accrual export. One invoice now counts per installment (the earliest by day, then id, whatever the order); the second invoice's row still shows its amount and moves nothing. An unreadable amount on any invoice still makes the agreement unknown. Tests: `packages/domain/test/owner6-accrual.test.ts` (balances in every order, rows, closing row, unknown) and `tests/integration/owner6-accrual-export.test.ts` (totals with two invoices equal one). Existing accrual fixtures are unchanged. The unpaid-by-age report still counts the duplicate as a second unpaid invoice: it is a real document.
+- **Fingerprints.** `payment.second_invoice` carries `invoicesSoFar` and `payment.record_not_executed` carries `paymentsSoFar`, so a third invoice and each further payment ask again. Tests in `gates2-payments.test.ts`.
+- **Rates start day.** Only a stored pair makes `start_day_taken`; the base pair is not stored. A day before 0001-01-01 (the database cannot hold it) is a plain 400 invalid. Test in `gates2-payments.test.ts`.
+- **Noted, not changed.** The triggers' `warning_acknowledged()` match the agreement (or invoice) and key, not the fingerprint (defense in depth; the route asks again on changed facts). `recordSimulatedInbound` is the simulated-provider seam, reached only through `POST /simulated-provider/events` when `seams.simulatedProvider` is on, and by tests.

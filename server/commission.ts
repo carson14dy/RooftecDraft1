@@ -533,10 +533,12 @@ export function registerCommissionRoutes(api: express.Router, route: Route): voi
     const companyLead = pct("companyLead");
     const foundByRep = pct("foundByRep");
     const startDay = text(b, "startDay", 10);
-    if (!DAY.test(startDay) || Number.isNaN(Date.parse(`${startDay}T00:00:00Z`))) throw new HttpError(400, "invalid", "startDay is a date such as 2026-12-09.");
+    if (!DAY.test(startDay) || startDay < "0001-01-01" || Number.isNaN(Date.parse(`${startDay}T00:00:00Z`))) throw new HttpError(400, "invalid", "startDay is a date such as 2026-12-09.");
     const today = (await c.query<{ d: string }>("select to_char((now() at time zone (select time_zone from company))::date, 'YYYY-MM-DD') as d")).rows[0]!.d;
-    const existing = [{ startDay: BASE_RATES_START_DAY, ...BASE_RATES }, ...(await loadRates(c))];
-    if (existing.some((r) => r.startDay === startDay)) throw new HttpError(409, "start_day_taken", `A pair of rates already starts on ${startDay}: choose another day.`);
+    const stored = await loadRates(c);
+    const existing = [{ startDay: BASE_RATES_START_DAY, ...BASE_RATES }, ...stored];
+    // Only a stored pair is "taken"; the base pair is not stored, so a pair on its day is entered (and warns when it starts on or before today).
+    if (stored.some((r) => r.startDay === startDay)) throw new HttpError(409, "start_day_taken", `A pair of rates already starts on ${startDay}: choose another day.`);
     if (!rateStartAllowed({ existing, startDay, today })) {
       const latest = existing.map((r) => r.startDay).sort().at(-1)!;
       const companyId = (await c.query<{ id: string }>("select app_company_id()::text as id")).rows[0]!.id;

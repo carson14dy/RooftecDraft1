@@ -62,10 +62,12 @@ const bmax = (a: Cents, b: Cents): Cents => (a > b ? a : b);
 export function agreementBalance(events: readonly CustomerEvent[]): AgreementBalance {
   if (events.some((e) => e.type === "invoice" && e.amount === null)) return { known: false };
   const per = (kind: InstallmentKind) => {
-    let billed = 0n, credits = 0n, paid = 0n, invoiced = false;
+    let credits = 0n, paid = 0n, first: InvoiceEvent | null = null;
     for (const e of events) {
       if (e.installment !== kind) continue;
-      if (e.type === "invoice") { invoiced = true; billed += e.amount!; }
+      // One invoice counts per installment: a second one (acknowledged, gates 2) is a real document but not a second charge, so the earliest by day then id
+      // is the one billed, whatever order the events come in.
+      if (e.type === "invoice") { if (first === null || e.date < first.date || (e.date === first.date && e.id < first.id)) first = e; }
       else if (e.type === "credit_memo") credits += e.amount;
       else {
         const dir = collectedDirection(e.kind, e.mode);
@@ -73,7 +75,7 @@ export function agreementBalance(events: readonly CustomerEvent[]): AgreementBal
         else if (dir === "out") paid -= e.amount;
       }
     }
-    return { invoiced, net: billed - credits, paid };
+    return { invoiced: first !== null, net: (first?.amount ?? 0n) - credits, paid };
   };
   const finalInvoiced = events.some((e) => e.type === "invoice" && e.installment === "final");
   const out = {} as Record<InstallmentKind, InstallmentBalance>;

@@ -485,12 +485,14 @@ export async function createInvoice(
     });
   }
   // One invoice per installment on the whole agreement: a change order's new schedule does not reopen an invoiced installment.
-  const existing = await c.query<{ id: string }>("select id from payment_document where agreement_id = $1 and kind = 'invoice' and installment_kind = $2::installment_kind order by created_at, id limit 1", [a.id, input.installment]);
-  if (existing.rows[0]) {
+  const existing = await c.query<{ id: string; n: string }>(
+    "select (array_agg(id order by created_at, id))[1] as id, count(*)::text as n from payment_document where agreement_id = $1 and kind = 'invoice' and installment_kind = $2::installment_kind", [a.id, input.installment]);
+  if (existing.rows[0]?.id) {
+    // The count of invoices already written is part of the facts, so a third asks again after a second was acknowledged.
     warnings.push({
       key: "payment.second_invoice",
-      text: `The ${input.installment} installment already has an invoice on this agreement. Acknowledge to write a second one; the first stays as it was issued.`,
-      values: { installment: input.installment, existingInvoiceId: existing.rows[0].id },
+      text: `The ${input.installment} installment already has an invoice on this agreement. Acknowledge to write another one; the earlier ones stay as they were issued.`,
+      values: { installment: input.installment, existingInvoiceId: existing.rows[0].id, invoicesSoFar: Number(existing.rows[0].n) },
     });
   }
   const fields = requiredFieldsWarning(gaps, "invoice");

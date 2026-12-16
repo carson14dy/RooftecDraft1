@@ -4,10 +4,11 @@
 //     ids, the fee for a role that sees it) are carried from the record the sheet was opened on, and `expectedCurrentPermitId` names that record. No owner, contractor, phone or email goes in it.
 //   * The City lookup and the check of all open permits run only on a person's press (the caller's), save nothing, and "Use these" saves one sealed result the server made.
 //   * The site review is POST /api/projects/:id/site-reviews on the head install entry.
+import { acknowledgeRequired } from "../../../lib/acknowledge";
 import { api, ApiError, noAnswer } from "../../../lib/api";
 import { amountText, parseDay } from "../materials/actions";
 import type { InspectionView, PageData, PermitRecordView } from "./data";
-import { headEntry, type Outcome, type SaveEnv } from "./save";
+import { headEntry, type Outcome, type SaveEnv, withAck } from "./save";
 import type { CheckRow, CheckState, LookResult, LookState } from "./ui";
 import { t, tp } from "./words";
 
@@ -21,6 +22,8 @@ export const RESULTS = ["passed", "failed", "scheduled"] as const;
 
 /** `close`: the record moved under an open sheet, so the sheet's values are stale: say so, read again and close it (opening it again takes the new head). */
 function failed(e: unknown, close = false): Outcome {
+  const warnings = acknowledgeRequired(e);
+  if (warnings) return { done: false, warnings, msg: warnings.find((w) => !w.acknowledged)?.text ?? warnings[0]?.text };
   if (e instanceof ApiError) return e.status === 409 && close ? moved(e.message) : { done: false, msg: e.message, reload: e.status === 409 };
   if (noAnswer(e)) return { done: false, msg: t("There was no answer from the server. Nothing was saved.") };
   return { done: false, msg: t("That could not be saved. Try again.") };
@@ -50,7 +53,8 @@ export async function runPermitSave(env: SaveEnv): Promise<Outcome> {
   if (!req) err.req = t("Choose whether a permit is required.");
   else if (req === "no" && env.role !== "owner_admin") err.req = t("Only the Owner or an Admin records No permit needed.");
   const reason = clean(F.reason);
-  if (req === "no" && (!reason || reason.length > 500)) err.reason = reason ? t("The reason is at most 500 characters.") : t("Say why no permit is needed.");
+  // No reason is the server's warning (Gates 3), not the page's refusal.
+  if (req === "no" && reason.length > 500) err.reason = t("The reason is at most 500 characters.");
   const status = (STATES as readonly string[]).includes(F.status ?? "") ? F.status! : null;
   const day = (k: string): string | null | undefined => {
     const raw = clean(F[k]);
@@ -105,10 +109,10 @@ export async function runPermitSave(env: SaveEnv): Promise<Outcome> {
     };
   } else {
     if (Object.keys(err).length) return { done: false, err };
-    body = { ...body, permitRequired: req, ...(req === "no" ? { noPermitReason: reason } : {}) };
+    body = { ...body, permitRequired: req, ...(req === "no" && reason ? { noPermitReason: reason } : {}) };
   }
   try {
-    await api("POST", at(jobId, "/permits"), body);
+    await api("POST", at(jobId, "/permits"), withAck(body, env));
     return { done: true, notice: req === "no" ? t("Recorded: no permit needed.") : tp("Permit record added: required {1}.", req === "yes" ? t("Yes") : t("Unknown")) };
   } catch (e) {
     return failed(e, true);
@@ -120,7 +124,7 @@ export async function runSiteSave(env: SaveEnv): Promise<Outcome> {
   const F = ui.f;
   const head = headEntry(data, "install");
   if (!head || head.id !== ui.entId) return { done: false, msg: t("This entry changed since the page was read."), reload: true };
-  if (head.status === "cancelled") return { done: false, msg: t("A site review is not recorded for a cancelled install entry. Schedule the install again first."), reload: true };
+  // A cancelled install entry is the server's warning (Gates 3), not the page's refusal.
   const weatherOk = F.weather === "1";
   const siteOk = F.site === "1";
   const note = clean(F.safety);
@@ -134,7 +138,7 @@ export async function runSiteSave(env: SaveEnv): Promise<Outcome> {
   else if (first && !name.toLowerCase().startsWith(first.toLowerCase())) err.sign = tp("Type your name as it shows: {1}", env.me?.name ?? "");
   if (Object.keys(err).length) return { done: false, err };
   try {
-    await api("POST", at(jobId, "/site-reviews"), { idempotencyKey: key, scheduleEntryId: head.id, weatherOk, siteOk, ...(note ? { safetyNote: note } : {}) });
+    await api("POST", at(jobId, "/site-reviews"), withAck({ idempotencyKey: key, scheduleEntryId: head.id, weatherOk, siteOk, ...(note ? { safetyNote: note } : {}) }, env));
     return { done: true, notice: t("Site review recorded.") };
   } catch (e) {
     return failed(e);

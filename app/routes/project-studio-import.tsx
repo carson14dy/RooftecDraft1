@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 
+import { AcknowledgeWarnings } from "../kit/AcknowledgeWarnings";
+import { acknowledgeRequired, type WarningView, withAcknowledged } from "../lib/acknowledge";
 import { ApiError, api } from "../lib/api";
 import { placeHint, type PlaceStructure } from "../lib/studio-place";
 
@@ -219,34 +221,45 @@ function SetCard({ set, structures: read, projectId, onChanged }: { set: StudioS
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [doubleCount, setDoubleCount] = useState(false);
+  // The server's warnings for the press (already measured, replace without a reason, a second section's area), and the request to send again with the Acknowledge.
+  const [warnings, setWarnings] = useState<WarningView[]>([]);
+  const [pending, setPending] = useState<{ body: Record<string, unknown>; needsSection: boolean; ack: string[] } | null>(null);
   const [needsReplace, setNeedsReplace] = useState(false);
   const [skipped, setSkipped] = useState<{ lineId: string; kind: string; reason: string }[]>([]);
   const [done, setDone] = useState<string | null>(null);
   const sections = structures.find((s) => s.id === structureId)?.sections ?? [];
 
-  const confirm = async (body: Record<string, unknown>, needsSection: boolean) => {
+  const confirm = async (body: Record<string, unknown>, needsSection: boolean, ack: string[] = []) => {
     setError(null);
-    setDoubleCount(false);
+    setWarnings([]);
+    setPending(null);
     setDone(null);
     if (!structureId) return setError(read !== null && read.length === 0 ? "Add a structure on the Measure tab first." : "Choose the structure these lines belong to first.");
     if (needsSection && !sectionId) return setError("Choose the section the roof area belongs to first.");
-    if (replace && !reason.trim()) return setError("Replacing a current value needs a reason.");
     setBusy(true);
     try {
-      const out = await api<{ confirmed: number; skipped: { lineId: string; kind: string; reason: string }[] }>("POST", `/api/projects/${projectId}/studio-imports/${set.id}/confirm`, {
+      const sent = {
         ...body,
         structureId,
         ...(sectionId ? { sectionId } : {}),
-        ...(replace ? { replace: true, reason: reason.trim() } : {}),
-      });
+        // A replacement with no reason is a warning from the server, not a stop here.
+        ...(replace ? { replace: true, ...(reason.trim() ? { reason: reason.trim() } : {}) } : {}),
+      };
+      const out = await api<{ confirmed: number; skipped: { lineId: string; kind: string; reason: string }[] }>(
+        "POST",
+        `/api/projects/${projectId}/studio-imports/${set.id}/confirm`,
+        ack.length ? withAcknowledged(sent, ack) : sent,
+      );
       setSkipped(out.skipped);
       setNeedsReplace(false);
       setDone(`${out.confirmed} ${out.confirmed === 1 ? "line" : "lines"} confirmed.`);
       onChanged();
     } catch (e) {
-      if (e instanceof ApiError && e.code === "would_double_count") {
-        setDoubleCount(true);
+      const asked = acknowledgeRequired(e);
+      if (asked) {
+        // Not a refusal: the screen shows what is not as expected, and Acknowledge sends the same press again.
+        setWarnings(asked);
+        setPending({ body, needsSection, ack });
       } else {
         if (e instanceof ApiError && e.code === "already_measured") setNeedsReplace(true);
         setError(e instanceof Error ? e.message : "Could not confirm.");
@@ -396,11 +409,8 @@ function SetCard({ set, structures: read, projectId, onChanged }: { set: StudioS
           <p>Then press Confirm again.</p>
         </div>
       ) : null}
-      {doubleCount ? (
-        <p className="sv-err" role="alert">
-          Another section already has a roof area. Enter areas section by section on the{" "}
-          <Link to={`/projects/${projectId}/measure`}>Measurements page</Link>.
-        </p>
+      {warnings.length && pending ? (
+        <AcknowledgeWarnings warnings={warnings} busy={busy} onAcknowledge={(fp) => void confirm(pending.body, pending.needsSection, [...pending.ack, fp])} />
       ) : null}
       {error ? (
         <p className="sv-err" role="alert">
@@ -438,6 +448,8 @@ function StudioImport({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  // The last preview of this text was refused (the file is not readable, or this role cannot import): Save import stays off until the text changes.
+  const [previewFailed, setPreviewFailed] = useState(false);
 
   const load = useCallback(() => {
     api<{ sets: StudioSet[] }>("GET", `/api/projects/${id}/studio-imports`)
@@ -454,15 +466,22 @@ function StudioImport({ id }: { id: string }) {
   }, [id]);
   useEffect(load, [load]);
 
-  const send = async (path: string, then: (r: { status: number; data: any }) => void) => {
+  const send = async (path: string, then: (r: { status: number; data: any }) => void, previewFirst = false) => {
     setError(null);
     setSaved(null);
     if (!text.trim()) return setError("Choose a file or paste its text first.");
     setBusy(true);
     try {
+      // No preview was run: it runs now, before the file is saved, and the page says so (the server keeps no record of a preview).
+      if (previewFirst) {
+        const first = await postFile(`/api/projects/${id}/studio-imports/preview`, text);
+        setPreview(first.data as Preview);
+      }
       then(await postFile(path, text));
+      if (previewFirst) setSaved((x) => `${x ? x + " " : ""}No preview had been run, so it was run for you before saving.`);
     } catch (e) {
       setPreview(null);
+      setPreviewFailed(true);
       setError(e instanceof Error ? e.message : "Could not read the file.");
     } finally {
       setBusy(false);
@@ -496,6 +515,7 @@ function StudioImport({ id }: { id: string }) {
                   if (!f) return;
                   setText(await f.text());
                   setPreview(null);
+                  setPreviewFailed(false);
                 }}
               />
             </div>
@@ -509,6 +529,7 @@ function StudioImport({ id }: { id: string }) {
                 onChange={(e) => {
                   setText(e.target.value);
                   setPreview(null);
+                  setPreviewFailed(false);
                 }}
               />
             </div>
@@ -519,20 +540,20 @@ function StudioImport({ id }: { id: string }) {
             ) : null}
             {saved ? <p className="kit-p" role="status">{saved}</p> : null}
             <div>
-              <button className="sv-btn sv-f" type="button" disabled={busy} onClick={() => send(`/api/projects/${id}/studio-imports/preview`, (r) => setPreview(r.data as Preview))}>
+              <button className="sv-btn sv-f" type="button" disabled={busy} onClick={() => { setPreviewFailed(false); void send(`/api/projects/${id}/studio-imports/preview`, (r) => setPreview(r.data as Preview)); }}>
                 Preview
               </button>{" "}
               <button
                 className="sv-btn sv-pri sv-f"
                 type="button"
-                disabled={busy || !preview}
+                disabled={busy || previewFailed}
                 onClick={() =>
                   send(`/api/projects/${id}/studio-imports`, (r) => {
                     setSaved(r.status === 201 ? "Import saved. Its lines are draft until confirmed." : "This file was already saved. Showing the existing import.");
                     setPreview(null);
                     setText("");
                     load();
-                  })
+                  }, !preview)
                 }
               >
                 Save import

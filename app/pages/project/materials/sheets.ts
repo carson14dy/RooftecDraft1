@@ -84,7 +84,8 @@ export function sheetKeys(c: SheetCtx): Bag {
   const held = m.held;
   const known = exec ? exec.lines.filter((l) => l.ordered !== null).length : 0;
   const placeWhy = held ? t("Resolve the agreement hold first") : exec && known === 0 ? t("No line has a known quantity yet, so nothing can be ordered.") : "";
-  const mayFul = gates.place && !!exec && exec.fulfilment === "undecided" && !exec.complete;
+  // Gates 3: pickup or delivery and the supplier can be changed on a decided or a complete order too; the server warns and the person acknowledges.
+  const mayFul = gates.place && !!exec;
   const delShown = m.bought && !!exec && !exec.complete && exec.effectiveFulfilment === "delivery" && !!c.dv;
   const noDay = m.bought && !!exec && !exec.complete && exec.effectiveFulfilment !== "undecided" && c.scheduleRead && !c.dv;
   const out: Bag = {
@@ -93,7 +94,7 @@ export function sheetKeys(c: SheetCtx): Bag {
     pgFulDo: mayFul, pgFulRead: !!exec && !mayFul, pgFulOff: false,
     pgFuls: (["pickup", "delivery", "undecided"] as const).map((v) => ({ label: v === "pickup" ? t("Pickup") : v === "delivery" ? t("Delivery") : t("Undecided"), pressed: exec && exec.effectiveFulfilment === v ? "true" : "false", pick: () => act.quick({ kind: "fulfil", value: v }) })),
     pgConfOn: delShown && c.dv!.status !== "confirmed" && gates.sched, pgMoveOn: (delShown || noDay) && gates.move, pgConfGo: () => act.open("conf"), pgMoveGo: () => act.open("move"),
-    pgSupChange: gates.place && !!exec && !exec.complete && !!c.sup && c.sup !== "withheld", pgSupAdd: gates.place, pgSupChangeGo: () => act.open("sup", { f: { sup: exec?.effectiveSupplierId ?? "" } }), pgSupAddGo: () => act.open("supadd", { f: { kind: "menards" } }),
+    pgSupChange: gates.place && !!exec && !!c.sup && c.sup !== "withheld", pgSupAdd: gates.place, pgSupChangeGo: () => act.open("sup", { f: { sup: exec?.effectiveSupplierId ?? "" } }), pgSupAddGo: () => act.open("supadd", { f: { kind: "menards" } }),
   };
 
   // ---- the line sheet's actions (what the Owner and the General contractor record) and its decisions
@@ -101,20 +102,20 @@ export function sheetKeys(c: SheetCtx): Bag {
   if (row) {
     const fg = row.figs;
     // Nothing to record once no unit is open, none is short or cancelled and unreordered, and no substitution waits (the row, reorder lines folded in).
-    const can = gates.place && row.bought && fg !== null && !(fg.open === 0n && fg.reorderable === 0n && fg.pending === 0n);
-    const mk = (label: string, off: boolean, why: string, go: () => void) => ({ label, off, why: off ? why : "", go });
-    const none = t("Nothing open on this line.");
+    // Gates 3: nothing is refused for having no unit open; a count past the order is a warning the server asks to acknowledge.
+    const can = gates.place && row.bought && fg !== null;
+    const mk = (label: string, go: () => void) => ({ label, off: false, why: "", go });
     const acts = can && fg
       ? [
-          mk(t("Delivered wrong…"), fg.open === 0n, none, () => act.open("act", { mode: "wrong", row: row.id })),
-          mk(t("Mark short…"), fg.open === 0n, none, () => act.open("act", { mode: "short", row: row.id, f: { units: fg.open.toString() } })),
-          mk(t("Cancelled by the store…"), fg.open === 0n, none, () => act.open("act", { mode: "cancel", row: row.id, f: { units: fg.open.toString() } })),
-          mk(t("Reorder") + "…", fg.reorderable === 0n, t("Nothing short or cancelled to reorder. Delivered units are never reordered."), () => act.open("act", { mode: "reorder", row: row.id, f: { units: fg.reorderable.toString() } })),
+          mk(t("Delivered wrong…"), () => act.open("act", { mode: "wrong", row: row.id })),
+          mk(t("Mark short…"), () => act.open("act", { mode: "short", row: row.id, f: { units: fg.open.toString() } })),
+          mk(t("Cancelled by the store…"), () => act.open("act", { mode: "cancel", row: row.id, f: { units: fg.open.toString() } })),
+          mk(t("Reorder") + "…", () => act.open("act", { mode: "reorder", row: row.id, f: { units: fg.reorderable.toString() } })),
         ]
       : [];
-    // A return needs its photo, which only the Owner and an Admin file (A35b): the General contractor's line sheet has no return control. It stands
+    // The photo of a return is the Owner's and an Admin's to file (A35b): the General contractor's line sheet has no return control. It stands
     // beside the others, not under them: a line delivered in full has nothing open and can still be returned.
-    if (gates.file && row.bought && fg !== null) acts.push(mk(t("Record a return…"), fg.returnable === 0n, t("Nothing delivered on this line to return."), () => act.open("act", { mode: "return", row: row.id })));
+    if (gates.file && row.bought && fg !== null) acts.push(mk(t("Record a return…"), () => act.open("act", { mode: "return", row: row.id })));
     const decs = can && fg && fg.pending > 0n ? [{ t: tp("{1} units substituted, waiting for a decision", fg.pending.toString()), ok: () => act.quick({ kind: "accept", row: row.id }), no: () => act.open("act", { mode: "refuse", row: row.id, f: { units: fg.pending.toString() } }) }] : [];
     const readT = !gates.place ? t("You can read this line. The Owner and the General contractor record what happens to it.")
       : fg === null ? t("The quantity is unknown, so nothing can be recorded on this line yet.")
@@ -146,7 +147,7 @@ export function sheetKeys(c: SheetCtx): Bag {
 
   // ---- Place order (PG-71)
   if (open === "place" && exec) {
-    const sups = c.body.suppliers.filter((s) => s.active || s.id === f.sup);
+    const sups = c.body.suppliers; // an inactive supplier is offered too (a warning, not a refusal)
     const rows = exec.lines.map((l) => {
       const typed = f["pp:" + l.id] ?? "";
       const p = priceText(typed);
@@ -159,9 +160,9 @@ export function sheetKeys(c: SheetCtx): Bag {
       };
     });
     const tot = placeTotal(rows.map((r) => ({ units: r.units, price: r.price })));
-    const modes: ReadonlyArray<readonly [string, string]> = exec.fulfilment === "undecided" ? [["pickup", t("Pickup")], ["delivery", t("Delivery")]] : [[exec.effectiveFulfilment, exec.effectiveFulfilment === "pickup" ? t("Pickup") : t("Delivery")]];
+    const modes: ReadonlyArray<readonly [string, string]> = [["pickup", t("Pickup")], ["delivery", t("Delivery")]];
     Object.assign(out, {
-      pgSups: sups.map((s) => ({ label: `${s.name} · ${KINDS.find((k) => k[0] === s.kind)?.[1] ?? t("Other")}`, pressed: f.sup === s.id ? "true" : "false", pick: () => act.field("sup", s.id) })),
+      pgSups: sups.map((s) => ({ label: `${s.name} · ${KINDS.find((k) => k[0] === s.kind)?.[1] ?? t("Other")}${s.active ? "" : " · " + t("Inactive")}`, pressed: f.sup === s.id ? "true" : "false", pick: () => act.field("sup", s.id) })),
       pgModes: opts(modes, "mode"), pg71Lines: rows,
       pg71Total: tot.total !== null ? c.usd(tot.total) : tot.sofar > 0n ? tp("Known so far {1} (order total unknown)", c.usd(tot.sofar)) : t("unknown: no line has both a quantity and a price"),
       pgPlaceLabel: ui.busy ? t("Recording…") : t("Record the purchase"), pg71Save: act.save,
@@ -179,7 +180,7 @@ export function sheetKeys(c: SheetCtx): Bag {
   // ---- Change supplier (PG-SUP)
   if (open === "sup") {
     Object.assign(out, {
-      pgSups: c.body.suppliers.filter((s) => s.active || s.id === f.sup).map((s) => ({ label: `${s.name} · ${KINDS.find((k) => k[0] === s.kind)?.[1] ?? t("Other")}`, pressed: f.sup === s.id ? "true" : "false", pick: () => act.field("sup", s.id) })),
+      pgSups: c.body.suppliers.map((s) => ({ label: `${s.name} · ${KINDS.find((k) => k[0] === s.kind)?.[1] ?? t("Other")}${s.active ? "" : " · " + t("Inactive")}`, pressed: f.sup === s.id ? "true" : "false", pick: () => act.field("sup", s.id) })),
       pgBusyLabel: ui.busy ? t("Saving…") : t("Save"), pgSupSave: act.save,
     });
   }

@@ -37,6 +37,17 @@ describe("what a sheet's Save sends", () => {
     ]);
   });
 
+  it("a warning the server asks to have acknowledged is handed to the page, and the same request goes again with the fingerprints", async () => {
+    const warnings = [{ key: "closeout.punch_open", text: "Closeout needs the punch list finished, and an open punch item remains.", values: {}, fingerprint: "f".repeat(64), acknowledged: null }];
+    answer(409, { error: "acknowledge_required", message: warnings[0]!.text, warnings });
+    expect(await runSave(env({ sheet: "rec", which: "physical" }))).toEqual({ done: false, warnings });
+    answer(201, { record: {} });
+    expect(await runSave(env({ sheet: "rec", which: "physical", ack: ["f".repeat(64)] }))).toMatchObject({ done: true });
+    expect(calls[1]!.body).toEqual({ idempotencyKey: "key-1", kind: "physical", completedOn: "2026-12-11", acknowledge: ["f".repeat(64)] });
+    await runSave(env({ sheet: "cb", f: { what: "Leak at the vent", date: "" }, ack: ["a".repeat(64)] }));
+    expect(calls[2]!.body).toEqual({ idempotencyKey: "key-1", nextAction: "Leak at the vent", acknowledge: ["a".repeat(64)] });
+  });
+
   it("closes the job and says who follows up and when, from the server's answer", async () => {
     answer(201, { record: {}, followUp: { assignee: { name: "Wren Tester" }, due: "2027-01-10" } });
     const o = await runSave(env({ sheet: "close" }));

@@ -77,7 +77,7 @@ async function planImport(c: pg.PoolClient, actor: Actor, text: string): Promise
   const parsed = parsePriceImport(text, { allowedLines: importableLines(actor) });
   if (parsed.fileError !== null) return { parsed, items: [], skipped: [] };
   const today = (await c.query<{ d: string }>("select (now() at time zone 'UTC')::date::text as d")).rows[0]!.d;
-  const products = await loadProducts(c, { activeOnly: true });
+  const products = await loadProducts(c, { activeOnly: true, sample: false });
   const stored = await storedValues(c);
   let custom = { ...stored.custom };
   const skipped: PriceImportRowIssue[] = [...parsed.skipped];

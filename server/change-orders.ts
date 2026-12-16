@@ -40,6 +40,7 @@ import { rawUpload } from "./raw-upload";
 import { requireAcknowledged, type Warning } from "./warnings";
 import { getProjectRef } from "./measurements";
 import { renderChangeOrderPdf } from "./change-order-pdf";
+import { SAMPLE_PRICES_NOTE, versionIsSample } from "./sample-prices";
 import { agreementPropertyText, customerDocumentFacts } from "./payment-documents";
 import { CONTRACT_TOTAL_UNKNOWN, currentSchedule, lockPayments, writeChangeSchedule } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
@@ -240,7 +241,7 @@ export async function renderChangeDocument(c: pg.PoolClient, v: { id: string; am
   if (fields.length > 0) {
     throw new HttpError(409, "unprintable_text", `The change order PDF cannot print some of this change's text: ${[...new Set(fields)].join(", ")}. Correct it and prepare the change again.`, { fields });
   }
-  return { documentJson: changeOrderToCanonical(doc), pdf: renderChangeOrderPdf(doc) };
+  return { documentJson: changeOrderToCanonical(doc), pdf: renderChangeOrderPdf(doc, (await versionIsSample(c, v.id)) ? SAMPLE_PRICES_NOTE : undefined) };
 }
 
 /** What approval would print for a draft change, or null when it cannot be built yet (the reason is the approval's own 409). */

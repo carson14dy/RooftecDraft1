@@ -167,6 +167,8 @@ describe.skipIf(!hasDatabase)("A47: delete for good", () => {
     await seed("agreement_signer", "project_contact_id", contactId, {}, used.projectId);
     const r = await purge(w.ownerA, used.projectId, { jobNumber: await numberOf(used.projectId) });
     expect([r.status, r.body.error, r.body.reasons]).toEqual([409, "purge_refused", ["an agreement"]]);
+    // The refusal says what to do and that the job stays restorable (Gates 3: it stays a refusal; signed papers are never removed).
+    expect(r.body.message).toBe("This job stays on file because it has an agreement. It stays deleted and out of every list, and can still be restored.");
     expect(await rowsOf("project_contact", used.projectId)).toBe(1);
   });
 

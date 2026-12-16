@@ -3,6 +3,7 @@
 // job's own uploaded photos of the inspection and the exposed-decking stages, newest first, and the person chooses which show it (./hc-photos.tsx; none is chosen for him). Only the chosen ids
 // are sent, 1 to 20 (the route's limit); with none uploaded the sheet says so and sends nothing. No price is entered or derived here: the hidden-condition prices (PRC-10) and the
 // pre-authorized cap (C14) are unset, and the record holds none.
+import { acknowledgeRequired, withAcknowledged } from "../../../lib/acknowledge";
 import { api } from "../../../lib/api";
 import type { PageData } from "./data";
 import { failed, type Outcome, type SaveEnv } from "./save";
@@ -34,6 +35,9 @@ export function eligiblePhotos(overview: PageData["overview"]): HcPhoto[] {
 /** The ids the person chose, as the sheet keeps them in its field (one string, comma between ids). */
 export const chosenIds = (f: string | undefined): string[] => (f ?? "").split(",").filter(Boolean);
 
+/** The fingerprints of the warnings the server asked about, by the sheet's key: the next press on the same sheet text sends them as acknowledged (the key changes when a field does). */
+const ASKED = new Map<string, string[]>();
+
 const clean = (s: string | undefined): string => String(s ?? "").trim();
 
 export async function runHcSave(env: SaveEnv): Promise<Outcome> {
@@ -55,16 +59,22 @@ export async function runHcSave(env: SaveEnv): Promise<Outcome> {
   const eligible = eligiblePhotos(data.overview);
   const picked = new Set(chosenIds(F.photos));
   const photoIds = eligible.filter((p) => picked.has(p.id)).map((p) => p.id);
-  if (eligible.length > 0 && photoIds.length < 1) err.photos = t("Choose at least one photo of it.");
-  else if (photoIds.length > 20) err.photos = t("Choose 20 photos or fewer.");
+  // No photo is a warning from the server, not a stop here: the first press shows its sentence, the next press on the same text acknowledges it.
+  if (photoIds.length > 20) err.photos = t("Choose 20 photos or fewer.");
   if (Object.keys(err).length) return { done: false, err };
-  if (eligible.length < 1) return { done: false, msg: t("Add at least one photo of it first. The crew phone takes the photos of the job.") };
+  const path = `/api/projects/${encodeURIComponent(env.jobId)}/inspection/hidden-condition`;
+  const body = { what, sheets, ...(where ? { sectionId: where.id } : {}), ...(what === "other" ? { note: other } : {}), photoIds };
+  const asked = ASKED.get(env.key);
   try {
-    await api("POST", `/api/projects/${encodeURIComponent(env.jobId)}/inspection/hidden-condition`, {
-      what, sheets, ...(where ? { sectionId: where.id } : {}), ...(what === "other" ? { note: other } : {}), photoIds,
-    });
+    await api("POST", path, asked ? withAcknowledged(body, asked) : body);
+    ASKED.delete(env.key);
     return { done: true, notice: t("What the crew found is recorded.") };
   } catch (e) {
+    const warnings = acknowledgeRequired(e);
+    if (warnings) {
+      ASKED.set(env.key, warnings.map((w) => w.fingerprint));
+      return { done: false, msg: `${warnings.map((w) => w.text).join(" ")} ${t("Press Record again to record it as it is.")}` };
+    }
     return failed(e);
   }
 }

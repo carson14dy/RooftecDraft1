@@ -50,8 +50,8 @@ describe("the hold's release and the Owner override", () => {
     });
     expect(planSheet(env("ovr", { why: " " }, { page: both }))).toMatchObject({ ok: false, err: { why: expect.any(String) } });
     expect(planSheet(env("ovr", { why: "x".repeat(501) }, { page: both }))).toMatchObject({ ok: false, err: { why: expect.any(String) } });
-    // While a window runs (or the oral notice or an acknowledgment is missing) the server says no: nothing is sent, and the sheet says why under its one field.
-    expect(planSheet(env("ovr", { why: "Now." }))).toMatchObject({ ok: false, err: { why: expect.stringContaining("both cancellation windows") } });
+    // When the server does not offer it (the agreement is not executed, or the hold is released or cancelled) nothing is sent, and the sheet says why under its one field. A window still open is not that: it is a warning (legal 1).
+    expect(planSheet(env("ovr", { why: "Now." }))).toMatchObject({ ok: false, err: { why: expect.stringContaining("not executed") } });
     expect(planSheet(env("ovr", { why: "Now." }, { page: page(agreement({ hold: hold({ status: "releasable", reasons: [] }) })) }))).toMatchObject({ ok: false });
   });
 

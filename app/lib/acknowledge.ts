@@ -6,6 +6,9 @@ import { ApiError } from "./api";
 
 export type WarningView = AckWarningView;
 
+/** A warning as a screen draws it: `acknowledged.pending` is a press the page only holds so far (no request has recorded it yet), so it is not worded as recorded. */
+export type ShownWarning = Omit<WarningView, "acknowledged"> & { acknowledged: (NonNullable<WarningView["acknowledged"]> & { pending?: true }) | null };
+
 /** The warnings of an "acknowledge_required" answer, or null when the error is anything else. */
 export function acknowledgeRequired(err: unknown): WarningView[] | null {
   if (!(err instanceof ApiError) || err.status !== 409 || err.code !== "acknowledge_required") return null;

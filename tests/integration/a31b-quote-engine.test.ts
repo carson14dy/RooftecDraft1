@@ -484,7 +484,7 @@ describe.skipIf(!hasDatabase)("A31b: signed copy", () => {
     expect((await w.pool.query("select count(*)::int as n from quote_signed_copy where version_id = $1", [p.versionId])).rows[0].n).toBe(0);
   });
 
-  it("refuses a draft, an accepted, a voided, a withdrawn and a change-order version with 409; a bad method or key is 400", async () => {
+  it("refuses a draft, an accepted, a withdrawn and a change-order version with 409, and asks a voided one to acknowledge; a bad method or key is 400", async () => {
     const draft = (await prepared(w, w.ownerA, (await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"))).projectId, { pricing: CASH })).version.id as string;
     expect((await attach(w.ownerA, draft)).status).toBe(409);
     const withdrawn = (await prepared(w, w.estimatorA, (await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"))).projectId, { pricing: CASH })).version.id as string;
@@ -492,7 +492,9 @@ describe.skipIf(!hasDatabase)("A31b: signed copy", () => {
     expect((await attach(w.ownerA, withdrawn)).status).toBe(409);
     const voided = (await approvedProject(w, false)).versionId;
     expect((await w.request(w.ownerA, "POST", `/api/quote-versions/${voided}/void`, { revision: (await w.request(w.ownerA, "GET", `/api/quote-versions/${voided}`)).body.version.revision, reason: "Synthetic void" })).status).toBe(200);
-    expect((await attach(w.ownerA, voided)).status).toBe(409);
+    // A voided version has its customer document: the copy now asks for an Acknowledge (2026-12-16) instead of being refused.
+    const voidedTry = await attach(w.ownerA, voided);
+    expect([voidedTry.status, voidedTry.body.error]).toEqual([409, "acknowledge_required"]);
     const accepted = (await approvedProject(w, false)).versionId;
     expect((await attach(w.ownerA, accepted)).status).toBe(201);
     expect((await accept(w, w.ownerA, accepted)).status).toBe(200);

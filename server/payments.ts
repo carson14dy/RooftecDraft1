@@ -35,7 +35,7 @@ import { type MaybeView, getProjectRef, maybeView } from "./measurements";
 import { paperSendControls } from "./paper-send";
 import { createCreditMemo, createInvoice, documentText, type PaymentDocumentView, paymentDocumentPdf, paymentDocumentsView, receiptAfterApply } from "./payment-documents";
 import { applyInboundEvent, type PaymentSeams, recordManualInbound, recordSimulatedInbound, resumeAgreement, resumeInboundEvents, unappliedInbound } from "./payment-inbound";
-import { createSchedule, type LedgerFacts, loadLedger, lockPayments, type PaymentEventRow, type ScheduleRow } from "./payment-ledger";
+import { CONTRACT_TOTAL_UNKNOWN, createSchedule, type LedgerFacts, loadLedger, loadLedgerIfKnown, lockPayments, type PaymentEventRow, type ScheduleRow } from "./payment-ledger";
 import { noticePayment } from "./notifications";
 import { registerWorkDayProposalRoutes } from "./work-day-proposals";
 import { idempotency } from "./quotes";
@@ -283,7 +283,9 @@ export function registerPaymentRoutes(
     );
     const a = rows[0];
     if (!a) return { body: { agreement: null, reason: "no executed agreement on this project", can: { manage } } };
-    const facts = await loadLedger(c, a);
+    const facts = await loadLedgerIfKnown(c, a);
+    // The contract total is unknown (no schedule can be made until it is set): the page reads as having no figures, not a refusal.
+    if (facts === null) return { body: { agreement: null, reason: CONTRACT_TOTAL_UNKNOWN, can: { manage } } };
     const inbound = await unappliedInbound(c, a.id);
     const refund = refundObligation({
       state: a.state,

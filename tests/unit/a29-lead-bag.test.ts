@@ -261,7 +261,18 @@ describe("the visit card", () => {
     const sat = (a: Partial<AppointmentV>) => bag({}, { head: head({ appointments: [visit(a)] }) }).pgV;
     expect(sat({})).toMatchObject({ state: "Proposed", sub: "Proposed, not confirmed yet", box: "pg-vbox is-prop", canConfirm: true, canArrive: false });
     expect(sat({ state: "confirmed", confirm_note: "by text" })).toMatchObject({ state: "Confirmed", sub: "Confirmed: how not noted · “by text”", canConfirm: false, canArrive: true, when: "Thu Dec 10, 11:00 am to 12:00 pm" });
-    expect(sat({ state: "confirmed", arrived_at: "2026-12-10T17:05:00.000Z" })).toMatchObject({ state: "Arrived", arrivedOn: true, arrivedT: "Arrived on site at 11:05 am", canArrive: false, canResched: false });
+    // Carson, 2026-12-16: the Owner is never blocked. An arrived visit still offers Reschedule and Cancel (the server answers with the warning to acknowledge);
+    // anyone else keeps the design's page, which draws none after arrival.
+    expect(sat({ state: "confirmed", arrived_at: "2026-12-10T17:05:00.000Z" })).toMatchObject({ state: "Arrived", arrivedOn: true, arrivedT: "Arrived on site at 11:05 am", canArrive: false, canResched: true, canCancel: true });
+    const arrivedAs = (role: LeadInput["role"]) => bag({ role }, { head: head({ may: { ...NO_MAY, manage: true, bookVisit: true }, appointments: [visit({ state: "confirmed", arrived_at: "2026-12-10T17:05:00.000Z" })] }) }).pgV;
+    expect(arrivedAs("project_manager")).toMatchObject({ canResched: false, canCancel: false });
+    expect(arrivedAs("owner_admin")).toMatchObject({ canResched: true, canCancel: true });
+    // A cancelled visit: Mark arrived is the Owner's (the server warns that it books the visit again); it is drawn only where no visit stands.
+    const goneAs = (role: LeadInput["role"], extra: Partial<AppointmentV>[] = []) =>
+      bag({ role }, { head: head({ may: { ...NO_MAY, manage: true, bookVisit: true }, appointments: [visit({ state: "cancelled", cancel_reason: "Customer asked to wait" }), ...extra.map((e) => visit(e))] }) }).pgV;
+    expect(goneAs("owner_admin")).toMatchObject({ cancelled: true, canArriveCancelled: true });
+    expect(goneAs("project_manager")).toMatchObject({ cancelled: true, canArriveCancelled: false });
+    expect(goneAs("owner_admin", [{ id: "new", rescheduled_from: "a1" }])).toMatchObject({ cancelled: false, canArriveCancelled: false });
     expect(bag({ now: null }, { head: head({ appointments: [visit({ state: "confirmed" })] }) }).pgV.canArrive).toBe(false);
     expect(bag({ now: new Date("2026-12-11T16:00:00Z") }, { head: head({ appointments: [visit({ state: "confirmed" })] }) }).pgV.canArrive).toBe(false);
     const moved = bag({}, { head: head({ appointments: [visit({ id: "old", state: "cancelled", cancel_reason: "moved", starts_at: "2026-12-09T17:00:00.000Z", ends_at: null }), visit({ id: "new", rescheduled_from: "old" })] }) }).pgV;

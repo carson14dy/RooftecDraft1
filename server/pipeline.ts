@@ -210,6 +210,11 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
     const plan = planMove(input, target, reasonKey !== null);
     if ("refused" in plan) throw new HttpError(422, "move_refused", plan.refused.message, { reason: plan.refused.code, ...(plan.refused.stage ? { stage: plan.refused.stage } : {}) });
     for (const w of plan.writes) assertStageWrite(actor, w.stage);
+    // The retire route's rule (server/projects.ts): an executed agreement keeps the job open. Migration 101 refuses it again. It is answered before any
+    // acknowledgement is asked for, so the Owner is never asked to acknowledge a move that then fails.
+    if (plan.retire && (await c.query("select 1 from agreement where project_id = $1 and state = 'executed'", [id])).rowCount) {
+      throw new HttpError(409, "agreement_executed", "This job has an executed agreement, so it cannot be retired. Cancel the agreement first.");
+    }
     // Carson, 2026-12-16: a move of a retired job, to Lost & Dead without a reason, to Follow Up before the closeout, or back over a done or held
     // stage warns and asks for Acknowledge; it never stops the Owner. Nothing is written before the acknowledgement is in.
     const warnings: Warning[] = (plan.warnings ?? []).map(moveWarning);
@@ -229,10 +234,6 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
       if (!done.rowCount) throw new HttpError(409, "stale_revision", "This job changed since you read it; read it again and retry.");
     }
     if (plan.retire) {
-      // The retire route's rule (server/projects.ts): an executed agreement keeps the job open. Migration 101 refuses it again.
-      if ((await c.query("select 1 from agreement where project_id = $1 and state = 'executed'", [id])).rowCount) {
-        throw new HttpError(409, "agreement_executed", "This job has an executed agreement, so it cannot be retired. Cancel the agreement first.");
-      }
       const why = plan.retire === "completed" ? "completed" : reasonKey ?? "other";
       await c.query(
         "update project set status = 'retired', retirement_reason = $1, retired_at = now(), lead_class_reason = coalesce($2, lead_class_reason) where id = $3 and status = 'open'",

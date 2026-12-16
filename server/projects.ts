@@ -826,8 +826,12 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     )).rows[0];
     if (!person) throw new HttpError(409, "no_contact", "This lead has no customer on file to edit. A customer is added by giving a name when the lead is created (New lead, Name); to add one to this lead, create the lead again with the name, phone or email.");
     type Point = { id: string; value: string; normalized: string; revision: number };
-    const pointOf = async (kind: "phone" | "email"): Promise<Point | null> =>
-      (await c.query<Point>("select id, value, normalized, revision from contact_point where contact_id = $1 and kind = $2 order by created_at, id limit 1 for update", [person.id, kind])).rows[0] ?? null;
+    // The point the page shows: the first with a value (the page and every reader skip blank ones). A blank row is reused only when it is the only
+    // row of its kind; otherwise a new value is added as a new point, so an edit never lands on a row the page does not show.
+    const pointOf = async (kind: "phone" | "email"): Promise<Point | null> => {
+      const rows = (await c.query<Point>("select id, value, normalized, revision from contact_point where contact_id = $1 and kind = $2 order by (normalized = ''), created_at, id for update", [person.id, kind])).rows;
+      return rows.find((r) => r.normalized !== "") ?? (rows.length === 1 ? rows[0]! : null);
+    };
     const [phone, email] = [await pointOf("phone"), await pointOf("email")];
     // Every revision is checked before anything is written; a mismatch is the stale answer for that row.
     if (name !== null && revision(b) !== person.revision) return staleOrMissing(c, "contact", person.id);

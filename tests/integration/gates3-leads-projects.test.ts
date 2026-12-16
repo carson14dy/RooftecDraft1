@@ -135,6 +135,27 @@ describe.skipIf(!hasDatabase)("Gates 3 A1: lead and project warnings", () => {
     expect((await read()).points).toHaveLength(1);
   });
 
+  it("with two phones, one cleared: a later edit changes the phone the page shows, not the blank row", async () => {
+    const p = (await post("/api/projects", lead({ contact: { name: "Two Phones", phone: "605-555-0181" } }))).body.project;
+    const read = async () => (await w.request(w.ownerA, "GET", `/api/projects/${p.id}`)).body.contacts[0];
+    const c = await read();
+    await w.pool.query("insert into contact_point (company_id, contact_id, kind, value, normalized) values ($1, $2, 'phone', '605-555-0182', '6055550182')", [w.companyA, c.id]);
+    const first = c.points.find((x: { kind: string }) => x.kind === "phone");
+    // clear the first phone (the one the route finds first when both have a value)
+    const body = { phone: "", phoneRevision: first.revision };
+    const asked = await post(`/api/projects/${p.id}/contact`, body);
+    expect(asked.status).toBe(409);
+    expect((await post(`/api/projects/${p.id}/contact`, { ...body, acknowledge: fingerprints(asked) })).status).toBe(200);
+    const shown = (await read()).points.filter((x: { kind: string }) => x.kind === "phone");
+    expect(shown.map((x: { value: string }) => x.value)).toEqual(["605-555-0182"]);
+    const edit = await post(`/api/projects/${p.id}/contact`, { phone: "605-555-0183", phoneRevision: shown[0].revision });
+    expect(edit.status, JSON.stringify(edit.body)).toBe(200);
+    expect(edit.body.phone).toMatchObject({ id: shown[0].id, value: "605-555-0183" });
+    const rows = (await w.pool.query("select id, normalized from contact_point where contact_id = $1 and kind = 'phone' order by created_at, id", [c.id])).rows;
+    expect(rows.map((r) => r.normalized).sort()).toEqual(["", "6055550183"]);
+    expect((await read()).points.filter((x: { kind: string }) => x.kind === "phone")).toHaveLength(1);
+  });
+
   describe("a cleared phone is no phone: it is never matched, offered or counted", () => {
     const phoneLead = async (phone: string, name: string) => {
       const p = (await post("/api/projects", lead({ contact: { name, phone, consentCall: true, consentText: true } }))).body.project;

@@ -17,7 +17,7 @@ import { Page, PageAfter } from "../../../ui/generated/_pages/Project-Lead";
 import type { Bag } from "../../../ui/runtime";
 import { type Actions, type ContactEditUi, leadBag, NO_UI, type UiState } from "./bag";
 import { useLeadData } from "./data";
-import { confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, type Pop, pointsOf, refillFields, refusalAside, type Sheet, saveSheet, sheetBag, type Stale, staleText } from "./sheets";
+import { cancelledVisit, confFields, consFields, currentVisit, languageFields, leadFromFields, NO_SHEET, type Pop, pointsOf, refillFields, refusalAside, type Sheet, saveSheet, sheetBag, type Stale, staleText } from "./sheets";
 import { t } from "./words";
 import { type Channel, contactProblems, editContact, isStale, markArrived } from "./writes";
 import { StatusLine } from "../../../ui/StatusLine";
@@ -58,6 +58,8 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
   const busy = useRef(false);
   const [vs, setVs] = useState<VisitState>(NO_VISIT);
   const [ce, setCe] = useState<CE>(NO_CE);
+  // Mark arrived on a cancelled visit (the Owner's): the server's warning, with the visit it is for and the fingerprints already acknowledged.
+  const [aw, setAw] = useState<{ visit: "current" | "cancelled"; warnings: WarningView[]; ack: string[] } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const zone = timeZone || "America/Chicago";
   const seeing = viewing === true;
@@ -94,6 +96,30 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
     setVs({ ...NO_VISIT, mode, F: visitFields() });
   }, []);
 
+  /** Mark arrived. A cancelled visit answers 409 acknowledge_required: its warning is shown with an Acknowledge, which sends the same press again. */
+  const arrive = useCallback(
+    async (which: "current" | "cancelled", acknowledge: string[]) => {
+      const h = headRef.current;
+      const v = h && (which === "current" ? currentVisit(h) : cancelledVisit(h));
+      if (!v || busy.current || !online) return;
+      busy.current = true;
+      let r: Awaited<ReturnType<typeof markArrived>>;
+      try {
+        r = await markArrived(fetch, gateRef.current, { id: v.id, revision: v.revision }, acknowledge);
+      } finally {
+        busy.current = false;
+      }
+      if (!r.ok && r.warnings?.length) {
+        setAw({ visit: which, warnings: r.warnings, ack: acknowledge });
+        return;
+      }
+      setAw(null);
+      say(r.ok ? t("Arrival recorded.") : r.message);
+      await fresh();
+    },
+    [online, fresh],
+  );
+
   const waiting = useCallback(() => say(t("This sheet is not built yet. Nothing was changed.")), []);
   const act: Actions = useMemo(
     () => ({
@@ -104,20 +130,8 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
       logCall: openLogCall ? () => openLogCall(jobId, () => void fresh()) : waiting,
       bookVisit: () => openVisit("book"), rescheduleVisit: () => openVisit("resched"), cancelVisit: () => openVisit("cancel"), text: waiting, doNotContact: waiting,
       confirmVisit: () => openSheet("PG-CONF", confFields()),
-      arriveVisit: () => {
-        const h = headRef.current;
-        const v = h && currentVisit(h);
-        if (!v || busy.current || !online) return;
-        busy.current = true;
-        void markArrived(fetch, gateRef.current, { id: v.id, revision: v.revision })
-          .then(async (r) => {
-            say(r.ok ? t("Arrival recorded.") : r.message);
-            await fresh();
-          })
-          .finally(() => {
-            busy.current = false;
-          });
-      },
+      arriveVisit: () => void arrive("current", []),
+      arriveCancelledVisit: () => void arrive("cancelled", []),
       changeLeadFrom: () => openSheet("PG-LF", leadFromFields()),
       changeLanguage: () => openSheet("PG-LANG", languageFields()),
       consent: (ch: Channel) => {
@@ -128,7 +142,7 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
         openSheet("PG-CONS", consFields(h, ch), anchor);
       },
     }),
-    [navigate, reload, waiting, openSheet, openVisit, online, fresh, openLogCall, jobId],
+    [navigate, reload, waiting, openSheet, openVisit, arrive, openLogCall, jobId],
   );
 
   const save = useCallback(async () => {
@@ -160,18 +174,19 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
   }, [sheet, online, zone, closeSheet, fresh, toast]);
 
   // ---- The visit sheets: Save validates, sends the one write, and on a refusal or a 409 keeps the sheet open with the typing.
-  const saveVisitNow = useCallback(async () => {
+  const saveVisitNow = useCallback(async (acknowledge: string[] = []) => {
     const h = headRef.current;
     if (!vs.mode || !h || vs.busy || busy.current || !online) return;
     busy.current = true;
-    setVs((x) => ({ ...x, busy: true, msg: "", E: {} }));
+    setVs((x) => ({ ...x, busy: true, msg: "", E: {}, ...(acknowledge.length ? {} : { warnings: [], ack: [] }) }));
     let r: Awaited<ReturnType<typeof saveVisit>>;
     try {
-      r = await saveVisit(vs, h, fetch, gateRef.current, zone);
+      r = await saveVisit(vs, h, fetch, gateRef.current, zone, acknowledge);
     } finally {
       busy.current = false;
     }
-    if (r.kind === "ok") {
+    if (r.kind === "warnings") setVs((x) => ({ ...x, busy: false, warnings: r.warnings, ack: acknowledge }));
+    else if (r.kind === "ok") {
       closeVisit();
       say(r.done);
       await fresh();
@@ -285,6 +300,13 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, now, online, readAt, ui, act, office, role, timeZone, sheet, head, zone, save, takeLatest, closeSheet, setField, ce]);
 
+  // The design draws no Mark arrived on a cancelled visit, so the Owner's is drawn here, inside that card's own panel (a portal into it, found after each render).
+  const goneOn = (v.pgV as { canArriveCancelled?: boolean } | undefined)?.canArriveCancelled === true;
+  const [goneSlot, setGoneSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setGoneSlot(goneOn ? document.querySelector<HTMLElement>('section[data-s="visit"] .kit-panel') : null);
+  });
+
   // A dialog sheet is modal: Tab stays inside, the page behind is inert, Escape closes it. The consent popover closes on Escape or a press outside.
   const pop = sheet.pop;
   useEffect(() => {
@@ -318,9 +340,11 @@ export function Lead({ office, jobId, userId, role, timeZone, viewing, openLogCa
   return (
     <div data-sh-words style={{ display: "contents" }}>
       <StatusLine text={status} />
+      {aw ? <AcknowledgeWarnings warnings={aw.warnings} busy={false} onAcknowledge={(fp) => void arrive(aw.visit, [...aw.ack, fp])} /> : null}
       {ce.warnings.length ? <AcknowledgeWarnings warnings={ce.warnings} busy={ce.busy} onAcknowledge={(fp) => void saveContact([...ce.ack, fp])} /> : null}
       {Page(v)}
-      {host ? createPortal(<>{PageAfter(v)}{vs.mode ? <VisitDialog s={{ ...vs, mode: vs.mode }} zone={zone} offline={!online} close={closeVisit} set={(k, val) => setVs((x) => ({ ...x, F: { ...x.F, [k]: val }, E: { ...x.E, [k]: undefined }, msg: "" }))} save={() => void saveVisitNow()} reload={() => void takeLatestVisit(false)} keep={() => void takeLatestVisit(true)} /> : null}</>, host) : null}
+      {goneSlot ? createPortal(<button type="button" className="kit-act sv-f" disabled={!online || seeing} onClick={() => void arrive("cancelled", [])}>{t("Mark arrived")}</button>, goneSlot) : null}
+      {host ? createPortal(<>{PageAfter(v)}{vs.mode ? <VisitDialog s={{ ...vs, mode: vs.mode }} zone={zone} offline={!online} close={closeVisit} set={(k, val) => setVs((x) => ({ ...x, F: { ...x.F, [k]: val }, E: { ...x.E, [k]: undefined }, msg: "", warnings: [], ack: [] }))} save={() => void saveVisitNow()} acknowledge={(fp) => void saveVisitNow([...vs.ack, fp])} reload={() => void takeLatestVisit(false)} keep={() => void takeLatestVisit(true)} /> : null}</>, host) : null}
     </div>
   );
 }

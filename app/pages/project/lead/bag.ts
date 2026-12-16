@@ -167,6 +167,8 @@ export interface Actions {
   rescheduleVisit: () => void;
   cancelVisit: () => void;
   arriveVisit: () => void;
+  /** The Owner's Mark arrived on a visit that was cancelled (the server warns, and an Acknowledge books it again). */
+  arriveCancelledVisit: () => void;
   text: () => void;
   changeLeadFrom: () => void;
   changeLanguage: () => void;
@@ -175,7 +177,7 @@ export interface Actions {
 }
 const noop = () => {};
 export const NO_ACTIONS: Actions = {
-  go: noop, retry: noop, toggleMore: noop, menuKey: noop, logCall: noop, bookVisit: noop, confirmVisit: noop, rescheduleVisit: noop, cancelVisit: noop, arriveVisit: noop,
+  go: noop, retry: noop, toggleMore: noop, menuKey: noop, logCall: noop, bookVisit: noop, confirmVisit: noop, rescheduleVisit: noop, cancelVisit: noop, arriveVisit: noop, arriveCancelledVisit: noop,
   text: noop, changeLeadFrom: noop, changeLanguage: noop, consent: noop, doNotContact: noop,
 };
 
@@ -273,8 +275,8 @@ function quiet(): Bag {
     pgLock: false, pgLockT: "", pgLogReady: false, pgLogEmpty: false, pgLogLoading: false, pgLogUnav: false, pgLogAsOf: false, pgLogAsOfText: "", pgRetry: noop, pgLog: [],
     // the visit card
     pgV: { has: false, none: true, cancelled: false, kind: "", when: "", sub: "", who: "", moved: "", movedOn: false, past: "", pastOn: false, state: "", stateCls: "kit-pill is-draft", hasState: false,
-      box: "pg-vbox", arrivedT: "", arrivedOn: false, startHref: "", canConfirm: false, canResched: false, canCancel: false, canArrive: false, canRecord: false, outcome: "", outcomeOn: false, oldT: "", canBook: false },
-    pgVConfirm: noop, pgVResched: noop, pgVCancel: noop, pgVArrive: noop, pgVRecord: noop, pgBook: noop,
+      box: "pg-vbox", arrivedT: "", arrivedOn: false, startHref: "", canConfirm: false, canResched: false, canCancel: false, canArrive: false, canRecord: false, outcome: "", outcomeOn: false, oldT: "", canBook: false, canArriveCancelled: false },
+    pgVConfirm: noop, pgVResched: noop, pgVCancel: noop, pgVArrive: noop, pgVArriveCancelled: noop, pgVRecord: noop, pgBook: noop,
     // customer and consent
     pgCu: { name: "", phone: "", email: "", href: "", link: false, plain: true, canEdit: false, editing: false, readOnly: false, readT: "", own: "", ownOn: false, open: false },
     pgCons: [], pgDnc: false, pgDncT: "", pgCanDnc: false, pgCanLift: false, pgDncGo: noop, pgLiftGo: noop,
@@ -468,6 +470,9 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
   const stateWord = !cur ? "" : arrived ? t("Arrived") : cur.state === "confirmed" ? t("Confirmed") : t("Proposed");
   const today = !!cur && !!i.now && todayIn(i.now, zone) === todayIn(new Date(cur.starts_at), zone);
   const visitOpen = work && may.bookVisit && !!cur && !arrived;
+  // Carson, 2026-12-16: nothing is blocked for the Owner. A visit that arrived can still be moved or cancelled, and a cancelled one can still be marked arrived: the
+  // server answers 409 acknowledge_required and the page shows the warning with its Acknowledge. Others keep the design's controls.
+  const ownerWarns = work && may.bookVisit && owner;
   const noteQuote = cur?.confirm_note ? ` · “${cur.confirm_note}”` : "";
   Object.assign(out, {
     pgV: {
@@ -476,10 +481,10 @@ function loaded(i: LeadInput, h: LeadHead): Bag {
       who: "", moved: from ? tp("Visit moved from {1}", whenOf(from)) : "", movedOn: !!from, past: "", pastOn: false, state: stateWord,
       stateCls: "kit-pill" + (stateWord === t("Confirmed") || stateWord === t("Arrived") ? " is-sent" : " is-draft"), hasState: !!cur,
       box: "pg-vbox" + (stateWord === t("Proposed") ? " is-prop" : ""), arrivedT: arrived, arrivedOn: !!arrived, startHref: projectTabHref("measure", i.jobId),
-      canConfirm: visitOpen && cur!.state === "proposed", canResched: visitOpen, canCancel: visitOpen, canArrive: visitOpen && today && cur!.state === "confirmed", canRecord: false,
-      outcome: "", outcomeOn: false, oldT: gone ? whenOf(gone) : "", canBook: work && may.bookVisit,
+      canConfirm: visitOpen && cur!.state === "proposed", canResched: visitOpen || (ownerWarns && !!cur), canCancel: visitOpen || (ownerWarns && !!cur), canArrive: visitOpen && today && cur!.state === "confirmed", canRecord: false,
+      outcome: "", outcomeOn: false, oldT: gone ? whenOf(gone) : "", canBook: work && may.bookVisit, canArriveCancelled: ownerWarns && !!gone,
     },
-    pgVConfirm: can ? act.confirmVisit : noop, pgVResched: can ? act.rescheduleVisit : noop, pgVCancel: can ? act.cancelVisit : noop, pgVArrive: can ? act.arriveVisit : noop,
+    pgVConfirm: can ? act.confirmVisit : noop, pgVResched: can ? act.rescheduleVisit : noop, pgVCancel: can ? act.cancelVisit : noop, pgVArrive: can ? act.arriveVisit : noop, pgVArriveCancelled: can ? act.arriveCancelledVisit : noop,
     pgBook: can && may.bookVisit ? act.bookVisit : noop,
   });
 

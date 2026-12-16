@@ -1,0 +1,104 @@
+{
+ "synthetic": true,
+ "note": "Synthetic cul-de-sac homes, not real properties: each home through a full roof replacement. Made by scripts/sample-house/culdesac_phases.py with carson14dy/blender-suite (ac02c0b) virtual-homes rigs, used unchanged.",
+ "render": {
+  "longSidePx": 1200,
+  "samples": 128,
+  "device": "OPTIX"
+ },
+ "lots": [
+  {
+   "lot": 1,
+   "beforeColour": "weathered wood",
+   "afterColour": "charcoal",
+   "fixturesShow": "before",
+   "photos": 41,
+   "manifest": "lot-01/manifest.json"
+  },
+  {
+   "lot": 2,
+   "beforeColour": "charcoal",
+   "afterColour": "weathered wood",
+   "fixturesShow": "before",
+   "photos": 49,
+   "manifest": "lot-02/manifest.json"
+  },
+  {
+   "lot": 3,
+   "beforeColour": "weathered wood",
+   "afterColour": "charcoal",
+   "fixturesShow": "after",
+   "photos": 47,
+   "manifest": "lot-03/manifest.json"
+  },
+  {
+   "lot": 4,
+   "beforeColour": "brown",
+   "afterColour": "charcoal",
+   "fixturesShow": "before",
+   "photos": 54,
+   "manifest": "lot-04/manifest.json"
+  },
+  {
+   "lot": 5,
+   "beforeColour": "light gray",
+   "afterColour": "charcoal",
+   "fixturesShow": "before",
+   "photos": 41,
+   "manifest": "lot-05/manifest.json"
+  },
+  {
+   "lot": 6,
+   "beforeColour": "terracotta",
+   "afterColour": "weathered wood",
+   "fixturesShow": "before",
+   "photos": 47,
+   "manifest": "lot-06/manifest.json"
+  },
+  {
+   "lot": 8,
+   "beforeColour": "weathered wood",
+   "afterColour": "brown",
+   "fixturesShow": "before",
+   "photos": 41,
+   "manifest": "lot-08/manifest.json"
+  },
+  {
+   "lot": 9,
+   "beforeColour": "light gray",
+   "afterColour": "weathered wood",
+   "fixturesShow": "before",
+   "photos": 49,
+   "manifest": "lot-09/manifest.json"
+  },
+  {
+   "lot": 10,
+   "beforeColour": "brown",
+   "afterColour": "charcoal",
+   "fixturesShow": "before",
+   "photos": 47,
+   "manifest": "lot-10/manifest.json"
+  },
+  {
+   "lot": 11,
+   "beforeColour": "charcoal",
+   "afterColour": "weathered wood",
+   "fixturesShow": "before",
+   "photos": 54,
+   "manifest": "lot-11/manifest.json"
+  },
+  {
+   "lot": 12,
+   "beforeColour": "weathered wood",
+   "afterColour": "brown",
+   "fixturesShow": "after",
+   "photos": 47,
+   "manifest": "lot-12/manifest.json"
+  }
+ ],
+ "committed": {
+  "longSidePx": 800,
+  "jpegQuality": 70,
+  "note": "downscaled from the rendered size by scripts/sample-house/fit_phase_photos.py"
+ }
+}

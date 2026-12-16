@@ -232,9 +232,11 @@ describe.skipIf(!hasDatabase)("T15: contract money in SQL", () => {
     const s2 = await asOwner((c) => acceptWithSchedule(c, e, versionId, s1, ledgerAmounts, newTotalOf));
     expect(await stateOf(versionId)).toBe("accepted");
 
-    const idx = await one<{ indexdef: string }>("select indexdef from pg_indexes where tablename = 'payment_document' and indexname = 'payment_document_one_invoice_per_agreement'");
-    expect(idx.indexdef).toMatch(/UNIQUE INDEX payment_document_one_invoice_per_agreement .*\(company_id, agreement_id, installment_kind\) WHERE \(kind = 'invoice'/);
-    expect((await w.pool.query("select 1 from pg_indexes where indexname = 'payment_document_one_invoice'")).rowCount).toBe(0);
+    // Gates 2 (migration 353, Carson 2026-12-16): the per-agreement index is a plain index now; the guard still refuses the second invoice until the press is on record.
+    const idx = await one<{ indexdef: string }>("select indexdef from pg_indexes where tablename = 'payment_document' and indexname = 'payment_document_invoice_per_agreement'");
+    expect(idx.indexdef).toMatch(/INDEX payment_document_invoice_per_agreement .*\(company_id, agreement_id, installment_kind\) WHERE \(kind = 'invoice'/);
+    expect(idx.indexdef).not.toMatch(/UNIQUE/);
+    expect((await w.pool.query("select 1 from pg_indexes where indexname in ('payment_document_one_invoice', 'payment_document_one_invoice_per_agreement')")).rowCount).toBe(0);
 
     // a second deposit invoice, on schedule 2: the database refuses it as already invoiced (raw copy of the first invoice's row)
     const dupe = await outcome(async (c) => {

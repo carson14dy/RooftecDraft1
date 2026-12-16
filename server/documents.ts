@@ -261,7 +261,7 @@ function refusalReason(actor: Actor, r: StoredRow): RefusalReason | null {
 }
 
 /** What the file route serves for a row. `ownText`: the app's own text PDF (inline, and its lines are read back); anything else is an attachment. */
-type FileOut =
+export type FileOut =
   | { how: "bytes"; bytes: Buffer; ownText: boolean; name: string; type: string; sha256: string; stored: boolean }
   | { how: "blob"; blobKey: string; byteSize: number; type: string; name: string; sha256: string };
 
@@ -319,9 +319,9 @@ function pagesOf(bytes: Buffer): string[][] {
   return [...raw.matchAll(/stream\n[\s\S]*?\nendstream/g)].map((m) => pdfLines(Buffer.from(m[0], "latin1")).map((l) => l.text));
 }
 
-type Opened = { refused: RefusalReason } | { notFound: true } | { row: StoredRow; file: FileOut };
+export type Opened = { refused: RefusalReason } | { notFound: true } | { row: StoredRow; file: FileOut };
 
-async function openDocument(c: pg.PoolClient, actor: Actor, id: string): Promise<Opened> {
+export async function openDocument(c: pg.PoolClient, actor: Actor, id: string): Promise<Opened> {
   if (!isUuid(id)) return { notFound: true };
   const row = (await storedRows(c, null, null, 1, null, id))[0];
   if (!row) return { notFound: true };

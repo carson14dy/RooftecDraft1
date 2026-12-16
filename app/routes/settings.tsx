@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Link } from "react-router";
 
 import { useViewer } from "../lib/viewer";
+import { PB, bundleAction } from "../paper/project-bundle-live";
 import { SJ } from "../paper/sample-job-live";
 import { LK } from "../paper/sign-in-locks-live";
 import { TF } from "../paper/two-factor-live";
@@ -17,8 +19,20 @@ export function meta() {
   return [{ title: "Settings · Rooftec" }];
 }
 
+// The download pattern of /api/exports: a hidden form posts from the app's own page (the browser names its origin), the answer is an attachment.
+function downloadBundle(scope: string) {
+  const form = document.createElement("form");
+  form.method = "post";
+  form.hidden = true;
+  form.action = bundleAction(scope);
+  document.body.appendChild(form);
+  form.submit();
+  form.remove();
+}
+
 export default function SettingsRoute() {
   const viewer = useViewer();
+  const [scope, setScope] = useState("sample");
   const mayEnroll = viewer.role === "owner_admin" && !viewer.previewing;
   return (
     <>
@@ -33,6 +47,16 @@ export default function SettingsRoute() {
           </p>
           <p data-testid="settings-sample-job" style={{ margin: "16px 24px" }}>
             <Link to="/account/practice-job">{SJ.settingsLink}</Link>
+          </p>
+          <p data-testid="settings-project-bundle" style={{ margin: "16px 24px" }}>
+            {PB.lead}{" "}
+            <select data-testid="project-bundle-scope" aria-label={PB.scopeLabel} value={scope} onChange={(e) => setScope(e.target.value)}>
+              <option value="sample">{PB.sample}</option>
+              <option value="all">{PB.all}</option>
+            </select>{" "}
+            <button type="button" data-testid="project-bundle-download" onClick={() => downloadBundle(scope)}>
+              {PB.button}
+            </button>
           </p>
         </>
       ) : null}

@@ -31,7 +31,7 @@ import { type Handler, idParam } from "../http";
 import { sha256Hex } from "../quote-pdf";
 import { idempotency, printable } from "../quotes";
 import { sampleVisible } from "../sample-scope";
-import { requireAcknowledged } from "../warnings";
+import { acknowledgedOn, requireAcknowledged } from "../warnings";
 import { registerPhoneRoutes } from "./phone";
 import { isCalendarDay, registerWalkListRoutes } from "./walk-list";
 
@@ -158,6 +158,8 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string, hideDnk = f
       observedAt: e.observed_at ? new Date(e.observed_at).toISOString() : null,
     })),
     directions: directionsLinks(b.rows[0].lat, b.rows[0].lng),
+    // Legal 1 part 3: the warnings people acknowledged on this building (a door-knock with no peddler licence on file), with who and when.
+    warnings: await acknowledgedOn(c, { table: "building_index", id: buildingId }, "legal.canvass."),
   };
 }
 
@@ -360,7 +362,14 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
         [buildingId],
       );
       const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile, dnkReason ?? (dnkReasonMissing ? DNK_REASONS[0]!.key : null)); // a missing reason was warned about above
-      if (!check.ok) throw new HttpError(409, check.code, check.message);
+      if (!check.ok && check.code !== "peddler_licence_required") throw new HttpError(409, check.code, check.message);
+      // Carson, 2026-12-16 (legal 1, part 3): no peddler licence on file warns and the door-knock outcome is recorded on Acknowledge. Do not knock
+      // (permanent) is the homeowner's own request and stays refused. The press is the knocker's own: the canvasser is in the values, so another
+      // canvasser without a licence is asked again, and the database guard (migration 370) matches the acknowledgement's author.
+      if (!check.ok) {
+        await requireAcknowledged(c, { table: "building_index", id: buildingId, projectId: null },
+          [{ key: "legal.canvass.peddler_licence", text: check.message, values: { licenceOnFile: false, status, canvasser: a.userId } }], b);
+      }
       // Gates 3: "Not visited" over a recorded door warns and goes through once acknowledged (the subject is the building; the facts are the two statuses).
       const from = cur.rows[0]?.status ?? null;
       if (status === "not_visited" && from !== null && from !== "not_visited") {

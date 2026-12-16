@@ -482,7 +482,7 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
   });
 
   describe("FX15-c: a simulated message is labelled and satisfies no gate", () => {
-    it("FX15-c1, c2: labelled, no link or URI, never issues the version; the next manual signature answers not_delivered", async () => {
+    it("FX15-c1, c2: labelled, no link or URI, never issues the version; the next manual signature still asks for an acknowledgement of not_delivered", async () => {
       const p = await approvedProject(w, false);
       const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
       await erecordsConsent(w, p.owner, p.projectId, "sms");
@@ -504,8 +504,11 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       expect(await linksFor(d!.id)).toBe(0);
       expect((await versionOf(p.versionId)).state).toBe("approved");
       const sig = await recordSignature(w, agreement, p.owner);
+      // Legal 1 part 3 (Carson, 2026-12-16): the missing delivery is a warning to acknowledge, no longer a refusal; the simulated message still satisfies no gate.
       expect(sig.status).toBe(409);
-      expect(sig.body.codes).toEqual(expected("FX15-c2").codes);
+      expect(sig.body.error).toBe("acknowledge_required");
+      // FX15-c2's golden codes stay as they are (the domain check still answers them); the route words each as its warning key.
+      expect(sig.body.warnings.map((x: { key: string }) => x.key)).toEqual((expected("FX15-c2").codes as string[]).map((c) => `legal.signature.${c}`));
     });
 
     it("FX15-c3: a simulated signature never executes: the route answers simulated_only and a raw execute 42501", async () => {

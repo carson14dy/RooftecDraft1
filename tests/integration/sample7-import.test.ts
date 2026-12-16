@@ -83,8 +83,8 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
     writeFileSync(join(house, "renders", "manifest.json"), JSON.stringify({ photos: [{ phase: "after", stage: "finished_cleanup", shot: "front", group: "side:front", description: "d", file: "renders/front.png", captureDay: 2 }] }));
     a = await createWorld({ engineSettings: syntheticFull("import-a") });
     rtA = await runtimeOn(a, { engineSettings: syntheticFull("import-a"), ownerPool: a.pool });
-    // The job's audit lines get numbers well above what a freshly made company holds (a real source database is far past a new install), so the load keeps them.
-    // The case where a number is already taken is its own test, below.
+    // The job's audit lines get numbers well above what a freshly made company holds (a real source database is far past a new install). The load never keeps an audit number, whatever it is;
+    // the cases where numbers overlap the target's are their own tests, below.
     await a.pool.query("select setval('audit_event_id_seq', 1000)");
     expect((await rtA.request(a.ownerA, "POST", "/api/areas", MISSOULA)).status).toBe(201);
     setSampleHouseDir(house);
@@ -224,7 +224,6 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
     expect(await counts(b.pool)).toEqual(before);
     expect(blobFiles(b.blobDir)).toEqual(blobs);
     await guardsBack(b.pool);
-    const seq = (await qb("select last_value::text as v from audit_event_id_seq"))[0].v;
     // A foreign key the bundle breaks is caught at the end, and rolls back all the rest.
     const dir = manifest.projects[0]!.path;
     const broken = variant("fk.zip", (f) => {
@@ -237,7 +236,7 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
     await expect(load(broken)).rejects.toThrow(/points at a row that is not in the bundle or this database/);
     expect(await counts(b.pool)).toEqual(before);
     expect(blobFiles(b.blobDir)).toEqual(blobs);
-    expect((await qb("select last_value::text as v from audit_event_id_seq"))[0].v).toBe(seq);
+    // (A refused load may leave a gap in the audit numbers: the database hands them out as the rows go in, and a rollback does not take them back.)
     await guardsBack(b.pool);
   }, 300_000);
 
@@ -276,17 +275,21 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
     // The area the target had is used, not copied.
     expect(afterLoad.area).toBe(before.area);
     expect((await qb("select count(*)::int as n from project where company_id = $1 and area_id is distinct from $2", [b.companyA, areaOfB]))[0].n).toBe(0);
-    // The audit rows came with their ids, and the import left its own single row.
+    // The audit rows came with everything but their ids (new numbers, in the same order), and the import left its own single row.
     const imports = await qb("select actor_user_id, table_name, record_id, after from audit_event where action = 'import'");
     expect(imports).toHaveLength(1);
     expect(imports[0]).toMatchObject({ actor_user_id: b.ownerA.userId, table_name: "bundle", record_id: manifest.exportId });
     expect(imports[0].after).toMatchObject({ projects: loaded.projects });
     const own = (json(original, `${manifest.projects[0]!.path}/project.json`).audit as Array<{ id: string; table_name: string }>).filter((r) => !["area", "stage_definition", "company_lead_source", "team"].includes(r.table_name));
     expect(own.length).toBeGreaterThan(3);
-    for (const r of own) expect((await qb("select 1 from audit_event where id = $1::bigint and table_name = $2", [r.id, r.table_name])).length).toBe(1);
-    // Audit numbers were kept (they are far above a new company's); the step log's own running number was already in use here, so it was renumbered in order.
-    expect(loaded.renumbered).not.toContain("audit_event.id");
-    expect(loaded.renumbered).toEqual(["project_step_entered.seq"]);
+    const ownFull = (json(original, `${manifest.projects[0]!.path}/project.json`).audit as Array<Record<string, unknown>>).filter((r) => !["area", "stage_definition", "company_lead_source", "team"].includes(String(r.table_name)));
+    const keyOfAudit = (r: Record<string, unknown>) => JSON.stringify([r.at === null || r.at === undefined ? null : new Date(String(r.at)).toISOString(), r.action, r.table_name, r.record_id]);
+    const gotAudit = await qb("select at::text as at, action, table_name, record_id, before, after from audit_event where company_id = $1 and action <> 'import' order by id", [b.companyA]);
+    const gotKeys = new Set(gotAudit.map(keyOfAudit));
+    for (const r of ownFull) expect(gotKeys.has(keyOfAudit(r)), `${r.table_name} ${r.record_id}`).toBe(true);
+    // The bundle's own numbers are never kept: audit ids and every running number are new, in the order they had.
+    expect(loaded.renumbered).toContain("audit_event.id");
+    expect(loaded.renumbered).toContain("project_step_entered.seq");
     // Every stored file is in the target's blob store under the key the row names, with the right SHA-256, under the target company.
     let files = 0;
     for (const t of ["photo", "job_document", "job_model_file", "studio_import"]) {
@@ -375,7 +378,8 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
      *    those tables' rows are compared by name or key only); the exporting Owner's user and membership ids (they become the importing Owner's);
      *  - people: the exporting Owner's name (it becomes the importing Owner's) and the membership list of that person;
      *  - the audit rows about the target's own rows (matched ones), and the one 'import' audit row (it is not in the first bundle's job records at all);
-     *  - project_step_entered.seq: the log's running number was already taken in the target, so the rows were numbered anew in the same order; only the order is compared;
+     *  - audit_event.id, exactly and only: a bundle's audit numbers are never kept (the database gives new ones, in the same order), so the audit rows are compared
+     *    in order without it; and every table's running number (seq): numbered anew in the same order, so only the order is compared;
      *  - data_region.created_at: a region the target already had stays as it was (global rows are never overwritten);
      *  - blob_key (the key the target's store returned, under the target's company);
      *  - the actor names in history (the Owner's) .
@@ -406,7 +410,7 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
       };
       const rec: Record<string, unknown[]> = {};
       for (const [t, rows] of Object.entries(pj.records as Record<string, Array<Record<string, unknown>>>)) {
-        const stepRank = t === "project_step_entered" ? new Map([...rows].map((r) => Number(r.seq)).sort((x, y) => x - y).map((v, i) => [v, i])) : null;
+        const stepRank = rows.length && rows.every((r) => "seq" in r) ? new Map([...rows].map((r) => Number(r.seq)).sort((x, y) => x - y).map((v, i) => [v, i])) : null;
         rec[t] = rows.map((r) => {
           const o = { ...r };
           if (stepRank) o.seq = stepRank.get(Number(r.seq));
@@ -418,7 +422,7 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
         if (nat.has(t)) rec[t]!.sort((x, y) => String((x as Record<string, unknown>)[natKey[t]!]).localeCompare(String((y as Record<string, unknown>)[natKey[t]!])));
       }
       const matched = new Set(Object.keys(natKey));
-      const audit = (pj.audit as Array<Record<string, unknown>>).filter((r) => !matched.has(String(r.table_name)) && r.action !== "import");
+      const audit = (pj.audit as Array<Record<string, unknown>>).filter((r) => !matched.has(String(r.table_name)) && r.action !== "import").map(({ id: _id, ...rest }) => rest);
       const people = (pj.people as Array<{ id: string; name: string; role: string; membershipIds: string[] }>).map((x) => (m.get(x.id) === "OWNER" ? { id: "OWNER", name: "OWNER", role: x.role, membershipIds: ["OWNER_M"] } : x));
       people.sort((x, y) => (x.id < y.id ? -1 : 1));
       return walk({ ...pj, records: rec, audit, people });
@@ -460,7 +464,7 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
       await c.pool.query('insert into auth_user (id, name, email, "emailVerified") values ($1, $2, $3, true)', ["bare-owner", "Bare Owner", "bare@owner.test"]);
       const mem = (await c.pool.query("insert into membership (company_id, user_id, role) values ($1, 'bare-owner', 'owner_admin') returning id", [company])).rows[0].id as string;
       const target = { companyId: company, userId: "bare-owner", membershipId: mem, name: "Bare Owner", email: "bare@owner.test" };
-      // Two audit numbers the bundle also uses are taken here.
+      // Two audit numbers the bundle also uses are taken here (the bundle's numbers are never kept, taken or not).
       const own = (json(original, `${manifest.projects[0]!.path}/project.json`).audit as Array<{ id: string; table_name: string }>).filter((r) => !["area", "stage_definition", "company_lead_source", "team"].includes(r.table_name));
       const taken = own.slice(0, 2).map((r) => r.id);
       for (const id of taken) await c.pool.query("insert into audit_event (id, company_id, action, table_name, record_id) overriding system value values ($1::bigint, $2, 'insert', 'note', 'x')", [id, company]);
@@ -500,6 +504,73 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
       expect((await c.pool.query("select count(*)::int as n from project where company_id = $1", [company])).rows[0].n).toBe(manifest.projects.length);
       for (const r of (await c.pool.query("select blob_key, sha256 from photo where company_id = $1 and blob_key is not null", [company])).rows) expect(sha(readFileSync(join(blobDir, r.blob_key)))).toBe(r.sha256);
       expect((await importBundle(c.pool, zipA, target, { blobs })).alreadyLoaded).toBe(true);
+    } finally {
+      await c.drop();
+      rmSync(blobDir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  it("never keeps the bundle's audit numbers: a target whose own audit numbers run up to just below the bundle's takes the bundle and its own import line", async () => {
+    const c = await freshDatabase();
+    const blobDir = mkdtempSync(join(tmpdir(), "rooftec-import-e-"));
+    const blobs = localDiskStore(blobDir);
+    try {
+      const company = (await c.pool.query("insert into company (name) values ('Overlap Roofing') returning id")).rows[0].id as string;
+      await c.pool.query('insert into auth_user (id, name, email, "emailVerified") values ($1, $2, $3, true)', ["overlap-owner", "Overlap Owner", "overlap@owner.test"]);
+      const mem = (await c.pool.query("insert into membership (company_id, user_id, role) values ($1, 'overlap-owner', 'owner_admin') returning id", [company])).rows[0].id as string;
+      const target = { companyId: company, userId: "overlap-owner", membershipId: mem, name: "Overlap Owner", email: "overlap@owner.test" };
+      // What a bootstrapped database looks like: its own audit rows 1..L (the company's triggers wrote them), the sequence at L. The bundle, from another database, numbers
+      // its audit rows from L + 1 on: none of its numbers is taken here, yet the next number this database hands out is one of them.
+      const last = BigInt((await c.pool.query("select last_value::text as v from audit_event_id_seq")).rows[0].v);
+      const shifted = variant("overlap.zip", (f) => {
+        // The rows about tables the target seeds itself (matched by name, so left out) are numbered far away; the job's own rows run from L + 1 on, in their order.
+        const matchedTables = ["area", "stage_definition", "company_lead_source", "team"];
+        const rows = manifest.projects.flatMap((p) => json(f, `${p.path}/project.json`).audit as Array<{ id: string; table_name: string }>);
+        const byId = new Map(rows.map((r) => [String(r.id), r]));
+        const sorted = [...byId.values()].sort((x, y) => (BigInt(x.id) < BigInt(y.id) ? -1 : BigInt(x.id) > BigInt(y.id) ? 1 : 0));
+        const to = new Map<string, string>();
+        let near = last + 1n;
+        let far = last + 1_000_000n;
+        for (const r of sorted) to.set(String(r.id), (matchedTables.includes(r.table_name) ? far++ : near++).toString());
+        for (const p of manifest.projects) {
+          const pj = json(f, `${p.path}/project.json`);
+          for (const r of pj.audit) r.id = to.get(String(r.id));
+          f[`${p.path}/project.json`] = Buffer.from(JSON.stringify(pj));
+        }
+      });
+      const bundleAudit = manifest.projects.flatMap((p) => json(unzipSync(new Uint8Array(readFileSync(shifted))), `${p.path}/project.json`).audit as Array<Record<string, unknown>>).filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i);
+      expect(bundleAudit.every((r) => BigInt(String(r.id)) > last)).toBe(true);
+      const ownBefore = (await c.pool.query("select count(*)::int as n from audit_event where company_id = $1", [company])).rows[0].n as number;
+      const seqBefore = last.toString();
+
+      const done = await importBundle(c.pool, shifted, target, { blobs });
+      expect(done.alreadyLoaded).toBe(false);
+      // Every audit row of the bundle is here (content, minus the id), the target's own row is untouched, and the import wrote one line of its own.
+      const skipTables = ["area", "stage_definition", "company_lead_source", "team"];
+      const wanted = bundleAudit.filter((r) => !skipTables.includes(String(r.table_name)));
+      expect(wanted.length).toBeGreaterThan(3);
+      const key = (r: Record<string, unknown>) => JSON.stringify([r.at === null || r.at === undefined ? null : new Date(String(r.at)).toISOString(), r.action, r.table_name, r.record_id]);
+      const all = (await c.pool.query("select id::text as id, at::text as at, action, table_name, record_id from audit_event where company_id = $1 and action <> 'import' order by audit_event.id", [company])).rows;
+      // The target's own rows (numbers up to L) stay as they were; everything after is the bundle's.
+      expect(all.filter((r) => BigInt(r.id) <= last).length).toBe(ownBefore);
+      const got = all.filter((r) => BigInt(r.id) > last);
+      const gotKeys = new Set(got.map(key));
+      for (const r of wanted) expect(gotKeys.has(key(r)), `${r.table_name} ${r.record_id}`).toBe(true);
+      expect(got.filter((r) => !skipTables.includes(r.table_name)).length).toBe(wanted.length);
+      expect((await c.pool.query("select count(*)::int as n from audit_event where company_id = $1 and action = 'import'", [company])).rows[0].n).toBe(1);
+      expect((await c.pool.query("select count(*)::int as n from audit_event where company_id = $1", [company])).rows[0].n).toBeGreaterThanOrEqual(ownBefore + wanted.length + 1);
+      // The numbers are new and in the bundle's order.
+      for (const r of got.filter((x) => !skipTables.includes(x.table_name))) expect(BigInt(r.id)).toBeGreaterThan(BigInt(seqBefore));
+      const order = wanted.sort((x, y) => Number(BigInt(String(x.id)) - BigInt(String(y.id)))).map((r) => `${r.table_name}:${r.record_id}`);
+      const gotOrder = got.filter((r) => !skipTables.includes(r.table_name)).map((r) => `${r.table_name}:${r.record_id}`);
+      expect(gotOrder).toEqual(order);
+      // Run again: already loaded, nothing changed.
+      const auditBefore = (await c.pool.query("select count(*)::int as n from audit_event")).rows[0].n as number;
+      const again = await importBundle(c.pool, shifted, target, { blobs });
+      expect(again.alreadyLoaded).toBe(true);
+      expect(summaryLines(again)).toEqual(["Already loaded: nothing changed."]);
+      expect((await c.pool.query("select count(*)::int as n from audit_event")).rows[0].n).toBe(auditBefore);
+      await guardsBack(c.pool);
     } finally {
       await c.drop();
       rmSync(blobDir, { recursive: true, force: true });

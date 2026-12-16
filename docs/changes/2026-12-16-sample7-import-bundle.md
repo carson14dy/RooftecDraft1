@@ -9,7 +9,7 @@ Branch `claude/sample7-import-bundle`. Brief: `docs/briefs/sample7-export-bundle
 **Order of work.** It streams the zip into a temporary folder, then checks the format (`rooftec-bundle/1`), the database version and every file's SHA-256. Only then does it load. Any refusal is in plain words, before anything is written.
 
 **What it loads.** The rows go into the person's company, which must hold no jobs other than the bundle's.
-- Ids, times and the audit history are kept.
+- Ids and times are kept. The audit history is kept with new audit numbers in the original order; the step log's sequence numbers are renumbered the same way.
 - The source company's id becomes the target's.
 - Rows that bootstrap already made (area, stages, lead sources, team) are matched by name.
 - The exporting Owner becomes the importing person.
@@ -40,4 +40,17 @@ Branch `claude/sample7-import-bundle`. Brief: `docs/briefs/sample7-export-bundle
 
 ### Checks
 
-Filled in from the pull request's run.
+- **Typecheck and unit tests:** typecheck passed; `npm test` passed (381 files).
+- **Bundle import unit tests** (`tests/unit/bundle-import.test.ts`): 27 of 27.
+- **Database tests** (`sample7-import.test.ts` and `sample7-bundle.test.ts`): 24 of 24 on local PostgreSQL 16. They cover:
+  - every refusal, with nothing written;
+  - rollback after a forced failure, with no trigger or key left altered;
+  - a re-run that changes nothing;
+  - a target whose own audit numbers overlap the bundle's;
+  - round trips of the sample jobs and of two real jobs, including the job counter.
+- **Real CLI run:**
+  - Export the sample from one database, then import it into a freshly migrated and bootstrapped one. Result: "Loaded 8 projects (P-90001 … P-90008): 1243 rows, 126 stored files, 5 binary cells."
+  - A second run: "Already loaded: nothing changed."
+  - The first run had found the audit-number clash that is now fixed.
+- **Review:** 2 blockers (a key taken from the JSON; secret columns supplied by the bundle) and 4 should-fixes. All are closed on re-check. The NITs left are listed in the task record.
+- CI on the pull request is the evidence of record.

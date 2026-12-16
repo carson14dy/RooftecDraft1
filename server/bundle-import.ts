@@ -435,7 +435,7 @@ export function summaryLines(s: ImportSummary): string[] {
   const lines = [`Loaded ${s.projects.length} project${s.projects.length === 1 ? "" : "s"} (${s.projects.join(", ")}): ${s.rowTotal} rows, ${s.files} stored files, ${s.binaryCells} binary cells.`];
   lines.push(`Rows by table: ${Object.entries(s.rows).sort().map(([t, n]) => `${t} ${n}`).join(", ")}`);
   if (s.skippedAudit) lines.push(`Audit rows left out: ${s.skippedAudit} (they describe rows this company already had; those keep their own history).`);
-  if (s.renumbered.length) lines.push(`Renumbered, order kept (their numbers were already taken here): ${s.renumbered.join(", ")}.`);
+  if (s.renumbered.length) lines.push(`Renumbered, order kept (the bundle's own numbers are never kept): ${s.renumbered.join(", ")}.`);
   for (const d of s.deadLinks) lines.push(`Dead link: ${d}`);
   for (const f of s.unrestoredFiles) lines.push(`File not in the bundle: ${f}`);
   if (s.leftOut.length) lines.push(`Left out of the bundle by the export: ${s.leftOut.join("; ")}`);
@@ -775,14 +775,12 @@ async function prepare(
     const present = new Set<string>();
     for (const r of rows) for (const k of Object.keys(r)) present.add(k);
 
-    // Identity numbers (seq, audit ids) the bundle brings: kept unless one is already taken here, then all of this table's are made new, in order.
+    // Identity numbers (seq) the bundle brings are never kept: the database gives new ones, in the order the bundle's numbers had. A kept number could
+    // meet one this database hands out later (the sequence is only moved past what came in at the very end), and a number only orders rows.
     const identity = insertable.filter((c) => c.identity && present.has(c.name));
-    let renumber = false;
-    for (const c of identity) {
-      const vals = rows.map((r) => r[c.name]).filter((v) => v !== null && v !== undefined).map((v) => String(wholeNumber(v, `${table}.${c.name}`)));
-      if (vals.length && (await client.query(`select 1 from ${q(table)} where ${q(c.name)}::text = any($1::text[]) limit 1`, [vals])).rows.length) renumber = true;
-    }
+    const renumber = identity.length > 0;
     if (renumber) {
+      for (const c of identity) for (const r of rows) if (r[c.name] !== null && r[c.name] !== undefined) wholeNumber(r[c.name], `${table}.${c.name}`);
       summary.renumbered.push(`${table}.${identity.map((c) => c.name).join(", ")}`);
       // New numbers are given in insert order, so the rows go in in the order of the numbers they had.
       const first = identity[0]!.name;
@@ -824,7 +822,8 @@ async function prepare(
     if (renumber) plan.renumber.add(table);
   }
 
-  // The audit rows the job's records carry, as they were (the ids too, unless taken), minus those about rows the target already had.
+  // The audit rows the job's records carry, as they were (everything but the id: the database gives new ids, in the order the bundle's ids had),
+  // minus those about rows the target already had.
   const auditCols = catalog.get("audit_event")!;
   const skipped = (a: Row) => matched.get(String(a.table_name))?.has(String(a.record_id)) === true;
   const auditNo = (a: Row): bigint => wholeNumber(a.id, "audit_event.id");
@@ -833,21 +832,17 @@ async function prepare(
   if (auditRows.length) {
     const allowed = new Set(auditCols.filter((c) => !c.generated).map((c) => c.name));
     for (const a of auditRows) for (const k of Object.keys(a)) if (!allowed.has(k)) throw new BundleRefusal(refuseNames(`the column audit_event.${k}`));
-    const ids = auditRows.map((a) => String(a.id));
-    const taken = (await client.query("select 1 from audit_event where id::text = any($1::text[]) limit 1", [ids])).rows.length > 0;
-    if (taken) summary.renumbered.push("audit_event.id");
+    summary.renumbered.push("audit_event.id");
     const names = ["company_id", "at", "actor_user_id", "action", "table_name", "record_id", "before", "after"];
-    const use = taken ? names : ["id", ...names];
     plan.tables.set(
       "audit_event",
       auditRows.map((a) => {
         const row: Row = { company_id: target.companyId };
-        for (const k of use) if (k !== "company_id" && k in a) row[k] = remapDeep(a[k], remap);
-        if (!taken) row.id = a.id;
+        for (const k of names) if (k !== "company_id" && k in a) row[k] = remapDeep(a[k], remap);
         return row;
       }),
     );
-    plan.cols.set("audit_event", use.filter((k) => k === "company_id" || k === "id" || auditRows.some((a) => k in a)));
+    plan.cols.set("audit_event", names.filter((k) => k === "company_id" || auditRows.some((a) => k in a)));
   }
   return plan;
 }

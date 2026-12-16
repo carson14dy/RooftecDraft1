@@ -38,4 +38,24 @@
 
 ## Part 2: import
 
-Recorded in its own pull request.
+- **Files:**
+  - `server/bundle-import.ts` (new).
+  - `server/app.ts` and `server/cli.js`: `import-bundle`.
+  - `server/bundle-export.ts`: the README's loading steps, with `NEVER_TABLE` and `CHILDREN` exported.
+  - `db/migrations/375_bundle_import_audit.sql`: the `import` audit action.
+  - Tests: `tests/unit/bundle-import.test.ts`, `tests/integration/sample7-import.test.ts`, and `tests/unit/no-trigger-bypass.test.ts` (its one named exception).
+- **Agents:**
+  - an import spike by the coordinator (it proved the trigger and deferred-key load on job P-90004);
+  - a builder;
+  - a reviewer: 2 blockers and 4 should-fixes, all closed;
+  - two fixer rounds: the review findings, then the audit-number clash found by a real CLI run;
+  - two advisor gates: the plan gate, and the reconcile on triggers.
+- **Checks:** see `docs/changes/2026-12-16-sample7-import-bundle.md`.
+- **NITs left:**
+  - "Already loaded" is decided by project ids alone.
+  - A bundle person who is a user in another company gets a revoked membership row.
+  - The unzip cap is a disk ceiling (4 GB), not a ratio limit.
+- **Open for Carson:**
+  - the T12 exception;
+  - how people map: the exporting Owner becomes the importing person, and everyone else becomes a name-only, revoked member who cannot sign in.
+- **Wall clock, provider wait, user wait, cost:** not measured.

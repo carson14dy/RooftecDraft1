@@ -22,8 +22,8 @@ import random
 import sys
 import time
 
+import bpy  # first: with the bpy module (pip install bpy), bmesh and mathutils exist only after bpy is imported
 import bmesh
-import bpy
 from mathutils import Matrix, Vector, noise
 
 FT = 0.3048

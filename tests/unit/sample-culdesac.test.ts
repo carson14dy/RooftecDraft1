@@ -45,7 +45,7 @@ describe("addresses, stages and people", () => {
   it("gives every lot a stage, lot 7 the main job", () => {
     expect(Object.keys(LOT_STAGES)).toHaveLength(12);
     expect(LOT_STAGES[7]).toBe("main_job");
-    expect(LOT_STAGES[6]).toBe("inspected");
+    expect(LOT_STAGES[6]).toBe("quoted");
   });
   it("keeps every person fictional: 406-555-01xx, @example.com, unique per lot, none at the main job's 0142 and 0143", () => {
     const seen = new Set<string>();

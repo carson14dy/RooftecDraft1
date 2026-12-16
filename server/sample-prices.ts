@@ -104,6 +104,12 @@ export const samplePriceEventKey = (line: RecipeLineKey) => `sample-price-v1-${l
  * carries a fixed idempotency key, so a second call replays the first and writes nothing. Returns the product ids by line.
  */
 export async function ensureSamplePriceBook(request: Requester): Promise<Record<RecipeLineKey, string>> {
+  return (await ensureSamplePriceBookResult(request)).ids;
+}
+
+/** The same, and how many products and prices were newly made (a replay answers 200 and counts nothing), so Add can say "present" on a second run. */
+export async function ensureSamplePriceBookResult(request: Requester): Promise<{ ids: Record<RecipeLineKey, string>; created: number }> {
+  let created = 0;
   const headers = { "x-rooftec-sample": "add" };
   const ids: Partial<Record<RecipeLineKey, string>> = {};
   for (const line of DURATION_RECIPE.lines) {
@@ -122,10 +128,12 @@ export async function ensureSamplePriceBook(request: Requester): Promise<Record<
       headers,
     );
     if (made.status !== 201 && made.status !== 200) throw new Error(`sample price book: ${line.key}: ${made.status} ${JSON.stringify(made.body)}`);
+    if (made.status === 201) created++;
     const id = (made.body as { id: string }).id;
     const priced = await request("POST", `/api/pricebook/products/${id}/prices`, { key: samplePriceEventKey(line.key), price: p.price, source: SAMPLE_PRICE_SOURCE }, headers);
     if (priced.status !== 201 && priced.status !== 200) throw new Error(`sample price book: ${line.key} price: ${priced.status} ${JSON.stringify(priced.body)}`);
+    if (priced.status === 201) created++;
     ids[line.key] = id;
   }
-  return ids as Record<RecipeLineKey, string>;
+  return { ids: ids as Record<RecipeLineKey, string>, created };
 }

@@ -1,0 +1,72 @@
+{
+  "format": "rooftec-studio-project",
+  "version": 1,
+  "name": "Synthetic cul-de-sac home, lot 9 (ranch), not a real property",
+  "savedAt": "2026-12-15T12:00:00.000Z",
+  "measured": {
+    "areaSqft": 2494.33,
+    "squares": 24.94,
+    "eaveFt": 132.0,
+    "rakeFt": 93.91,
+    "ridgeFt": 92.0,
+    "hipFt": 0,
+    "valleyFt": 39.0,
+    "category": "asphalt"
+  },
+  "waste": {
+    "pct": 10,
+    "source": "suggested"
+  },
+  "house": {
+    "source": "glb",
+    "fileName": "house.glb",
+    "units": "m"
+  },
+  "measure": {
+    "id": "synthetic-missoula-culdesac-lot-09",
+    "tier": "synthetic model",
+    "version": 1,
+    "gauges": {
+      "main-front": 6,
+      "main-back": 6,
+      "garage-left": 6,
+      "garage-right": 6
+    }
+  },
+  "job": {
+    "location": null,
+    "lat": null,
+    "lon": null,
+    "tz": "America/Denver"
+  },
+  "sample": {
+    "synthetic": true,
+    "note": "Synthetic sample house, not a real property. Every number is measured from the model built by scripts/sample-house/culdesac.py.",
+    "planes": [
+      {
+        "id": "main-front",
+        "name": "Main roof, front",
+        "pitchIn12": 6.0,
+        "areaSqft": 767.53
+      },
+      {
+        "id": "main-back",
+        "name": "Main roof, back",
+        "pitchIn12": 6.0,
+        "areaSqft": 956.48
+      },
+      {
+        "id": "garage-left",
+        "name": "Garage roof, left",
+        "pitchIn12": 6.0,
+        "areaSqft": 385.16
+      },
+      {
+        "id": "garage-right",
+        "name": "Garage roof, right",
+        "pitchIn12": 6.0,
+        "areaSqft": 385.16
+      }
+    ]
+  }
+}

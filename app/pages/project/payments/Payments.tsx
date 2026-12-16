@@ -49,7 +49,7 @@ const ReasonSheet = lazy(() =>
 /** The heading each sheet puts focus on when it opens. */
 const FOCUS: Record<string, string> = { ret: "kit-sheet-k-h", sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h", fol: "pg-63-h", ref: "pg-64-h", wd: "kit-sheet-s-h" };
 
-export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
+export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag; toast?: { show: (text: string, undo?: (() => void) | null) => void }; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload } = usePaymentsData(jobId, role);
@@ -89,7 +89,8 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean> } | null>(null);
   // Who this page handed since the deliveries were last read (until the new read replaces that one): a second click cannot hand the paper to the same person before the read catches up.
   const justHanded = useRef<{ at: unknown; ids: Set<string> } | null>(null);
-  const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
+  // The office popup manager's toast (app/routes/project-*.tsx passes it beside the frame bag, from useOffice()).
+  const toastOf = toast;
   const toastRef = useRef(toastOf);
   toastRef.current = toastOf;
   const say = useCallback((text: string) => toastRef.current?.show(text, null), []);

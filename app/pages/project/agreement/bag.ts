@@ -190,7 +190,7 @@ function loaded(i: AgreementInput, head: Exclude<PageData["head"], string>, page
     kitFrTabsList: JOB_TABS.filter(([k]) => mayOpen(k)).map(([k, label]) => frameTab({ id: k, label, href: projectTabHref(k, jobId) }, "agreement", [])),
     ...(o ? {} : { kitFrTrack: [], kitFrStepName: "" }),
   };
-  const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, ...repinKeys(head.jobNumber, typeof page === "string" ? null : page.rulesPack.version, typeof page === "string" ? null : { zone: page.agreement?.timeZone ?? page.company.timeZone, quoteNumber: page.eligibleVersions.at(-1)?.number ?? null, notSet: page.company.notSet }) };
+  const common: Bag = { ...frameBag, shPageOk: true, kitFrFull: true, ...repinKeys(head.jobNumber, typeof page === "string" ? null : page.rulesPack.version, typeof page === "string" ? null : { zone: page.agreement?.timeZone ?? i.timeZone ?? page.company.timeZone, quoteNumber: page.eligibleVersions.at(-1)?.number ?? null, notSet: page.company.notSet }) };
   // The agreement page is still being read: the frame and nothing under it (unknown is not "no agreement").
   if (page === "loading" || typeof page === "string") return common;
   return { ...common, ...body(i, page, head) };
@@ -381,7 +381,7 @@ function body(i: AgreementInput, page: AgreementPage, head: Exclude<PageData["he
   // The executed job's cards (./executed.ts).
   const cx = {
     jobId: i.jobId, jobNumber: head.jobNumber, page, a: a ?? null, st, manage, gc, ui, act, busy, online,
-    mayRetire: i.data.levels?.pipeline === "full", retired: head.status === "retired",
+    mayRetire: i.data.levels?.pipeline === "full", retired: head.status === "retired", jobZone: i.timeZone,
   };
 
   return {

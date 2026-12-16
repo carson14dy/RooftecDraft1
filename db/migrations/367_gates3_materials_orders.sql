@@ -164,7 +164,11 @@ begin
   -- Menards East (store 3192, with or without spaces or leading zeros) is normally not used for orders (MAT-4, A3): acknowledged, it is kept.
   if new.store_ref is not null and ltrim(trim(new.store_ref), '0') = '3192'
      and (tg_op = 'INSERT' or new.store_ref is distinct from old.store_ref)
-     and not warning_acknowledged('supplier', case when tg_op = 'INSERT' then new.idempotency_key else new.id::text end, 'materials.store_3192') then
+     -- A new supplier's press is recorded under sha256 hex of its idempotency key (keySubjectId, server/warnings.ts): a key may be 8 to 200
+     -- characters and warning_ack.subject_id holds at most 80 (341). An update reads the supplier's id.
+     and not warning_acknowledged('supplier',
+           case when tg_op = 'INSERT' then encode(sha256(convert_to(new.idempotency_key, 'UTF8')), 'hex') else new.id::text end,
+           'materials.store_3192') then
     raise exception 'store 3192 is not used for orders' using errcode = 'check_violation';
   end if;
   return new;

@@ -329,6 +329,31 @@ describe("the Order card", () => {
     expect(bagOf(data(body([pick]), { schedule: sched(entry()) })).pgFind).not.toContain("store not named");
   });
 
+  it("says no delivery day is recorded for a delivery on an order made as pick-up and changed to delivery, and only for that", () => {
+    const NOTE = "This order was made as pick-up, so this delivery is not recorded as a lien delivery day.";
+    const changed = boughtJob(false, { fulfilment: "pickup", effectiveFulfilment: "delivery" });
+    const b = bagOf(data(body([changed]), { schedule: sched(entry()) }));
+    expect(b).toMatchObject({ pgDelOn: true, pgDelNote: NOTE });
+    expect((b.pgTl as Array<{ t: string }>).filter((x) => x.t.includes(NOTE)).map((x) => x.t).sort()).toEqual(["Test cap: 4 delivered · " + NOTE, "Test shingle: 15 delivered · " + NOTE]);
+    const open = bagOf(data(body([changed]), { schedule: sched(entry()) }), { ui: { ...NO_UI, line: id(1) } });
+    expect((open.pgLnHist as Array<{ t: string }>).some((x) => x.t.includes(NOTE))).toBe(true);
+    // a plain delivery order, a pick-up order and one changed the other way (the stored receipt says picked up) say nothing of the kind
+    for (const o of [boughtJob(false, { fulfilment: "delivery" }), boughtJob(false, { fulfilment: "pickup" }), boughtJob(false, { fulfilment: "delivery", effectiveFulfilment: "pickup" })]) {
+      const r = bagOf(data(body([o]), { schedule: sched(entry()) }));
+      expect(text(r)).not.toContain(NOTE);
+    }
+  });
+
+  it("reads the units a return may take from the recorded counts, not the server's figure held at the ordered units", () => {
+    // 12 recorded delivered against 10 ordered (acknowledged): the server holds `fulfilled` at 10, the recorded counts say 12.
+    const l = line(1, "Test shingle", 10, [ev(id(1), "purchase", 10)]);
+    const over: LineView = { ...l, fulfilment: { known: true, value: { ordered: "10", delivered: "12", deliveredWrong: "0", shorted: "0", cancelled: "0", substitutionAccepted: "0", substitutionRefused: "0", returned: "0", reordered: "0", fulfilled: "10", pendingSubstitution: "0", outstanding: "0", reorderable: "0" } } };
+    const m = modelOf(body([order(10, "execution_draft", [over], { fulfilment: "pickup" })]));
+    expect(m.rows[0]!.figs!.returnable).toBe(12n);
+    const back = { ...over, fulfilment: { known: true as const, value: { ...(over.fulfilment as { value: Figures }).value, returned: "5" } } };
+    expect(modelOf(body([order(10, "execution_draft", [back], { fulfilment: "pickup" })])).rows[0]!.figs!.returnable).toBe(7n);
+  });
+
   it("reads the server's effective supplier id and mode, and the full supplier record only when it came with the order", () => {
     const own = boughtJob(false, { fulfilment: "pickup", supplierId: null });
     expect(bagOf(data(body([own]))).pgFulWord).toBe("Pickup");

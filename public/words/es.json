@@ -4972,6 +4972,7 @@
  "app.rail-your-notes-and-tasks-could-not-be-refreshed": "No se pudieron actualizar sus notas y tareas. Lo que se muestra puede estar desactualizado.",
  "app.rail-your-notes-and-tasks-could-not-be-read": "No se pudieron leer sus notas y tareas. Revise la conexión e intente de nuevo.",
  "app.move-delivery": "Mover la entrega",
+ "app.this-order-was-made-as-pick-up-so-this-delivery-is-not-recorded-as-a-lien-delivery-day": "Este pedido se hizo para recoger, así que esta entrega no se registra como día de entrega para el gravamen.",
  "app.no-delivery-day-is-saved-for-this-order": "No hay día de entrega guardado para este pedido.",
  "app.enter-waste-in-measure": "Anotar el desperdicio en Medidas",
  "app.use-a-point-for-cents-like-9-400-00": "Use un punto para los centavos, como 9,400.00.",

@@ -51,7 +51,7 @@ import { notify, recipientsOf } from "./notifications";
 import { pickListFromLines, renderPickListPdf } from "./pick-list";
 import { sha256Hex } from "./quote-pdf";
 import { idempotency, lockedVersion } from "./quotes";
-import { requireAcknowledged, type Warning as AckWarning } from "./warnings";
+import { keySubjectId, requireAcknowledged, type Warning as AckWarning } from "./warnings";
 
 /**
  * Materials (T15, C.7, CG6, CG7, CG14; FX06, FX08). The execution draft order is written inside the agreement's execute
@@ -910,7 +910,10 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       // Read under the order's lock (a settings change commits before or after this event, never between): the value the event is stored with.
       const effective = (await c.query<{ fulfilment: string }>("select fulfilment from material_order_effective(app_company_id(), $1)", [line.order_id])).rows[0]!.fulfilment;
       // Gates 3: an order made as pick-up or delivery whose choice was changed (acknowledged) follows the choice as it stands, as an undecided one always has.
-      if (line.fulfilment === "undecided" || effective !== line.fulfilment) receivedAs = effective === "delivery" ? "delivered_to_site" : effective === "pickup" ? "picked_up" : null;
+      // The lien day follows the order's own column (030's day trigger: a pick-up order never writes one), so a delivery chosen over an order made as
+      // pick-up is stored with no stated receipt: "delivered_to_site" there would claim a day the database does not write. The Materials screen says so.
+      if (line.fulfilment === "undecided") receivedAs = effective === "delivery" ? "delivered_to_site" : effective === "pickup" ? "picked_up" : null;
+      else if (effective !== line.fulfilment) receivedAs = effective === "pickup" ? "picked_up" : null;
     }
     if (kind === "purchase") await requireOrderOpen(c, orderGate, line.project_id);
     // A delivery or a purchase over a day the agreement was not open is refused (the same dates the database checks).
@@ -1398,7 +1401,7 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
       if (prior.rows[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", KEY_REUSED);
       return { status: 200, body: { supplier: supplierView(prior.rows[0]), replayed: true } };
     }
-    await requireAcknowledged(c, { table: "supplier", id: key, projectId: null }, store3192(fields.storeRef), b);
+    await requireAcknowledged(c, { table: "supplier", id: keySubjectId(key), projectId: null }, store3192(fields.storeRef), b);
     const { rows } = await c.query<SupplierRow>(
       `insert into supplier (company_id, name, kind, store_ref, phone, email, address_line, note, active, idempotency_key, request_sha256)
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)

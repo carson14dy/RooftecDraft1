@@ -9,7 +9,7 @@ import {
 } from "./actions";
 import type { Model, Row } from "./bag";
 import { invoicesOf } from "./costs";
-import type { Figures, MaterialsBody, OrderView, ScheduleEntry } from "./data";
+import { returnableOf, type Figures, type MaterialsBody, type OrderView, type ScheduleEntry } from "./data";
 import { dayProblem, recRows } from "./sheets";
 import type { FileSlot, Quick, UiState } from "./ui";
 import { t, tp } from "./words";
@@ -212,7 +212,7 @@ async function saveAct(env: SaveEnv): Promise<Outcome> {
   if ("err" in doc) return { done: false, msg: doc.err };
   // A return with no document is a warning from the server (Gates 3): acknowledged, it is recorded without one.
   const note = mode === "wrong" ? [ui.f.what, typed].filter(Boolean).join(" · ") : typed;
-  const room = (f: Figures) => (mode === "refuse" ? f.pendingSubstitution : mode === "return" ? f.fulfilled : f.outstanding);
+  const room = (f: Figures) => (mode === "refuse" ? f.pendingSubstitution : mode === "return" ? returnableOf(f).toString() : f.outstanding);
   const r = await eventsOver(env, row, count, KIND[mode], room, { note: note || null, doc: doc.id });
   if (!r.ok) return { done: false, msg: r.text, stale: r.stale, reload: r.landed > 0 };
   return { done: true, notice: mode === "return" ? tp("{1} returned on {2}.", count.toString(), row.label) : mode === "wrong" ? tp("{1} delivered wrong on {2}. The line stays open.", count.toString(), row.label) : mode === "short" ? tp("{1} marked short on {2}.", count.toString(), row.label) : mode === "cancel" ? tp("{1} cancelled by the store on {2}.", count.toString(), row.label) : tp("Substitution refused on {1}.", row.label) };

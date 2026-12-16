@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { agreementOf, backdateExecution } from "./agreement-helpers";
@@ -193,6 +195,16 @@ describe.skipIf(!hasDatabase)("Gates 3: materials warnings", () => {
     expect(gc.body.supplier.name).toBe("Synthetic GC East");
   });
 
+  it("store 3192 on a new supplier with a 150-character key: acknowledged under the key's sha256 (warning_ack.subject_id holds 80), kept by the trigger twin", async () => {
+    const longKey = "s".repeat(150);
+    const made = await warned(w.ownerA, "/suppliers", { idempotencyKey: longKey, name: "Synthetic Long Key East", kind: "menards", storeRef: "3192" }, ["materials.store_3192"]);
+    expect(made.body.supplier.storeRef).toBe("3192");
+    expect(await acks("supplier", createHash("sha256").update(longKey).digest("hex"))).toEqual(["materials.store_3192"]);
+    // the same request sent again is the same supplier
+    const again = await post(w.ownerA, "/suppliers", { idempotencyKey: longKey, name: "Synthetic Long Key East", kind: "menards", storeRef: "3192" });
+    expect([again.status, again.body.replayed]).toEqual([200, true]);
+  });
+
   it("a second order for one change order, and an order of nothing, warn and are made empty or second", async () => {
     const draftOrder = await draft(a);
     expect(draftOrder).toBeDefined();
@@ -243,7 +255,7 @@ describe.skipIf(!hasDatabase)("Gates 3: materials warnings", () => {
     expect((await send(w.ownerA, re1.body.order.lines[0].id, "delivered", 1)).status).toBe(201);
     expect(await recvAs(re1.body.order.lines[0].id)).toBe("picked_up");
     expect(await days()).toBe(0);
-    // made as pick-up, changed to delivery: the event says it was delivered to the site, and the order's own column (pick-up) still writes no day: open item
+    // made as pick-up, changed to delivery: the order's own column (pick-up) writes no lien day, so the event states no receipt (null), never delivered_to_site
     const set2 = await post(w.ownerA, `/material-orders/${order.id}/settings`, { idempotencyKey: key("set"), fulfilment: "pickup", expectedSettingId: set1.body.order.settingId });
     expect(set2.status, JSON.stringify(set2.body)).toBe(201);
     expect((await send(w.ownerA, lines[1].id, "shorted", 1)).status).toBe(201);
@@ -252,7 +264,7 @@ describe.skipIf(!hasDatabase)("Gates 3: materials warnings", () => {
     expect(re2.body.order.fulfilment).toBe("pickup");
     await warned(w.ownerA, `/material-orders/${re2.body.order.id}/settings`, { idempotencyKey: key("set"), fulfilment: "delivery", expectedSettingId: re2.body.order.settingId }, ["materials.fulfilment_decided"]);
     expect((await send(w.ownerA, re2.body.order.lines[0].id, "delivered", 1)).status).toBe(201);
-    expect(await recvAs(re2.body.order.lines[0].id)).toBe("delivered_to_site");
+    expect(await recvAs(re2.body.order.lines[0].id)).toBeNull();
     expect(await days()).toBe(0);
   });
 });

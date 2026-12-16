@@ -1,4 +1,4 @@
-import { formatJobNumber, isOwnJob, mayReadJobAmounts, deriveStep, planMove, STEP_GROUPS, STEPS, type Step } from "@rooftec/domain";
+import { formatJobNumber, isOwnJob, mayReadJobAmounts, deriveStep, planMove, RETIREMENT_REASONS, STEP_GROUPS, STEP_LABELS, STEPS, type MoveWarning, type Step } from "@rooftec/domain";
 import { type QuoteState, type StageState } from "@rooftec/domain";
 import type express from "express";
 
@@ -7,6 +7,7 @@ import { contractFigure, countSteps, type GroupCount, pipelineGroups } from "./d
 import { type Handler, idParam, oneOf, revision } from "./http";
 import { assertGcScope, assertMoveFrom, assertMoveTarget, assertStageWrite, stripAmounts } from "./job-scope";
 import { recordStep, stepsOf } from "./steps";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * The Pipeline page's list (A27a): the strip's counts, the chip counts and the jobs, all worked out for the person looking.
@@ -31,6 +32,16 @@ import { recordStep, stepsOf } from "./steps";
  *     its chip counts never hold a retired job.
  *   - A job's amount is the contract figure, per job: withheld keys are absent and amountsWithheld is set. Nothing is summed.
  */
+
+/** The retire without a reason: the retirement reason is a fixed list, so the job is kept as "Other" and the words go in the job's reason note. */
+const NO_REASON = "No reason given (warning acknowledged).";
+const MOVE_KEYS: Record<MoveWarning["code"], string> = {
+  retired: "pipeline.move_retired_job",
+  needs_retire: "pipeline.move_to_lost_without_reason",
+  closeout_step: "pipeline.move_to_follow_up_before_closeout",
+  resets_stage: "pipeline.move_resets_stage",
+};
+const moveWarning = (w: MoveWarning): Warning => ({ key: MOVE_KEYS[w.code], text: w.message, values: w.values });
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
@@ -192,21 +203,52 @@ export function registerPipelineRoutes(api: express.Router, route: Route): void 
     if (now !== token) throw new HttpError(409, "stale_revision", `This job changed since you read it; it is now at revision ${now}.`, { revision: now });
     const input = { stages: j.stages, quoteStates: j.quote_states, physicalComplete: j.completions.includes("physical"), closed: j.completions.includes("closed"), retiredReason: j.retired_reason };
     assertMoveFrom(actor, deriveStep(input));
-    const plan = planMove(input, target);
+    // A retire needs a reason; one the request carries is used (and then Lost & Dead has nothing to warn about).
+    const named = (req.body as { reason?: unknown } | null)?.reason;
+    if (named !== undefined && named !== null && !(typeof named === "string" && Object.hasOwn(RETIREMENT_REASONS, named))) throw new HttpError(400, "invalid", "reason is not one of the retirement reasons.", { field: "reason" });
+    const reasonKey = typeof named === "string" ? named : null;
+    const plan = planMove(input, target, reasonKey !== null);
     if ("refused" in plan) throw new HttpError(422, "move_refused", plan.refused.message, { reason: plan.refused.code, ...(plan.refused.stage ? { stage: plan.refused.stage } : {}) });
+    for (const w of plan.writes) assertStageWrite(actor, w.stage);
+    // Carson, 2026-12-16: a move of a retired job, to Lost & Dead without a reason, to Follow Up before the closeout, or back over a done or held
+    // stage warns and asks for Acknowledge; it never stops the Owner. Nothing is written before the acknowledgement is in.
+    const warnings: Warning[] = (plan.warnings ?? []).map(moveWarning);
+    const shown = warnings.length ? await requireAcknowledged(c, { table: "project", id, projectId: id }, warnings, req.body) : [];
+    if (plan.restore) {
+      // The restore route's own writes (server/projects.ts), so the audit trail and the step log show the restore and then the move.
+      await c.query(
+        `update project set status = 'open', retirement_reason = null, retired_at = null, lead_class = 'active', lead_class_reason = $1
+         where id = $2 and status = 'retired' and deleted_at is null`,
+        ["Restored by a move (warning acknowledged).", id],
+      );
+      await recordStep(c, id);
+    }
     for (const w of plan.writes) {
-      assertStageWrite(actor, w.stage);
       // Guarded by the state the plan started from: a stage that is no longer in it is a change this move did not see, never overwritten.
       const done = await c.query("update project_stage_status set state = $1 where project_id = $2 and stage_key = $3 and state = $4 returning 1", [w.state, id, w.stage, j.stages[w.stage]]);
       if (!done.rowCount) throw new HttpError(409, "stale_revision", "This job changed since you read it; read it again and retry.");
     }
-    const step = plan.writes.length ? await recordStep(c, id) : (await stepsOf(c, [id])).get(id)!;
+    if (plan.retire) {
+      // The retire route's rule (server/projects.ts): an executed agreement keeps the job open. Migration 101 refuses it again.
+      if ((await c.query("select 1 from agreement where project_id = $1 and state = 'executed'", [id])).rowCount) {
+        throw new HttpError(409, "agreement_executed", "This job has an executed agreement, so it cannot be retired. Cancel the agreement first.");
+      }
+      const why = plan.retire === "completed" ? "completed" : reasonKey ?? "other";
+      await c.query(
+        "update project set status = 'retired', retirement_reason = $1, retired_at = now(), lead_class_reason = coalesce($2, lead_class_reason) where id = $3 and status = 'open'",
+        [why, plan.retire === "reason" && reasonKey === null ? NO_REASON : null, id],
+      );
+    }
+    const changed = plan.writes.length > 0 || !!plan.restore || !!plan.retire;
+    const step = changed ? await recordStep(c, id) : (await stepsOf(c, [id])).get(id)!;
     // The second check: the stored facts, not the plan, say where the job is. Anything but the target rolls the writes back.
-    if (step !== target) throw new HttpError(422, "move_refused", "A record keeps this job at another step, so it was not moved.", { reason: "pinned", step });
+    if (step !== target) {
+      throw new HttpError(422, "move_refused", `A record keeps this job at ${STEP_LABELS[step]} (an issued or accepted quote, a closeout record or a closed job), so it was not moved.`, { reason: "pinned", step });
+    }
     const after = await c.query<{ revision: number }>(
       "select p.revision + coalesce((select sum(s.revision) from project_stage_status s where s.project_id = p.id), 0) as revision from project p where p.id = $1",
       [id],
     );
-    return { body: { step, moved: plan.writes.length > 0, writes: plan.writes, staysOpen: plan.staysOpen, moveRevision: Number(after.rows[0]!.revision) } };
+    return { body: { step, moved: changed, writes: plan.writes, staysOpen: plan.staysOpen, moveRevision: Number(after.rows[0]!.revision), ...(shown.length ? { warnings: shown } : {}) } };
   }));
 }

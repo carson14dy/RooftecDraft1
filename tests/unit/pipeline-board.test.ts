@@ -56,10 +56,8 @@ describe("the Move sheet's step list (the design's P-23)", () => {
     expect(o["opportunity-leads"]).toBe("Not a step to move to.");
     expect(o.proposal).toBe("Issue the quote from the Quote tab.");
     expect(o.paid).toBe("Follows the payments.");
-    expect(o["follow-up"]).toBe("Follows the closeout.");
-    expect(o["lost-dead"]).toBe("Use Retire.");
-    // Inspection is done in this job, so going back to Leads would reset it: the domain names the stage.
-    expect(o.leads).toBe("Would reset the Inspection stage.");
+    // Follow Up, Lost & Dead and a move back over a done stage are not locked: the server warns and the person acknowledges.
+    expect([o["follow-up"], o["lost-dead"], o.leads]).toEqual(["", "", ""]);
     expect([o.inspection, o.agreement, o.materials, o.install, o.closeout, o.quote]).toEqual(["", "", "", "", "", ""]);
   });
   it("the General contractor is locked out of every step but Materials, Install and Closeout, and out of any job not at one of them", () => {
@@ -69,10 +67,10 @@ describe("the Move sheet's step list (the design's P-23)", () => {
     expect(lockText("general_contractor", "install", "quote", null)).toBe("You move a job only between Materials, Install and Closeout.");
     expect(lockText("crew", "quote", "agreement", null)).toMatch(/Owner, an Admin or the Project manager/);
   });
-  it("a step that would reset a done stage names the stage; a retired job locks every step", () => {
+  it("a step that would reset a done stage, and a retired job, are not locked", () => {
     const done = { stages: { lead: "done", inspection: "done", quote: "done", agreement: "done", materials: "in_progress" }, retiredReason: null } as const;
-    expect(lockText("owner_admin", "materials", "inspection", { stages: { ...done.stages }, retiredReason: null })).toBe("Would reset the Quote stage.");
-    expect(lockText("owner_admin", "quote", "agreement", { stages: {}, retiredReason: "no_response" })).toBe("Restore it first.");
+    expect(lockText("owner_admin", "materials", "inspection", { stages: { ...done.stages }, retiredReason: null })).toBe("");
+    expect(lockText("owner_admin", "quote", "agreement", { stages: {}, retiredReason: "no_response" })).toBe("");
   });
   it("what stays open lists the earlier stages that are not done; it is empty when the job could not be read", () => {
     expect(staysOpenLines(preview, "materials")).toEqual(["Quote is not done.", "Agreement is not done."]);
@@ -161,13 +159,13 @@ describe("the board", () => {
     ]);
     expect(b.pgCols.map((c: any) => c.none)).toEqual([false, false, true, false, false, false]);
   });
-  it("a card drags only for a role that may move it; a retired card has Restore, not Move", () => {
+  it("a card drags only for a role that may move it; a retired card has Restore and can be moved (the server warns)", () => {
     const cardsOf = (role: string) => pipelineBag(boardIn(role)).pgCols.flatMap((c: any) => c.cards) as any[];
-    expect(cardsOf("owner_admin").filter((k) => k.drag === "true").map((k) => k.id)).toEqual(["P-1002", "P-1004", "P-1001", "P-1003"]);
+    expect(cardsOf("owner_admin").filter((k) => k.drag === "true").map((k) => k.id)).toEqual(["P-1002", "P-1004", "P-1001", "P-1003", "P-1006", "P-1005"]);
     expect(cardsOf("general_contractor").filter((k) => k.canMove).map((k) => k.id)).toEqual(["P-1003"]);
     expect(cardsOf("estimator").some((k) => k.canMove)).toBe(false);
     const lost = cardsOf("owner_admin").find((k) => k.id === "P-1005");
-    expect(lost).toMatchObject({ lost: true, restoreOn: true, canMove: false, drag: "false", live: false });
+    expect(lost).toMatchObject({ lost: true, restoreOn: true, canMove: true, drag: "true", live: false });
     expect(cardsOf("general_contractor").find((k) => k.id === "P-1005")).toMatchObject({ restoreOn: false });
   });
   it("a drop only asks: it reports the job and the column and moves nothing itself; a drag over a column needs a drag in progress", () => {

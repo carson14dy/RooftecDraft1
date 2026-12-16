@@ -1,0 +1,407 @@
+{
+ "synthetic": true,
+ "note": "Synthetic cul-de-sac, not real properties: twelve generated homes on a made-up street. Lot 7 is the sample house (../house). Positions are scene metres (x east, y north) from where the cul-de-sac leaves the avenue. Each roof is measured from its own model by scripts/sample-house/culdesac.py.",
+ "renders": {
+  "aerial": "renders/aerial.jpg",
+  "oblique": "renders/oblique.jpg",
+  "street": "renders/street.jpg"
+ },
+ "lots": [
+  {
+   "lot": 1,
+   "style": "ranch",
+   "stories": 1,
+   "builtAbout": 1972,
+   "roofShape": "gable",
+   "mainPitchIn12": 5,
+   "roofColour": "weathered wood",
+   "roofCondition": "good",
+   "garage": "front-right",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": -13.0,
+    "y": 26.0
+   },
+   "facingDegrees": 90.0,
+   "measured": {
+    "areaSqft": 1712.75,
+    "squares": 17.13,
+    "eaveFt": 102.0,
+    "rakeFt": 67.17,
+    "ridgeFt": 51.0,
+    "hipFt": 0,
+    "valleyFt": 0,
+    "category": "asphalt"
+   },
+   "file": "lot-01/house.rooftec.json",
+   "planes": "lot-01/roof-planes.json",
+   "model": "lot-01/house.glb",
+   "photos": {
+    "front": "lot-01/front.jpg"
+   }
+  },
+  {
+   "lot": 2,
+   "style": "split-level",
+   "stories": 1,
+   "builtAbout": 1968,
+   "roofShape": "gable with front gable",
+   "mainPitchIn12": 6,
+   "roofColour": "charcoal",
+   "roofCondition": "aged",
+   "garage": "wing-left",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": -13.0,
+    "y": 50.0
+   },
+   "facingDegrees": 90.0,
+   "measured": {
+    "areaSqft": 2337.81,
+    "squares": 23.38,
+    "eaveFt": 107.0,
+    "rakeFt": 103.98,
+    "ridgeFt": 80.5,
+    "hipFt": 0,
+    "valleyFt": 40.5,
+    "category": "asphalt"
+   },
+   "file": "lot-02/house.rooftec.json",
+   "planes": "lot-02/roof-planes.json",
+   "model": "lot-02/house.glb",
+   "photos": {
+    "front": "lot-02/front.jpg"
+   }
+  },
+  {
+   "lot": 3,
+   "style": "two-story",
+   "stories": 2,
+   "builtAbout": 1984,
+   "roofShape": "hip",
+   "mainPitchIn12": 6,
+   "roofColour": "charcoal",
+   "roofCondition": "new",
+   "garage": "front-left",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": -13.0,
+    "y": 74.0
+   },
+   "facingDegrees": 90.0,
+   "measured": {
+    "areaSqft": 1586.48,
+    "squares": 15.86,
+    "eaveFt": 152.0,
+    "rakeFt": 0,
+    "ridgeFt": 10.0,
+    "hipFt": 99.0,
+    "valleyFt": 0,
+    "category": "asphalt"
+   },
+   "file": "lot-03/house.rooftec.json",
+   "planes": "lot-03/roof-planes.json",
+   "model": "lot-03/house.glb",
+   "photos": {
+    "front": "lot-03/front.jpg"
+   }
+  },
+  {
+   "lot": 4,
+   "style": "ranch",
+   "stories": 1,
+   "builtAbout": 1975,
+   "roofShape": "hip with front gable",
+   "mainPitchIn12": 5,
+   "roofColour": "brown",
+   "roofCondition": "aged",
+   "garage": "wing-right",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": -13.0,
+    "y": 98.0
+   },
+   "facingDegrees": 90.0,
+   "measured": {
+    "areaSqft": 2371.42,
+    "squares": 23.71,
+    "eaveFt": 185.0,
+    "rakeFt": 29.25,
+    "ridgeFt": 61.5,
+    "hipFt": 85.51,
+    "valleyFt": 39.81,
+    "category": "asphalt"
+   },
+   "file": "lot-04/house.rooftec.json",
+   "planes": "lot-04/roof-planes.json",
+   "model": "lot-04/house.glb",
+   "photos": {
+    "front": "lot-04/front.jpg"
+   }
+  },
+  {
+   "lot": 5,
+   "style": "raised ranch",
+   "stories": 1,
+   "builtAbout": 1966,
+   "roofShape": "gable",
+   "mainPitchIn12": 4,
+   "roofColour": "light gray",
+   "roofCondition": "worn",
+   "garage": "none",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": -23.5,
+    "y": 145.0
+   },
+   "facingDegrees": 102.0,
+   "measured": {
+    "areaSqft": 1601.16,
+    "squares": 16.01,
+    "eaveFt": 98.0,
+    "rakeFt": 65.35,
+    "ridgeFt": 49.0,
+    "hipFt": 0,
+    "valleyFt": 0,
+    "category": "asphalt"
+   },
+   "file": "lot-05/house.rooftec.json",
+   "planes": "lot-05/roof-planes.json",
+   "model": "lot-05/house.glb",
+   "photos": {
+    "front": "lot-05/front.jpg"
+   }
+  },
+  {
+   "lot": 6,
+   "style": "ranch",
+   "stories": 1,
+   "builtAbout": 1963,
+   "roofShape": "hip",
+   "mainPitchIn12": 4,
+   "roofColour": "terracotta",
+   "roofCondition": "worn",
+   "garage": "front-left",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": -13.4,
+    "y": 159.9
+   },
+   "facingDegrees": 146.0,
+   "measured": {
+    "areaSqft": 1731.88,
+    "squares": 17.32,
+    "eaveFt": 168.0,
+    "rakeFt": 0,
+    "ridgeFt": 22.0,
+    "hipFt": 90.08,
+    "valleyFt": 0,
+    "category": "asphalt"
+   },
+   "file": "lot-06/house.rooftec.json",
+   "planes": "lot-06/roof-planes.json",
+   "model": "lot-06/house.glb",
+   "photos": {
+    "front": "lot-06/front.jpg"
+   }
+  },
+  {
+   "lot": 7,
+   "style": "ranch",
+   "stories": 1,
+   "builtAbout": 1971,
+   "roofShape": "hip with front gable",
+   "mainPitchIn12": 7.0,
+   "roofColour": "weathered wood",
+   "roofCondition": "worn",
+   "garage": "wing-right",
+   "sampleHouse": true,
+   "sceneMetres": {
+    "x": 13.4,
+    "y": 159.9
+   },
+   "facingDegrees": 214.0,
+   "measured": {
+    "areaSqft": 2703.57,
+    "squares": 27.04,
+    "eaveFt": 193.0,
+    "rakeFt": 30.19,
+    "ridgeFt": 59.57,
+    "hipFt": 94.85,
+    "valleyFt": 38.04,
+    "category": "asphalt"
+   },
+   "file": "lot-07/house.rooftec.json",
+   "planes": "lot-07/roof-planes.json",
+   "model": "lot-07/house.glb",
+   "photos": {
+    "front": "lot-07/front.jpg"
+   }
+  },
+  {
+   "lot": 8,
+   "style": "two-story",
+   "stories": 2,
+   "builtAbout": 1988,
+   "roofShape": "gable",
+   "mainPitchIn12": 8,
+   "roofColour": "weathered wood",
+   "roofCondition": "good",
+   "garage": "front-right",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": 23.5,
+    "y": 145.0
+   },
+   "facingDegrees": 258.0,
+   "measured": {
+    "areaSqft": 1676.58,
+    "squares": 16.77,
+    "eaveFt": 90.0,
+    "rakeFt": 74.52,
+    "ridgeFt": 45.0,
+    "hipFt": 0,
+    "valleyFt": 0,
+    "category": "asphalt"
+   },
+   "file": "lot-08/house.rooftec.json",
+   "planes": "lot-08/roof-planes.json",
+   "model": "lot-08/house.glb",
+   "photos": {
+    "front": "lot-08/front.jpg"
+   }
+  },
+  {
+   "lot": 9,
+   "style": "ranch",
+   "stories": 1,
+   "builtAbout": 1979,
+   "roofShape": "gable with front gable",
+   "mainPitchIn12": 6,
+   "roofColour": "light gray",
+   "roofCondition": "aged",
+   "garage": "wing-right",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": 13.0,
+    "y": 98.0
+   },
+   "facingDegrees": 270.0,
+   "measured": {
+    "areaSqft": 2494.33,
+    "squares": 24.94,
+    "eaveFt": 132.0,
+    "rakeFt": 93.91,
+    "ridgeFt": 92.0,
+    "hipFt": 0,
+    "valleyFt": 39.0,
+    "category": "asphalt"
+   },
+   "file": "lot-09/house.rooftec.json",
+   "planes": "lot-09/roof-planes.json",
+   "model": "lot-09/house.glb",
+   "photos": {
+    "front": "lot-09/front.jpg"
+   }
+  },
+  {
+   "lot": 10,
+   "style": "split-level",
+   "stories": 1,
+   "builtAbout": 1977,
+   "roofShape": "hip",
+   "mainPitchIn12": 6,
+   "roofColour": "brown",
+   "roofCondition": "good",
+   "garage": "front-right",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": 13.0,
+    "y": 74.0
+   },
+   "facingDegrees": 270.0,
+   "measured": {
+    "areaSqft": 1807.86,
+    "squares": 18.08,
+    "eaveFt": 164.0,
+    "rakeFt": 0,
+    "ridgeFt": 16.0,
+    "hipFt": 99.0,
+    "valleyFt": 0,
+    "category": "asphalt"
+   },
+   "file": "lot-10/house.rooftec.json",
+   "planes": "lot-10/roof-planes.json",
+   "model": "lot-10/house.glb",
+   "photos": {
+    "front": "lot-10/front.jpg"
+   }
+  },
+  {
+   "lot": 11,
+   "style": "ranch",
+   "stories": 1,
+   "builtAbout": 1970,
+   "roofShape": "hip with front gable",
+   "mainPitchIn12": 7,
+   "roofColour": "charcoal",
+   "roofCondition": "worn",
+   "garage": "wing-left",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": 13.0,
+    "y": 50.0
+   },
+   "facingDegrees": 270.0,
+   "measured": {
+    "areaSqft": 2480.96,
+    "squares": 24.81,
+    "eaveFt": 183.0,
+    "rakeFt": 28.94,
+    "ridgeFt": 54.5,
+    "hipFt": 94.85,
+    "valleyFt": 38.24,
+    "category": "asphalt"
+   },
+   "file": "lot-11/house.rooftec.json",
+   "planes": "lot-11/roof-planes.json",
+   "model": "lot-11/house.glb",
+   "photos": {
+    "front": "lot-11/front.jpg"
+   }
+  },
+  {
+   "lot": 12,
+   "style": "two-story",
+   "stories": 2,
+   "builtAbout": 1986,
+   "roofShape": "hip",
+   "mainPitchIn12": 5,
+   "roofColour": "brown",
+   "roofCondition": "new",
+   "garage": "front-left",
+   "sampleHouse": false,
+   "sceneMetres": {
+    "x": 13.0,
+    "y": 26.0
+   },
+   "facingDegrees": 270.0,
+   "measured": {
+    "areaSqft": 1465.76,
+    "squares": 14.66,
+    "eaveFt": 148.0,
+    "rakeFt": 0,
+    "ridgeFt": 8.0,
+    "hipFt": 97.3,
+    "valleyFt": 0,
+    "category": "asphalt"
+   },
+   "file": "lot-12/house.rooftec.json",
+   "planes": "lot-12/roof-planes.json",
+   "model": "lot-12/house.glb",
+   "photos": {
+    "front": "lot-12/front.jpg"
+   }
+  }
+ ]
+}

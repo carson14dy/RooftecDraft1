@@ -49,7 +49,7 @@ const WHAT: Record<string, () => string> = {
   permit: () => t("Recording the permit"), check: () => t("Using City data"), site: () => t("Recording the site review"), ...CO_WHAT, ...AP_WHAT, ...HC_WHAT,
 };
 
-export function Production({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
+export function Production({ office, toast, jobId, role, timeZone }: { office: Bag; toast?: { show: (text: string, undo?: (() => void) | null) => void }; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload } = useProductionData(jobId, role);
@@ -76,7 +76,8 @@ export function Production({ office, jobId, role, timeZone }: { office: Bag; job
   // The page's popups are drawn on the body, beside the app, as the sheets of the other job pages are.
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => setHost(document.body), []);
-  const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
+  // The office popup manager's toast (app/routes/project-*.tsx passes it beside the frame bag, from useOffice()).
+  const toastOf = toast;
   const toastRef = useRef(toastOf);
   toastRef.current = toastOf;
   const say = useCallback((text: string) => toastRef.current?.show(text, null), []);

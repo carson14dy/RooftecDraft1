@@ -90,6 +90,8 @@ export interface CloseoutBody {
   closeAllowed: { ok: true } | { ok: false; reasons: ReasonView[] };
   commission: { hasSeller: boolean } | null;
   money: { contract: string; collected: string; outstanding: string } | null;
+  /** Who takes the follow-up and the review request's hand-over, by name (server followUpPerson); null when no one could. Absent from an older server. */
+  followUpName?: string | null;
   note: string;
 }
 

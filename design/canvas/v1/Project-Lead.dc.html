@@ -1158,7 +1158,7 @@ button.kit-opt:disabled{color:var(--muted);cursor:not-allowed}
 <div><dt>Inquiry received</dt><dd>{{pgSp.inq}}</dd></div>
 <div><dt>First contact</dt><dd><sc-if value="{{pgSp.hasFirst}}" hint-placeholder-val="{{true}}">{{pgSp.first}}</sc-if><sc-if value="{{pgSp.waiting}}" hint-placeholder-val="{{false}}">none yet: the timer runs until an answered call</sc-if><sc-if value="{{pgSp.none}}" hint-placeholder-val="{{false}}">none yet</sc-if></dd></div>
 </dl>
-<p class="pg-meta">Times are Central. Business minutes count Mon to Fri 8:00 to 5:30 and Sat 9:00 to 5:00.</p>
+<p class="pg-meta">{{pgSpNote}}</p>
 <sc-if value="{{pgAct}}" hint-placeholder-val="{{true}}"><div class="pg-acts">
 <sc-if value="{{pgSp.callNow}}" hint-placeholder-val="{{false}}"><button type="button" id="pg-callnow" class="sv-btn sv-pri sv-f" aria-haspopup="dialog" disabled="{{pgOff}}" onClick="{{pgCallNow}}">Call now</button></sc-if>
 <button type="button" class="kit-act sv-f" aria-haspopup="dialog" disabled="{{pgTextOff}}" onClick="{{pgText}}">Text</button><sc-if value="{{pgTextWhyOn}}" hint-placeholder-val="{{false}}"><span class="pg-why">{{pgTextWhy}}</span></sc-if>
@@ -8894,7 +8894,7 @@ pgText: msg('text'), pgEmail: msg('email') });
 const sent = f['draftSent.' + j.cust] ? [{ when: 'Sat Nov 14, ' + f['draftSent.' + j.cust], outcome: 'Text sent', dir: 'From my phone', note: 'Marked sent after it left the phone.', who: me.name }] : [];
 const gcLock = R === 'gc' && !own(job, who), lockT = 'Contact details for customers on your own jobs, read only.';
 const rows = gcLock ? [] : (R === 'gc' ? [] : sd.log.slice().reverse()).concat(this.pgArr(f[n + '.calls'])).concat(R === 'gc' ? [] : sent).reverse();
-Object.assign(out, { pgLock: gcLock, pgLockT: lockT, pgLogReady: pn.ready && rows.length > 0, pgLogEmpty: !gcLock && (pn.first || (pn.ready && !rows.length)), pgLogLoading: pn.loading, pgLogUnav: pn.unavailable, pgLogAsOf: pn.offline, pgLogAsOfText: NOW.asOf, pgAsOfText: NOW.asOf + '. Calls, visits and changes on this lead need a connection. Nothing is saved until you are back online.', pgStaleText: 'Carson changed this at 10:09 am. Reload to see it, then try again.', pgStHitB: 'Hail reported 1.4 km away on Fri Nov 13', pgStHitT: ' · 1.25 in reported · early report', pgStRadarT: 'Radar estimate above zero at this spot on Nov 13: any size, even a trace. ', pgRetry: pn.retry,
+Object.assign(out, { pgLock: gcLock, pgLockT: lockT, pgLogReady: pn.ready && rows.length > 0, pgLogEmpty: !gcLock && (pn.first || (pn.ready && !rows.length)), pgLogLoading: pn.loading, pgLogUnav: pn.unavailable, pgLogAsOf: pn.offline, pgLogAsOfText: NOW.asOf, pgAsOfText: NOW.asOf + '. Calls, visits and changes on this lead need a connection. Nothing is saved until you are back online.', pgStaleText: 'Carson changed this at 10:09 am. Reload to see it, then try again.', pgStHitB: 'Hail reported 1.4 km away on Fri Nov 13', pgStHitT: ' · 1.25 in reported · early report', pgSpNote: 'Times are Central. Business minutes count Mon to Fri 8:00 to 5:30 and Sat 9:00 to 5:00.', pgStRadarT: 'Radar estimate above zero at this spot on Nov 13: any size, even a trace. ', pgRetry: pn.retry,
 pgLog: rows.map((r) => ({ when: r.when, outcome: r.outcome, dir: r.dir || '', note: r.note || 'No note.', who: r.who, cls: 'kit-pill' + (/Answered|Text sent|First contact/.test(r.outcome) ? ' is-sent' : /Missed|No answer|Wrong/.test(r.outcome) ? ' is-held-back' : ' is-draft') })) });
 
 // ---- Visit card

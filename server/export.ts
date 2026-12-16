@@ -213,7 +213,7 @@ const TABLES: TableSpec[] = [
             acceptance_evidence_id, hold_released_at, hold_release_kind, hold_override_reason, hold_released_by, work_commenced_at,
             cancellation_sent_at, cancellation_received_at, cancellation_method, cancellation_postmark_unreadable, cancellation_note, cancellation_file_id,
             to_char(refund_due_by, 'YYYY-MM-DD') as refund_due_by, cancelled_by, cancelled_at, cancelled_xact, void_reason, voided_by, voided_at,
-            revision, created_at, updated_at, storm_answer, insurance_answer
+            revision, created_at, updated_at, storm_answer, insurance_answer, rule_set
           from agreement order by created_at, id`,
   },
   {
@@ -295,6 +295,8 @@ const TABLES: TableSpec[] = [
   // owner6 (migration 230): a customer's late cancellation request and the Owner's decisions on it. costs_kept_cents is integer cents.
   { table: "cancellation_request", sql: `select seq, id, company_id, agreement_id, sent_at, received_at, method, postmark_unreadable, note, file_id, insurer_denial, why, recorded_by, recorded_at from cancellation_request order by seq` },
   { table: "cancellation_decision", sql: `select seq, id, company_id, request_id, decision, costs_kept_cents, note, decided_by, decided_at from cancellation_decision order by seq` },
+  // legal1 (migration 341): each press of Acknowledge on a warning, with the sentence and facts shown.
+  { table: "warning_ack", sql: `select seq, id, company_id, project_id, warning_key, subject_table, subject_id, fingerprint, warning_text, warning_values, acknowledged_by, acknowledged_at, created_xact from warning_ack order by seq` },
   { table: "pilot_review_result", sql: `select id, seq, company_id, figure, result, to_char(checked_on, 'YYYY-MM-DD') as checked_on, checked_by_name, note, idempotency_key, request_sha256, created_by, created_at, created_xact from pilot_review_result order by seq` },
   { table: "cost_entry", sql: `select id, company_id, project_id, posts_to_project_id, line_key, state, amount_cents, unknown_reason, no_charge_reason, crew_member_id, material_order_id, kind, corrects_id, paid_reference, note, idempotency_key, request_sha256, created_by, created_at, created_xact from cost_entry order by created_at, id` },
   { table: "readiness_signoff", sql: `select id, company_id, project_id, agreement_id, contract_version_id, work_order_version_id, schedule_entry_id, schema, facts_json, facts_sha256, signed_by, signed_at, signed_xact, idempotency_key, request_sha256 from readiness_signoff order by signed_at, id` },

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { agreementView } from "../../../../server/agreements";
 import type { AgreementPageData as ReadBody, DeliveryView } from "../../../components/agreement/view";
+import type { WarningView } from "../../../lib/acknowledge";
 import { api, ApiError } from "../../../lib/api";
 import type { JobHead, Load, OverviewBody } from "../overview/data";
 
@@ -28,6 +29,8 @@ export interface AgreementPage extends Omit<ReadBody, "agreement" | "can"> {
   amountsWithheld?: true;
   /** The paperwork rule set the job runs under (A60c). Absent on an older read: the page is then as it always was. */
   ruleSet?: { known: true; key: string } | { known: false; reason: string };
+  /** legal1: the legal warnings that apply now (the rule set unknown, a Spanish paper before execution, what the hold's override would warn about), pending or acknowledged. `agreement.warnings` stays the signer codes. */
+  warnings?: WarningView[];
   agreement: AgreementBody | null;
 }
 

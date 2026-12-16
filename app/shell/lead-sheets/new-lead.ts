@@ -10,6 +10,7 @@
 //   * Held and undrawn (app/shell/popups/live.css): Area only, Use a pin, Use where I am, Sent by, the storm day (G10), Inquiry received (the server stamps now).
 import { LEAD_SOURCES, typedDay as readTypedDay, WORK_TYPES } from "@rooftec/domain";
 
+import { type WarningView, withAcknowledged } from "../../lib/acknowledge";
 import type { Bag } from "../../ui/runtime";
 import { kitLive } from "../kit-text";
 import type { Geocode, Place } from "./place";
@@ -111,9 +112,8 @@ export function errorsOf(F: LeadForm, place: Place | null, today: string, repeat
   if (!place) e.addr = t("Choose an address, a pin or Area only.");
   if (!F.source) e.source = t("Choose the lead source.");
   if (F.source === "other" && !trim(F.sourceOther)) e.sourceOther = t("Name the source.");
-  if (!trim(F.next)) e.next = t("Enter the next action.");
-  if (!trim(F.due)) e.due = t("Enter when it is due.");
-  else if (!parseDue(F.due, today)) e.due = t("Enter the due date as today, tomorrow or a date like 12/11.");
+  // A blank next action or due date is not an error here: the server warns, and the person acknowledges it (Gates 3). A due date that is typed but is not a date stays one.
+  if (trim(F.due) && !parseDue(F.due, today)) e.due = t("Enter the due date as today, tomorrow or a date like 12/11.");
   if ((trim(F.phone) || trim(F.email)) && !trim(F.name)) e.name = t("Name the person to keep a phone or an email.");
   if (F.repeat && !repeatOf) e.repeat = t("A repeat job needs the open job on this property: choose the address first.");
   return e;
@@ -129,8 +129,8 @@ export function leadBody(key: string, F: LeadForm, place: Place, today: string, 
     leadSource: F.source,
     ...(F.source === "other" ? { leadSourceOther: trim(F.sourceOther) } : {}),
     salesLanguage: LANGS[F.salesLanguage] ?? "en",
-    nextAction: trim(F.next),
-    nextActionDue: parseDue(F.due, today),
+    ...(trim(F.next) ? { nextAction: trim(F.next) } : {}),
+    ...(trim(F.due) ? { nextActionDue: parseDue(F.due, today) } : {}),
     ...(F.repeat && repeatOf ? { repeatOf } : {}),
     ...(area ? { areaId: area.id } : {}),
     property: { ...propertyFor(place, area), ...(trim(F.unit) ? { unit: trim(F.unit) } : {}) },
@@ -155,8 +155,8 @@ export function leadBody(key: string, F: LeadForm, place: Place, today: string, 
 const LEAD_STEPS = new Set(["opportunity-leads", "leads"]);
 /** Where a job opens after Create or open: the Lead page for a job in a lead step (the create answer says the step), else the Overview. */
 export const jobHref = (id: string, step: string | null | undefined): string => `/projects/${encodeURIComponent(id)}${step && LEAD_STEPS.has(step) ? "/lead" : ""}`;
-export type Result = { ok: true; id: string; created: boolean; reason: string | null; step: string | null } | { ok: false; message: string; code: string };
-async function send(f: Fetch, method: string, path: string, json?: unknown): Promise<{ ok: true; body: any } | { ok: false; status: number; code: string; message: string }> {
+export type Result = { ok: true; id: string; created: boolean; reason: string | null; step: string | null } | { ok: false; message: string; code: string; warnings?: WarningView[] };
+async function send(f: Fetch, method: string, path: string, json?: unknown): Promise<{ ok: true; body: any } | { ok: false; status: number; code: string; message: string; warnings?: WarningView[] }> {
   let res: Response;
   try {
     res = await f(path, { method, credentials: "same-origin", headers: { accept: "application/json", ...(json !== undefined ? { "content-type": "application/json" } : {}) }, body: json === undefined ? undefined : JSON.stringify(json) });
@@ -170,7 +170,8 @@ async function send(f: Fetch, method: string, path: string, json?: unknown): Pro
   } catch {
     body = { message: text };
   }
-  if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`) };
+  const warnings = res.status === 409 && body?.error === "acknowledge_required" && Array.isArray(body?.warnings) ? (body.warnings as WarningView[]) : undefined;
+  if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), ...(warnings ? { warnings } : {}) };
   return { ok: true, body };
 }
 
@@ -189,12 +190,14 @@ export function leadSession(d: { fetch: Fetch; newKey: () => string; today: () =
     again() {
       key = d.newKey();
     },
-    async submit(F: LeadForm, place: Place, repeatOf: string | null): Promise<Result> {
+    /** `acknowledge`: the fingerprints of the warnings the person pressed Acknowledge on; the same key and body go again with them. */
+    async submit(F: LeadForm, place: Place, repeatOf: string | null, acknowledge: readonly string[] = []): Promise<Result> {
       if (busy) return { ok: false, code: "busy", message: "" };
       busy = true;
       try {
-        const r = await send(d.fetch, "POST", "/api/projects", leadBody(key, F, place, d.today(), repeatOf, d.area?.() ?? null));
-        if (!r.ok) return { ok: false, code: r.code, message: r.message };
+        const body = leadBody(key, F, place, d.today(), repeatOf, d.area?.() ?? null);
+        const r = await send(d.fetch, "POST", "/api/projects", acknowledge.length ? withAcknowledged(body, acknowledge) : body);
+        if (!r.ok) return { ok: false, code: r.code, message: r.message, ...(r.warnings ? { warnings: r.warnings } : {}) };
         return { ok: true, id: String(r.body?.project?.id), created: r.body?.created === true, reason: r.body?.reason ?? null, step: typeof r.body?.project?.step === "string" ? r.body.project.step : null };
       } finally {
         busy = false;

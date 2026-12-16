@@ -371,12 +371,13 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     });
   }
 
-  // g. The agreement: the real preview route; its answer is the step's result (Montana's rule set is unset, so 409 rule_set_unknown).
+  // g. The agreement: the real read route; a Montana job's rule set is unknown, which no longer stops it (it prepares and executes with the federal rule only),
+  // so the step reads that the page loads and records that the quote is ready for the agreement. Preparing needs a signer chosen by a person.
   if (versionId === null) steps.push({ step: "agreement", result: "waiting_for_quote" });
   else {
     await attempt("agreement", async () => {
-      heldUnless(await request("POST", `/api/quote-versions/${versionId}/agreements/preview`, {}), [200]);
-      return "previewed";
+      heldUnless(await request("GET", `/api/projects/${projectId}/agreement`), [200]);
+      return "ready_to_prepare";
     });
   }
 
@@ -409,7 +410,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     return "added";
   });
 
-  // h4. Everything after the agreement waits for it, with the agreement's own reason (Montana's rule set is unset, so rule_set_unknown): the payment
+  // h4. Everything after the agreement waits for it (agreement_not_executed): the payment
   // schedule, a deposit invoice draft and a recorded payment, a change order, a material order, work days, closeout and its documents. None is
   // tried: each needs an executed agreement (payment-ledger.ts:160, change-orders.ts:92, materials.ts:941, work-days).
   const agreementStep = steps.find((x) => x.step === "agreement");

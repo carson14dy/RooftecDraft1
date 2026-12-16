@@ -746,3 +746,45 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - `POST /projects` reuses an existing property and its open project at the same normalized address (`server/projects.ts:307`, `:370`). So while the sample exists, a real lead typed as "409 Woodford St" would land in the sample job, and Remove would take it out.
     - The house number does not exist in Missoula, so this is unlikely.
     - Fix for a later lane: refuse a real create at a sample property's address with a sentence ("the sample job holds this address; remove it first").
+
+## Legal 1: legal stops warn with Acknowledge (2026-12-16)
+
+Brief: [legal1-warn-dont-block](../briefs/legal1-warn-dont-block.md); spec: [acknowledge.md](../spec/acknowledge.md); inventory: [docs/tasks/legal1-warn-dont-block.md](../tasks/legal1-warn-dont-block.md).
+
+- Carson, 2026-12-16: "We don't need legal rules. It's just a personal use private app"; asked to choose the scope, he chose "Warn, don't block (Recommended): Missoula jobs (real and sample) can be signed and move on. Where a Montana value isn't set, the app shows a warning instead of stopping, and shows the federal 3-day cancellation reminder that applies everywhere. Nothing invents Montana values."
+- Carson, 2026-12-16 (through the coordinator): "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"; "I want that for the entire rooftec app as well. Nothing for the owner should be blocked"; on the three exceptions (sign-in security; signed or accepted versions are never overwritten; an impossible action warns with what to add): "Keep the exceptions".
+
+1. **The Montana values are optional now, not blocking.** MTR-1 to MTR-5 stay Unset in `docs/spec/constants.md`, and counsel's review of them is optional. Until one is set, a Montana job's state window reads "not set" and only the federal window is counted.
+2. **The federal date counts on Central time.** The federal window (CLK-4, CLK-5) is counted on the CLK-1 calendar, America/Chicago, as the clock guard requires (A60c/A60e decision; Carson, 2026-12-15, item 3 of that list). Missoula is an hour behind, so the window ends at 11 p.m. Mountain on its last day. Open for Carson: count it on the job's zone (clock-guard work) or keep it.
+3. **The Owner override, every job.** The computed release is unchanged. The Owner override no longer waits for the cancellation windows, the oral notice or the signers' acknowledgments: each unmet one is a warning the Owner acknowledges, recorded in the job's history. The clocks still run and show.
+4. **The Montana paper.** A Montana agreement prints the same contract and door-to-door notice as a Sioux Falls job, without the storm-damage notice. The contract's South Dakota lines (the deductible-rebate paragraph, the excise line) still print. Open for Carson: a Montana paper, or keep it.
+5. **A sample job cannot execute yet.** Execute queues an executed copy for each signer, and a sample job refuses any delivery that is not a draft (`sample_no_send`, migration 310), so a Missoula sample job prepares (with the warning) but does not execute. That is a sample no-send safety rule, left to the sample lane's practice signing.
+6. **Kept as stops, by the exceptions:** `required_fields` at prepare (the notice must print the seller's name, address and phone; it says what to add), `time_zone_mismatch` (clock work in another zone), `rule_set_changed` and `rules_pack_changed` (frozen agreements), and the consent and send stops (nothing sends that did not before).
+7. **For legal 1's next PR:** the signature's delivered-first rule (`not_delivered`, `server/agreements.ts:1537-1568` and the database's `agreement_signature_guard`), and outside the agreement the peddler licence on a door-knock outcome (`server/canvass/routes.ts:351`), the do-not-knock reason and the permanent do-not-knock (`server/canvass/routes.ts:314-341`, `packages/domain/src/canvass.ts:84`; open for Carson: a do-not-knock is the homeowner's own request, so the recommended answer is to keep it), and the lien-days acceptance (`server/api.ts:297-301`). The consent stops on sends stay (nothing sends that did not before).
+8. **The Spanish words** of the new warnings were written in this lane and have not been reviewed by a Spanish speaker.
+
+## Gates 2, documents and money (2026-12-16)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge" and "I want that for the entire rooftec app as well. Nothing for the owner should be blocked". Inventory and plan: [docs/tasks/gates2-documents-money.md](../tasks/gates2-documents-money.md). Carson, 2026-12-16, on the coordinator's three exceptions (sign-in security stays; accepted or signed versions are never overwritten, a new version is made in one step; a truly impossible action warns with what to add): "Keep the exceptions". Recommended options taken for Carson ("just do recommended"); he may change any of them.
+
+1. **An unknown contract total and the installment schedule.** A schedule's amounts are worked out from the contract total (`db/migrations/016_payment_schedule.sql:37`). With the total unknown there is nothing to divide, so entering a schedule stays a stop that says "set the total first". No amount is made up. Open: Carson may want a schedule typed in dollars by hand on an unknown-total job.
+2. **A document with a missing legal name, customer name or address prints "unknown" in that field** after the warning and Acknowledge (invoices, receipts, credit memos, change orders, quotes). Open: Carson may prefer the stop for documents that go to the customer.
+3. **Option and version limits** (20 options, 100 versions per option, `server/quotes.ts:110`, `:745`, `:827`) become warnings. A database ceiling stays so a runaway loop cannot fill the table. Open: the ceiling's number.
+4. **The deposit cap (MNY-7)** becomes a warning with Acknowledge. MNY-7 says counsel checks the deposit against the cancellation window, so legal 1 is told; MNY-7 itself is still unset.
+5. **Apply on a change order (D113.10)** turns on behind the warning: the 2026-12-16 quotes are the dated decision D113.10 waited for. Every change order was a practice copy until now.
+6. **Kept as stops (truly impossible), each naming what to add:** no stored document, no schedule, no customer, nothing due, a character the PDF font cannot draw, a link with no end day, an unsafe recipient address, a change order with no executed agreement, paying out an unknown commission.
+7. **Boundaries.** Consent, opt-out and executed-copy stops in `server/deliveries.ts` and `server/review-request.ts` are legal gates (legal 1). Closeout documents are gates 3's.
+
+## Gates 3: nothing the Owner does is blocked (2026-12-16)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"
+Carson, 2026-12-16: "I want that for the entire rooftec app as well. Nothing for the owner should be blocked"
+Carson, 2026-12-16 (relayed by the coordinator): "Keep the exceptions" (sign-in security stays; signed or accepted versions are never overwritten, an edit makes a new version in one step; a truly impossible action warns with what to add).
+
+This lane converts every stop outside legal (lane legal 1) and documents and money (lane gates 2). The inventory, with file and line, is in [docs/tasks/gates3-owner-never-blocked.md](../tasks/gates3-owner-never-blocked.md). The choices below were made for Carson under "just do recommended"; he may change any of them.
+
+1. **View as stays a preview.** A write while viewing as another role would run under that role's permissions, so the warning instead offers "Leave the preview and do this": one step ends the preview and repeats the action as the Owner.
+2. **Delete for good keeps signed papers, payments and photos.** The warning lists every linked kind and count. With Acknowledge, the job's working records go and those three kinds stay, and the warning says so.
+    - Open for Carson: should delete for good remove signed papers, payments and photos too? It cannot be undone.
+3. **Owner-only mode still refuses adding companies and people** (`server/people.ts:179`; Owner-only mode, item 3 above). It is listed as a choice, not as sign-in security.
+4. **Derived quantities wait for a store decision.** A second roof-area total on one property (`would_double_count`) and material counts past what was ordered, substituted or delivered (`db/migrations/030_materials_costs.sql`) feed quantities and costs. Each converts only after it is decided what is stored and how totals read it.

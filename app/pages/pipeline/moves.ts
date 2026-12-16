@@ -38,13 +38,11 @@ const inputOf = (p: PreviewInput | null): StepInput => ({ ...EMPTY, stages: p?.s
 export function previewMove(p: PreviewInput | null, target: Step): MoveResult {
   const plan = planMove(inputOf(p), target);
   if ("refused" in plan && plan.refused.code === "pinned") return { writes: [], staysOpen: [] };
-  if ("refused" in plan && plan.refused.code === "resets_stage" && !p) return { writes: [], staysOpen: [] };
   return plan;
 }
 
 const SHORT: Record<string, string> = {
-  not_stage_step: "Not a step to move to.", needs_quote: "Issue the quote from the Quote tab.", needs_payment: "Follows the payments.", closeout_step: "Follows the closeout.",
-  needs_retire: "Use Retire.", retired: "Restore it first.",
+  not_stage_step: "Not a step to move to.", needs_quote: "Issue the quote from the Quote tab.", needs_payment: "Follows the payments.",
 };
 
 /** Why `target` cannot be chosen, or "" when it can. Role first, then the domain's own refusal (the same codes the server answers with). */
@@ -53,7 +51,8 @@ export function lockText(role: string | undefined, current: string, target: Step
   if (may === "none") return "Moving a job is for the Owner, an Admin or the Project manager.";
   if (may === "back" && (!(GC_STEPS as readonly string[]).includes(target) || !(GC_STEPS as readonly string[]).includes(current))) return "You move a job only between Materials, Install and Closeout.";
   const plan = previewMove(p, target);
-  if ("refused" in plan) return plan.refused.code === "resets_stage" && plan.refused.stage ? `Would reset the ${STAGE_WORD[plan.refused.stage]} stage.` : SHORT[plan.refused.code] ?? plan.refused.message;
+  // A retired job, Lost & Dead, Follow Up and a move back over a done or held stage are not locked: the server warns and the person acknowledges.
+  if ("refused" in plan) return SHORT[plan.refused.code] ?? plan.refused.message;
   return "";
 }
 

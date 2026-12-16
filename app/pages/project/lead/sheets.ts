@@ -44,6 +44,12 @@ export function currentVisit(h: LeadHead): AppointmentV | null {
   const visits = [...(h.appointments ?? [])].sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1));
   return [...visits].reverse().find((a) => a.state !== "cancelled") ?? null;
 }
+/** The visit the card shows as cancelled: the latest cancelled one, when no visit stands (the bag's own reading). */
+export function cancelledVisit(h: LeadHead): AppointmentV | null {
+  if (currentVisit(h)) return null;
+  const visits = [...(h.appointments ?? [])].sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1));
+  return [...visits].reverse().find((a) => a.state === "cancelled") ?? null;
+}
 /** The primary contact's phone and email points. */
 export function pointsOf(h: LeadHead): { phone: PointV | null; email: PointV | null } {
   const c = (h.contacts ?? []).find((x) => x.is_primary) ?? (h.contacts ?? [])[0] ?? null;

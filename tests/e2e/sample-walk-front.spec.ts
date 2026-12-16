@@ -280,18 +280,18 @@ test("7. approval: the Owner approves a typed final price, then records the cust
   await expect(page.locator("body")).not.toContainText("on the roof");
 });
 
-test("8. agreement: held, because the Montana rules are not set; the tab names the job's own zone", async () => {
+test("8. agreement: warned, because the Montana rules are not set; the tab names the job's own zone", async () => {
   await tab("agreement");
-  await expect(page.locator("body")).toContainText("Montana rules not set yet.");
+  await expect(page.locator("body")).toContainText("Montana rules not set: cancellation dates aren't tracked for this job.");
   await expect(page.locator("body")).toContainText("Quote version 2, state accepted");
   await expect(page.locator("body")).toContainText("Times are local time (America/Denver)");
   await expect(page.locator("body")).not.toContainText("America/Chicago");
-  await expect(page.getByRole("button", { name: /^Prepare/ })).toHaveCount(0);
-  // The server refuses a Montana preview too: the agreement gate is unchanged.
+  await expect(page.getByRole("button", { name: /^Prepare/ }).first()).toBeVisible();
+  // The rule set no longer stops a Montana preview (legal 1): an empty body is refused as a body (signers are missing), not as an unknown rule set.
   const accepted = (await db.query<{ id: string }>("select id from estimate_version where project_id = $1 and state = 'accepted'", [jobId])).rows[0]!.id;
   const res = await ownerApi.post(`/api/quote-versions/${accepted}/agreements/preview`, { data: {} });
-  expect(res.status()).toBe(409);
-  expect(((await res.json()) as { code?: string; error?: string }).code ?? (await res.text())).toContain("rule_set_unknown");
+  expect(res.status()).toBe(400);
+  expect(await res.text()).not.toContain("rule_set_unknown");
 });
 
 test("9. deposit: nothing can be recorded until the agreement is executed", async () => {
@@ -335,9 +335,9 @@ test("10. sample job: the Owner adds sample 2's Missoula job, walks it from the 
   await expect(dialog()).toHaveCount(0);
 
   await tab("agreement");
-  await expect(page.locator("body")).toContainText("Montana rules not set yet.");
+  await expect(page.locator("body")).toContainText("Montana rules not set: cancellation dates aren't tracked for this job.");
   await expect(page.locator("body")).toContainText("Times are local time (America/Denver)");
-  await expect(page.getByRole("button", { name: /^Prepare/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Prepare/ }).first()).toBeVisible();
   await tab("payments");
   await expect(page.locator("body")).toContainText("Payments are recorded once the agreement is executed.");
 

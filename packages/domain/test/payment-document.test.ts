@@ -214,3 +214,55 @@ describe("payment documents (T14)", () => {
     expect(() => paymentDocumentLines({ schema: "rooftec.contract/1" } as never)).toThrow(TypeError);
   });
 });
+
+describe("payment documents: acknowledged required fields (Carson, 2026-12-16)", () => {
+  const ACK = { acknowledged: ["required_fields"] } as const;
+  const noS49 = { ...SET, legalName: null, address: null };
+  const inv = (over: Record<string, unknown> = {}, o?: Parameters<typeof buildInvoice>[1]) => buildInvoice(invoiceInput(over) as never, o);
+  const rec = (over: Record<string, unknown> = {}, o?: Parameters<typeof buildReceipt>[1]) => buildReceipt(receiptInput(over) as never, o);
+  const memo = (over: Record<string, unknown> = {}, o?: Parameters<typeof buildCreditMemo>[1]) => buildCreditMemo(memoInput(over) as never, o);
+
+  it("without the acknowledgement missing fields still stop each builder", () => {
+    expect(() => inv({ s49: noS49 })).toThrow(PaymentDocumentError);
+    expect(() => rec({ s49: noS49 })).toThrow(PaymentDocumentError);
+    expect(() => memo({ s49: noS49 })).toThrow(PaymentDocumentError);
+    expect(() => inv({ customer: null })).toThrow();
+    expect(() => rec({ property: null })).toThrow();
+    expect(() => memo({ customer: null })).toThrow();
+    expect(() => inv({ s49: noS49 }, {})).toThrow(PaymentDocumentError);
+  });
+
+  it("with it, each document builds and prints not set where the value is missing", () => {
+    const i = inv({ s49: noS49, customer: null, property: null }, ACK);
+    const r = rec({ s49: noS49, customer: null, property: null }, ACK);
+    const m = memo({ s49: noS49, customer: null }, ACK);
+    for (const t of [joined(invoiceLines(i)), joined(receiptLines(r)), joined(creditMemoLines(m))]) {
+      expect(t).toContain("Contractor: legal name not set");
+      expect(t).toContain("Address: not set");
+      expect(t).toContain("Customer: not set");
+      expect(t).not.toContain("$0.00");
+    }
+    expect(joined(invoiceLines(i))).toContain("Property: not set");
+    expect(joined(receiptLines(r))).toContain("Property: not set");
+  });
+
+  it("a blank customer or property prints not set when acknowledged, and still stops without it", () => {
+    expect(() => inv({ customer: e(" ") })).toThrow(RangeError);
+    const t = joined(invoiceLines(inv({ customer: e(" "), property: e("") }, ACK)));
+    expect(t).toContain("Customer: not set");
+    expect(t).toContain("Property: not set");
+  });
+
+  it("amount rules are not acknowledgeable", () => {
+    expect(() => inv({ dueNow: 0n }, ACK)).toThrow(RangeError);
+    expect(() => rec({ remaining: -1n }, ACK)).toThrow(RangeError);
+    expect(() => memo({ amount: 0n }, ACK)).toThrow(RangeError);
+  });
+
+  it("known inputs are byte-identical with or without the acknowledgement", () => {
+    expect(canonicalJson(inv({}, ACK))).toBe(canonicalJson(inv()));
+    expect(canonicalJson(rec({}, ACK))).toBe(canonicalJson(rec()));
+    expect(canonicalJson(memo({}, ACK))).toBe(canonicalJson(memo()));
+    expect(invoiceLines(inv({}, ACK))).toEqual(invoiceLines(inv()));
+  });
+});

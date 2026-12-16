@@ -2,6 +2,7 @@
 // The design has no sheet for these three (the generated page's buttons are drawn, their sheets are not), so the sheet is hand written (./VisitSheet.tsx) from the kit's
 // own dialog classes. The day and time the person picks are read in the JOB's time zone (a Missoula job is Mountain), never the browser's and never assumed Central, and
 // the field's label names that zone. The writes, their gate and the server's revision check are ./writes.ts (bookVisit, rescheduleVisit, cancelVisit).
+import type { WarningView } from "../../../lib/acknowledge";
 import type { LeadHead } from "./bag";
 import { stamp } from "./bag";
 import { currentVisit, type Outcome, type Stale } from "./sheets";
@@ -16,8 +17,13 @@ export interface VisitSheet {
   msg: string;
   busy: boolean;
   stale: Stale | null;
+  /** The server's warnings for this save (a visit that arrived is cancelled or moved), and the fingerprints already acknowledged. */
+  warnings: WarningView[];
+  ack: string[];
 }
-export const NO_VISIT: VisitSheet = { mode: null, F: { when: "", reason: "" }, E: {}, msg: "", busy: false, stale: null };
+export const NO_VISIT: VisitSheet = { mode: null, F: { when: "", reason: "" }, E: {}, msg: "", busy: false, stale: null, warnings: [], ack: [] };
+/** What a visit save did: the shared outcomes, or the warnings the server asked to be acknowledged first (nothing was written). */
+export type VisitOutcome = Outcome | { kind: "warnings"; warnings: WarningView[] };
 
 const validZone = (z: string): string => {
   try {
@@ -70,7 +76,7 @@ export function visitWords(mode: VisitMode, busy: boolean): { title: string; go:
 }
 
 /** Validate what is typed (nothing is sent when it is wrong), then send the sheet's one write on the latest data. */
-export async function saveVisit(s: VisitSheet, h: LeadHead, f: Fetch, g: Gate, zone: string): Promise<Outcome> {
+export async function saveVisit(s: VisitSheet, h: LeadHead, f: Fetch, g: Gate, zone: string, acknowledge: readonly string[] = []): Promise<VisitOutcome> {
   const mode = s.mode;
   if (!mode) return { kind: "refused", message: "" };
   const E: VisitSheet["E"] = {};
@@ -88,13 +94,14 @@ export async function saveVisit(s: VisitSheet, h: LeadHead, f: Fetch, g: Gate, z
     r = await bookVisit(f, g, h.id, { startsAt: at! });
     done = tp("Visit booked: {1}", stamp(at!, zone));
   } else if (mode === "resched") {
-    r = await rescheduleVisit(f, g, { id: v!.id, revision: v!.revision }, { startsAt: at! });
+    r = await rescheduleVisit(f, g, { id: v!.id, revision: v!.revision }, { startsAt: at! }, acknowledge);
     done = tp("Visit moved to {1}", stamp(at!, zone));
   } else {
-    r = await cancelVisit(f, g, { id: v!.id, revision: v!.revision }, s.F.reason);
+    r = await cancelVisit(f, g, { id: v!.id, revision: v!.revision }, s.F.reason, acknowledge);
     done = t("Visit cancelled.");
   }
   if (r.ok) return { kind: "ok", done };
+  if (!r.ok && r.warnings?.length) return { kind: "warnings", warnings: r.warnings };
   if (isStale(r)) return { kind: "stale", stale: { changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null } };
   return { kind: "refused", message: r.message };
 }

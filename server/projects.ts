@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type express from "express";
 import type pg from "pg";
 
@@ -23,6 +25,7 @@ import {
 
 import { type Action, type Actor, can, canSeeCommission, HttpError, mayManageJobs, mayWorkContacts } from "./authorize";
 import { isUuid } from "./db";
+import { requireAcknowledged, type Warning } from "./warnings";
 import { labelOf, loadLeadSources } from "./lead-sources";
 import { assertStageWrite, jobFacts, SALES_NOT_YOURS } from "./job-scope";
 import { recordStep, stepsOf } from "./steps";
@@ -66,10 +69,20 @@ export interface DuplicateWarning {
   detail: string;
 }
 
-/** A visit that has arrived happened: it is not cancelled or moved afterwards (409). */
-async function refuseIfArrived(c: pg.PoolClient, appointmentId: string): Promise<void> {
-  const { rows } = await c.query<{ arrived_at: Date | null }>("select arrived_at from appointment where id = $1", [appointmentId]);
-  if (rows[0]?.arrived_at) throw new HttpError(409, "arrived", "This visit has already happened (it was marked arrived), so it cannot be cancelled or moved.");
+/**
+ * A visit that has arrived happened, so cancelling or moving it afterwards is a warning (Carson, 2026-12-16): the visit stays on record as arrived, with its first
+ * arrival time. The facts include the action and the new time, so a different change asks again. The database's trigger twin (360) lets the write through once the
+ * press is on record.
+ */
+async function acknowledgeChangeAfterArrival(c: pg.PoolClient, appointmentId: string, body: unknown, change: { action: "cancel" | "reschedule"; newStart?: string }): Promise<void> {
+  const { rows } = await c.query<{ arrived_at: Date | null; project_id: string }>("select arrived_at, project_id from appointment where id = $1", [appointmentId]);
+  const v = rows[0];
+  if (!v?.arrived_at) return;
+  await requireAcknowledged(c, { table: "appointment", id: appointmentId, projectId: v.project_id }, [{
+    key: "appointment.change_after_arrival",
+    text: `This visit was marked arrived on ${v.arrived_at.toISOString().slice(0, 10)}, so it happened. ${change.action === "cancel" ? "Cancelling" : "Moving"} it does not remove the arrival from the job's record.`,
+    values: { appointment: appointmentId, arrivedAt: v.arrived_at.toISOString(), action: change.action, ...(change.newStart ? { newStart: change.newStart } : {}) },
+  }], body);
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -89,10 +102,39 @@ function isoTime(value: unknown, key: string): string | undefined {
   return new Date(value).toISOString();
 }
 
-async function assertMember(c: pg.PoolClient, userId: string): Promise<void> {
-  const { rowCount } = await c.query("select 1 from membership where user_id = $1 and revoked_at is null", [userId]);
-  if (!rowCount) throw new HttpError(400, "invalid", "The accountable person must be an active member of your company.");
+/**
+ * The accountable person must belong to this company. A member who has left (a revoked membership) is a warning, not a stop: the job may still name
+ * them after Acknowledge (the column is a plain user reference). A person with no membership in this company at all stays a 400, so an Acknowledge
+ * can never name another company's user.
+ */
+async function memberWarning(c: pg.PoolClient, userId: string): Promise<Warning | null> {
+  const { rows } = await c.query<{ active: boolean }>("select (revoked_at is null) as active from membership where user_id = $1 order by revoked_at is null desc limit 1", [userId]);
+  if (!rows[0]) throw new HttpError(400, "invalid", "The accountable person must be a member of your company.");
+  return rows[0].active
+    ? null
+    : { key: "project.accountable_not_active", text: "The accountable person is no longer an active member of your company.", values: { accountableUserId: userId } };
 }
+
+/** What an open Project is missing of its accountable person, next action and due date (a bad date is a 400; a missing one is a warning). */
+function openFieldsMissing(b: Record<string, unknown>, accountable: unknown): string[] {
+  const missing: string[] = [];
+  if (typeof accountable !== "string" || !accountable) missing.push("accountable person");
+  const next = b.nextAction;
+  if (next !== undefined && next !== null && typeof next !== "string") throw new HttpError(400, "invalid", "nextAction must be text.");
+  if (typeof next !== "string" || !next.trim()) missing.push("next action");
+  const due = b.nextActionDue;
+  if (due !== undefined && due !== null && typeof due !== "string") throw new HttpError(400, "invalid", "nextActionDue must be a date such as 2026-12-30.");
+  if (typeof due !== "string" || !due.trim()) missing.push("due date");
+  else if (nextActionProblems({ accountableUserId: "x", nextAction: "x", nextActionDue: due }).length) throw new HttpError(400, "invalid", "nextActionDue must be a date such as 2026-12-30.");
+  return missing;
+}
+
+const openWithoutText = (missing: readonly string[]) =>
+  `Every open Project needs an accountable person, a next action and a due date. Not set: ${missing.join(", ")}.`;
+/** What is stored where the person went on without a next action (the column cannot be empty), and the due date is the day it was saved. */
+/** A reason left blank after Acknowledge (the database holds a reason for a dead lead). */
+const NO_REASON = "No reason given (warning acknowledged).";
+const NO_NEXT_ACTION = "No next action set (warning acknowledged).";
 
 /** Near-duplicates of a property and contact details: warnings only (DUP-2). */
 export async function duplicateWarnings(
@@ -215,24 +257,28 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
   // creators (a filed inquiry) keep their built-in keys whether retired or not. An added source is stored as its own key (custom_...) with
   // no "other" name; the "Other is named" check applies to the built-in Other only.
   const sourceKey = typeof b.leadSource === "string" ? b.leadSource : "";
+  const warns: Warning[] = [];
+  const retiredSource = () => warns.push({ key: "project.lead_source_retired", text: "That lead source is retired. The Owner took it out of the list.", values: { leadSource: sourceKey } });
   let leadSource: string;
   let leadSourceOther: string | undefined;
   if (leadSources.includes(sourceKey as LeadSource)) {
     leadSource = sourceKey as LeadSource;
-    if (!internal && (await loadLeadSources(c)).find((e) => e.key === sourceKey)?.retired) throw new HttpError(400, "invalid", "That lead source is retired. Pick one that is in use.", { field: "leadSource" });
+    if (!internal && (await loadLeadSources(c)).find((e) => e.key === sourceKey)?.retired) retiredSource();
     leadSourceOther = optionalText(b, "leadSourceOther", 200);
     if (leadSource === "other" && !leadSourceOther) throw new HttpError(400, "invalid", "Name the lead source when it is Other.");
   } else {
     const entry = isAddedLeadSourceKey(sourceKey) ? (await loadLeadSources(c)).find((e) => e.key === sourceKey) : undefined;
     if (!entry) throw new HttpError(400, "invalid", `leadSource must be one of ${leadSources.join(", ")} or a source the Owner added.`, { field: "leadSource" });
-    if (entry.retired) throw new HttpError(400, "invalid", "That lead source is retired. Pick one that is in use.", { field: "leadSource" });
+    if (entry.retired) retiredSource();
     leadSource = entry.key;
     leadSourceOther = undefined;
   }
-  const accountable = typeof b.accountableUserId === "string" ? b.accountableUserId : actor.userId;
-  const problems = nextActionProblems({ accountableUserId: accountable, nextAction: b.nextAction, nextActionDue: b.nextActionDue });
-  if (problems.length) throw new HttpError(400, "invalid", `Every open Project needs ${problems.join(", ")}.`);
-  await assertMember(c, accountable);
+  // No accountable person named means the person entering the lead (never blank: the column needs a person).
+  const accountable = typeof b.accountableUserId === "string" && b.accountableUserId ? b.accountableUserId : actor.userId;
+  const missing = openFieldsMissing(b, accountable);
+  if (missing.length) warns.push({ key: "project.open_without_next_action", text: openWithoutText(missing), values: { missing } });
+  const notActive = await memberWarning(c, accountable);
+  if (notActive) warns.push(notActive);
   const inquiryAt = isoTime(b.inquiryReceivedAt, "inquiryReceivedAt");
   const repeatOf = b.repeatOf === undefined ? null : b.repeatOf;
   if (repeatOf !== null && !isUuid(repeatOf)) throw new HttpError(400, "invalid", "repeatOf must be a Project id.");
@@ -291,7 +337,7 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
           )).rows[0] ?? null;
     const linked = await byBuilding();
     const citySourceId = optionalText(p, "citySourceId", 100) ?? null;
-    if (!normalized && !at) throw new HttpError(400, "invalid", "A Property needs an address or a pin.");
+    if (!normalized && !at) throw new HttpError(400, "invalid", "A Property needs an address or a pin. Add a street address and city, or drop a pin on the map.");
     if (p.locationSource === "city_locator" && at) throw new HttpError(400, "invalid", "City coordinates are a display value and are not stored (F1).");
     const source = at ? oneOf({ s: p.locationSource ?? "manual_pin" }, "s", POINT_SOURCES) : citySourceId ? "city_locator" : "none";
     const label = at ? (source === "census_geocoder" ? "draft" : "entered") : null;
@@ -351,14 +397,21 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
 
   const warnings = await duplicateWarnings(c, { propertyId, at, phone, email });
 
+  // Warnings that do not stop the lead (Carson, 2026-12-16): asked once, after every check that is a real stop, and before the Project is written.
+  // The subject is this request's idempotency key (the Project does not exist yet), so the same request sent again with the fingerprints goes through.
+  // A refused call rolls the whole create back.
+  if (warns.length) {
+    await requireAcknowledged(c, { table: "project", id: key.length <= 80 ? key : createHash("sha256").update(key).digest("hex"), projectId: null }, warns, body);
+  }
+
   // 4. The Project: ON CONFLICT covers the idempotency key and DUP-1 at once, so concurrent creates settle here.
   const inserted = await c.query<{ id: string }>(
     `insert into project (company_id, property_id, work_type, repeat_of, idempotency_key, lead_source, lead_source_other,
        accountable_user_id, next_action, next_action_due, inquiry_received_at, sold_by, sales_language)
-     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::timestamptz, now()), $11, $12)
+     values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, coalesce($9::date, (now() at time zone (select time_zone from company))::date), coalesce($10::timestamptz, now()), $11, $12)
      on conflict do nothing returning id`,
     // A15: a lead a Sales person enters himself is his sale from the start (own job); the Owner or an Admin names any other seller later.
-    [propertyId, workType, repeatOf, key, leadSource, leadSourceOther ?? null, accountable, String(b.nextAction).trim(), b.nextActionDue, inquiryAt ?? null, actor.role === "estimator" ? actor.userId : null, salesLanguage],
+    [propertyId, workType, repeatOf, key, leadSource, leadSourceOther ?? null, accountable, missing.includes("next action") ? NO_NEXT_ACTION : String(b.nextAction).trim(), missing.includes("due date") ? null : b.nextActionDue, inquiryAt ?? null, actor.role === "estimator" ? actor.userId : null, salesLanguage],
   );
   if (!inserted.rows[0]) {
     const sameKey = await c.query<{ id: string }>("select id from project where idempotency_key = $1", [key]);
@@ -467,7 +520,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
                                -- Oldest first, the order POST /projects/:id/contact edits in, so the page's first phone or email is the one the route changes.
                                order by cp.created_at, cp.id) filter (where cp.id is not null), '[]') as points
                            from project_contact pc join contact ct on ct.id = pc.contact_id
-                           left join contact_point cp on cp.contact_id = ct.id
+                           left join contact_point cp on cp.contact_id = ct.id and cp.normalized <> ''
                            where pc.project_id = $1 group by ct.id, ct.name, ct.revision, pc.role, pc.is_primary`);
     const f = await jobFacts(c, a, id);
     const [history, calls, appointments, outcomes] = [
@@ -504,13 +557,20 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
   api.patch("/projects/:id", route("project.manage", async (req, a, c) => {
     const id = idParam(req);
     const b = obj(req.body);
-    const problems = nextActionProblems(b);
-    if (problems.length) throw new HttpError(400, "invalid", `Every open Project needs ${problems.join(", ")}.`);
-    await assertMember(c, String(b.accountableUserId));
+    const missing = openFieldsMissing(b, b.accountableUserId);
+    const warns: Warning[] = [];
+    // What is not given stays as it is on the job (the columns cannot be empty); the warning names what is missing.
+    if (missing.length) warns.push({ key: "project.open_without_next_action", text: openWithoutText(missing), values: { missing } });
+    if (!missing.includes("accountable person")) {
+      const notActive = await memberWarning(c, String(b.accountableUserId));
+      if (notActive) warns.push(notActive);
+    }
+    if (warns.length) await requireAcknowledged(c, { table: "project", id, projectId: id }, warns, b);
     const { rows } = await c.query(
-      `update project set accountable_user_id = $1, next_action = $2, next_action_due = $3
+      `update project set accountable_user_id = coalesce($1::text, accountable_user_id), next_action = coalesce($2::text, next_action),
+         next_action_due = coalesce($3::date, next_action_due)
        where id = $4 and revision = $5 returning id`,
-      [b.accountableUserId, String(b.nextAction).trim(), b.nextActionDue, id, revision(b)],
+      [missing.includes("accountable person") ? null : b.accountableUserId, missing.includes("next action") ? null : String(b.nextAction).trim(), missing.includes("due date") ? null : b.nextActionDue, id, revision(b)],
     );
     return rows[0] ? { body: await getProject(c, id, a) } : staleOrMissing(c, "project", id);
   }));
@@ -522,12 +582,17 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const leadClass = oneOf(b, "leadClass", LEAD_CLASSES) as LeadClass;
     const reason = optionalText(b, "reason", 500);
     const current = await getProject(c, id);
-    if ((leadClass === "dead" || current.lead_class === "dead") && !reason) {
-      throw new HttpError(400, "invalid", "Marking a lead dead, or restoring it, needs a reason.");
+    const needsReason = leadClass === "dead" || current.lead_class === "dead";
+    if (needsReason && !reason) {
+      await requireAcknowledged(c, { table: "project", id, projectId: id }, [{
+        key: "project.lead_class_without_reason",
+        text: leadClass === "dead" ? "Marking a lead dead needs a reason, and none was given." : "Restoring a dead lead needs a reason, and none was given.",
+        values: { from: current.lead_class, to: leadClass },
+      }], b);
     }
     const { rows } = await c.query(
       "update project set lead_class = $1, lead_class_reason = $2 where id = $3 and revision = $4 returning id",
-      [leadClass, reason ?? null, id, revision(b)],
+      [leadClass, reason ?? (needsReason ? NO_REASON : null), id, revision(b)],
     );
     return rows[0] ? { body: await getProject(c, id, a) } : staleOrMissing(c, "project", id);
   }));
@@ -631,16 +696,24 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const id = idParam(req);
     await assertWorkContactsOfVisit(c, a, id);
     const b = obj(req.body);
-    const cur = (await c.query<{ state: string; arrived_at: Date | null; arrived_by: string | null; revision: number }>(
-      "select state, arrived_at, arrived_by, revision from appointment where id = $1 for update",
+    const cur = (await c.query<{ state: string; arrived_at: Date | null; arrived_by: string | null; revision: number; project_id: string; cancel_reason: string | null }>(
+      "select state, arrived_at, arrived_by, revision, project_id, cancel_reason from appointment where id = $1 for update",
       [id],
     )).rows[0];
     if (!cur) throw new HttpError(404, "not_found", "Not found.");
     const view = (r: { arrived_at: Date | null; arrived_by: string | null; revision: number }, changed: boolean) =>
       ({ body: { id, arrivedAt: r.arrived_at, arrivedBy: r.arrived_by, revision: r.revision, changed } });
     if (cur.arrived_at) return view(cur, false);
-    if (cur.state === "cancelled") throw new HttpError(409, "cancelled", "A cancelled visit has no arrived time.");
     if (b.revision !== undefined && revision(b) !== cur.revision) return staleOrMissing(c, "appointment", id);
+    // A cancelled visit that someone arrived at is a warning, not a stop (Carson, 2026-12-16): after Acknowledge the visit is booked again and the arrival is
+    // recorded, so it is never both cancelled and arrived (the database's trigger twin, 360, does the same).
+    if (cur.state === "cancelled") {
+      await requireAcknowledged(c, { table: "appointment", id, projectId: cur.project_id }, [{
+        key: "appointment.arrive_after_cancel",
+        text: "This visit was cancelled. Marking it arrived books it again and records that it happened.",
+        values: { appointment: id, cancelReason: cur.cancel_reason },
+      }], b);
+    }
     const { rows } = await c.query("update appointment set arrived_at = now() where id = $1 returning arrived_at, arrived_by, revision", [id]);
     return { status: 201, ...view(rows[0], true) };
   }));
@@ -648,10 +721,11 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const id = idParam(req);
     await assertWorkContactsOfVisit(c, a, id);
     const b = obj(req.body);
-    await refuseIfArrived(c, id);
+    const reason = text(b, "reason", 500);
+    await acknowledgeChangeAfterArrival(c, id, b, { action: "cancel" });
     const { rows } = await c.query(
       "update appointment set state = 'cancelled', cancel_reason = $1 where id = $2 and revision = $3 and state <> 'cancelled' returning id, state, revision",
-      [text(b, "reason", 500), id, revision(b)],
+      [reason, id, revision(b)],
     );
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "appointment", id);
   }));
@@ -662,7 +736,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const b = obj(req.body);
     const startsAt = isoTime(b.startsAt, "startsAt");
     if (!startsAt) throw new HttpError(400, "invalid", "startsAt is required.");
-    await refuseIfArrived(c, id);
+    await acknowledgeChangeAfterArrival(c, id, b, { action: "reschedule", newStart: startsAt });
     const old = await c.query<{ project_id: string }>(
       "update appointment set state = 'cancelled', cancel_reason = 'rescheduled' where id = $1 and revision = $2 and state <> 'cancelled' returning project_id",
       [id, revision(b)],
@@ -731,13 +805,16 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const b = obj(req.body);
     await getProject(c, id, a);
     const name = b.name === undefined ? null : text(b, "name");
+    // An empty string clears the value (after Acknowledge: the consent goes with it). Anything else that is not text is a 400.
     const given = (key: "phone" | "email"): string | null => {
       if (b[key] === undefined) return null;
-      if (typeof b[key] !== "string" || !(b[key] as string).trim()) throw new HttpError(400, "invalid", `${key} cannot be cleared here. Enter a ${key === "phone" ? "ten-digit US number" : "email address"}.`);
+      if (typeof b[key] !== "string") throw new HttpError(400, "invalid", `${key} must be text. Send an empty string to clear it.`);
       return (b[key] as string).trim();
     };
-    const [phoneIn, emailIn] = [given("phone"), given("email")];
-    if (name === null && phoneIn === null && emailIn === null) throw new HttpError(400, "invalid", "Send at least one of name, phone and email.");
+    const [rawPhone, rawEmail] = [given("phone"), given("email")];
+    const [clearPhone, clearEmail] = [rawPhone === "", rawEmail === ""];
+    const [phoneIn, emailIn] = [clearPhone ? null : rawPhone, clearEmail ? null : rawEmail];
+    if (name === null && rawPhone === null && rawEmail === null) throw new HttpError(400, "invalid", "Send at least one of name, phone and email.");
     const phoneNorm = phoneIn === null ? null : normalizePhone(phoneIn);
     const emailNorm = emailIn === null ? null : normalizeEmail(emailIn);
     if (phoneIn !== null && !phoneNorm) throw new HttpError(400, "invalid", "phone must be a ten-digit US number.");
@@ -747,10 +824,14 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
         where pc.project_id = $1 order by pc.is_primary desc, pc.id limit 1 for update of ct`,
       [id],
     )).rows[0];
-    if (!person) throw new HttpError(409, "no_contact", "This lead has no customer on file to edit.");
+    if (!person) throw new HttpError(409, "no_contact", "This lead has no customer on file to edit. A customer is added by giving a name when the lead is created (New lead, Name); to add one to this lead, create the lead again with the name, phone or email.");
     type Point = { id: string; value: string; normalized: string; revision: number };
-    const pointOf = async (kind: "phone" | "email"): Promise<Point | null> =>
-      (await c.query<Point>("select id, value, normalized, revision from contact_point where contact_id = $1 and kind = $2 order by created_at, id limit 1 for update", [person.id, kind])).rows[0] ?? null;
+    // The point the page shows: the first with a value (the page and every reader skip blank ones). A blank row is reused only when it is the only
+    // row of its kind; otherwise a new value is added as a new point, so an edit never lands on a row the page does not show.
+    const pointOf = async (kind: "phone" | "email"): Promise<Point | null> => {
+      const rows = (await c.query<Point>("select id, value, normalized, revision from contact_point where contact_id = $1 and kind = $2 order by (normalized = ''), created_at, id for update", [person.id, kind])).rows;
+      return rows.find((r) => r.normalized !== "") ?? (rows.length === 1 ? rows[0]! : null);
+    };
     const [phone, email] = [await pointOf("phone"), await pointOf("email")];
     // Every revision is checked before anything is written; a mismatch is the stale answer for that row.
     if (name !== null && revision(b) !== person.revision) return staleOrMissing(c, "contact", person.id);
@@ -759,14 +840,31 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       if (!Number.isInteger(v) || (v as number) < 1) throw new HttpError(400, "invalid", `${key} is required: the revision you read.`);
       return v as number;
     };
-    if (phoneIn !== null && phone && rev("phoneRevision") !== phone.revision) return staleOrMissing(c, "contact_point", phone.id);
-    if (emailIn !== null && email && rev("emailRevision") !== email.revision) return staleOrMissing(c, "contact_point", email.id);
+    if ((phoneIn !== null || clearPhone) && phone && rev("phoneRevision") !== phone.revision) return staleOrMissing(c, "contact_point", phone.id);
+    if ((emailIn !== null || clearEmail) && email && rev("emailRevision") !== email.revision) return staleOrMissing(c, "contact_point", email.id);
+    // Clearing a phone number or an email address: the consent chosen for it goes with it (migration 190 clears the choices and the stamp when the
+    // value changes). The row stays, with an empty value: contact_point is never deleted.
+    const clears = ([["phone", clearPhone, phone], ["email", clearEmail, email]] as const).filter(([, want, cur]) => want && cur && cur.normalized !== "");
+    if (clears.length) {
+      const text = clears.map(([k]) => (k === "phone" ? "phone number" : "email address")).join(" and ");
+      await requireAcknowledged(c, { table: "contact", id: person.id, projectId: id }, [{
+        key: "contact.clear_value",
+        text: `Clearing the ${text} also clears its consent.`,
+        values: { cleared: clears.map(([k]) => k), contactPointIds: clears.map(([, , cur]) => cur!.id) },
+      }], b);
+    }
+    const reset: string[] = [];
     await c.query("select set_config('rooftec.consent_answered', 'off', true)");
+    for (const [kind, , cur] of clears) {
+      const choices = kind === "phone" ? "consent_call = false, consent_text = false" : "consent_email = false";
+      const r = await c.query(`update contact_point set value = '', normalized = '', ${choices} where id = $1 and revision = $2`, [cur!.id, cur!.revision]);
+      if (!r.rowCount) return staleOrMissing(c, "contact_point", cur!.id);
+      reset.push(kind);
+    }
     if (name !== null && name !== person.name) {
       const r = await c.query("update contact set name = $1 where id = $2 and revision = $3", [name, person.id, person.revision]);
       if (!r.rowCount) return staleOrMissing(c, "contact", person.id);
     }
-    const reset: string[] = [];
     const apply = async (kind: "phone" | "email", value: string | null, norm: string | null, cur: Point | null) => {
       if (value === null || norm === null) return;
       if (!cur) {
@@ -790,7 +888,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
       (await c.query(
         `select id, value, revision, consent_call as "consentCall", consent_text as "consentText", consent_email as "consentEmail",
                 consent_recorded_by as "consentRecordedBy", consent_recorded_at as "consentRecordedAt"
-           from contact_point where contact_id = $1 and kind = $2 order by created_at, id limit 1`,
+           from contact_point where contact_id = $1 and kind = $2 and normalized <> '' order by created_at, id limit 1`,
         [person.id, kind],
       )).rows[0] ?? null;
     const now = (await c.query<{ name: string; revision: number }>("select name, revision from contact where id = $1", [person.id])).rows[0]!;

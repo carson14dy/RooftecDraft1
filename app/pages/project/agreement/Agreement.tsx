@@ -4,7 +4,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import { syncModal, trapTab } from "../../../kit/Sheet";
+import { type ShownWarning, type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { api, newKey } from "../../../lib/api";
 import type { MemberRole } from "../../../lib/viewer";
 import { useOnline } from "../../../shell/hooks";
@@ -15,7 +17,8 @@ import { retireJob, type JobHead as RetireHead } from "../overview/data";
 import { RETIRE_REASONS } from "../overview/bag";
 import { type Actions, agreementBag, agreementWaiting, companyReadFailed, NO_UI, type UiState } from "./bag";
 import { useAgreementData } from "./data";
-import { type FileLike, type HandoffOutcome, type Outcome, planSheet, runApprove, runHandoff, runMarkSent, runPreview, runSheet } from "./save";
+import { type FileLike, type HandoffOutcome, type Outcome, type Plan, planSheet, runApprove, runHandoff, runMarkSent, runPreview, runSheet } from "./save";
+import { warningText } from "./rule-set";
 import { LateCancellation } from "./LateCancellation";
 import { SendPanel } from "./Send";
 import type { HandedMsg } from "./ui";
@@ -59,7 +62,7 @@ const sizeText = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toF
 export function Agreement({ office, toast, jobId, role, timeZone }: { office: Bag; toast?: { show: (text: string, undo?: (() => void) | null) => void }; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const online = useOnline();
-  const { data, reload, reloadCompany } = useAgreementData(jobId, role);
+  const { data, reload: reloadData, reloadCompany } = useAgreementData(jobId, role);
   // The clock is read only after mount, so the server's render and the first client render match.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -92,7 +95,23 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
   const insurerRef = useRef(insurerNone);
   insurerRef.current = insurerNone;
   const [retiring, setRetiring] = useState(false);
+  // legal1 (docs/spec/acknowledge.md): a warning never stops an action. `pressed` holds the Acknowledge presses (fingerprint, time) not yet recorded by a request: they go with the next prepare, execute or
+  // override. `refused` is a request the server answered with 409 acknowledge_required: its warnings are shown, and the same request goes again once each is acknowledged.
+  const [pressed, setPressed] = useState<Record<string, string>>({});
+  const pressedRef = useRef(pressed);
+  pressedRef.current = pressed;
+  const [refused, setRefused] = useState<{ warnings: WarningView[]; plan: Extract<Plan, { ok: true }> } | null>(null);
+  const refusedRef = useRef(refused);
+  refusedRef.current = refused;
   const rowBusy = useRef(false);
+  /** The page reads again: a refused request and the presses carried by it are old now, so none of them can be sent again by a stale button (the read brings back what is recorded). */
+  const reload = useCallback(() => {
+    refusedRef.current = null;
+    pressedRef.current = {};
+    setRefused(null);
+    setPressed({});
+    reloadData();
+  }, [reloadData]);
   const requeueKeys = useRef<Record<string, string>>({});
 
   // Another job: nothing of the last one stays (an open sheet, typed text, the file, the key of an unfinished write).
@@ -107,8 +126,16 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
     setSending(false);
     setInsurerNone(false);
     setRetiring(false);
+    setPressed({});
+    setRefused(null);
     requeueKeys.current = {};
   }, [jobId]);
+
+  /** The request with the fingerprints the person acknowledged (prepare, execute and the override take them; nothing else does). */
+  const carrying = useCallback((plan: Extract<Plan, { ok: true }>): Extract<Plan, { ok: true }> => {
+    const prints = Object.keys(pressedRef.current);
+    return plan.request && prints.length && (plan.kind === "p50" || plan.kind === "p55" || plan.kind === "ovr") ? { ...plan, request: { ...plan.request, body: withAcknowledged(plan.request.body, prints) } } : plan;
+  }, []);
 
   const finish = useCallback(
     (o: Outcome) => {
@@ -120,6 +147,9 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
         reload();
         return;
       }
+      // Any other action that finishes makes an earlier refused request stale: its button must not send it again.
+      refusedRef.current = null;
+      setRefused(null);
       setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" }));
       if (o.reload) reload();
     },
@@ -151,9 +181,20 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
         return;
       }
       setUi((u) => ({ ...u, busy: true, msg: "" }));
-      void (as === "preview" ? runPreview((...x) => fetch(...x), plan).then((o) => setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" }))) : runSheet((...x) => fetch(...x), plan).then(finish));
+      if (as === "preview") {
+        void runPreview((...x) => fetch(...x), plan).then((o) => setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" })));
+        return;
+      }
+      const sent = carrying(plan);
+      void runSheet((...x) => fetch(...x), sent).then((o) => {
+        if (!o.warnings) return finish(o);
+        // The server asks to acknowledge first: the sheet closes (the page behind it is then usable again) and the warnings are shown with Acknowledge; nothing was written.
+        file.current = null;
+        setUi((u) => ({ ...NO_UI, refuse: u.refuse }));
+        setRefused({ warnings: o.warnings, plan: sent });
+      });
     },
-    [now, finish, reload, say],
+    [now, finish, reload, say, carrying],
   );
 
   /** One of the log's or the hold's own buttons: a write with no sheet (the release, another executed copy), planned and sent as a sheet's is, one at a time. */
@@ -173,7 +214,11 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
           say(o.done ? o.notice : (o.msg ?? ""));
           if (o.done || o.reload) reload();
         })
-        .finally(() => (rowBusy.current = false));
+        .finally(() => {
+          rowBusy.current = false;
+          refusedRef.current = null;
+          setRefused(null);
+        });
     },
     [now, reload, say],
   );
@@ -191,9 +236,44 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
           say(o.done ? o.notice : (o.msg ?? ""));
           if (o.done || o.reload) reload();
         })
-        .finally(() => (rowBusy.current = false));
+        .finally(() => {
+          rowBusy.current = false;
+          refusedRef.current = null;
+          setRefused(null);
+        });
     },
     [reload, say],
+  );
+
+  /** Acknowledge: the press is carried; once every warning the server asked about is acknowledged, the refused request goes again. */
+  const acknowledge = useCallback(
+    (fingerprint: string) => {
+      const at = new Date().toISOString();
+      const next = { ...pressedRef.current, [fingerprint]: pressedRef.current[fingerprint] ?? at };
+      pressedRef.current = next;
+      setPressed(next);
+      const r = refusedRef.current;
+      if (!r || rowBusy.current || r.warnings.some((w) => !w.acknowledged && !next[w.fingerprint])) return;
+      const again = carrying(r.plan);
+      rowBusy.current = true;
+      setUi((u) => ({ ...u, busy: true }));
+      void runSheet((...x) => fetch(...x), again)
+        .then((o) => {
+          setUi((u) => ({ ...u, busy: false }));
+          if (o.warnings) return setRefused({ warnings: o.warnings, plan: again });
+          if (o.done) {
+            setRefused(null);
+            setPressed({});
+            finish(o);
+          } else {
+            setRefused(null);
+            say(o.msg ?? "");
+            if (o.reload) reload();
+          }
+        })
+        .finally(() => (rowBusy.current = false));
+    },
+    [carrying, finish, reload, say],
   );
 
   const act: Actions = useMemo(
@@ -292,6 +372,15 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
   const waiting = agreementWaiting(data);
   const headRow = typeof data.head === "string" ? null : data.head;
   const agreementRead = typeof data.agreement === "string" ? null : data.agreement;
+  // The warnings shown: the read's (pending or acknowledged), then any a refused request names that the read does not. A press no request has recorded yet reads "recorded when you go ahead", not "acknowledged by you".
+  const warnList: ShownWarning[] = (() => {
+    const list = [...(agreementRead?.warnings ?? [])];
+    for (const w of refused?.warnings ?? []) if (!list.some((x) => x.fingerprint === w.fingerprint)) list.push(w);
+    return list.map((w) => ({ ...w, text: warningText(w), acknowledged: w.acknowledged ?? (pressed[w.fingerprint] ? { by: t("You"), at: pressed[w.fingerprint]!, pending: true as const } : null) }));
+  })();
+  useEffect(() => {
+    if (refused) document.getElementById("pg-legal-warnings")?.focus();
+  }, [refused]);
   // Move to Lost & Dead is the job's own retire (POST /api/projects/:id/retire), asked for with the shared Retire dialog.
   const retire = async (reason: string, revision: number): Promise<RetireResult> => {
     const r = await retireJob(jobId, reason, revision, fetch);
@@ -309,6 +398,11 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
   return (
     <div data-sh-words style={{ display: "contents" }}>
       {Page(v)}
+      {warnList.length ? (
+        <div id="pg-legal-warnings" tabIndex={-1}>
+          <AcknowledgeWarnings warnings={warnList} onAcknowledge={acknowledge} busy={ui.busy} />
+        </div>
+      ) : null}
       {agreementRead ? <LateCancellation page={agreementRead} insurerNone={insurerNone} onInsurer={(none) => ((key.current = newKey()), setInsurerNone(none))} onDone={(n) => (n && say(n), reload())} online={online} /> : null}
       {waiting ? (
         <p className="kit-p" role="status">

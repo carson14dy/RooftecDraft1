@@ -2,7 +2,7 @@ import { ftcWindow, type IsoDay, sdWindowEndMs } from "@rooftec/domain";
 import { RULES_PACK } from "@rooftec/domain/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computeAgreementClocks } from "../../server/clocks";
+import { computeAgreementClocks, knownSd } from "../../server/clocks";
 import { withTenant } from "../../server/db";
 import { agreementOf } from "./agreement-helpers";
 import { buildRoof, hasDatabase, keysOf, type Member, type World } from "./helpers";
@@ -103,8 +103,8 @@ describe.skipIf(!hasDatabase)("A26: Approvals and Paperwork dates", () => {
 
       // The stored clocks, computed for the fixture's instant.
       const stored = await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) => computeAgreementClocks(c, { executedAt: V1.executedAt, timeZone: "America/Chicago", pack: RULES_PACK }));
-      expect(Date.parse(stored.sd.dueAt)).toBe(Date.parse(V1.expect.sd.endsAt));
-      expect(stored.sd.local.day).toBe("2027-05-31");
+      expect(Date.parse(knownSd(stored).dueAt)).toBe(Date.parse(V1.expect.sd.endsAt));
+      expect(knownSd(stored).local.day).toBe("2027-05-31");
       expect(stored.ftc.known && Date.parse(stored.ftc.value.dueAt)).toBe(Date.parse(V1.expect.ftc.endsAt));
 
       // The job's own clocks: the agreement's route.

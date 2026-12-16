@@ -293,14 +293,15 @@ describe.skipIf(!hasDatabase)("A33a: the agreement rules", () => {
       expect(refund.stormTarget).toEqual({ known: false, reason: expect.stringMatching(/^not set/) });
     });
 
-    it("the override is not offered while the storm window (or the door-to-door window) is open, and release-hold refuses it", async () => {
+    it("the override is offered while the storm window (or the door-to-door window) is open, and release-hold asks to acknowledge it (legal 1)", async () => {
       const e = await executedAndAged(0);
       const hold = e.page.agreement.hold;
-      expect(hold.canOverride).toBe(false);
+      expect(hold.canOverride).toBe(true);
       expect(hold.reasons).toContain("windows_open");
       const r = await w.request(w.ownerA, "POST", `/api/agreements/${e.r.agreement.id}/release-hold`, { revision: e.revision, override: { reason: "Synthetic: too early" } });
       expect(r.status).toBe(409);
-      expect(r.body.error).toBe("windows_open");
+      expect(r.body.error).toBe("acknowledge_required");
+      expect(r.body.warnings.map((x: { key: string }) => x.key)).toEqual(["legal.hold.windows_open"]);
     });
   });
 });

@@ -207,11 +207,11 @@ test("(a) a Missoula job: the warning and the federal reminder, Acknowledge, Pre
     const view = (await ok(mt, "GET", `/api/projects/${id}/agreement`, undefined, 200)).agreement;
     expect(view).toMatchObject({ ruleSet: "unknown", federal: { rule: "federal rule only" }, hold: { status: "held", canOverride: true } });
 
-    // A recorded deposit. A payment's day is read in the AGREEMENT's zone, which is the company's (CLK-1: Chicago here), not the Missoula area's: between 06:00 and 07:00 UTC in winter the two dates differ.
+    // A recorded deposit.
     await ok(mt, "POST", `/api/agreements/${agreementId}/payment-schedules`, {
       idempotencyKey: randomUUID(), deposit: "3000.00", progress: "3000.00", final: "3250.00", dueUpon: { deposit: "At signing", progress: "At material delivery", final: "At completion" },
     });
-    await ok(mt, "POST", `/api/agreements/${agreementId}/payments`, { idempotencyKey: randomUUID(), kind: "settled", amount: "3000.00", installment: "deposit", payerType: "homeowner", occurredOn: dayIn("America/Chicago"), tender: "Check 1042" });
+    await ok(mt, "POST", `/api/agreements/${agreementId}/payments`, { idempotencyKey: randomUUID(), kind: "settled", amount: "3000.00", installment: "deposit", payerType: "homeowner", occurredOn: dayIn(mt.zone), tender: "Check 1042" });
     const paid = (await ok(mt, "GET", `/api/projects/${id}/payments`, undefined, 200)).events as Array<{ kind: string; installment: string }>;
     expect(paid.some((e) => e.kind === "settled" && e.installment === "deposit")).toBe(true);
 

@@ -189,7 +189,7 @@ export function quoteFinding(latest: VersionHeader | undefined, detail: VersionD
   const n = `Version ${latest.number}`;
   if (latest.state === "draft") {
     if (latest.superseded) return { text: `${n} has a newer version.`, tone: "plain" };
-    if (!latest.total.known) return { text: `${n} cannot be approved: the total is unknown (${latest.total.reason}).`, tone: "warn" };
+    if (!latest.total.known) return { text: `${n} has an unknown total (${latest.total.reason}). Approving it asks you to acknowledge that.`, tone: "warn" };
     // Approval refuses text the PDF cannot print; the finding says so, and where to correct it, before anyone tries.
     const advice = detail !== null && detail.version.id === latest.id ? detail.customerPreview.advice : [];
     if (advice.length > 0) return { text: `${n} cannot be approved yet. ${advice.join(" ")}`, tone: "warn" };

@@ -9,7 +9,7 @@ import { customerList } from "./customers";
 import { heldBack, type ListedKind } from "./document-rows";
 import { RESTORE_WINDOW_DAYS } from "./index-delete";
 import { mayOpenProjectFile } from "./job-documents";
-import { loadLedger } from "./payment-ledger";
+import { loadLedgerIfKnown } from "./payment-ledger";
 import { changedLabel, loadLeadSources, SOURCE_JOIN_SQL, SOURCE_KEY_SQL } from "./lead-sources";
 import { stepsOf } from "./steps";
 import type { BinaryHandler } from "./buildings/routes";
@@ -128,8 +128,8 @@ async function balanceState(c: pg.PoolClient, projectId: string): Promise<Balanc
     [projectId],
   );
   if (!rows[0]) return "unknown";
-  const facts = await loadLedger(c, rows[0]);
-  if (!facts.schedule) return "unknown";
+  const facts = await loadLedgerIfKnown(c, rows[0]);
+  if (!facts || !facts.schedule) return "unknown";
   const paid = INSTALLMENT_KINDS.map((k) => facts.summary.perInstallment[k].isPaid);
   if (paid.some((p) => p.known && !p.value)) return "outstanding";
   if (paid.every((p) => p.known && p.value)) return "paid";

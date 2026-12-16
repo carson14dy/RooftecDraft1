@@ -211,7 +211,7 @@ None touched by PR 1. Each later PR records the invariant lines it changes (inva
 | 314 | Change orders: no signed copy, closed job, returned file on a draft; Apply on (migration 351) | merged |
 | 323 | Payments, deposits, invoices, credit memos, receipts, commissions (migrations 352 to 354) | merged |
 | 325 | Sending and the price book (migration 355) | merged |
-| 330 | Accept with unknown validity; prepare on an accepted version as a change order (migration 356) | ready, CI green |
+| 330 | Accept with unknown validity; prepare on an accepted version as a change order (migration 356) | merged |
 
 - **What the Owner can now do.** The W and V rows of the inventory warn with Acknowledge and then proceed, except the rows listed under "Shipped differently" below. The acknowledgement is recorded in `warning_ack` and shown in the job's History. The X rows still stop, each saying what to add.
 

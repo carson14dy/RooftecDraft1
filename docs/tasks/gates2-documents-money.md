@@ -200,3 +200,31 @@ None touched by PR 1. Each later PR records the invariant lines it changes (inva
   - Golden pins after keeping FX06 byte-identical: 195 passed.
 - Not run locally: Playwright and the pixel gate (CI).
 - Defect found and fixed: the first version of the change edited the signed FX06 fixture, which the golden pin tests refuse. Reverted, and the test now reads the signed value as the warning's rule.
+
+## Lane result (2026-12-16)
+
+| PR | What | State |
+|---|---|---|
+| 301 | Inventory, brief, open items | merged |
+| 304 | Customer documents print "not set" for an acknowledged missing value (domain) | merged |
+| 310 | Quote approval: unknown total, superseded, option and version limits, signed copy on a closed version (migration 350) | merged |
+| 314 | Change orders: no signed copy, closed job, returned file on a draft; Apply on (migration 351) | merged |
+| 323 | Payments, deposits, invoices, credit memos, receipts, commissions (migrations 352 to 354) | merged |
+| 325 | Sending and the price book (migration 355) | merged |
+| 330 | Accept with unknown validity; prepare on an accepted version as a change order (migration 356) | open at the time of writing |
+
+- **What the Owner can now do.** Every W and V row of the inventory warns with Acknowledge and then proceeds. The acknowledgement is recorded in `warning_ack` and shown in the job's History. The X rows still stop, each saying what to add.
+- **Money.** Every amount is computed as before, and unknown stays unknown: a document prints "not set". The accrual export counts one invoice per installment.
+- **Kept.** Accepted versions are immutable (the change-order path is one step), arithmetic on an unknown contract total stops ("set the total first"), and the concurrency, idempotency and role checks stay.
+- **Checks.** Each PR's change note lists its local runs and the flipped tests. CI was green on every PR's head before it was marked ready (16 jobs, including the pixel gate and the canvas checks).
+- **Reviews.** Every PR had a review. Blockers found and fixed:
+  - #310: a job whose contract total was unknown broke the read pages;
+  - #323: the credit-memo acknowledgement looked under the wrong subject, and a second invoice was counted twice in the accrual export.
+- **Defects of the lane itself.** A `node_modules` symlink from a worktree was committed with #314. main removed it (661d6fb) before this lane's own fix PR (#322, closed as redundant). The `.gitignore` line now matches a link too.
+- **Open for Carson and other lanes:**
+  - credits past the installments invoiced (a money-domain change);
+  - Acknowledge buttons on the per-row Approve and Hand off on the Payments and Quote pages;
+  - commission Approve and Pay out have no live control on the generated card;
+  - executing an agreement on a version with unset validity (legal 1);
+  - a certificate or warranty on an agreement that is not executed (gates 3, closeout).
+- **Exit lines.** Invariants 2 and 6 and the rules in `c-asphalt.md` now say "warns with Acknowledge for the Owner". The acceptance-pack line FX06 is recorded as passed in CI; its signed fixture is unchanged.

@@ -241,7 +241,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     return {
       id: r.id, word: r.word, block: r.block, pre: cap(r.text), post: "", chip: false, p: null, hasP: !!r.who, noP: !r.who, init: r.who ? initialsOf(roleWord(r.who)) : "", av: PLAIN_AVATAR, who: r.who ? roleWord(r.who) : "",
       cls: "pg-rail-r" + (r.block ? " is-block" : ""), wcls: "pg-rw" + (r.block ? " is-block" : ""), link: tabKey !== "overview" && mayOpen(tabKey), read: false, readLabel: "",
-      chipBtn: false, chipTxt: false, whoLine: r.who ? `, for ${roleWord(r.who)}` : ", no one needs to act", href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
+      chipBtn: false, chipTxt: false, whoLine: r.who ? tp(", for {1}", roleWord(r.who)) : t(", no one needs to act"), href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
     };
   });
   const blocking = o.railCount;

@@ -267,4 +267,31 @@ describe.skipIf(!hasDatabase)("Gates 3: materials warnings", () => {
     expect(await recvAs(re2.body.order.lines[0].id)).toBeNull();
     expect(await days()).toBe(0);
   });
+
+  it("a second return with no document on the same line asks again (its own warning_ack row); a replay of the first, same key, does not ask", async () => {
+    const order = await draft(c);
+    const line = order.lines.filter((l: { ordered: string | null; events: unknown[] }) => l.ordered !== null && Number(l.ordered) >= 3 && l.events.length === 0)[0];
+    expect(line).toBeDefined();
+    expect((await send(w.ownerA, line.id, "delivered", 3)).status).toBe(201);
+    const ackRows = async () => (await w.pool.query("select fingerprint from warning_ack where subject_table = 'material_order_line' and subject_id = $1 and warning_key = 'materials.return_without_document'", [line.id])).rows;
+    const path = `/material-order-lines/${line.id}/events`;
+    const one = { idempotencyKey: key("ev"), kind: "returned", units: 1, occurredOn: TODAY };
+    const first = await warned(w.ownerA, path, one, ["materials.return_without_document"]);
+    expect(first.body.event.jobDocumentId).toBeNull();
+    expect(await ackRows()).toHaveLength(1);
+    // the same request again: the stored event, no question
+    const replay = await post(w.ownerA, path, one);
+    expect([replay.status, replay.body.replayed]).toEqual([200, true]);
+    // another return of the same size on the same line, no document: asked again, nothing written until acknowledged
+    const two = { idempotencyKey: key("ev"), kind: "returned", units: 1, occurredOn: TODAY };
+    const asked = await post(w.ownerA, path, two);
+    expect([asked.status, asked.body.error, keysOf(asked)]).toEqual([409, "acknowledge_required", ["materials.return_without_document"]]);
+    expect(asked.body.warnings[0].acknowledged).toBeNull();
+    expect(await count("select count(*) as n from material_event where line_id = $1 and kind = 'returned'", [line.id])).toBe(1);
+    const ok = await post(w.ownerA, path, { ...two, acknowledge: asked.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    expect(await ackRows()).toHaveLength(2);
+    // and the first request is still a replay
+    expect((await post(w.ownerA, path, one)).body.replayed).toBe(true);
+  });
 });

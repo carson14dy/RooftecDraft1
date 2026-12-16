@@ -928,7 +928,9 @@ export function registerMaterialRoutes(api: express.Router, route: Route, deps: 
     const ordered = BigInt(line.ordered_units);
     const lineWarnings: AckWarning[] = [];
     if (kind === "returned" && jobDocumentId === null) {
-      lineWarnings.push({ key: "materials.return_without_document", text: `This return on ${line.label} has no document attached.`, values: { units: units.toString() } });
+      // The request's own key is in the values: an Acknowledge covers this return, not a later one on the line (a replay answers above, before any warning).
+      // The 366 trigger twin reads subject and key only; this route always asks first.
+      lineWarnings.push({ key: "materials.return_without_document", text: `This return on ${line.label} has no document attached.`, values: { units: units.toString(), idempotencyKey: key } });
     }
     const counted = t.delivered + t.deliveredWrong + t.shorted + t.cancelled;
     const allowed = ordered + t.returned + t.substitutionRefused;

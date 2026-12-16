@@ -142,7 +142,8 @@ interface Basis {
 }
 
 async function basisOf(c: pg.PoolClient, projectId: string): Promise<Basis | null> {
-  const p = (await c.query<{ sold_by: string | null }>("select sold_by from project where id = $1", [projectId])).rows[0];
+  const p = (await c.query<{ sold_by: string | null; sample: boolean }>("select sold_by, sample from project where id = $1", [projectId])).rows[0];
+  if (p?.sample) return null; // a sample job (a practice signature, migration 313) earns no commission and is never in a person's running balance
   if (!p?.sold_by) return null; // one seller per job: a job nobody sold earns no commission
   const leadType = await leadTypeOf(c, projectId);
   const rate = rateFor(leadType, await loadRates(c), await executedDay(c, projectId), BASE_RATES);

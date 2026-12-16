@@ -728,10 +728,12 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
 13. **Neighbour stages a Missoula job cannot reach.** "Signed", "in production" and "completed" need an executed agreement, and the Montana rule set is unset (`packages/domain/src/rule-sets.ts:40-46` returns a known rule set only for South Dakota). So those neighbours stop at "quoted" and say held, like the main job.
     - **Open for Carson:** wait for counsel on MTR-1 to MTR-5, or decide otherwise. No sample-only exemption was built.
 14. **Canvass states need buildings.** A canvass visit needs a building in the shared building index, and the field has none. The recommended way is sample buildings through the buildings importer's own write path, tagged sample and removed with the rest. This is in the follow-up.
-15. **A sample job cannot be signed or executed, even in person (found 2026-12-15).** This holds even once MTR-1 to MTR-5 are signed.
-    - The signature needs a delivery already `sent` (`server/agreements.ts:1391`), and execute queues an executed copy for each signer (`:1691`). The no-send guard refuses both.
-    - Delivery drafts, payment receipts, the change order, permits, schedule, completion, warranty and closeout papers work for a sample job; `tests/integration/sample-walk.test.ts` walks them on a South Dakota test company.
-    - Open for Carson: let an in-person hand-over through for a sample job (it sends nothing outward), or keep the stop. Kept for now.
+15. **A sample job is signed in person as a practice (resolved 2026-12-16).** Carson, 2026-12-16: "Yes, practice only (Recommended)".
+    - A sample job can be handed over, signed and executed in person (migration 313). The signature is a practice, labelled SAMPLE: it never counts as a real executed agreement, sends nothing outward and is removed with the sample.
+    - The guard lets through only an in-person, manual, linkless `agreement` hand-over or `executed_copy`, queued or sent. Email and text deliveries, every signed link, every review request (item 16) and every other purpose stay refused.
+    - A sample job's executed agreement, payments, work days, clocks and commission stay out of every company-wide report, count, card and calendar unless the request asks (`includeSample=1`); `tests/integration/sample-practice-sign.test.ts` proves a real job's numbers and the next job number are the same with and without it.
+    - The Montana warnings are acknowledged on the way, as for a real Missoula job (legal 1). The approver types the valid-until day (CLK-10 is not in the machine-readable constants).
+    - Still open: execution and receipt papers carry the SAMPLE line only once PR 312 (`sampleNote`) is on main.
 16. **The review request has no draft state.** Its insert records who it was handed to, so for a sample job it is held as "nothing leaves the app".
 17. **The sample quote stays a draft (2026-12-15).** With the real constants its total is unknown, so it is held as `total_unknown` and never approved; unknown is not zero, and nothing is filled in. The causes:
     - QTY-3 (waste), PRC-5 (overhead), PRC-6 (margin), PRC-7 and PRC-10 (hidden-condition unit prices) are unset in constants.md;

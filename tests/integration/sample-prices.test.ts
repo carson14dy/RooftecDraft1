@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { CONSTANTS_VERSION } from "@rooftec/domain/server";
 import { SAMPLE_PRICES, SAMPLE_PRICES_NOTE, SAMPLE_SETTINGS_VERSION, ensureSamplePriceBook } from "../../server/sample-prices";
 import type { Requester } from "../../server/sample-job";
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
@@ -45,11 +46,12 @@ describe.skipIf(!hasDatabase)("sample 2c: SAMPLE prices on sample jobs only", ()
     expect(rows.find((r) => r.id === realJob.projectId)?.sample).toBe(false);
   });
 
-  it("without a price book a sample job's total stays unknown (nothing is invented)", async () => {
+  it("before the sample price book exists, a sample job's material lines are unknown (nothing is invented) and say so", async () => {
     const draft = await w.request(w.ownerA, "GET", `/api/projects/${sampleJob.projectId}/draft-quote`);
     expect(draft.status).toBe(200);
     expect(draft.body.constantsVersion).toBe(SAMPLE_SETTINGS_VERSION);
-    expect(JSON.stringify(draft.body.lines ?? draft.body)).toContain("unknown");
+    expect(draft.body.takeoff.lines.length).toBe(9);
+    for (const l of draft.body.takeoff.lines) expect([l.key, l.extended.known]).toEqual([l.key, false]);
   });
 
   it("ensureSamplePriceBook makes one tagged product and price per recipe line through the price-book API, once", async () => {
@@ -84,37 +86,61 @@ describe.skipIf(!hasDatabase)("sample 2c: SAMPLE prices on sample jobs only", ()
     expect(await q("select id from product where active and sample")).toHaveLength(9);
   });
 
-  it("a sample job prepares and approves with a known total from SAMPLE settings and SAMPLE prices, and says so", async () => {
-    const v = await prepared(w, w.ownerA, sampleJob.projectId, { pricing: CASH });
-    sampleVersion = v.version.id;
-    expect(v.version.total.known, JSON.stringify(v.version.total)).toBe(true);
-    const row = (await q<{ constants_version: string; total_cents: string | null }>("select constants_version, total_cents::text from estimate_version where id = $1", [sampleVersion]))[0]!;
+  it("a sample job prepares with a known total in both modes from SAMPLE settings and SAMPLE prices, approves, and says so", async () => {
+    const cash = await prepared(w, w.ownerA, sampleJob.projectId, { pricing: CASH });
+    expect(cash.version.total).toEqual({ known: true, value: "10000.00" });
+    // The cost-derived mode needs every material price, the waste, the overhead, the margin and the floor: all from the sample set and the sample book.
+    const cost = await prepared(w, w.ownerA, sampleJob.projectId, { pricing: { mode: "cost-derived" } });
+    sampleVersion = cost.version.id;
+    expect(cost.version.total.known, JSON.stringify(cost.version.total)).toBe(true);
+    expect(cost.approvable).toEqual({ ok: true, reasons: [] });
+    expect(cost.view.draft.floor.costDerived).toEqual({ known: true, value: "at or above floor" });
+    expect(cost.view.draft.labor.total.known).toBe(true);
+    expect(cost.view.draft.takeoff.lines).toHaveLength(9);
+    for (const l of cost.view.draft.takeoff.lines) expect([l.key, l.extended.known, l.provenance.constantsVersion]).toEqual([l.key, true, SAMPLE_SETTINGS_VERSION]);
+    expect(cost.warnings.map((x: { code: string }) => x.code)).not.toEqual(expect.arrayContaining(["margin-unset", "overhead-unset", "waste-unset", "price-missing", "price-unavailable", "floor-not-checked", "excise-unset"]));
+    const row = (await q<{ constants_version: string }>("select constants_version from estimate_version where id = $1", [sampleVersion]))[0]!;
     expect(row.constants_version).toBe(SAMPLE_SETTINGS_VERSION);
     // Every pinned price row is a sample row of this job's book.
     const pinned = await q<{ sample: boolean }>("select e.sample from estimate_version_price_event p join price_event e on e.id = p.price_event_id where p.version_id = $1", [sampleVersion]);
-    expect(pinned.length).toBeGreaterThan(0);
+    expect(pinned.length).toBeGreaterThanOrEqual(9);
     expect(pinned.every((p) => p.sample)).toBe(true);
     await approved(w, w.ownerA, sampleVersion);
     const pdf = await w.fetchBytes(w.ownerA, `/api/quote-versions/${sampleVersion}/document.pdf`);
+    expect(pdf.status).toBe(200);
     expect(flat(pdfText(pdf.bytes))).toContain(SAMPLE_PRICES_NOTE);
     const doc = (await q<{ document_json: string }>("select document_json from estimate_document where version_id = $1", [sampleVersion]))[0]!;
-    expect(JSON.parse(doc.document_json).heading.title).toContain(SAMPLE_PRICES_NOTE);
+    expect(JSON.parse(doc.document_json).heading.title).toBe(`Roof replacement quote (${SAMPLE_PRICES_NOTE})`);
+    // The stored document reads back after approval.
+    const after = await w.request(w.ownerA, "GET", `/api/quote-versions/${sampleVersion}`);
+    expect(after.status).toBe(200);
+    expect(after.body.customerPreview.fromStoredDocument).toBe(true);
+    expect(JSON.stringify(after.body.customerPreview.lines)).toContain(SAMPLE_PRICES_NOTE);
   });
 
-  it("a real job in the same company prices from the constants and its own book, never a sample row", async () => {
+  it("a real job in the same company prices from the constants and its own book, never a sample row, and its unset lines stay unknown", async () => {
     const v = await prepared(w, w.ownerA, realJob.projectId, { pricing: CASH });
     realVersion = v.version.id;
     const row = (await q<{ constants_version: string }>("select constants_version from estimate_version where id = $1", [realVersion]))[0]!;
-    expect(row.constants_version).not.toMatch(/^sample-/);
-    const pinned = await q<{ sample: boolean }>("select e.sample from estimate_version_price_event p join price_event e on e.id = p.price_event_id where p.version_id = $1", [realVersion]);
-    expect(pinned.length).toBeGreaterThan(0);
-    expect(pinned.some((p) => p.sample)).toBe(false);
-    // Carson's unset lines stay unknown: the margin (PRC-6), overhead (PRC-5) and floor (PRC-7) are unset, so the real draft names them.
+    expect(row.constants_version).toBe(CONSTANTS_VERSION);
+    const pinned = await q<{ sample: boolean; name: string }>("select e.sample, p.name from estimate_version_price_event x join price_event e on e.id = x.price_event_id join product p on p.id = e.product_id where x.version_id = $1", [realVersion]);
+    expect(pinned).toHaveLength(9);
+    expect(pinned.every((p) => !p.sample && p.name.startsWith("Synthetic"))).toBe(true);
     const draft = await w.request(w.ownerA, "GET", `/api/projects/${realJob.projectId}/draft-quote`);
-    expect(draft.body.constantsVersion).not.toBe(SAMPLE_SETTINGS_VERSION);
+    expect(draft.body.constantsVersion).toBe(CONSTANTS_VERSION);
     expect(JSON.stringify(draft.body)).not.toContain("SAMPLE");
-    const doc = await w.fetchBytes(w.ownerA, `/api/quote-versions/${realVersion}/document.pdf`);
-    expect(doc.status).not.toBe(500);
+    // A real approved document keeps its old title: no SAMPLE anywhere.
+    const ok = await approved(w, w.ownerA, realVersion);
+    expect(ok.version.state).toBe("approved");
+    const pdf = await w.fetchBytes(w.ownerA, `/api/quote-versions/${realVersion}/document.pdf`);
+    expect(pdf.status).toBe(200);
+    expect(flat(pdfText(pdf.bytes))).not.toContain("SAMPLE");
+    const doc = (await q<{ document_json: string }>("select document_json from estimate_document where version_id = $1", [realVersion]))[0]!;
+    expect(JSON.parse(doc.document_json).heading.title).toBe("Roof replacement quote");
+    // Carson's unset lines (QTY-3, PRC-5, PRC-6, PRC-7) stay unknown: a cost-derived real version has no total and names the unset line.
+    const cost = await prepared(w, w.ownerA, realJob.projectId, { pricing: { mode: "cost-derived" } });
+    expect(cost.version.total.known).toBe(false);
+    expect(cost.version.total.reason).toMatch(/PRC-|QTY-3|unset/);
   });
 
   it("a real job with an empty price book prices its materials unknown, never from the sample book", async () => {
@@ -122,9 +148,9 @@ describe.skipIf(!hasDatabase)("sample 2c: SAMPLE prices on sample jobs only", ()
     const job = await buildRoof(w, w.ownerA, "3 Empty Book Ln", SPEC);
     const draft = await w.request(w.ownerA, "GET", `/api/projects/${job.projectId}/draft-quote`);
     expect(draft.status).toBe(200);
-    const text = JSON.stringify(draft.body);
-    expect(text).not.toContain("SAMPLE");
-    expect(text).toContain("unknown");
+    expect(JSON.stringify(draft.body)).not.toContain("SAMPLE");
+    expect(draft.body.constantsVersion).toBe(CONSTANTS_VERSION);
+    for (const l of draft.body.takeoff.lines) expect([l.key, l.extended.known]).toEqual([l.key, false]);
     const v = await prepared(w, w.ownerA, job.projectId, { pricing: CASH });
     expect(await q("select 1 from estimate_version_price_event where version_id = $1", [v.version.id])).toHaveLength(0);
   });

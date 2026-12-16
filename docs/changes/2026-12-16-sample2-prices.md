@@ -10,7 +10,9 @@ Carson, 2026-12-16: "SAMPLE prices (Recommended)": made-up prices used only on s
 - The seam: the project id is now a required parameter of `SettingsFor` (`effectiveEngineSettings`, `seamSettingsFor`), `loadPricingInputs`, `loadDraftInput` and `loadProducts` (which takes `sample: boolean | "any"`). A sample project reads the sample settings and only sample price rows; any other project is unchanged and never loads a sample row. `defaultsAsOf` and `seamDefaultsAsOf` take the same branch by the version's project.
 - Callers changed: `server/quotes.ts` (out-of-date flags per project, the quote page, prepare), `server/inspection.ts` (the takeoff and the measure view), `server/measurements.ts`, `server/draft-quote.ts` (the draft route), `server/reports.ts` (margin by job reads each job's settings), and `tests/integration/a49-settings.test.ts`.
 - Price book: the Pricebook page, `/pricebook/costs` and the price import list and plan the real book only (the smaller change: no pixel reference moves); a price on a sample product is stamped with a SAMPLE store, never Carson's MAT-3 / MAT-4; a SKU or line collision is checked within the product's own kind.
-- Label: the customer quote document's title reads "Roof replacement quote (SAMPLE prices: not a real quote)" for a sample project (`samplePrices` in the document context, absent for a real job, so a real document and its hash are unchanged); the quote screen adds "(SAMPLE prices)" beside the totals for a sample job.
+- Label: the customer quote document's title reads "Roof replacement quote (SAMPLE prices: not a real quote)" for a sample project (`samplePrices` in the document context, absent for a real job, so a real document and its hash are unchanged). The shared PDF writer (`server/pdf.ts`) takes an opt-in `sampleNote`, printed first; the change-order PDF and the payment papers pass it for a sample project and nothing for a real one (their bytes are unchanged). The quote screen adds "(SAMPLE prices)" beside the page total, the big total, the version list's total and the approve sheet's total for a sample job.
+- Export: `server/export.ts` carries `sample` for `product` and `price_event` (t9 checks every column is exported; 310 did the same for the roots).
+- Sample set: MNY-4 (excise) is a made-up 3% so the draft carries no unknown; the cost-derived mode on a sample job prices every material line, labor, overhead, margin and the floor.
 
 ### "synthetic-" checks and "sample-" in production
 - `resolveEngineSettings`, `resolvePaymentSettings`, `resolveRulesPack`: test seams that require "synthetic-" and are refused in production. Unchanged: a "sample-" version is never a seam value, and a seam may not carry one.
@@ -22,7 +24,9 @@ Carson, 2026-12-16: "SAMPLE prices (Recommended)": made-up prices used only on s
 - Dependency: migration 311 (a parallel pull request) makes `sample_purge()` seed every table with a `sample` boolean column; until it lands, Remove leaves these rows. 312 does not redefine `sample_purge()`.
 
 ### Not covered
-- The agreement, change-order and payment PDFs of a sample job carry no SAMPLE line of their own (a sample job's agreement is held for Montana's unset rules, and nothing leaves the app, 310). They price from the frozen quote version, which is labelled.
+- The agreement and closeout papers carry no SAMPLE line of their own (a Montana sample job's agreement is held for the unset rules, and nothing leaves the app, 310). They price from the frozen quote version, which is labelled.
+- `server/sample-job.ts` (another builder's) is not edited. `tests/integration/sample-job.test.ts` changes three expectations: Add now approves the quote (the sample settings give a known direct-rate total) instead of holding it at `total_unknown`; the material lines stay unknown until Add calls `ensureSamplePriceBook`, which the coordinator wires in.
+- Migration order: the runner applies every unapplied file in name order, so 311 may land after 312. Merge 311 first if it builds its table list when it runs; if it reads `sample` columns when `sample_purge()` runs, either order works.
 
 ### Checks
 See the task record.

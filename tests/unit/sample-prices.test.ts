@@ -5,7 +5,7 @@ import { DURATION_RECIPE, HUNDRED_PERCENT, RECIPE_LINE_KEYS, draftQuote } from "
 import { CONSTANTS } from "@rooftec/domain/server";
 import { describe, expect, it } from "vitest";
 
-import { SAMPLE_PRICES, SAMPLE_SETTINGS_VERSION, projectIsSample, sampleEngineSettings, settingsOfProject, settingsOfVersion } from "../../server/sample-prices";
+import { SAMPLE_PRICES, SAMPLE_PRICES_NOTE, SAMPLE_SETTINGS_VERSION, projectIsSample, sampleEngineSettings, settingsOfProject, settingsOfVersion } from "../../server/sample-prices";
 
 // Sample 2c (Carson, 2026-12-16: SAMPLE prices): the resolver and the sample set. Synthetic values only.
 
@@ -85,5 +85,17 @@ describe("no job price bypasses the resolver", () => {
       for (const m of text.matchAll(/\b(settingsFor|effectiveEngineSettings)\(c\)/g)) throw new Error(`${rel}: ${m[0]} names no project`);
       for (const m of text.matchAll(/\bloadPricingInputs\(c, (?!projectId|project\.id|r\.project_id)/g)) throw new Error(`${rel}: ${m[0]} names no project`);
     }
+  });
+});
+
+describe("the shared PDF writer's SAMPLE line", () => {
+  const lines = [{ text: "Change order", size: 14, bold: true }, { text: "Total: $100.00" }];
+  it("prints the notice first for a sample paper and changes nothing without it", async () => {
+    const { textPdf, pdfLines } = await import("../../server/pdf");
+    const plain = textPdf("Change order", lines);
+    const sample = textPdf("Change order", lines, { sampleNote: SAMPLE_PRICES_NOTE });
+    expect(pdfLines(sample).map((l) => l.text)).toEqual([SAMPLE_PRICES_NOTE, "Change order", "Total: $100.00"]);
+    expect(pdfLines(plain).map((l) => l.text)).toEqual(["Change order", "Total: $100.00"]);
+    expect(Buffer.from(textPdf("Change order", lines, {}))).toEqual(Buffer.from(plain));
   });
 });

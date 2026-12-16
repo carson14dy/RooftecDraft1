@@ -19,7 +19,7 @@ export const SAMPLE_PRICE_SOURCE = "SAMPLE price (made up, not a supplier price)
 /**
  * The complete engine settings of a sample job. Self-contained: it ignores Carson's set lines (LAB-1, PRC-1, PRC-2, ...), a company's typed
  * values and its custom prices. Written as a literal (not through settingsFromConstants), so a set line cannot throw and no reader of the
- * constants page is involved. PRC-10 (hidden-condition unit prices) and CLK-11 (escalation) have no engine shape yet (EngineSettings types
+ * constants page is involved. MNY-4 (excise) is made up here too. PRC-10 (hidden-condition unit prices) and CLK-11 (escalation) have no engine shape yet (EngineSettings types
  * them as null), so they stay null here as they do for a real job; the draft names them as a warning, never as an unknown total.
  */
 export function sampleEngineSettings(): EngineSettings {
@@ -45,7 +45,7 @@ export function sampleEngineSettings(): EngineSettings {
     margin: percent("20"),
     marginFloor: percent("10"),
     overheadOverrideMax: percent("15"),
-    excise: null,
+    excise: { rate: percent("3"), includeInBase: false }, // a made-up excise rate (MNY-4 is unset for a real job)
     priceHoldDays: 30n,
     escalationRule: null,
     hiddenConditions: null,
@@ -79,6 +79,12 @@ export async function projectIsSample(c: pg.PoolClient, projectId: string): Prom
   return rows[0]?.sample === true;
 }
 
+/** Whether the quote version's project is a sample job. */
+export async function versionIsSample(c: pg.PoolClient, versionId: string): Promise<boolean> {
+  const { rows } = await c.query<{ sample: boolean }>("select p.sample from estimate_version v join project p on p.company_id = v.company_id and p.id = v.project_id where v.id = $1", [versionId]);
+  return rows[0]?.sample === true;
+}
+
 /** The settings of a project: the sample set for a sample job, else whatever `real` reads (the constants page or the test seam). */
 export async function settingsOfProject(c: pg.PoolClient, projectId: string, real: () => Promise<EngineSettings>): Promise<EngineSettings> {
   return (await projectIsSample(c, projectId)) ? sampleEngineSettings() : real();
@@ -86,8 +92,7 @@ export async function settingsOfProject(c: pg.PoolClient, projectId: string, rea
 
 /** The settings of a quote version's project as they stood: the sample set when the version's project is a sample, else `real`. */
 export async function settingsOfVersion(c: pg.PoolClient, versionId: string, real: () => Promise<EngineSettings>): Promise<EngineSettings> {
-  const { rows } = await c.query<{ sample: boolean }>("select p.sample from estimate_version v join project p on p.company_id = v.company_id and p.id = v.project_id where v.id = $1", [versionId]);
-  return rows[0]?.sample === true ? sampleEngineSettings() : real();
+  return (await versionIsSample(c, versionId)) ? sampleEngineSettings() : real();
 }
 
 export const samplePriceKey = (line: RecipeLineKey) => `sample-price-book-v1-${line}`;

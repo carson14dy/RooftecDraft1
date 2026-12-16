@@ -13,11 +13,11 @@ Inventory done (this file). Conversion waits for legal 1's shared "warn + Acknow
 
 Four read-only sweeps by area (map, data and settings; measuring, photos and materials; schedule, production and closeout; deletes, lists and the UI). Then a mechanical check: every `HttpError(403|409|412|422|423, ...)` and `refuse(...)` in `server/` and `packages/` (480 sites), and every `raise exception ... errcode = 'RT409'` in `db/migrations/` (326 sites), compared against the sweeps. Rows that other lanes own (legal 1: legal; gates 2: documents and money) and rows kept by the exceptions are not listed below.
 
-Kept as they are, by the brief: sign-in security, tenancy and row-level security, 401, 404, a 403 that reaches only a role other than the Owner, concurrency checks (stale revision, idempotency key reused, "moved", a newer head), immutability of accepted or signed versions, unreadable input (a 400 for a bad value, a hash or size mismatch, a size limit), and the audit trail. Unclassified sites found by the mechanical check and how they are classed: `server/work-orders.ts:348` (`work_order_superseded`, concurrency, kept); `server/api.ts:301` (lien days, legal 1); `server/sample-job.ts:202` (`sample_needs_missoula`, says what to add, kept); `server/sample-job.ts:208` and `:229` (`sample_property_exists`, kept: the sample job is never made on a real property); `server/project-model.ts:158` (`not_uploaded`, impossible action, says what to do, kept).
+Kept as they are, by the brief: sign-in security, tenancy and row-level security, 401, 404, a 403 that reaches only a role other than the Owner, concurrency checks (stale revision, idempotency key reused, "moved", a newer head), immutability of accepted or signed versions, unreadable input (a 400 for a bad value, a hash or size mismatch, a size limit), and the audit trail. Of the 326 database raises, 130 are in functions that a later migration redefines; the stops above cite the latest definition. A third sweep classed the live raises and the screens: every disabled button in the screens takes its reason from the page's state file (`app/pages/*/bag.ts`), so each area's pull request traces its own page's reasons as it converts the server stop. No import fails silently: the Roof Layer Studio import, the City export, the storm import, photo and file uploads and the price book import each answer with a named message that the screen shows. Unclassified sites found by the mechanical check and how they are classed: `server/work-orders.ts:348` (`work_order_superseded`, concurrency, kept); `server/api.ts:301` (lien days, legal 1); `server/sample-job.ts:202` (`sample_needs_missoula`, says what to add, kept); `server/sample-job.ts:208` and `:229` (`sample_property_exists`, kept: the sample job is never made on a real property); `server/project-model.ts:158` (`not_uploaded`, impossible action, says what to do, kept).
 
 A resend with Acknowledge is not a reused idempotency key: each request hash is built from named fields, and a refused request rolls back before its key is stored.
 
-## The stops (106 rows)
+## The stops (115 rows)
 
 Treatment: **warn** = a warning with Acknowledge, then the action proceeds and the acknowledgement is recorded; **say what to add** = exception 3, an impossible action, whose warning names what to add (no proceed path); **store design first** = the warning needs a decision on what a derived quantity stores before it converts; **check** = read before converting, it may be a concurrency check (kept).
 
@@ -129,6 +129,15 @@ Treatment: **warn** = a warning with Acknowledge, then the action proceeds and t
 | `server/work-day-proposals.ts:101` | 409 open_proposal | a second work-day proposal while one is open | warn |
 | `server/work-day-proposals.ts:211` | 409 not_executed (accept path) | accepting a proposal when no executed agreement | warn |
 | `server/work-day-proposals.ts:97` | 409 not_executed "Work days are logged on an executed agreement." | logs a work day before the agreement is executed | warn |
+| `db/migrations/028_crew_records.sql:233` | raise not_executed (the latest work-day guard; replaces 020:41) | a work day before the agreement is executed | warn |
+| `db/migrations/028_crew_records.sql:248` | raise crew_inactive | a work day for an inactive crew member | warn |
+| `db/migrations/028_crew_records.sql:298` | raise not_executed | a material day before the agreement is executed | warn |
+| `db/migrations/029_production.sql:443` | raise crew_inactive | scheduling an inactive crew member | warn |
+| `db/migrations/032_closeout_callback.sql:302` | raise completed_on_future | a completion day in the future | warn |
+| `db/migrations/032_closeout_callback.sql:308` | raise completed_on_before_work | a completion day before the first work day | warn |
+| `db/migrations/032_closeout_callback.sql:318` | raise completed_on_before_start | a completion day before the job began | warn |
+| `db/migrations/032_closeout_callback.sql:338` | raise missing_stage_photo (the database twin of closeout.ts) | closeout with a stage that has no synced photo | warn |
+| `app/pages/settings/SettingsPage.tsx:270` | the City file picker offers .xlsx, the page refuses anything but .csv | a City export file in another format | say what is wrong (the picker and the message agree) |
 
 ## Choices made for Carson ("just do recommended")
 

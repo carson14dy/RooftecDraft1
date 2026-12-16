@@ -44,7 +44,7 @@ Lane sample 7 builds the zip from the app's export. So everything here lives in 
    - 3: inspected with storm damage, with the inspection report;
    - 4: measured;
    - 5: quoted with two options;
-   - 6: the terracotta 1963 roof, quoted and approved if the engine prices a tile roof, otherwise inspected with the reason held.
+   - 6: the 1963 roof in terracotta-coloured asphalt shingles, quoted and approved (its manifest and studio file say asphalt; corrected 2026-12-16).
 
    Each lot's measurements come through the real importer from its own `house.rooftec.json`, and its rig photos come along. Quotes use the SAMPLE prices (`ensureSamplePriceBook`, called once before quotes).
 5. **Lots 7 to 12 keep their PR 305 behaviour** until PR B, plus the customer and wants-and-needs data.

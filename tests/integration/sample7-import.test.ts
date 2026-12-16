@@ -170,6 +170,29 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
     await expect(load(variant("memb.zip", edit((p) => void (p.records.membership = [{ id: "x" }]))))).rejects.toThrow(/names the table membership/);
     await expect(load(variant("col.zip", edit((p) => void (p.records.project[0].no_such_column = 1))))).rejects.toThrow(/names the column project\.no_such_column/);
     await expect(load(variant("sql.zip", edit((p) => void (p.records['project"; drop table project; --'] = [{ id: "x" }]))))).rejects.toThrow(/names the table/);
+    // Tables no export writes (nothing a job points to by a foreign key): refused by name, even though the database has them.
+    await expect(load(variant("roleperm.zip", edit((p) => void (p.records.role_permission = [{ role: "crew", permission: "everything" }]))))).rejects.toThrow(/names the table role_permission/);
+    await expect(load(variant("backup.zip", edit((p) => void (p.records.backup_run = [{ id: "1" }]))))).rejects.toThrow(/names the table backup_run/);
+    // A link's token hash is never in an export: a bundle that carries one would make a live link whose token its author knows.
+    await expect(
+      load(variant("token.zip", edit((p) => void (p.records.signed_link = [{ id: "00000000-0000-4000-8000-0000000000bb", token_sha256: "a".repeat(64) }])))),
+    ).rejects.toThrow(/names the secret column signed_link\.token_sha256/);
+    // A row that needs a stored file the bundle does not hold is refused, naming the row, and its key (here another company's) is never kept.
+    const foreignKey = "companies/00000000-0000-4000-8000-0000000000cc/photos/ab/abcdef";
+    await expect(
+      load(
+        variant(
+          "foreign-key.zip",
+          edit((p) => {
+            const project = p.records.project[0];
+            const owner = p.records.photo[0].captured_by as string;
+            (p.records.job_document ??= []).push({ id: "00000000-0000-4000-8000-0000000000dd", company_id: project.company_id, project_id: project.id, kind: "other", blob_key: foreignKey, sha256: "e".repeat(64), media_type: "application/pdf", byte_size: 10, idempotency_key: "crafted-document-1", request_sha256: "f".repeat(64), created_by: owner, created_xact: 1 });
+          }),
+        ),
+      ),
+    ).rejects.toThrow(/does not hold the stored file of job_document 00000000-0000-4000-8000-0000000000dd .*Nothing was changed/);
+    // An audit number that is not a number is a plain refusal, not a parser error.
+    await expect(load(variant("auditid.zip", edit((p) => void (p.audit[0].id = "not-a-number"))))).rejects.toThrow(/a value in audit_event\.id that is not a whole number/);
     // A person who is not an Owner or Admin, and one with no account.
     await expect(load(zipA, b.estimatorA.email)).rejects.toThrow(/not an Owner or Admin/);
     await expect(load(zipA, "nobody@nowhere.test")).rejects.toThrow(/No account/);
@@ -477,6 +500,45 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
       expect((await c.pool.query("select count(*)::int as n from project where company_id = $1", [company])).rows[0].n).toBe(manifest.projects.length);
       for (const r of (await c.pool.query("select blob_key, sha256 from photo where company_id = $1 and blob_key is not null", [company])).rows) expect(sha(readFileSync(join(blobDir, r.blob_key)))).toBe(r.sha256);
       expect((await importBundle(c.pool, zipA, target, { blobs })).alreadyLoaded).toBe(true);
+    } finally {
+      await c.drop();
+      rmSync(blobDir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  it("round trip of a real job: the job counter is carried over, so the next new job gets a number above the imported ones", async () => {
+    const made: string[] = [];
+    for (const n of [1, 2]) {
+      const r = await rtA.request(a.ownerA, "POST", "/api/projects", { idempotencyKey: `import-real-${n}`, workType: "replacement", leadSource: "phone_call", nextAction: "Measure", nextActionDue: "2026-11-12", property: { addressLine: `${n} Real Rd`, city: "Missoula", state: "MT", lat: 46.87, lng: -113.99 } });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      made.push(r.body.id ?? r.body.project?.id);
+    }
+    expect(made.every((x) => typeof x === "string")).toBe(true);
+    const numbers = (await qa("select job_number from project where id = any($1::uuid[]) order by job_number", [made])).map((r) => Number(r.job_number));
+    expect(numbers.length).toBe(2);
+    const zipReal = join(work, "real.zip");
+    await exportBundleCommand({ email: a.ownerA.email, out: zipReal, projects: made }, { owner: a.pool, runtime: a.runtime, blobs: localDiskStore(a.blobDir) });
+    const c = await freshDatabase();
+    const blobDir = mkdtempSync(join(tmpdir(), "rooftec-import-d-"));
+    try {
+      const company = (await c.pool.query("insert into company (name) values ('Real Roofing') returning id")).rows[0].id as string;
+      await c.pool.query('insert into auth_user (id, name, email, "emailVerified") values ($1, $2, $3, true)', ["real-owner", "Real Owner", "real@owner.test"]);
+      const mem = (await c.pool.query("insert into membership (company_id, user_id, role) values ($1, 'real-owner', 'owner_admin') returning id", [company])).rows[0].id as string;
+      const target = { companyId: company, userId: "real-owner", membershipId: mem, name: "Real Owner", email: "real@owner.test" };
+      const done = await importBundle(c.pool, zipReal, target, { blobs: localDiskStore(blobDir) });
+      expect(done.alreadyLoaded).toBe(false);
+      expect((await c.pool.query("select job_number from project where company_id = $1 order by job_number", [company])).rows.map((r) => Number(r.job_number))).toEqual(numbers);
+      expect(Number((await c.pool.query("select last_number from job_counter where company_id = $1", [company])).rows[0].last_number)).toBe(Math.max(...numbers));
+      // A new job made here, as the app does, takes the next number.
+      const fresh = (
+        await c.pool.query(
+          "insert into project (company_id, property_id, work_type, idempotency_key, lead_source, accountable_user_id, next_action, next_action_due) select company_id, property_id, 'repair', 'after-import-1', 'phone_call', $2, 'x', current_date from project where company_id = $1 limit 1 returning job_number",
+          [company, "real-owner"],
+        )
+      ).rows[0];
+      expect(Number(fresh.job_number)).toBeGreaterThan(Math.max(...numbers));
+      expect(Number(fresh.job_number)).toBe(Math.max(...numbers) + 1);
+      await guardsBack(c.pool);
     } finally {
       await c.drop();
       rmSync(blobDir, { recursive: true, force: true });

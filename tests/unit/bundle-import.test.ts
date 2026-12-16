@@ -6,8 +6,14 @@ import { join } from "node:path";
 import { zipSync } from "fflate";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { NEVER_TABLE } from "../../server/bundle-export";
+
 import {
   areaOfKey,
+  BundleRefusal,
+  exportableTables,
+  restoreBlob,
+  wholeNumber,
   checkFiles,
   isSafeEntryPath,
   listNames,
@@ -203,5 +209,89 @@ describe("summaryLines", () => {
   });
   it("says only that nothing changed when it was already loaded", () => {
     expect(summaryLines({ ...base, alreadyLoaded: true })).toEqual(["Already loaded: nothing changed."]);
+  });
+});
+
+describe("exportableTables (what an export can write)", () => {
+  const columns = new Map<string, string[]>([
+    ["project", ["id", "company_id", "property_id"]],
+    ["property", ["id", "company_id", "area_id"]],
+    ["area", ["id", "company_id"]],
+    ["photo", ["id", "project_id", "section_id"]],
+    ["roof_section", ["id", "structure_id"]],
+    ["structure", ["id", "property_id"]],
+    ["contact_point", ["id", "contact_id"]],
+    ["contact", ["id"]],
+    ["role_permission", ["role", "permission"]],
+    ["backup_run", ["id"]],
+    ["company", ["id"]],
+    ["auth_user", ["id"]],
+    ["lookup", ["id"]],
+    ["linked_to_lookup", ["id", "lookup_id"]],
+  ]);
+  const fks = [
+    { t: "project", rt: "property" },
+    { t: "property", rt: "area" },
+    { t: "photo", rt: "roof_section" },
+    { t: "photo", rt: "company" },
+    { t: "area", rt: "company" },
+    { t: "area", rt: "auth_user" },
+    { t: "linked_to_lookup", rt: "lookup" },
+  ];
+  it("takes the project tables, the grandchildren, the child rules and the keys they point at, and nothing else", () => {
+    const ok = exportableTables(columns, fks, NEVER_TABLE, ["roof_section"], [{ child: "contact_point" }]);
+    expect([...ok].sort()).toEqual(["area", "contact_point", "photo", "project", "property", "roof_section", "structure"]);
+  });
+  it("follows keys more than one step, and never into a table the bundle does not carry", () => {
+    const more = exportableTables(columns, [...fks, { t: "area", rt: "lookup" }, { t: "lookup", rt: "role_permission" }], NEVER_TABLE, [], []);
+    expect(more.has("lookup")).toBe(true);
+    expect(more.has("role_permission")).toBe(true); // reached by keys, so an export could hold it
+    expect(more.has("company")).toBe(false);
+    expect(more.has("auth_user")).toBe(false);
+    expect(more.has("backup_run")).toBe(false);
+  });
+  it("leaves out a table nothing in the job points to", () => {
+    const ok = exportableTables(columns, fks, NEVER_TABLE, [], []);
+    for (const t of ["role_permission", "backup_run", "company", "auth_user", "linked_to_lookup", "lookup"]) expect(ok.has(t), t).toBe(false);
+  });
+});
+
+describe("wholeNumber", () => {
+  it("takes whole numbers, as text or number", () => {
+    expect(wholeNumber("123", "x")).toBe(123n);
+    expect(wholeNumber(5, "x")).toBe(5n);
+  });
+  it("refuses anything else in plain words, not a SyntaxError", () => {
+    for (const bad of ["abc", "1.5", "", "12e3", null, {}, 1.5, "99999999999999999999"]) {
+      expect(() => wholeNumber(bad, "audit_event.id"), JSON.stringify(bad)).toThrow(BundleRefusal);
+    }
+    expect(() => wholeNumber("abc", "audit_event.id")).toThrow(/audit_event\.id that is not a whole number/);
+  });
+});
+
+describe("restoreBlob when the bytes are not in the bundle", () => {
+  const project = { path: "projects/P-1", projectId: "p", sample: false, records: {}, people: [], audit: [], leftOut: [] };
+  const run = (table: string, src: Record<string, unknown>, required: boolean) => {
+    const row: Record<string, unknown> = { blob_key: src.blob_key };
+    const summary = { unrestoredFiles: [] as string[], files: 0 };
+    const call = restoreBlob(table, src, row, project, new Map([[project.path, new Map()]]), new Map(), { companyId: "c" } as never, {} as never, summary as never, new Map(), [], "/nowhere", required);
+    return { call, row, summary };
+  };
+  const foreign = "companies/00000000-0000-4000-8000-000000000001/photos/ab/abcdef";
+  it("refuses a row that needs a key, naming the row, and never keeps the bundle's key", async () => {
+    const { call, row } = run("job_document", { id: "d1", blob_key: foreign, sha256: "a".repeat(64) }, true);
+    await expect(call).rejects.toThrow(BundleRefusal);
+    await expect(call).rejects.toThrow(/stored file of job_document d1 .*projects\/P-1.*Nothing was changed/);
+    expect(row.blob_key).not.toBe(foreign);
+  });
+  it("sets a key that may be empty to null", async () => {
+    const { call, row, summary } = run("photo", { id: "p1", blob_key: foreign, sha256: "a".repeat(64) }, false);
+    await call;
+    expect(row.blob_key).toBeNull();
+    expect(summary.unrestoredFiles).toEqual(["photo p1"]);
+  });
+  it("refuses a required row whose hash is missing or not a hash", async () => {
+    await expect(run("job_document", { id: "d2", blob_key: foreign }, true).call).rejects.toThrow(/stored file of job_document d2/);
+    await expect(run("job_document", { id: "d3", blob_key: foreign, sha256: "zz" }, true).call).rejects.toThrow(BundleRefusal);
   });
 });

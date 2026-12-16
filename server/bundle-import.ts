@@ -8,8 +8,9 @@ import type pg from "pg";
 
 import type { BlobStore } from "./blob";
 import { photoKey } from "./blob/shared";
-import { BUNDLE_FORMAT, NEVER_TABLE, PROJECT_FORMAT } from "./bundle-export";
+import { BUNDLE_FORMAT, CHILDREN, NEVER_TABLE, PROJECT_FORMAT } from "./bundle-export";
 import { NEVER } from "./project-export";
+import { GRANDCHILD_TABLES } from "./project-history";
 
 /**
  * Loading a project bundle (docs/briefs/sample7-export-bundle.md, part 2): `node server/cli.js import-bundle <file.zip> --email <owner>`.
@@ -125,6 +126,43 @@ export const placeholderEmail = (userId: string): string => `imported-${createHa
 export function areaOfKey(key: string): string | null {
   const m = /^companies\/[0-9a-f-]{36}\/areas\/([0-9a-f-]{36})\//i.exec(key);
   return m ? m[1]!.toLowerCase() : null;
+}
+
+/**
+ * The tables an export can write (server/bundle-export.ts collectJob): the project and its property; every table with a project_id, property_id or
+ * building_id column; the grandchild tables; the child tables of the exporter's CHILDREN rules; then every table an allowed table points at by a foreign
+ * key, again and again. Never a table NEVER_TABLE names. A bundle that carries rows of any other table is not an export of this app.
+ */
+export function exportableTables(
+  columns: ReadonlyMap<string, readonly string[]>,
+  fks: ReadonlyArray<{ t: string; rt: string }>,
+  never: (t: string) => boolean = NEVER_TABLE,
+  grandchildren: readonly string[] = GRANDCHILD_TABLES,
+  children: ReadonlyArray<{ child: string }> = CHILDREN,
+): Set<string> {
+  const allowed = new Set<string>();
+  const queue: string[] = [];
+  const take = (t: string) => {
+    if (!columns.has(t) || never(t) || allowed.has(t)) return;
+    allowed.add(t);
+    queue.push(t);
+  };
+  take("project");
+  take("property");
+  for (const [t, cols] of columns) if (cols.some((c) => c === "project_id" || c === "property_id" || c === "building_id")) take(t);
+  for (const t of grandchildren) take(t);
+  for (const c of children) take(c.child);
+  while (queue.length) {
+    const t = queue.pop()!;
+    for (const f of fks) if (f.t === t) take(f.rt);
+  }
+  return allowed;
+}
+
+/** A whole number a bundle gives for an identity column (an audit id, a sequence number), or a plain refusal naming the column. */
+export function wholeNumber(v: unknown, what: string): bigint {
+  if ((typeof v === "string" && /^-?\d{1,19}$/.test(v)) || (typeof v === "number" && Number.isSafeInteger(v))) return BigInt(v);
+  throw new BundleRefusal(refuseNames(`a value in ${what} that is not a whole number (${JSON.stringify(v)?.slice(0, 40)})`));
 }
 
 const sha256Of = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -452,15 +490,23 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
   const exportId = typeof manifest.exportId === "string" ? manifest.exportId : "unknown";
   const summary: ImportSummary = { alreadyLoaded: false, exportId, projects: manifest.projects.map((p) => String(p.jobNumber)), rows: {}, rowTotal: 0, files: 0, binaryCells: 0, people: [], skippedAudit: 0, renumbered: [], deadLinks: [], unrestoredFiles: [], leftOut: [], question: null };
   const catalog = await loadCatalog(client);
+  const fkPairs = (
+    await client.query<{ t: string; rt: string }>(
+      `select distinct c.relname as t, r.relname as rt from pg_constraint k join pg_class c on c.oid = k.conrelid join pg_class r on r.oid = k.confrelid
+        where k.contype = 'f' and k.connamespace = 'public'::regnamespace`,
+    )
+  ).rows;
+  const allowedTables = exportableTables(new Map([...catalog].map(([t, cols]) => [t, cols.map((x) => x.name)])), fkPairs);
 
   // ---- names: every table and column must be in this database, and none may be one a bundle never carries ----
   const merged = new Map<string, Map<string, Row>>();
   const unknownTables: string[] = [];
   const unknownColumns: string[] = [];
+  const neverColumns: string[] = [];
   for (const p of projects) {
     for (const [t, rows] of Object.entries(p.records)) {
       const cols = catalog.get(t);
-      if (!cols || NEVER_TABLE(t)) {
+      if (!cols || !allowedTables.has(t)) {
         unknownTables.push(t);
         continue;
       }
@@ -468,13 +514,18 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
       const into = merged.get(t) ?? new Map<string, Row>();
       merged.set(t, into);
       for (const r of rows) {
-        for (const k of Object.keys(r)) if (!names.has(k)) unknownColumns.push(`${t}.${k}`);
+        for (const k of Object.keys(r)) {
+          if (!names.has(k)) unknownColumns.push(`${t}.${k}`);
+          else if (NEVER.has(k)) neverColumns.push(`${t}.${k}`);
+        }
         if (!into.has(keyOf(r))) into.set(keyOf(r), r);
       }
     }
   }
   if (unknownTables.length) throw new BundleRefusal(refuseNames(`the table${new Set(unknownTables).size === 1 ? "" : "s"} ${listNames([...new Set(unknownTables)].sort())}`));
   if (unknownColumns.length) throw new BundleRefusal(refuseNames(`the column${new Set(unknownColumns).size === 1 ? "" : "s"} ${listNames([...new Set(unknownColumns)].sort())}`));
+  // A link's token hash is never exported; one in a bundle would make a live link whose token the bundle's author knows.
+  if (neverColumns.length) throw new BundleRefusal(refuseNames(`the secret column${new Set(neverColumns).size === 1 ? "" : "s"} ${listNames([...new Set(neverColumns)].sort())}`));
   const projectRows = projects.map((p) => p.records.project?.find((r) => r.id === p.projectId));
   if (projectRows.some((r) => !r)) throw new BundleRefusal(refuseFiles(["a project.json without its own project row"]));
   const sourceCompanies = new Set(projectRows.map((r) => String(r!.company_id)));
@@ -650,7 +701,7 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
     for (const t of loadedList) await client.query(`alter table ${q(t)} enable trigger user`);
     const left = (
       await client.query<{ n: string }>(
-        `select (select count(*) from pg_trigger where tgenabled = 'D')
+        `select (select count(*) from pg_trigger g join pg_class tc on tc.oid = g.tgrelid where g.tgenabled = 'D' and not g.tgisinternal and tc.relnamespace = 'public'::regnamespace and tc.relname = any($1::text[]))
               + (select count(*) from pg_constraint k join pg_class c on c.oid = k.conrelid where k.contype = 'f' and k.condeferrable and c.relnamespace = 'public'::regnamespace and c.relname = any($1::text[])) as n`,
         [loadedList],
       )
@@ -728,14 +779,15 @@ async function prepare(
     const identity = insertable.filter((c) => c.identity && present.has(c.name));
     let renumber = false;
     for (const c of identity) {
-      const vals = rows.map((r) => r[c.name]).filter((v) => v !== null && v !== undefined).map(String);
+      const vals = rows.map((r) => r[c.name]).filter((v) => v !== null && v !== undefined).map((v) => String(wholeNumber(v, `${table}.${c.name}`)));
       if (vals.length && (await client.query(`select 1 from ${q(table)} where ${q(c.name)}::text = any($1::text[]) limit 1`, [vals])).rows.length) renumber = true;
     }
     if (renumber) {
       summary.renumbered.push(`${table}.${identity.map((c) => c.name).join(", ")}`);
       // New numbers are given in insert order, so the rows go in in the order of the numbers they had.
       const first = identity[0]!.name;
-      rows.sort((x, y) => (BigInt(String(x[first] ?? 0)) < BigInt(String(y[first] ?? 0)) ? -1 : BigInt(String(x[first] ?? 0)) > BigInt(String(y[first] ?? 0)) ? 1 : byKey(x, y)));
+      const num = (r: Row): bigint => wholeNumber(r[first] ?? 0, `${table}.${first}`);
+      rows.sort((x, y) => (num(x) < num(y) ? -1 : num(x) > num(y) ? 1 : byKey(x, y)));
     }
     const use = insertable.filter((c) => present.has(c.name) && !(renumber && c.identity));
     // A required column the export left out: a link's token hash gets a hash of random bytes (the link is dead); any other is a refusal.
@@ -775,7 +827,8 @@ async function prepare(
   // The audit rows the job's records carry, as they were (the ids too, unless taken), minus those about rows the target already had.
   const auditCols = catalog.get("audit_event")!;
   const skipped = (a: Row) => matched.get(String(a.table_name))?.has(String(a.record_id)) === true;
-  const auditRows = [...auditAll.values()].sort((a, b) => Number(BigInt(String(a.id)) - BigInt(String(b.id))) || 0).filter((a) => !skipped(a));
+  const auditNo = (a: Row): bigint => wholeNumber(a.id, "audit_event.id");
+  const auditRows = [...auditAll.values()].sort((a, b) => (auditNo(a) < auditNo(b) ? -1 : auditNo(a) > auditNo(b) ? 1 : 0)).filter((a) => !skipped(a));
   summary.skippedAudit = auditAll.size - auditRows.length;
   if (auditRows.length) {
     const allowed = new Set(auditCols.filter((c) => !c.generated).map((c) => c.name));
@@ -810,15 +863,17 @@ async function readCell(dir: string, unpacked: Unpacked, project: ProjectFile, c
 }
 
 /** Stores the original a row names through the blob store, and points the row at the key the store returns. */
-async function restoreBlob(table: string, src: Row, row: Row, project: ProjectFile, bySha: Map<string, Map<string, { path: string; bytes: number }>>, remap: Map<string, string>, target: ImportTarget, deps: ImportDeps, summary: ImportSummary, stored: Map<string, string>, createdBlobs: string[], dir: string, required: boolean): Promise<void> {
+export async function restoreBlob(table: string, src: Row, row: Row, project: ProjectFile, bySha: Map<string, Map<string, { path: string; bytes: number }>>, remap: Map<string, string>, target: ImportTarget, deps: ImportDeps, summary: ImportSummary, stored: Map<string, string>, createdBlobs: string[], dir: string, required: boolean): Promise<void> {
   const oldKey = typeof src.blob_key === "string" ? src.blob_key : null;
+  // The key in the bundle's JSON is never kept: it could name another company's object, and this install's store would serve it.
+  row.blob_key = null;
   if (oldKey === null) return;
   const sha = typeof src.sha256 === "string" && SHA.test(src.sha256) ? src.sha256 : null;
   const file = sha ? bySha.get(project.path)?.get(sha) : undefined;
   if (!sha || !file) {
     // The bytes are not in the bundle (a crew member's own paper, a photo still on the phone): the old key names nothing here.
-    summary.unrestoredFiles.push(`${table} ${String(src.id)}${required ? " (its row keeps the old key, which names nothing in this install)" : ""}`);
-    row.blob_key = required ? oldKey : null;
+    if (required) throw new BundleRefusal(`The bundle does not hold the stored file of ${table} ${String(src.id)}${sha ? ` (SHA-256 ${sha})` : ""} in ${project.path}, and that row cannot exist without it. Nothing was changed.`);
+    summary.unrestoredFiles.push(`${table} ${String(src.id)}`);
     return;
   }
   let key = stored.get(sha);

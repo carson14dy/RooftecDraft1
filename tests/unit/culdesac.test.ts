@@ -3,6 +3,7 @@
 // real importer, and its totals match the roof recomputed from the plane outlines and the roof mesh in its .glb.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { UPLOAD_STAGES } from "../../packages/domain/src/photos";
 import { isConfirmable, parseStudioExport, type ParsedStudioExport } from "../../packages/domain/src/studio-intake";
 import { areaVector, FT, glbMeshArea, len, linesFromPlanes, type Plane } from "./roof-geometry";
 
@@ -10,8 +11,28 @@ const DIR = "fixtures/sample-missoula/culdesac";
 type Lot = {
   lot: number; style: string; stories: number; roofShape: string; mainPitchIn12: number; roofColour: string; roofCondition: string;
   garage: string; sampleHouse: boolean; sceneMetres: { x: number; y: number }; facingDegrees: number;
-  measured: Record<string, number>; file: string; planes: string; model: string; photos: { front: string };
+  measured: Record<string, number>; file: string; planes: string; model: string;
+  photos: { front: string; rig?: RigPhoto[] };
 };
+type RigPhoto = {
+  lot: number; shot: string; stage: string; group: string; file: string; rig: string;
+  intrinsics: { width: number; height: number; fx: number; fy: number; cx: number; cy: number };
+  pose: { center: number[]; R: number[][]; t: number[] };
+  renderedOn: string;
+};
+
+/** Width and height from a baseline or progressive JPEG's frame header. */
+function jpegSize(path: string): [number, number] {
+  const b = readFileSync(path);
+  let i = 2;
+  while (i < b.length) {
+    const marker = b[i + 1]!;
+    const len = b.readUInt16BE(i + 2);
+    if (marker >= 0xc0 && marker <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+    i += 2 + len;
+  }
+  throw new Error(`${path}: no JPEG frame header`);
+}
 const manifest = JSON.parse(readFileSync(`${DIR}/manifest.json`, "utf8")) as { synthetic: boolean; renders: Record<string, string>; lots: Lot[] };
 const ok = (raw: string): ParsedStudioExport => {
   const r = parseStudioExport(raw);
@@ -65,8 +86,33 @@ describe("synthetic Missoula cul-de-sac", () => {
     expect(lot7.measure.gauges).toEqual(sample.measure.gauges);
   });
 
+  it("has each home's eight rig photos under the app's own stage, with the true pose of the rendered image", () => {
+    const shots = ["front", "back", "left", "right", "roof-1", "roof-2", "drone-oblique", "drone-nadir"];
+    for (const lot of manifest.lots) {
+      const rig = lot.photos.rig ?? [];
+      expect(rig.map((p) => p.shot), `lot ${lot.lot}`).toEqual(shots);
+      for (const p of rig) {
+        expect(Object.keys(UPLOAD_STAGES)).toContain(p.stage);
+        expect(p.group, p.file).toMatch(/^(side:(front|back|left|right)|roof-section:[a-z-]+|drone:(angle|straight-down))$/);
+        expect(p.file).toBe(`lot-${String(lot.lot).padStart(2, "0")}/photos/${p.shot}.jpg`);
+        expect(jpegSize(`${DIR}/${p.file}`), p.file).toEqual([p.intrinsics.width, p.intrinsics.height]);
+        expect(p.renderedOn, p.file).toMatch(/^(GPU|CPU) /);
+        // R is a rotation (world -> camera, OpenCV axes) and t = -R c.
+        const R = p.pose.R;
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) {
+            const d = R[i]![0]! * R[j]![0]! + R[i]![1]! * R[j]![1]! + R[i]![2]! * R[j]![2]!;
+            expect(d).toBeCloseTo(i === j ? 1 : 0, 6);
+          }
+          const t = -(R[i]![0]! * p.pose.center[0]! + R[i]![1]! * p.pose.center[1]! + R[i]![2]! * p.pose.center[2]!);
+          expect(p.pose.t[i]).toBeCloseTo(t, 6);
+        }
+      }
+    }
+  });
+
   it("has every listed photo, no address, and stays inside its size budget", () => {
-    const listed = [...Object.values(manifest.renders), ...manifest.lots.map((l) => l.photos.front)];
+    const listed = [...Object.values(manifest.renders), ...manifest.lots.flatMap((l) => [l.photos.front, ...(l.photos.rig ?? []).map((p) => p.file)])];
     for (const f of listed) expect(existsSync(`${DIR}/${f}`), f).toBe(true);
     let total = 0;
     const walk = (d: string): void => {

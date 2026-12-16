@@ -112,7 +112,8 @@ const COLUMNS: Record<Tab, Column[]> = {
 
 /** The job a row of a tab belongs to is the actor's to read: Sales their own (sold or accountable), the others every job. Parameters: $1 user, $2 Sales, $3 membership. */
 const SCOPE = "(not $2::boolean or p.sold_by = $1 or p.accountable_user_id = $1)";
-const LIVE = `p.deleted_at is null and ${SCOPE}`;
+/** `ex` leaves the sample jobs out (the CSV, unless includeSample=1); the list screen shows them. A literal, not a parameter, so no query's parameter list changes. */
+const live = (ex: boolean): string => `p.deleted_at is null and ${SCOPE}${ex ? " and not p.sample" : ""}`;
 
 const CUSTOMER = `(select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id
                     where pc.project_id = p.id order by pc.is_primary desc, pc.created_at limit 1)`;
@@ -137,16 +138,16 @@ async function balanceState(c: pg.PoolClient, projectId: string): Promise<Balanc
 
 const address = (line: string | null, unit: string | null): string | null => (line ? (unit ? `${line} ${unit}` : line) : null);
 
-async function jobsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
+async function jobsTab(c: pg.PoolClient, actor: Actor, args: unknown[], ex: boolean): Promise<Listing> {
   const { rows } = await c.query<{
     id: string; job_number: number; address_line: string | null; unit: string | null; customer: string | null; assigned: boolean;
-    accountable_user_id: string; sold_by: string | null; last_worked: string; source: string; source_other: string | null; contract_cents: string | null;
+    accountable_user_id: string; sold_by: string | null; sample: boolean; last_worked: string; source: string; source_other: string | null; contract_cents: string | null;
   }>(
-    `select p.id, p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, ${ASSIGNED} as assigned, p.accountable_user_id, p.sold_by,
+    `select p.id, p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, ${ASSIGNED} as assigned, p.accountable_user_id, p.sold_by, p.sample,
             ${ISO_US("p.updated_at")} as last_worked, ${SOURCE_KEY_SQL} as source, p.lead_source_other as source_other,
             (select ps.contract_cents::text from payment_schedule ps where ps.project_id = p.id order by ps.created_at desc, ps.schedule_number desc limit 1) as contract_cents
        from project p join property pr on pr.id = p.property_id ${SOURCE_JOIN_SQL}
-      where p.status = 'open' and ${LIVE} order by p.job_number desc`,
+      where p.status = 'open' and ${live(ex)} order by p.job_number desc`,
     args,
   );
   const steps = await stepsOf(c, rows.map((r) => r.id));
@@ -172,15 +173,16 @@ async function jobsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise
       contract: mayAmounts && r.contract_cents !== null ? formatDollars(BigInt(r.contract_cents)) : null,
       balance: balanceWord(actor.role, await balanceState(c, r.id)),
       projectId: r.id,
+      sample: r.sample,
     });
   }
   return { columns: COLUMNS.jobs, rows: out, amountsWithheld: withheld };
 }
 
-async function propertiesTab(c: pg.PoolClient, args: unknown[]): Promise<Listing> {
+async function propertiesTab(c: pg.PoolClient, args: unknown[], ex: boolean): Promise<Listing> {
   const { rows } = await c.query<{ address_line: string | null; unit: string | null; location_source: string; jobs: number[] }>(
     `select pr.address_line, pr.unit, pr.location_source::text, array_agg(p.job_number order by p.job_number) as jobs
-       from property pr join project p on p.property_id = pr.id where ${LIVE}
+       from property pr join project p on p.property_id = pr.id where ${live(ex)}
       group by pr.id order by min(pr.address_line), min(p.job_number)`,
     args,
   );
@@ -223,7 +225,7 @@ const DOCUMENTS = `
          d.kind = 'receipt', d.kind = 'receipt', d.project_id, null, d.created_at, d.sha256, '/api/job-documents/' || d.id, 'job', d.created_by, d.kind, null
     from job_document d where d.project_id is not null and d.crew_member_id is null`;
 
-async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
+async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[], ex: boolean): Promise<Listing> {
   const gc = actor.role === "general_contractor";
   const { rows } = await c.query<{
     id: string; kind: string; project_id: string; job_number: number; version: string | null; created_at: string; sha256: string; href: string; grp: string; created_by: string | null; jkind: string | null; listed_kind: ListedKind | null;
@@ -231,7 +233,7 @@ async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Pr
     `select d.id, d.kind, d.project_id, p.job_number, d.version, ${ISO_US("d.created_at")} as created_at, d.sha256, d.href, d.grp, d.created_by, d.jkind, d.listed_kind
        from (${DOCUMENTS}) as d(id, kind, amount, payment, project_id, version, created_at, sha256, href, grp, created_by, jkind, listed_kind)
        join project p on p.id = d.project_id
-      where ${LIVE} and (not $3::boolean or not d.amount) and (not $4::boolean or not d.payment)
+      where ${live(ex)} and (not $3::boolean or not d.amount) and (not $4::boolean or not d.payment)
       order by d.created_at desc, d.id`,
     [...args, gc, actor.role === "estimator"],
   );
@@ -265,8 +267,12 @@ async function documentsTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Pr
   return { columns: COLUMNS.documents, rows: out };
 }
 
-async function customersTab(c: pg.PoolClient, actor: Actor): Promise<Listing> {
+async function customersTab(c: pg.PoolClient, actor: Actor, ex: boolean): Promise<Listing> {
   let customers = await customerList(c, actor);
+  if (ex) {
+    const samples = new Set((await c.query<{ id: string }>("select id from contact where sample")).rows.map((r) => r.id));
+    customers = customers.filter((x) => !samples.has(x.id));
+  }
   if (actor.role === "general_contractor") {
     // D112.2: the General contractor reads a customer only through a job assigned to him, and sees only those jobs on the row.
     const { rows } = await c.query<{ project_id: string }>("select project_id from project_gc_assignment where ended_at is null and membership_id = $1::uuid", [actor.membershipId ?? null]);
@@ -287,7 +293,7 @@ async function customersTab(c: pg.PoolClient, actor: Actor): Promise<Listing> {
 }
 
 /** The head warranty record of each job. The record opens on the closeout page (closeout.read, which the access table gives the Project manager, Sales and the General contractor too); a role without it sees the row flat, without the registration number. */
-async function warrantiesTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
+async function warrantiesTab(c: pg.PoolClient, actor: Actor, args: unknown[], ex: boolean): Promise<Listing> {
   const mayOpen = can(actor, "closeout.read");
   const { rows } = await c.query<{
     id: string; project_id: string; job_number: number; address_line: string | null; unit: string | null; product: string | null; color: string | null; starts_on: string | null;
@@ -296,7 +302,7 @@ async function warrantiesTab(c: pg.PoolClient, actor: Actor, args: unknown[]): P
     `select x.id, x.project_id, p.job_number, pr.address_line, pr.unit, x.product, x.color, to_char(x.starts_on, 'YYYY-MM-DD') as starts_on, x.labor_years,
             x.manufacturer_registration_number as registration, ${ISO_US("x.created_at")} as recorded_at
        from warranty_record x join project p on p.id = x.project_id join property pr on pr.id = p.property_id
-      where ${LIVE} and not exists (select 1 from warranty_record n where n.company_id = x.company_id and n.supersedes_id = x.id)
+      where ${live(ex)} and not exists (select 1 from warranty_record n where n.company_id = x.company_id and n.supersedes_id = x.id)
       order by p.job_number desc, x.id`,
     args,
   );
@@ -319,12 +325,12 @@ async function warrantiesTab(c: pg.PoolClient, actor: Actor, args: unknown[]): P
 }
 
 /** The original opens for photo.read (the Owner, Admins and the General contractor) once it is uploaded; the Project manager and Sales see a flat tile. */
-async function photosTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
+async function photosTab(c: pg.PoolClient, actor: Actor, args: unknown[], ex: boolean): Promise<Listing> {
   const mayRead = can(actor, "photo.read");
   const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; stage: string; state: string; captured_at: string }>(
     `select ph.id, p.job_number, pr.address_line, pr.unit, ph.stage::text, ph.state::text, ${ISO_US("ph.captured_at")} as captured_at
        from photo ph join project p on p.id = ph.project_id join property pr on pr.id = p.property_id
-      where ${LIVE} order by p.job_number desc, ph.captured_at, ph.id`,
+      where ${live(ex)} order by p.job_number desc, ph.captured_at, ph.id`,
     args,
   );
   return {
@@ -343,10 +349,10 @@ async function photosTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promi
   };
 }
 
-async function archiveTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Promise<Listing> {
+async function archiveTab(c: pg.PoolClient, actor: Actor, args: unknown[], ex: boolean): Promise<Listing> {
   const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; customer: string | null; assigned: boolean; reason: string; retired_at: string }>(
     `select p.id, p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, ${ASSIGNED} as assigned, p.retirement_reason::text as reason, ${ISO_US("p.retired_at")} as retired_at
-       from project p join property pr on pr.id = p.property_id where p.status = 'retired' and ${LIVE} order by p.retired_at desc, p.job_number desc`,
+       from project p join property pr on pr.id = p.property_id where p.status = 'retired' and ${live(ex)} order by p.retired_at desc, p.job_number desc`,
     args,
   );
   return {
@@ -356,12 +362,12 @@ async function archiveTab(c: pg.PoolClient, actor: Actor, args: unknown[]): Prom
 }
 
 /** Deleted jobs inside the restore window (IDX-1), or with `older` the ones past it, which stay restorable by the Owner or an Admin (W12, W26). */
-async function deletedTab(c: pg.PoolClient, older: boolean): Promise<Listing> {
+async function deletedTab(c: pg.PoolClient, older: boolean, ex: boolean): Promise<Listing> {
   const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; customer: string | null; deleted_by: string; deleted_at: string; until: string }>(
     `select p.id, p.job_number, pr.address_line, pr.unit, ${CUSTOMER} as customer, p.deleted_by, ${ISO_US("p.deleted_at")} as deleted_at,
             ${ISO_US("p.deleted_at + make_interval(days => $1::int)")} as until
        from project p join property pr on pr.id = p.property_id
-      where p.deleted_at is not null and ((p.deleted_at + make_interval(days => $1::int) > now()) <> $2::boolean)
+      where p.deleted_at is not null${ex ? " and not p.sample" : ""} and ((p.deleted_at + make_interval(days => $1::int) > now()) <> $2::boolean)
       order by p.deleted_at desc, p.job_number desc`,
     [RESTORE_WINDOW_DAYS, older],
   );
@@ -379,22 +385,22 @@ async function deletedTab(c: pg.PoolClient, older: boolean): Promise<Listing> {
   };
 }
 
-async function list(c: pg.PoolClient, actor: Actor, tab: Tab, older: boolean): Promise<Listing> {
+async function list(c: pg.PoolClient, actor: Actor, tab: Tab, older: boolean, ex: boolean): Promise<Listing> {
   if (tab === "deleted") {
     if (!can(actor, "index.manage")) throw new HttpError(403, "forbidden", "The Deleted tab is for the Owner and Admins.");
-    return deletedTab(c, older);
+    return deletedTab(c, older, ex);
   }
   // Every query uses its parameters exactly: $1 the user, $2 whether Sales; the two that read a customer's name also take $3, the membership.
   const two = [actor.userId, actor.role === "estimator"];
   const three = [...two, actor.membershipId ?? null];
   switch (tab) {
-    case "jobs": return jobsTab(c, actor, three);
-    case "customers": return customersTab(c, actor);
-    case "properties": return propertiesTab(c, two);
-    case "documents": return documentsTab(c, actor, two);
-    case "photos": return photosTab(c, actor, two);
-    case "warranties": return warrantiesTab(c, actor, two);
-    case "archive": return archiveTab(c, actor, three);
+    case "jobs": return jobsTab(c, actor, three, ex);
+    case "customers": return customersTab(c, actor, ex);
+    case "properties": return propertiesTab(c, two, ex);
+    case "documents": return documentsTab(c, actor, two, ex);
+    case "photos": return photosTab(c, actor, two, ex);
+    case "warranties": return warrantiesTab(c, actor, two, ex);
+    case "archive": return archiveTab(c, actor, three, ex);
   }
 }
 
@@ -409,7 +415,7 @@ export function registerIndexListRoutes(api: express.Router, route: Route, binar
   // "This list as CSV": Owner/Admin only. Registered before the JSON route so ".csv" is not read as part of the tab.
   api.get("/index/:tab.csv", binaryRoute("index.export", async (req, a, c) => {
     const tab = tabOf(req.params.tab);
-    const listing = await list(c, a as Actor, tab, olderOf(req));
+    const listing = await list(c, a as Actor, tab, olderOf(req), req.query.includeSample !== "1");
     const lines = [toCsvRow(listing.columns.map((k) => k.label)), ...listing.rows.map((r) => toCsvRow(listing.columns.map((k) => r[k.key] ?? null)))];
     return {
       body: Buffer.from(lines.join("\r\n") + "\r\n", "utf8"),
@@ -420,7 +426,7 @@ export function registerIndexListRoutes(api: express.Router, route: Route, binar
 
   api.get("/index/:tab", route("index.read", async (req, a, c) => {
     const tab = tabOf(req.params.tab);
-    const listing = await list(c, a, tab, olderOf(req));
+    const listing = await list(c, a, tab, olderOf(req), false);
     return { body: { tab, columns: listing.columns, rows: listing.rows, count: listing.rows.length, ...(listing.amountsWithheld ? { amountsWithheld: true } : {}), ...(listing.canOpenPhotos !== undefined ? { canOpenPhotos: listing.canOpenPhotos } : {}) } };
   }));
 }

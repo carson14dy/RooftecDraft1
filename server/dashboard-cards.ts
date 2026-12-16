@@ -43,6 +43,8 @@ export interface HomeProject {
   step: Step;
   /** The newest of the person's own writes on the job (ISO time): what "Last worked" is drawn from. */
   lastWorkedAt: string;
+  /** A SAMPLE job (migration 310): the card labels it. */
+  sample?: boolean;
   contractCents?: number | null;
   contractWord?: string;
   amountsWithheld?: true;
@@ -152,13 +154,13 @@ export function registerDashboardCardRoutes(api: express.Router, route: Route): 
   // "Your last" jobs read this person's own audit rows from the last 90 days only (the table grows without bound and the card shows six
   // jobs): a job last worked on longer ago than that is not listed. A time bound, no migration (A25a review).
   api.get("/home/projects", route("project.read", async (_req, actor, c) => {
-    const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; sold_by: string | null; accountable_user_id: string | null; customer: string | null; contract: string | null; last_at: Date }>(
+    const { rows } = await c.query<{ id: string; job_number: number; address_line: string | null; unit: string | null; sold_by: string | null; accountable_user_id: string | null; customer: string | null; contract: string | null; sample: boolean; last_at: Date }>(
       `with mine as (
          select pid, max(at) as at from (
            select at, case when table_name = 'project' then record_id else after->>'project_id' end as pid
              from audit_event where actor_user_id = $1 and at > now() - interval '90 days') w
           where pid ~ '${UUID}' group by pid)
-       select p.id, p.job_number, mine.at as last_at, pr.address_line, pr.unit, p.sold_by, p.accountable_user_id,
+       select p.id, p.job_number, p.sample, mine.at as last_at, pr.address_line, pr.unit, p.sold_by, p.accountable_user_id,
               (select ct.name from project_contact pc join contact ct on ct.id = pc.contact_id where pc.project_id = p.id order by pc.is_primary desc, ct.name limit 1) as customer,
               (select contract_total_cents(app_company_id(), a.id)::text from agreement a where a.project_id = p.id and a.state = 'executed' order by a.executed_at desc nulls last, a.created_at desc limit 1) as contract
          from mine join project p on p.id = mine.pid::uuid join property pr on pr.id = p.property_id
@@ -169,7 +171,7 @@ export function registerDashboardCardRoutes(api: express.Router, route: Route): 
     const removed = actor.stored?.roleChanges?.amounts === "none";
     const body = rows.map((r) => {
       const job = {
-        id: r.id, jobNumber: formatJobNumber(r.job_number), address: r.address_line, unit: r.unit, customer: r.customer, step: steps.get(r.id)!, lastWorkedAt: new Date(r.last_at).toISOString(),
+        id: r.id, jobNumber: formatJobNumber(r.job_number), address: r.address_line, unit: r.unit, customer: r.customer, step: steps.get(r.id)!, lastWorkedAt: new Date(r.last_at).toISOString(), sample: r.sample,
         ...contractFigure(r.contract === null ? null : BigInt(r.contract)),
       };
       // The same left-out keys the job read routes use, decided per job: Sales keep the figure on their own jobs, the General contractor has none.

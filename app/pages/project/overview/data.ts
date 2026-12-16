@@ -31,6 +31,8 @@ export interface JobHead {
   city: string | null;
   /** The job's time zone (A60c): its area's, else the company's. Absent on an older read. */
   time_zone?: string;
+  /** Sample 2: this is the fictional sample job. */
+  sample?: boolean;
 }
 
 /**

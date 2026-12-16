@@ -252,7 +252,7 @@ function frame(i: QuoteInput, head: Exclude<QuoteData["head"], string>): Bag {
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   const retired = head.status === "retired";
   const f = frameValues({
-    jobId: i.jobId, jobNumber: head.jobNumber, address,
+    sample: head.sample === true, jobId: i.jobId, jobNumber: head.jobNumber, address,
     sub: [head.jobNumber, wordOf(head.work_type), ov?.funding ? `Funding: ${ov.funding}` : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: retired ? "lost-dead" : ov?.step.id ?? "quote", label: retired ? "Lost & Dead" : ov?.step.label ?? "Quote" },
     accountable: ov?.step.accountable?.name ?? null,

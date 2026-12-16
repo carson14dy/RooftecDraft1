@@ -2,6 +2,7 @@
 // server/index-lists.ts). Plain async functions over app/lib/api.ts (cookies, authorize() and View as apply); nothing is cached. A read answers
 // ready, denied (403: "Owner only."), or unavailable (anything else): a failed read is never "none" (invariant 6).
 import { api, ApiError } from "../../lib/api";
+import { withSample } from "../../lib/include-sample";
 import { exportPartAction, type ExportPlan } from "../../lib/export-parts";
 import { SIGNED_DOCUMENT_KINDS } from "@rooftec/domain";
 
@@ -9,7 +10,7 @@ import type { AgesBody, BaselineBody, Choice, DraftBody, FixesBody, Level, Load,
 
 export async function load<T>(path: string): Promise<Load<T>> {
   try {
-    return { state: "ready", data: await api<T>("GET", path) };
+    return { state: "ready", data: await api<T>("GET", withSample(path)) };
   } catch (e) {
     return e instanceof ApiError && e.status === 403 ? { state: "denied" } : { state: "unavailable" };
   }
@@ -100,8 +101,8 @@ export async function downloadCsv(path: string, fallbackName: string): Promise<v
 }
 
 export const cpaPath = (from: string, to: string, basis: "cash" | "accrual" = "cash") =>
-  `/api/reports/cpa-export.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${basis === "accrual" ? "&basis=accrual" : ""}`;
-export const listPath = (tab: string) => `/api/index/${encodeURIComponent(tab)}.csv`;
+  withSample(`/api/reports/cpa-export.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${basis === "accrual" ? "&basis=accrual" : ""}`);
+export const listPath = (tab: string) => withSample(`/api/index/${encodeURIComponent(tab)}.csv`);
 
 /** The records export (T9): plans it, then posts the first part as a form so the browser streams the zip to disk. Resolves with the plan; the other parts download from it. */
 export async function exportRecords(): Promise<ExportPlan> {

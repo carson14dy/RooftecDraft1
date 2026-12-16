@@ -322,7 +322,7 @@ function frameOf(i: LeadInput, head: LeadHead): Bag {
   const retired = head.status === "retired";
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   return frameValues({
-    jobId: i.jobId, jobNumber: head.jobNumber, address,
+    sample: head.sample === true, jobId: i.jobId, jobNumber: head.jobNumber, address,
     sub: [head.jobNumber, wordOf(head.work_type), sourceLabel(head) ? tp("Source: {1}", sourceLabel(head)) : ""],
     step: { id: retired ? "lost-dead" : step.id, label: retired ? "Lost & Dead" : step.label },
     accountable: step.accountable ?? null, next: step.next ?? null, due: step.due ?? null,

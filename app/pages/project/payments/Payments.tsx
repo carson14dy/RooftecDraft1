@@ -18,6 +18,7 @@ import { acceptProposal, decideProposal } from "./proposal";
 import type { KeyBook } from "../materials/actions";
 import { handedTo, type FollowStep, handOffQueued, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, SEND_CHANNEL, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
 import { t, tp } from "./words";
+import { isSampleHead, SAMPLE_NO_SEND } from "../../../lib/sample-send";
 
 // The kit sheet of the work day (P-68) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
 // other sheets, so it loads on demand, when the work-day sheet opens, and not with the route (client-bundle.test.ts reads static imports only).
@@ -53,6 +54,8 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload } = usePaymentsData(jobId, role);
+  const dataRef = useRef(data);
+  dataRef.current = data;
   // The clock is read only after mount, so the server's render and the first client render match.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -164,6 +167,7 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
         void runSheet((...x) => fetch(...x), plan).then(finish);
       },
       send: (documentId, channel) => {
+        if (isSampleHead(dataRef.current.head)) return say(SAMPLE_NO_SEND);
         // The links of an earlier send stay until the person dismisses them (or the job changes): asking for another does not take them away.
         setAsk({ doc: documentId, channel, day: "", err: "", again: {} });
       },

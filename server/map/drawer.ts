@@ -94,6 +94,7 @@ const dayParam = (q: express.Request["query"], key: string): string | null => {
 
 interface BuildingRow {
   id: string;
+  sample: boolean;
   source: string;
   sourceId: string;
   buildId: string | null;
@@ -135,7 +136,7 @@ export function registerDrawerRoutes(api: express.Router, route: Route): void {
     const b = (await c.query<BuildingRow>(
       `select id, source, source_id as "sourceId", build_id as "buildId", occupancy, primary_use as "primaryUse", secondary_use as "secondaryUse", residential,
               sq_feet as "sqFeet", validation, to_char(image_date, 'YYYY-MM-DD') as "imageDate", to_char(production_date, 'YYYY-MM-DD') as "productionDate",
-              release, gone_at as "goneAt", st_y(location) as lat, st_x(location) as lng
+              release, gone_at as "goneAt", st_y(location) as lat, st_x(location) as lng, sample
          from building_index where id = $1`, [id])).rows[0];
     if (!b) throw new HttpError(404, "not_found", "Not found.");
 
@@ -197,7 +198,8 @@ async function cityPart(c: pg.PoolClient, a: Actor, buildingId: string, b: Build
   const tier = tierOf(a);
   // The parcels at the building's point: city_parcel_keys_at (migration 220) finds their (region, object_id) keys on the base table's spatial index and
   // returns nothing else (two regions may use the same OBJECTID). The owner fields are then read only through the view this role has, by key, so the database repeats can().
-  const parcels = (await c.query<ParcelRow>(
+  // A sample building (migration 311) sits on no parcel of the City's: it reads as nothing matched (no parcel, owner or permit).
+  const parcels = b.sample ? [] : (await c.query<ParcelRow>(
     `select ${TIER_COLS[tier]} from ${PARCEL_VIEW[tier]} v
       where (v.region_key, v.object_id) in (select k.region_key, k.object_id from city_parcel_keys_at($1::float8, $2::float8) k)
       order by v.object_id, v.region_key`, [b.lng, b.lat])).rows;
@@ -318,7 +320,7 @@ async function stormPart(c: pg.PoolClient, buildingId: string, km: number, from:
             count(*) filter (where kind = 'tornado')::int as tornado, max(magnitude) filter (where kind = 'hail')::float8 as largest,
             count(*) filter (where kind = 'hail' and magnitude is null)::int as unknown_size, bool_or(preliminary) as preliminary
        from (select ${REPORT_DAY} as d, kind, magnitude, preliminary from storm_report
-              where not sample and region_key = (select region_key from building_index where id = $1) and st_dwithin(location, (select location::geography from building_index where id = $1), $2) and ${NOT_SUPERSEDED}) r
+              where sample = (select sample from building_index where id = $1) and region_key = (select region_key from building_index where id = $1) and st_dwithin(location, (select location::geography from building_index where id = $1), $2) and ${NOT_SUPERSEDED}) r
       where ($3::date is null or d >= $3::date) and ($4::date is null or d <= $4::date)
       group by d order by d desc limit ${MAX_DAYS}`, [buildingId, km * 1000, from, to]);
   const days: DrawerStormDay[] = rows.map((r) => ({ day: r.day, hail: r.hail, wind: r.wind, tornado: r.tornado, largestHailIn: r.largest, hailSizeUnknown: r.unknown_size, preliminary: r.preliminary }));

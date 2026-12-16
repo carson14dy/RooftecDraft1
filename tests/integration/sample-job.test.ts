@@ -313,6 +313,11 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     const realOn = await api(owner(), "POST", "/api/projects", { idempotencyKey: `real-on-sample-${randomBytes(6).toString("hex")}`, workType: "repair", leadSource: "phone_call", nextAction: "Call back", nextActionDue: "2026-12-20", property: { id: sampleProperty } });
     expect(realOn.status, JSON.stringify(realOn.body)).toBe(201);
     const realJob = realOn.body.project.job_number as number;
+    // Migration 311: a job made on a sample property is a sample itself, so a real one can no longer be made there. The refusal still guards the case, so it is staged by turning the tag off with its guard off.
+    expect(realOn.body.project.sample).not.toBe(false);
+    await w.pool.query("alter table project disable trigger project_sample_fixed");
+    await w.pool.query("update project set sample = false where id = $1", [realOn.body.project.id]);
+    await w.pool.query("alter table project enable trigger project_sample_fixed");
     const baseline = await snapshot();
     const refused = await api(owner(), "DELETE", "/api/sample-job");
     expect(refused.status, JSON.stringify(refused.body)).toBe(409);

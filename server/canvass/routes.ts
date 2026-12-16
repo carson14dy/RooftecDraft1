@@ -185,7 +185,7 @@ async function selection(c: pg.PoolClient, q: Record<string, unknown>, hideDnk: 
     // at this latitude) first, then the exact distance on the sphere. 68 ms against 1.4 s on the real 103,437 buildings.
     where = `b.id in (select bb.id from storm_report r
                         join building_index bb on bb.location && st_expand(r.location::geometry, $4)
-                       where ((r.occurred_at at time zone 'UTC') - interval '12 hours')::date = $1::date and r.kind = any($3) and not r.sample
+                       where ((r.occurred_at at time zone 'UTC') - interval '12 hours')::date = $1::date and r.kind = any($3) and r.sample = bb.sample
                          and st_dwithin(r.location, bb.location::geography, $2))`;
     params = [day, km * 1000, kinds, km / 75];
     label = `Within ${km} km of the ${kinds.join(", ")} reports of storm day ${day}`;

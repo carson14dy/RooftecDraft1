@@ -279,8 +279,10 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     const buildingId = p.buildingId === undefined || p.buildingId === null ? null : p.buildingId;
     if (buildingId !== null && !isUuid(buildingId)) throw new HttpError(400, "invalid", "buildingId must be a building id.");
     if (buildingId !== null) {
-      const known = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
+      const known = await c.query<{ sample: boolean }>("select sample from building_index where id = $1 and gone_at is null", [buildingId]);
       if (!known.rows[0]) throw new HttpError(400, "invalid", "That building is not in the building index.");
+      // A sample building (migration 311): what is made on it is a sample too, the contact included (the transaction is the request's).
+      if (known.rows[0].sample) await c.query("select set_config('rooftec_sample.add', 'on', true)");
     }
     const byBuilding = async () =>
       buildingId === null
@@ -343,6 +345,9 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
       propertyId = (await c.query<{ id: string }>(`${insertSql} returning id`, values)).rows[0]!.id;
     }
   }
+
+  // A sample property found or made above (an address, a building, an id): the project and the contact are samples too (migration 311).
+  if ((await c.query("select 1 from property where id = $1 and sample", [propertyId])).rows[0]) await c.query("select set_config('rooftec_sample.add', 'on', true)");
 
   if (repeatOf) {
     const r = await c.query("select 1 from project where id = $1 and property_id = $2", [repeatOf, propertyId]);

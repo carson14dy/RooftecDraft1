@@ -45,7 +45,7 @@ export const PURGE_REASONS: Record<string, string> = {
   project: "a repeat or callback job",
   ...Object.fromEntries(
     [
-      "appointment", "call_activity", "closeout_check", "closeout_document", "commission_line", "completion_record", "cost_entry", "crew_assignment",
+      "appointment", "call_activity", "warning_ack", "closeout_check", "closeout_document", "commission_line", "completion_record", "cost_entry", "crew_assignment",
       "hidden_condition", "inbound_event", "inquiry", "inspection_answer", "inspection_finding", "inspection_photo", "job_document", "measurement", "paperwork_fix", "permit", "project_sales_language_change", "project_waste", "punch_item", "studio_import", "readiness_signoff", "schedule_entry", "signed_link",
       "change_request", "change_request_event", "review_request", "site_review", "tool_note", "tool_task", "warranty_record", "work_day_proposal",
     ].map((t) => [t, "other records"]),

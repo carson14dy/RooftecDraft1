@@ -87,5 +87,6 @@ export * from "./studio-intake";
 export * from "./units";
 export * from "./unknown";
 export * from "./warnings";
+export * from "./acknowledge";
 export * from "./work-order";
 export * from "./access";

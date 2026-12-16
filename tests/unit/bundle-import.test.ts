@@ -18,6 +18,8 @@ import {
   isSafeEntryPath,
   listNames,
   matchNaturalKeys,
+  namesCompany,
+  uuidKey,
   mergePeople,
   pickSourceOwner,
   placeholderEmail,
@@ -108,6 +110,15 @@ describe("people", () => {
     expect(pickSourceOwner([owner, admin], new Set(["m-a", "m-o"]))).toMatchObject({ rule: "lowest id", person: { id: "u-admin" } });
     expect(pickSourceOwner([owner, admin], new Set())).toMatchObject({ rule: "lowest id", person: { id: "u-admin" } });
   });
+  it("takes the exporter the bundle names over every guess, and never guesses when the named one is not in the bundle", () => {
+    const named = { userId: "u-owner", membershipId: "m-o" };
+    // Two Owners; the guesses would say the admin (lowest id, or their notes), the bundle says the owner.
+    expect(pickSourceOwner([owner, admin], new Set(), named)).toMatchObject({ rule: "named by the bundle", person: { id: "u-owner" } });
+    expect(pickSourceOwner([owner, admin], new Set(["m-a"]), named)).toMatchObject({ rule: "named by the bundle", person: { id: "u-owner" } });
+    expect(pickSourceOwner([owner, admin], new Set(), null)).toMatchObject({ rule: "lowest id", person: { id: "u-admin" } });
+    // The exporter touched no row of the bundle: nobody becomes the importer (a guess would pick another Owner).
+    expect(pickSourceOwner([admin, crew], new Set(["m-a"]), named)).toBeNull();
+  });
   it("gives a person with no sign-in a stable address that is not a mailbox", () => {
     expect(placeholderEmail("u-crew")).toBe(placeholderEmail("u-crew"));
     expect(placeholderEmail("u-crew")).toMatch(/^imported-[0-9a-f]{16}@rooftec\.invalid$/);
@@ -181,6 +192,18 @@ describe("unpackZip and the manifest", () => {
     expect(() => readManifest(other.out, uo)).toThrow("This file is not a Rooftec project bundle this version can read (format rooftec-bundle/9).");
   });
 
+  it("reads exportedBy when it is whole, and refuses one that is malformed", async () => {
+    const good = make({ "bundle.json": JSON.stringify(manifestFor({}, { exportedBy: { userId: "u", membershipId: "m" } })) });
+    expect(readManifest(good.out, await unpackZip(good.zip, good.out)).exportedBy).toEqual({ userId: "u", membershipId: "m" });
+    const older = make({ "bundle.json": JSON.stringify(manifestFor({})) });
+    expect(readManifest(older.out, await unpackZip(older.zip, older.out)).exportedBy).toBeUndefined();
+    for (const bad of [null, "u", { userId: "u" }, { userId: "", membershipId: "m" }, { userId: 1, membershipId: "m" }, []]) {
+      const m = make({ "bundle.json": JSON.stringify(manifestFor({}, { exportedBy: bad })) });
+      const u = await unpackZip(m.zip, m.out);
+      expect(() => readManifest(m.out, u)).toThrow(/malformed exportedBy/);
+    }
+  });
+
   it("checks every listed file: changed, missing, extra and unsafe are each named", async () => {
     const files = { "a.txt": "aaa", "b.txt": "bbb" };
     const { zip, out } = make({ ...files, "bundle.json": JSON.stringify(manifestFor(files)) });
@@ -193,6 +216,22 @@ describe("unpackZip and the manifest", () => {
     expect(checkFiles({ ...m, files: [...m.files, { path: "../x", bytes: 1, sha256: "0".repeat(64) }] }, u)[0]).toMatch(/unsafe name in bundle\.json/);
     expect(checkFiles(m, { ...u, problems: ['"../z" (unsafe name)'] })).toEqual(['"../z" (unsafe name)']);
     expect(checkFiles({ ...m, projects: [{ jobNumber: "P-1", projectId: "x", path: "projects/P-1", sample: true }] }, u)[0]).toMatch(/a project without its project\.json/);
+  });
+});
+
+describe("a company id inside a value", () => {
+  const second = "0a1b2c3d-1111-4222-8333-444455556666";
+  const set = new Set([uuidKey(second)]);
+  it("is found whole, in other case, without hyphens, inside text, in an object or a list", () => {
+    expect(namesCompany(second, set)).toBe(second);
+    expect(namesCompany(second.toUpperCase(), set)).toBe(second.toUpperCase());
+    expect(namesCompany(second.replace(/-/g, ""), set)).not.toBeNull();
+    expect(namesCompany(`companies/${second}/photos/ab`, set)).toBe(second);
+    expect(namesCompany({ a: [1, { b: { companyId: second } }] }, set)).toBe(second);
+    expect(namesCompany(["x", { y: null }], set)).toBeNull();
+    expect(namesCompany("11111111-1111-4111-8111-111111111111", set)).toBeNull();
+    expect(namesCompany(null, set)).toBeNull();
+    expect(namesCompany({ $file: second, sha256: "x", bytes: 1 }, set)).toBeNull();
   });
 });
 

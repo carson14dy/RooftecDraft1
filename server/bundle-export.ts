@@ -754,8 +754,8 @@ export const README = `Rooftec project bundle (format ${BUNDLE_FORMAT})
 One zip with everything Rooftec holds for the jobs it names, as the Owner or an Admin sees it. It opens without Rooftec.
 
 Layout
-  bundle.json                      Written last. The format and schema versions, the app version, the export id and time, the company and
-                                   areas, the choice made, every project, and every other file here with its size and SHA-256
+  bundle.json                      Written last. The format and schema versions, the app version, the export id and time, who exported
+                                   (exportedBy: user id and membership id), the company and areas, the choice made, every project, and every other file here with its size and SHA-256
                                    (changedSinceUpload names a stored file whose bytes no longer match the hash recorded when it was stored;
                                    leftOut names what is not here and why).
   projects/<job number>/project.json
@@ -856,6 +856,8 @@ export async function writeBundle(deps: BundleDeps, actor: Actor, choice: Bundle
           appVersion: opts.appVersion ?? appVersion(),
           exportId: randomUUID(),
           exportedAt: now.toISOString(),
+          // Who exported: the load maps this person to whoever loads the bundle (an added field of rooftec-bundle/1; older bundles do not have it).
+          exportedBy: { userId: actor.userId, membershipId: actor.membershipId },
           company: { name: company?.name ?? null, time_zone: company?.time_zone ?? null },
           areas: sortedRows([...areas.values()]),
           choice: { scope: choice.scope, ...(choice.projectIds ? { projects: choice.projectIds } : {}) },

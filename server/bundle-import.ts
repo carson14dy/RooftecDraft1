@@ -43,6 +43,7 @@ export const REFUSE_PARTIAL = "Some of this bundle's jobs are already in this co
 export const ALREADY_LOADED = "Already loaded: nothing changed.";
 export const refuseOtherCompany = (table: string): string => `Rows of ${table} with the same ids as this bundle's already exist under another company in this database (for example a sample job added here earlier). Remove the other copy first.`;
 export const refuseFiles = (problems: string[]): string => `The bundle's files do not match its bundle.json: ${listNames(problems)}.`;
+export const refuseOtherCompanyValue = (where: string, token: string): string => `The bundle names another company of this database (${token}) in ${where}. A bundle only ever holds its own company; nothing was changed.`;
 export const refuseNames = (what: string): string => `The bundle names ${what}, which this database does not have or never takes from a bundle. Nothing was changed.`;
 
 /** The first few names, then a count of the rest. */
@@ -106,17 +107,57 @@ export function mergePeople(lists: Person[][]): Person[] {
 }
 
 /**
- * Which exported person becomes the importing Owner. The bundle does not say who exported it, so, in order: the one Owner/Admin whose own private notes, tasks
+ * Which exported person becomes the importing Owner. A bundle with `exportedBy` names the exporter. For an older one that does not, in order: the one Owner/Admin whose own private notes, tasks
  * or lists are in the bundle (those are only ever the exporter's); the only Owner/Admin; else the Owner/Admin with the lowest id (a deterministic guess,
  * and the summary says so). Null when nobody exported is an Owner/Admin.
  */
-export function pickSourceOwner(people: Person[], privateMembershipIds: ReadonlySet<string>): { person: Person; rule: "own notes" | "only owner" | "lowest id" } | null {
+export function pickSourceOwner(
+  people: Person[],
+  privateMembershipIds: ReadonlySet<string>,
+  exportedBy: { userId: string; membershipId: string } | null = null,
+): { person: Person; rule: "named by the bundle" | "own notes" | "only owner" | "lowest id" } | null {
+  // A bundle that names its exporter (exportedBy) settles it: that person, or nobody when they touched no row of the bundle. Never a guess then,
+  // because a guess could map a different Owner to the importer.
+  if (exportedBy) {
+    const named = people.find((p) => p.id === exportedBy.userId);
+    return named ? { person: named, rule: "named by the bundle" } : null;
+  }
   const owners = people.filter((p) => p.role === "owner_admin");
   if (!owners.length) return null;
   const writers = owners.filter((p) => p.membershipIds.some((m) => privateMembershipIds.has(m)));
   if (writers.length === 1) return { person: writers[0]!, rule: "own notes" };
   if (owners.length === 1) return { person: owners[0]!, rule: "only owner" };
   return { person: [...owners].sort((a, b) => (a.id < b.id ? -1 : 1))[0]!, rule: "lowest id" };
+}
+
+/** A uuid written any way Postgres accepts (any case, with or without hyphens), as one comparable key. */
+export const uuidKey = (s: string): string => s.toLowerCase().replace(/-/g, "");
+const UUID_TOKEN = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/gi;
+
+/**
+ * The first company id (a uuidKey in `companies`) that appears in `value`: any string at any depth (objects, arrays), as a whole or inside longer
+ * text, in any case and with or without hyphens. Null when none does. A `$file` cell is skipped (it names a file of the zip, not a value).
+ */
+export function namesCompany(value: unknown, companies: ReadonlySet<string>): string | null {
+  if (typeof value === "string") {
+    for (const m of value.matchAll(UUID_TOKEN)) if (companies.has(uuidKey(m[0]))) return m[0];
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const x of value) {
+      const hit = namesCompany(x, companies);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    if ("$file" in (value as object)) return null;
+    for (const x of Object.values(value as Record<string, unknown>)) {
+      const hit = namesCompany(x, companies);
+      if (hit) return hit;
+    }
+  }
+  return null;
 }
 
 /** The address a person with no sign-in gets: not a real mailbox (.invalid), stable from their id. */
@@ -285,6 +326,7 @@ export interface Manifest {
   format: string;
   schemaVersion: string;
   exportId: string;
+  exportedBy?: { userId: string; membershipId: string };
   files: Array<{ path: string; bytes: number; sha256: string }>;
   projects: Array<{ jobNumber: string; projectId: string; path: string; sample: boolean; address?: string }>;
 }
@@ -302,6 +344,12 @@ export function readManifest(dir: string, unpacked: Unpacked): Manifest {
   if (o.format !== BUNDLE_FORMAT) throw new BundleRefusal(refuseFormat(o.format));
   if (typeof o.schemaVersion !== "string") throw new BundleRefusal(refuseFormat(`${BUNDLE_FORMAT} without a schema version`));
   if (!Array.isArray(o.files) || !Array.isArray(o.projects)) throw new BundleRefusal(refuseFormat(`${BUNDLE_FORMAT} without its file and project lists`));
+  if (o.exportedBy !== undefined) {
+    const e = o.exportedBy as Record<string, unknown> | null;
+    if (e === null || typeof e !== "object" || Array.isArray(e) || typeof e.userId !== "string" || !e.userId || typeof e.membershipId !== "string" || !e.membershipId) {
+      throw new BundleRefusal(refuseFormat(`${BUNDLE_FORMAT} with a malformed exportedBy`));
+    }
+  }
   return o as unknown as Manifest;
 }
 
@@ -581,7 +629,7 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
     const people = mergePeople(projects.map((p) => p.people));
     const privateMemberships = new Set<string>();
     for (const t of ["tool_note", "tool_task", "tool_list"]) for (const r of merged.get(t)?.values() ?? []) if (typeof r.membership_id === "string") privateMemberships.add(r.membership_id);
-    const sourceOwner = pickSourceOwner(people, privateMemberships);
+    const sourceOwner = pickSourceOwner(people, privateMemberships, manifest.exportedBy ? { userId: manifest.exportedBy.userId, membershipId: manifest.exportedBy.membershipId } : null);
     const newUsers: Row[] = [];
     const newMemberships: Row[] = [];
     const roles = new Set(((await client.query<{ r: string[] }>("select enum_range(null::member_role)::text[] as r")).rows[0]?.r) ?? []);
@@ -590,6 +638,7 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
       if (asImporter) {
         remap.set(person.id, target.userId);
         for (const m of person.membershipIds) remap.set(m, target.membershipId);
+        if (manifest.exportedBy) remap.set(manifest.exportedBy.membershipId, target.membershipId);
         summary.people.push({ id: person.id, name: person.name, asImporter: true, created: false });
         continue;
       }
@@ -612,7 +661,7 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
       summary.people.push({ id: person.id, name: person.name, asImporter: false, created: !haveUser });
     }
     if (sourceOwner && summary.people.some((p) => p.asImporter)) {
-      const via = { "own notes": "their own private notes are in the bundle", "only owner": "they are the only Owner/Admin in it", "lowest id": "more than one Owner/Admin is in it and the bundle does not say who exported, so the one with the lowest id was taken" }[sourceOwner.rule];
+      const via = { "named by the bundle": "the bundle names them as the person who exported it", "own notes": "their own private notes are in the bundle", "only owner": "they are the only Owner/Admin in it", "lowest id": "more than one Owner/Admin is in it and this older bundle does not say who exported, so the one with the lowest id was taken" }[sourceOwner.rule];
       summary.question = `the person "${sourceOwner.person.name}" in the bundle (${via}) was matched to ${target.email}, who is importing, so what they owned or approved shows under this login. Every other person became a name-only member with no password who cannot sign in. Is that the right way to treat the exporting Owner?`;
     }
 
@@ -626,8 +675,19 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
       if (clash.rows.length) throw new BundleRefusal(refuseOtherCompany(t));
     }
 
+    // Every column that points at a company is forced to the target (company_id on every company table, sample_company_id on the shared building tables), and
+    // no other value may name another company of this database: a bundle only ever holds its own company.
+    const companyCols = new Map<string, Set<string>>();
+    for (const r of (
+      await client.query<{ t: string; col: string }>(
+        `select c.relname as t, a.attname as col from pg_constraint k join pg_class c on c.oid = k.conrelid join pg_attribute a on a.attrelid = k.conrelid and a.attnum = any (k.conkey)
+          where k.contype = 'f' and k.confrelid = 'public.company'::regclass and k.connamespace = 'public'::regnamespace and cardinality(k.conkey) = 1`,
+      )
+    ).rows) companyCols.set(r.t, (companyCols.get(r.t) ?? new Set()).add(r.col));
+    const otherCompanies = new Set((await client.query<{ id: string }>("select id::text as id from company where id <> $1", [target.companyId])).rows.map((r) => uuidKey(r.id)));
+
     // ---- the rows themselves, made ready (this also puts the files in the blob store) ----
-    const plan = await prepare(client, dir, unpacked, projects, merged, catalog, remap, matchedSourceRows, target, deps, summary, createdBlobs, auditAll);
+    const plan = await prepare(client, dir, unpacked, projects, merged, catalog, remap, matchedSourceRows, target, deps, summary, createdBlobs, auditAll, companyCols, otherCompanies);
 
     // ---- switch the guards off, load, check every key at once, put everything back ----
     for (const t of loadedList) await client.query(`alter table ${q(t)} disable trigger user`);
@@ -750,6 +810,8 @@ async function prepare(
   summary: ImportSummary,
   createdBlobs: string[],
   auditAll: Map<string, Row>,
+  companyCols: ReadonlyMap<string, ReadonlySet<string>>,
+  otherCompanies: ReadonlySet<string>,
 ): Promise<Plan> {
   const plan: Plan = { tables: new Map(), cols: new Map(), renumber: new Set() };
   const stored = new Map<string, string>(); // sha256 -> the key the store returned
@@ -810,7 +872,14 @@ async function prepare(
         } else if (c.udt === "bytea" && v !== null && v !== undefined) {
           throw new BundleRefusal(refuseNames(`a binary value in ${table}.${c.name} that is not a file of the bundle`));
         }
-        row[c.name] = c.name === "company_id" ? target.companyId : remapDeep(v, remap);
+        if (c.name === "company_id") row[c.name] = target.companyId;
+        else if (companyCols.get(table)?.has(c.name)) row[c.name] = v === null || v === undefined ? v : target.companyId;
+        else {
+          row[c.name] = remapDeep(v, remap);
+          // The stored key is dropped below (and never kept), so it is not read here.
+          const other = c.name === "blob_key" ? null : namesCompany(row[c.name], otherCompanies);
+          if (other) throw new BundleRefusal(refuseOtherCompanyValue(`${table}.${c.name}`, other));
+        }
       }
       for (const c of filled) row[c.name] = sha256Of(randomBytes(32));
       const blobCol = use.find((c) => c.name === "blob_key");
@@ -838,7 +907,12 @@ async function prepare(
       "audit_event",
       auditRows.map((a) => {
         const row: Row = { company_id: target.companyId };
-        for (const k of names) if (k !== "company_id" && k in a) row[k] = remapDeep(a[k], remap);
+        for (const k of names) {
+          if (k === "company_id" || !(k in a)) continue;
+          row[k] = remapDeep(a[k], remap);
+          const other = namesCompany(row[k], otherCompanies);
+          if (other) throw new BundleRefusal(refuseOtherCompanyValue(`audit_event.${k}`, other));
+        }
         return row;
       }),
     );

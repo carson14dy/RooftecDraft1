@@ -421,6 +421,8 @@ describe.skipIf(!hasDatabase)("sample 7: a job signed with a returned file", () 
     for (const secret of ["token_sha256", "token_hash", "password"]) expect(wholeText, secret).not.toContain(secret);
     expect(JSON.stringify(manifest.leftOut)).toMatch(/link token hash/);
     expect(manifest.appVersion).not.toBe("unknown");
+    // bundle.json names who exported: the Owner who pressed the button (an added field of rooftec-bundle/1).
+    expect(manifest.exportedBy).toEqual({ userId: w.ownerA.userId, membershipId: w.ownerA.membershipId });
   }, 120_000);
 });
 

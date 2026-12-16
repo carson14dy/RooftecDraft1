@@ -16,6 +16,7 @@ The build contract for Rooftec, drafted in Claude Code session 1 (task T1) on 20
 | File | Holds | Read it for |
 |---|---|---|
 | [data-model.md](data-model.md) | Entities, keys and data rules | T4 onward; every migration |
+| [acknowledge.md](acknowledge.md) | Warnings that never stop an action: the Acknowledge button, its 409 and its record | Any task that would refuse an action |
 | [permissions.md](permissions.md) | The starting role matrix and when each role arrives | T4, T5; Estimator and PM work in P03–P05 |
 | [invariants.md](invariants.md) | The ten invariants every task tests | Every task |
 | [b1-slice.md](b1-slice.md) | Stage B1: T4–T10 | Milestones P01 and P02 |

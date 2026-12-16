@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { modeCellText, NO_ACTIONS, NO_PREP, NO_UI, quoteBag, type QuoteInput, type UiState } from "../../app/pages/project/quote/bag";
 import {
   acceptMethod, acceptVersion, approveVersion, LOADING, prepareVersion, type JobHead, type QuoteData, type QuoteDetail, type QuotePageBody, type QuoteVersionHead, type SectionBody, type DeliveryView,
-  typedDay, typedDollars, typedFinalPrice, headTypedLines, notInclLines, prepLinesFrom, prepLinesGate, typedPriceFromHead, uploadSignedCopy, withdrawVersion, returnVersion, voidVersion, declineVersion,
+  typedDay, typedDollars, typedFinalPrice, headTypedLines, notInclLines, prepLinesFrom, prepLinesGate, typedPriceFromHead, uploadSignedCopy, withdrawVersion, returnVersion, voidVersion, declineVersion, warningsOf,
 } from "../../app/pages/project/quote/data";
 import { ADJ_KEY, FLOOR_KEY, HOLE_KEYS, SHOW_KEYS, WARRANTY_KEY } from "../../app/pages/project/quote/repin-keys";
 import { wordKey } from "../../app/pages/project/quote/words";
@@ -143,7 +143,7 @@ describe("the version being read", () => {
     expect(rows[0]).toMatchObject({ label: "Main roof", sq: "14.60", pitch: "6.00/12", known: true, priceT: "$7,300.00", laborT: "$3,100.00" });
     expect(rows[1]).toMatchObject({ label: "Garage", sq: "not measured", pitch: "not measured", known: false, priceT: "", nmO: true });
     const unknownTotal = bag({ data: data({ quote: quote([v1, ver({ id: V2, number: 2, total: { known: false, reason: "garage not measured" } })]), detail: detailOf(ver({ id: V2, number: 2, total: { known: false, reason: "garage not measured" } }), { approvable: { ok: false, reasons: ["The garage is not measured."] } }) }) });
-    expect(unknownTotal.pgV).toMatchObject({ totalKnown: false, totalBare: true, bigText: "Unknown", knownLine: true, knownText: "$7,300.00", apOff: true, ready: false, showBlk: true, blkText: "Blocked, 1 reason" });
+    expect(unknownTotal.pgV).toMatchObject({ totalKnown: false, totalBare: true, bigText: "Unknown", knownLine: true, knownText: "$7,300.00", apOff: false, ready: false, showBlk: true, blkText: "Blocked, 1 reason" });
     expect((unknownTotal.pgV as { blocks: Array<{ text: string }> }).blocks).toEqual([{ pitch: true, text: " The garage is not measured." }]);
     expect(text(unknownTotal)).not.toContain('"totalText":"$0');
   });
@@ -179,9 +179,9 @@ describe("the version being read", () => {
     expect(b.kitAp).toMatchObject({ on: true, isCo: false, version: "Quote v2 · P-1001", total: "$7,550.00", unknown: false, hasChg: true, off: false, label: "Approve" });
     expect((b.kitAp as { chg: Array<{ t: string }> }).chg[0]!.t).toContain("Base price per square, cash (PRC-1): default $500.00, used $520.00");
     expect(bag({ ui: ui({ sheet: "ap", ap: { until: "x", err: "Enter a date like Nov 30, 2026.", msg: "" } }) })).toMatchObject({ kitBad: { until: "true" }, kitErr: { until: "Enter a date like Nov 30, 2026." } });
-    // An unknown total is never approved: the sheet's button is off.
+    // An unknown total no longer switches the sheet's button off (2026-12-16): the server asks for an Acknowledge instead.
     const unknown = bag({ ui: ui({ sheet: "ap" }), data: data({ detail: detailOf(ver({ id: V2, number: 2, total: { known: false, reason: "unknown" } }), { approvable: { ok: false, reasons: ["unknown"] } }) }) });
-    expect(unknown.kitAp).toMatchObject({ unknown: true, off: true, total: "unknown" });
+    expect(unknown.kitAp).toMatchObject({ unknown: true, off: false, total: "unknown" });
   });
 
   it("asks for a typed date when the price-hold days are unset, and offers the typed price to the Owner only", () => {
@@ -567,6 +567,18 @@ describe("the calls", () => {
     await approveVersion({ id: V2, revision: 4, snapshotSha256: SHA }, null, f);
     const bodies = (f as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls.map((c) => JSON.parse(String(c[1].body)));
     expect(bodies).toEqual([{ revision: 4, snapshotSha256: SHA, validUntil: "2026-12-30" }, { revision: 4, snapshotSha256: SHA }]);
+  });
+
+  it("sends the acknowledged fingerprints on approve, and reads the warnings of an acknowledge_required answer (2026-12-16)", async () => {
+    const warnings = [{ key: "quote.approve_total_unknown", text: "Rule: x", values: {}, fingerprint: "f".repeat(64), acknowledged: null }];
+    const f = vi.fn(async () => new Response(JSON.stringify({ error: "acknowledge_required", message: "Rule: x", warnings }), { status: 409 })) as unknown as typeof fetch;
+    const refused = await approveVersion({ id: V2, revision: 4, snapshotSha256: SHA }, null, f);
+    expect(warningsOf(refused)).toEqual(warnings);
+    await approveVersion({ id: V2, revision: 4, snapshotSha256: SHA }, "2026-12-30", f, ["f".repeat(64)]);
+    const bodies = (f as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls.map((c) => JSON.parse(String(c[1].body)));
+    expect(bodies[1]).toEqual({ revision: 4, snapshotSha256: SHA, validUntil: "2026-12-30", acknowledge: ["f".repeat(64)] });
+    const other = vi.fn(async () => new Response(JSON.stringify({ error: "stale_revision", message: "m" }), { status: 409 })) as unknown as typeof fetch;
+    expect(warningsOf(await approveVersion({ id: V2, revision: 4, snapshotSha256: SHA }, null, other))).toBeNull();
   });
 
   it("sends return, void, decline and withdraw with their reasons and the revision read", async () => {

@@ -516,7 +516,7 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
       }
     });
 
-    it("F36: approval of an unknown total is refused by the trigger, and the approval_fields check holds a total too", async () => {
+    it("F36: approval of an unknown total is refused by the trigger until its warning is acknowledged (2026-12-16); then the total stays null", async () => {
       const built = await buildRoof(w, w.ownerA, `${randomUUID().slice(0, 6)} Schema Quote Ave`, oneSection("2500", "7.00"));
       const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
       expect(v.version.total.known).toBe(false);
@@ -528,8 +528,22 @@ describe.skipIf(!hasDatabase)("T12: the quote-version schema refuses what the ru
           }),
         ),
       ).toMatch(/^RT409: total_unknown/);
-      const { rows } = await w.pool.query<{ def: string }>("select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'approval_fields'");
-      expect(rows[0]!.def).toMatch(/approved_snapshot_sha256 = snapshot_sha256\) AND \(total_cents IS NOT NULL\)/);
+      // With the acknowledgement recorded in the same transaction (the server's requireAcknowledged does this), the trigger lets it through; the total stays unknown.
+      await tx(owner, async (c) => {
+        await c.query(
+          `insert into warning_ack (company_id, project_id, warning_key, subject_table, subject_id, fingerprint, warning_text, warning_values, acknowledged_by)
+           values (app_company_id(), $1, 'quote.approve_total_unknown', 'estimate_version', $2, repeat('a', 64), 'Synthetic', '{}'::jsonb, app_user_id())`,
+          [built.projectId, v.version.id],
+        );
+        const doc = await rawDocument(c, v.version.id);
+        await rawApprove(c, v.version.id, doc.rows[0]!.sha256);
+        const { rows } = await c.query("select state, total_cents from estimate_version where id = $1", [v.version.id]);
+        expect(rows[0]).toEqual({ state: "approved", total_cents: null });
+      });
+      // The approval_fields check no longer asks for a total (migration 350); it still binds the snapshot.
+      const { rows } = await w.pool.query<{ def: string }>("select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'approval_fields' and conrelid = 'estimate_version'::regclass");
+      expect(rows[0]!.def).toMatch(/approved_snapshot_sha256 = snapshot_sha256/);
+      expect(rows[0]!.def).not.toMatch(/total_cents/);
     });
 
     it("F36: only an active Owner/Admin accepts, returns or voids, and only Owner/Admin types a final price (PRC-11)", async () => {

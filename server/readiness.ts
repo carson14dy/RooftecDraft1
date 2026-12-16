@@ -17,7 +17,7 @@ import { memberNames, obj, sha } from "./agreements";
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import { type Handler, idParam } from "./http";
 import { keyReused } from "./job-documents";
-import { loadLedger, lockPayments, type LedgerFacts } from "./payment-ledger";
+import { loadLedgerIfKnown, lockPayments, type LedgerFacts } from "./payment-ledger";
 import { ENTRY_COLS, ENTRY_HEAD, entryView, type EntryRow, headPermit, permitNames, permitView, REVIEW_COLS, type ReviewRow, reviewView } from "./production";
 import { notify, recipientsOf } from "./notifications";
 import { idempotency, withOptionLock, withProjectLock } from "./quotes";
@@ -76,12 +76,13 @@ export async function loadReadiness(c: pg.PoolClient, projectId: string): Promis
   let schedule: ReadinessInput["deposit"]["schedule"] = null;
   let lastEvent: ReadinessInput["deposit"]["lastEvent"] = null;
   if (ex) {
-    ledger = await loadLedger(c, { id: ex.id, version_id: ex.version_id });
-    if (ledger.schedule) {
+    // Null when the contract total is unknown: the deposit line then reads unknown (summary null), as it does with no agreement.
+    ledger = await loadLedgerIfKnown(c, { id: ex.id, version_id: ex.version_id });
+    if (ledger?.schedule) {
       const s = (await c.query<{ created_by: string; created_at: Date }>("select created_by, created_at from payment_schedule where id = $1", [ledger.schedule.id])).rows[0]!;
       schedule = { id: ledger.schedule.id, actorId: s.created_by, at: s.created_at.toISOString() };
     }
-    const dep = ledger.events.filter((e) => e.installment === "deposit");
+    const dep = (ledger?.events ?? []).filter((e) => e.installment === "deposit");
     const last = dep[dep.length - 1];
     if (last) lastEvent = { id: last.id, actorId: last.recordedBy, at: last.recordedAt };
   }

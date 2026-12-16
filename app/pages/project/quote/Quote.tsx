@@ -8,7 +8,9 @@ import { useNavigate, useSearchParams } from "react-router";
 
 import type { AgreementPageData, ContactView } from "../../../components/agreement/view";
 import { zonedToIso } from "../../../components/agreement/view";
+import type { WarningView } from "../../../lib/acknowledge";
 import { api } from "../../../lib/api";
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import type { MemberRole } from "../../../lib/viewer";
 import { menuKey } from "../../../kit/Menu";
 import { syncModal, trapTab } from "../../../kit/Sheet";
@@ -20,7 +22,7 @@ import type { Bag } from "../../../ui/runtime";
 import { type Actions, NO_PREP, NO_UI, quoteBag, type UiState } from "./bag";
 import {
   acceptVersion, approveVersion, COPY_METHODS, type CopyMethod, type DeliveryView, declineVersion, failedDelivery, handoffDelivery, newKey, type PrepareInput, prepareVersion, type PricingChoice,
-  type QuoteData, type QuoteVersionHead, refOf, returnVersion, sentDelivery, typedDay, typedDollars, headTypedLines, notInclLines, prepLinesFrom, prepLinesGate, type PrepLines, typedPriceFromHead, type VersionRef, uploadSignedCopy, useQuoteData, voidVersion, withdrawVersion,
+  type QuoteData, type QuoteVersionHead, refOf, returnVersion, sentDelivery, typedDay, typedDollars, headTypedLines, notInclLines, prepLinesFrom, prepLinesGate, type PrepLines, typedPriceFromHead, type VersionRef, warningsOf, uploadSignedCopy, useQuoteData, voidVersion, withdrawVersion,
   currentOf,
 } from "./data";
 import { t, tp } from "./words";
@@ -32,7 +34,8 @@ type Dlg =
   | { kind: "return" | "void" | "decline" | "withdraw" }
   | { kind: "failed" | "earlier"; d: DeliveryView }
   | { kind: "signed" }
-  | { kind: "send" };
+  | { kind: "send" }
+  | { kind: "ack"; warnings: WarningView[]; ref: VersionRef; day: string | null };
 
 const MODAL_SHEETS = ["ap", "prep", "tp", "acc", "cmp"];
 
@@ -107,6 +110,37 @@ function ReasonDialog(p: { id: string; title: string; hint: string; label: strin
       <div className="sh-acts">
         <button type="button" className="sv-btn sv-f" onClick={p.close}>{t("Cancel")}</button>
         <button type="button" className="sv-btn sv-pri sv-f" disabled={busy} onClick={() => void go()}>{p.confirm}</button>
+      </div>
+    </Box>
+  );
+}
+
+/** A rule that warns and never stops (docs/spec/acknowledge.md): each warning with its Acknowledge; once every one is acknowledged the same request is sent again with their fingerprints. */
+function AckDialog(p: { warnings: WarningView[]; close: () => void; run: (fingerprints: string[]) => Promise<Result>; done: () => void }) {
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = p.warnings.filter((x) => !x.acknowledged);
+  const open = pending.filter((x) => !chosen.includes(x.fingerprint));
+  const go = async (fingerprints: string[]) => {
+    setBusy(true);
+    setMsg("");
+    const r = await p.run(fingerprints);
+    setBusy(false);
+    if (r.ok) p.done();
+    else setMsg(r.message);
+  };
+  const press = (fingerprint: string) => {
+    const next = [...chosen, fingerprint];
+    setChosen(next);
+    if (pending.every((x) => next.includes(x.fingerprint))) void go(next);
+  };
+  return (
+    <Box id="kit-k-ack" title={t("Approve")} close={p.close} closeAria={t("Close this dialog")} width="440px">
+      {msg ? <p className="kit-refuse" role="alert">{msg}</p> : null}
+      <AcknowledgeWarnings warnings={open} onAcknowledge={press} busy={busy} />
+      <div className="sh-acts">
+        <button type="button" className="sv-btn sv-f" onClick={p.close}>{t("Cancel")}</button>
       </div>
     </Box>
   );
@@ -437,6 +471,12 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
           if (r.ok) {
             closeAll();
             refreshed(tp("Version {1} was approved.", det.version.number));
+          } else if (warningsOf(r)) {
+            // A rule that warns and never stops (2026-12-16): the sheet closes, the warning shows with its Acknowledge, and the same request goes again.
+            setUi((u) => ({ ...u, sheet: "" }));
+            setDlg({ kind: "ack", warnings: warningsOf(r)!, ref: refOf(det), day });
+            // The page may have been stale (a newer version exists): keep this version on screen, as for any 409 (review F10).
+            hold(det.version.id);
           } else {
             patch({ ap: { ...uiR.current.ap, msg: r.message } });
             // The re-read after a 409 shows the version as it now is, which closes P-40 (it draws only for a version still waiting): the refusal stays on the page's status line.
@@ -588,7 +628,8 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
       },
       tpApprove: () => {
         const ok = uiR.current.tpOk;
-        if (!ok) return;
+        // Nothing to approve until the price and the day are entered and checked: say what to do, never do nothing.
+        if (!ok) return say(t("Enter the price and the day, then check them before approving."));
         void run(async () => {
           // A draft prepared for another price is not approved: the price the person confirmed is the one that goes.
           // One read of the head serves the lines, the expected head and the key: a reload between them cannot pair one head's lines with another's id.
@@ -731,6 +772,11 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         return (
           <SignedDialog close={closeDlg} run={async (file, how) => asResult(await uploadSignedCopy(x.id, file, how, keys.current.signed, fetch))}
             done={() => { keys.current.signed = newKey(); finished(t("The signed copy was attached."))(); }} />
+        );
+      case "ack":
+        return (
+          <AckDialog warnings={dlg.warnings} close={closeDlg}
+            run={async (fingerprints) => held(x, asResult(await approveVersion(dlg.ref, dlg.day, fetch, fingerprints)))} done={finished(tp("Version {1} was approved.", x.number))} />
         );
       case "send":
         return <SendDialog versionId={x.id} jobId={jobId} validUntil={x.validUntil.known ? x.validUntil.value : null} close={closeDlg} done={finished(t("The hand-over was recorded."))} />;

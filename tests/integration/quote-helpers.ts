@@ -144,6 +144,18 @@ export async function approve(w: World, m: Member, versionId: string, over: Reco
   return w.request(m, "POST", `/api/quote-versions/${versionId}/approve`, { revision: v.body.version.revision, snapshotSha256: v.body.hashes.snapshotSha256, ...over });
 }
 
+/** The fingerprints of every pending warning in a 409 acknowledge_required answer: the person pressed Acknowledge on each (docs/spec/acknowledge.md). */
+export function fingerprintsOf(r: { body: { warnings?: Array<{ fingerprint: string; acknowledged: unknown }> } }): string[] {
+  return (r.body.warnings ?? []).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+}
+
+/** Approve; if the app asks for an acknowledgement, press it for every warning and send the same request again. */
+export async function approveAcknowledging(w: World, m: Member, versionId: string, over: Record<string, unknown> = {}) {
+  const first = await approve(w, m, versionId, over);
+  if (first.status !== 409 || first.body.error !== "acknowledge_required") return first;
+  return approve(w, m, versionId, { ...over, acknowledge: fingerprintsOf(first) });
+}
+
 export async function approved(w: World, m: Member, versionId: string) {
   const r = await approve(w, m, versionId);
   expect(r.status, JSON.stringify(r.body)).toBe(200);

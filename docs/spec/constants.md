@@ -238,7 +238,7 @@ These are approvals by Carson DeYoung, not constants:
 
 ## Montana rule set (Carson, 2026-12-14: Missoula; all unset until Carson and counsel sign)
 
-These apply to a job whose area's rule set is Montana. Until they are signed, a Montana job's legal clocks read unknown and its agreement stays held; no South Dakota line applies to a Montana job.
+These apply to a job whose area's rule set is Montana. Until they are signed, a Montana job's state clocks read "not set"; no South Dakota line applies to a Montana job. The agreement is no longer held (Carson, 2026-12-16: "We don't need legal rules. It's just a personal use private app"; chose "Warn, don't block"): a Montana job is prepared, signed and moved on with a warning, and only the federal cancellation window (CLK-4 and CLK-5, 16 CFR 429) is counted, labelled "federal rule only". Signing these lines is optional now, not blocking.
 
 | ID | Constant | Value | Status | Signs | Source |
 |---|---|---|---|---|---|

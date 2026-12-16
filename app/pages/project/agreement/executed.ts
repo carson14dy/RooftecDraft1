@@ -14,6 +14,7 @@ import type { Bag } from "../../../ui/runtime";
 import { momentText } from "../overview/bag";
 import { dollarText, statusText } from "../payments/save";
 import type { AgreementBody, AgreementPage, DeliveryView } from "./data";
+import { federalAfter, FEDERAL_BEFORE } from "./rule-set";
 import { HOW_UNREADABLE, HOWS, type Actions, type HandedMsg, type St, type UiState } from "./ui";
 import { t, tp } from "./words";
 
@@ -70,6 +71,7 @@ const HOLD_REASON: Record<string, string> = {
   cancelled: t("Cancelled by the customer: orders are blocked for good."),
 };
 function reasonWord(code: string, a: AgreementBody | null): string {
+  if (code === "windows_open" && a?.ruleSet === "unknown") return tp("Cancellation windows open: the state window is not set; federal rule until {1}", ftcEnd(clockOf(a, "ftc")).text);
   if (code === "windows_open") return tp("Cancellation windows open: SD until {1}; FTC until {2}", endWord(clockOf(a, "sd")).text, ftcEnd(clockOf(a, "ftc")).text);
   if (code === "held_until") return tp("Orders are held until {1}", endWord(clockOf(a, "hold")).text);
   return HOLD_REASON[code] ?? t("Orders are held");
@@ -116,26 +118,39 @@ export function holdKeys(c: Ctx): Bag {
     : status === "releasable" ? [t("The computed release time has passed; the hold can be released.")]
     : [];
   const rel = live?.hold.released ?? null;
+  /** An unknown-rule-set job before execution: the state window reads "not set" and the federal reminder says what applies everywhere. */
+  function unknownBefore(): Array<{ k: string; v: string }> {
+    return [{ k: t("State right to cancel"), v: t("not set") }, { k: t("FTC cooling-off"), v: FEDERAL_BEFORE }];
+  }
+  // A condition the override would warn about: a window open or unknown, the oral notice or an acknowledgment not on record.
+  const warned = canOverride && ["windows_open", "holiday_table_gap", "oral_notice_missing", "acknowledgment_missing"].some((r) => live!.hold.reasons.includes(r as never));
+  const unknownRules = live ? live.ruleSet === "unknown" : !!c.page.ruleSet && !c.page.ruleSet.known;
   const overrideWhy = !canOverride && !released && !cancelled
     ? status === "releasable" ? t("The computed release time has passed: release without an override.")
       : live?.hold.reasons.includes("holiday_table_gap") ? t("No override: a cancellation window is unknown (CLK-5 holiday table).")
       : live?.hold.reasons.includes("windows_open") ? (ftcEnd(ftc).known ? tp("Opens after both windows end, {1}.", ftcEnd(ftc).text) : t("An override waits until both cancellation windows have ended."))
       : live?.hold.reasons.includes("oral_notice_missing") || live?.hold.reasons.includes("acknowledgment_missing") ? t("An override needs the oral notice and every acknowledgment on record (S24).")
       : ""
-    // The override is offered while the release is unknown (mail grace unset) or still ahead (`held_until`): say which.
-    : canOverride ? (live?.hold.reasons.includes("held_until") ? t("Both windows have ended. The override releases the hold before its computed release time, with your written reason.") : t("Both windows have ended. The override bridges the unset mail grace with your written reason.")) : "";
+    // The override is offered while the release is unknown (mail grace unset) or still ahead (`held_until`): say which. A window still open, or a notice not on record, is a warning the person acknowledges first (legal 1).
+    : canOverride && warned ? t("The override is offered now. It shows what is not met as a warning to acknowledge, and releases the hold with your written reason.")
+    // Both windows have ended only when both are known: with the rule set unknown the state window is not set, and the sentence says so.
+    : canOverride ? (live?.hold.reasons.includes("held_until")
+      ? (unknownRules ? t("The federal window has ended; the state window is not set. The override releases the hold before its computed release time, with your written reason.") : t("Both windows have ended. The override releases the hold before its computed release time, with your written reason."))
+      : (unknownRules ? t("The federal window has ended; the state window is not set. The override bridges the unset mail grace with your written reason.") : t("Both windows have ended. The override bridges the unset mail grace with your written reason."))) : "";
   // The server accepts the oral notice after execution, but the hold needs it before: a late one is recorded and still holds orders.
   const oralLate = !!live && live.hold.reasons.includes("oral_notice_missing");
 
   // The walked days: one row each, from the server's clocks (never a chart with fixed bars).
-  const rows: Array<{ k: string; v: string }> = !live || !executed ? [] : [
+  const rows: Array<{ k: string; v: string }> = !live || !executed ? (unknownRules ? unknownBefore() : []) : [
     { k: t("Agreement executed"), v: at(live.executed?.at) },
     { k: t("Required notices"), v: live.oralNotice ? (oralLate ? tp("Oral notice recorded after execution; acknowledgments {1} of {2}", nAck, signers.length) : tp("Oral notice recorded; acknowledgments {1} of {2}", nAck, signers.length)) : tp("Oral notice not recorded; acknowledgments {1} of {2}", nAck, signers.length) },
-    { k: t("SD right to cancel"), v: tp("the window ends {1} · {2}", endWord(sd).text, sd?.rule.elapsedHours ? tp("{1} elapsed hours", sd.rule.elapsedHours) : t("unknown (CLK-3)")) },
-    {
-      k: t("FTC cooling-off"),
-      v: tp("{1}; the window ends at {2}", (ftc?.rule.days ?? []).map(walked).join(" · ") || t("walked days not recorded"), ftcEnd(ftc).text),
-    },
+    unknownRules ? { k: t("State right to cancel"), v: t("not set") } : { k: t("SD right to cancel"), v: tp("the window ends {1} · {2}", endWord(sd).text, sd?.rule.elapsedHours ? tp("{1} elapsed hours", sd.rule.elapsedHours) : t("unknown (CLK-3)")) },
+    unknownRules && live.federal
+      ? { k: t("FTC cooling-off"), v: federalAfter(live.federal.endsLocal ?? live.federal.lastDay) }
+      : {
+          k: t("FTC cooling-off"),
+          v: tp("{1}; the window ends at {2}", (ftc?.rule.days ?? []).map(walked).join(" · ") || t("walked days not recorded"), ftcEnd(ftc).text),
+        },
     {
       k: t("Order and dispatch hold"),
       v: cancelled ? t("blocked for good: cancelled by the customer") : released ? tp("released at {1}", at(rel?.at))
@@ -143,7 +158,7 @@ export function holdKeys(c: Ctx): Bag {
     },
     {
       k: t("Owner override"),
-      v: cancelled ? t("not offered: the agreement was cancelled") : released ? t("not needed: the hold is released") : canOverride ? t("open: both windows have ended") : overrideWhy || t("opens after both windows end"),
+      v: cancelled ? t("not offered: the agreement was cancelled") : released ? t("not needed: the hold is released") : canOverride ? (warned ? t("open: it asks you to acknowledge a warning first") : unknownRules ? t("open: the federal window has ended; the state window is not set") : t("open: both windows have ended")) : overrideWhy || t("opens after both windows end"),
     },
     ...(live.clocks.started && live.clocks.insurerDenial ? [{ k: t("SD insurer-denial window"), v: String(live.clocks.insurerDenial) }] : []),
   ];
@@ -165,10 +180,10 @@ export function holdKeys(c: Ctx): Bag {
     pgXOvr: manage && !gc && st === "executed" && !released && canOverride, pgXOvrOff: busy || !online, pgXOvrGo: () => act.open("ovr", { f: {} }), pgXOvrX: ui.sheet === "ovr" ? "true" : "false", pgXOvrText: overrideWhy,
     pgXSmall: executed && live ? tp("Executed {1} · {2} · Times are local time ({3})", at(live.executed?.at), packLine, zone) : tp("{1} · Times are local time ({2})", packLine, zone),
     pgXClkOn: rows.length > 0, pgXClk: rows.map((r) => ({ k: r.k, v: r.v, btn: false, go: noop, aria: "" })),
-    pgXClkNote: !executed && st !== "voided",
+    pgXClkNote: !executed && st !== "voided" && !unknownRules,
     // PG-56: the lines that were true when the sheet could open (it opens only when the server allows the override).
     pgOvrRec: canOverride && live ? [
-      { t: tp("Both windows ended: SD {1}; FTC {2}", endWord(sd).text, ftcEnd(ftc).text) },
+      { t: unknownRules ? tp("State window not set; federal window: {1}", ftcEnd(ftc).text) : warned ? tp("Windows: SD {1}; FTC {2}", endWord(sd).text, ftcEnd(ftc).text) : tp("Both windows ended: SD {1}; FTC {2}", endWord(sd).text, ftcEnd(ftc).text) },
       { t: live.oralNotice ? tp("Oral notice on record: given by {1}, {2}, before execution", who(live.oralNotice), at(live.oralNotice.at)) : t("Oral notice not recorded") },
       { t: tp("Notice acknowledgments: {1} of {2}", nAck, signers.length) },
     ] : [],

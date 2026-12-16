@@ -22,6 +22,7 @@ export const SJ = {
   tilesNote: "The map's picture tiles may still show the Sample Court pins for up to an hour after you remove it.",
   lotsTitle: "The twelve homes",
   stepsTitle: "What was done",
+  legacyJob: "Remove the old sample job first, then Add.",
   needsMissoula: "Add the Missoula area first (Settings, Areas).",
   signedOut: "You are signed out. Sign in again.",
   denied: "Only the Owner or an Admin can add or remove the sample job.",
@@ -76,16 +77,17 @@ export const STAGE_WORDS: Record<string, string> = {
   inspected: "Inspected with storm damage",
   main_job: "The main job: a full replacement",
   quoted: "Quoted (a draft quote)",
-  signed: "Signed (stops at the quote)",
-  in_production: "In production (stops at the quote)",
+  signed: "Signed (practice signing not built yet)",
+  in_production: "In production (practice signing not built yet)",
   come_back: "Come back later",
-  completed: "Completed (stops at the quote)",
+  completed: "Completed (practice signing not built yet)",
 };
 
 const RESULT_WORDS: Record<string, string> = {
   added: "added",
   present: "already there",
   previewed: "previewed",
+  drafted: "drafted",
   held: "held back",
   waiting_for_sample_house: "waiting for the sample house files",
   waiting_for_measurements: "waiting for measurements",
@@ -95,8 +97,9 @@ const RESULT_WORDS: Record<string, string> = {
 
 const REASON_WORDS: Record<string, string> = {
   no_route_adds_a_second_contact: "the app has no way yet to add a second contact",
-  rule_set_unknown: "Montana's rules are not set yet, so a Missoula job stops at the agreement",
+  rule_set_unknown: "Montana's rules are not set yet, so the agreement warns instead of stopping",
   agreement_not_executed: "it needs an executed agreement",
+  practice_signature_pending: "the agreement is drafted, but a sample job cannot be signed until practice signing is built",
   nothing_leaves_the_app: "nothing for a sample job leaves the app",
   no_peddler_licence_on_file: "no peddler licence is on file for you, and the sample never enters one",
   no_owner_connection: "the server has no owner connection for this step",
@@ -137,6 +140,7 @@ export function stepLine(s: SampleStep): string {
 /** What the person is told when the server refused: by status and code. */
 export function sampleFailure(status: number, code?: string, message?: unknown): string {
   if (code === "sample_needs_missoula") return SJ.needsMissoula;
+  if (code === "sample_legacy_job") return SJ.legacyJob;
   // The server's own words, written for people: which real record blocks Remove, or that a real property is at the sample's address.
   if ((code === "sample_purge_refused" || code === "sample_property_exists") && typeof message === "string" && message !== "") return message;
   if (status === 401) return SJ.signedOut;

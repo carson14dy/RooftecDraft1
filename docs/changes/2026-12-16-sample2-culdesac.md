@@ -13,7 +13,7 @@ Carson, 2026-12-15 (through the coordinator): "i want you to create an entire cu
   - **Lot 5:** inspection booked, a calendar inspection that notifies no one.
   - **Lot 6:** the older terracotta roof (1963), inspected with storm damage, measured from its own studio file.
   - **Lot 8:** quoted, a draft quote from its own measurements.
-  - **Lots 9, 10 and 12:** signed, in production and completed. Each stops at the quote, held while the agreement is held (`rule_set_unknown` / `agreement_not_executed`).
+  - **Lots 9, 10 and 12:** signed, in production and completed. After legal 1 (a Montana agreement warns with Acknowledge instead of stopping), a lot whose quote is approved gets a real drafted agreement through the app's route (its warning acknowledged; the lot's one contact the signer), and its stage is held as `practice_signature_pending`: the no-send guard still refuses to execute a sample agreement until practice signing is built. A lot whose quote total is unknown has nothing to draft (agreement `waiting_for_quote`, stage held `agreement_not_executed`). The main job's agreement step reads `ready_to_prepare` (main's rule).
   - **Photos:** each neighbour job gets its `front.jpg` as a before-work photo.
   - **Storm:** the sample storm moves to Sample Court.
 - **Re-running Add** completes any lot or step that is missing and changes nothing already done. It answers "already added" only when every lot is complete.
@@ -41,6 +41,10 @@ Carson, 2026-12-15 (through the coordinator): "i want you to create an entire cu
 - **Canvass counts and the CSV leave sample buildings out** unless `includeSample=1` (the selection's `byStatus` and `total`, the territory building counts, `export.csv`). The dots on the map still show them.
 
 - **Each company has its own sample buildings and storm (migration 311).** `building_index` and `storm_report` gain `sample_company_id` (set at insert from `rooftec_sample.company`, forced, never changed; a sample row with no company is refused RT409 `sample_company_missing`; a real row has none). 310's company-less sample storm rows are deleted by 311 (nothing references them; the next Add makes them again). Add keys each lot's building source id and the storm key by company; `GET /api/sample-job` computes `present` and `complete` from the caller's company and returns `companyId`; `sample_purge()` takes only the caller's rows. Readers show a company the real rows and its own sample rows only (`server/sample-scope.ts`): building tiles, list, detail and source counts, canvass selection, dots, territories, export, assign and events, walk list, drawer, watched ring, storm reports, days and history, and lead-on-building.
+
+### Upgrade from the 310-era sample
+- **Add refuses over an older sample job.** A sample project on no Sample Court address (the 310 job at 409 Woodford St) makes `GET /api/sample-job` answer `legacy: true`, and Add answers 409 `sample_legacy_job`: "Remove the old sample job first, then Add." Nothing is written. Remove takes the old job, then Add builds Sample Court. Migration 311 deletes the 310-era company-less sample storm.
+- **Test:** `tests/integration/sample-upgrade.test.ts` migrates a database only to 310 (`createWorld({ upgrade })`), seeds the Woodford job and the company-less storm, applies every later migration, and walks read, refused Add, Remove (every table's rows as before, audit +1) and Add.
 
 ### Waiting
 - **Rig photos:** each neighbour job (lots 4, 5, 6, 8, 9, 10, 12) gets its 8 rig photos by their manifest stage (all `inspection` today) through the real photo upload, beside its front photo as before_work; the files are a lazy glob, and a re-run uploads nothing twice.

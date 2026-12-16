@@ -199,6 +199,8 @@ export interface MainResult {
   steps: StepResult[];
 }
 /** Said with "already_added": a second Add changes nothing, so a newer sample house or new steps need a Remove first. */
+/** An older sample job (409 Woodford St) is there: Add would make a second main job beside it, so it answers 409 until Remove. */
+export const LEGACY_SENTENCE = "Remove the old sample job first, then Add.";
 export const ALREADY_HINT = "Remove, then Add, to pick up the sample house and any new steps.";
 export interface AddOutcome {
   status: "added" | "already_added";
@@ -225,8 +227,8 @@ interface LotPlan {
   finding?: boolean;
   measure?: boolean;
   quote?: boolean;
-  /** A later stage no neighbour can reach (Montana's rules are unset): the step and the reason it is held. */
-  later?: { step: string; reason: string };
+  /** A later stage no neighbour can reach: the step the lot stands for. It is held; the reason says why (see laterStage). */
+  later?: { step: string };
 }
 const PLANS: Readonly<Record<number, LotPlan>> = {
   1: {},
@@ -236,10 +238,10 @@ const PLANS: Readonly<Record<number, LotPlan>> = {
   5: { lead: true, calendar: true },
   6: { lead: true, finding: true, measure: true },
   8: { lead: true, measure: true, quote: true },
-  9: { lead: true, measure: true, quote: true, later: { step: "signed", reason: "rule_set_unknown" } },
-  10: { lead: true, measure: true, quote: true, later: { step: "in_production", reason: "agreement_not_executed" } },
+  9: { lead: true, measure: true, quote: true, later: { step: "signed" } },
+  10: { lead: true, measure: true, quote: true, later: { step: "in_production" } },
   11: { canvass: "come_back" },
-  12: { lead: true, measure: true, quote: true, later: { step: "completed", reason: "agreement_not_executed" } },
+  12: { lead: true, measure: true, quote: true, later: { step: "completed" } },
 };
 
 interface LotInfo {
@@ -314,8 +316,9 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   if (!area) throw new HttpError(409, "sample_needs_missoula", "The sample job is a Missoula job: add the Missoula, MT service area first (Settings, Areas).");
 
   // b. What is there already, lot by lot. A real property at any of the twelve addresses is refused before any write.
-  const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { companyId?: string; addressTaken?: boolean; lots?: Array<{ lot: number; projectId: string | null; jobNumber: number | null; complete: boolean }> };
+  const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { companyId?: string; addressTaken?: boolean; legacy?: boolean; lots?: Array<{ lot: number; projectId: string | null; jobNumber: number | null; complete: boolean }> };
   if (present.addressTaken) throw new HttpError(409, "sample_property_exists", "A property at one of the Sample Court addresses (101 to 112 Sample Ct, Missoula) already exists, so the sample job was not made.");
+  if (present.legacy) throw new HttpError(409, "sample_legacy_job", LEGACY_SENTENCE);
   const companyId = present.companyId;
   if (!companyId) throw new HttpError(500, "sample_step_failed", "Adding the sample job stopped at the sample job's status: it names no company.");
   const done = new Map((present.lots ?? []).map((l) => [l.lot, l]));
@@ -490,8 +493,9 @@ async function measureJob(request: Requester, steps: StepResult[], job: { projec
 }
 
 /** The draft quote at the recorded direct rate, cash; the app refuses to approve an unknown total, so it stays a draft (held, total_unknown). Returns the prepared version's id (a draft when the approval is held) or null. */
-async function quoteJob(request: Requester, steps: StepResult[], projectId: string, keyBase: string): Promise<string | null> {
+async function quoteJob(request: Requester, steps: StepResult[], projectId: string, keyBase: string): Promise<{ id: string | null; approved: boolean }> {
   let versionId: string | null = null;
+  let approved = false;
   await attemptTo(steps, "quote", async () => {
     const page = heldUnless(await request("GET", `/api/projects/${projectId}/quote`), [200]).body;
     const option = (page.options as Array<{ id: string; position: number }>).find((o) => o.position === 1);
@@ -504,9 +508,39 @@ async function quoteJob(request: Requester, steps: StepResult[], projectId: stri
     versionId = id;
     const read = heldUnless(await request("GET", `/api/quote-versions/${id}`), [200]).body;
     heldUnless(await request("POST", `/api/quote-versions/${id}/approve`, { revision: read.version.revision, snapshotSha256: read.hashes.snapshotSha256 }), [200]);
+    approved = true;
     return "added, approved";
   });
-  return versionId;
+  return { id: versionId, approved };
+}
+
+/**
+ * Lots 9, 10 and 12 stand for signed, in production and completed. Legal 1 made a Montana agreement warn instead of stop, so when the quote is approved the
+ * agreement is drafted through the real route (a legal warning acknowledged, the lot's one contact the signer). Executing it is still refused for a sample job
+ * (the no-send guard: an executed copy is a sendable paper), so the stage itself is held until practice signing is built: practice_signature_pending.
+ * With no approved quote (a total the recorded rates leave unknown) there is nothing to draft, and the stage waits on the agreement.
+ */
+async function laterStage(request: Requester, steps: StepResult[], projectId: string, keyBase: string, later: { step: string }, quoted: { id: string | null; approved: boolean }): Promise<void> {
+  let drafted = false;
+  if (quoted.id === null || !quoted.approved) steps.push({ step: "agreement", result: "waiting_for_quote" });
+  else {
+    drafted = await attemptTo(steps, "agreement", async () => {
+      const page = heldUnless(await request("GET", `/api/projects/${projectId}/agreement`), [200]).body;
+      const signer = (page.contacts as Array<{ projectContactId: string }> | undefined)?.[0];
+      if (!signer) throw new Held("held", "no_signer_on_file");
+      const body = { idempotencyKey: `${keyBase}-agreement`, signers: [{ projectContactId: signer.projectContactId, relationship: "owner" }], paperOfRecord: "rooftec_pdf", ownerCheck: { source: "county_record", on: isoDay(new Date(SAMPLE_FIRST_VISIT)) } };
+      const path = `/api/quote-versions/${quoted.id}/agreements`;
+      let r = await request("POST", path, body);
+      if (r.status === 409 && r.body?.error === "acknowledge_required") {
+        const prints = (r.body.warnings as Array<{ fingerprint: string; acknowledged: unknown }>).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+        r = await request("POST", path, { ...body, acknowledge: prints });
+      }
+      if (r.status === 409 && r.body?.error === "key_reused") return "present";
+      heldUnless(r, [200, 201]);
+      return r.status === 201 ? "drafted" : "present";
+    });
+  }
+  steps.push({ step: later.step, result: "held", reason: drafted ? "practice_signature_pending" : "agreement_not_executed" });
 }
 
 /** The last step of a lot, written only when no step failed (each is added, present or held for the app's own reason): the note that marks the lot complete. */
@@ -557,11 +591,12 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
   }
   let sectionId: string | null = null;
   if (plan.measure) sectionId = await measureJob(request, steps, job, keyBase, culdesacStudio(info.lot));
+  let quoted: { id: string | null; approved: boolean } = { id: null, approved: false };
   if (plan.quote) {
     if (sectionId === null) steps.push({ step: "quote", result: "waiting_for_measurements" });
-    else await quoteJob(request, steps, lead.projectId, keyBase);
+    else quoted = await quoteJob(request, steps, lead.projectId, keyBase);
   }
-  if (plan.later) steps.push({ step: plan.later.step, result: "held", reason: plan.later.reason });
+  if (plan.later) await laterStage(request, steps, lead.projectId, keyBase, plan.later, quoted);
 
   await attemptTo(steps, "photos", async () => {
     const bytes = await culdesacFront(info.lot);
@@ -602,18 +637,18 @@ const STAGE_WORDS: Record<string, string> = {
   inspection_booked: "Inspection booked",
   inspected: "Inspected with storm damage",
   quoted: "Quoted",
-  signed: "Signed (held at the quote)",
-  in_production: "In production (held at the quote)",
-  completed: "Completed (held at the quote)",
+  signed: "Signed (held: practice signing not built yet)",
+  in_production: "In production (held: practice signing not built yet)",
+  completed: "Completed (held: practice signing not built yet)",
 };
 const STAGE_ACTIONS: Record<string, string> = {
   interested: "call back about an inspection",
   inspection_booked: "do the booked inspection",
   inspected: "talk through the storm damage",
   quoted: "go over the draft quote",
-  signed: "the agreement waits for Montana's rules",
-  in_production: "the work waits for an executed agreement",
-  completed: "the closeout waits for an executed agreement",
+  signed: "the agreement is drafted and waits for a practice signature",
+  in_production: "the work waits for a practice signature",
+  completed: "the closeout waits for a practice signature",
 };
 
 /** The main full-replacement job on lot 7: sample 1's house, every step the app allows, then the marker note. */
@@ -702,14 +737,15 @@ async function addMainJob(request: Requester, env: LotEnv & { options: AddOption
   // The quote: only what the app prices from the recorded rates (direct rate, cash); no price is entered and an unset value stays unknown.
   let versionId: string | null = null;
   if (!measured) steps.push({ step: "quote", result: "waiting_for_measurements" });
-  else versionId = await quoteJob(request, steps, projectId, keyBase);
+  else versionId = (await quoteJob(request, steps, projectId, keyBase)).id;
 
-  // The agreement: the real preview route; its answer is the step's result (Montana's rule set is unset, so 409 rule_set_unknown).
+  // g. The agreement: the real read route; a Montana job's rule set is unknown, which no longer stops it (it prepares and executes with the federal rule only),
+  // so the step reads that the page loads and records that the quote is ready for the agreement. Preparing needs a signer chosen by a person.
   if (versionId === null) steps.push({ step: "agreement", result: "waiting_for_quote" });
   else {
     await attempt("agreement", async () => {
-      heldUnless(await request("POST", `/api/quote-versions/${versionId}/agreements/preview`, {}), [200]);
-      return "previewed";
+      heldUnless(await request("GET", `/api/projects/${projectId}/agreement`), [200]);
+      return "ready_to_prepare";
     });
   }
 
@@ -742,7 +778,7 @@ async function addMainJob(request: Requester, env: LotEnv & { options: AddOption
     return "added";
   });
 
-  // Everything after the agreement waits for it, with the agreement's own reason (Montana's rule set is unset, so rule_set_unknown): the payment
+  // h4. Everything after the agreement waits for it (agreement_not_executed): the payment
   // schedule, a deposit invoice draft and a recorded payment, a change order, a material order, work days, closeout and its documents. None is
   // tried: each needs an executed agreement (payment-ledger.ts:160, change-orders.ts:92, materials.ts:941, work-days).
   const agreementStep = steps.find((x) => x.step === "agreement");

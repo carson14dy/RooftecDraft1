@@ -13,7 +13,7 @@ import { CITY, LOT_COUNT, lotAddress, lotAddressLine, MAIN_LOT } from "./sample-
 /**
  * Sample 2 (docs/briefs/sample2-missoula-job.md): the Owner's Settings section.
  *
- *   GET    /api/sample-job   {present, projectId, jobNumber, addressTaken, lots}; the main job is lot 7; lots: each lot's sample project and whether it is complete; addressTaken: a REAL property at one of the twelve Sample Court addresses
+ *   GET    /api/sample-job   {present, projectId, jobNumber, addressTaken, lots}; the main job is lot 7; lots: each lot's sample project and whether it is complete; legacy: an older sample job (not on a Sample Court address) is there, and Add refuses with 409 sample_legacy_job until it is removed; addressTaken: a REAL property at one of the twelve Sample Court addresses
  *   POST   /api/sample-job   Add: 201 {status:"added", projectId, jobNumber, steps, lots, main}, or 200 {status:"already_added", ...}; 409 sample_needs_missoula without a Missoula, MT area
  *   DELETE /api/sample-job   Remove: sample_purge() and then the files nothing else names
  *
@@ -45,6 +45,13 @@ export function registerSampleJobRoutes(
     // The caller's company only: the sample buildings and storm of another company in the same database are not this company's (migration 311).
     const anyBuilding = (await c.query<{ n: number }>("select count(*)::int as n from building_index where sample and sample_company_id = app_company_id()")).rows[0]!.n > 0
       || (await c.query<{ n: number }>("select count(*)::int as n from storm_report where sample and sample_company_id = app_company_id()")).rows[0]!.n > 0;
+    // An older sample job (sample 1 and 2's first form: the one main job at 409 Woodford St) is a sample project on no Sample Court address. The new Add does not
+    // recognise it, so it would make a second main job beside it; Add refuses until it is removed.
+    const legacy = (await c.query<{ n: number }>(
+      `select count(*)::int as n from project p join property pr on pr.id = p.property_id
+        where p.sample and p.company_id = app_company_id() and not (pr.normalized_address = any($1) and coalesce(pr.normalized_unit, '') = '')`,
+      [addresses],
+    )).rows[0]!.n > 0;
     const lots = addresses.map((addr, i) => {
       const mine = rows.filter((r) => r.addr === addr && r.sample && r.id !== null);
       const head = mine.find((r) => r.done) ?? mine[0];
@@ -58,6 +65,7 @@ export function registerSampleJobRoutes(
         projectId: main.projectId,
         jobNumber: main.jobNumber,
         addressTaken: rows.some((r) => !r.sample),
+        legacy,
         lots,
       },
     };

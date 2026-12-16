@@ -378,7 +378,8 @@ test("Track B: the Missoula sample job's back-half tabs say why they are held, w
     }
     await page.goto(`/projects/${jobM}/agreement`);
     await screenChecks(page, address, jobNoM);
-    await expect(main(page)).toContainText("Montana rules not set yet.");
+    // Legal 1: the rule set warns with Acknowledge instead of holding the agreement.
+    await expect(main(page)).toContainText("Montana rules not set: cancellation dates aren't tracked for this job.");
     await page.goto(`/projects/${jobM}/materials`);
     await screenChecks(page, address, jobNoM);
     await expect(main(page)).toContainText("No pick list yet.");

@@ -301,6 +301,15 @@ export const HOLD_UNKNOWN = {
   mailGrace: "mail grace is not set (CLK-6)",
 } as const;
 
+/**
+ * The reasons stored on the sd_signing and hold rows of an agreement frozen unknown (migration 340): the state window is not set, so no
+ * state time exists and the hold's release time is unknown. deadline_clock_guard checks the rows against these exact texts.
+ */
+export const RULE_SET_UNKNOWN_CLOCK = {
+  sdSigning: "the state cancellation window is not set (state rules unknown)",
+  hold: "the state cancellation window is not set, so the release time is unknown",
+} as const;
+
 /** The hold's release (CLK-7): the later window end plus the mail grace (CLK-6). Unknown while either is. */
 export function holdReleaseAtMs(windowEndsMs: readonly Maybe<bigint>[], pack: RulesPack): Maybe<bigint> {
   if (windowEndsMs.length === 0) throw new RangeError("The hold needs at least one cancellation window");

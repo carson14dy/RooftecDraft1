@@ -8,9 +8,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sampleJobCommand } from "../../server/app";
 import { addSampleJob, type Requester, setSampleHouseDir, withRequester } from "../../server/sample-job";
 import { lotSourceId, scenePoint } from "../../server/sample-culdesac-layout";
-import { approvedProject } from "./agreement-helpers";
+import { approvedProject, setS49 } from "./agreement-helpers";
+import { ODD_PRICES, addPrices, syntheticFull } from "./quote-helpers";
 import { createWorld, hasDatabase, type Member, newProject, runtimeOn, type World } from "./helpers";
-import { syntheticFull } from "./quote-helpers";
 
 // Sample 2 (docs/briefs/sample2-missoula-job.md, T2): Add and Remove the sample Missoula job through the app's own API, the CLI path, and what
 // must not change. The house is the synthetic studio file (fixtures/studio/synthetic-v1.rooftec.json) and one generated render; everything is synthetic.
@@ -131,13 +131,13 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown and the app refuses to
     // approve it: the version stays a draft, the step is held with the app's own reason, and no price is invented.
     expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "total_unknown" });
-    // Montana's agreement rules are unset, so the real preview route refuses.
-    expect(got.agreement).toMatchObject({ result: "held", reason: "rule_set_unknown" });
+    // Montana's rule set is unknown, which no longer stops the agreement (legal 1): the page reads and the quote is ready to prepare.
+    expect(got.agreement).toMatchObject({ result: "ready_to_prepare" });
     // The steps a Missoula job can reach, each through the real route; everything past the agreement is held with the agreement's own reason.
     expect(got.inspection, JSON.stringify(steps)).toMatchObject({ result: "added" });
     expect(got.schedule_delivery, JSON.stringify(steps)).toMatchObject({ result: "added" });
     expect(got.permit, JSON.stringify(steps)).toMatchObject({ result: "added" });
-    for (const step of ["payment_schedule", "deposit_invoice", "payment", "change_order", "material_order", "work_day", "closeout"]) expect(got[step], step).toEqual({ step, result: "held", reason: "rule_set_unknown" });
+    for (const step of ["payment_schedule", "deposit_invoice", "payment", "change_order", "material_order", "work_day", "closeout"]) expect(got[step], step).toEqual({ step, result: "held", reason: "agreement_not_executed" });
     expect(got.review_request).toMatchObject({ result: "held", reason: "nothing_leaves_the_app" });
 
     // The address, the point, the people and the labels.
@@ -266,6 +266,32 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     } finally {
       setSampleHouseDir(null);
     }
+  }, 120_000);
+
+  it("removes a sample job that holds an agreement: agreement_guard lets the purge's DELETE through", async () => {
+    setSampleHouseDir(house);
+    try {
+      expect((await api(owner(), "POST", "/api/sample-job")).status).toBe(201);
+    } finally {
+      setSampleHouseDir(null);
+    }
+    await setS49(w); // the notice of cancellation prints the company's legal name, address and phone
+    const p = await sampleProject();
+    const version = (await q("select id from estimate_version where project_id = $1", [p.id]))[0].id as string;
+    const contact = (await q("select id from project_contact where project_id = $1", [p.id]))[0].id as string;
+    const prepare = { idempotencyKey: `sample-agreement-${randomBytes(6).toString("hex")}`, signers: [{ projectContactId: contact, relationship: "owner" }], paperOfRecord: "rooftec_pdf", ownerCheck: { source: "county_record", on: "2026-11-02" } };
+    let made = await api(owner(), "POST", `/api/quote-versions/${version}/agreements`, prepare);
+    if (made.status === 409 && made.body.error === "acknowledge_required") {
+      const prints = (made.body.warnings as Array<{ fingerprint: string; acknowledged: unknown }>).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+      made = await api(owner(), "POST", `/api/quote-versions/${version}/agreements`, { ...prepare, acknowledge: prints });
+    }
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect((await q("select count(*)::int as n from agreement where project_id = $1", [p.id]))[0].n).toBe(1);
+    const gone = await api(owner(), "DELETE", "/api/sample-job");
+    expect(gone.status, JSON.stringify(gone.body)).toBe(200);
+    expect(gone.body.status).toBe("removed");
+    expect((await q("select count(*)::int as n from agreement where project_id = $1", [p.id]))[0].n).toBe(0);
+    expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(0);
   }, 120_000);
 
   describe("the command (cli sample-add, sample-remove)", () => {
@@ -457,9 +483,13 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
       else expect(quote.result, `lot ${lot}`).toBe("added, approved");
     }
     console.log("SAMPLE COURT QUOTES", JSON.stringify(quoted));
-    expect(step(lots, 9, "signed")).toEqual({ step: "signed", result: "held", reason: "rule_set_unknown" });
-    expect(step(lots, 10, "in_production")).toEqual({ step: "in_production", result: "held", reason: "agreement_not_executed" });
-    expect(step(lots, 12, "completed")).toEqual({ step: "completed", result: "held", reason: "agreement_not_executed" });
+    // Legal 1: an approved quote reaches the real agreement route, which stops at the company's own legal details (required_fields: none are set in this company);
+    // a total left unknown has nothing to draft from. Either way the stage waits on an executed agreement, never on Montana's rules.
+    for (const [lot, name] of [[9, "signed"], [10, "in_production"], [12, "completed"]] as const) {
+      const approved = step(lots, lot, "quote")!.result === "added, approved";
+      expect(step(lots, lot, "agreement"), `lot ${lot}`).toEqual(approved ? { step: "agreement", result: "held", reason: "required_fields" } : { step: "agreement", result: "waiting_for_quote" });
+      expect(step(lots, lot, name), `lot ${lot}`).toEqual({ step: name, result: "held", reason: "agreement_not_executed" });
+    }
     const versions = await q("select pr.address_line, ev.state, ev.total_cents from estimate_version ev join project p on p.id = ev.project_id join property pr on pr.id = p.property_id where pr.address_line = any($1) order by pr.address_line", [["108 Sample Ct", "109 Sample Ct", "110 Sample Ct", "112 Sample Ct"]]);
     expect(versions).toHaveLength(4);
     for (const v of versions) if (v.state === "draft") expect(v.total_cents, v.address_line).toBeNull();
@@ -580,5 +610,35 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     expect((await api("GET", "/api/sample-job")).body.lots.find((l: { lot: number }) => l.lot === 4).complete).toBe(true);
     expect((await q("select count(*)::int as n from photo ph join project p on p.id = ph.project_id join property pr on pr.id = p.property_id where pr.address_line = '104 Sample Ct'"))[0].n).toBe(9);
     expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
+  }, 240_000);
+
+  it("with recorded prices the approved quotes of lots 9, 10 and 12 get a real drafted agreement (a legal warning acknowledged); signing stays held as practice_signature_pending", async () => {
+    await addPrices(w, w.ownerA, ODD_PRICES);
+    await setS49(w);
+    const added = await api("POST", "/api/sample-job");
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+    const lots = added.body.lots as Lot[];
+    for (const [lot, name] of [[9, "signed"], [10, "in_production"], [12, "completed"]] as const) {
+      const quote = step(lots, lot, "quote")!;
+      const agreement = step(lots, lot, "agreement")!;
+      if (quote.result === "held") {
+        // The recorded rates still leave this lot's total unknown: nothing to draft, and the stage waits on the agreement.
+        expect(agreement, `lot ${lot}`).toEqual({ step: "agreement", result: "waiting_for_quote" });
+        expect(step(lots, lot, name), `lot ${lot}`).toEqual({ step: name, result: "held", reason: "agreement_not_executed" });
+      } else {
+        expect(agreement, `lot ${lot} ${JSON.stringify(lots.find((l) => l.lot === lot)!.steps)}`).toEqual({ step: "agreement", result: "drafted" });
+        expect(step(lots, lot, name), `lot ${lot}`).toEqual({ step: name, result: "held", reason: "practice_signature_pending" });
+      }
+    }
+    const drafts = await q("select a.state from agreement a join project p on p.id = a.project_id where p.sample");
+    const drafted = [9, 10, 12].filter((lot) => step(lots, lot, "agreement")!.result === "drafted").length;
+    expect(drafts).toHaveLength(drafted);
+    for (const d of drafts) expect(d.state).not.toBe("executed");
+    expect(drafted, JSON.stringify([9, 10, 12].map((l) => [step(lots, l, "quote"), step(lots, l, "agreement")]))).toBeGreaterThan(0);
+    // A second Add drafts nothing twice, and Remove takes the agreements with the jobs.
+    expect((await api("POST", "/api/sample-job")).status).toBe(200);
+    expect((await q("select count(*)::int as n from agreement a join project p on p.id = a.project_id where p.sample"))[0].n).toBe(drafted);
+    expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
+    expect((await q("select count(*)::int as n from agreement"))[0].n).toBe(0);
   }, 240_000);
 });

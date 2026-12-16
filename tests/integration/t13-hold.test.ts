@@ -22,18 +22,20 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with the real rules pack (CL
   });
   afterAll(async () => w?.close());
 
-  it("holds orders while the windows are open: release 409 hold_active, override 409 windows_open, a raw update refused", async () => {
+  it("holds orders while the windows are open: release 409 hold_active, override 409 acknowledge_required (windows_open), a raw update with no acknowledgement refused, the acknowledged override goes ahead", async () => {
     const r = await readyToExecute(w);
     const ran = await execute(w, r.agreement, r.owner);
     expect(ran.status, JSON.stringify(ran.body)).toBe(200);
     const a = ran.body.agreement;
-    expect(a.hold).toMatchObject({ status: "held", canOverride: false });
+    expect(a.hold).toMatchObject({ status: "held", canOverride: true });
     expect(a.hold.reasons).toEqual(["windows_open", "mail_grace_unset"]);
     const plain = await w.request(w.ownerA, "POST", `/api/agreements/${a.id}/release-hold`, { revision: a.revision });
     expect(plain.status).toBe(409);
     expect(plain.body).toMatchObject({ error: "hold_active", reasons: ["windows_open", "mail_grace_unset"] });
     const override = await w.request(w.ownerA, "POST", `/api/agreements/${a.id}/release-hold`, { revision: a.revision, override: { reason: "Synthetic: customer asked to start" } });
-    expect(override.body.error).toBe("windows_open");
+    expect(override.status).toBe(409);
+    expect(override.body.error).toBe("acknowledge_required");
+    expect(override.body.warnings.map((x: { key: string }) => x.key)).toEqual(["legal.hold.windows_open"]);
     expect(await code(withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) =>
       c.query("update agreement set hold_release_kind = 'owner_override', hold_override_reason = 'Synthetic' where id = $1", [a.id]),
     ))).toBe("RT409");
@@ -42,6 +44,19 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with the real rules pack (CL
       releaseAt: "mail grace is not set (CLK-6)",
       reasons: ["windows_open", "mail_grace_unset"],
     });
+    // Legal 1: with the warning acknowledged the override goes ahead; the clock rows are as they were and the press is in the job's history.
+    const clocks = async () => (await w.pool.query("select kind, due_at, unknown_reason from deadline_clock where agreement_id = $1 order by kind", [a.id])).rows;
+    const before = await clocks();
+    const ok = await w.request(w.ownerA, "POST", `/api/agreements/${a.id}/release-hold`, {
+      revision: a.revision,
+      override: { reason: "Synthetic: customer asked to start" },
+      acknowledge: override.body.warnings.map((x: { fingerprint: string }) => x.fingerprint),
+    });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.agreement.hold).toMatchObject({ status: "released", released: { kind: "owner_override" } });
+    expect(await clocks()).toEqual(before);
+    const history = await w.request(w.ownerA, "GET", `/api/projects/${r.projectId}/history`);
+    expect(JSON.stringify(history.body)).toContain("Warning acknowledged");
   });
 
   it("after both windows end: a plain release answers mail_grace_unset; the override with a reason releases and is audited", async () => {
@@ -77,7 +92,7 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with the real rules pack (CL
     expect(again.body.error).toBe("already_released");
   });
 
-  it("a missing oral notice or acknowledgment answers 409 even with an override", async () => {
+  it("a missing oral notice or acknowledgment asks to acknowledge with an override, then goes ahead", async () => {
     // An oral notice recorded after execution: moved there in the test database only, with the triggers set aside.
     const r = await readyToExecute(w);
     const ran = await execute(w, r.agreement, r.owner);
@@ -94,10 +109,17 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with the real rules pack (CL
     }
     const page = await agreementOf(w, r.projectId);
     expect(page.agreement.hold.reasons).toContain("oral_notice_missing");
-    expect(page.agreement.hold.canOverride).toBe(false);
+    expect(page.agreement.hold.canOverride).toBe(true);
     const o = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreement.id}/release-hold`, { revision: page.agreement.revision, override: { reason: "Synthetic" } });
     expect(o.status).toBe(409);
-    expect(o.body.error).toBe("oral_notice_missing");
+    expect(o.body.error).toBe("acknowledge_required");
+    expect(o.body.warnings.map((x: { key: string }) => x.key)).toEqual(["legal.hold.oral_notice_missing"]);
+    const o1 = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreement.id}/release-hold`, {
+      revision: page.agreement.revision,
+      override: { reason: "Synthetic" },
+      acknowledge: o.body.warnings.map((x: { fingerprint: string }) => x.fingerprint),
+    });
+    expect(o1.status, JSON.stringify(o1.body)).toBe(200);
 
     // No acknowledgment: a signature recorded without one.
     const s = await readyToExecuteNoAck(w);
@@ -107,7 +129,14 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with the real rules pack (CL
     const page2 = await agreementOf(w, s.projectId);
     expect(page2.agreement.hold.reasons).toEqual(["mail_grace_unset", "acknowledgment_missing"]);
     const o2 = await w.request(w.ownerA, "POST", `/api/agreements/${s.agreement.id}/release-hold`, { revision: page2.agreement.revision, override: { reason: "Synthetic" } });
-    expect(o2.body.error).toBe("acknowledgment_missing");
+    expect(o2.body.error).toBe("acknowledge_required");
+    expect(o2.body.warnings.map((x: { key: string }) => x.key)).toEqual(["legal.hold.acknowledgment_missing"]);
+    const o3 = await w.request(w.ownerA, "POST", `/api/agreements/${s.agreement.id}/release-hold`, {
+      revision: page2.agreement.revision,
+      override: { reason: "Synthetic" },
+      acknowledge: o2.body.warnings.map((x: { fingerprint: string }) => x.fingerprint),
+    });
+    expect(o3.status, JSON.stringify(o3.body)).toBe(200);
   });
 });
 

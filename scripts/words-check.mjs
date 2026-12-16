@@ -12,7 +12,7 @@
 // rows, clock rows), copied the same way.
 //
 // The check fails when: a key has no twin in the other language; a text is empty; the two languages' texts carry different
-// value markers ({1}, {2}); a key is spelled outside the key format; a design row is missing, changed or no longer in the
+// value markers ({1}, {2}); a key spelled twice in one file; a key is spelled outside the key format; a design row is missing, changed or no longer in the
 // design (a row that holds a sample name or job number is left out of the files on purpose, see sampleSentinels); a changed rules list; or code asks for a word by key (wordFor("..."), the one lookup) that no file holds. There
 // is no fallback anywhere: a missing word is an error here and a thrown error at run time.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -74,6 +74,17 @@ export function designFrom(registryText) {
 const read = (p) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
 const write = (p, v) => writeFileSync(join(ROOT, p), JSON.stringify(v, null, 1) + "\n");
 
+/** The keys a word file's text spells twice. JSON.parse keeps the last one silently, so a repeated key must be found in the text itself (the files hold one "key": "text" row per line). */
+export function duplicateKeys(text) {
+  const seen = new Set(), twice = new Set();
+  for (const m of text.matchAll(/^\s*("(?:[^"\\]|\\.)*")\s*:/gm)) {
+    const k = JSON.parse(m[1]);
+    if (seen.has(k)) twice.add(k);
+    seen.add(k);
+  }
+  return [...twice];
+}
+
 /** Every file under the folders whose text asks for a word by key: wordFor("key"). */
 function keysAsked() {
   const found = [];
@@ -130,6 +141,9 @@ export function problems() {
       return [`${FILES[lang]} cannot be read: ${e.message}`];
     }
   }
+  const repeated = [];
+  for (const lang of ["en", "es"]) for (const k of duplicateKeys(readFileSync(join(ROOT, FILES[lang]), "utf8"))) repeated.push(`${lang}: the key ${k} is spelled twice in ${FILES[lang]}, and the later row silently replaces the first`);
+  if (repeated.length) return repeated;
   for (const lang of ["en", "es"]) if (!files[lang] || typeof files[lang] !== "object" || Array.isArray(files[lang])) return [`${FILES[lang]} is not one map of key to text`];
   let design;
   try {

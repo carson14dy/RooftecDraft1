@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -56,10 +57,32 @@ describe("the acknowledge block", () => {
     expect(html).toContain("Acknowledged by Pat Synthetic, ");
     expect(renderToStaticMarkup(createElement(AcknowledgeWarnings, { warnings: [], onAcknowledge: () => {} }))).toBe("");
   });
+  it("words a press no request has recorded yet as not recorded, never as acknowledged by the person", () => {
+    const local = [{ key: "a", text: "First is not met.", values: {}, fingerprint: "f1", acknowledged: { by: "You", at: "2026-12-16T10:00:00.000Z", pending: true as const } }];
+    const html = renderToStaticMarkup(createElement(AcknowledgeWarnings, { warnings: local, onAcknowledge: () => {} }));
+    expect(html).toContain("Acknowledged: recorded when you go ahead.");
+    expect(html).not.toContain("Acknowledged by");
+    const words = makeWords({ en, es } as WordFiles, rules);
+    expect(renderToStaticMarkup(createElement(AcknowledgeWarnings, { warnings: local, onAcknowledge: () => {}, words, language: "es" }))).toContain("Confirmado: se registra cuando continúe.");
+  });
   it("speaks Spanish from the word files", () => {
     const words = makeWords({ en, es } as WordFiles, rules);
     const html = renderToStaticMarkup(createElement(AcknowledgeWarnings, { warnings: views, onAcknowledge: () => {}, words, language: "es" }));
     expect(html).toContain("Confirmar que lo vi");
     expect(html).toContain("Confirmado por Pat Synthetic, ");
+  });
+});
+
+describe("the Agreement page forgets a refused request", () => {
+  // A source check (the page's hooks need a browser): every way an action finishes drops the refused plan, and a reload drops the presses too,
+  // so a stale warning button can never send an old request again.
+  const source = readFileSync("app/pages/project/agreement/Agreement.tsx", "utf8");
+  const body = (start: string, end: string) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+  it("reload and finish clear the refused plan; reload clears the presses; the job change clears both", () => {
+    expect(body("const reload = useCallback", "const requeueKeys")).toMatch(/setRefused\(null\)[\s\S]*setPressed\(\{\}\)[\s\S]*reloadData\(\)/);
+    expect(body("const finish = useCallback", "const send = useCallback")).toMatch(/setRefused\(null\)/);
+    expect(body("const quick = useCallback", "const step = useCallback")).toMatch(/finally[\s\S]*setRefused\(null\)/);
+    expect(body("const step = useCallback", "const acknowledge = useCallback")).toMatch(/finally[\s\S]*setRefused\(null\)/);
+    expect(body("const lastJob = useRef", "const carrying = useCallback")).toMatch(/setPressed\(\{\}\)[\s\S]*setRefused\(null\)/);
   });
 });

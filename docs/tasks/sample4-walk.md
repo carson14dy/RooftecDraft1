@@ -16,7 +16,7 @@ Lane sample 4, started by the coordinator for Carson DeYoung on 2026-12-15 (Cars
 ## How it was walked
 
 - A local build of main (`aa82341`, then later heads) on PostgreSQL 18 with PostGIS 3.7.0 (the `ops/postgis` image), a company bootstrapped with one area: Missoula, MT, America/Denver (`node server/cli.js bootstrap … --area "Missoula, MT" …`). Every screen as the Owner in Chromium (Playwright scripts, 1440 x 900, the canvass phone at 390 x 844), with each page's console errors and HTTP 4xx/5xx recorded.
-- Synthetic people ("Pat Sample", "Robin Sample", 406-555-01xx) and "Sample Ct" addresses. Sample 2's sample job (PR 277) was not on main during the walk, so the spec makes its own job; it can move to the sample job once that lands.
+- Synthetic people ("Pat Sample", "Robin Sample", 406-555-01xx) and "Sample Ct" addresses. Sample 2's sample job (PR 277) landed on main during the lane: the spec keeps its own fresh lead for the steps that create (canvass, lead, inspection, studio import, quote) and walks the sample job (409 Woodford St, P-90001, quote v1 waiting for approval) from Settings' Add through approval, acceptance and the held deposit to Remove.
 - Not reachable from this sandbox, so not app bugs: the map tiles (OpenFreeMap), the Census address search (the sheet offers "Use … as typed"), and the City of Missoula permit layer (the permit lookup was not walked live).
 
 ## What the walk found
@@ -43,6 +43,7 @@ Lane sample 4, started by the coordinator for Carson DeYoung on 2026-12-15 (Cars
 | 18 | The New lead Due field shows "today" as a placeholder but refuses an empty field ("Enter when it is due."); typing "today" works | New lead sheet | Left (small) |
 | 19 | The property page lists the job as "replacement" and "due 2026-12-15" (other pages: "Replacement", "Dec 15, 2026") | `app/pages/property/PropertyPage.tsx` | Left (small) |
 | 20 | Lead page "Text" and "Do not contact…" also answer "This sheet is not built yet." | `Lead.tsx:86` | Left (outward contact; not in this lane's fixes) |
+| 21 | The Owner's Sample job page says "The sample job is in your account: 90001"; every other page writes the job as "P-90001" | `/account/practice-job` (sample 2) | Left (small; sample 2's page) |
 
 ## Not walked
 
@@ -53,11 +54,12 @@ Lane sample 4, started by the coordinator for Carson DeYoung on 2026-12-15 (Cars
 
 ## The walk spec
 
-`tests/e2e/sample-walk-front.spec.ts` walks the steps in order on its own Missoula company and checks each screen: canvass phone (two doors, No answer and Interested, as the Owner with his own peddler licence), New lead with its source, the Lead page (source, crumb, consent, a logged call, the visit booked, moved and cancelled in Mountain time, "Times are Mountain.", the empty roof history), the property page (roof age unknown), the inspection (structure, section, checklist, a finding; photos held, issue 10), the sample house's studio file (preview, save, confirm 6 lines, 27.04 squares), quote version 1 from the constants (PRC-3 unset: "Total: not set", never $0), the Owner's typed-price approval (valid-until 30 days out) and the acceptance, the locked table's "Studio model total", the agreement held for Montana in the job's zone (the preview route answers 409 `rule_set_unknown`), and the deposit held. No step may crash a page or answer 500.
+`tests/e2e/sample-walk-front.spec.ts` walks the steps in order on its own Missoula company and checks each screen: canvass phone (two doors, No answer and Interested, as the Owner with his own peddler licence), New lead with its source, the Lead page (source, crumb, consent, a logged call, the visit booked, moved and cancelled in Mountain time, "Times are Mountain.", the empty roof history), the property page (roof age unknown), the inspection (structure, section, checklist, a finding; photos held, issue 10), the sample house's studio file (preview, save, confirm 6 lines, 27.04 squares), quote version 1 from the constants (PRC-3 unset: "Total: not set", never $0), the Owner's typed-price approval (valid-until 30 days out) and the acceptance, the locked table's "Studio model total", the agreement held for Montana in the job's zone (the preview route answers 409 `rule_set_unknown`), and the deposit held; then step 10 adds sample 2's job from the Sample job page, checks its Lead page, hail finding and measurements, approves a typed price and records acceptance, sees the agreement and deposit held, and removes it. No step may crash a page or answer 500.
 
 ## Checks
 
 - `npx playwright test tests/e2e/sample-walk-front.spec.ts` on main (with 280, 283, 288 and 289 merged) plus PRs 284, 286, 291, 293 and 294: 9 passed (10.1 s), 2026-12-15 23:50 UTC.
+- The same spec with step 10 on main after every fix merged (sample 2's job included): 10 passed (13.9 s), 2026-12-16 00:40 UTC.
 - Reviews: PR 291 and PR 294 by the reviewer agent, both pass (nits only; 294's should-fix, more integration cases, added).
 - Each fix PR lists its own unit tests, typecheck and secret scan; CI runs the full suites.
 - Rev 17 exit lines: none touched by this record.

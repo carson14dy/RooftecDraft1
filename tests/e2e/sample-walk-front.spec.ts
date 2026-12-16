@@ -299,3 +299,53 @@ test("9. deposit: nothing can be recorded until the agreement is executed", asyn
   await expect(page.locator("body")).toContainText("Payments are recorded once the agreement is executed.");
   await expect(page.locator("body")).toContainText(`Nothing is owed and nothing can be recorded on ${jobNumber} until then.`);
 });
+
+test("10. sample job: the Owner adds sample 2's Missoula job, walks it from the lead to the held deposit, and removes it", async () => {
+  // Sample 2's job (409 Woodford St, P-90001, fictional people) arrives with its lead, inspection finding, studio measurements, photos and
+  // quote version 1 waiting for approval (total unknown: PRC-3 unset). The fresh lead above covers the steps that create; here the Owner
+  // takes the sample from approval to the held deposit.
+  await page.goto("/account/practice-job");
+  await page.getByRole("button", { name: "Add sample job" }).click();
+  await expect(page.locator("body")).toContainText("The sample job is in your account", { timeout: 60_000 });
+  const sample = (await (await ownerApi.get("/api/sample-job")).json()) as { present: boolean; projectId: string };
+  expect(sample.present).toBe(true);
+  jobId = sample.projectId;
+
+  await tab("lead");
+  await expect(page.locator("body")).toContainText("409 Woodford St");
+  await expect(page.locator("body")).toContainText("Times are Mountain.");
+  await expect(page.locator("body")).toContainText("No roof history entered. A missing permit never means no work.");
+  await expect(page.locator("body")).toContainText("May text: unknown");
+
+  await tab("measure");
+  await expect(page.locator("body")).toContainText("Sample: hail damage on the south slope shingles");
+  await expect(page.locator("body")).toContainText("27.04");
+
+  await tab("quote");
+  await expect(page.locator("body")).toContainText("Blocks: customer pitch add-on amount unset (PRC-3)");
+  await expect(page.locator("body")).toContainText("Total: not set");
+  await page.getByRole("button", { name: /Or set a final price yourself/ }).click();
+  await page.locator("#pg-f-price").fill("13250");
+  await page.locator("#pg-f-until").fill(UNTIL_TYPED);
+  await page.getByRole("button", { name: "Approve with this price…" }).click();
+  await dialog().getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(dialog()).toHaveCount(0);
+  await expect(page.locator("body")).toContainText("Total: $13,250.00");
+  await page.getByRole("button", { name: /Record acceptance/ }).click();
+  await dialog().getByText("In person").click();
+  await dialog().getByRole("button", { name: "Record acceptance", exact: true }).click();
+  await expect(dialog()).toHaveCount(0);
+
+  await tab("agreement");
+  await expect(page.locator("body")).toContainText("Montana rules not set yet.");
+  await expect(page.locator("body")).toContainText("Times are local time (America/Denver)");
+  await expect(page.getByRole("button", { name: /^Prepare/ })).toHaveCount(0);
+  await tab("payments");
+  await expect(page.locator("body")).toContainText("Payments are recorded once the agreement is executed.");
+
+  await page.goto("/account/practice-job");
+  await page.getByRole("button", { name: "Remove sample job" }).click();
+  await expect(page.locator("body")).toContainText("Remove the sample job and everything under it? This cannot be undone.");
+  await page.getByRole("button", { name: "Yes, remove it" }).click();
+  await expect.poll(async () => ((await (await ownerApi.get("/api/sample-job")).json()) as { present: boolean }).present, { timeout: 60_000 }).toBe(false);
+});

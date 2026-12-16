@@ -11,7 +11,7 @@ A Missoula, MT job cannot reach "signed with its deposit paid" on main. Montana'
 - **Track A (mechanics):** a job in a company with no area (the recorded rules). Its front half is seeded through the API exactly as `tests/e2e/a35a-materials.spec.ts` does: the cancellation windows are moved into the past in the test database only, then the Owner releases the hold, and the deposit is paid. Every back-half step is then done on the screens, in order, through closing the job.
 - **Track B (Missoula):** a job in the Missoula, MT area with an approved quote. Each back-half tab opens with no error, every link has an address, and the screens say the agreement is held because the Montana rules are not set.
 
-Sample 2's sample job (PR 277, not merged) stops at the same agreement gate, so pointing the spec at it later covers Track B only.
+Sample 2's sample job (PR 277, merged 2026-12-16) stops at the same agreement gate, so Track B now walks it: the Owner adds it through the app's own Add route (409 Woodford St, Missoula, P-90001 and on), and each back-half tab is checked for its SAMPLE label, its no-send line and its held state.
 
 ## Environment
 
@@ -35,6 +35,8 @@ Local Docker PostGIS (`ops/compose.yaml` db service), a production build on port
 | 12 | Every step | Stepper | The 12-step track stays at "Agreement: Here now" on an executed, paid and closed job, because the Materials step needs an order (issue 2) | Left: follows issue 2 |
 | 13 | Closeout and Overview in Español | Closeout, Overview summary | About 20 Closeout sentences (Mark done…, Warranty pack, Ask for a review…) and the Overview's activity lines ("Payment added") read in English | Fixed: PR 296 (265 Spanish rows, two lines built with `tp()`); a few lines outside the list are left, named in its change note |
 | 14 | Settings (on the way to the labor years) | `GET /api/tools/booking-contact` | Answers 409 `booking_contact_missing` while no booking contact is set, which the browser logs as a console error | Left: a designed answer; cosmetic |
+| 15 | Production on the sample job (no agreement) | `server/readiness.ts:67`, `packages/domain/src/readiness.ts:144` | Readiness read "Permits and holds · an order hold is still running · Recorded on Dec 31, 1969": with no agreement the hold's time is the epoch, and it was shown as a record | Fixed: PR 299 |
+| 16 | Quote on the sample job | sample 2's Add, quote step | The sample quote version is made at the direct rates, but its approval is refused (`total_unknown`): those rates are unset, so it has no customer total. The agreement step still runs and stops at the Montana gate (`rule_set_unknown`) | Left: the rates are Carson's values, like QTY-3 (issue 2) |
 
 Not bugs, checked: the walkthrough's "When" prints as typed; the history lists every step (permit, schedule entry, change order, payments, closeout check) newest first; the balance reads $0.00 of $12,400.00 after the progress and final payments; the review request is drafted and never handed over or sent.
 

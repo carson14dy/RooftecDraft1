@@ -182,3 +182,43 @@ describe("A52b: no stored AWS key (the library falls through to the server's rol
     expect(made).not.toMatch(/credentials|accessKey|secretAccessKey/i);
   });
 });
+
+describe("Sample 2: delete removes every version of the one key", () => {
+  const key = `companies/${company}/photos/${sha.slice(0, 2)}/${sha}`;
+  it("lists the key's versions, deletes each version and delete marker by id, and leaves keys that only share the prefix", async () => {
+    const sent: { name: string; input: any }[] = [];
+    const client = fakeClient((command: any) => {
+      const name = command.constructor.name as string;
+      sent.push({ name, input: command.input });
+      if (name === "HeadObjectCommand") return { ContentLength: 5 };
+      if (name === "ListObjectVersionsCommand") {
+        return command.input.KeyMarker
+          ? { IsTruncated: false, DeleteMarkers: [{ Key: key, VersionId: "m1" }] }
+          : { IsTruncated: true, NextKeyMarker: key, NextVersionIdMarker: "v1", Versions: [{ Key: key, VersionId: "v2" }, { Key: `${key}x`, VersionId: "other" }, { Key: key, VersionId: "v1" }] };
+      }
+      return {};
+    });
+    const store = s3Store({ bucket: "rooftec-photos-test", client });
+    expect(await store.delete(key)).toBe(true);
+    const lists = sent.filter((c) => c.name === "ListObjectVersionsCommand");
+    expect(lists.map((c) => c.input.Prefix)).toEqual([key, key]);
+    const deleted = sent.filter((c) => c.name === "DeleteObjectsCommand").flatMap((c) => c.input.Delete.Objects);
+    expect(deleted).toEqual([{ Key: key, VersionId: "v2" }, { Key: key, VersionId: "v1" }, { Key: key, VersionId: "m1" }]);
+  });
+
+  it("answers false for a key that was not there, and throws when the bucket refuses a version", async () => {
+    const missing = Object.assign(new Error("nf"), { name: "NotFound", $metadata: { httpStatusCode: 404 } });
+    const none = s3Store({ bucket: "b", client: fakeClient((c: any) => { if (c.constructor.name === "HeadObjectCommand") throw missing; return { IsTruncated: false }; }) });
+    expect(await none.delete(key)).toBe(false);
+    const denied = s3Store({
+      bucket: "b",
+      client: fakeClient((c: any) => {
+        const n = c.constructor.name;
+        if (n === "HeadObjectCommand") return { ContentLength: 5 };
+        if (n === "ListObjectVersionsCommand") return { Versions: [{ Key: key, VersionId: "v1" }] };
+        return { Errors: [{ Code: "AccessDenied" }] };
+      }),
+    });
+    await expect(denied.delete(key)).rejects.toThrow(/AccessDenied/);
+  });
+});

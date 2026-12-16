@@ -360,7 +360,7 @@ export async function acceptChangeVersion(c: pg.PoolClient, actor: Actor, id: st
   if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
   // The customer's signed copy: the returned file this request names, when it is this version's own and was returned for this document.
   const { rows: file } = returnFileId === null ? { rows: [] } : await c.query<{ id: string; document_sha256: string | null }>("select id, document_sha256 from change_order_return_file where id = $1 and version_id = $2", [returnFileId, id]);
-  const hasSignedCopy = file[0] !== undefined && file[0].document_sha256 === v.document_sha256;
+  const hasSignedCopy = file[0] !== undefined && v.document_sha256 !== null && file[0].document_sha256 === v.document_sha256;
   if (claimedSha !== undefined && claimedSha !== null && claimedSha !== v.document_sha256) {
     throw new HttpError(409, "document_mismatch", "That is not the hash of this change order's document.");
   }

@@ -34,15 +34,27 @@ Already accepted; another version of the project already accepted (CG3, next PR)
 - `tests/integration/t15-change-order-api.test.ts:321-337` (no file, another version's file, junk id: `acknowledge_required`; nothing written) and `:350`, `:363` (a returned file on a draft change order)
 - `tests/integration/t15-closeout-api.test.ts:465-484` (a change on a closed job)
 - `tests/unit/a36b-hidden-apply-bag.test.ts` (the Apply card and sheet: on, reasons as warnings; the press sends the accept request, then acknowledges)
+- `tests/unit/a36b-change-orders-bag.test.ts:201`
+- `tests/e2e/a36b-hidden-apply.spec.ts` (~273-345 and the GC test ~381): Apply is on before the upload, its press shows the warning and "Acknowledge and apply"; after the upload one press applies (contract $9,700.00)
+- `tests/e2e/sample-walk-back.spec.ts` (~174-176, ~252-259, ~331, ~346): Apply, the warning, Acknowledge, "Contract in force"; the final installment and the closeout money follow the applied change ($4,940.00, $12,940.00)
 
 Unchanged and passing (they have no recorded warning, so they show the database refuses without one): `t15-change-order-sql.test.ts:339-341`, `t15-closeout-sql.test.ts:844-858`.
 
 New: `tests/integration/gates2-change-orders.test.ts`. Without Acknowledge each converted stop answers 409 and writes nothing; with it the action succeeds, the `warning_ack` row and the History line are there, and the contract total is the old total plus the change.
 
 ### Open
-- The e2e specs `tests/e2e/a36b-hidden-apply.spec.ts:304-326` and `tests/e2e/sample-walk-back.spec.ts:253` still expect the practice-copy line and a disabled Apply. They need a run with the browser to flip.
 - The design's "Practice copy. This is not a change order and binds no one." on an approved change order's card (and the homeowner's page) is another row, not touched.
 - The upload of a signed form on a draft change order has no screen; the server answers the warning.
+
+### Review
+Reviewer: pass. Hardened: a change order with no document hash never counts as having its signed copy (`server/change-orders.ts:363`). The `x-rooftec-acknowledge` header on a returned file has no screen yet (the screen never offers upload on a draft).
+
+### Checks
+- `npm run typecheck`: clean.
+- `npm test`: 6513 passed, 1 expected fail, 5 skipped, 1 todo.
+- Integration (local PostgreSQL 16 with PostGIS): 10 files, 158 passed (`gates2-change-orders`, `gates2-quotes`, `t15-change-order-api` and `-sql`, `t15-closeout-api` and `-sql`, `t15-schema`, `a36b-change-requests`, `a36b-pricing`, `sample-walk`).
+- Playwright: `a36b-hidden-apply.spec.ts` and `sample-walk-back.spec.ts`, 7 passed.
+- `npm run words:check`, `npm run secrets:check`: clean.
 
 ### Migration note
 Migration 351 patches the live text of `estimate_version_change_accept_guard`, `estimate_version_change_closed_guard` and `change_order_return_file_guard`. A later migration that redefines any of them must start from the live definition, or it drops these exceptions.

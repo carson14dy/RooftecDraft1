@@ -171,7 +171,8 @@ function watch(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   // The Settings page reads the booking contact, which answers 409 booking_contact_missing while none is set (a designed answer, not this walk's step).
-  const designed = (r: Response) => r.status() === 409 && new URL(r.url()).pathname === "/api/tools/booking-contact";
+  // Apply on a change order with no signed copy answers 409 acknowledge_required with the warnings (the walk presses Acknowledge and apply next; 2026-12-16).
+  const designed = (r: Response) => r.status() === 409 && /^\/api\/tools\/booking-contact$|^\/api\/quote-versions\/[^/]+\/accept$/.test(new URL(r.url()).pathname);
   page.on("response", async (r) => { if (r.status() >= 400 && r.url().includes("/api/") && !designed(r)) errors.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname} ${(await r.text().catch(() => "")).slice(0, 300)}`); });
   page.on("console", (msg) => {
     if (msg.type() === "error" && !/openfreemap|ERR_FAILED|ERR_BLOCKED|status of 409 \(Conflict\)/.test(msg.text())) errors.push(`console: ${msg.text()}`);
@@ -232,7 +233,7 @@ test("Track A: the Owner walks the back half of a signed job with its deposit pa
       await expect(main(page)).not.toContainText("no install entry yet");
     });
 
-    await test.step("production: the decking change order, prepared, priced and approved by the Owner, stays a practice copy", async () => {
+    await test.step("production: the decking change order, prepared, priced and approved by the Owner, then applied after the Owner acknowledges that no signed form is on file", async () => {
       await page.getByRole("button", { name: "Prepare a change order…", exact: true }).click();
       await sheet().getByRole("button", { name: "Scope", exact: true }).click();
       await sheet().getByLabel("Reason").fill("Soft decking found at tear-off over the back slope");
@@ -249,9 +250,14 @@ test("Track A: the Owner walks the back half of a signed job with its deposit pa
       await sheet().getByLabel("Price valid until").fill(centralDay(30));
       await submit(page, "Approve");
       await expect(co).toContainText("Approved");
-      // Counsel has not set the right to cancel a change order signed at the home, so the approved version changes nothing and is never sent.
-      await expect(co).toContainText("Practice copy: it changes nothing until a real change order is allowed.");
-      await expect(main(page)).toContainText("Contract in force v1 · $12,400.00");
+      // Apply is on (Carson, 2026-12-16; D113.10 lifted): with no signed form on file the card says so, and a press shows the server's sentence; Acknowledge and apply then applies it.
+      await expect(co).not.toContainText("Practice copy");
+      await expect(co).toContainText("No signed form is on file for this change order. You can still apply it");
+      await co.getByRole("button", { name: "Apply change order…", exact: true }).click();
+      await sheet().getByRole("button", { name: "Apply", exact: true }).click();
+      await expect(sheet()).toContainText("No signed copy of change order v");
+      await submit(page, "Acknowledge and apply");
+      await expect(main(page)).toContainText(/Contract in force v\d+ · \$12,940\.00/);
     });
 
     await test.step("photos: one per production stage, from the Overview's Photos tab", async () => {
@@ -318,10 +324,10 @@ test("Track A: the Owner walks the back half of a signed job with its deposit pa
       await submit(page, "Record");
     });
 
-    await test.step("payments: the progress and final invoices, each paid, and the balance at zero", async () => {
+    await test.step("payments: the progress and final invoices (the final one carries the applied change order), each paid, and the balance at zero", async () => {
       await page.goto(`/projects/${jobA}/payments`);
       await screenChecks(page, address);
-      for (const [inst, amt, check] of [["Progress", "4,000.00", "Check 2202"], ["Final", "4,400.00", "Check 2203"]] as const) {
+      for (const [inst, amt, check] of [["Progress", "4,000.00", "Check 2202"], ["Final", "4,940.00", "Check 2203"]] as const) {
         await page.getByRole("button", { name: "Create invoice…", exact: true }).click();
         await sheet().getByRole("button", { name: `${inst} · $${amt}`, exact: true }).click();
         await submit(page, "Create invoice");
@@ -335,7 +341,7 @@ test("Track A: the Owner walks the back half of a signed job with its deposit pa
         await submit(page, "Record");
       }
       const summary = (await call(a, "GET", `/api/projects/${jobA}/closeout`)).body.money;
-      expect(summary).toMatchObject({ contract: "12400.00", collected: "12400.00", outstanding: "0.00" });
+      expect(summary).toMatchObject({ contract: "12940.00", collected: "12940.00", outstanding: "0.00" });
     });
 
     await test.step("the review request is drafted for the person who follows up, and never handed over or sent", async () => {

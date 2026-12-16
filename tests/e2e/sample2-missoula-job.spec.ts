@@ -5,7 +5,7 @@ import { expect, request as apiRequest, test } from "@playwright/test";
 
 import { clientFor } from "./addresses";
 
-// Sample 2: the Owner adds the Missoula sample job from /account/practice-job, sees its steps in words, opens the job's tabs and the Index, finds the
+// Sample 2 and 2b: the Owner adds the Missoula sample job (Sample Court, twelve homes) from /account/practice-job, sees its steps in words, opens the job's tabs and the Index, finds the
 // SAMPLE label, and removes it. Synthetic data only. Needs DATABASE_URL.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 
@@ -35,14 +35,23 @@ test("the Owner adds the sample job, sees it labelled everywhere, and removes it
   await expect(page).toHaveURL(/\/account\/practice-job$/);
   await expect(page.getByTestId("sample-status")).toHaveText("There is no sample job yet.");
 
-  // Add: each step is shown in words, and the job number is a link to the job.
+  // Add: the twelve homes are shown in words, each with its stage and its steps; the job number is a link to the main job.
   await page.getByRole("button", { name: "Add sample job" }).click();
-  await expect(page.getByTestId("sample-note")).toHaveText(/^The sample job (was added|was already there)\.$/, { timeout: 120_000 });
-  await expect(page.getByTestId("sample-steps")).toContainText("The job: added.");
-  await expect(page.getByTestId("sample-steps")).toContainText("A second household contact: held back");
-  // The house's measurements and photos were added (not "waiting for the sample house files").
-  await expect(page.getByTestId("sample-steps")).toContainText("Measurements: added.");
-  await expect(page.getByTestId("sample-steps")).toContainText(/Photos: added \d+\./);
+  await expect(page.getByTestId("sample-note")).toHaveText(/^The sample job (was added|was already there)\./, { timeout: 200_000 });
+  await expect(page.getByTestId("sample-lots").locator("> li")).toHaveCount(12);
+  await expect(page.getByTestId("sample-lot-1")).toContainText("Lot 1, 101 Sample Ct, Missoula, MT 59808: Not visited.");
+  await expect(page.getByTestId("sample-lot-4")).toContainText("Interested: a lead");
+  await expect(page.getByTestId("sample-lot-6")).toContainText("Inspected with storm damage");
+  await expect(page.getByTestId("sample-lot-9")).toContainText("Signed: held back");
+  // The Owner has no peddler licence on file, and the sample never enters one: the knocks are held, in words.
+  await expect(page.getByTestId("sample-lot-2")).toContainText("no peddler licence is on file");
+  // The main job (lot 7): the house's measurements and photos were added.
+  const main = page.getByTestId("sample-lot-7");
+  await expect(main).toContainText("107 Sample Ct");
+  await expect(main).toContainText("The job: added.");
+  await expect(main).toContainText("A second household contact: held back");
+  await expect(main).toContainText("Measurements: added.");
+  await expect(main).toContainText(/Photos: added \d+\./);
   const link = page.getByTestId("sample-job-link");
   await expect(link).toBeVisible();
   expect(Number((await link.innerText()).replace(/\D/g, ""))).toBeGreaterThanOrEqual(90001);
@@ -56,9 +65,10 @@ test("the Owner adds the sample job, sees it labelled everywhere, and removes it
     await expect(page.getByTestId("sample-no-send").first()).toHaveText("Sample job: nothing for a sample job leaves the app.");
   }
 
-  // The Index lists it with SAMPLE.
+  // The Index lists it with SAMPLE, on Sample Court.
   await page.goto("/index");
   await expect(page.getByTestId("sample-label").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Sample Ct").first()).toBeVisible();
   await expect(page.getByTestId("include-sample")).toBeVisible();
 
   // Remove, with a confirm: the job is gone.
@@ -66,7 +76,8 @@ test("the Owner adds the sample job, sees it labelled everywhere, and removes it
   await page.getByRole("button", { name: "Remove sample job" }).click();
   await expect(page.getByTestId("sample-confirm")).toBeVisible();
   await page.getByRole("button", { name: "Yes, remove it" }).click();
-  await expect(page.getByTestId("sample-note")).toHaveText("The sample job was removed.");
+  await expect(page.getByTestId("sample-note")).toContainText("The sample job was removed.");
+  await expect(page.getByTestId("sample-note")).toContainText("up to an hour");
   await expect(page.getByTestId("sample-status")).toHaveText("There is no sample job yet.");
   expect((await context.request.get(`/api/projects/${id}`)).status()).toBe(404);
 

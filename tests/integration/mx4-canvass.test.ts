@@ -171,4 +171,49 @@ describe.skipIf(!hasDatabase)("canvassing (MX4)", () => {
     const map = await w.request(w.ownerA, "GET", "/api/canvass?west=-96.706&south=43.504&east=-96.704&north=43.506");
     expect(map.body.buildings).toEqual(expect.arrayContaining([expect.objectContaining({ id: b, status: "do_not_knock" })]));
   });
+
+  it("leaves the sample court's knocks out of the selection's counts and the CSV unless includeSample=1", async () => {
+    const real = await building(w, 44.5, -97.5);
+    // A sample building: the importer's own insert, tagged by the transaction's setting (migration 311).
+    const c = await w.pool.connect();
+    let sample: string;
+    try {
+      await c.query("begin");
+      await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query("select set_config('rooftec_sample.company', $1, true)", [w.companyA]);
+      sample = (
+        await c.query<{ id: string }>(
+          `insert into building_index (region_key, source, source_id, occupancy, primary_use, location, footprint, release, seen_at)
+           values ('us-sd-sioux-falls', 'sample', $1, 'Residential', 'Single Family Dwelling', st_setsrid(st_makepoint(-97.5001, 44.5001), 4326),
+                   st_multi(st_makeenvelope(-97.5002, 44.5000, -97.5000, 44.5002, 4326)), 'synthetic', now()) returning id`,
+          [randomUUID()],
+        )
+      ).rows[0]!.id;
+      await c.query("commit");
+    } catch (e) {
+      await c.query("rollback");
+      throw e;
+    } finally {
+      c.release();
+    }
+    for (const id of [real, sample]) expect((await w.request(w.ownerA, "POST", `/api/canvass/buildings/${id}/events`, status("do_not_knock"))).status).toBe(201);
+    const box = "west=-97.51&south=44.49&east=-97.49&north=44.51";
+
+    const plain = await w.request(w.ownerA, "GET", `/api/canvass/selection?${box}`);
+    expect(plain.status).toBe(200);
+    expect(plain.body.byStatus.do_not_knock).toBe(1);
+    expect(plain.body.total).toBe(1);
+    expect(plain.body.buildings.map((b: { id: string }) => b.id).sort(), "the dots still show the sample building so the court can be walked").toEqual([real, sample].sort());
+    const withSample = await w.request(w.ownerA, "GET", `/api/canvass/selection?${box}&includeSample=1`);
+    expect(withSample.body.byStatus.do_not_knock).toBe(2);
+    expect(withSample.body.total).toBe(2);
+
+    const csv = async (q = "") => (await (await fetch(`${w.baseURL}/api/canvass/export.csv${q}`, { headers: { cookie: w.ownerA.cookie } })).text()).split("\r\n");
+    const without = await csv();
+    expect(without.some((l) => l.startsWith(`${real},`))).toBe(true);
+    expect(without.some((l) => l.startsWith(`${sample},`))).toBe(false);
+    const withBoth = await csv("?includeSample=1");
+    expect(withBoth.some((l) => l.startsWith(`${sample},`))).toBe(true);
+    expect(withBoth.some((l) => l.startsWith(`${real},`))).toBe(true);
+  });
 });

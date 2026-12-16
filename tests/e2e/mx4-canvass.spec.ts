@@ -96,7 +96,7 @@ test("a door result with no peddler licence warns and goes ahead on Acknowledge;
     await expect(drawer.getByRole("button", { name: "Interested", exact: true })).toBeEnabled();
     await drawer.getByRole("button", { name: "Interested", exact: true }).click();
     const ask = page.locator("[data-canvass-acknowledge]");
-    await expect(ask).toContainText("peddler licence on file");
+    await expect(ask).toContainText("peddler license on file first");
     await ask.getByRole("button", { name: "Acknowledge", exact: true }).click();
     await expect(ask).toHaveCount(0);
     await page.reload();

@@ -5915,6 +5915,7 @@
  "app.canvass-reason-sign-posted": "Reason: Sign posted.",
  "app.canvass-reason-asked-not-to-return": "Reason: Asked not to return.",
  "app.canvass-reason-reason-not-recorded": "Reason: reason not recorded.",
+ "app.canvass-warning-peddler-license-missing": "A door result needs your peddler license on file first. The Owner or an Admin records it under Canvass.",
  "app.homeowner": "homeowner",
  "app.insurance-company": "insurance company",
  "app.mortgage-company": "mortgage company",

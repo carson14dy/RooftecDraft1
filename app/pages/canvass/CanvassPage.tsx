@@ -25,7 +25,7 @@ import { fetchCredits } from "../maps/client";
 import { MapHost } from "../maps/MapHost";
 import type { CreditLine } from "../maps/types";
 import { dnkBag, directionsUrl, drawerBag, leadTarget, parcelSite } from "../shared/building-drawer";
-import { canvassHash, parseCanvassHash, refusalWords, useCanvassData } from "./client";
+import { canvassHash, canvassWarningText, parseCanvassHash, refusalWords, useCanvassData } from "./client";
 import {
   CANVASS_ORDER, type CanvassActions, type CanvassMapFailure, type CanvassMode, type CanvassPopup, type CanvassState, type CanvassStatus, type DnkReason, type SelectionSource,
 } from "./types";
@@ -267,7 +267,7 @@ export function CanvassPage() {
     const saved = await run(() => writes.recordResult(ask.id, ask.status, ask.reason, sent), S("Door result saved."), undefined, (warnings) => setAsk({ ...ask, warnings }));
     if (saved) setAsk(null);
   };
-  const shownAsk: ShownWarning[] = ask ? ask.warnings : [];
+  const shownAsk: ShownWarning[] = ask ? ask.warnings.map((w) => ({ ...w, text: canvassWarningText(w) })) : [];
   const backToDrawer = () => m.open("P-101", typeof document !== "undefined" ? document.activeElement : null);
   // After a Do not knock save the drawer comes back only for the building it was saved on: if the sheet was closed (or another opened) during the request, nothing reopens.
   const backToDrawerFor = (id: string) => { if (openId.current === id) backToDrawer(); };
@@ -325,9 +325,11 @@ export function CanvassPage() {
       ) : null}
       {ask && typeof document !== "undefined"
         ? createPortal(
-            <div data-canvass-acknowledge="" style={{ position: "fixed", left: 16, right: 16, bottom: 16, zIndex: 60, background: "#fff", border: "1px solid #888", borderRadius: 8, padding: 12 }}>
+            <div data-sh-words="" data-canvass-acknowledge="" className="sv-card" style={{ position: "fixed", left: 16, right: 16, bottom: 16, zIndex: 60 }}>
               <AcknowledgeWarnings warnings={shownAsk} onAcknowledge={(f) => void acknowledge(f)} busy={st.busy} />
-              <button type="button" className="kit-act" onClick={() => setAsk(null)}>{S("Cancel")}</button>
+              <div className="kit-row">
+                <button type="button" className="kit-act sv-f" onClick={() => setAsk(null)}>{S("Cancel")}</button>
+              </div>
             </div>,
             document.body,
           )

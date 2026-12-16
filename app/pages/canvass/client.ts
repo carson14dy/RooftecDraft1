@@ -207,6 +207,14 @@ export function refusalWords(e: unknown, fallback = "That could not be saved. Tr
   }
 }
 
+/** A warning the canvass status route asked about, in the page's words: the key picks a fixed sentence (a row of both word files); a key not known here shows the server's own sentence. */
+export function canvassWarningText(w: { key: string; text: string }): string {
+  switch (w.key) {
+    case "legal.canvass.peddler_licence": return "A door result needs your peddler license on file first. The Owner or an Admin records it under Canvass.";
+    default: return w.text;
+  }
+}
+
 /** Run a write, then reload the reads whether it worked or not (a failed write leaves the screen unsure what the server holds); the write's error still reaches the caller. */
 export async function afterAction<T>(act: () => Promise<T>, reload: () => void): Promise<T> {
   try {

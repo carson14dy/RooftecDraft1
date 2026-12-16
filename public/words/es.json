@@ -5915,6 +5915,7 @@
  "app.canvass-reason-sign-posted": "Motivo: Letrero puesto.",
  "app.canvass-reason-asked-not-to-return": "Motivo: Pidió que no volvamos.",
  "app.canvass-reason-reason-not-recorded": "Motivo: motivo no registrado.",
+ "app.canvass-warning-peddler-license-missing": "Un resultado de puerta necesita primero su licencia de vendedor ambulante registrada. El dueño o un administrador la registra en Puerta a puerta.",
  "app.homeowner": "propietario",
  "app.insurance-company": "aseguradora",
  "app.mortgage-company": "compañía hipotecaria",

@@ -794,12 +794,13 @@ This lane converts every stop outside legal (lane legal 1) and documents and mon
 3. **Owner-only mode still refuses adding companies and people** (`server/people.ts:179`; Owner-only mode, item 3 above). It is listed as a choice, not as sign-in security.
 4. **Derived quantities (pull request 311).** A second roof-area total on one property is kept after the warning; the quote prices both sections and shows its own "may double count" warning. Material counts past what was ordered, substituted or delivered are stored as typed, and every screen and readiness line clamps them, so nothing reads negative.
 5. **A blank reason after Acknowledge** is stored as "No reason given (warning acknowledged)." A new lead with no next action is stored as "No next action set (warning acknowledged)." with today as its due date. A schedule move with no reason is stored blank, because its check allows only the listed reasons.
-6. **Kept for legal 1, because they feed the lien clock:** a work day before the agreement is executed; a completion day in the future or before the work began; a material delivery dated outside agreement-signed to today. Legal 1 decides whether they warn.
+6. **Still refusals, with no owner yet:**
+    - **Lien-clock inputs:** a work day before the agreement is executed; a completion day in the future or before the work began; a material delivery dated outside agreement-signed to today. A warning would feed the lien clock, and legal 1's record does not list them.
+    - **Closeout documents:** the certificate and warranty refuse when a fact is missing. Gates 2 handed them to gates 3, to print "unknown".
+    - Open for Carson and the coordinator: who converts them, and whether a lien-clock input may be acknowledged.
 7. **Kept: a confirmed schedule date with no note.** The note is the evidence of the confirmation, and readiness reads it.
 8. **Kept by exception 3 (each says what to add):**
     - deleting the only area;
-    - a certificate before physical completion (it prints the completion day);
-    - a warranty before its facts;
     - a review result with no request handed over;
     - a work order before the agreement is executed;
     - a property with no address or pin;

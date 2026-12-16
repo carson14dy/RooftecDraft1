@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from "react-router";
 
 import type { AgreementPageData, ContactView } from "../../../components/agreement/view";
 import { zonedToIso } from "../../../components/agreement/view";
-import type { WarningView } from "../../../lib/acknowledge";
+import { acknowledgeRequired, type ShownWarning, type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { api } from "../../../lib/api";
 import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import type { MemberRole } from "../../../lib/viewer";
@@ -252,6 +252,9 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<Sent[] | null>(null);
   const key = useRef(newKey());
+  // Gates 2 (docs/spec/acknowledge.md): a newer version, or another version accepted, warns; Acknowledge sends the same request again.
+  const [warnings, setWarnings] = useState<WarningView[]>([]);
+  const [ack, setAck] = useState<string[]>([]);
   useEffect(() => {
     void api<AgreementPageData>("GET", `/api/projects/${p.jobId}/agreement`)
       .then((a) => {
@@ -263,7 +266,7 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
   const contacts: ContactView[] = typeof info === "string" ? [] : info.contacts;
   const electronic = Object.values(channels).some((c) => c === "sms_carson_phone" || c === "email_carson_mailbox");
   const needsDay = electronic && !p.validUntil;
-  const go = async () => {
+  const go = async (acknowledged: readonly string[] = ack) => {
     if (busy || typeof info === "string") return;
     const recipients: Array<{ projectContactId: string; channel: string; contactPointId?: string }> = [];
     for (const c of contacts) {
@@ -287,9 +290,10 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
     setBusy(true);
     setErr("");
     try {
-      const made = await api<{ deliveries: DeliveryView[] }>("POST", "/api/deliveries", {
+      const asked = {
         idempotencyKey: key.current, purpose: "quote", versionId: p.versionId, recipients, mode: "manual", ...(linkExpiresOn ? { linkExpiresOn } : {}),
-      });
+      };
+      const made = await api<{ deliveries: DeliveryView[] }>("POST", "/api/deliveries", acknowledged.length ? withAcknowledged(asked, acknowledged) : asked);
       const out: Sent[] = [];
       for (const d of made.deliveries) {
         const r = d.status === "queued" ? await handoffDelivery(d.id, fetch) : null;
@@ -302,10 +306,18 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
       key.current = newKey();
       setSent(out);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : t("Nothing was saved. There is no connection."));
+      const asked = acknowledgeRequired(e);
+      if (asked) setWarnings(asked);
+      else setErr(e instanceof Error ? e.message : t("Nothing was saved. There is no connection."));
     }
     setBusy(false);
   };
+  const acknowledge = (fingerprint: string) => {
+    const next = [...new Set([...ack, fingerprint])];
+    setAck(next);
+    if (warnings.every((w) => w.acknowledged || next.includes(w.fingerprint))) void go(next);
+  };
+  const shownWarnings: ShownWarning[] = warnings.map((w) => (ack.includes(w.fingerprint) && !w.acknowledged ? { ...w, acknowledged: { by: "", at: "", pending: true as const } } : w));
   const close = sent ? p.done : p.close;
   return (
     <Box id="kit-s-P-31" title={t("Send the quote")} close={close} closeAria={t("Close send the quote")} width="520px">
@@ -364,6 +376,7 @@ function SendDialog(p: { versionId: string; jobId: string; validUntil: string | 
               <input id="kit-f-until" className="sv-fld sv-f" type="text" autoComplete="off" placeholder={tp("For example, {1}", dayText(info.today))} value={day} onChange={(e) => { setDay(e.target.value); setErr(""); }} />
             </label>
           ) : null}
+          <AcknowledgeWarnings warnings={shownWarnings} onAcknowledge={acknowledge} busy={busy} />
           {err ? <p className="sv-err" role="alert">{err}</p> : null}
           <div className="sh-acts">
             <button type="button" className="sv-btn sv-f" onClick={p.close}>{t("Cancel")}</button>

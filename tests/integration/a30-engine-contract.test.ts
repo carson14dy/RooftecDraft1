@@ -288,24 +288,43 @@ describe.skipIf(!hasDatabase)("A30: the engine contract for the Measure screen",
     const section = async () => (await get(w.ownerA, `/api/properties/${pitchJob.propertyId}`)).body.structures[0].sections[0];
     const patch = (body: Record<string, unknown>) => w.request(w.ownerA, "PATCH", `/api/sections/${pitchJob.sections.A}`, body);
 
-    it("keeps a reason when one is sent (never requires one), with the section and in the audit history", async () => {
+    it("keeps a reason when one is sent; a change or retraction of a pitch on file with none warns, and Acknowledge stores that none was given", async () => {
+      const NONE = "No reason given (warning acknowledged).";
+      const acks = async () => (await w.pool.query("select * from warning_ack where subject_table = 'roof_section' and subject_id = $1 and warning_key = 'measurement.pitch_without_reason'", [pitchJob.sections.A])).rows;
       let s = await section();
-      const noReason = await patch({ pitch: "8.00", pitchLabel: "measured", pitchSource: "synthetic gauge", revision: s.revision });
+      const first = { pitch: "8.00", pitchLabel: "measured", pitchSource: "synthetic gauge" };
+      // The section has a pitch (6): no reason is a warning, and nothing is written before the press.
+      const warned = await patch({ ...first, revision: s.revision });
+      expect(warned.status, JSON.stringify(warned.body)).toBe(409);
+      expect(warned.body.error).toBe("acknowledge_required");
+      expect(warned.body.warnings[0]).toMatchObject({ key: "measurement.pitch_without_reason", values: { pitch: "8.00", revision: s.revision }, acknowledged: null });
+      expect(await acks()).toHaveLength(0);
+      const unchanged = await section();
+      expect([unchanged.pitch, unchanged.revision, unchanged.pitchReason]).toEqual([s.pitch, s.revision, null]);
+      const noReason = await patch({ ...first, revision: s.revision, acknowledge: [warned.body.warnings[0].fingerprint] });
       expect(noReason.status, JSON.stringify(noReason.body)).toBe(200);
-      expect(noReason.body).toMatchObject({ pitch: "8.00", pitchReason: null });
+      expect(noReason.body).toMatchObject({ pitch: "8.00", pitchReason: NONE });
+      expect(await acks()).toHaveLength(1);
       const changed = await patch({ pitch: "9.00", pitchLabel: "measured", pitchSource: "synthetic gauge", revision: noReason.body.revision, reason: "synthetic: re-read on the roof" });
       expect(changed.status, JSON.stringify(changed.body)).toBe(200);
       expect(changed.body).toMatchObject({ pitch: "9.00", pitchReason: "synthetic: re-read on the roof" });
-      // The same pitch again is not a change: the kept reason stays.
+      // The same pitch again is not a change: no warning, and the kept reason stays.
       const same = await patch({ pitch: "9.00", pitchLabel: "measured", revision: changed.body.revision });
       expect(same.status).toBe(200);
       expect(same.body.pitchReason).toBe("synthetic: re-read on the roof");
-      // A retraction without a reason goes through and clears the old one; with one, it is stored.
-      const cleared = await patch({ pitch: null, revision: same.body.revision });
+      // A retraction with no reason warns the same way; after Acknowledge it goes through.
+      const retractWarn = await patch({ pitch: null, revision: same.body.revision });
+      expect(retractWarn.status).toBe(409);
+      expect(retractWarn.body.warnings[0]).toMatchObject({ key: "measurement.pitch_without_reason", values: { pitch: "retract" } });
+      expect((await section()).pitch).toBe("9.00");
+      const cleared = await patch({ pitch: null, revision: same.body.revision, acknowledge: [retractWarn.body.warnings[0].fingerprint] });
       expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
-      expect(cleared.body).toMatchObject({ pitch: null, pitchReason: null });
+      expect(cleared.body).toMatchObject({ pitch: null, pitchReason: NONE });
+      expect(await acks()).toHaveLength(2);
+      // A first pitch on a section with none is not a correction: no warning, no reason.
       const entered = await patch({ pitch: "5.00", pitchLabel: "entered", revision: cleared.body.revision });
       expect(entered.status, JSON.stringify(entered.body)).toBe(200);
+      expect(entered.body.pitchReason).toBeNull();
       const retracted = await patch({ pitch: null, revision: entered.body.revision, reason: "synthetic: the gauge was wrong" });
       expect(retracted.status, JSON.stringify(retracted.body)).toBe(200);
       expect(retracted.body).toMatchObject({ pitch: null, pitchReason: "synthetic: the gauge was wrong" });
@@ -317,6 +336,7 @@ describe.skipIf(!hasDatabase)("A30: the engine contract for the Measure screen",
       const history = (await w.pool.query("select after->>'pitch_reason' as reason from audit_event where table_name = 'roof_section' and record_id = $1 and action = 'update' order by id", [pitchJob.sections.A])).rows.map((r) => r.reason);
       expect(history).toContain("synthetic: re-read on the roof");
       expect(history).toContain("synthetic: the gauge was wrong");
+      expect(history).toContain(NONE);
     });
   });
 

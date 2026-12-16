@@ -99,7 +99,7 @@ describe.skipIf(!hasDatabase)("T14: inbound events library", () => {
 
   it("5. refuses an agreement that is not executed and one without a schedule", async () => {
     const r = await readyToExecute(w);
-    await refuses(asMember(w, w.ownerA, (c) => recordManualInbound(c, r.agreement.id, evt(), manual({ kind: "pending", amount: 100n, installment: "deposit" }))), 409, "not_executed");
+    await refuses(asMember(w, w.ownerA, (c) => recordManualInbound(c, r.agreement.id, evt(), manual({ kind: "pending", amount: 100n, installment: "deposit" }))), 409, "no_schedule"); // gates 2: with no schedule there is nothing to record against; the not-executed warning is in gates2-payments.test.ts
     const ea = await executedAgreement(w);
     await refuses(rec(ea, manual({ kind: "pending", amount: 100n, installment: "deposit" })), 409, "no_schedule");
   });
@@ -120,7 +120,8 @@ describe.skipIf(!hasDatabase)("T14: inbound events library", () => {
     await setS49(w, w.ownerA, { legalName: null });
     try {
       const settled = manual({ kind: "settled", amount: amounts.deposit, installment: "deposit" });
-      await expect(rec(ea, settled)).rejects.toMatchObject({ status: 409, code: "required_fields", extra: { missing: ["legal name"] } });
+      // Gates 2 (Carson, 2026-12-16): the receipt's missing fields warn; the payment is recorded once acknowledged and its receipt prints "not set".
+      await expect(rec(ea, settled)).rejects.toMatchObject({ status: 409, code: "acknowledge_required", extra: { warnings: [{ key: "payment_document.required_fields", values: { document: "receipt", missing: ["legal name"] } }] } });
       const pending = await rec(ea, manual({ kind: "pending", amount: amounts.deposit, installment: "deposit" }));
       expect(pending.replayed).toBe(false);
     } finally {
@@ -129,9 +130,9 @@ describe.skipIf(!hasDatabase)("T14: inbound events library", () => {
     await w.pool.query("update property set address_line = null where id = (select property_id from project where id = $1)", [ea.projectId]);
     await expect(rec(ea, manual({ kind: "settled", amount: amounts.deposit, installment: "deposit" }))).rejects.toMatchObject({
       status: 409,
-      code: "required_fields",
-      message: "A settled payment's receipt needs the property's address on the Project.",
-      extra: { missing: ["property address"] },
+      code: "acknowledge_required",
+      message: expect.stringContaining("property address"),
+      extra: { warnings: [{ key: "payment_document.required_fields", values: { document: "receipt", missing: ["property address"] } }] },
     });
   });
 
@@ -252,7 +253,7 @@ describe.skipIf(!hasDatabase)("T14: inbound events library", () => {
       },
     });
     await rec(ea, manual({ kind: "settled", amount: amounts.deposit, installment: "deposit" }));
-    await refuses(rec(ea, manual({ kind: "settled", amount: 1n, installment: "deposit" })), 409, "deposit_over_cap");
+    await refuses(rec(ea, manual({ kind: "settled", amount: 1n, installment: "deposit" })), 409, "acknowledge_required"); // gates 2: the cap warns (payment.deposit_over_cap)
   });
 
   it("15. concurrent refunds: eight of 500 against 3000 leave exactly six rows", async () => {

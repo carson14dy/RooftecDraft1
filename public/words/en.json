@@ -5920,6 +5920,7 @@
  "app.canvass-reason-sign-posted": "Reason: Sign posted.",
  "app.canvass-reason-asked-not-to-return": "Reason: Asked not to return.",
  "app.canvass-reason-reason-not-recorded": "Reason: reason not recorded.",
+ "app.canvass-warning-peddler-license-missing": "A door result needs your peddler license on file first. The Owner or an Admin records it under Canvass.",
  "app.homeowner": "homeowner",
  "app.insurance-company": "insurance company",
  "app.mortgage-company": "mortgage company",
@@ -8226,6 +8227,7 @@
  "app.area-sources-unreachable": "Could not reach the server. Try again.",
  "app.cancellation-windows": "Cancellation windows",
  "app.a-lawyer-has-not-approved-the-spanish-wording-yet-this-paper-is-a-practice-copy-in-spanish": "A lawyer has not approved the Spanish wording yet. This paper is a practice copy in Spanish; executing it records it as it is.",
+ "app.the-agreement-was-not-delivered-to-this-signer-confirmed-as-sent-before-the-stated-signing": "The agreement was not delivered to this signer (confirmed as sent) before the stated signing time. Acknowledge to record the signature anyway.",
  "app.a-signer-s-acknowledgment-of-the-notice-of-cancellation-is-not-recorded-s24": "A signer's acknowledgment of the notice of cancellation is not recorded (S24).",
  "app.cancellation-windows-open-the-state-window-is-not-set-federal-rule-until-x": "Cancellation windows open: the state window is not set; federal rule until {1}",
  "app.federal-rule-ftc-cooling-off-rule-16-cfr-429-the-customer-may-cancel-until-midnight-of-the": "Federal rule (FTC Cooling-Off Rule, 16 CFR 429): the customer may cancel until midnight of the third business day after signing.",
@@ -8289,5 +8291,7 @@
  "app.for-example-x": "For example, {1}",
  "app.no-signed-form-is-on-file-for-this-change-order-you-can-still-apply-it-you-will-be-asked-t": "No signed form is on file for this change order. You can still apply it: you will be asked to acknowledge that none was on file.",
  "app.acknowledge-and-apply": "Acknowledge and apply",
- "app.leave-the-preview-and-do-this": "Leave the preview and do this"
+ "app.leave-the-preview-and-do-this": "Leave the preview and do this",
+ "app.replace-the-active-product": "Replace the active product?",
+ "app.close-replace-the-active-product": "Close replace the active product"
 }

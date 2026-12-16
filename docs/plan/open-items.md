@@ -728,10 +728,12 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
 13. **Neighbour stages a Missoula job cannot reach.** "Signed", "in production" and "completed" need an executed agreement, and the Montana rule set is unset (`packages/domain/src/rule-sets.ts:40-46` returns a known rule set only for South Dakota). So those neighbours stop at "quoted" and say held, like the main job.
     - **Open for Carson:** wait for counsel on MTR-1 to MTR-5, or decide otherwise. No sample-only exemption was built.
 14. **Canvass states need buildings.** A canvass visit needs a building in the shared building index, and the field has none. The recommended way is sample buildings through the buildings importer's own write path, tagged sample and removed with the rest. This is in the follow-up.
-15. **A sample job cannot be signed or executed, even in person (found 2026-12-15).** This holds even once MTR-1 to MTR-5 are signed.
-    - The signature needs a delivery already `sent` (`server/agreements.ts:1391`), and execute queues an executed copy for each signer (`:1691`). The no-send guard refuses both.
-    - Delivery drafts, payment receipts, the change order, permits, schedule, completion, warranty and closeout papers work for a sample job; `tests/integration/sample-walk.test.ts` walks them on a South Dakota test company.
-    - Open for Carson: let an in-person hand-over through for a sample job (it sends nothing outward), or keep the stop. Kept for now.
+15. **A sample job is signed in person as a practice (resolved 2026-12-16).** Carson, 2026-12-16: "Yes, practice only (Recommended)".
+    - A sample job can be handed over, signed and executed in person (migration 313). The signature is a practice, labelled SAMPLE: it never counts as a real executed agreement, sends nothing outward and is removed with the sample.
+    - The guard lets through only an in-person, manual, linkless `agreement` hand-over or `executed_copy`, queued or sent. Email and text deliveries, every signed link, every review request (item 16) and every other purpose stay refused.
+    - A sample job's executed agreement, payments, work days, clocks and commission stay out of every company-wide report, count, card and calendar unless the request asks (`includeSample=1`); `tests/integration/sample-practice-sign.test.ts` proves a real job's numbers and the next job number are the same with and without it.
+    - The Montana warnings are acknowledged on the way, as for a real Missoula job (legal 1). The approver types the valid-until day (CLK-10 is not in the machine-readable constants).
+    - Still open: execution and receipt papers carry the SAMPLE line only once PR 312 (`sampleNote`) is on main.
 16. **The review request has no draft state.** Its insert records who it was handed to, so for a sample job it is held as "nothing leaves the app".
 17. **The sample quote stays a draft (2026-12-15).** With the real constants its total is unknown, so it is held as `total_unknown` and never approved; unknown is not zero, and nothing is filled in. The causes:
     - QTY-3 (waste), PRC-5 (overhead), PRC-6 (margin), PRC-7 and PRC-10 (hidden-condition unit prices) are unset in constants.md;
@@ -765,8 +767,10 @@ Brief: [legal1-warn-dont-block](../briefs/legal1-warn-dont-block.md); spec: [ack
 4. **The Montana paper.** A Montana agreement prints the same contract and door-to-door notice as a Sioux Falls job, without the storm-damage notice. The contract's South Dakota lines (the deductible-rebate paragraph, the excise line) still print. Open for Carson: a Montana paper, or keep it.
 5. **A sample job cannot execute yet.** Execute queues an executed copy for each signer, and a sample job refuses any delivery that is not a draft (`sample_no_send`, migration 310), so a Missoula sample job prepares (with the warning) but does not execute. That is a sample no-send safety rule, left to the sample lane's practice signing.
 6. **Kept as stops, by the exceptions:** `required_fields` at prepare (the notice must print the seller's name, address and phone; it says what to add), `time_zone_mismatch` (clock work in another zone), `rule_set_changed` and `rules_pack_changed` (frozen agreements), and the consent and send stops (nothing sends that did not before).
-7. **For legal 1's next PR:** the signature's delivered-first rule (`not_delivered`, `server/agreements.ts:1537-1568` and the database's `agreement_signature_guard`), and outside the agreement the peddler licence on a door-knock outcome (`server/canvass/routes.ts:351`), the do-not-knock reason and the permanent do-not-knock (`server/canvass/routes.ts:314-341`, `packages/domain/src/canvass.ts:84`; open for Carson: a do-not-knock is the homeowner's own request, so the recommended answer is to keep it), and the lien-days acceptance (`server/api.ts:297-301`). The consent stops on sends stay (nothing sends that did not before).
+7. **Legal 1, part 3 (2026-12-16).** The signature's delivered-first rule (`not_delivered`) and the peddler licence on a door-knock outcome are now warnings with Acknowledge (`legal.signature.not_delivered`, `legal.canvass.peddler_licence`; migrations 343 (signature) and 370 (canvass, after gates 3's 364) let the database guards pass on the press). Nothing sends that did not before: the consent stops stay, and a sample job still refuses an executed copy (`sample_no_send`). Kept: the permanent do-not-knock (the homeowner's own request; open for Carson, recommended: keep; a Do not knock with no reason now warns, gates 3), and the lien-days acceptance (accepting the statute's reading once; it stops no work, and another value would not come from constants.md). Open: the canvass phone holds a licence-less result instead of asking (the phone has no Acknowledge yet).
 8. **The Spanish words** of the new warnings were written in this lane and have not been reviewed by a Spanish speaker.
+9. **The canvass phone still holds a door-knock with no peddler licence.** The phone queues results offline and sends them later with no one at the screen (`app/lib/canvass-sync.ts`), so an Acknowledge there needs the press stored with the queued result and a phone-board design. The desktop drawer warns with Acknowledge (part 3). Open for Carson: design the phone's Acknowledge, or keep the hold on the phone.
+10. **A peddler-licence press is per person, building and outcome.** Another canvasser, or another outcome on the same building, is asked again (part 3).
 
 ## Gates 2, documents and money (2026-12-16)
 
@@ -789,7 +793,27 @@ Carson, 2026-12-16 (relayed by the coordinator): "Keep the exceptions" (sign-in 
 This lane converts every stop outside legal (lane legal 1) and documents and money (lane gates 2). The inventory, with file and line, is in [docs/tasks/gates3-owner-never-blocked.md](../tasks/gates3-owner-never-blocked.md). The choices below were made for Carson under "just do recommended"; he may change any of them.
 
 1. **View as stays a preview.** A write while viewing as another role would run under that role's permissions, so the warning instead offers "Leave the preview and do this": one step ends the preview and repeats the action as the Owner.
-2. **Delete for good keeps signed papers, payments and photos.** The warning lists every linked kind and count. With Acknowledge, the job's working records go and those three kinds stay, and the warning says so.
-    - Open for Carson: should delete for good remove signed papers, payments and photos too? It cannot be undone.
+2. **Delete for good with linked records stays a refusal** (pull request 317). It cannot be undone, so signed papers, payments and photos are never removed. The answer now says the job stays deleted, out of every list, and can still be restored. Deleting a job that is not retired warns, then retires and deletes it.
+    - Open for Carson: should delete for good remove a job's linked records too, signed papers, payments and photos included? It cannot be undone. A job with a warning acknowledgement also counts as linked (legal 1's rule), so most jobs now stay on file.
 3. **Owner-only mode still refuses adding companies and people** (`server/people.ts:179`; Owner-only mode, item 3 above). It is listed as a choice, not as sign-in security.
-4. **Derived quantities wait for a store decision.** A second roof-area total on one property (`would_double_count`) and material counts past what was ordered, substituted or delivered (`db/migrations/030_materials_costs.sql`) feed quantities and costs. Each converts only after it is decided what is stored and how totals read it.
+4. **Derived quantities (pull request 311).** A second roof-area total on one property is kept after the warning; the quote prices both sections and shows its own "may double count" warning. Material counts past what was ordered, substituted or delivered are stored as typed, and every screen and readiness line clamps them, so nothing reads negative.
+5. **A blank reason after Acknowledge** is stored as "No reason given (warning acknowledged)." A new lead with no next action is stored as "No next action set (warning acknowledged)." with today as its due date. A schedule move with no reason is stored blank, because its check allows only the listed reasons.
+6. **Still refusals, with no owner yet:**
+    - **Lien-clock inputs:** a work day before the agreement is executed; a completion day in the future or before the work began; a material delivery dated outside agreement-signed to today. A warning would feed the lien clock, and legal 1's record does not list them.
+    - **Closeout documents:** the certificate and warranty refuse when a fact is missing. Gates 2 handed them to gates 3, to print "unknown".
+    - Open for Carson and the coordinator: who converts them, and whether a lien-clock input may be acknowledged.
+7. **Kept: a confirmed schedule date with no note.** The note is the evidence of the confirmation, and readiness reads it.
+8. **Kept by exception 3 (each says what to add):**
+    - deleting the only area;
+    - a review result with no request handed over;
+    - a work order before the agreement is executed;
+    - a property with no address or pin;
+    - a lead with no customer;
+    - no booking contact.
+9. **Not built yet:**
+    - the Maps "Changing a permit tag" (it needs a store and a migration; this lane's block 360 to 369 is used up);
+    - changing your phone on the profile (the sign-in email stays fixed, sign-in security);
+    - Delete on an open job is only on Archive rows of the Index (an open job is deleted from the API, or retired first).
+    - Open for Carson: build them, or leave them.
+10. **A pitch correction's reason** is still asked for on the Measure tab (the server never requires it). Pull request 321 makes it warn instead.
+11. **Any member's Acknowledge counts** (legal 1's block): the rule is for the Owner, and today only the Owner signs in. Open for Carson when other roles return: should their Acknowledge be refused?

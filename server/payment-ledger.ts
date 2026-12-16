@@ -24,6 +24,7 @@ import type pg from "pg";
 import { lockedAgreement } from "./agreements";
 import { HttpError } from "./authorize";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /** What a person is told when the contract version was approved with an unknown total (acknowledged on the quote, 2026-12-16): there is no amount to schedule or invoice yet. */
 export const CONTRACT_TOTAL_UNKNOWN = "The contract total is unknown, so there is nothing to schedule yet: add the missing prices and prepare a new quote version with a known total.";
@@ -63,7 +64,7 @@ export interface ScheduleRow {
   versionId: string;
   contractCents: bigint;
   depositRule: StoredDepositRule;
-  capCheck: "passed" | "no_cap" | "not_checked_mny7_unset";
+  capCheck: "passed" | "no_cap" | "not_checked_mny7_unset" | "over_cap_acknowledged";
   settingsVersion: string;
   createdAt: string;
   installments: Record<InstallmentKind, InstallmentRow>;
@@ -146,6 +147,7 @@ export async function createSchedule(
   input: ScheduleInput,
   meta: { key: string; requestSha256: string },
   settings: PaymentSettings,
+  body: unknown = undefined,
 ): Promise<{ schedule: ScheduleRow; replayed: boolean }> {
   const { a } = await lockedAgreement(c, agreementId);
   await lockPayments(c, a.id);
@@ -160,43 +162,62 @@ export async function createSchedule(
     }
     throw new HttpError(409, "key_reused", "This key was already used for a different request.");
   }
-  if (a.state !== "executed") throw new HttpError(409, "not_executed", "Only an executed agreement takes an installment schedule.");
-
   // The contract is the agreement's contract version (the accepted change when there is one), read from the database.
   const bound = (await c.query<{ version_id: string; total: string | null }>(
     "select agreement_contract_version(app_company_id(), $1) as version_id, contract_total_cents(app_company_id(), $1)::text as total",
     [a.id],
   )).rows[0]!;
-  // An approved version may have an unknown total (it was approved with an acknowledgement): there is no contract amount to schedule yet.
+  // No accepted contract version means the agreement was never executed: there is no contract amount to schedule. Nothing to acknowledge; say what to add (exception 3).
+  if (bound.version_id === null) throw new HttpError(409, "not_executed", `This agreement is ${a.state} and has no accepted contract yet, so there is nothing to schedule: execute the agreement first.`);
+  // An approved version may have an unknown total (it was approved with an acknowledgement): there is no contract amount to schedule yet. Nothing to acknowledge: say what to add.
   if (bound.total === null) throw new HttpError(409, "contract_total_unknown", CONTRACT_TOTAL_UNKNOWN);
   const contract = BigInt(bound.total);
   const checked = checkSchedule({ contract, amounts: input.amounts, rule: settings.depositRule });
-  if (!checked.ok) {
-    if (checked.reason === "not_positive") throw new HttpError(400, "invalid", "Each installment is more than $0.00.");
-    if (checked.reason === "sum_mismatch") {
-      const sum = input.amounts.deposit + input.amounts.progress + input.amounts.final;
-      throw new HttpError(400, "sum_mismatch", `The installments add up to ${formatDocumentBalance(sum)}; the contract is ${formatDocumentBalance(contract)}. They must add up to the contract to the cent.`);
-    }
-    const cap = depositCap(contract, settings.depositRule);
-    const capText = cap.known && cap.value !== "no_cap" ? ` of ${formatDocumentBalance(cap.value)}` : "";
-    throw new HttpError(409, "deposit_over_cap", `The deposit is more than the cap${capText} (the lesser of the percent and the dollar cap).`);
+  if (!checked.ok && checked.reason === "not_positive") throw new HttpError(400, "invalid", "Each installment is more than $0.00.");
+  if (!checked.ok && checked.reason === "sum_mismatch") {
+    const sum = input.amounts.deposit + input.amounts.progress + input.amounts.final;
+    throw new HttpError(400, "sum_mismatch", `The installments add up to ${formatDocumentBalance(sum)}; the contract is ${formatDocumentBalance(contract)}. They must add up to the contract to the cent.`);
   }
 
+  // Gates 2 (Carson, 2026-12-16): the agreement not being executed, a deposit past the cap and a schedule that replaces an invoiced one each warn; the press lets the schedule through.
+  const warnings: Warning[] = [];
+  if (a.state !== "executed") {
+    warnings.push({
+      key: "payment.schedule_not_executed",
+      text: `An installment schedule goes on an executed agreement, and this agreement is ${a.state}. Acknowledge to enter the schedule anyway.`,
+      values: { state: a.state },
+    });
+  }
+  const overCap = !checked.ok;
+  if (overCap) {
+    const cap = depositCap(contract, settings.depositRule);
+    const capCents = cap.known && cap.value !== "no_cap" ? cap.value : null;
+    warnings.push({
+      key: "payment.deposit_over_cap",
+      text: `The deposit of ${formatDocumentBalance(input.amounts.deposit)} is more than the cap${capCents === null ? "" : ` of ${formatDocumentBalance(capCents)}`} (the lesser of the percent and the dollar cap). Acknowledge to enter it anyway.`,
+      values: { installment: "deposit", amountCents: input.amounts.deposit.toString(), capCents: capCents === null ? "unknown" : capCents.toString() },
+    });
+  }
   const current = await currentSchedule(c, a.id);
   if (current) {
     // Invoices are per agreement: after a change's schedule n+1 they still sit on an earlier schedule (A9 review B1).
-    const inv = await c.query("select 1 from payment_document where kind = 'invoice' and agreement_id = $1 limit 1", [a.id]);
+    const inv = await c.query<{ id: string }>("select id from payment_document where kind = 'invoice' and agreement_id = $1 order by created_at, id limit 1", [a.id]);
     if (inv.rowCount && bound.version_id === current.versionId) {
-      throw new HttpError(409, "schedule_invoiced", "The agreement has an invoice, so its schedule is not replaced.");
+      warnings.push({
+        key: "payment.schedule_replaces_invoiced",
+        text: "The agreement has an invoice, so its schedule is not replaced. Acknowledge to enter a new schedule that replaces it. The invoices stay as they were issued.",
+        values: { scheduleNumber: current.number, invoiceId: inv.rows[0]!.id },
+      });
     }
   }
+  if (warnings.length) await requireAcknowledged(c, { table: "agreement", id: a.id, projectId: a.project_id }, warnings, body);
 
   const ins = await c.query<{ id: string }>(
     `insert into payment_schedule (company_id, project_id, agreement_id, version_id, schedule_number, supersedes_id, contract_cents,
                                    deposit_rule, cap_check, settings_version, idempotency_key, request_sha256, created_by, created_xact)
      values (app_company_id(), $1, $2, $3, $4, $5, $6::bigint, $7::jsonb, $8, $9, $10, $11, app_user_id(), 0)
      returning id`,
-    [a.project_id, a.id, bound.version_id, (current?.number ?? 0) + 1, current?.id ?? null, contract.toString(), JSON.stringify(storedRule(settings.depositRule)), checked.capCheck, settings.version, meta.key, meta.requestSha256],
+    [a.project_id, a.id, bound.version_id, (current?.number ?? 0) + 1, current?.id ?? null, contract.toString(), JSON.stringify(storedRule(settings.depositRule)), checked.ok ? checked.capCheck : "over_cap_acknowledged", settings.version, meta.key, meta.requestSha256],
   );
   const scheduleId = ins.rows[0]!.id;
   for (const k of INSTALLMENT_KINDS) {

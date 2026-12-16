@@ -174,15 +174,14 @@ export interface SectionEdit {
 
 /** PG-SEC, Edit a section: one PATCH of what changed (the pitch with its reason when it corrects one), then the area. */
 export async function editSection(f: Fetch, projectId: string, v: SectionEdit, k: Ticket): Promise<Done> {
-  if (v.pitch && v.pitch.reason !== undefined && v.pitch.reason !== null && !clean(v.pitch.reason)) return refuse(t("Say why the measured value changes."));
   const patch: Record<string, unknown> = {
     ...(v.name === undefined ? {} : { name: clean(v.name) }),
-    ...(v.pitch ? { ...pitchFields(v.pitch.value, v.pitch.label), ...(v.pitch.reason ? { reason: clean(v.pitch.reason) } : {}) } : {}),
+    ...(v.pitch ? { ...pitchFields(v.pitch.value, v.pitch.label), ...(clean(v.pitch.reason) ? { reason: clean(v.pitch.reason) } : {}) } : {}),
     ...(v.stories === undefined ? {} : { stories: v.stories }), ...(v.layers === undefined ? {} : { layers: v.layers }), ...(v.system === undefined ? {} : { system: v.system }),
     ...(v.eave === undefined ? {} : { eaveOverhangIn: v.eave }),
   };
   const list: Array<[string, () => Promise<Done>]> = [];
-  if (Object.keys(patch).length) list.push(["patch", () => send(f, "PATCH", `/api/sections/${v.section.id}`, { revision: v.section.revision, ...patch })]);
+  if (Object.keys(patch).length) list.push(["patch", () => send(f, "PATCH", `/api/sections/${v.section.id}`, withAck({ revision: v.section.revision, ...patch }, k))]);
   if (v.area) list.push(["area", () => postArea(f, projectId, v.section.id, v.area!, keyOf(k, "area"), k)]);
   if (!list.length) return { ok: true, body: null };
   return steps(k, list);
@@ -200,16 +199,14 @@ export async function retractArea(f: Fetch, projectId: string, sectionId: string
   return steps(k, [["area", () => send(f, "POST", `/api/projects/${projectId}/measurements`, withAck({ key: keyOf(k, "area"), kind: v.kind, sectionId, method: v.method, source: v.source, ...(v.includesWaste && v.method === "typed_report_total" ? { includesWaste: true } : {}), retract: true, supersedes: v.supersedes, ...(clean(v.reason) ? { reason: clean(v.reason) } : {}) }, k))]]);
 }
 
-/** PG-COR, pitch: a new pitch for the section (a PATCH with the reason, which the section's history keeps). The reason is required. */
-export async function correctPitch(f: Fetch, sectionId: string, v: { revision: number; pitch: PitchIn; label: Label; reason: string }): Promise<Done> {
-  if (!clean(v.reason)) return refuse(t("Say why it changes."));
-  return send(f, "PATCH", `/api/sections/${sectionId}`, { revision: v.revision, ...pitchFields(v.pitch, v.label), reason: clean(v.reason) });
+/** PG-COR, pitch: a new pitch for the section (a PATCH with the reason, which the section's history keeps). A reason is asked for; without one the server warns and Acknowledge records that none was given. */
+export async function correctPitch(f: Fetch, sectionId: string, v: { revision: number; pitch: PitchIn; label: Label; reason: string }, k: Ticket = newTicket()): Promise<Done> {
+  return send(f, "PATCH", `/api/sections/${sectionId}`, withAck({ revision: v.revision, ...pitchFields(v.pitch, v.label), ...(clean(v.reason) ? { reason: clean(v.reason) } : {}) }, k));
 }
 
-/** PG-RET, pitch: clear the pitch (it reads unknown after). The reason is required. */
-export async function retractPitch(f: Fetch, sectionId: string, v: { revision: number; reason: string }): Promise<Done> {
-  if (!clean(v.reason)) return refuse(t("Say why it is retracted."));
-  return send(f, "PATCH", `/api/sections/${sectionId}`, { revision: v.revision, pitch: null, reason: clean(v.reason) });
+/** PG-RET, pitch: clear the pitch (it reads unknown after). A reason is asked for; without one the server warns and Acknowledge records that none was given. */
+export async function retractPitch(f: Fetch, sectionId: string, v: { revision: number; reason: string }, k: Ticket = newTicket()): Promise<Done> {
+  return send(f, "PATCH", `/api/sections/${sectionId}`, withAck({ revision: v.revision, pitch: null, ...(clean(v.reason) ? { reason: clean(v.reason) } : {}) }, k));
 }
 
 // ---------- scope ----------

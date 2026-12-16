@@ -100,7 +100,8 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
   const [pressed, setPressed] = useState<Record<string, string>>({});
   const pressedRef = useRef(pressed);
   pressedRef.current = pressed;
-  const [refused, setRefused] = useState<{ warnings: WarningView[]; plan: Extract<Plan, { ok: true }> } | null>(null);
+  // A delivery step (approve, hand off) the server asked to acknowledge first is held as `step` instead of a plan (gates 2: sending).
+  const [refused, setRefused] = useState<{ warnings: WarningView[]; plan: Extract<Plan, { ok: true }> | null; step?: { id: string; what: "approve" | "handoff" } } | null>(null);
   const refusedRef = useRef(refused);
   refusedRef.current = refused;
   const rowBusy = useRef(false);
@@ -131,10 +132,10 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
     requeueKeys.current = {};
   }, [jobId]);
 
-  /** The request with the fingerprints the person acknowledged (prepare, execute and the override take them; nothing else does). */
+  /** The request with the fingerprints the person acknowledged (prepare, a signature, execute and the override take them; nothing else does). */
   const carrying = useCallback((plan: Extract<Plan, { ok: true }>): Extract<Plan, { ok: true }> => {
     const prints = Object.keys(pressedRef.current);
-    return plan.request && prints.length && (plan.kind === "p50" || plan.kind === "p55" || plan.kind === "ovr") ? { ...plan, request: { ...plan.request, body: withAcknowledged(plan.request.body, prints) } } : plan;
+    return plan.request && prints.length && (plan.kind === "p50" || plan.kind === "p51" || plan.kind === "p55" || plan.kind === "ovr") ? { ...plan, request: { ...plan.request, body: withAcknowledged(plan.request.body, prints) } } : plan;
   }, []);
 
   const finish = useCallback(
@@ -224,20 +225,27 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
   );
   /** A step of one delivery (approve, hand off, mark sent): one at a time, and the page reads again after it. */
   const step = useCallback(
-    (id: string, what: "approve" | "handoff" | "sent") => {
+    (id: string, what: "approve" | "handoff" | "sent", acknowledged: readonly string[] = []) => {
       const d = dataRef.current;
       const row = typeof d.deliveries === "string" ? undefined : d.deliveries.deliveries.find((x) => x.id === id);
       if (rowBusy.current || !row) return;
       rowBusy.current = true;
-      const run: Promise<HandoffOutcome> = what === "approve" ? runApprove((...x) => fetch(...x), id) : what === "sent" ? runMarkSent((...x) => fetch(...x), row) : runHandoff((...x) => fetch(...x), id);
+      const run: Promise<HandoffOutcome> = what === "approve" ? runApprove((...x) => fetch(...x), id, acknowledged) : what === "sent" ? runMarkSent((...x) => fetch(...x), row) : runHandoff((...x) => fetch(...x), id, acknowledged);
+      let asked = false;
       void run
         .then((o) => {
+          if (o.warnings && what !== "sent") {
+            // The server asks to acknowledge first (nothing was written): the warnings show with Acknowledge, and the same step goes again.
+            asked = true;
+            return setRefused({ warnings: o.warnings, plan: null, step: { id, what } });
+          }
           if (o.shown) setShown((cur) => ({ ...cur, [id]: { message: o.shown!.message, uri: o.shown!.uri, copied: false } }));
           say(o.done ? o.notice : (o.msg ?? ""));
           if (o.done || o.reload) reload();
         })
         .finally(() => {
           rowBusy.current = false;
+          if (asked) return;
           refusedRef.current = null;
           setRefused(null);
         });
@@ -254,7 +262,8 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
       setPressed(next);
       const r = refusedRef.current;
       if (!r || rowBusy.current || r.warnings.some((w) => !w.acknowledged && !next[w.fingerprint])) return;
-      const again = carrying(r.plan);
+      if (r.step) return step(r.step.id, r.step.what, Object.keys(next));
+      const again = carrying(r.plan!);
       rowBusy.current = true;
       setUi((u) => ({ ...u, busy: true }));
       void runSheet((...x) => fetch(...x), again)
@@ -273,7 +282,7 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
         })
         .finally(() => (rowBusy.current = false));
     },
-    [carrying, finish, reload, say],
+    [carrying, finish, reload, say, step],
   );
 
   const act: Actions = useMemo(

@@ -273,7 +273,7 @@ export async function deadlineClockRows(c: pg.PoolClient): Promise<DeadlineClock
        join agreement a on a.company_id = k.company_id and a.id = k.agreement_id
        join project p on p.company_id = a.company_id and p.id = a.project_id
        join company co on co.id = a.company_id
-      where p.deleted_at is null and (k.kind = 'refund' or a.state <> 'voided')
+      where p.deleted_at is null and not p.sample and (k.kind = 'refund' or a.state <> 'voided')
       order by k.due_at nulls last, k.id`,
   );
   return rows;

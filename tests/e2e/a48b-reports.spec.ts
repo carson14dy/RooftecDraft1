@@ -210,15 +210,16 @@ test("the Owner opens Reports and reads the seeded job's dates, receivables, age
     await expect(main(page).locator(".pg-hd .pg-hdt > p")).toBeHidden();
     await noSample(page);
 
-    // Receivables: the job's unpaid deposit, no total row while the switch is off, and the off line.
+    // Receivables: the job's unpaid deposit and the company total row. Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"):
+    // the Owner always sees company totals; the switch governs the other roles.
     await tab(page, "Receivables by job").click();
     await expect(page).toHaveURL(/#receivables$/);
     const rec = main(page).locator('[data-s="receivables"]');
     const row = rec.locator("> .pg-tw tbody tr", { hasText: jobNumber });
     await expect(row).toContainText("$3,000.00");
     await expect(row.getByRole("link", { name: jobNumber })).toHaveAttribute("href", `/projects/${projectId}/payments`);
-    await expect(rec.locator("> .pg-tw tfoot")).toHaveCount(0);
-    await expect(rec).toContainText("Company totals are off for your role.");
+    await expect(rec.locator("> .pg-tw tfoot")).toHaveCount(1);
+    await expect(rec).not.toContainText("Company totals are off for your role.");
     // The columns with no source are not drawn; only the job and Outstanding are.
     await expect(rec.locator("> .pg-tw thead th:visible")).toHaveText(["Job", "Outstanding"]);
     // Unpaid invoices by age: counts, one total row of counts, no dollars.
@@ -293,11 +294,10 @@ test("the Owner opens Reports and reads the seeded job's dates, receivables, age
     await page.keyboard.press("Escape");
     await noSample(page);
 
-    // Exports with the switch off: the CPA export says totals are off, and nothing downloads.
+    // Exports: the Owner's CPA export never says totals are off (gates 3); the download itself is the next test's.
     await tab(page, "Exports").click();
     await expect(main(page).locator('[data-s="exports"] .pg-exl > li:visible')).toHaveCount(2);
-    await main(page).getByRole("button", { name: "Export CSV", exact: true }).first().click();
-    await expect(main(page).getByRole("alert").filter({ hasText: "Company totals are off for your role." })).toBeVisible();
+    await expect(main(page).getByRole("alert").filter({ hasText: "Company totals are off for your role." })).toHaveCount(0);
     await noSample(page);
     // Door counts have no source: no Canvass tab, and the address #canvass lands on the dates.
     await expect(tab(page, "Canvass")).toHaveCount(0);

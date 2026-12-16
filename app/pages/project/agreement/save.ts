@@ -526,8 +526,8 @@ export interface HandoffOutcome extends Outcome {
  * Hand a queued delivery off (POST /api/deliveries/:id/handoff): the server re-checks the facts and either suppresses it, with its reason, or hands it over and returns the composed
  * message and the sms: or mailto: address once. A lost or unreadable reply says so and the page reads again (a hand-off carries no key: it is a step of one row's state).
  */
-export async function runHandoff(f: Fetch, id: string): Promise<HandoffOutcome> {
-  const r = await call(f, "POST", `/api/deliveries/${encodeURIComponent(id)}/handoff`, {});
+export async function runHandoff(f: Fetch, id: string, acknowledge: readonly string[] = []): Promise<HandoffOutcome> {
+  const r = await call(f, "POST", `/api/deliveries/${encodeURIComponent(id)}/handoff`, acknowledge.length ? { acknowledge } : {});
   if (r.status === 0 || r.body?.unreadable) return { done: false, notice: "", msg: t("The connection dropped, so the hand-over may or may not have moved. The page reads again to show where it stands."), reload: true };
   if (r.status < 200 || r.status >= 300) return { ...refusal(r), reload: true };
   if (r.body?.status === "suppressed") return { done: false, notice: "", msg: tp("Not handed off: {1}.", suppressWhy(r.body?.reason)), reload: true };
@@ -537,8 +537,8 @@ export async function runHandoff(f: Fetch, id: string): Promise<HandoffOutcome> 
 }
 
 /** Approve a draft delivery (a reminder is reviewed first, then approved). */
-export async function runApprove(f: Fetch, id: string): Promise<Outcome> {
-  const r = await call(f, "POST", `/api/deliveries/${encodeURIComponent(id)}/approve`, {});
+export async function runApprove(f: Fetch, id: string, acknowledge: readonly string[] = []): Promise<Outcome> {
+  const r = await call(f, "POST", `/api/deliveries/${encodeURIComponent(id)}/approve`, acknowledge.length ? { acknowledge } : {});
   if (r.status === 0 || r.body?.unreadable) return { done: false, notice: "", msg: t("The connection dropped, so the approval may or may not have been saved. The page reads again to show where it stands."), reload: true };
   if (r.status < 200 || r.status >= 300) return { ...refusal(r), reload: true };
   return { done: true, notice: t("Approved. Hand it off when you are ready."), reload: true };

@@ -99,7 +99,7 @@ describe.skipIf(!hasDatabase)("canvass results, Do not knock reasons and roles (
     // The Project manager has no licence on file: a knock is refused, in the route.
     const refused = await w.request(pm, "POST", `/api/canvass/buildings/${b}/events`, status("come_back"));
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toBe("peddler_licence_required");
+    expect(refused.body.error).toBe("acknowledge_required");
     const ok = await w.request(w.estimatorA, "POST", `/api/canvass/buildings/${b}/events`, status("come_back"));
     expect(ok.status).toBe(201);
     expect(ok.body.canvass).toMatchObject({ status: "come_back", statusWords: "Come back", dnkReason: null });

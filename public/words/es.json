@@ -5920,6 +5920,7 @@
  "app.canvass-reason-sign-posted": "Motivo: Letrero puesto.",
  "app.canvass-reason-asked-not-to-return": "Motivo: Pidió que no volvamos.",
  "app.canvass-reason-reason-not-recorded": "Motivo: motivo no registrado.",
+ "app.canvass-warning-peddler-license-missing": "Un resultado de puerta necesita primero su licencia de vendedor ambulante registrada. El dueño o un administrador la registra en Puerta a puerta.",
  "app.homeowner": "propietario",
  "app.insurance-company": "aseguradora",
  "app.mortgage-company": "compañía hipotecaria",
@@ -8226,6 +8227,7 @@
  "app.area-sources-unreachable": "No se pudo comunicar con el servidor. Inténtelo de nuevo.",
  "app.cancellation-windows": "Plazos de cancelación",
  "app.a-lawyer-has-not-approved-the-spanish-wording-yet-this-paper-is-a-practice-copy-in-spanish": "Un abogado aún no ha aprobado la redacción en español. Este documento es una copia de práctica en español; al ejecutarlo se registra tal como está.",
+ "app.the-agreement-was-not-delivered-to-this-signer-confirmed-as-sent-before-the-stated-signing": "El acuerdo no se entregó a este firmante (confirmado como enviado) antes de la hora de firma indicada. Reconozca para registrar la firma de todos modos.",
  "app.a-signer-s-acknowledgment-of-the-notice-of-cancellation-is-not-recorded-s24": "No consta el acuse de recibo del aviso de cancelación de un firmante (S24).",
  "app.cancellation-windows-open-the-state-window-is-not-set-federal-rule-until-x": "Ventanas de cancelación abiertas: la ventana estatal no está definida; regla federal hasta {1}",
  "app.federal-rule-ftc-cooling-off-rule-16-cfr-429-the-customer-may-cancel-until-midnight-of-the": "Regla federal (Regla de Enfriamiento de la FTC, 16 CFR 429): el cliente puede cancelar hasta la medianoche del tercer día hábil después de firmar.",
@@ -8289,5 +8291,7 @@
  "app.for-example-x": "Por ejemplo, {1}",
  "app.no-signed-form-is-on-file-for-this-change-order-you-can-still-apply-it-you-will-be-asked-t": "No hay un formulario firmado en el expediente de esta orden de cambio. Aun así puede aplicarla: se le pedirá que confirme que no había ninguno.",
  "app.acknowledge-and-apply": "Confirmar y aplicar",
- "app.leave-the-preview-and-do-this": "Salir de la vista previa y hacer esto"
+ "app.leave-the-preview-and-do-this": "Salir de la vista previa y hacer esto",
+ "app.replace-the-active-product": "¿Reemplazar el producto activo?",
+ "app.close-replace-the-active-product": "Cerrar reemplazar el producto activo"
 }

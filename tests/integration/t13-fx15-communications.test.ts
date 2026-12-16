@@ -89,7 +89,15 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
     it("FX15-a2: the version is superseded by v2", async () => {
       const q = await queuedSms();
       await prepared(w, w.ownerA, q.projectId, { pricing: CASH });
-      await expectSuppressed(q.delivery.id, expected("FX15-a2").suppressed as string);
+      // Gates 2 (Carson, 2026-12-16, in the change note): a version superseded after queueing warns at the handoff with Acknowledge instead of being suppressed
+      // ("superseded", FX15-a2 before). Nothing is written until the press; then it goes, with its link.
+      const early = await handoff(q.delivery.id);
+      expect([early.status, early.body.error], JSON.stringify(early.body)).toEqual([409, "acknowledge_required"]);
+      expect(early.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.superseded_version"]);
+      expect((await w.pool.query("select status from delivery where id = $1", [q.delivery.id])).rows[0].status).toBe("queued");
+      expect(await linksFor(q.delivery.id)).toBe(0);
+      const go = await w.request(w.ownerA, "POST", `/api/deliveries/${q.delivery.id}/handoff`, { acknowledge: early.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect([go.status, go.body.status], JSON.stringify(go.body)).toEqual([200, "handed"]);
     });
 
     it("FX15-a3: the customer's decline is recorded", async () => {
@@ -283,7 +291,7 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       expect(o2.body.version).toEqual({ id: q.versionId, state: "approved" });
     });
 
-    it("an in-person quote not yet handed over when another version of the project is accepted is refused, before anything leaves (CG3)", async () => {
+    it("an in-person quote not yet handed over when another version of the project is accepted warns (gates 2), and goes once acknowledged (CG3)", async () => {
       const q = await approvedProject(w, false);
       const [d] = await queue(w, { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
       const option2 = await newOption(w, w.ownerA, q.projectId, "Synthetic option 2");
@@ -292,8 +300,13 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       expect((await accept(w, w.ownerA, other.version.id)).status).toBe(200);
       const h = await handoff(d!.id);
       expect(h.status, JSON.stringify(h.body)).toBe(409);
-      expect(h.body.error).toBe("version_accepted");
+      expect(h.body.error).toBe("acknowledge_required");
+      expect(h.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.another_version_accepted"]);
       expect((await w.pool.query("select status from delivery where id = $1", [d!.id])).rows[0].status).toBe("queued");
+      expect((await w.pool.query("select state, issued_delivery_id from estimate_version where id = $1", [q.versionId])).rows[0]).toEqual({ state: "approved", issued_delivery_id: null });
+      // Acknowledged, it is handed over in person; the version stays approved (it is never issued beside an accepted one).
+      const ok = await w.request(w.ownerA, "POST", `/api/deliveries/${d!.id}/handoff`, { acknowledge: h.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect([ok.status, ok.body.status], JSON.stringify(ok.body)).toEqual([200, "sent"]);
       expect((await w.pool.query("select state, issued_delivery_id from estimate_version where id = $1", [q.versionId])).rows[0]).toEqual({ state: "approved", issued_delivery_id: null });
     });
   });
@@ -313,7 +326,7 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
     }
     const deliveriesOf = async (versionId: string) => (await w.pool.query("select count(*)::int as n from delivery where version_id = $1", [versionId])).rows[0].n as number;
 
-    it("queueing another version's quote or agreement answers 409 version_accepted and writes no row; the accepted version's own quote still goes", async () => {
+    it("queueing another version's quote or agreement answers 409 acknowledge_required and writes no row; acknowledged, it queues; the accepted version's own quote needs none", async () => {
       const q = await approvedProject(w, false);
       await erecordsConsent(w, q.owner, q.projectId, "sms");
       const agreement = await prepareAgreement(w, q.versionId, [{ projectContactId: q.owner.projectContactId }]);
@@ -322,23 +335,33 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
         { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }], linkExpiresOn: await localDay(w, 3) },
         { purpose: "agreement", versionId: q.versionId, agreementId: agreement.id, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] },
       ]) {
-        const r = await w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: key("d"), mode: "manual", ...body });
-        expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "version_accepted"]);
+        // The same facts are asked once: the quote's press is on the version, so the agreement that follows needs none.
+        const k = key("d");
+        const r = await w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: k, mode: "manual", ...body });
+        if (body.purpose === "agreement") {
+          expect(r.status, JSON.stringify(r.body)).toBe(201);
+          continue;
+        }
+        expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "acknowledge_required"]);
+        expect(r.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.another_version_accepted"]);
+        expect(await deliveriesOf(q.versionId)).toBe(0);
+        const ok = await w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: k, mode: "manual", ...body, acknowledge: r.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+        expect(ok.status, JSON.stringify(ok.body)).toBe(201);
       }
-      expect(await deliveriesOf(q.versionId)).toBe(0);
+      expect(await deliveriesOf(q.versionId)).toBe(2);
       const [own] = await queue(w, { purpose: "quote", versionId: acceptedId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
       const h = await handoff(own!.id);
       expect([h.status, h.body.status], JSON.stringify(h.body)).toEqual([200, "sent"]);
     });
 
-    it("handing off another version's queued SMS answers 409 and leaves it queued with no link; the database refuses a raw insert, handoff and send", async () => {
+    it("handing off another version's queued SMS answers 409 acknowledge_required and leaves it queued with no link; the database refuses a raw insert, handoff and send without the press", async () => {
       const q = await approvedProject(w, false);
       await erecordsConsent(w, q.owner, q.projectId, "sms");
       const [sms] = await queue(w, { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }], linkExpiresOn: null });
       const [paper] = await queue(w, { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
       await acceptAnother(q.projectId);
       const h = await handoff(sms!.id);
-      expect([h.status, h.body.error], JSON.stringify(h.body)).toEqual([409, "version_accepted"]);
+      expect([h.status, h.body.error], JSON.stringify(h.body)).toEqual([409, "acknowledge_required"]);
       expect(h.body.uri).toBeUndefined();
       expect((await w.pool.query("select status from delivery where id = $1", [sms!.id])).rows[0].status).toBe("queued");
       expect(await linksFor(sms!.id)).toBe(0);
@@ -459,7 +482,7 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
   });
 
   describe("FX15-c: a simulated message is labelled and satisfies no gate", () => {
-    it("FX15-c1, c2: labelled, no link or URI, never issues the version; the next manual signature answers not_delivered", async () => {
+    it("FX15-c1, c2: labelled, no link or URI, never issues the version; the next manual signature still asks for an acknowledgement of not_delivered", async () => {
       const p = await approvedProject(w, false);
       const agreement = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
       await erecordsConsent(w, p.owner, p.projectId, "sms");
@@ -481,8 +504,11 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       expect(await linksFor(d!.id)).toBe(0);
       expect((await versionOf(p.versionId)).state).toBe("approved");
       const sig = await recordSignature(w, agreement, p.owner);
+      // Legal 1 part 3 (Carson, 2026-12-16): the missing delivery is a warning to acknowledge, no longer a refusal; the simulated message still satisfies no gate.
       expect(sig.status).toBe(409);
-      expect(sig.body.codes).toEqual(expected("FX15-c2").codes);
+      expect(sig.body.error).toBe("acknowledge_required");
+      // FX15-c2's golden codes stay as they are (the domain check still answers them); the route words each as its warning key.
+      expect(sig.body.warnings.map((x: { key: string }) => x.key)).toEqual((expected("FX15-c2").codes as string[]).map((c) => `legal.signature.${c}`));
     });
 
     it("FX15-c3: a simulated signature never executes: the route answers simulated_only and a raw execute 42501", async () => {
@@ -529,9 +555,12 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
         linkExpiresOn: await localDay(w, 5),
       });
       expect(r!.status).toBe(expected("FX15-d1").initialStatus);
+      // Gates 2: the old not_reviewed stop is a warning; Acknowledge reviews and hands off in one step. Nothing is written until then.
       const early = await handoff(r!.id);
       expect(early.status).toBe(409);
-      expect(early.body.error).toBe((expected("FX15-d2").integration as { code: string }).code);
+      expect(early.body.error).toBe("acknowledge_required");
+      expect(early.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.draft_not_reviewed"]);
+      expect((await w.pool.query("select status from delivery where id = $1", [r!.id])).rows[0].status).toBe("draft");
       expect((await w.request(w.estimatorA, "POST", `/api/deliveries/${r!.id}/approve`, {})).status).toBe(403);
       expect((await w.request(w.estimatorA, "POST", "/api/deliveries", { idempotencyKey: key("d"), purpose: "reminder", versionId: q.versionId, agreementId: q.agreement.id, mode: "manual", recipients: [] })).status).toBe(403);
       const approve = await w.request(w.ownerA, "POST", `/api/deliveries/${r!.id}/approve`, {});

@@ -31,7 +31,7 @@ describe.skipIf(!hasDatabase)("canvassing (MX4)", () => {
     const b = await building(w, 43.501, -96.701);
     const before = await w.request(w.estimatorA, "POST", `/api/canvass/buildings/${b}/events`, status("interested"));
     expect(before.status).toBe(409);
-    expect(before.body.error).toBe("peddler_licence_required");
+    expect(before.body.error).toBe("acknowledge_required");
     // An Estimator cannot record a licence; the Owner/Admin can.
     expect((await w.request(w.estimatorA, "POST", "/api/canvass/licences", { membershipId: w.estimatorA.membershipId, licenceNumber: "PL-2026-001" })).status).toBe(403);
     const lic = await w.request(w.ownerA, "POST", "/api/canvass/licences", { membershipId: w.estimatorA.membershipId, licenceNumber: "PL-2026-001", expiresOn: "2099-12-31" });
@@ -41,7 +41,7 @@ describe.skipIf(!hasDatabase)("canvassing (MX4)", () => {
     expect(after.body.canvass).toMatchObject({ status: "interested", statusWords: "Interested" });
     // An expired licence counts as none.
     await w.request(w.ownerA, "POST", "/api/canvass/licences", { membershipId: w.estimatorA.membershipId, licenceNumber: "PL-2020-009", expiresOn: "2020-12-31" });
-    expect((await w.request(w.estimatorA, "POST", `/api/canvass/buildings/${b}/events`, status("no_answer"))).body.error).toBe("peddler_licence_required");
+    expect((await w.request(w.estimatorA, "POST", `/api/canvass/buildings/${b}/events`, status("no_answer"))).body.error).toBe("acknowledge_required");
     await w.request(w.ownerA, "POST", "/api/canvass/licences", { membershipId: w.estimatorA.membershipId, licenceNumber: "PL-2026-001", expiresOn: null });
   });
 

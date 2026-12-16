@@ -27,7 +27,8 @@ export function revenueValues(
   m: PopupManager,
   i: { viewer: Viewer; state: RevenueState; onState: (patch: Partial<RevenueState>) => void; act: PeopleActions },
 ): Bag {
-  const rows = i.viewer.revenueSwitches ?? [];
+  // The Owner's own totals are always on (Carson, 2026-12-16), so his row has no switch to show.
+  const rows = (i.viewer.revenueSwitches ?? []).filter((r) => r.role !== "owner_admin");
   const open = m.state.open === "P-118";
   const role = i.state.role;
   const fail = (r: { ok: boolean; message?: string }) => {

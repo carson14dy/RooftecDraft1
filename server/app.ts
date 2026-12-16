@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { open, unlink } from "node:fs/promises";
 
 import { DEV_LEGAL_SEED } from "@rooftec/domain";
 import { createRequestHandler } from "@react-router/express";
@@ -9,8 +10,10 @@ import { RouterContextProvider } from "react-router";
 import { CREW_RETURN_COOKIE, crewDocumentRedirect } from "../app/lib/launch";
 import { viewerSource } from "../app/lib/viewer";
 
-import { authOptionsFromEnv, createAuth, INVITE_TTL_MS, inviteUser } from "./auth";
+import { type BundleChoice, type BundleResult, recordBundleExport, writeBundle } from "./bundle-export";
+import { authOptionsFromEnv, createAuth, INVITE_TTL_MS, inviteUser, resolveActor } from "./auth";
 import { type BackupOutcome, holdSnapshot, markDurable, startBackupRun } from "./backups";
+import { type BlobStore, blobStoreFromEnv } from "./blob";
 import { createPool, getOwnerPool } from "./db";
 import { ownerReadsAllCompanies } from "./owner-reach";
 import { loginSecretFromEnv, parseDatabaseUrl } from "./db-logins";
@@ -240,6 +243,68 @@ export async function sampleJobCommand(
   try {
     const cookie = signedSessionCookie(ctx.authCookies.sessionToken.name, session.token, ctx.secret);
     return await withRequester(rt.router, cookie, (request): Promise<AddOutcome | RemoveOutcome> => (input.action === "add" ? addSampleJob(request, { ...(input.sourceDir ? { sourceDir: input.sourceDir } : {}), ownerPool: owner }) : removeSampleJob(request)));
+  } finally {
+    await ctx.internalAdapter.deleteSession(session.token).catch(() => undefined);
+  }
+}
+
+/**
+ * The project bundle as a file (cli export-bundle, docs/briefs/sample7-export-bundle.md). Like sampleJobCommand: the person is found by email and must be
+ * an Owner/Admin, a short-lived session is made for them, the real Actor comes from that session's signed cookie, and the session is deleted afterwards
+ * (even on a failure). The bundle is the same one the route streams, written to `out`. `deps` is for tests: their runtime and blob store.
+ */
+export async function exportBundleCommand(
+  input: { email: string; out: string; sampleOnly?: boolean; projects?: string[] },
+  deps: { owner?: pg.Pool; runtime?: Runtime; blobs?: BlobStore } = {},
+): Promise<BundleResult & { path: string }> {
+  const owner = deps.owner ?? livePool();
+  let rt = deps.runtime ?? null;
+  if (!rt) {
+    await migrate(owner);
+    await ensureApi();
+    rt = runtime;
+  }
+  if (!rt) throw new Error("The server's runtime is not ready.");
+  const ctx = await rt.auth.$context;
+  const found = await ctx.internalAdapter.findUserByEmail(input.email.trim().toLowerCase());
+  if (!found?.user) throw new Error(`No account has the email ${input.email.trim()}.`);
+  const member = await owner.query<{ role: string }>("select role from membership where user_id = $1 and revoked_at is null order by created_at limit 1", [found.user.id]);
+  if (member.rows[0]?.role !== "owner_admin") throw new Error(`${input.email.trim()} is not an Owner or Admin, so no bundle is exported.`);
+  const choice: BundleChoice = input.projects?.length ? { scope: "projects", projectIds: input.projects } : { scope: input.sampleOnly ? "sample" : "all" };
+  const session = await ctx.internalAdapter.createSession(found.user.id);
+  try {
+    const cookie = signedSessionCookie(ctx.authCookies.sessionToken.name, session.token, ctx.secret);
+    const actor = await resolveActor(rt.auth, rt.requests, new Headers({ cookie }));
+    if (!actor || actor.role !== "owner_admin") throw new Error("The session did not resolve to an Owner or Admin.");
+    const cannotWrite = (e: unknown): Error => {
+      const code = (e as NodeJS.ErrnoException | null)?.code;
+      const why = code === "ENOENT" ? "the folder does not exist" : code === "EACCES" || code === "EPERM" ? "it is not allowed to write there" : code === "EISDIR" ? "that is a folder, not a file" : code === "ENOSPC" ? "the disk is full" : e instanceof Error ? e.message : String(e);
+      return new Error(`Cannot write the bundle to ${input.out}: ${why}.`);
+    };
+    // Opened here, and its errors listened for: a bad path or a full disk is a plain message, not an uncaught crash.
+    const handle = await open(input.out, "w").catch((e: unknown) => {
+      throw cannotWrite(e);
+    });
+    let fileError: unknown = null;
+    const file = handle.createWriteStream();
+    file.on("error", (e) => {
+      fileError = e;
+    });
+    let result: BundleResult;
+    try {
+      result = await writeBundle({ db: rt.requests, blobs: deps.blobs ?? blobStoreFromEnv() }, actor, choice, file);
+    } catch (error) {
+      file.destroy();
+      await unlink(input.out).catch(() => undefined);
+      throw fileError ? cannotWrite(fileError) : error;
+    }
+    try {
+      await recordBundleExport(rt.requests, actor, choice, result);
+    } catch (error) {
+      console.error("bundle export audit failed", error);
+      throw new Error(`The bundle was written to ${input.out}, but its audit row could not be saved (${error instanceof Error ? error.message : String(error)}). Treat the export as not recorded.`);
+    }
+    return { ...result, path: input.out };
   } finally {
     await ctx.internalAdapter.deleteSession(session.token).catch(() => undefined);
   }

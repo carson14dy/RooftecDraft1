@@ -38,7 +38,7 @@ type Deps = { db: RequestPool; auth: Auth; blobs: BlobStore; rulesPack: Resolved
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif", "application/pdf": "pdf" };
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-const NEVER = new Set(["token_sha256", "token_hash"]);
+export const NEVER = new Set(["token_sha256", "token_hash"]);
 
 function cellOf(v: unknown): CsvValue {
   if (v === null || v === undefined) return null;

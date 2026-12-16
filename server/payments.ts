@@ -178,9 +178,9 @@ async function receiptOf(c: pg.PoolClient, agreementId: string, paymentEventId: 
 }
 
 /** The fields a schedule body may carry; any other top-level key is refused (the manual-payment decoder does the same). */
-const SCHEDULE_FIELDS = new Set(["idempotencyKey", "deposit", "progress", "final", "dueUpon", "dueOn", "expectedCurrentScheduleId"]);
-const INVOICE_FIELDS = new Set(["idempotencyKey", "installment"]);
-const CREDIT_MEMO_FIELDS = new Set(["idempotencyKey", "amount", "reason"]);
+const SCHEDULE_FIELDS = new Set(["idempotencyKey", "deposit", "progress", "final", "dueUpon", "dueOn", "expectedCurrentScheduleId", "acknowledge"]);
+const INVOICE_FIELDS = new Set(["idempotencyKey", "installment", "acknowledge"]);
+const CREDIT_MEMO_FIELDS = new Set(["idempotencyKey", "amount", "reason", "acknowledge"]);
 const WORK_DAY_FIELDS = new Set(["idempotencyKey", "day", "kind", "correctsId", "note"]);
 const MATERIAL_DAY_FIELDS = new Set(["idempotencyKey", "day", "kind", "correctsId", "note"]);
 
@@ -333,7 +333,7 @@ export function registerPaymentRoutes(
     const expected = expectedScheduleField(b);
     const requestSha256 = sha256Hex(canonicalJson({ agreementId, amounts, dueUpon, dueOn }));
     if (expected !== undefined) await assertScheduleUnchanged(c, agreementId, key, expected);
-    const { schedule, replayed } = await createSchedule(c, agreementId, { amounts, dueUpon, dueOn }, { key, requestSha256 }, settings);
+    const { schedule, replayed } = await createSchedule(c, agreementId, { amounts, dueUpon, dueOn }, { key, requestSha256 }, settings, b);
     const facts = await loadLedger(c, await getAgreement(c, agreementId));
     return { status: replayed ? 200 : 201, body: { schedule: scheduleView(schedule, facts), replayed } };
   }));
@@ -343,12 +343,12 @@ export function registerPaymentRoutes(
     const agreementId = idParam(req);
     const b = obj(req.body);
     const key = idempotency(b);
-    const { idempotencyKey: _key, ...rest } = b;
+    const { idempotencyKey: _key, acknowledge: _ack, ...rest } = b;
     const decodedInput = decoded(() => manualPaymentFromData(rest));
     const input = decodedInput.tender === null ? decodedInput : Object.freeze({ ...decodedInput, tender: documentText(decodedInput.tender, "tender") });
     const rec = await withTenant(db, tenant, async (c) => {
       await assertOccurredOnInRange(c, agreementId, input.occurredOn);
-      return recordManualInbound(c, agreementId, key, input);
+      return recordManualInbound(c, agreementId, key, input, b);
     });
     if (seams.stopAfter === "received") {
       res.status(202).json({ status: "received", inboundId: rec.inboundId });
@@ -436,7 +436,7 @@ export function registerPaymentRoutes(
     const key = idempotency(b);
     const installment = oneOf(b, "installment", INSTALLMENT_KINDS);
     const requestSha256 = sha256Hex(canonicalJson({ agreementId, installment }));
-    const out = await createInvoice(c, agreementId, { installment, key, requestSha256 });
+    const out = await createInvoice(c, agreementId, { installment, key, requestSha256 }, b);
     if (!out.replayed) await noticePayment(c, { kind: "invoice_issued", projectId: (await getAgreement(c, agreementId)).project_id, installment, byUserId: actor.userId, subject: { table: "payment_document", id: out.document.id } });
     return { status: out.replayed ? 200 : 201, body: out };
   }));
@@ -454,7 +454,7 @@ export function registerPaymentRoutes(
       throw new HttpError(400, "invalid", "reason is text of 1 to 200 characters.", { field: "reason" });
     }
     const requestSha256 = sha256Hex(canonicalJson({ invoiceId, amount, reason }));
-    const out = await createCreditMemo(c, invoiceId, { amount, reason, key, requestSha256 });
+    const out = await createCreditMemo(c, invoiceId, { amount, reason, key, requestSha256 }, b);
     return { status: out.replayed ? 200 : 201, body: out };
   }));
 

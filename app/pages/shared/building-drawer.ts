@@ -181,7 +181,8 @@ export function drawerBag(i: DrawerIn): Bag {
         const b = body.statuses.find((s) => s.id === id);
         const index = CANVASS_ORDER.indexOf(id);
         const dnk = b?.locksBuilding === true;
-        const off = i.busy || b === undefined || (current === id ? false : dnk ? false : b.needsLicence && !onFile);
+        // Legal 1 part 3 (a licence-less result warns) and gates 3 ("Not visited" over a result warns): no tile is off for a rule; the server asks to acknowledge.
+        const off = i.busy || b === undefined;
         return {
           id: dnk ? "kit-dnk-b" : `kit-tile-${index}`, label: b?.words ?? id, dot: `kit-dot kit-s${index}`, pressed: current === id ? "true" : "false", popup: dnk ? "dialog" : "false", off,
           go: () => { if (current === id || off) return; if (dnk) i.act.openDnk(); else i.act.record(id); },

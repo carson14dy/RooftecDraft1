@@ -7,7 +7,7 @@ import { type Handler, oneOf } from "./http";
 
 /**
  * Show revenue totals (A16a; plan 1.4, 1.4a, W3). One switch per role, stored on the server, off for every role until the Owner or an
- * Admin turns it on, the Owner's own included: a role with no row in revenue_visibility (migration 045) is off, and Crew are never on.
+ * Admin turns it on, except the Owner's own, which is always on (Carson, 2026-12-16): a role with no row in revenue_visibility (migration 045) is off, and Crew are never on.
  * The Owner and an Admin share the Owner's row. The newest row for a role is its value, read inside the request's tenant transaction, so
  * a change applies at the next action.
  *
@@ -41,7 +41,7 @@ export async function revenueSwitches(c: pg.PoolClient): Promise<RevenueSwitch[]
   );
   return REVENUE_ROLES.map((role) => ({
     role,
-    on: stored.rows.find((r) => r.role === role)?.shown === true,
+    on: role === "owner_admin" || stored.rows.find((r) => r.role === role)?.shown === true,
     who: people.rows.find((r) => r.role === role)?.who ?? "",
   }));
 }
@@ -49,6 +49,8 @@ export async function revenueSwitches(c: pg.PoolClient): Promise<RevenueSwitch[]
 /** Whether company totals are on for this role. Crew never. */
 export async function revenueTotalsOn(c: pg.PoolClient, role: Role): Promise<boolean> {
   if (!(REVENUE_ROLES as readonly string[]).includes(role)) return false;
+  // Carson, 2026-12-16: "Nothing for the owner should be blocked." The Owner (and an Admin, who shares the row) always sees company totals.
+  if (role === "owner_admin") return true;
   const { rows } = await c.query<{ shown: boolean }>("select shown from revenue_visibility where company_id = app_company_id() and role = $1 order by seq desc limit 1", [role]);
   return rows[0]?.shown === true;
 }
@@ -77,7 +79,8 @@ export function registerVisibilityRoutes(api: express.Router, route: Route): voi
     if (on && (req.body as Record<string, unknown>).confirmed !== true) throw new HttpError(400, "confirm_required", "Confirm before turning company totals on for a role.");
     // One change at a time per company and role, so two requests cannot both read the old value and write twice.
     await c.query("select pg_advisory_xact_lock(hashtextextended('revenue:' || app_company_id()::text || $1, 0))", [role]);
-    if ((await revenueTotalsOn(c, role)) !== on) await c.query("insert into revenue_visibility (company_id, role, shown, created_by) values (app_company_id(), $1, $2, app_user_id())", [role, on]);
+    // The Owner's row is always on (revenueTotalsOn), so a change to it stores nothing.
+    if (role !== "owner_admin" && (await revenueTotalsOn(c, role)) !== on) await c.query("insert into revenue_visibility (company_id, role, shown, created_by) values (app_company_id(), $1, $2, app_user_id())", [role, on]);
     return { body: { switches: await revenueSwitches(c) } };
   }));
 }

@@ -781,8 +781,10 @@ Conventions
   Columns that are secrets (link token hashes) are not in the bundle; leftOut names them. Other members' private notes, tasks and lists are not either (the exporting person's own on the job are in records).
 
 How to load it
-  Loading a bundle into a local Rooftec (node server/cli.js import-bundle) comes in part 2 of this work and is not built yet.
-  Any other program can read csv/*.csv and each project.json now.
+  Into a local Rooftec (npm run stack): bootstrap an empty company with its Owner, then run
+    node server/cli.js import-bundle <this file.zip> --email <that Owner's email>
+  It checks every file's SHA-256 first and refuses an unknown format or database version in plain words. It keeps the ids, times and
+  history, and a second run changes nothing. Any other program can read csv/*.csv and each project.json.
 `;
 
 type Chosen = { id: string; job_number: number };

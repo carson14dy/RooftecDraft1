@@ -30,3 +30,7 @@ Carson, 2026-12-16: "SAMPLE prices (Recommended)": made-up prices used only on s
 
 ### Checks
 See the task record.
+
+### Review fix (PR 312, SHOULD-FIX)
+- The agreement (contract and notice of cancellation), the execution record, the completion certificate and the warranty now print the SAMPLE-prices line for a sample job, like the quote, change order and payment papers (Carson, 2026-12-16: SAMPLE prices are "labelled SAMPLE wherever shown"). `server/agreements.ts` and `server/closeout-documents.ts` read `projectIsSample` and pass `sampleNote` to `server/agreement-pdf.ts` and `server/closeout-pdf.ts`. A real job passes none, so its bytes are unchanged (the golden PDF tests pass untouched). Tests: `tests/unit/agreement-pdf.test.ts`, `tests/unit/t15-closeout-pdf.test.ts`, `tests/integration/sample-prices.test.ts`.
+- The "Not covered" line above that says the agreement and closeout papers carry no SAMPLE line is superseded by this fix.

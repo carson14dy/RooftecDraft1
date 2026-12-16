@@ -4,6 +4,7 @@ import { CONSTANTS_VERSION } from "@rooftec/domain/server";
 import { SAMPLE_PRICES, SAMPLE_PRICES_NOTE, SAMPLE_SETTINGS_VERSION, ensureSamplePriceBook } from "../../server/sample-prices";
 import type { Requester } from "../../server/sample-job";
 import { buildRoof, createWorld, hasDatabase, type Member, type World } from "./helpers";
+import { approvedProject, prepareAgreement, seedContact, setS49 } from "./agreement-helpers";
 import { CASH, ODD_PRICES, addPrices, approved, flat, pdfText, prepared } from "./quote-helpers";
 
 // Sample 2c: SAMPLE prices (Carson, 2026-12-16: "SAMPLE prices (Recommended)"). The world has NO engineSettings seam: the settings and the price
@@ -164,5 +165,22 @@ describe.skipIf(!hasDatabase)("sample 2c: SAMPLE prices on sample jobs only", ()
     await expect(
       w.pool.query("insert into estimate_version_price_event (company_id, version_id, price_event_id) values ($1, $2, $3)", [company, realVersion, sampleEvent]),
     ).rejects.toThrow(/sample_price_on_real_job/);
+  });
+
+  it("the agreement papers of a sample job carry the SAMPLE line (contract, notice); a real job's do not", async () => {
+    // The world's company has no area, so South Dakota's rules apply and an agreement can be prepared.
+    await setS49(w);
+    const text = async (id: string, kind: string) => {
+      const r = await w.fetchBytes(w.ownerA, `/api/agreements/${id}/documents/${kind}.pdf`);
+      expect(r.status, kind).toBe(200);
+      return flat(pdfText(r.bytes));
+    };
+    const sampleOwner = await seedContact(w, w.companyA, sampleJob.projectId, "Sam Sample", "owner");
+    const sampleAgreement = await prepareAgreement(w, sampleVersion, [{ projectContactId: sampleOwner.projectContactId }]);
+    for (const kind of ["contract", "notice"]) expect(await text(sampleAgreement.id, kind)).toContain(SAMPLE_PRICES_NOTE);
+    // A fresh real job (the earlier real versions are superseded or its book was emptied above).
+    const real = await approvedProject(w);
+    const realAgreement = await prepareAgreement(w, real.versionId, [{ projectContactId: real.owner.projectContactId }]);
+    for (const kind of ["contract", "notice"]) expect(await text(realAgreement.id, kind)).not.toContain("SAMPLE");
   });
 });

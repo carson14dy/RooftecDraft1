@@ -329,13 +329,13 @@ export async function rawExecuteMove(c: pg.PoolClient, agreementId: string, evid
 export async function rawClocks(c: pg.PoolClient, agreementId: string, pack: RulesPack) {
   const { computeAgreementClocks } = await import("../../server/clocks");
   const a = (
-    await c.query<{ at: string; tz: string; v: string; s: string }>(
-      `select to_char(executed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, time_zone as tz, rules_pack_version as v, rules_pack_sha256 as s
+    await c.query<{ at: string; tz: string; v: string; s: string; rs: "SD" | "unknown" }>(
+      `select to_char(executed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, time_zone as tz, rules_pack_version as v, rules_pack_sha256 as s, rule_set as rs
          from agreement where id = $1`,
       [agreementId],
     )
   ).rows[0]!;
-  const clocks = await computeAgreementClocks(c, { executedAt: a.at, timeZone: a.tz, pack });
+  const clocks = await computeAgreementClocks(c, { executedAt: a.at, timeZone: a.tz, pack, ruleSet: a.rs });
   for (const row of clocks.rows) {
     await c.query(
       `insert into deadline_clock (company_id, agreement_id, kind, trigger, starts_at, start_local_day, due_at, due_local_day, unknown_reason, rule, rules_pack_version, rules_pack_sha256)

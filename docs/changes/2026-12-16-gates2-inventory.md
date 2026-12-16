@@ -6,7 +6,9 @@ Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers st
 
 Carson, 2026-12-16: "I want that for the entire rooftec app as well. Nothing for the owner should be blocked"
 
-These override the CLAUDE.md "rules that bind every task" wherever they would stop the Owner. The coordinator's recommended exceptions (Carson may override them): sign-in security stays; signed or accepted versions are never overwritten, and an edit makes a new version in one step instead of being refused; a truly impossible action warns with what to add.
+These override the CLAUDE.md "rules that bind every task" wherever they would stop the Owner. The coordinator's recommended exceptions: sign-in security stays; signed or accepted versions are never overwritten, and an edit makes a new version in one step instead of being refused; a truly impossible action warns with what to add.
+
+Carson, 2026-12-16 (relayed by the coordinator): "Keep the exceptions".
 
 These quotes are also the dated decision that D113.10 ("Apply stays off" on a change order until an attorney answers or Carson records a dated decision) waited for. Apply turns on in the change-order PR, behind the warning and Acknowledge.
 

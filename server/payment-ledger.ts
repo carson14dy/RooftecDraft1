@@ -289,9 +289,20 @@ export interface LedgerFacts {
 
 /** The ledger's facts and summary for one agreement. Collected comes only from payment_event rows, never from payment_document. */
 export async function loadLedger(c: pg.PoolClient, agreement: { id: string; version_id: string }): Promise<LedgerFacts> {
+  const facts = await loadLedgerIfKnown(c, agreement);
+  if (facts === null) throw new HttpError(409, "contract_total_unknown", CONTRACT_TOTAL_UNKNOWN);
+  return facts;
+}
+
+/**
+ * The read form of loadLedger: null when the agreement has no schedule and its contract total is unknown (an accepted version whose
+ * total was left unknown). A read shows the contract and balance as unknown, never 0 and never a refusal; only a write that needs the
+ * arithmetic (loadLedger, createSchedule, a change order's contract) refuses with 409 contract_total_unknown.
+ */
+export async function loadLedgerIfKnown(c: pg.PoolClient, agreement: { id: string; version_id: string }): Promise<LedgerFacts | null> {
   const schedule = await currentSchedule(c, agreement.id);
   const unscheduled = schedule ? null : (await c.query<{ t: string | null }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t;
-  if (!schedule && unscheduled === null) throw new HttpError(409, "contract_total_unknown", CONTRACT_TOTAL_UNKNOWN);
+  if (!schedule && unscheduled === null) return null;
   const contractCents: Cents = schedule ? schedule.contractCents : BigInt(unscheduled!);
   const events = await paymentEvents(c, agreement.id);
 

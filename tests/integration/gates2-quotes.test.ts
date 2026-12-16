@@ -190,5 +190,49 @@ describe.skipIf(!hasDatabase)("gates2 quotes: warnings that never stop", () => {
     expect([change.status, change.body.error], JSON.stringify(change.body)).toEqual([409, "contract_total_unknown"]);
     const payments = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/payments`);
     expect(payments.status, JSON.stringify(payments.body)).toBeLessThan(500);
+
+    // Reads never refuse: every page that reads the ledger answers 200 and shows the contract and balance as unknown, never 0.
+    expect([payments.status, payments.body.agreement], JSON.stringify(payments.body)).toEqual([200, null]);
+    expect(payments.body.reason).toContain("The contract total is unknown");
+    const overview = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/overview`);
+    expect(overview.status, JSON.stringify(overview.body)).toBe(200);
+    expect(JSON.stringify(overview.body)).not.toContain('"$0.00"');
+    const jobs = await w.request(w.ownerA, "GET", "/api/index/jobs");
+    expect(jobs.status, JSON.stringify(jobs.body)).toBe(200);
+    const row = (jobs.body.rows as Array<{ projectId: string; balance: string; contract: string | null }>).find((r) => r.projectId === built.projectId);
+    expect(row, "the job is on the Projects list").toBeDefined();
+    expect([row!.balance, row!.contract]).toEqual(["Unknown", null]);
+    const closeout = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/closeout`);
+    expect(closeout.status, JSON.stringify(closeout.body)).toBe(200);
+    expect(closeout.body.flags.paid.known).toBe(false);
+    const readiness = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/readiness`);
+    expect(readiness.status, JSON.stringify(readiness.body)).toBe(200);
+    const deposit = (readiness.body.facts as Array<{ line: string; status: string }>).find((f) => f.line === "pre_start_payment");
+    expect(deposit?.status).toBe("unknown");
+    const changes = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/change-orders`);
+    expect(changes.status, JSON.stringify(changes.body)).toBe(200);
+    expect([changes.body.contractTotal, changes.body.changes, changes.body.impact]).toEqual([null, [], []]);
+    const balance = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/balance`);
+    expect([balance.status, balance.body.balance?.word], JSON.stringify(balance.body)).toEqual([200, "Unknown"]);
+    const agreementPage = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/agreement`);
+    expect(agreementPage.status, JSON.stringify(agreementPage.body)).toBe(200);
+    expect(agreementPage.body.payments ?? null).toBeNull();
+    // The refusals stay on the writes that need the arithmetic.
+    const again = await postSchedule(w, agreement.id, { deposit: "1.00", progress: "1.00", final: "1.00" });
+    expect([again.status, again.body.error]).toEqual([409, "contract_total_unknown"]);
+  });
+
+  it("an approve refused after the acknowledgement (unprintable text) rolls the acknowledgement back: no warning_ack row for an approval that did not happen", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("0", "6.00", "A \u2192 main"));
+    const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    const id = v.version.id as string;
+    const first = await approve(w, w.ownerA, id);
+    expect([first.status, first.body.error]).toEqual([409, "acknowledge_required"]);
+    const refused = await approve(w, w.ownerA, id, { acknowledge: fingerprintsOf(first) });
+    expect([refused.status, refused.body.error, refused.body.fields], JSON.stringify(refused.body)).toEqual([409, "unprintable_text", ["sections[0].name"]]);
+    expect(refused.body.advice).toHaveLength(1);
+    expect(await acks(id)).toEqual([]);
+    expect((await draftOnly(id)).state).toBe("draft");
+    expect((await history(built.projectId)).some((h) => h.record.startsWith("Warning acknowledged"))).toBe(false);
   });
 });

@@ -1172,10 +1172,8 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       if (fields.length > 0) {
         // Each field says where to correct it: a heading record, then approve again; a frozen line, then a new version.
         const advice = unprintableAdvice(doc);
-        return {
-          status: 409,
-          body: { error: "unprintable_text", message: `The customer PDF cannot print some of this version's text. ${advice.join(" ")}`, fields, advice },
-        };
+        // Thrown, not returned: a returned 409 would COMMIT the warning_ack requireAcknowledged recorded above for an approval that did not happen.
+        throw new HttpError(409, "unprintable_text", `The customer PDF cannot print some of this version's text. ${advice.join(" ")}`, { fields, advice });
       }
       pdf = renderQuotePdf(doc);
       documentJson = documentToCanonical(doc);

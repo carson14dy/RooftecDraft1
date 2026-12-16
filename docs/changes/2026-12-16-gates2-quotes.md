@@ -26,6 +26,10 @@ These quotes are the dated sign-off for every test below that asserted one of th
 - **Spec:** invariant 6 in [invariants.md](../spec/invariants.md) and FX06 in [acceptance-pack.md](../spec/acceptance-pack.md) say "warns with Acknowledge for the Owner".
   - The signed FX06 fixture is byte-identical. Its `approveError` (`total_unknown`) is now the rule the warning names, and the test reads it that way.
 
+### Review fixes
+- Reads of a job whose contract total is unknown now show it as unknown instead of refusing: `loadLedgerIfKnown` (`server/payment-ledger.ts`), used by the projects list, the overview, job scope, closeout, readiness, paperwork dates, the agreement read, reports and the payments read. The same goes for the change-orders list (`readChangeContract`). Only writes that need the arithmetic (a schedule, a payment, a change order) answer `contract_total_unknown`.
+- An approval refused for unprintable text now throws, so the acknowledgement recorded in the same transaction rolls back with it (tested).
+
 ### Tests flipped (each asserted a refusal that is now a warning)
 - `tests/integration/t12-quote-api.test.ts:81`, `:324`
 - `tests/integration/t12-review-api.test.ts:86` (F21; it also checks the `warning_ack` row and the History line) and `:157` (F32)
@@ -49,12 +53,7 @@ New: `tests/integration/gates2-quotes.test.ts`. For each converted stop it check
 - Accepting with unknown validity (CLK-10), and the one-step change-order path for `version_accepted` and `another_version_accepted`.
 
 ### Pixels
-An unknown-total draft on the Quote page now shows Approve enabled. These cases may differ at rest and were not re-made (no `design-ref/` here):
-- `tests/e2e/design-cream-4.spec.ts:303`
-- the Survey2-Quote page in `canvas-gate/pages.ts`
-- the quote cases in `tests/visual/cases-a7b.ts` and `cases-a8a.ts`
-
-The pixel gate in CI decides.
+An unknown-total draft on the Quote page now shows Approve enabled. The pixel gate and the canvas checks passed in CI on the first head, so no reference changed at rest and none was re-made.
 
 ### Migration note
 Migration 350 patches the live text of `estimate_version_guard` and `quote_signed_copy_guard` (`pg_get_functiondef`), and fails loudly unless each refusal is found exactly once. A later migration that redefines either function must start from the live definition, or it drops these exceptions. The gates2-quotes tests would then fail.

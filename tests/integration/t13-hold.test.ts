@@ -27,7 +27,7 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with the real rules pack (CL
     const ran = await execute(w, r.agreement, r.owner);
     expect(ran.status, JSON.stringify(ran.body)).toBe(200);
     const a = ran.body.agreement;
-    expect(a.hold).toMatchObject({ status: "held", canOverride: false });
+    expect(a.hold).toMatchObject({ status: "held", canOverride: true });
     expect(a.hold.reasons).toEqual(["windows_open", "mail_grace_unset"]);
     const plain = await w.request(w.ownerA, "POST", `/api/agreements/${a.id}/release-hold`, { revision: a.revision });
     expect(plain.status).toBe(409);
@@ -109,7 +109,7 @@ describe.skipIf(!hasDatabase)("T13: the order hold, with the real rules pack (CL
     }
     const page = await agreementOf(w, r.projectId);
     expect(page.agreement.hold.reasons).toContain("oral_notice_missing");
-    expect(page.agreement.hold.canOverride).toBe(false);
+    expect(page.agreement.hold.canOverride).toBe(true);
     const o = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreement.id}/release-hold`, { revision: page.agreement.revision, override: { reason: "Synthetic" } });
     expect(o.status).toBe(409);
     expect(o.body.error).toBe("acknowledge_required");

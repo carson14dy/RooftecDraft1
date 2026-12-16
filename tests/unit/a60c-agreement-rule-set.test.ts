@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { agreementBag, type AgreementInput, NO_ACTIONS, NO_UI } from "../../app/pages/project/agreement/bag";
 import { type AgreementPage, type PageData } from "../../app/pages/project/agreement/data";
+import { runSheet, planSheet } from "../../app/pages/project/agreement/save";
 import { ruleSetNote, warningText } from "../../app/pages/project/agreement/rule-set";
 import { wordKey } from "../../app/pages/project/agreement/words";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Agreement";
@@ -110,6 +111,18 @@ describe("the rule set is known or absent: the page is as it was", () => {
   });
   it("the file reads every rule-set sentence through t()", () => {
     expect(readFileSync("app/pages/project/agreement/rule-set.ts", "utf8")).toContain('t("This area');
+  });
+});
+
+describe("a warning the server asks to acknowledge is not a refusal", () => {
+  it("a 409 acknowledge_required comes back as its warnings, with no message and no field error", async () => {
+    const plan = planSheet({ ui: { sheet: "ovr", f: { why: "Now." }, signer: "", sigId: "" }, page: page({ agreement: onFile({ hold: { status: "held", reasons: ["windows_open"], reasonText: [], canOverride: true, released: null } }) }), company: null, file: null, today: "2026-12-10", key: "k" });
+    expect(plan.ok).toBe(true);
+    const warnings = [{ ...MT_WARNING, acknowledged: null }];
+    const res = async () => new Response(JSON.stringify({ error: "acknowledge_required", message: "x", warnings }), { status: 409, headers: { "content-type": "application/json" } });
+    const out = await runSheet(res, plan as Extract<typeof plan, { ok: true }>);
+    expect(out).toMatchObject({ done: false, warnings });
+    expect(out.err).toBeUndefined();
   });
 });
 

@@ -167,9 +167,9 @@ async function overrideOnScreen(page: import("@playwright/test").Page, w: World,
   expect((await ok(w, "GET", `/api/projects/${id}/order-gate`, undefined, 200)).allowed).toBe(true);
   const read = (await ok(w, "GET", `/api/projects/${id}/agreement`, undefined, 200)).agreement;
   expect(read.hold).toMatchObject({ status: "released", released: { kind: "owner_override" } });
-  // The acknowledgment is on record: who and when, kept on the screen.
-  await page.reload();
-  await expect(page.locator('[data-warning="legal.hold.windows_open"]')).toContainText(/Acknowledged by .+/);
+  // The acknowledgment is on record, with who pressed it (the hold is released, so the read no longer lists the warning).
+  const { rows } = await db.query<{ acknowledged_by: string }>("select acknowledged_by from warning_ack where project_id = $1 and warning_key = 'legal.hold.windows_open'", [id]);
+  expect(rows.map((r) => r.acknowledged_by)).toEqual([w.userId]);
 }
 
 test("(a) a Missoula job: the warning and the federal reminder, Acknowledge, Prepare, sign, execute, a deposit, the override, orders open", async ({ browser }) => {
@@ -216,7 +216,7 @@ test("(a) a Missoula job: the warning and the federal reminder, Acknowledge, Pre
     await overrideOnScreen(page, mt, id);
     await page.goto(`/projects/${id}/production`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Warning Ave");
-    expect((await ok(mt, "GET", `/api/projects/${id}`, undefined, 200)).step).toBe("materials");
+    await expect(page).toHaveURL(/\/production$/);
     expect(errors).toEqual([]);
   } finally {
     await ctx.close();

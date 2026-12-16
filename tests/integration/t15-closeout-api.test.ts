@@ -473,7 +473,7 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     expect([closed.status, closed.body.error]).toEqual([409, "certificate_missing"]);
   });
 
-  it("m. round 2: a change cannot be accepted on a closed job (409 job_closed, no evidence written)", async () => {
+  it("m. round 2: a change accepted on a closed job asks to be acknowledged (gates2: 409 acknowledge_required with job_closed, no evidence written)", async () => {
     const e = await executedAt(w, "10000.00");
     await schedule(e);
     await payAll(e);
@@ -491,7 +491,8 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     expect((await complete(e.projectId, "closed")).status).toBe(201);
     const { rows: rev } = await w.pool.query<{ revision: number }>("select revision from estimate_version where id = $1", [pending]);
     const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${pending}/accept`, { revision: rev[0]!.revision, idempotencyKey: key("late"), returnFileId: randomUUID() });
-    expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "job_closed"]);
+    expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "acknowledge_required"]);
+    expect(r.body.warnings.map((x: { key: string }) => x.key)).toContain("change_order.accept_job_closed");
     expect((await w.pool.query("select state from estimate_version where id = $1", [pending])).rows[0].state).not.toBe("accepted");
   });
 

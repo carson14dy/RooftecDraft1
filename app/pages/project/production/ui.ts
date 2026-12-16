@@ -1,5 +1,6 @@
 // What the person has chosen on the Production page and what its controls do (A36a-1 screen). React state lives in Production.tsx; the bag (./bag.ts) reads it.
 // Nothing here is a value from the server.
+import type { WarningView } from "../../../lib/acknowledge";
 
 /**
  * The sheet drawn over the page: the readiness sign-off (PG-82, "sign"), a schedule entry added or confirmed (PG-78, "ent"), the install's move (the kit sheet P-76, "move"),
@@ -7,7 +8,6 @@
  * a change request submitted (PG-83, "co"), its customer price set (PG-PR, "price"), a change-order version approved (the kit sheet P-84, "appr") and one returned (P-41, "ret"),
  * the customer's signed form uploaded (PG-85, "up"), a change order applied (PG-86, "ap") and what the crew found recorded (PG-HC, "hc").
  */
-import type { WarningView } from "../../../lib/acknowledge";
 
 export type Sheet = "" | "sign" | "ent" | "move" | "wo" | "dec" | "crew" | "wd" | "permit" | "check" | "site" | "co" | "price" | "appr" | "ret" | "up" | "ap" | "hc";
 
@@ -80,6 +80,8 @@ export interface ApplyState {
   message: string;
   revision: number;
   until: string | null;
+  /** The warnings the server answered the apply with (acknowledge_required), pending and acknowledged; the next press acknowledges the pending ones. */
+  warnings?: WarningView[];
 }
 /** The file a person chose in PG-85: only what the page reads of it. */
 export interface PickedUpload {

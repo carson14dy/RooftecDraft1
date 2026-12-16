@@ -233,6 +233,9 @@ export function afterAnswer(u: UiState, o: Outcome | null, live: boolean): UiSta
   if (!live) return u;
   if (!o) return u;
   if (o.done) return NO_UI;
+  // A change order's Apply sheet keeps its warnings on the sheet (gates 2): the next press sends the request again with them acknowledged.
+  if (o.warnings && u.apply) return { ...u, busy: false, err: {}, msg: "", apply: { ...u.apply, warnings: o.warnings } };
+  // Every other sheet shows the warnings with Acknowledge (gates 3).
   return { ...u, busy: false, err: o.err ?? {}, msg: o.warnings?.length ? "" : (o.msg ?? ""), warnings: o.warnings ?? [] };
 }
 

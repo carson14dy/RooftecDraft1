@@ -2,7 +2,7 @@ import { RULES_PACK, localTimeText } from "@rooftec/domain/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computeAgreementClocks, computeRefundClock } from "../../server/clocks";
+import { computeAgreementClocks, computeRefundClock, knownSd } from "../../server/clocks";
 import { withTenant } from "../../server/db";
 import { createWorld, hasDatabase, type World } from "./helpers";
 import { fixture } from "./quote-helpers";
@@ -41,8 +41,8 @@ describe.skipIf(!hasDatabase)("T13: the cancellation clocks in SQL (S31)", () =>
     const clocks = await onRequests((c) => computeAgreementClocks(c, { executedAt: "2027-05-28T22:00:00Z", timeZone: "America/Chicago", pack: RULES_PACK }));
     expect(clocks.executedAt).toBe("2027-05-28T22:00:00.000000Z");
     expect(clocks.transactionDay).toBe("2027-05-28");
-    expect(clocks.sd.dueAt).toBe(iso(v.expect.sd.endsAt));
-    expect(localTimeText(clocks.sd.local)).toBe("Monday, May 31, 2027, 5:00 p.m. CDT");
+    expect(knownSd(clocks).dueAt).toBe(iso(v.expect.sd.endsAt));
+    expect(localTimeText(knownSd(clocks).local)).toBe("Monday, May 31, 2027, 5:00 p.m. CDT");
     expect(localTimeText(clocks.executedLocal)).toBe(v.executedLocal);
     expect(clocks.ftc.known && clocks.ftc.value.dueAt).toBe("2027-06-03T05:00:00.000000Z");
     expect(clocks.ftc.known && clocks.ftc.value.window.days.map((d) => ({ day: d.day, kind: d.kind, n: d.n === null ? null : Number(d.n) }))).toEqual(v.expect.ftc.days);
@@ -53,7 +53,7 @@ describe.skipIf(!hasDatabase)("T13: the cancellation clocks in SQL (S31)", () =>
     expect(ftc).toMatchObject({ kind: "ftc", startLocalDay: "2027-05-28", dueLocalDay: "2027-06-02", dueAt: "2027-06-03T05:00:00.000000Z", unknownReason: null });
     expect(hold).toMatchObject({ kind: "hold", dueAt: null, unknownReason: "mail grace is not set (CLK-6)", rule: { mailGraceHours: null } });
     // No GMT, UTC or Z in any local text.
-    for (const t of [clocks.sd.local, clocks.executedLocal, ...(clocks.ftc.known ? [clocks.ftc.value.local] : [])]) expect(localTimeText(t)).not.toMatch(/GMT|UTC|Z\b/);
+    for (const t of [knownSd(clocks).local, clocks.executedLocal, ...(clocks.ftc.known ? [clocks.ftc.value.local] : [])]) expect(localTimeText(t)).not.toMatch(/GMT|UTC|Z\b/);
   });
 
   it("S31-V6, V7, V8 and M1 through the same SQL and domain path: daylight saving both ways, the UTC-day trap, the design mock", async () => {
@@ -61,8 +61,8 @@ describe.skipIf(!hasDatabase)("T13: the cancellation clocks in SQL (S31)", () =>
       const v = vector(id);
       const clocks = await onRequests((c) => computeAgreementClocks(c, { executedAt: v.executedAt, timeZone: "America/Chicago", pack: RULES_PACK }));
       expect(clocks.transactionDay, id).toBe(v.transactionDay);
-      expect(clocks.sd.dueAt, id).toBe(iso(v.expect.sd.endsAt));
-      expect(localTimeText(clocks.sd.local), id).toBe(v.expect.sd.local);
+      expect(knownSd(clocks).dueAt, id).toBe(iso(v.expect.sd.endsAt));
+      expect(localTimeText(knownSd(clocks).local), id).toBe(v.expect.sd.local);
       expect(clocks.ftc.known && clocks.ftc.value.dueAt, id).toBe(iso(v.expect.ftc.endsAt!));
       expect(clocks.ftc.known && clocks.ftc.value.window.lastDay, id).toBe(v.expect.ftc.lastDay);
     }
@@ -71,7 +71,7 @@ describe.skipIf(!hasDatabase)("T13: the cancellation clocks in SQL (S31)", () =>
   it("every S31 vector on the shipped pack agrees with the golden fixture (FTC known or unknown, and the hold's reason)", async () => {
     for (const v of S31.vectors.filter((x) => x.packChange === null)) {
       const clocks = await onRequests((c) => computeAgreementClocks(c, { executedAt: v.executedAt, timeZone: "America/Chicago", pack: RULES_PACK }));
-      expect(clocks.sd.dueAt, v.id).toBe(iso(v.expect.sd.endsAt));
+      expect(knownSd(clocks).dueAt, v.id).toBe(iso(v.expect.sd.endsAt));
       expect(clocks.ftc.known, v.id).toBe(v.expect.ftc.known);
       if (v.expect.ftc.known) expect(clocks.ftc.known && clocks.ftc.value.dueAt, v.id).toBe(iso(v.expect.ftc.endsAt!));
       expect(clocks.hold, v.id).toEqual({ known: false, reason: v.expect.hold.reason });

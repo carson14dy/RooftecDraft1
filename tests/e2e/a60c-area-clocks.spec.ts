@@ -5,8 +5,8 @@ import { type APIRequestContext, type Browser, expect, request as apiRequest, te
 
 import { clientFor } from "./addresses";
 
-// A60c: a job in an area whose rules are not set (Missoula, MT: the area's rule_set_key is null) says why on the Agreement tab, reads its cancellation clocks unknown and offers no Prepare, with
-// an approved quote or without one. The job reads in its area's time zone (America/Denver). Synthetic data only. Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS).
+// A60c: a job in an area whose rules are not set (Missoula, MT: the area's rule_set_key is null) warns on the Agreement tab (the state rules are not set, the federal reminder applies), reads its state window "not set" and offers Prepare
+// (legal 1: it warns, it never stops), with an approved quote or without one. The job reads in its area's time zone (America/Denver). Synthetic data only. Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS).
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 test.use({ actionTimeout: 15_000 });
@@ -97,17 +97,19 @@ test("the Missoula area has no rule set, and its jobs read in Denver time", asyn
 });
 
 for (const [label, pick] of [["no approved quote", () => bareId], ["an approved quote", () => pricedId]] as const) {
-  test(`the Owner reads "Montana rules not set yet" and finds no Prepare on a Missoula job with ${label}`, async ({ browser }) => {
+  test(`the Owner reads the Montana warning and the federal reminder on a Missoula job with ${label}, and Prepare is offered`, async ({ browser }) => {
     const { ctx, page } = await signedIn(browser, owner, 3);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     try {
       await page.goto(`/projects/${pick()}/agreement`);
       await expect(page.getByRole("heading", { level: 1 })).toContainText("Clock Ave");
-      await expect(page.getByText(/Montana rules not set yet\. This job's cancellation clocks read unknown/)).toBeVisible();
-      await expect(page.getByRole("button", { name: "Prepare the agreement…" })).toHaveCount(0);
-      await expect(page.getByText("Cancellation windows", { exact: true })).toBeVisible();
-      await expect(page.getByText("unknown", { exact: true }).first()).toBeVisible();
+      await expect(page.getByText("Montana rules not set: cancellation dates aren't tracked for this job.")).toBeVisible();
+      await expect(page.getByText(/stays held/)).toHaveCount(0);
+      await expect(page.getByText("Federal rule (FTC Cooling-Off Rule, 16 CFR 429): the customer may cancel until midnight of the third business day after signing.")).toBeVisible();
+      await expect(page.getByText("State right to cancel", { exact: true })).toBeVisible();
+      await expect(page.getByText("not set", { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Prepare the agreement…" })).toHaveCount(1);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

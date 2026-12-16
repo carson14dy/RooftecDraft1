@@ -46,6 +46,8 @@ import {
   type NoticePaper,
   noticePaper,
   noticesRequired,
+  type AgreementRuleSet,
+  RULE_SET_UNKNOWN_CLOCK,
 parseAgreementAnswer,
 answerOfColumn,
 answerText,
@@ -86,6 +88,7 @@ import { getProjectRef } from "./measurements";
 import { createExecutionDraftOrder, registerMaterialRoutes } from "./materials";
 import { loadLedger } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
+import { acknowledgedOn, requireAcknowledged, type Subject, type Warning, type WarningView, warningStates } from "./warnings";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow, versionHeader } from "./quotes";
 import type { ResolvedRulesPack } from "./rules-pack";
 
@@ -120,10 +123,12 @@ export async function projectRuleSet(c: pg.PoolClient, projectId: string) {
   return ruleSetFor({ ruleSetKey: r.rule_set_key, projectHasArea: r.has_area, areaState: r.state, companyHasAreas: r.company_has_areas });
 }
 
-/** 409 rule_set_unknown, with the reason, when the job's rule set is unknown (nothing is written). */
-async function requireRuleSet(c: pg.PoolClient, projectId: string): Promise<void> {
-  const rs = await projectRuleSet(c, projectId);
-  if (!rs.known) throw new HttpError(409, "rule_set_unknown", rs.reason);
+/**
+ * The rule set an agreement freezes at prepare (migration 340): 'SD' when the job's rule set is known, else 'unknown' (warn, don't block:
+ * the agreement is prepared and executed with the federal rule only, and no state rule is applied).
+ */
+async function jobRuleSet(c: pg.PoolClient, projectId: string): Promise<AgreementRuleSet> {
+  return (await projectRuleSet(c, projectId)).known ? "SD" : "unknown";
 }
 
 export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -215,6 +220,8 @@ export interface AgreementRow {
   /** A33c1: 'yes' or 'no'; null is unknown. Set at prepare and never changed. */
   storm_answer: "yes" | "no" | null;
   insurance_answer: "yes" | "no" | null;
+  /** Migration 340: the rule set frozen at prepare, 'SD' or 'unknown'. Never changes. */
+  rule_set: AgreementRuleSet;
 }
 
 export const AGREEMENT_SELECT = `
@@ -229,7 +236,7 @@ export const AGREEMENT_SELECT = `
          ${ISO_US("a.cancellation_received_at")} as cancellation_received_at, a.cancellation_method, a.cancellation_postmark_unreadable, a.cancellation_note,
          to_char(a.refund_due_by, 'YYYY-MM-DD') as refund_due_by, a.cancelled_by, ${ISO_US("a.cancelled_at")} as cancelled_at,
          a.void_reason, a.voided_by, ${ISO_US("a.voided_at")} as voided_at, a.revision,
-         a.storm_answer, a.insurance_answer
+         a.storm_answer, a.insurance_answer, a.rule_set
     from agreement a`;
 
 export async function getAgreement(c: pg.PoolClient, id: string): Promise<AgreementRow> {
@@ -344,7 +351,7 @@ function parsePrepare(b: Record<string, unknown>): PrepareInput {
 /** The pages a textPdf has (its page objects). */
 const pdfPageCount = (bytes: Uint8Array): number => (Buffer.from(bytes).toString("latin1").match(/\/Type \/Page /g) ?? []).length;
 
-async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInput, agreementId: string, pack: RulesPack) {
+async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInput, agreementId: string, pack: RulesPack, ruleSet: AgreementRuleSet) {
   const co = await companyIdentity(c);
   const { rows: docs } = await c.query<{ document_json: string }>("select document_json from estimate_document where version_id = $1", [v.id]);
   if (!docs[0] || v.document_sha256 === null) throw new HttpError(409, "no_document", `Version ${v.number} has no stored customer document.`);
@@ -383,7 +390,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
   });
   const notice = noticeDocument({ contractor, agreementId, versionNumber: BigInt(v.number), quoteSha256: v.document_sha256, rulesPack: pack });
   // A33c1: the answers the Owner/Admin gave at prepare (none given: unknown, which counts as yes for the storm notice, 1.4e).
-  const noticeKinds = noticesRequired({ storm: input.storm, insurance: input.insurance }).kinds;
+  const noticeKinds = noticesRequired({ storm: input.storm, insurance: input.insurance, ruleSet }).kinds;
   const stormNoticeRequired = noticeKinds.includes("storm_notice");
   const footerText = language === "es" ? words.agreementFooter(agreementId, String(v.number), v.document_sha256) : contract.footer;
   const unprintable = [...agreementUnprintable(contract).map((f) => `contract.${f}`), ...agreementUnprintable(notice).map((f) => `notice.${f}`)];
@@ -577,7 +584,8 @@ async function holdOf(c: pg.PoolClient, a: AgreementRow | null): Promise<{ state
   const counting = signatures.filter((s) => satisfiesGate(s.capability_mode));
   const input: HoldInput = {
     agreement: a.state,
-    windowEndsMs: [msOf(a.executed_at, clocks, "sd_signing"), msOf(a.executed_at, clocks, "ftc")],
+    // An agreement frozen unknown has no state window (migration 340): only the federal window counts, and the override needs that one alone.
+    windowEndsMs: a.rule_set === "unknown" ? [msOf(a.executed_at, clocks, "ftc")] : [msOf(a.executed_at, clocks, "sd_signing"), msOf(a.executed_at, clocks, "ftc")],
     releaseAtMs: msOf(a.executed_at, clocks, "hold"),
     // S24/P1: recorded with its actor before executed_at: the stated time and the time it was entered (review F5).
     oralNoticeBeforeExecution:
@@ -585,6 +593,7 @@ async function holdOf(c: pg.PoolClient, a: AgreementRow | null): Promise<{ state
     everySignerAcknowledged: counting.length > 0 && counting.every((s) => s.notice_acknowledged_at !== null),
     released: a.hold_released_ms !== null ? { atMs: BigInt(a.hold_released_ms), kind: a.hold_release_kind! } : null,
     nowMs: now,
+    ...(a.rule_set === "unknown" ? { storm: false } : {}),
   };
   return { state: holdState(input), clocks };
 }
@@ -669,7 +678,8 @@ export async function agreementPaperIsSpanish(c: pg.PoolClient, agreementId: str
   );
   return rows[0]!.spanish;
 }
-export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: string): Promise<void> {
+/** The facts of the Spanish hold on one agreement: the job's sales language now, and whether the stored paper was printed in Spanish. */
+async function spanishFacts(c: pg.PoolClient, agreementId: string): Promise<{ salesLanguage: string; paperSpanish: boolean; held: boolean }> {
   // Held when the stored paper is Spanish, or when the job's sales language is Spanish now (A33a line 12: a sale not held in English
   // never makes an English paper the paper of record), until a paper in the job's language is prepared. No word row says "the paper's
   // language does not match the sale", so both cases use the lawyer-approval reason.
@@ -677,7 +687,145 @@ export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: stri
     "select p.sales_language::text as language from agreement a join project p on p.id = a.project_id where a.id = $1",
     [agreementId],
   );
-  if (rows[0]?.language === "es" || (await agreementPaperIsSpanish(c, agreementId))) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
+  const paperSpanish = await agreementPaperIsSpanish(c, agreementId);
+  const salesLanguage = rows[0]?.language ?? "en";
+  return { salesLanguage, paperSpanish, held: salesLanguage === "es" || paperSpanish };
+}
+export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: string): Promise<void> {
+  if ((await spanishFacts(c, agreementId)).held) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
+}
+
+/**
+ * The executed copy's hand-off: only a Spanish paper (by its stored wording record) is held. The job's sales language now does not hold an
+ * English paper that was executed and is already the paper of record; handing it over sends no new paper.
+ */
+export async function refuseSpanishPaper(c: pg.PoolClient, agreementId: string): Promise<void> {
+  if (await agreementPaperIsSpanish(c, agreementId)) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
+}
+
+// ---------- legal warnings that do not stop the action (legal1; docs/spec/acknowledge.md) ----------
+
+/** One subject's warnings. */
+interface WarningGroup {
+  subject: Subject;
+  warnings: Warning[];
+}
+
+/** Rule set unknown (a job outside South Dakota's rules): the warning, on the project; none for a South Dakota job. */
+async function ruleSetGroup(c: pg.PoolClient, projectId: string): Promise<WarningGroup[]> {
+  const rs = await projectRuleSet(c, projectId);
+  if (rs.known) return [];
+  return [
+    {
+      subject: { table: "project", id: projectId, projectId },
+      warnings: [
+        {
+          key: "legal.rule_set_unknown",
+          text: `The job's state rules are not set (${rs.reason}). Only the federal cancellation rule runs; no state rule or state window is applied.`,
+          values: { reason: rs.reason },
+        },
+      ],
+    },
+  ];
+}
+
+/** A Spanish paper executed: the lawyer has not approved the Spanish wording. Sending a link or a delivery on it stays refused. */
+async function spanishGroup(c: pg.PoolClient, a: Pick<AgreementRow, "id" | "project_id">): Promise<WarningGroup[]> {
+  const f = await spanishFacts(c, a.id);
+  if (!f.held) return [];
+  return [
+    {
+      subject: { table: "agreement", id: a.id, projectId: a.project_id },
+      warnings: [
+        {
+          key: "legal.spanish_wording_not_lawyer_approved",
+          text: `${SPANISH_WORDING_NOT_APPROVED.text} This paper is a practice copy in Spanish; executing it records it as it is.`,
+          values: { salesLanguage: f.salesLanguage, paperSpanish: f.paperSpanish },
+        },
+      ],
+    },
+  ];
+}
+
+/** The Owner's override of the hold: each unmet condition is a warning on the agreement, with the facts as stored. */
+function holdGroup(a: AgreementRow, state: HoldState, clocks: Map<string, ClockRowRead>, signatures: readonly SignatureRead[]): WarningGroup[] {
+  if (state.status !== "held") return [];
+  const reasons = state.reasons;
+  const warnings: Warning[] = [];
+  const end = (kind: string) => clocks.get(kind)?.due_at ?? "not set";
+  if (reasons.includes("windows_open") || reasons.includes("holiday_table_gap")) {
+    warnings.push({
+      key: "legal.hold.windows_open",
+      text: "The cancellation windows have not both ended, or one is not set. Releasing the hold now is the Owner's override; the windows themselves are not changed.",
+      values: { stateWindowEnds: end("sd_signing"), federalWindowEnds: end("ftc") },
+    });
+  }
+  if (reasons.includes("oral_notice_missing")) {
+    warnings.push({
+      key: "legal.hold.oral_notice_missing",
+      text: "The oral notice of the right to cancel was not recorded at or before execution (S24).",
+      values: { oralNoticeAt: a.oral_notice_at ?? "not set", executedAt: a.executed_at ?? "not set" },
+    });
+  }
+  if (reasons.includes("acknowledgment_missing")) {
+    warnings.push({
+      key: "legal.hold.acknowledgment_missing",
+      text: "A signer's acknowledgment of the notice of cancellation is not recorded (S24).",
+      values: { signersWithoutAcknowledgment: signatures.filter((g) => satisfiesGate(g.capability_mode) && g.notice_acknowledged_at === null).map((g) => g.project_contact_id).sort() },
+    });
+  }
+  return warnings.length === 0 ? [] : [{ subject: { table: "agreement", id: a.id, projectId: a.project_id }, warnings }];
+}
+
+/**
+ * Every group's warnings must be acknowledged before the action goes ahead. Each group goes through requireAcknowledged; when any is pending the
+ * answer is one 409 acknowledge_required listing every group's warnings (the transaction rolls back, so no press is recorded by a refused call).
+ */
+async function requireGroupsAcknowledged(c: pg.PoolClient, groups: readonly WarningGroup[], body: unknown): Promise<WarningView[]> {
+  const all: WarningView[] = [];
+  let refused: HttpError | null = null;
+  for (const g of groups) {
+    try {
+      all.push(...(await requireAcknowledged(c, g.subject, g.warnings, body)));
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.code !== "acknowledge_required") throw e;
+      all.push(...((e.extra.warnings as WarningView[] | undefined) ?? []));
+      refused ??= e;
+    }
+  }
+  if (refused) {
+    const first = all.find((w) => !w.acknowledged) ?? all[0]!;
+    throw new HttpError(409, "acknowledge_required", first.text, { warnings: all });
+  }
+  return all;
+}
+
+/**
+ * The warnings the agreement read lists as pending: the rule set, and a Spanish paper before execution. The hold's warnings are not listed: they are asked
+ * only through the Owner's override (its 409 acknowledge_required), so a held job shows no standing alert.
+ */
+async function readGroups(c: pg.PoolClient, projectId: string, a: AgreementRow | null): Promise<WarningGroup[]> {
+  const groups = await ruleSetGroup(c, projectId);
+  if (a === null || a.state !== "approved") return groups;
+  return [...groups, ...(await spanishGroup(c, a))];
+}
+
+/**
+ * What the agreement read returns: the pending ones above, and every warning acknowledged on the agreement (Spanish wording at execute, the hold's at the
+ * override), kept visible after the agreement is executed and after the hold is released. A pending warning of those facts is never added here.
+ */
+async function readWarnings(c: pg.PoolClient, projectId: string, a: AgreementRow | null): Promise<WarningView[]> {
+  const shown = await groupViews(c, await readGroups(c, projectId, a));
+  if (a === null) return shown;
+  const seen = new Set(shown.map((w) => w.fingerprint));
+  return [...shown, ...(await acknowledgedOn(c, { table: "agreement", id: a.id }, "legal.")).filter((w) => !seen.has(w.fingerprint))];
+}
+
+/** The groups' warnings as the screen reads them: pending, or acknowledged with who and when. */
+async function groupViews(c: pg.PoolClient, groups: readonly WarningGroup[]): Promise<WarningView[]> {
+  const out: WarningView[] = [];
+  for (const g of groups) out.push(...(await warningStates(c, g.subject, g.warnings)));
+  return out;
 }
 
 /** The papers a sale prepares, for the language check: the agreement, both notices, the receipt. */
@@ -710,7 +858,7 @@ async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
     warrantyYears: f.years,
     salesLanguage: f.language,
   });
-  const notices = noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer) });
+  const notices = noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer), ruleSet: a.rule_set });
   const required = new Set<string>(["agreement", "receipt", ...notices.kinds]);
   return {
     gate: gate.practice ? { practice: true as const, reasons: gate.reasons.map((code) => ({ code, wordKey: practiceReasonWordKey(code) })) } : { practice: false as const },
@@ -870,6 +1018,15 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
       required: BigInt(signers.length),
     }),
     revision: a.revision,
+    // Migration 340: the rule set frozen at prepare. On "unknown" no state rule applies; `federal` is the one cancellation window that does.
+    ruleSet: a.rule_set,
+    federal:
+      a.rule_set !== "unknown" || a.executed_at === null
+        ? null
+        : (() => {
+            const k = clocks.get("ftc");
+            return k && k.due_at !== null && k.due_local_day !== null ? { lastDay: k.due_local_day, endsLocal: local(k.due_at), rule: "federal rule only" as const } : null;
+          })(),
     paperOfRecord: a.paper_of_record,
     ownerCheck,
     // A33c1: the answers stored at prepare, "yes", "no" or "unknown".
@@ -938,8 +1095,11 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
     hold: {
       status: hold.state.status,
       reasons: hold.state.status === "held" ? hold.state.reasons : hold.state.status === "cancelled" ? ["cancelled"] : [],
-      reasonText: (hold.state.status === "held" ? hold.state.reasons : hold.state.status === "cancelled" ? (["cancelled"] as HoldReason[]) : []).map((r) => HOLD_REASON_TEXT[r]),
-      canOverride: hold.state.status === "held" ? hold.state.canOverride : false,
+      reasonText: (hold.state.status === "held" ? hold.state.reasons : hold.state.status === "cancelled" ? (["cancelled"] as HoldReason[]) : []).map((r) =>
+        r === "mail_grace_unset" && a.rule_set === "unknown" ? RULE_SET_UNKNOWN_CLOCK.hold : HOLD_REASON_TEXT[r],
+      ),
+      // legal1: the override is never withheld. While the hold is held on an executed agreement it is offered; each unmet condition is a warning to acknowledge.
+      canOverride: hold.state.status === "held" && a.state === "executed",
       released:
         a.hold_released_at === null
           ? null
@@ -1103,6 +1263,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         history: all.map((x) => ({ id: x.id, state: x.state, versionNumber: x.version_number })),
         orderGate: gate,
         payments,
+        // legal1: the legal warnings that apply now (pending, or acknowledged with who and when; acknowledged ones stay after execute and release), so the screen shows them.
+        warnings: await readWarnings(c, project.id, live),
       },
     };
   }));
@@ -1110,9 +1272,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
   // What prepare would print, with no write.
   api.post("/quote-versions/:id/agreements/preview", route("agreement.manage", async (req, _actor, c) => {
     const v = await getVersion(c, idParam(req));
-    await requireRuleSet(c, v.project_id);
     const input = parsePrepare(obj(req.body));
-    const built = await buildDocuments(c, v, input, randomUUID(), pack);
+    const built = await buildDocuments(c, v, input, randomUUID(), pack, await jobRuleSet(c, v.project_id));
     return {
       body: {
         contract: { lines: built.contractPrinted.lines },
@@ -1120,6 +1281,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         missing: built.missingContact,
         unprintable: built.unprintable,
         warnings: signerWarnings(input.signers, input.ownerCheck),
+        // legal1: the legal warnings prepare would ask to acknowledge (WarningView[]); preview never refuses for them. `warnings` above stays the signer codes.
+        legalWarnings: await groupViews(c, await ruleSetGroup(c, v.project_id)),
       },
     };
   }));
@@ -1137,7 +1300,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return { body: { agreement: await viewOf(c, replay[0].id) } };
     }
-    await requireRuleSet(c, v.project_id);
+    const ruleSet = await jobRuleSet(c, v.project_id);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version gets an agreement.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order.");
@@ -1145,7 +1308,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const { rows: live } = await c.query("select 1 from agreement where version_id = $1 and state <> 'voided'", [v.id]);
     if (live.length > 0) throw new HttpError(409, "agreement_exists", `Version ${v.number} already has a live agreement; void it first.`);
     const agreementId = randomUUID();
-    const built = await buildDocuments(c, v, input, agreementId, pack);
+    const built = await buildDocuments(c, v, input, agreementId, pack, ruleSet);
     if (built.co.legal_name === null || built.co.legal_address === null || built.noticePrinted === null) {
       throw new HttpError(409, "required_fields", "Set the company's legal name, address and phone first (S49): the notice of cancellation must give them.", {
         fields: [
@@ -1161,6 +1324,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     if (built.unprintable.length > 0) {
       throw new HttpError(409, "unprintable_text", "The agreement's PDF cannot print some of this text; correct it on the contact or company record.", { fields: built.unprintable });
     }
+    // legal1: a job whose state rules are unknown prepares once its warning is acknowledged (every impossible case above has already said what to add).
+    await requireGroupsAcknowledged(c, await ruleSetGroup(c, v.project_id), b);
     const contractJson = contractPaperToCanonical(built.contract, built.contractPrinted);
     const printedNotice = built.noticePrinted;
     const noticeJson = noticePaperToCanonical(built, printedNotice);
@@ -1169,8 +1334,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     await c.query(
       `insert into agreement (id, company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version,
          rules_pack_sha256, rules_pack_counsel, time_zone, paper_of_record, owner_check_source, owner_checked_on, contract_sha256, notice_sha256,
-         idempotency_key, request_sha256, storm_answer, insurance_answer)
-       values ($1, app_company_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::date, $14, $15, $16, $17, $18, $19)`,
+         idempotency_key, request_sha256, storm_answer, insurance_answer, rule_set)
+       values ($1, app_company_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::date, $14, $15, $16, $17, $18, $19, $20)`,
       [
         agreementId,
         v.project_id,
@@ -1191,6 +1356,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         requestSha256,
         columnOfAnswer(input.storm),
         columnOfAnswer(input.insurance),
+        ruleSet,
       ],
     );
     for (const [i, s] of input.signers.entries()) {
@@ -1527,10 +1693,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       }
       throw new HttpError(409, "already_executed", "This agreement is already executed.");
     }
-    // A60c: a draft prepared before the job's rule set was known (or before this check) never starts clocks under a guessed rule set.
-    await requireRuleSet(c, a.project_id);
-    // A33b3: a Spanish paper never executes (after the replay check, before the execute check).
-    await refuseSpanishAgreement(c, id);
+    // A60c: a draft prepared under other rules than the job's now (a rule set pinned or set since) never starts clocks under a guessed rule set.
+    if (a.rule_set !== (await jobRuleSet(c, a.project_id))) throw new HttpError(409, "rule_set_changed", "This agreement was prepared under other rules; void it and prepare again.");
     if (a.state !== "approved") throw new HttpError(409, "not_approved", `This agreement is ${a.state}.`);
     if (a.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${a.revision}.`);
     if (a.rules_pack_sha256 !== resolved.sha256) {
@@ -1582,6 +1746,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       if (reason !== null) blocked.push({ ...copy, reason, name: signers.find((s) => s.project_contact_id === copy.projectContactId)!.display_name });
     }
     if (blocked.length > 0) throw executedCopyRefusal(blocked);
+    // legal1: an unknown rule set and a Spanish paper warn; the press is recorded and the execution goes ahead (sending a Spanish paper stays refused).
+    await requireGroupsAcknowledged(c, [...(await ruleSetGroup(c, a.project_id)), ...(await spanishGroup(c, a))], b);
     // (2) Accept the version through T12's checks, unless it already is: evidence bound to the document hash.
     let evidenceId = v.accepted_evidence_id;
     if (v.state === "approved" || v.state === "issued") {
@@ -1604,7 +1770,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     }
     // (3) executed_at is this transaction's database time: the clocks are computed from it before anything moves.
     const { rows: at } = await c.query<{ iso: string }>(`select ${ISO_US("now()")} as iso`);
-    const clocks = await computeAgreementClocks(c, { executedAt: at[0]!.iso, timeZone: a.time_zone, pack });
+    const clocks = await computeAgreementClocks(c, { executedAt: at[0]!.iso, timeZone: a.time_zone, pack, ruleSet: a.rule_set });
     const names = await memberNames(c, [a.oral_notice_by, actor.userId]);
     const { rows: consents } = await c.query<{ contact_id: string; at: string }>(
       `select pc.contact_id, ${ISO_US("min(e.captured_at)")} as at from evidence e
@@ -1654,7 +1820,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       countersigner: entered(names.get(actor.userId) ?? actor.userId, "company member", ""),
       executedAt: clocks.executedLocal,
       clocks: {
-        sdEndsAt: clocks.sd.local,
+        sdEndsAt: clocks.sd.known ? clocks.sd.value.local : null,
         ftc: clocks.ftc.known ? known({ days: clocks.ftc.value.window.days, lastDay: clocks.ftc.value.window.lastDay }) : unknown(clocks.ftc.reason),
         holdRelease: clocks.hold.known ? known(clocks.hold.value.local) : unknown(clocks.hold.reason),
       },
@@ -1715,15 +1881,14 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     };
     if (override !== null) {
       if (state.status === "releasable") refuse("use_computed_release", "The computed release time has passed; release without an override.");
-      if (reasons.includes("windows_open") || reasons.includes("holiday_table_gap")) refuse("windows_open", "An override waits until both cancellation windows have ended.");
-      if (reasons.includes("oral_notice_missing")) refuse("oral_notice_missing", "The oral notice was not recorded before execution (S24).");
-      if (reasons.includes("acknowledgment_missing")) refuse("acknowledgment_missing", "A signer's acknowledgment of the notice is missing (S24).");
-      if (state.status !== "held" || !state.canOverride) refuse("hold_active", "Orders are held.");
+      // legal1: the override never waits. Each unmet condition is a warning; with every one acknowledged the release goes ahead (the database guard checks the rows).
+      const { clocks } = await holdOf(c, a);
+      await requireGroupsAcknowledged(c, holdGroup(a, state, clocks, await signaturesOf(c, id)), b);
     } else if (state.status !== "releasable") {
       if (reasons.includes("windows_open") || reasons.includes("holiday_table_gap")) refuse("hold_active", "Orders are held: a cancellation window is open or unknown.");
       if (reasons.includes("oral_notice_missing")) refuse("oral_notice_missing", "The oral notice was not recorded before execution (S24).");
       if (reasons.includes("acknowledgment_missing")) refuse("acknowledgment_missing", "A signer's acknowledgment of the notice is missing (S24).");
-      if (reasons.includes("mail_grace_unset")) refuse("mail_grace_unset", "Mail grace is not set (CLK-6), so the release time is unknown; only an Owner override after both windows end releases the hold.");
+      if (reasons.includes("mail_grace_unset")) refuse("mail_grace_unset", "Mail grace is not set (CLK-6), so the release time is unknown; only an Owner override releases the hold.");
       refuse("hold_active", "Orders are held until the computed release time.");
     }
     const { rows } = await c.query(
@@ -1815,7 +1980,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       sentAtMs: ok[0]!.sent_ms === null ? null : BigInt(ok[0]!.sent_ms),
       sdEndMs: windowEnd("sd_signing"),
       ftcEndMs: windowEnd("ftc"),
-      stormNoticeRequired: noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer) }).stormBecause !== null,
+      stormNoticeRequired: noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer), ruleSet: a.rule_set }).stormBecause !== null,
       insurerDenial,
     });
     if (verdict.kind === "late_request") {

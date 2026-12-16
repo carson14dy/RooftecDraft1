@@ -13,7 +13,7 @@ import { acceptChangeApi, approveChange, prepareChange, uploadedChangeReturn } f
 // re-roof is walked step by step on a sample-tagged job, and each step records whether it works.
 //
 // TEST VEHICLE ONLY: the world's company has no area, so the South Dakota rule set is known and the agreement can be prepared and executed. That is
-// the only way to reach the steps past the agreement; a Missoula job stops at rule_set_unknown (Montana's MTR-1 to MTR-5 are unset) and none of
+// the only way to reach the steps past the agreement; a Missoula job prepares with the federal rule only (Montana's MTR-1 to MTR-5 are unset; legal 1) and none of
 // this is ever shipped as sample data. Every value is synthetic.
 
 type Outcome = { status: number; error: string | null };

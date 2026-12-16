@@ -192,15 +192,14 @@ test("an executed job draws its clocks and the Order hold live; the Owner overri
     await expect(page.getByRole("heading", { name: "Order hold", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Cancellation windows and order hold" })).toBeVisible();
     const read = (await ok("GET", `/api/projects/${jobA}/agreement`, undefined, 200)).agreement;
-    expect(read.hold).toMatchObject({ status: "held", canOverride: false });
+    expect(read.hold).toMatchObject({ status: "held", canOverride: true });
     // The server's own walked days and window ends, and the reasons orders are held.
     await expect(page.getByText(`ends ${read.clocks.sd.ends.text}`, { exact: false })).toBeVisible();
     await expect(page.getByText(/Business day 1, /).first()).toBeVisible();
     await expect(page.getByText(/Cancellation windows open: SD until/)).toBeVisible();
     await expect(page.getByText("Mail grace is not set (CLK-6), so the release time is unknown")).toBeVisible();
-    // The override is not offered while a window runs: its control is absent, and the walked days say when it opens. Order materials is held.
-    await expect(page.getByRole("button", { name: "Owner override…" })).toHaveCount(0);
-    await expect(page.getByText(/Opens after both windows end, midnight ending/).first()).toBeVisible();
+    // The override is offered while a window runs (legal 1): it asks to acknowledge the open window first. Order materials is held.
+    await expect(page.getByRole("button", { name: "Owner override…" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Order materials" })).toBeDisabled();
     // A forced click on the held Order materials sends nothing (was t13-review F47).
     const posts: string[] = [];
@@ -208,7 +207,8 @@ test("an executed job draws its clocks and the Order hold live; the Owner overri
     await page.getByRole("button", { name: "Order materials" }).click({ force: true });
     await page.waitForTimeout(500);
     expect(posts).toEqual([]);
-    expect((await call("POST", `/api/agreements/${read.id}/release-hold`, { revision: read.revision, override: { reason: "Rain is coming." } })).status).toBe(409);
+    const asked = await call("POST", `/api/agreements/${read.id}/release-hold`, { revision: read.revision, override: { reason: "Rain is coming." } });
+    expect(asked).toMatchObject({ status: 409, body: { error: "acknowledge_required" } });
     // The executed job's own sentences, and nothing of the design's sample.
     const text = (await page.locator("#sv-main").innerText()).replace(/\s+/g, " ");
     expect(designSample().filter((n) => text.includes(n))).toEqual([]);

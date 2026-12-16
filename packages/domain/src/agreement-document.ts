@@ -391,7 +391,8 @@ export interface ExecutionInput {
   /** executed_at: the database time of the countersignature and execution, in CLK-1. */
   readonly executedAt: LocalTime;
   readonly clocks: {
-    readonly sdEndsAt: LocalTime;
+    /** null: an agreement frozen unknown has no state window (migration 340); the record says it is not set. */
+    readonly sdEndsAt: LocalTime | null;
     readonly ftc: Maybe<{ readonly days: readonly WalkedDay[]; readonly lastDay: IsoDay }>;
     readonly holdRelease: Maybe<LocalTime>;
   };
@@ -432,8 +433,12 @@ export function executionRecord(i: ExecutionInput): ExecutionRecord {
   });
   const ftc = i.clocks.ftc;
   const clocks = [
-    `South Dakota window from execution ends ${localTimeText(i.clocks.sdEndsAt)}${PENDING}`,
-    `South Dakota window from an insurer's denial: starts only if an insurer denies the claim${PENDING}`,
+    ...(i.clocks.sdEndsAt === null
+      ? [`State window from execution: not set (state rules unknown)${PENDING}`]
+      : [
+          `South Dakota window from execution ends ${localTimeText(i.clocks.sdEndsAt)}${PENDING}`,
+          `South Dakota window from an insurer's denial: starts only if an insurer denies the claim${PENDING}`,
+        ]),
     ftc.known
       ? `Federal window, day by day: ${walkText(ftc.value.days)}${PENDING}`
       : `Federal window: unknown - ${ftc.reason}${PENDING}`,

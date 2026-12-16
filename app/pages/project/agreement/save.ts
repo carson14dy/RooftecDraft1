@@ -6,6 +6,7 @@
 // (PG-57, with its unreadable postmark), the delivery log's three reasons (failed, sent earlier, revoke a link), another executed copy, and the Send form's one request.
 import { PHOTO_MAX_BYTES, type SignerRelationship } from "@rooftec/domain";
 
+import type { WarningView } from "../../../lib/acknowledge";
 import { newKey } from "../../../lib/api";
 import type { AgreementPage, CompanyBody, DeliveryView } from "./data";
 import { parseDay, suppressWhy, zonedToIso } from "../payments/save";
@@ -256,7 +257,7 @@ export function planSheet(e: Env, as: "save" | "preview" = "save"): Plan {
     case "ovr": {
       if (!a) return noAgreement();
       // Offered only when the server says it may be (both windows ended, the oral notice and every acknowledgment on record): never worked out here.
-      if (!(a.hold.status === "held" && a.hold.canOverride)) return bad({ why: t("The override is not offered now: it waits until both cancellation windows have ended, with the oral notice and every acknowledgment on record.") });
+      if (!(a.hold.status === "held" && a.hold.canOverride)) return bad({ why: t("The override is not offered now: the agreement is not executed, or its hold is already released or cancelled.") });
       const reason = norm(f.why);
       if (!reason) err.why = t("Enter why the hold is released now.");
       else if (reason.length > 500) err.why = t("A reason is 500 characters or fewer.");
@@ -349,6 +350,8 @@ export interface Outcome {
   msg?: string;
   /** Read the page again (the server's answer says what the page showed is old). */
   reload?: boolean;
+  /** legal1: the server asked to acknowledge these warnings first (409 acknowledge_required). Nothing was written; the page shows them with Acknowledge and sends the same request again. */
+  warnings?: WarningView[];
 }
 
 async function call(f: Fetch, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
@@ -377,6 +380,7 @@ const FIELD: Record<string, string> = { customerSentAt: "sent", receivedAt: "arr
 
 /** What the server refused with, in the server's own sentence (a practice or Spanish refusal reads as the server wrote it). A dropped connection does not know whether the write arrived, and says so. */
 function refusal(r: { status: number; body: any }, kind?: string): Outcome {
+  if (r.status === 409 && r.body?.error === "acknowledge_required" && Array.isArray(r.body.warnings)) return { done: false, notice: "", msg: "", warnings: r.body.warnings as WarningView[] };
   if (r.status === 0) return { done: false, notice: "", msg: t("The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice.") };
   const message = String(r.body?.message ?? t("The server refused it."));
   // The override sheet (PG-56) has no message line: every refusal of it is said under its one field.
@@ -417,7 +421,7 @@ const DONE: Record<string, () => string> = {
 export async function runSheet(f: Fetch, plan: Extract<Plan, { ok: true }>): Promise<Outcome> {
   const out = await sendPlan(f, plan);
   // The override sheet (PG-56) has no message line: whatever stops it (a refusal, a dropped connection, an unreadable answer) is said under its one field.
-  return plan.kind === "ovr" && !out.done && !out.err?.why ? { ...out, err: { ...(out.err ?? {}), why: out.msg ?? "" } } : out;
+  return plan.kind === "ovr" && !out.done && !out.warnings && !out.err?.why ? { ...out, err: { ...(out.err ?? {}), why: out.msg ?? "" } } : out;
 }
 
 async function sendPlan(f: Fetch, plan: Extract<Plan, { ok: true }>): Promise<Outcome> {

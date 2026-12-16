@@ -10,6 +10,8 @@ import {
   signoffAllowed,
   staleLines,
 } from "@rooftec/domain";
+// A relative import: the new split is in this worktree's domain package, and the workspace link resolves to the main checkout.
+import { signoffPlan } from "../packages/domain/src/readiness";
 import type express from "express";
 import type pg from "pg";
 
@@ -22,6 +24,7 @@ import { ENTRY_COLS, ENTRY_HEAD, entryView, type EntryRow, headPermit, permitNam
 import { notify, recipientsOf } from "./notifications";
 import { idempotency, withOptionLock, withProjectLock } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * Install readiness (T15, migration 031). The facts are derived from records on every read, never typed: each carries who
@@ -204,9 +207,10 @@ export interface SignoffRow {
   signed_at: Date;
   contract_version_id: string;
   contract_version_number: number;
-  work_order_version_id: string;
-  work_order_number: number;
-  schedule_entry_id: string;
+  /** Null when the person signed off with no work order or no install entry yet (acknowledged; migration 369). */
+  work_order_version_id: string | null;
+  work_order_number: number | null;
+  schedule_entry_id: string | null;
   facts_json: string;
 }
 
@@ -217,7 +221,7 @@ export async function loadSignoffs(c: pg.PoolClient, projectId: string): Promise
               s.schedule_entry_id, s.facts_json
          from readiness_signoff s
          join estimate_version v on v.company_id = s.company_id and v.id = s.contract_version_id
-         join work_order_version w on w.company_id = s.company_id and w.id = s.work_order_version_id
+         left join work_order_version w on w.company_id = s.company_id and w.id = s.work_order_version_id
         where s.project_id = $1 order by s.signed_at desc, s.signed_xact desc, s.id desc`,
       [projectId],
     )
@@ -312,13 +316,29 @@ export function registerReadinessRoutes(api: express.Router, route: Route): void
       throw new HttpError(409, "facts_moved", "Readiness changed since you read it; check the facts again.", { facts: viewFacts(facts, actor), factsSha256 });
     }
     const allowed = signoffAllowed(facts);
-    if (!allowed.ok) {
-      const b0 = allowed.blockers[0]!;
-      throw new HttpError(409, "not_ready", `Not ready: ${b0.line.replace(/_/g, " ")} (${b0.code}).`, { line: b0.line, blocker: b0.code, blockers: allowed.blockers });
+    const plan = signoffPlan(facts);
+    // Lines that are not ready and are not warned about (the agreement, the deposit, the permit and holds, the crew documents, an unknown) still refuse.
+    if (plan.refusals.length > 0) {
+      const b0 = plan.refusals[0]!;
+      throw new HttpError(409, "not_ready", `Not ready: ${b0.line.replace(/_/g, " ")} (${b0.code}).`, { line: b0.line, blocker: b0.code, blockers: allowed.ok ? [] : allowed.blockers });
     }
-    if (!loaded.executed || !loaded.workOrderVersionId || !loaded.scheduleEntryId) {
+    if (!loaded.executed) {
       throw new HttpError(409, "not_ready", "Not ready: the work order or install entry is missing.", { blockers: [] });
     }
+    // The rest warn (Carson, 2026-12-16): one warning per line, then the sign-off goes through and the stamped facts keep what was not ready.
+    const warnings: Warning[] = plan.warnings.map((w) => ({
+      key: `readiness.${w.code}`,
+      text: `Install readiness: ${w.line.replace(/_/g, " ")} is not ready (${w.code.replace(/_/g, " ")}).${w.action ? ` To fix it: ${w.action.charAt(0).toLowerCase()}${w.action.slice(1)}.` : ""}`,
+      values: { line: w.line, code: w.code },
+    }));
+    if (!loaded.workOrderVersionId || !loaded.scheduleEntryId) {
+      warnings.push({
+        key: "readiness.work_order_or_install_missing",
+        text: "Install readiness: the job has no work order or no install entry yet, so the sign-off names none.",
+        values: { workOrder: loaded.workOrderVersionId !== null, installEntry: loaded.scheduleEntryId !== null },
+      });
+    }
+    const acknowledged = await requireAcknowledged(c, { table: "project", id: projectId, projectId }, warnings, req.body);
     const { rows } = await c.query<{ id: string }>(
       `insert into readiness_signoff (company_id, project_id, agreement_id, contract_version_id, work_order_version_id, schedule_entry_id, schema, facts_json, facts_sha256,
                                       idempotency_key, request_sha256)
@@ -338,6 +358,6 @@ export function registerReadinessRoutes(api: express.Router, route: Route): void
       });
     }
     const stored = (await loadSignoffs(c, projectId)).find((s) => s.id === rows[0]!.id)!;
-    return { status: 201, body: { signoff: { ...signoffView(stored, await memberNames(c, [stored.signed_by])), factsSha256 } } };
+    return { status: 201, body: { signoff: { ...signoffView(stored, await memberNames(c, [stored.signed_by])), factsSha256 }, ...(acknowledged.length ? { warnings: acknowledged } : {}) } };
   }));
 }

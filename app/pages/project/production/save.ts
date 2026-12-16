@@ -2,13 +2,14 @@
 // when a field changes and after a refusal that says the record moved, so a second press on the same text replays the first answer and a changed text is a new intent. The server's answer
 // is the page's: its refusal sentence shows under the sheet, and a 409 asks for a new read. The page adds nothing the server did not send. Every superseding schedule entry carries the head's
 // own crew (an entry that dropped it would unassign the install crew), and every body names the head it was read on.
+import { acknowledgeRequired, withAcknowledged, type WarningView } from "../../../lib/acknowledge";
 import { api, ApiError, noAnswer } from "../../../lib/api";
 import { parseDay } from "../materials/actions";
 import type { EntryView, PageData, WorkOrderView } from "./data";
 import { NO_UI, type UiState } from "./ui";
 import { t, tp } from "./words";
 
-export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean; close?: boolean };
+export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean; close?: boolean; warnings?: WarningView[] };
 
 export interface SaveEnv {
   jobId: string;
@@ -22,11 +23,20 @@ export interface SaveEnv {
   role: string;
   /** The signed-in person: the name a decision is typed under. */
   me: { userId: string; name: string } | null;
+  /** Gates 3: the fingerprints of the warnings the person acknowledged on this sheet; they go with the same request (docs/spec/acknowledge.md). */
+  ack?: readonly string[];
 }
+
+/** The body with the acknowledged fingerprints; with none it is the body unchanged. */
+export const withAck = <T extends Record<string, unknown>>(body: T, env: Pick<SaveEnv, "ack">): T | (T & { acknowledge: string[] }) => (env.ack?.length ? withAcknowledged(body, env.ack) : body);
 
 const at = (jobId: string, tail: string) => `/api/projects/${encodeURIComponent(jobId)}${tail}`;
 
 export function failed(e: unknown): Outcome {
+  // A warning is not a refusal: the page shows it with Acknowledge and sends the same request again. The key and the sheet stay as they are.
+  const warnings = acknowledgeRequired(e);
+  // `msg` is the first sentence, for a page that does not show the warnings itself; Production shows the warnings and hides it.
+  if (warnings) return { done: false, warnings, msg: warnings.find((w) => !w.acknowledged)?.text ?? warnings[0]?.text };
   if (e instanceof ApiError) return { done: false, msg: e.message, reload: e.status === 409 };
   if (noAnswer(e)) return { done: false, msg: t("There was no answer from the server. Nothing was saved.") };
   // Anything else is unexpected: it still ends the press (the page's busy flag clears) and says the generic sentence, so no press can leave the page busy for good.
@@ -69,7 +79,7 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
     switch (ui.sheet) {
       case "sign": {
         if (!ui.sha) return NO_READ(t("Readiness was not read, so nothing was saved."));
-        await api("POST", at(jobId, "/readiness-signoffs"), { idempotencyKey: key, expectedFactsSha256: ui.sha });
+        await api("POST", at(jobId, "/readiness-signoffs"), withAck({ idempotencyKey: key, expectedFactsSha256: ui.sha }, env));
         return { done: true, notice: t("Readiness signed off.") };
       }
       case "ent": {
@@ -77,8 +87,8 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
           const head = headEntry(data, "install");
           if (!head || head.id !== ui.entId) return { done: false, msg: t("This entry changed since the page was read."), reload: true };
           const note = clean(F.note);
-          if (!note) return { done: false, err: { note: t("Say how you know the customer agreed.") } };
-          await api("POST", at(jobId, "/schedule-entries"), entryBody(key, head.kind, head, { startsOn: head.startsOn, endsOn: head.endsOn, status: "confirmed", note }));
+          // A blank note is the server's warning, not the page's refusal (Gates 3).
+          await api("POST", at(jobId, "/schedule-entries"), withAck(entryBody(key, head.kind, head, { startsOn: head.startsOn, endsOn: head.endsOn, status: "confirmed", note }), env));
           return { done: true, notice: t("Install date confirmed with the customer.") };
         }
         const kind = F.kind === "install" || F.kind === "delivery" ? F.kind : null;
@@ -89,11 +99,10 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
         if (!kind) err.kind = t("Choose the kind.");
         if (!day) err.day = t("Enter the day, like Thu Nov 19.");
         if (clean(F.time)) err.time = t("Times are not kept on this page yet. Leave this empty.");
-        if (stat === "confirmed" && !note) err.note = t("Say how you know the customer agreed.");
         if (Object.keys(err).length) return { done: false, err };
         const head = headEntry(data, kind!);
         if (head) return { done: false, msg: t("This kind already has an entry. Use Reschedule on it."), reload: true };
-        await api("POST", at(jobId, "/schedule-entries"), entryBody(key, kind!, null, { startsOn: day!, endsOn: day!, status: stat, note }));
+        await api("POST", at(jobId, "/schedule-entries"), withAck(entryBody(key, kind!, null, { startsOn: day!, endsOn: day!, status: stat, note }), env));
         return { done: true, notice: tp("Entry added: {1}", day!) };
       }
       case "move": {
@@ -104,16 +113,17 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
         const err: Record<string, string> = {};
         if (!day) err.date = t("Enter the day, like Thu Nov 19.");
         else if (day === head.startsOn) err.date = t("Pick a different day from the one it has now.");
-        if (!REASONS.includes(reason)) err.reason = t("Choose why it moves.");
+        // No reason is the server's warning (Gates 3); a value that is not one of the four is still the page's to refuse.
+        if (reason && !REASONS.includes(reason)) err.reason = t("Choose why it moves.");
         if (Object.keys(err).length) return { done: false, err };
-        await api("POST", at(jobId, "/schedule-entries"), entryBody(key, head.kind, head, { startsOn: day!, endsOn: addDays(day!, span(head)), status: "tentative", note: clean(F.note), reason }));
+        await api("POST", at(jobId, "/schedule-entries"), withAck(entryBody(key, head.kind, head, { startsOn: day!, endsOn: addDays(day!, span(head)), status: "tentative", note: clean(F.note), reason }), env));
         return { done: true, notice: t("Install moved. A move clears the confirmation, the site review and the schedule line.") };
       }
       case "wo": {
         if (typeof data.workOrders === "string") return NO_READ(t("The work orders were not read, so nothing was saved."));
         const notes = clean(F.notes).split("\n").map((s) => s.trim()).filter(Boolean);
         if (notes.some((n) => n.includes("$"))) return { done: false, err: { notes: t("Take the amount out. A work order carries no money.") } };
-        await api("POST", at(jobId, "/work-orders"), { idempotencyKey: key, expectedHeadWorkOrderId: data.workOrders.headId ?? null, notes });
+        await api("POST", at(jobId, "/work-orders"), withAck({ idempotencyKey: key, expectedHeadWorkOrderId: data.workOrders.headId ?? null, notes }, env));
         return { done: true, notice: t("Work order published. The crew member answers again.") };
       }
       case "dec": {
@@ -129,9 +139,9 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
         const owner = env.role === "owner_admin";
         const crew = headEntry(data, "install")?.crewMemberId ?? null;
         if (owner && !crew) return { done: false, msg: t("No crew member is assigned to the install, so there is no one to record for.") };
-        await api("POST", `/api/work-orders/${encodeURIComponent(head.id)}/decisions`, {
+        await api("POST", `/api/work-orders/${encodeURIComponent(head.id)}/decisions`, withAck({
           idempotencyKey: key, decision: state, typedName: env.me.name, ...(state === "rejected" ? { reason } : {}), ...(owner ? { crewMemberId: crew } : {}),
-        });
+        }, env));
         return { done: true, notice: state === "accepted" ? t("Answer recorded: accepted.") : t("Answer recorded: declined.") };
       }
       case "crew": {
@@ -145,7 +155,7 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
         const day = parseDay(clean(F.day), env.today);
         if (!day) return { done: false, err: { day: t("Enter the day, like Thu Nov 19.") } };
         const note = clean(F.note);
-        await api("POST", at(jobId, "/work-day-proposals"), { idempotencyKey: key, day, ...(note ? { note } : {}) });
+        await api("POST", at(jobId, "/work-day-proposals"), withAck({ idempotencyKey: key, day, ...(note ? { note } : {}) }, env));
         return { done: true, notice: t("Work day proposed. It counts once the Owner accepts it.") };
       }
       default:
@@ -167,11 +177,11 @@ export async function runWorkDayWithdraw(id: string, key: string): Promise<Outco
 }
 
 /** The Owner or an Admin accepts a proposal, or returns it with a reason. */
-export async function runWorkDayDecision(id: string, decision: "accepted" | "returned", reason: string, key: string): Promise<Outcome> {
+export async function runWorkDayDecision(id: string, decision: "accepted" | "returned", reason: string, key: string, ack?: readonly string[]): Promise<Outcome> {
   const why = clean(reason);
   if (decision === "returned" && !why) return { done: false, err: { reason: t("Enter the reason.") } };
   try {
-    await api("POST", `/api/work-day-proposals/${encodeURIComponent(id)}/decision`, { idempotencyKey: key, decision, ...(decision === "returned" ? { reason: why } : {}) });
+    await api("POST", `/api/work-day-proposals/${encodeURIComponent(id)}/decision`, withAck({ idempotencyKey: key, decision, ...(decision === "returned" ? { reason: why } : {}) }, { ack }));
     return { done: true, notice: decision === "accepted" ? t("Work day accepted.") : t("Work day returned.") };
   } catch (e) {
     return failed(e);
@@ -222,7 +232,7 @@ export function afterAnswer(u: UiState, o: Outcome | null, live: boolean): UiSta
   if (!live) return u;
   if (!o) return u;
   if (o.done) return NO_UI;
-  return { ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" };
+  return { ...u, busy: false, err: o.err ?? {}, msg: o.warnings?.length ? "" : (o.msg ?? ""), warnings: o.warnings ?? [] };
 }
 
 export interface PressAct extends Press {

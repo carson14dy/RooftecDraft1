@@ -7478,6 +7478,7 @@
  "app.the-owner-an-admin-the-project-manager-or-the-general-contractor-assigned-to-this-job-sign": "El Propietario, un Administrador, el Gerente de proyectos o el Contratista general asignado a este trabajo firma la preparación.",
  "app.signed-off-a-change-to-any-line-asks-for-a-new-sign-off": "Firmado. Un cambio en cualquier línea pide una nueva firma.",
  "app.signed-by-x-x-contract-vx-work-order-vx": "Firmado por {1}, {2} · contrato v{3} · orden de trabajo v{4}",
+ "app.signed-by-x-x-contract-vx-no-work-order": "Firmado por {1}, {2} · contrato v{3} · sin orden de trabajo",
  "app.signed-change-order-returned": "Orden de cambio firmada devuelta",
  "app.signed-change-order-returned-added": "Orden de cambio firmada devuelta: agregado",
  "app.signed-change-order-returned-changed": "Orden de cambio firmada devuelta: cambiado",

@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import { syncModal, trapTab } from "../../../kit/Sheet";
 import { newKey } from "../../../lib/api";
 import type { MemberRole } from "../../../lib/viewer";
@@ -77,6 +78,27 @@ export function Closeout({ office, toast, jobId, role, timeZone, viewing }: { of
   const closeout = typeof data.closeout === "string" ? null : data.closeout;
   // The send controls of a stored certificate or warranty (./SendPanels.tsx): the document row's button opens the ask; the panels draw nothing while idle.
   const sendOpen = useRef<(doc: keyof typeof SEND_PURPOSE, channel: "email" | "text") => void>(() => {});
+  // One press of the open sheet's Save: the same request, with the fingerprints acknowledged so far. A warning the server asks for is shown, not refused.
+  const runSheet = useCallback(
+    (cur: UiState) => {
+      if (cur.busy || !closeout || !today) return;
+      setUi((u) => ({ ...u, busy: true, msg: "", warnings: [] }));
+      void runSave({ jobId, ui: cur, c: closeout, today, key: key.current, contact: data.contact, dayText }).then((o) => {
+        if (o.done) {
+          key.current = newKey();
+          setUi(NO_UI);
+          say(o.notice);
+          reload();
+          return;
+        }
+        setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "", warnings: o.warnings ?? [] }));
+        if (o.reload) reload();
+        const first = o.err ? Object.keys(o.err).find((k) => o.err![k]) : undefined;
+        if (first) setTimeout(() => (document.getElementById("pg-f-" + first) ?? document.getElementById("kit-f-" + first))?.focus(), 0);
+      });
+    },
+    [closeout, today, jobId, data.contact, reload, say],
+  );
   const act: Actions = useMemo(
     () => ({
       go: (href) => navigate(href),
@@ -90,7 +112,7 @@ export function Closeout({ office, toast, jobId, role, timeZone, viewing }: { of
       close: () => setUi(NO_UI),
       field: (k, v) => {
         key.current = newKey();
-        setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "" }));
+        setUi((u) => ({ ...u, f: { ...u.f, [k]: v }, err: { ...u.err, [k]: "" }, msg: "", warnings: [], ack: [] }));
       },
       notice: say,
       send: (doc, channel) => (isSampleHead(dataRef.current.head) ? say(SAMPLE_NO_SEND) : sendOpen.current(doc, channel)),
@@ -98,26 +120,15 @@ export function Closeout({ office, toast, jobId, role, timeZone, viewing }: { of
         setUi((u) => ({ ...u, msg: "" }));
         reload();
       },
-      save: () => {
-        const cur = uiRef.current;
-        if (cur.busy || !closeout || !today) return;
-        setUi((u) => ({ ...u, busy: true, msg: "" }));
-        void runSave({ jobId, ui: cur, c: closeout, today, key: key.current, contact: data.contact, dayText }).then((o) => {
-          if (o.done) {
-            key.current = newKey();
-            setUi(NO_UI);
-            say(o.notice);
-            reload();
-            return;
-          }
-          setUi((u) => ({ ...u, busy: false, err: o.err ?? {}, msg: o.msg ?? "" }));
-          if (o.reload) reload();
-          const first = o.err ? Object.keys(o.err).find((k) => o.err![k]) : undefined;
-          if (first) setTimeout(() => (document.getElementById("pg-f-" + first) ?? document.getElementById("kit-f-" + first))?.focus(), 0);
-        });
+      save: () => runSheet(uiRef.current),
+      acknowledge: (fingerprint) => {
+        const next = { ...uiRef.current, ack: [...uiRef.current.ack, fingerprint] };
+        uiRef.current = next;
+        setUi(next);
+        runSheet(next);
       },
     }),
-    [navigate, reload, say, closeout, today, jobId, data.contact],
+    [navigate, reload, say, runSheet],
   );
   // The storm-watch switch has no sheet: it saves at once, says the answer, and reads again.
   const stormRead = typeof data.storm === "object" && data.storm ? data.storm : null;
@@ -162,6 +173,14 @@ export function Closeout({ office, toast, jobId, role, timeZone, viewing }: { of
         ? createPortal(
             <div data-sh-words style={{ display: "contents" }}>
               {PageAfter(v)}
+              {ui.warnings.length ? (
+                <div className="sh-modal">
+                  <div className="sh-scrim" aria-hidden="true" />
+                  <div className="sh-dlg kit-dlg" role="alertdialog" aria-modal="true" aria-label="Warning" style={{ width: "480px" }}>
+                    <AcknowledgeWarnings warnings={ui.warnings} busy={ui.busy} onAcknowledge={act.acknowledge} />
+                  </div>
+                </div>
+              ) : null}
               {v.kitSheetS ? (
                 <Suspense fallback={null}>
                   <KitSheets v={v} />

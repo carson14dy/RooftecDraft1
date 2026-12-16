@@ -78,6 +78,9 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
   }
   const complete = async (id: string, kind: string, m: Member = w.ownerA, k = key("done")) =>
     w.request(m, "POST", at(id, "/completion"), { idempotencyKey: k, kind, ...(kind === "physical" ? { completedOn: await today(w) } : {}) });
+  /** The fingerprints of every pending warning in a 409 acknowledge_required answer, and the keys it names. */
+  const prints = (r: { status: number; body: { error?: string; warnings?: { fingerprint: string }[] } }) => (r.body.warnings ?? []).map((x) => x.fingerprint);
+  const keys = (r: { body: { warnings?: { key: string }[] } }) => (r.body.warnings ?? []).map((x) => x.key);
   const punch = (id: string, body: Record<string, unknown>, m: Member = w.ownerA) =>
     w.request(m, "POST", `/api/projects/${id}/punch-items`, { idempotencyKey: key("punch"), ...body });
 
@@ -136,24 +139,29 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     expect(v.body.flags.paid.known).toBe(false);
     expect(v.body.flags.paid.reason).toContain("no executed agreement");
     expect(v.body.money).toBeNull();
+    // Closing with nothing recorded: physical completion would only warn, but the paperwork record still refuses (Carson, 2026-12-16)
     const closed = await complete(bare.projectId, "closed");
     expect(closed.status).toBe(409);
-    expect(closed.body.error).toBe("physical_missing");
+    expect(closed.body.error).toBe("paperwork_missing");
   });
 
   it("c. a missing stage, an open punch item, a moved punch item", async () => {
     const e = await executedAt(w, "10000.00");
     for (const s of ["before_work", "decking_repairs", "underlayment_flashing"]) await addPhoto(e.projectId, s);
     const missing = await complete(e.projectId, "physical");
+    // A stage with no photo warns (Carson, 2026-12-16): nothing is written until the person acknowledges, then the record is made.
     expect(missing.status).toBe(409);
-    expect(missing.body.error).toBe("missing_stage_photo");
-    expect(missing.body.stage).toBe("finished_cleanup");
+    expect(missing.body.error).toBe("acknowledge_required");
+    expect(keys(missing)).toEqual(["closeout.missing_stage_photo"]);
+    expect(missing.body.warnings[0].values).toEqual({ stages: ["finished_cleanup"] });
+    expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(0);
     await addPhoto(e.projectId, "finished_cleanup");
     const open = await punch(e.projectId, { text: "Synthetic: re-seal the vent boot", status: "open" });
     expect(open.status, JSON.stringify(open.body)).toBe(201);
     const blocked = await complete(e.projectId, "physical");
     expect(blocked.status).toBe(409);
-    expect(blocked.body.error).toBe("punch_open");
+    expect(blocked.body.error).toBe("acknowledge_required");
+    expect(keys(blocked)).toEqual(["closeout.punch_open"]);
     const mid = await read(e.projectId);
     expect(mid.body.punch).toEqual([{ id: open.body.item.id, text: "Synthetic: re-seal the vent boot", status: "open", photoId: null }]);
     expect(mid.body.stages.missing).toEqual([]);
@@ -205,7 +213,7 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     await payAll(f);
     const noPaperwork = await complete(f.projectId, "closed");
     expect(noPaperwork.status).toBe(409);
-    expect(noPaperwork.body.error).toBe("physical_missing");
+    expect(noPaperwork.body.error).toBe("paperwork_missing");
   });
 
   it("h. W52: closing carries the profit on the actual costs through A11's function; unknown stays unknown, a loss is not clamped, and no commission line or rate is made here", async () => {
@@ -241,7 +249,9 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     const body = { nextAction: "Synthetic: visit the leaking vent", nextActionDue: "2026-12-01" };
     const early = await w.request(w.ownerA, "POST", at(e.projectId, "/callbacks"), { idempotencyKey: key("cb"), ...body });
     expect(early.status).toBe(409);
-    expect(early.body.error).toBe("callback_needs_completion");
+    expect(early.body.error).toBe("acknowledge_required");
+    expect(keys(early)).toEqual(["closeout.callback_before_completion"]);
+    expect(await count("select count(*) as n from project where callback_of_project_id = $1", [e.projectId])).toBe(0);
     await allStages(e.projectId);
     expect((await complete(e.projectId, "physical")).status).toBe(201);
     const k = key("cb");
@@ -351,7 +361,9 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
       expect([r.status, r.body.error], String(bad)).toEqual([400, "invalid"]);
     }
     const future = await physicalOn(e.projectId, await day(1));
-    expect([future.status, future.body.error]).toEqual([409, "completed_on_future"]);
+    expect([future.status, future.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(keys(future)).toEqual(["closeout.completed_on_future"]);
+    expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(0);
     // recorded now, finished three days ago: the record keeps both
     const made = await physicalOn(e.projectId, await day(-3));
     expect(made.status, JSON.stringify(made.body)).toBe(201);
@@ -394,7 +406,8 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     // its own completion first
     expect(view.body.closeAllowed.reasons.map((r: { code: string }) => r.code)).toEqual(["physical_missing"]);
     const early = await complete(cb, "closed");
-    expect([early.status, early.body.error]).toEqual([409, "physical_missing"]);
+    expect([early.status, early.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(keys(early)).toEqual(["closeout.physical_missing"]);
     await allStages(cb);
     expect((await complete(cb, "physical")).status).toBe(201);
     // a permit it has must have passed
@@ -444,7 +457,8 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     await payAll(e);
     await allStages(e.projectId);
     const early = await physicalOn(e.projectId, await day(-11));
-    expect([early.status, early.body.error]).toEqual([409, "completed_on_before_start"]);
+    expect([early.status, early.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(keys(early)).toEqual(["closeout.completed_on_before_start"]);
     const made = await physicalOn(e.projectId, await day(-1));
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     await bothDocs(e);
@@ -482,5 +496,37 @@ describe.skipIf(!hasDatabase)("T15: closeout routes", () => {
     const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${pending}/accept`, { revision: rev[0]!.revision, idempotencyKey: key("late"), returnFileId: randomUUID() });
     expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "job_closed"]);
     expect((await w.pool.query("select state from estimate_version where id = $1", [pending])).rows[0].state).not.toBe("accepted");
+  });
+
+  it("p. each warned rule proceeds once acknowledged: the press is recorded and the job's History lists it", async () => {
+    const e = await executedAt(w, "10000.00");
+    await backdateExecution(w, e.agreementId, 20);
+    // a future day, with no stage photos and an open punch item: three warnings in one answer
+    await addPhoto(e.projectId, "before_work");
+    expect((await punch(e.projectId, { text: "Synthetic: touch up the trim", status: "open" })).status).toBe(201);
+    const body = { kind: "physical", completedOn: await day(1) };
+    const first = await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: key("p"), ...body });
+    expect([first.status, first.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(keys(first).sort()).toEqual(["closeout.completed_on_future", "closeout.missing_stage_photo", "closeout.punch_open"]);
+    expect(await count("select count(*) as n from completion_record where project_id = $1", [e.projectId])).toBe(0);
+    expect(await count("select count(*) as n from warning_ack where project_id = $1", [e.projectId])).toBe(0);
+    const k = key("p");
+    const done = await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: k, ...body, acknowledge: prints(first) });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    expect(await count("select count(*) as n from completion_record where project_id = $1 and kind = 'physical'", [e.projectId])).toBe(1);
+    expect(await count("select count(*) as n from warning_ack where project_id = $1", [e.projectId])).toBe(3);
+    const history = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/history`);
+    expect(JSON.stringify(history.body)).toContain("Warning acknowledged");
+    // the same request again is a replay, not a new record and no new question
+    const again = await w.request(w.ownerA, "POST", at(e.projectId, "/completion"), { idempotencyKey: k, ...body });
+    expect([again.status, again.body.replayed]).toEqual([200, true]);
+    // a callback before the original is physically complete: the subject is the original job
+    const h = await executedAt(w, "10000.00");
+    const cbBody = { nextAction: "Synthetic: look at the ridge", nextActionDue: "2026-12-01" };
+    const early = await w.request(w.ownerA, "POST", at(h.projectId, "/callbacks"), { idempotencyKey: key("cb"), ...cbBody });
+    expect(early.status).toBe(409);
+    const made = await w.request(w.ownerA, "POST", at(h.projectId, "/callbacks"), { idempotencyKey: key("cb"), ...cbBody, acknowledge: prints(early) });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(await count("select count(*) as n from warning_ack where project_id = $1 and warning_key = 'closeout.callback_before_completion'", [h.projectId])).toBe(1);
   });
 });

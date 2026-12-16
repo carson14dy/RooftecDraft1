@@ -7,6 +7,8 @@
  * a change request submitted (PG-83, "co"), its customer price set (PG-PR, "price"), a change-order version approved (the kit sheet P-84, "appr") and one returned (P-41, "ret"),
  * the customer's signed form uploaded (PG-85, "up"), a change order applied (PG-86, "ap") and what the crew found recorded (PG-HC, "hc").
  */
+import type { WarningView } from "../../../lib/acknowledge";
+
 export type Sheet = "" | "sign" | "ent" | "move" | "wo" | "dec" | "crew" | "wd" | "permit" | "check" | "site" | "co" | "price" | "appr" | "ret" | "up" | "ap" | "hc";
 
 /** One result of the City lookup (POST /permit-lookup), only the fields the sheet prints. `token` is the server's sealed result; the page never builds one. */
@@ -96,6 +98,9 @@ export interface UiState {
   /** What the server or the page says about the whole sheet. */
   msg: string;
   busy: boolean;
+  /** Gates 3: the warnings the server answered (409 acknowledge_required) for the open sheet, shown with an Acknowledge button; and the fingerprints already acknowledged, sent with the next press. */
+  warnings: WarningView[];
+  ack: string[];
   /** PG-78: a first entry ("add") or the confirmation of the head ("confirm"). */
   mode: "add" | "confirm";
   /** The schedule entry (its id) PG-78 confirms and the move sheet moves. */
@@ -113,7 +118,7 @@ export interface UiState {
   apply: ApplyState | null;
   file: PickedUpload | null;
 }
-export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, mode: "add", entId: "", sha: "", permitId: null, look: null, check: null, appr: null, apply: null, file: null };
+export const NO_UI: UiState = { sheet: "", f: {}, err: {}, msg: "", busy: false, warnings: [], ack: [], mode: "add", entId: "", sha: "", permitId: null, look: null, check: null, appr: null, apply: null, file: null };
 
 /** What the page's controls do (Production.tsx wires them; the tests pass no-ops). */
 export interface Actions {
@@ -127,6 +132,8 @@ export interface Actions {
   warn: (k: string, text: string) => void;
   /** The open sheet's Save: the page sends the request the sheet is for. */
   save: () => void;
+  /** Gates 3: Acknowledge on a warning of the open sheet (its fingerprint); the page sends the same request again with it. */
+  acknowledge: (fingerprint: string) => void;
   /** Say a fixed notice (a toast); it writes nothing. */
   notice: (text: string) => void;
   /** A control with no sheet: take back the open work-day proposal (its id). */
@@ -151,4 +158,4 @@ export interface Actions {
   useCheck: (row: number | null) => void;
 }
 const noop = () => {};
-export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, warn: noop, save: noop, notice: noop, withdraw: noop, endCrew: noop, apprOpen: noop, applyOpen: noop, chooseFile: noop, withdrawRequest: noop, lookup: noop, useLook: noop, check: noop, useCheck: noop };
+export const NO_ACTIONS: Actions = { go: noop, retry: noop, menuKey: noop, open: noop, close: noop, field: noop, warn: noop, save: noop, acknowledge: noop, notice: noop, withdraw: noop, endCrew: noop, apprOpen: noop, applyOpen: noop, chooseFile: noop, withdrawRequest: noop, lookup: noop, useLook: noop, check: noop, useCheck: noop };

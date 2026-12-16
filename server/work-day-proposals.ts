@@ -10,12 +10,13 @@ import { assertWorkDayInWindow, recordWorkDay } from "./lien";
 import { notify, recipientsOf } from "./notifications";
 import { idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * The General contractor's work-day proposal (A36a engine E3; the plan's "ask to move", dated reading 2026-12-12; migration 105).
  * He proposes one work day and a note on a job the count rule lets him write; it counts for nothing until the Owner or an Admin accepts it,
  * and accepting it records the work day through recordWorkDay, the code the work-day route runs (C11), so its rules are written once.
- * One open proposal per job. A proposal holds a day and a note: no amount, and no notice or answer carries one.
+ * A second open proposal for a job warns, and is written once acknowledged (Gates 3). A proposal holds a day and a note: no amount, and no notice or answer carries one.
  */
 
 type LienInput = Parameters<typeof recordWorkDay>[3];
@@ -53,9 +54,16 @@ const view = (r: Row) => ({
   revision: r.revision,
 });
 
-const PROPOSE_FIELDS = new Set(["idempotencyKey", "day", "note"]);
+const PROPOSE_FIELDS = new Set(["idempotencyKey", "day", "note", "acknowledge"]);
 const WITHDRAW_FIELDS = new Set(["idempotencyKey"]);
-const DECISION_FIELDS = new Set(["idempotencyKey", "decision", "reason"]);
+const DECISION_FIELDS = new Set(["idempotencyKey", "decision", "reason", "acknowledge"]);
+
+// Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): a work day before the agreement is executed warns and goes through.
+const beforeExecution = (): Warning => ({
+  key: "workday.before_execution",
+  text: "Work days are logged on an executed agreement, and this job's agreement is not executed yet.",
+  values: {},
+});
 const only = (b: Record<string, unknown>, allowed: Set<string>) => {
   for (const k of Object.keys(b)) if (!allowed.has(k)) throw new HttpError(400, "invalid", `Unexpected field: ${k}.`);
 };
@@ -65,6 +73,9 @@ const forbidden = () => new HttpError(403, "forbidden", "Your role does not allo
 const READ_ROLES: ReadonlySet<string> = new Set(["owner_admin", "project_manager", "estimator", "general_contractor"]);
 
 export function registerWorkDayProposalRoutes(api: express.Router, route: Route, deps: { lienInput: LienInput }): void {
+  /** The job's latest agreement of any state: the one a work day acknowledged before execution is written on. */
+  const latestAgreement = async (c: pg.PoolClient, projectId: string): Promise<string | null> =>
+    (await c.query<{ id: string }>("select id from agreement where project_id = $1 order by created_at desc limit 1", [projectId])).rows[0]?.id ?? null;
   const executedAgreement = async (c: pg.PoolClient, projectId: string): Promise<string | null> =>
     (await c.query<{ id: string }>("select id from agreement where project_id = $1 and state = 'executed' order by executed_at desc nulls last, created_at desc limit 1", [projectId])).rows[0]?.id ?? null;
 
@@ -94,12 +105,15 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
       return { status: 200, body: { proposal: view(prior) } };
     }
     const agreementId = await executedAgreement(c, projectId);
-    if (!agreementId) throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
+    const warnings: Warning[] = [];
+    if (!agreementId) warnings.push(beforeExecution());
     // The day the work-day route would refuse at accept time is refused now, by the same function (the window from execution to today).
-    await assertWorkDayInWindow(c, agreementId, day as IsoDay);
-    if ((await c.query("select 1 from work_day_proposal where project_id = $1 and status = 'open'", [projectId])).rows[0]) {
-      throw new HttpError(409, "open_proposal", "A work day is already proposed for this job. Withdraw it, or wait for the answer.");
+    else await assertWorkDayInWindow(c, agreementId, day as IsoDay);
+    const open = (await c.query<{ id: string }>("select id from work_day_proposal where project_id = $1 and status = 'open'", [projectId])).rows[0];
+    if (open) {
+      warnings.push({ key: "workday.second_open_proposal", text: "A work day is already proposed for this job and has no answer yet.", values: { openProposalId: open.id } });
     }
+    await requireAcknowledged(c, { table: "project", id: projectId, projectId }, warnings, req.body);
     let ins;
     try {
       ins = await c.query<{ id: string }>(
@@ -207,13 +221,27 @@ export function registerWorkDayProposalRoutes(api: express.Router, route: Route,
     }
     let workDayId: string | null = null;
     if (decision === "accepted") {
-      const agreementId = await executedAgreement(c, p.project_id);
-      if (!agreementId) throw new HttpError(409, "not_executed", "Work days are logged on an executed agreement.");
+      const executed = await executedAgreement(c, p.project_id);
+      // Before execution there is no executed agreement to count on: with the person's Acknowledge the day is written on the job's latest agreement.
+      const agreementId = executed ?? (await latestAgreement(c, p.project_id));
+      if (!agreementId) throw new HttpError(409, "not_executed", "This job has no agreement yet; add one before a work day is logged.");
+      if (!executed) await requireAcknowledged(c, { table: "project", id: p.project_id, projectId: p.project_id }, [beforeExecution()], req.body);
       const requestSha256 = sha256Hex(canonicalJson({ agreementId, day: p.day, correctsId: null, note: p.note }));
-      const out = await recordWorkDay(c, agreementId, { day: p.day as IsoDay, kind: "work", correctsId: null, note: p.note, key, requestSha256 }, deps.lienInput);
-      // The key already wrote a work day (an earlier proposal's, or the work-day route's): this proposal must not point at it.
-      if (out.replayed) throw new HttpError(409, "key_reused", "This key was already used for another work day.");
-      workDayId = out.workDay.id;
+      if (executed) {
+        const out = await recordWorkDay(c, agreementId, { day: p.day as IsoDay, kind: "work", correctsId: null, note: p.note, key, requestSha256 }, deps.lienInput);
+        // The key already wrote a work day (an earlier proposal's, or the work-day route's): this proposal must not point at it.
+        if (out.replayed) throw new HttpError(409, "key_reused", "This key was already used for another work day.");
+        workDayId = out.workDay.id;
+      } else {
+        const prior = await c.query("select 1 from work_day where idempotency_key = $1", [key]);
+        if (prior.rows[0]) throw new HttpError(409, "key_reused", "This key was already used for another work day.");
+        const ins = await c.query<{ id: string }>(
+          `insert into work_day (company_id, agreement_id, party, work_day, kind, corrects_id, note, idempotency_key, request_sha256, entered_by, entered_xact)
+           values (app_company_id(), $1, 'contractor', $2, 'work', null, $3, $4, $5, app_user_id(), 0) returning id`,
+          [agreementId, p.day, p.note, key, requestSha256],
+        );
+        workDayId = ins.rows[0]!.id;
+      }
     }
     try {
       await c.query("update work_day_proposal set status = $2, decision_reason = $3, decision_key = $4, work_day_id = $5 where id = $1", [p.id, decision, reason, key, workDayId]);

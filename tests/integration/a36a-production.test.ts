@@ -318,7 +318,7 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       const asPm = await permitWrite(pm, ready.projectId, { permitRequired: "no", status: undefined, noPermitReason: "Synthetic reason" });
       expect(asPm.status).toBe(403);
       const none = await permitWrite(w.ownerA, ready.projectId, { permitRequired: "no", status: undefined });
-      expect([none.status, none.body.field]).toEqual([400, "noPermitReason"]);
+      expect([none.status, none.body.error, none.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", ["permit.no_permit_reason_missing"]]);
       expect((await permitWrite(w.ownerA, ready.projectId, { permitRequired: "no", status: undefined, noPermitReason: "" })).status).toBe(400);
       expect(await rowsOf("permit", ready.projectId)).toBe(before);
       const ok = await permitWrite(w.ownerA, ready.projectId, { permitRequired: "no", status: undefined, noPermitReason: "Synthetic: no permit on this job" });
@@ -395,7 +395,7 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       expect(assigned.body.entry).toMatchObject({ crewMemberId: crew2, rescheduleReason: "crew" });
       // a crew change without a reason is refused and names the field
       const bare = await addEntry(gcA, pid, { startsOn: assigned.body.entry.startsOn, endsOn: assigned.body.entry.endsOn, crewMemberId: crew3 });
-      expect([bare.status, bare.body.field]).toEqual([400, "rescheduleReason"]);
+      expect([bare.status, bare.body.error, bare.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", ["schedule.reason_missing"]]);
       const swapped = await addEntry(gcA, pid, { startsOn: assigned.body.entry.startsOn, endsOn: assigned.body.entry.endsOn, crewMemberId: crew3, rescheduleReason: "crew" });
       expect(swapped.status).toBe(201);
       expect(swapped.body.entry).toMatchObject({ crewMemberId: crew3, supersedesId: assigned.body.entry.id });
@@ -453,6 +453,21 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       const wo = await headWo(e.projectId);
       const r = await w.request(w.crewA, "POST", `/api/work-orders/${wo}/decisions`, { idempotencyKey: key("dec"), decision: "accepted", typedName: "Synthetic Crew One" });
       expect([r.status, r.body.error]).toEqual([409, "already_decided"]); // buildReady already accepted it: the same refusal as before
+    });
+    it("Gates 3: the Owner's decision for an inactive crew member warns '{name} is inactive.', writes nothing, and is then recorded with the press", async () => {
+      const e = ready;
+      const wo = await headWo(e.projectId);
+      const gone = await crewMember("Synthetic Crew Retired");
+      await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) => c.query("update crew_member set active = false where id = $1", [gone]));
+      const k = key("dec");
+      const send = (over: Record<string, unknown> = {}) =>
+        w.request(w.ownerA, "POST", `/api/work-orders/${wo}/decisions`, { idempotencyKey: k, decision: "accepted", typedName: "Synthetic Owner", crewMemberId: gone, ...over });
+      const r = await send();
+      expect([r.status, r.body.error, r.body.message, r.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", "Synthetic Crew Retired is inactive.", ["workorder.crew_inactive"]]);
+      expect(await count("select count(*) as n from work_order_acceptance where crew_member_id = $1", [gone])).toBe(0);
+      const ok = await send({ acknowledge: r.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect([ok.status, ok.body.decision.onBehalf]).toEqual([201, true]);
+      expect(await count("select count(*) as n from warning_ack where warning_key = 'workorder.crew_inactive' and subject_id = $1", [e.projectId])).toBe(1);
     });
   });
 
@@ -583,11 +598,16 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       expect(await proposals(pid)).toBe(0);
     });
 
-    it("a job with no executed agreement answers 409 not_executed", async () => {
+    it("a job with no executed agreement warns (409 acknowledge_required) and writes nothing; acknowledged, the proposal is stored", async () => {
       const p = await newProject(w, w.ownerA, "9 Synthetic Unsigned Way");
       expect((await assign(p.projectId, gcA)).status).toBe(201);
-      const r = await propose(gcA, p.projectId);
-      expect([r.status, r.body.error]).toEqual([409, "not_executed"]);
+      const k = key("wdp");
+      const r = await propose(gcA, p.projectId, { idempotencyKey: k });
+      expect([r.status, r.body.error, r.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", ["workday.before_execution"]]);
+      expect(await proposals(p.projectId)).toBe(0);
+      const ok = await propose(gcA, p.projectId, { idempotencyKey: k, acknowledge: [r.body.warnings[0].fingerprint] });
+      expect([ok.status, ok.body.proposal.status]).toEqual([201, "open"]);
+      expect(await proposals(p.projectId)).toBe(1);
     });
 
     it("one open proposal per job: a second answers 409; a replay by key is the same row; the key reused for another day is refused", async () => {
@@ -598,7 +618,7 @@ describe.skipIf(!hasDatabase)("A36a engine: the Production rules by role", () =>
       expect(first.body.proposal).toMatchObject({ projectId: pid, day: await today(w), note: "Weather pushed the tear-off.", status: "open", proposedBy: gcA.userId, workDayId: null, reason: null });
       noMoney(first.body);
       const second = await propose(gcA, pid);
-      expect([second.status, second.body.error]).toEqual([409, "open_proposal"]);
+      expect([second.status, second.body.error, second.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", ["workday.second_open_proposal"]]);
       const again = await propose(gcA, pid, { idempotencyKey: k });
       expect([again.status, again.body.proposal.id]).toEqual([200, first.body.proposal.id]);
       const reused = await propose(gcA, pid, { idempotencyKey: k, note: "A different note." });

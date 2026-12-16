@@ -171,6 +171,12 @@ describe("the sheets' keys", () => {
     expect(moved.pgSignStale).toBe(true);
     expect(moved.pgSaveOff).toBe(true);
     expect(live("owner_admin", { readiness: { ...READY, allowed: { ok: false, blockers: [] } } }, { ui: ui({ sheet: "sign", sha: "ab".repeat(32) }) }).pgSaveOff).toBe(true);
+    // Gates 3 (2026-12-16): lines the server warns about no longer stop the Owner; a line it still refuses (the deposit) does.
+    const sign = (blockers: Array<{ line: string; code: string; status: "not_ready" | "unknown" }>, role = "owner_admin") =>
+      live(role, { readiness: { ...READY, allowed: { ok: false, blockers } } }, { ui: ui({ sheet: "sign", sha: "ab".repeat(32) }) });
+    expect(sign([{ line: "schedule", code: "schedule_tentative", status: "not_ready" }, { line: "site_weather_safety", code: "site_review_missing", status: "not_ready" }]).pgSaveOff).toBe(false);
+    expect(sign([{ line: "schedule", code: "schedule_tentative", status: "not_ready" }, { line: "pre_start_payment", code: "deposit_not_paid", status: "not_ready" }]).pgSaveOff).toBe(true);
+    expect(sign([{ line: "materials", code: "materials_quantity_unknown", status: "unknown" }]).pgSaveOff).toBe(true);
   });
 
   it("offline turns Save off and says the sheet needs a connection; the server's sentence has one slot per sheet", () => {

@@ -7478,6 +7478,7 @@
  "app.the-owner-an-admin-the-project-manager-or-the-general-contractor-assigned-to-this-job-sign": "The Owner, an Admin, the Project manager or the General contractor assigned to this job signs off readiness.",
  "app.signed-off-a-change-to-any-line-asks-for-a-new-sign-off": "Signed off. A change to any line asks for a new sign-off.",
  "app.signed-by-x-x-contract-vx-work-order-vx": "Signed by {1}, {2} · contract v{3} · work order v{4}",
+ "app.signed-by-x-x-contract-vx-no-work-order": "Signed by {1}, {2} · contract v{3} · no work order",
  "app.signed-change-order-returned": "Signed change order returned",
  "app.signed-change-order-returned-added": "Signed change order returned added",
  "app.signed-change-order-returned-changed": "Signed change order returned changed",

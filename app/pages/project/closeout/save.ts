@@ -2,12 +2,13 @@
 // when a field changes, so a second press of Save on the same text replays the first answer and a changed text is a new intent. The server's answer is the page's: its refusal
 // sentence shows under the sheet, and a refusal that says the record moved asks for a new read. The page adds nothing the server did not send, and sends the day only where the
 // route asks for one (physical completion's day is today in the company's zone, which the sheet lists).
+import { acknowledgeRequired, type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { api, ApiError, noAnswer } from "../../../lib/api";
 import type { CloseoutBody, ContactRead, StormRead } from "./data";
 import type { UiState } from "./ui";
 import { t, tp } from "./words";
 
-export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean };
+export type Outcome = { done: true; notice: string } | { done: false; err?: Record<string, string>; msg?: string; reload?: boolean; warnings?: WarningView[] };
 
 export interface SaveEnv {
   jobId: string;
@@ -27,11 +28,17 @@ const at = (jobId: string, tail: string) => `/api/projects/${encodeURIComponent(
 const MOVED = new Set(["warranty_moved", "document_moved", "completion_moved", "already_recorded", "stale_revision"]);
 
 function failed(e: unknown): Outcome {
+  // A 409 acknowledge_required is not a refusal: the page shows the warnings with an Acknowledge and sends the same request again.
+  const warnings = acknowledgeRequired(e);
+  if (warnings) return { done: false, warnings };
   if (e instanceof ApiError) return { done: false, msg: e.message, reload: MOVED.has(e.code) || e.status === 409 };
   if (noAnswer(e)) return { done: false, msg: t("There was no answer from the server. Nothing was saved.") };
   // Anything else is unexpected: it still ends the press (the page's busy flag clears) and says the generic sentence, so no press can leave the page busy for good.
   return { done: false, msg: t("That could not be saved. Try again.") };
 }
+
+/** The body, with the fingerprints the person acknowledged when there are any (a request without a warning is sent exactly as before). */
+const ackBody = <T extends Record<string, unknown>>(b: T, ack: readonly string[]) => (ack.length ? withAcknowledged(b, ack) : b);
 
 const clean = (s: string | undefined): string => String(s ?? "").trim();
 
@@ -86,7 +93,7 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
       }
       case "rec": {
         const kind = ui.which;
-        await api("POST", at(jobId, "/completion"), { idempotencyKey: key, kind, ...(kind === "physical" ? { completedOn: env.today } : {}) });
+        await api("POST", at(jobId, "/completion"), ackBody({ idempotencyKey: key, kind, ...(kind === "physical" ? { completedOn: env.today } : {}) }, ui.ack));
         return { done: true, notice: kind === "paperwork" ? t("Paperwork complete. Paid status is tracked separately.") : t("Physical work complete. Paid status is tracked separately.") };
       }
       case "doc": {
@@ -112,7 +119,7 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
         return { done: true, notice: to ? tp("Review request handed over to {1}. They send it from their own phone, then log the result.", to) : t("Review request handed over. It is sent from a person's own phone, then the result is logged.") };
       }
       case "close": {
-        const out = await api<{ followUp?: { assignee: { name: string | null }; due: string } | null; followUpReason?: string }>("POST", at(jobId, "/completion"), { idempotencyKey: key, kind: "closed" });
+        const out = await api<{ followUp?: { assignee: { name: string | null }; due: string } | null; followUpReason?: string }>("POST", at(jobId, "/completion"), ackBody({ idempotencyKey: key, kind: "closed" }, ui.ack));
         const f = out.followUp;
         return { done: true, notice: f ? tp("Job closed and moved to Paid. Follow-up task for {1} on {2}.", f.assignee.name ?? t("unknown"), env.dayText(f.due)) : t("Job closed and moved to Paid. No follow-up task was written.") };
       }
@@ -140,7 +147,7 @@ export async function runSave(env: SaveEnv): Promise<Outcome> {
         if (!what) err.what = t("Say what the customer reported.");
         if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) err.date = t("Enter the day like 2026-12-01, or leave it empty for today.");
         if (Object.keys(err).length) return { done: false, err };
-        await api("POST", at(jobId, "/callbacks"), { idempotencyKey: key, nextAction: what.slice(0, 500), ...(date ? { nextActionDue: date } : {}) });
+        await api("POST", at(jobId, "/callbacks"), ackBody({ idempotencyKey: key, nextAction: what.slice(0, 500), ...(date ? { nextActionDue: date } : {}) }, ui.ack));
         return { done: true, notice: t("Callback opened, linked to this job.") };
       }
       default:

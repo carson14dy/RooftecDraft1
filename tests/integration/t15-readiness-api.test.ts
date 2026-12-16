@@ -252,9 +252,42 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
       expect(g.changedSinceSignoff[0].action).toBe("Confirm the install date with the customer");
       expect(notReady(g)).toEqual(["schedule:schedule_tentative", "site_weather_safety:site_review_missing"]);
       expect(await signCount(pid)).toBe(n);
+      // Gates 3 (Carson, 2026-12-16): these lines warn, one warning per line, and nothing is written until the person acknowledges.
       const refused = await sign(pid);
       expect(refused.status).toBe(409);
-      expect(refused.body).toMatchObject({ error: "not_ready", line: "schedule", blocker: "schedule_tentative" });
+      expect(refused.body.error).toBe("acknowledge_required");
+      expect(refused.body.warnings.map((x: { key: string }) => x.key)).toEqual(["readiness.schedule_tentative", "readiness.site_review_missing"]);
+      expect(refused.body.warnings[0].values).toEqual({ line: "schedule", code: "schedule_tentative" });
+      expect(await signCount(pid)).toBe(n);
+      expect(await w.pool.query("select 1 from warning_ack where project_id = $1", [pid]).then((r) => r.rowCount)).toBe(0);
+      const done = await sign(pid, w.ownerA, { acknowledge: refused.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect(done.status, JSON.stringify(done.body)).toBe(201);
+      expect(done.body.warnings.every((x: { acknowledged: unknown }) => x.acknowledged)).toBe(true);
+      expect(await signCount(pid)).toBe(n + 1);
+      expect(await w.pool.query("select 1 from warning_ack where project_id = $1", [pid]).then((r) => r.rowCount)).toBe(2);
+      // the stamped facts keep what was not ready
+      const stamped = JSON.parse((await w.pool.query<{ facts_json: string }>("select facts_json from readiness_signoff where id = $1", [done.body.signoff.id])).rows[0]!.facts_json);
+      expect(stamped.filter((f: { status: string }) => f.status !== "ready").map((f: { code: string }) => f.code)).toEqual(["schedule_tentative", "site_review_missing"]);
+      expect(JSON.stringify((await w.request(w.ownerA, "GET", `/api/projects/${pid}/history`)).body)).toContain("Warning acknowledged");
+    });
+
+    it("FX11-1b: a line that still refuses (the deposit) comes first and has no acknowledge; a job with no work order or install entry signs once acknowledged, naming none", async () => {
+      const { j } = await signed();
+      const pid = j.e.projectId;
+      // an unknown deposit is not in the warned set: refused as before, even with the warned lines also open
+      const bare = await newProject(w, w.ownerA, "11 Synthetic Bare Road");
+      const refusedBare = await sign(bare.projectId);
+      expect(refusedBare.status).toBe(409);
+      expect(refusedBare.body.error).toBe("not_ready");
+      expect(refusedBare.body.line).toBe("agreement");
+      // a signed job's install entry cancelled and its work order unanswered: warned lines only
+      const r = await entry(pid, { expectedHeadEntryId: j.entryId, kind: "install", status: "cancelled", startsOn: "2027-03-08", endsOn: "2027-03-09", rescheduleReason: "customer" });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      const first = await sign(pid);
+      expect(first.body.error).toBe("acknowledge_required");
+      expect(first.body.warnings.map((x: { key: string }) => x.key)).toContain("readiness.schedule_cancelled");
+      const done = await sign(pid, w.ownerA, { acknowledge: first.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect(done.status, JSON.stringify(done.body)).toBe(201);
     });
 
     it("FX11-2: WO v2 and the crew's rejection clear crew only", async () => {
@@ -446,13 +479,14 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
       expect(codesOf).not.toContain("materials:order_more");
     });
 
-    it("FX11-6: a confirmed entry without a note is a 400; a tentative entry keeps the schedule not ready", async () => {
+    it("FX11-6: a confirmed entry without a note warns (409 acknowledge_required, Gates 3) and writes nothing; a tentative entry keeps the schedule not ready", async () => {
       const j = await build();
       const pid = j.e.projectId;
       const bad = await entry(pid, { expectedHeadEntryId: j.entryId, confirmationNote: undefined, rescheduleReason: "customer", startsOn: "2027-03-10", endsOn: "2027-03-11" });
-      expect(bad.status).toBe(400);
-      expect(bad.body.message).toBe("A confirmed date records how it was confirmed (evidence, not a colour).");
+      expect([bad.status, bad.body.error, bad.body.warnings[0].key]).toEqual([409, "acknowledge_required", "schedule.confirmation_note_missing"]);
+      expect(bad.body.message).toBe("A confirmed date records how it was confirmed, and no note says how.");
       const blank = await entry(pid, { expectedHeadEntryId: j.entryId, confirmationNote: "   ", rescheduleReason: "customer", startsOn: "2027-03-10", endsOn: "2027-03-11" });
+      // a blank note is malformed input only when it is whitespace: the route trims it to nothing, which is "no note"
       expect(blank.status).toBe(400);
       expect(await count("select count(*) as n from schedule_entry where project_id = $1", [pid])).toBe(1);
       const t = await entry(pid, { expectedHeadEntryId: j.entryId, status: "tentative", confirmationNote: undefined });
@@ -576,9 +610,9 @@ describe.skipIf(!hasDatabase)("A11: readiness and its sign-off (API)", () => {
         expect(ok.body.permit).toMatchObject({ permitRequired: "no", noPermitReason: "Synthetic: no permit on this job" });
         const g = await parity(pid);
         expect(g.facts.find((x: { line: string }) => x.line === "permits_holds")).toMatchObject({ status: "ready", code: "ok" });
-        // without a reason even the Owner is refused
+        // without a reason the Owner is warned, never stopped (Gates 3)
         const bare = await w.request(w.ownerA, "POST", url(pid, "permits"), { idempotencyKey: key("permit"), expectedCurrentPermitId: ok.body.permit.id, permitRequired: "no" });
-        expect(bare.status).toBe(400);
+        expect([bare.status, bare.body.error, bare.body.warnings[0].key]).toEqual([409, "acknowledge_required", "permit.no_permit_reason_missing"]);
       } finally {
         await w.request(w.ownerA, "PATCH", `/api/members/${row.id}`, { role: "estimator", readinessGrant: false, internalCostGrant: false, historyConfirmGrant: false, revision: patched.body.revision ?? row.revision + 1 });
       }

@@ -187,6 +187,10 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const pm = role === "project_manager";
   const sales = role === "estimator";
   const closed = !!c.records.closed;
+  // Gates 3 (2026-12-16: nothing for the Owner is blocked): the Owner's tiles for physical completion and a callback no longer wait for the
+  // rule. The server warns, the sheet shows the warning with its Acknowledge, and the press goes through. The sample job is no
+  // exception: it is the Owner's practice job, so it warns the same way.
+  const warns = owner;
   const physical = c.records.physical;
   const paperwork = c.records.paperwork;
   const dayOf = (iso: string): string => dayText(todayIn(new Date(iso), zone));
@@ -219,14 +223,14 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const pgPh = {
     word: physical ? t("Recorded") : t("Not recorded"),
     meta: physical ? tp("Recorded by {1}, work finished {2}", physical.name ?? t("unknown"), physical.completedOn ? dayText(physical.completedOn) : t("unknown")) : t("Needs 4 stages with photos and no open punch item"),
-    cls: tileCls(!!physical), btn: physBtn, label: t("Record physical completion…"), popup: "dialog", off: !!physWhy, why: physWhy,
-    go: () => { if (!physWhy) act.open("rec", { which: "physical" }); },
+    cls: tileCls(!!physical), btn: physBtn, label: t("Record physical completion…"), popup: "dialog", off: !!physWhy && !warns, why: physWhy,
+    go: () => { if (!physWhy || warns) act.open("rec", { which: "physical" }); },
   };
   const pgPw = {
     word: paperwork ? t("Recorded") : t("Not recorded"),
     meta: paperwork ? `${paperwork.name ?? t("unknown")} · ${dayOf(paperwork.at)}` : t("Needs the completion certificate and the warranty"),
-    cls: tileCls(!!paperwork), btn: owner && !paperwork, off: !bothDocs || !physical, why: bothDocs && physical ? "" : t("Generate the completion certificate and the warranty first."),
-    go: () => { if (bothDocs && physical) act.open("rec", { which: "paperwork" }); },
+    cls: tileCls(!!paperwork), btn: owner && !paperwork, off: !bothDocs, why: bothDocs ? "" : t("Generate the completion certificate and the warranty first."),
+    go: () => { if (bothDocs) act.open("rec", { which: "paperwork" }); },
   };
   const outstanding = c.money ? usdText(c.money.outstanding) : null;
   const pgBal = {
@@ -424,8 +428,8 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     pgStormOn: stormOn, pgStormLine: stormLine,
     pgStormGo: storm ? () => i.onStorm?.(!storm.watching) : notice(stormWhy),
     pgWatchLabel: addr ? tp("Watch {1} for storms", addr) : t("Watch this address for storms"),
-    pgCbRule: cbRule, pgCbLabel: writes ? t("Create a callback…") : t("Ask for a callback…"), pgCbOff: !physical, pgCbWhy: cbWhy,
-    pgCbGo: () => { if (!physical) return; if (writes) act.open("cb"); else act.notice(t("Ask the Owner or an Admin to create the callback. Nothing was sent.")); },
+    pgCbRule: cbRule, pgCbLabel: writes ? t("Create a callback…") : t("Ask for a callback…"), pgCbOff: !physical && !warns, pgCbWhy: cbWhy,
+    pgCbGo: () => { if (!physical && !warns) return; if (writes) act.open("cb"); else act.notice(t("Ask the Owner or an Admin to create the callback. Nothing was sent.")); },
     pgCbAny: cbs.length > 0, pgCbs: cbs,
     pgLienKnown: !!lien?.known, pgLienUnknown: lien && !lien.known ? lien.label : lien ? "" : t("unknown"), pgLienFile: lien?.known && lien.deadline ? dayText(lien.deadline) : "",
     pgLien: lien?.known ? [{ k: t("Counted from"), v: basisWord }, { k: t("Deadline"), v: t("provisional, until counsel confirms it") }] : [],

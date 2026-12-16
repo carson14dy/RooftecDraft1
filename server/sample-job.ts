@@ -490,6 +490,9 @@ async function canvassStep(request: Requester, env: LotEnv, status: NonNullable<
   if (!env.buildingId) throw new Held("held", "no_sample_building");
   const r = await request("POST", `/api/canvass/buildings/${env.buildingId}/events`, { idempotencyKey: `${KEY(env.info.lot)}-${status}`, kind: "status", status });
   if (r.status === 409 && r.body?.error === "peddler_licence_required") throw new Held("held", "no_peddler_licence_on_file");
+  // Legal 1 part 3: the route now warns and asks the Owner to acknowledge. Add never presses it for him, so the step is held as before.
+  const warned = r.status === 409 && r.body?.error === "acknowledge_required" && Array.isArray(r.body?.warnings) && r.body.warnings.some((w: { key?: string }) => w?.key === "legal.canvass.peddler_licence");
+  if (warned) throw new Held("held", "no_peddler_licence_on_file");
   heldUnless(r, [200, 201]);
   return r.status === 201 ? "added" : "present";
 }

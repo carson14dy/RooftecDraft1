@@ -302,7 +302,7 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
     return { body: { jobs } };
   }));
 
-  api.get("/timers/by-job", route("project.read", async (_req, actor, c) => {
+  api.get("/timers/by-job", route("project.read", async (req, actor, c) => {
     const { week, timeZone } = await hoursOf(c);
     const between = (from: Date, to: Date) => businessMinutesBetween(from, to, week, timeZone);
     const { rows } = await c.query<{ id: string; job_number: number; received: Date | null; contact: Date | null; arrived: Date | null; approved: Date | null; sections: Date | null; sent: Date | null; signed: Date | null }>(
@@ -318,13 +318,13 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
          left join lateral (select v.id, v.approved_at from estimate_version v
                              where v.project_id = p.id and v.company_id = $1 and v.amends_id is null and v.approved_at is not null
                              order by v.approved_at, v.id limit 1) fa on true
-        where p.company_id = $1 and p.deleted_at is null
+        where p.company_id = $1 and p.deleted_at is null${noSample(excludeSample(req))}
         order by p.job_number`,
       [actor.companyId],
     );
     const photoRows = await c.query<{ project_id: string; captured_at: Date; durable_at: Date | null }>(
       `select ph.project_id, ph.captured_at, ph.durable_at from photo ph join project p on p.company_id = ph.company_id and p.id = ph.project_id
-        where ph.company_id = $1 and p.deleted_at is null`,
+        where ph.company_id = $1 and p.deleted_at is null${noSample(excludeSample(req))}`,
       [actor.companyId],
     );
     const photosOf = new Map<string, PhotoStamps[]>();
@@ -358,7 +358,7 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
   }));
 
   // A48a part 3: draft against measured roof area, per job and per roof. Internal: draft and inferred values never reach a customer document.
-  api.get("/quality/draft-vs-measured", route("measurement.read", async (_req, actor, c) => {
+  api.get("/quality/draft-vs-measured", route("measurement.read", async (req, actor, c) => {
     const { rows } = await c.query<{
       project_id: string; job_number: number; section_id: string | null; name: string | null; excluded: boolean | null;
       draft_area: string | null; draft_inferred: boolean | null; draft_pitch: string | null; measured_area: string | null; measured_entered: boolean | null;
@@ -377,7 +377,7 @@ export function registerReportRoutes(api: express.Router, route: Route, binaryRo
          from project p
          left join structure st on st.company_id = p.company_id and st.property_id = p.property_id
          left join roof_section rs on rs.company_id = st.company_id and rs.structure_id = st.id
-        where p.company_id = $1 and p.deleted_at is null
+        where p.company_id = $1 and p.deleted_at is null${noSample(excludeSample(req))}
         order by p.job_number, st.created_at, st.id, rs.created_at, rs.id`,
       [actor.companyId],
     );

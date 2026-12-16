@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { hasDatabase, type Member, type World } from "./helpers";
+import { fingerprintsOf, key } from "./quote-helpers";
 import { executedAt, invoice, pay, paymentApiWorld, postSchedule, settled, today } from "./payment-api-helpers";
 import { formatJobNumber } from "../../packages/domain/src";
 
@@ -134,6 +135,30 @@ describe.skipIf(!hasDatabase)("Owner6: accrual CPA export", () => {
     expect([pending.revenue_cents, pending.receivable_cents, pending.deposit_liability_cents, pending.cash_cents]).toEqual(["", "", "", ""]);
     // The invoice rows carry no mode, payer, tender or reference.
     expect(flow.filter((r) => r.row_kind === "invoice").every((r) => r.mode === "" && r.tender === "" && r.reference === "")).toBe(true);
+  });
+
+  it("an acknowledged second invoice for the same installment is a document, not a second charge: the revenue, receivable and closing balance equal the single invoice's (gates 2)", async () => {
+    const e = await executedAt(w, "10000.00");
+    expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "4000.00", final: "3000.00" })).status).toBe(201);
+    const one = await invoice(w, e.agreementId, "progress");
+    expect(one.status, JSON.stringify(one.body)).toBe(201);
+    const jobTwo = formatJobNumber((await w.pool.query<{ n: number }>("select job_number as n from project where id = $1", [e.projectId])).rows[0]!.n);
+    const totals = async () => {
+      const { rows } = await accrual(-30, 0);
+      const own = rows.filter((r) => r.job_number === jobTwo);
+      const sum = (c: string) => own.filter((r) => r.row_kind !== "closing_balance").reduce((t, r) => t + BigInt(r[c] || "0"), 0n);
+      const close = own.find((r) => r.row_kind === "closing_balance")!;
+      return { revenue: sum("revenue_cents"), receivable: sum("receivable_cents"), closing: [close.closing_receivable_cents, close.closing_deposit_liability_cents], kinds: own.map((r) => r.row_kind) };
+    };
+    const single = await totals();
+    expect(single).toMatchObject({ revenue: 400000n, receivable: 400000n, closing: ["400000", "0"] });
+    const warn = await invoice(w, e.agreementId, "progress");
+    expect([warn.status, warn.body.error]).toEqual([409, "acknowledge_required"]);
+    const two = await w.request(w.ownerA, "POST", `/api/agreements/${e.agreementId}/invoices`, { idempotencyKey: key("inv"), installment: "progress", acknowledge: fingerprintsOf(warn) });
+    expect(two.status, JSON.stringify(two.body)).toBe(201);
+    const double = await totals();
+    expect(double.kinds.filter((k) => k === "invoice").length).toBe(2);
+    expect({ revenue: double.revenue, receivable: double.receivable, closing: double.closing }).toEqual({ revenue: single.revenue, receivable: single.receivable, closing: single.closing });
   });
 
   it("a supplier invoice and a supplier payment move the payable, the expense and the cash", async () => {

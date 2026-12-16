@@ -203,6 +203,8 @@ export function firstOpenDoor(doors: readonly PhoneDoor[]): string | null {
 
 const HELD_WORDS: Record<string, string> = {
   peddler_licence_required: "no peddler license on file when it arrived",
+  // Legal 1 part 3: the server now answers acknowledge_required for a result with no license on file; the phone has no Acknowledge yet, so the result stays held (open item).
+  acknowledge_required: "no peddler license on file when it arrived",
   do_not_knock_permanent: "this door is Do not knock for good",
   dnk_reason_required: "Do not knock needs a reason",
   key_reused: "this result was already used for a different one",

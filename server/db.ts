@@ -107,7 +107,12 @@ async function releaseClean(client: pg.PoolClient): Promise<void> {
 }
 
 /** BEGIN with an explicit isolation and mode, so a lingering session default never changes the transaction. */
-const BEGIN = { readWrite: "begin isolation level read committed read write", readOnly: "begin isolation level read committed read only" } as const;
+const BEGIN = {
+  readWrite: "begin isolation level read committed read write",
+  readOnly: "begin isolation level read committed read only",
+  /** One consistent view of the data for a long read (the project bundle export): every query sees the database as of its first. */
+  snapshot: "begin isolation level repeatable read read only",
+} as const;
 
 /**
  * Runs `fn` in one transaction as the company's tenant (invariant 8).
@@ -121,14 +126,15 @@ const BEGIN = { readWrite: "begin isolation level read committed read write", re
  *   app.link_id is cleared: a user's context names no link (T13).
  * - Audit rows written by triggers take their actor from app_user_id(), the signed user.
  * - READ COMMITTED READ WRITE is stated, and the connection is reset before it goes back to the pool (releaseClean).
+ *   `options.snapshot` asks for REPEATABLE READ READ ONLY instead: a consistent view for a long read that writes nothing.
  */
-export async function withTenant<T>(db: pg.Pool, tenant: Tenant, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+export async function withTenant<T>(db: pg.Pool, tenant: Tenant, fn: (client: pg.PoolClient) => Promise<T>, options?: { snapshot?: boolean }): Promise<T> {
   if (!isUuid(tenant.companyId)) throw new Error("withTenant needs a company id from the session's membership");
   if (!tenant.userId) throw new Error("withTenant needs the acting user's id");
   const key = tenantKeys.get(db);
   const client = await db.connect();
   try {
-    await client.query(BEGIN.readWrite);
+    await client.query(options?.snapshot ? BEGIN.snapshot : BEGIN.readWrite);
     await client.query("set local role rooftec_app");
     let tag = "";
     if (key) {

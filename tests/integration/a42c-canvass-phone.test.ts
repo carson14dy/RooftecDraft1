@@ -182,7 +182,7 @@ describe.skipIf(!hasDatabase)("the canvass phone's server answer and the phone's
       const b = await building(w, 44.4002, -96.4002);
       const refused = await w.request(pm, "POST", events(b), status("not_interested", { observedAt: new Date(Date.now() - 60_000).toISOString() }));
       expect(refused.status).toBe(409);
-      expect(refused.body.error).toBe("peddler_licence_required");
+      expect(refused.body.error).toBe("acknowledge_required");
       expect(refused.body.message ?? refused.body.error).toBeTruthy();
       expect((await w.pool.query("select count(*)::int as n from canvass_event where building_id = $1", [b])).rows[0].n).toBe(0);
       const sel = await w.request(w.ownerA, "GET", "/api/canvass/selection?west=-96.4003&south=44.4001&east=-96.4001&north=44.4003");
@@ -194,7 +194,7 @@ describe.skipIf(!hasDatabase)("the canvass phone's server answer and the phone's
       const b = await building(w, 44.4003, -96.4003);
       const r = await w.request(m, "POST", events(b), status("no_answer", { observedAt: new Date(Date.now() - 3600_000).toISOString() }));
       expect(r.status).toBe(409);
-      expect(r.body.error).toBe("peddler_licence_required");
+      expect(r.body.error).toBe("acknowledge_required");
     });
     it("Do not knock needs no licence and is saved with its reason; without a reason it is refused 400 and held", async () => {
       const b = await building(w, 44.4004, -96.4004);

@@ -281,10 +281,15 @@ export interface PrepareInput {
   workNotIncluded: string[];
   laborOverrides: { sectionId: string; amount: string; reason: string }[];
   steepAddOns: { sectionId: string; perSquare: string; reason: string }[];
+  /** Fingerprints of the warnings the person pressed Acknowledge on (docs/spec/acknowledge.md); absent on the first ask. */
+  acknowledge?: readonly string[];
 }
 
+/** A body with the fingerprints the person acknowledged; with none it is left exactly as it was. */
+const ackedBody = <T extends Record<string, unknown>>(body: T, fingerprints: readonly string[] | undefined): T => (fingerprints && fingerprints.length > 0 ? withAcknowledged(body, fingerprints) : body);
+
 /** The prepare request's body, as the route takes it. */
-export const prepareBody = (i: PrepareInput): Record<string, unknown> => ({
+export const prepareBody = (i: PrepareInput): Record<string, unknown> => ackedBody({
   idempotencyKey: i.idempotencyKey,
   expectedHeadVersionId: i.expectedHeadVersionId,
   pricing: i.pricing,
@@ -292,7 +297,7 @@ export const prepareBody = (i: PrepareInput): Record<string, unknown> => ({
   workNotIncluded: i.workNotIncluded,
   laborOverrides: i.laborOverrides,
   steepAddOns: i.steepAddOns,
-});
+}, i.acknowledge);
 
 /** What approving a version needs: the id, the revision and the snapshot hash the person reviewed. */
 export interface VersionRef {
@@ -429,12 +434,15 @@ export function acceptMethod(way: string, note: string, signed: SignedCopyBody):
 /** Record the customer's acceptance of an approved or sent version, bound to the document hash on the version. */
 export async function acceptVersion(
   v: VersionRef & { documentSha256: string },
-  a: { way: string; note: string; signed: SignedCopyBody; key: string; customerAcceptedOn?: string | null },
+  a: { way: string; note: string; signed: SignedCopyBody; key: string; customerAcceptedOn?: string | null; acknowledged?: readonly string[] },
   f: Fetch,
 ): Promise<Done> {
   const m = acceptMethod(a.way, a.note, a.signed);
   return send(f, "POST", `/api/quote-versions/${v.id}/accept`, {
-    json: { revision: v.revision, idempotencyKey: a.key, documentSha256: v.documentSha256, method: m.method, note: m.note, ...(a.customerAcceptedOn ? { customerAcceptedOn: a.customerAcceptedOn } : {}) },
+    json: ackedBody(
+      { revision: v.revision, idempotencyKey: a.key, documentSha256: v.documentSha256, method: m.method, note: m.note, ...(a.customerAcceptedOn ? { customerAcceptedOn: a.customerAcceptedOn } : {}) },
+      a.acknowledged,
+    ),
   });
 }
 
@@ -443,12 +451,12 @@ export const COPY_METHODS = { pdf_returned: "A signed PDF the customer sent back
 export type CopyMethod = keyof typeof COPY_METHODS;
 
 /** Attach the customer's signed copy of a sent quote (the Owner, an Admin or the member who handed it over). */
-export async function uploadSignedCopy(id: string, file: { name: string; type: string; arrayBuffer(): Promise<ArrayBuffer> }, method: CopyMethod, key: string, f: Fetch): Promise<Done> {
+export async function uploadSignedCopy(id: string, file: { name: string; type: string; arrayBuffer(): Promise<ArrayBuffer> }, method: CopyMethod, key: string, f: Fetch, acknowledged: readonly string[] = []): Promise<Done> {
   if (!COPY_TYPES.includes(file.type)) return { ok: false, status: 400, code: "invalid", message: t("A PDF, JPEG or PNG.") };
   const bytes = await file.arrayBuffer();
   return send(f, "POST", `/api/quote-versions/${id}/signed-copy`, {
     bytes,
-    headers: { "content-type": file.type, "x-rooftec-method": method, "x-rooftec-sha256": await sha256Hex(bytes), "x-rooftec-idempotency-key": key },
+    headers: { "content-type": file.type, "x-rooftec-method": method, "x-rooftec-sha256": await sha256Hex(bytes), "x-rooftec-idempotency-key": key, ...(acknowledged.length > 0 ? { "x-rooftec-acknowledge": acknowledged.join(",") } : {}) },
   });
 }
 

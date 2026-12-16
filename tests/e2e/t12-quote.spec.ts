@@ -8,7 +8,7 @@ import { clientFor } from "./addresses";
 // T12 on screen (P04; FX06, FX07, FX02), with the real constants (0.5), on the new Quote page (A31a: /projects/:id/quote, the generated Survey2-Quote page).
 // The Owner prepares a direct-rate version of the FX06 roof, whose total reads "Unknown" with its reason and never $0.00, and whose Approve button is
 // disabled with that reason; a typed final price is approved with no acknowledgment control, its PDF opens as application/pdf with the fingerprint the page
-// shows, and acceptance is held, with the reason on screen, while a version has no valid-until date. FX07: an approved version keeps $9,250.00 after the
+// shows, and acceptance asks for an Acknowledge while a version has no valid-until date. FX07: an approved version keeps $9,250.00 after the
 // live inputs move to $9,620.00. The Estimator prepares but sees no Approve, Accept, typed price or internal figures. Crew is sent to the crew page.
 // Needs DATABASE_URL.
 //
@@ -252,7 +252,7 @@ test("FX06: an unknown total reads Unknown and asks for an acknowledgement; a ty
     expect(sha.startsWith(shown[1]!) && sha.endsWith(shown[2]!)).toBe(true);
     expect((await pdf.body()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
 
-    // Acceptance is bound to that hash: the dialog records it. A version with no valid-until date is held, with the reason on screen, as the API holds it.
+    // Acceptance is bound to that hash: the dialog records it. A version with no valid-until date asks for an Acknowledge (2026-12-16).
     await page.getByRole("button", { name: "Record acceptance…" }).click();
     const accept = dialog(page, /Record acceptance of version 2/);
     await expect(accept).toBeVisible();
@@ -264,15 +264,21 @@ test("FX06: an unknown total reads Unknown and asks for an acknowledgement; a ty
     const d3 = (await call("GET", `/api/quote-versions/${v3.id}`)).body;
     expect((await call("POST", `/api/quote-versions/${v3.id}/approve`, { revision: d3.version.revision, snapshotSha256: d3.hashes.snapshotSha256 })).status).toBe(200);
     await page.reload();
-    await expect(page.getByRole("button", { name: "Record acceptance…" })).toBeDisabled();
-    await expect(main).toContainText("This version has no valid-until date. Prepare a new version.");
+    // No valid-until date no longer switches acceptance off (Carson, 2026-12-16): the page says it asks for an Acknowledge, and the press goes through.
+    await expect(page.getByRole("button", { name: "Record acceptance…" })).toBeEnabled();
+    await expect(main).toContainText("This version has no valid-until date. Recording its acceptance asks you to acknowledge that.");
     const held = (await call("GET", `/api/projects/${fx06}/quote`)).body.versions.at(-1);
     expect(held).toMatchObject({ number: 3, state: "approved", validUntil: { known: false, reason: "unset (CLK-10)" } });
-    const refused = await call("POST", `/api/quote-versions/${held.id}/accept`, {
-      revision: held.revision, documentSha256: held.documentSha256, idempotencyKey: randomUUID(), method: "signed_paper", note: "Synthetic: the screen holds this; the API must too.",
-    });
-    expect(refused.status).toBe(409);
-    expect(refused.body.error).toBe("validity_unknown");
+    await page.getByRole("button", { name: "Record acceptance…" }).click();
+    const accept3 = dialog(page, /Record acceptance of version 3/);
+    await accept3.getByRole("button", { name: "Signed paper" }).click();
+    await accept3.getByRole("button", { name: "Record acceptance", exact: true }).click();
+    const ack = dialog(page, "Record acceptance");
+    await expect(ack).toContainText("CLK-10");
+    await expect((await call("GET", `/api/projects/${fx06}/quote`)).body.versions.at(-1)).toMatchObject({ number: 3, state: "approved" });
+    await ack.getByRole("button", { name: "Acknowledge" }).click();
+    await expect(ack).toHaveCount(0);
+    await expect((await call("GET", `/api/projects/${fx06}/quote`)).body.versions.at(-1)).toMatchObject({ number: 3, state: "accepted", validUntil: { known: false } });
     await expect(main).not.toContainText("$0.00");
   } finally {
     await ctx.close();

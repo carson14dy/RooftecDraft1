@@ -71,6 +71,7 @@ import { COST_WARNING_CODES, loadPricingInputs, mayReadCostWarnings, money, perc
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
 import {
+  ANOTHER_ACCEPTED_MESSAGE,
   VERSION_ACCEPTED_MESSAGE,
   acceptChangeVersion,
   changeContract,
@@ -78,6 +79,7 @@ import {
   changeOrderView,
   holdDays,
   insertChangeOrder,
+  readChangeContract,
   registerChangeOrderRoutes,
   renderChangeDocument,
   signedDollars,
@@ -789,7 +791,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     let settings = await settingsFor(c, project.id);
     const body = obj(req.body);
     const key = idempotency(body);
-    const r = parsePrepare(project.id, body);
+    let r = parsePrepare(project.id, body);
     if (r.pricing.mode === "final-entered" && !can(actor, "estimate.price_final")) {
       throw new HttpError(403, "forbidden", "A typed final price is entered by Owner/Admin (PRC-11).");
     }
@@ -800,10 +802,33 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     if (r.changeOrder?.changeRequestId !== undefined && actor.role !== "owner_admin") {
       throw new HttpError(403, "forbidden", "A change request is priced by the Owner or an Admin.");
     }
-    const requestSha256 = sha256Hex(requestFingerprint(r));
+    let requestSha256 = sha256Hex(requestFingerprint(r));
 
     // (1) The option, under the project's lock and then its own.
     await withProjectLock(c, project.id);
+    // An accepted version is never changed (invariant 2): a new price comes as a change order on it, in this one step. With the agreement
+    // executed, the person acknowledges and the same pricing is prepared as a change order on the accepted version; without it there is
+    // nothing to amend, and the answer says what to do first (Carson, 2026-12-16: "Nothing for the owner should be blocked"; exception 3).
+    if (r.changeOrder === undefined && (await projectHasAcceptedVersion(c, project.id, null))) {
+      let amended: Awaited<ReturnType<typeof readChangeContract>>;
+      try {
+        amended = await readChangeContract(c, project.id);
+      } catch (error) {
+        if (error instanceof HttpError && error.code === "change_needs_executed_agreement") throw new HttpError(409, "version_accepted", VERSION_ACCEPTED_MESSAGE);
+        throw error;
+      }
+      if (r.optionId !== null && r.optionId !== amended.optionId) {
+        throw new HttpError(409, "change_needs_accepted_root", "A change order goes on the option of the accepted version; prepare it there.");
+      }
+      if (amended.oldTotal === null) throw new HttpError(409, "contract_total_unknown", "The contract total is unknown, so a change to it cannot be priced. Set the total first.");
+      await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, [{
+        key: "quote.prepare_on_accepted",
+        text: `Rule: an accepted version never changes. Version ${amended.rootNumber} is accepted and its agreement is executed, so this price is prepared as a change order on it, not as a new version of the quote.`,
+        values: { acceptedVersionNumber: amended.rootNumber },
+      }], req.body);
+      r = { ...r, changeOrder: { kind: "scope", reason: `Prepared as a change order because version ${amended.rootNumber} is accepted.`, midInstall: false, lines: [] } };
+      requestSha256 = sha256Hex(requestFingerprint(r));
+    }
     let optionId: string;
     // A change order goes on the executed agreement's own option (T15): the root's option, never another.
     let contract: ChangeContract | null = null;
@@ -859,9 +884,6 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
         text: `Rule: an option usually holds at most ${MAX_VERSIONS} versions. This option already holds ${head!.number}; another option may be easier to read.`,
         values: { limit: MAX_VERSIONS, versionNumber: head!.number + 1 },
       }], req.body);
-    }
-    if (r.changeOrder === undefined && (await projectHasAcceptedVersion(c, project.id, null))) {
-      throw new HttpError(409, "version_accepted", VERSION_ACCEPTED_MESSAGE);
     }
 
     // (4) Freeze and price from the snapshot alone.
@@ -1135,7 +1157,7 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     // Once a version of the project is accepted, no other version gets a sendable customer document (CG3, review F2); a
     // change order's own lineage is the one exception (the database's function exempts it, T15).
     if (await projectHasAcceptedVersion(c, v.project_id, v.amends_id === null ? null : id)) {
-      throw new HttpError(409, "version_accepted", VERSION_ACCEPTED_MESSAGE);
+      throw new HttpError(409, "version_accepted", ANOTHER_ACCEPTED_MESSAGE);
     }
     if (v.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${v.revision}.`);
     if (snapshotSha256 !== v.snapshot_sha256) throw new HttpError(409, "snapshot_changed", "This is not the snapshot you reviewed.");
@@ -1297,9 +1319,11 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
       return respond(keyed[0].accepted_evidence_id);
     }
     if (v.state === "accepted") throw new HttpError(409, "already_accepted", `Version ${v.number} is already accepted.`);
-    if (await projectHasAcceptedVersion(c, v.project_id, id)) throw new HttpError(409, "another_version_accepted", "Another version of this project is already accepted (CG3).");
+    if (await projectHasAcceptedVersion(c, v.project_id, id)) throw new HttpError(409, "another_version_accepted", ANOTHER_ACCEPTED_MESSAGE);
     const check = acceptCheck({ state: v.state, superseded: v.superseded, validUntil: v.valid_until, today: v.today });
-    if (!check.ok) {
+    // An unknown valid-until (CLK-10 unset) is a warning, not a stop: the version is accepted with valid_until left unset (never made up).
+    const validityUnknown = !check.ok && check.code === "validity_unknown";
+    if (!check.ok && !validityUnknown) {
       const messages = {
         not_approved: `Version ${v.number} is ${v.state}; only an approved or issued version can be accepted.`,
         superseded: `Version ${v.number} has a newer version; it cannot be accepted.`,
@@ -1314,6 +1338,14 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
     // The customer accepts a document that exists: not before the day it was approved and dated (review F22).
     if (customerAcceptedOn !== null && v.approved_day !== null && customerAcceptedOn < v.approved_day) {
       throw new HttpError(400, "invalid", `customerAcceptedOn cannot be before ${v.approved_day}, the day this version was approved.`);
+    }
+    // Every other refusal is above and throws; the press is recorded here, in this transaction, just before the write.
+    if (validityUnknown) {
+      await requireAcknowledged(c, { table: "estimate_version", id, projectId: v.project_id }, [{
+        key: "quote.accept_validity_unknown",
+        text: `Rule: a quote is accepted while its price is still valid. Version ${v.number} has no valid-until date because the price-hold days are unset (CLK-10), so its validity is not set. It is accepted with the valid-until left as "not set".`,
+        values: { versionNumber: v.number },
+      }], req.body);
     }
     const { rows: ev } = await c.query<{ id: string }>(
       `insert into evidence (company_id, kind, capability_mode, captured_by, subject_table, subject_id, detail)

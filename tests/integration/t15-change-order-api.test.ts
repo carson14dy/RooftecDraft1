@@ -232,13 +232,16 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
   });
 
   describe("b: refusals at prepare", () => {
-    it("a plain version on the accepted project is 409 version_accepted with the present-tense message", async () => {
+    it("a plain version on an accepted project with an executed agreement warns (2026-12-16), and acknowledged it is prepared as a change order; the accepted version stays as it is", async () => {
       const e = await executedAt(w, "10000.00");
-      const r = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/quote-versions`, {
-        idempotencyKey: "t15-plain-prepare-1", pricing: CASH, expectedHeadVersionId: e.versionId,
-      });
-      expect([r.status, r.body.error]).toEqual([409, "version_accepted"]);
-      expect(r.body.message).toBe("This project has an accepted version; changes go through a change order.");
+      const before = (await w.pool.query("select state, snapshot_sha256, document_sha256, total_cents::text as total from estimate_version where id = $1", [e.versionId])).rows[0];
+      const body = { idempotencyKey: "t15-plain-prepare-1", pricing: CASH, expectedHeadVersionId: e.versionId };
+      const r = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/quote-versions`, body);
+      expect([r.status, r.body.error, r.body.warnings.map((x: { key: string }) => x.key)]).toEqual([409, "acknowledge_required", ["quote.prepare_on_accepted"]]);
+      const made = await w.request(w.ownerA, "POST", `/api/projects/${e.projectId}/quote-versions`, { ...body, acknowledge: r.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect([made.status, made.body.version?.number], JSON.stringify(made.body)).toEqual([201, 2]);
+      expect((await w.pool.query("select amends_id from estimate_version where id = $1", [made.body.version.id])).rows[0].amends_id).toBe(e.versionId);
+      expect((await w.pool.query("select state, snapshot_sha256, document_sha256, total_cents::text as total from estimate_version where id = $1", [e.versionId])).rows[0]).toEqual(before);
     });
 
     it("a change needs the executed agreement: an accepted quote with no agreement, and a project with nothing accepted, are 409", async () => {
@@ -367,7 +370,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       expect(Number((await one<{ n: string }>("select count(*) as n from change_order_return_file where version_id = $1", [id])).n)).toBe(1);
     });
 
-    it("CLK-10 unset: a change with no price-hold days cannot be accepted (409 validity_unknown naming CLK-10)", async () => {
+    it("CLK-10 unset: a change with no price-hold days warns (2026-12-16), and acknowledged it is accepted with the valid-until left unset", async () => {
       const e = await executedAt(w, "10000.00");
       const versionId = await asMember(w, w.ownerA, async (c) => {
         const v = await rawChangeVersion(c, { rootVersionId: e.versionId, totalCents: 1120000n, holdDays: null });
@@ -376,9 +379,11 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       });
       const fileId = await uploadedChangeReturn(w, versionId);
       const r = await acceptChangeApi(w, versionId, fileId);
-      expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "validity_unknown"]);
-      expect(r.body.message).toBe("Price-hold days are unset (CLK-10), so no change order can be accepted yet.");
+      expect([r.status, r.body.error, r.body.warnings.map((x: { key: string }) => x.key)], JSON.stringify(r.body)).toEqual([409, "acknowledge_required", ["quote.accept_validity_unknown"]]);
       expect((await one<{ state: string }>("select state from estimate_version where id = $1", [versionId])).state).toBe("approved");
+      const done = await acceptChangeApi(w, versionId, fileId, { acknowledge: r.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect(done.status, JSON.stringify(done.body)).toBe(200);
+      expect(await one<{ state: string; valid_until: string | null }>("select state, valid_until::text from estimate_version where id = $1", [versionId])).toEqual({ state: "accepted", valid_until: null });
     });
   });
 

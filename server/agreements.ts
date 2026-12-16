@@ -1078,7 +1078,8 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
       reasonText: (hold.state.status === "held" ? hold.state.reasons : hold.state.status === "cancelled" ? (["cancelled"] as HoldReason[]) : []).map((r) =>
         r === "mail_grace_unset" && a.rule_set === "unknown" ? RULE_SET_UNKNOWN_CLOCK.hold : HOLD_REASON_TEXT[r],
       ),
-      canOverride: hold.state.status === "held" ? hold.state.canOverride : false,
+      // legal1: the override is never withheld. While the hold is held on an executed agreement it is offered; each unmet condition is a warning to acknowledge.
+      canOverride: hold.state.status === "held" && a.state === "executed",
       released:
         a.hold_released_at === null
           ? null

@@ -746,3 +746,29 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - `POST /projects` reuses an existing property and its open project at the same normalized address (`server/projects.ts:307`, `:370`). So while the sample exists, a real lead typed as "409 Woodford St" would land in the sample job, and Remove would take it out.
     - The house number does not exist in Missoula, so this is unlikely.
     - Fix for a later lane: refuse a real create at a sample property's address with a sentence ("the sample job holds this address; remove it first").
+
+## Gates 2, documents and money (2026-12-16)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge" and "I want that for the entire rooftec app as well. Nothing for the owner should be blocked". Inventory and plan: [docs/tasks/gates2-documents-money.md](../tasks/gates2-documents-money.md). Carson, 2026-12-16, on the coordinator's three exceptions (sign-in security stays; accepted or signed versions are never overwritten, a new version is made in one step; a truly impossible action warns with what to add): "Keep the exceptions". Recommended options taken for Carson ("just do recommended"); he may change any of them.
+
+1. **An unknown contract total and the installment schedule.** A schedule's amounts are worked out from the contract total (`db/migrations/016_payment_schedule.sql:37`). With the total unknown there is nothing to divide, so entering a schedule stays a stop that says "set the total first". No amount is made up. Open: Carson may want a schedule typed in dollars by hand on an unknown-total job.
+2. **A document with a missing legal name, customer name or address prints "unknown" in that field** after the warning and Acknowledge (invoices, receipts, credit memos, change orders, quotes). Open: Carson may prefer the stop for documents that go to the customer.
+3. **Option and version limits** (20 options, 100 versions per option, `server/quotes.ts:110`, `:745`, `:827`) become warnings. A database ceiling stays so a runaway loop cannot fill the table. Open: the ceiling's number.
+4. **The deposit cap (MNY-7)** becomes a warning with Acknowledge. MNY-7 says counsel checks the deposit against the cancellation window, so legal 1 is told; MNY-7 itself is still unset.
+5. **Apply on a change order (D113.10)** turns on behind the warning: the 2026-12-16 quotes are the dated decision D113.10 waited for. Every change order was a practice copy until now.
+6. **Kept as stops (truly impossible), each naming what to add:** no stored document, no schedule, no customer, nothing due, a character the PDF font cannot draw, a link with no end day, an unsafe recipient address, a change order with no executed agreement, paying out an unknown commission.
+7. **Boundaries.** Consent, opt-out and executed-copy stops in `server/deliveries.ts` and `server/review-request.ts` are legal gates (legal 1). Closeout documents are gates 3's.
+
+## Gates 3: nothing the Owner does is blocked (2026-12-16)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"
+Carson, 2026-12-16: "I want that for the entire rooftec app as well. Nothing for the owner should be blocked"
+Carson, 2026-12-16 (relayed by the coordinator): "Keep the exceptions" (sign-in security stays; signed or accepted versions are never overwritten, an edit makes a new version in one step; a truly impossible action warns with what to add).
+
+This lane converts every stop outside legal (lane legal 1) and documents and money (lane gates 2). The inventory, with file and line, is in [docs/tasks/gates3-owner-never-blocked.md](../tasks/gates3-owner-never-blocked.md). The choices below were made for Carson under "just do recommended"; he may change any of them.
+
+1. **View as stays a preview.** A write while viewing as another role would run under that role's permissions, so the warning instead offers "Leave the preview and do this": one step ends the preview and repeats the action as the Owner.
+2. **Delete for good keeps signed papers, payments and photos.** The warning lists every linked kind and count. With Acknowledge, the job's working records go and those three kinds stay, and the warning says so.
+    - Open for Carson: should delete for good remove signed papers, payments and photos too? It cannot be undone.
+3. **Owner-only mode still refuses adding companies and people** (`server/people.ts:179`; Owner-only mode, item 3 above). It is listed as a choice, not as sign-in security.
+4. **Derived quantities wait for a store decision.** A second roof-area total on one property (`would_double_count`) and material counts past what was ordered, substituted or delivered (`db/migrations/030_materials_costs.sql`) feed quantities and costs. Each converts only after it is decided what is stored and how totals read it.

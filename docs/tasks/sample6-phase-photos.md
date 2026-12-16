@@ -32,10 +32,21 @@ This is the G7 record. Only measured values appear; anything not measured says s
 - **Output:** 517 images at 1200 px and 128 samples.
 - **Estimate:** about 35 to 40 GPU-minutes. Sample 1's run did 111 images at 1600 px in about 11 minutes, about 6 s each. 1200 px is about 0.56 of those pixels, plus the photo finishing per image. `LONG_SIDE=1024` would take about 25 to 30 minutes.
 
+**The run, 2026-12-16 (coordinator).**
+- At `ab38eda`, on an RTX PRO 6000 with OPTIX: `RENDERED 517/517` in 1,581 s, then DONE.
+- results.zip: 73,460,817 bytes, 529 entries, all JPEG or JSON, no absolute or `..` paths.
+- Cost: 52.74 credits (51.65 for the render box and 1.09 for the upload box).
+
+| Check, after the run | Result |
+|---|---|
+| Contact sheets of lots 4, 5, 9, 11, 12 and 1 across the phases | no defect found |
+| `fit_phase_photos.py` | 800 px at quality 70: 517 photos, 13.43 MB; the folder is 14.2 MB, against 15 MB |
+| `npx vitest run tests/unit/culdesac-phases.test.ts` | 6 of 6 pass |
+
 Exit lines (rev 17): none touched.
 
 ## Wall clock, waits and cost
 
 - **Wall clock:** not measured.
 - **Provider wait and user wait:** not measured.
-- **Cost so far:** $0. CPU only; nothing was bought. The GPU run is rented by the coordinator.
+- **Cost:** 52.74 credits for the GPU run, rented by the coordinator. Everything else ran on CPU in this session, and nothing else was bought.

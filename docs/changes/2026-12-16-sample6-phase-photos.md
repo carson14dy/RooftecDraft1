@@ -32,6 +32,13 @@ Carson, 2026-12-16, relayed by the coordinator session: "I also want you to trea
   - every pose: a rotation, with t = −R c;
   - the 15 MB budget.
 
+### The GPU run (coordinator, 2026-12-16)
+- **Run.** At `ab38eda`, on an NVIDIA RTX PRO 6000 with OPTIX, at 1200 px and 128 samples, denoised. The driver logged `RENDERED 517/517` in 1,581 s (about 26 minutes, about 3.1 s per image); the job wrote DONE "517 images".
+- **Cost.** 52.74 credits: 51.65 for the render box (it stopped itself when idle after DONE) and 1.09 for a short box that uploaded the zip. The coordinator rented both.
+- **Checks on results.zip.** 73,460,817 bytes, with 529 entries: 517 JPEGs and 12 JSON files. Every entry is a JPEG or JSON file, none has an absolute or `..` path, and the counts per home equal the manifests. It was unzipped into its own empty folder.
+- **Review.** Contact sheets of lots 4 (during), 11 (before), 12 (after) and 5 (during), plus the coordinator's spot check of lot 3, found no defect.
+- **Committed.** `fit_phase_photos.py` chose 800 px at JPEG quality 70: 13.43 MB of photos and 14.2 MB for the whole folder, against a 15 MB budget.
+
 ### Recommended picks (Carson's standing "just do recommended")
 - **Where the photos live.** A sibling folder, not `culdesac/lot-NN/`, so the cul-de-sac's own 15 MB budget and sample 2's globs are untouched.
 - **Roof colours.** The cul-de-sac fixtures show lots 3 and 12 with a `new` roof, so those are the AFTER state, with an old weathered-wood roof before. Every other home is BEFORE, and its new colour is a pick in `NEW_COLOUR`. Open for Carson.

@@ -57,7 +57,7 @@ describe.skipIf(!hasDatabase)("T14 review: ledger figures through the API", () =
     expect((await memo(dep.body.document.id, "3000.00")).status).toBe(201);
     const twice = await memo(prog.body.document.id, "6000.00");
     expect(twice.status, JSON.stringify(twice.body)).toBe(409);
-    expect(twice.body.error).toBe("exceeds_due");
+    expect(twice.body.error).toBe("exceeds_due"); // still a stop: credits past the installments invoiced cannot be shown by the ledger
     expect((await memo(prog.body.document.id, "3000.00")).status).toBe(201);
     const page = await w.request(w.ownerA, "GET", `/api/projects/${e.projectId}/payments`);
     expect(page.status, JSON.stringify(page.body)).toBe(200);

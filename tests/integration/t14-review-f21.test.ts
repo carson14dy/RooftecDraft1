@@ -35,7 +35,8 @@ describe.skipIf(!hasDatabase)("T14 review F21: grouped dollars in refusals", () 
       idempotencyKey: key("credit"), amount: "3000.00", reason: "Goodwill adjustment",
     });
     expect(memo.status, JSON.stringify(memo.body)).toBe(409);
-    expect(memo.body.error).toBe("exceeds_due");
+    // Gates 2 (Carson, 2026-12-16): credits past what is due warn; the sentence still prints the grouped figure.
+    expect([memo.body.error, memo.body.warnings.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["payment.credit_exceeds_due"]]);
     expect(memo.body.message).toContain("$2,775.00");
     expect(memo.body.message).not.toContain("$2775.00");
   });
@@ -52,7 +53,7 @@ describe.skipIf(!hasDatabase)("T14 review F21: grouped dollars in the deposit ca
     const e = await executedAt(w, "10000.00");
     const r = await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "3000.00", final: "4000.00" });
     expect(r.status, JSON.stringify(r.body)).toBe(409);
-    expect(r.body.error).toBe("deposit_over_cap");
+    expect([r.body.error, r.body.warnings.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["payment.deposit_over_cap"]]); // gates 2: warns
     expect(r.body.message).toContain("the cap of $1,000.00 ");
     expect(r.body.message).not.toContain("$1000.00");
   });

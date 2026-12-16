@@ -326,7 +326,7 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
     // The installment, lead type and rate, the amount and the state, and the ids and flags the view needs (Carson, 2026-11-17, rows W51 to W55).
     const ALLOWED = new Set(["id", "projectId", "kind", "installment", "leadType", "rate", "amount", "known", "dollars", "reason", "text", "state", "nettedAgainst", "payable"]);
 
-    it("the seller's answer holds only the allowed keys; an unknown amount reads the costs sentence and cannot be approved", async () => {
+    it("the seller's answer holds only the allowed keys; an unknown amount reads the costs sentence and approving it warns", async () => {
       const own = await w.request(sales, "GET", `/api/projects/${e.projectId}/commission`);
       expect(own.status, JSON.stringify(own.body)).toBe(200);
       const lines = own.body.commission.lines as Array<Record<string, any>>;
@@ -338,7 +338,8 @@ describe.skipIf(!hasDatabase)("A34a: payments rules", () => {
       // No cost entered on this job: the amount is unknown, in the words, and cannot be approved.
       expect(lines[0]!.amount).toMatchObject({ known: false, text: "unknown: this job's costs are not complete" });
       const refused = await w.request(w.ownerA, "POST", `/api/commission-lines/${lines[0]!.id}/approve`);
-      expect([refused.status, refused.body.error]).toEqual([409, "amount_unknown"]);
+      // Gates 2 (Carson, 2026-12-16): approving an unknown amount warns; nothing is approved until it is acknowledged (gates2-payments.test.ts).
+      expect([refused.status, refused.body.error, refused.body.warnings[0].key]).toEqual([409, "acknowledge_required", "commission.approve_unknown_amount"]);
       for (const m of [sales, pm, gc]) expect((await w.request(m, "POST", `/api/commission-lines/${lines[0]!.id}/approve`)).status, m.email).toBe(403);
     });
 

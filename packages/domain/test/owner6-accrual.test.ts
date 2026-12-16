@@ -114,6 +114,22 @@ describe("owner6 accrual rules", () => {
       expect(JSON.stringify(buildAccrualRows(p, "2026-01-01", "2026-01-31"), (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toBe(rows);
     }
   });
+  it("one invoice counts per installment: a second invoice for it (acknowledged on the route) adds no revenue, receivable or liability, in any order", () => {
+    const first = inv("progress", 4000n, "2026-01-05"), second = inv("progress", 4000n, "2026-01-06");
+    const depA = inv("deposit", 3000n, "2026-01-01"), depB = inv("deposit", 3000n, "2026-01-01");
+    for (const events of [[first, memo("progress", 100n), pay("progress", 1000n)], [depA, pay("deposit", 3000n), inv("final", 3000n, "2026-01-10")]]) {
+      const dup = events.some((e) => e === depA) ? [...events, depB] : [...events, second];
+      for (const p of permutations(dup)) expect(bal(p)).toEqual(bal(events));
+    }
+    expect(bal([first, second]).progress).toMatchObject({ revenue: 4000n, receivable: 4000n });
+    // The same through the rows: the duplicate's row carries its amount and moves nothing, and the closing balance is the single invoice's.
+    const rows = buildAccrualRows([first, second], "2026-01-01", "2026-01-31");
+    const single = buildAccrualRows([first], "2026-01-01", "2026-01-31");
+    expect(rows.at(-1)).toEqual(single.at(-1));
+    expect(rows.filter((r) => r[4] === "invoice").map((r) => r.slice(11, 17))).toEqual([[4000n, 4000n, 0n, null, null, 0n], [0n, 0n, 0n, null, null, 0n]]);
+    // Unknown stays unknown: a duplicate with an unreadable amount makes the balance unknown, never 0.
+    expect(agreementBalance([first, inv("progress", null, "2026-01-06")]).known).toBe(false);
+  });
   it("rows: the header, a deposit invoice then payment then final invoice, and the deposit_earned row on the final's day", () => {
     expect(ACCRUAL_EXPORT_COLUMNS).toHaveLength(22);
     expect(ACCRUAL_EXPORT_COLUMNS.slice(0, 11).at(-1)).toBe("amount_cents");

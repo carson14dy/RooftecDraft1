@@ -14,6 +14,7 @@ import {
   netLines,
   type Percent,
   type ProfitSource,
+  APPROVE_UNKNOWN,
   approveRefusal,
   BASE_RATES_START_DAY,
   payoutRefusal,
@@ -35,6 +36,7 @@ import { type Action, type Actor, can, HttpError } from "./authorize";
 import { type Handler, idParam, oneOf, text } from "./http";
 import { loadJobProfit } from "./materials";
 import { getProjectRef } from "./measurements";
+import { requireAcknowledged } from "./warnings";
 
 // A15b (plan 1.4h, rows W35 to W54; COM-1 to COM-7): the commission record. A line is made when a payment clears (a settled ledger
 // entry, recorded by the Owner or an Admin); a pending, held or failed payment makes none. A refund or return makes a reversing line,
@@ -476,8 +478,16 @@ export function registerCommissionRoutes(api: express.Router, route: Route): voi
   api.post("/commission-lines/:id/approve", route("commission.manage", async (req, _actor, c) => {
     const line = (await readLines(c, "l.id = $1", [idParam(req)]))[0];
     if (!line) throw new HttpError(404, "not_found", "Not found.");
-    const why = approveRefusal({ amount: amountOf(line), state: line.state });
-    if (why) throw new HttpError(409, line.amount_cents === null ? "amount_unknown" : "already_approved", why);
+    // A line already approved or paid out stays as it is. An unknown amount warns (gates 2, Carson 2026-12-16): the press approves the line with the amount still unknown, never 0.
+    const why = approveRefusal({ amount: known(1n), state: line.state });
+    if (why) throw new HttpError(409, "already_approved", why);
+    if (line.amount_cents === null) {
+      await requireAcknowledged(c, { table: "commission_line", id: line.id, projectId: line.project_id }, [{
+        key: "commission.approve_unknown_amount",
+        text: `${APPROVE_UNKNOWN} Acknowledge to approve it with the amount still unknown; nothing is paid until the amount is known.`,
+        values: { reason: line.unknown_reason ?? COSTS_INCOMPLETE },
+      }], req.body);
+    }
     await c.query("update commission_line set state = 'approved' where id = $1", [line.id]);
     const names = await memberNames(c, [line.person_id]);
     const rows = await readLines(c, "l.person_id = $1", [line.person_id]);
@@ -487,8 +497,16 @@ export function registerCommissionRoutes(api: express.Router, route: Route): voi
   api.post("/commission-lines/:id/pay-out", route("commission.manage", async (req, _actor, c) => {
     const line = (await readLines(c, "l.id = $1", [idParam(req)]))[0];
     if (!line) throw new HttpError(404, "not_found", "Not found.");
-    const why = payoutRefusal({ state: line.state });
-    if (why) throw new HttpError(409, line.state === "earned" ? "not_approved" : "already_paid_out", why);
+    if (line.state === "paid_out") throw new HttpError(409, "already_paid_out", payoutRefusal({ state: line.state })!);
+    // An unknown amount cannot be paid out: there is nothing to pay. Say what is missing; there is nothing to acknowledge.
+    if (line.amount_cents === null) throw new HttpError(409, "amount_unknown", `The amount is unknown, so nothing can be paid out: ${line.unknown_reason ?? COSTS_INCOMPLETE}.`);
+    if (line.state === "earned") {
+      await requireAcknowledged(c, { table: "commission_line", id: line.id, projectId: line.project_id }, [{
+        key: "commission.pay_out_unapproved",
+        text: `${payoutRefusal({ state: line.state })!} Acknowledge to mark it paid out without an approval.`,
+        values: { amountCents: line.amount_cents },
+      }], req.body);
+    }
     await c.query("update commission_line set state = 'paid_out' where id = $1", [line.id]);
     const names = await memberNames(c, [line.person_id]);
     const rows = await readLines(c, "l.person_id = $1", [line.person_id]);
@@ -519,10 +537,21 @@ export function registerCommissionRoutes(api: express.Router, route: Route): voi
     const companyLead = pct("companyLead");
     const foundByRep = pct("foundByRep");
     const startDay = text(b, "startDay", 10);
-    if (!DAY.test(startDay) || Number.isNaN(Date.parse(`${startDay}T00:00:00Z`))) throw new HttpError(400, "invalid", "startDay is a date such as 2026-12-09.");
+    if (!DAY.test(startDay) || startDay < "0001-01-01" || Number.isNaN(Date.parse(`${startDay}T00:00:00Z`))) throw new HttpError(400, "invalid", "startDay is a date such as 2026-12-09.");
     const today = (await c.query<{ d: string }>("select to_char((now() at time zone (select time_zone from company))::date, 'YYYY-MM-DD') as d")).rows[0]!.d;
-    const existing = [{ startDay: BASE_RATES_START_DAY, ...BASE_RATES }, ...(await loadRates(c))];
-    if (!rateStartAllowed({ existing, startDay, today })) throw new HttpError(409, "start_day", "A new pair of rates starts after today and after the pair before it, so no job already executed meets it.");
+    const stored = await loadRates(c);
+    const existing = [{ startDay: BASE_RATES_START_DAY, ...BASE_RATES }, ...stored];
+    // Only a stored pair is "taken"; the base pair is not stored, so a pair on its day is entered (and warns when it starts on or before today).
+    if (stored.some((r) => r.startDay === startDay)) throw new HttpError(409, "start_day_taken", `A pair of rates already starts on ${startDay}: choose another day.`);
+    if (!rateStartAllowed({ existing, startDay, today })) {
+      const latest = existing.map((r) => r.startDay).sort().at(-1)!;
+      const companyId = (await c.query<{ id: string }>("select app_company_id()::text as id")).rows[0]!.id;
+      await requireAcknowledged(c, { table: "company", id: companyId, projectId: null }, [{
+        key: "commission.rates_start_day",
+        text: "A new pair of rates starts after today and after the pair before it, so no job already executed meets it. This one starts on or before that day, so a job already executed meets the new rates for the lines made from now on. Acknowledge to save it anyway.",
+        values: { startDay, today, latestStartDay: latest },
+      }], b);
+    }
     await c.query("insert into commission_rate (company_id, company_lead_pct, found_by_pct, start_day, set_by) values (app_company_id(), $1::bigint, $2::bigint, $3::date, app_user_id())", [companyLead.toString(), foundByRep.toString(), startDay]);
     return { status: 201, body: { rates: (await loadRates(c)).map((r) => ({ startDay: r.startDay, ...pairView(r) })) } };
   }));

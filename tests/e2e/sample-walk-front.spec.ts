@@ -301,7 +301,7 @@ test("9. deposit: nothing can be recorded until the agreement is executed", asyn
 });
 
 test("10. sample job: the Owner adds sample 2's Missoula job, walks it from the lead to the held deposit, and removes it", async () => {
-  // Sample 2's job (409 Woodford St, P-90001, fictional people) arrives with its lead, inspection finding, studio measurements, photos and
+  // Sample 2's job (107 Sample Ct, P-90001, fictional people) arrives with its lead, inspection finding, studio measurements, photos and
   // quote version 1, approved with a known total from SAMPLE prices (sample 2c). The fresh lead above covers the steps that create; here the Owner
   // takes the sample from acceptance to the held deposit.
   await page.goto("/account/practice-job");
@@ -312,7 +312,7 @@ test("10. sample job: the Owner adds sample 2's Missoula job, walks it from the 
   jobId = sample.projectId;
 
   await tab("lead");
-  await expect(page.locator("body")).toContainText("409 Woodford St");
+  await expect(page.locator("body")).toContainText("107 Sample Ct");
   await expect(page.locator("body")).toContainText("Times are Mountain.");
   await expect(page.locator("body")).toContainText("No roof history entered. A missing permit never means no work.");
   await expect(page.locator("body")).toContainText("May text: unknown");

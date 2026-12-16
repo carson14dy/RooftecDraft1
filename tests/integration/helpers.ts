@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import type { RequestPool } from "../../server/db-logins";
 import type { PaymentSeams } from "../../server/payment-inbound";
 import { type Auth, inviteUser } from "../../server/auth";
 import { type BlobStore, localDiskStore } from "../../server/blob";
-import { migrate } from "../../server/migrate";
+import { DEFAULT_MIGRATIONS_DIR, migrate } from "../../server/migrate";
 import { type Runtime, startRuntime } from "../../server/runtime";
 
 /**
@@ -103,11 +103,26 @@ export async function endPool(pool: pg.Pool): Promise<void> {
   await pool.end();
 }
 
-/** A fresh, migrated database and its pool. */
-export async function freshDatabase(options: { max?: number } = {}) {
+/** The migrations up to and including a version, copied to a folder (the upgrade-path tests: a database as an older build left it). */
+export function migrationsUpTo(upTo: number): { dir: string; remove: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "rooftec-mig-upto-"));
+  for (const f of readdirSync(DEFAULT_MIGRATIONS_DIR)) if (/^\d{3}_[a-z0-9_]+\.sql$/.test(f) && Number(f.slice(0, 3)) <= upTo) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+  return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+/** A fresh, migrated database and its pool. `upTo` migrates only the files up to that version (the rest is the caller's to apply). */
+export async function freshDatabase(options: { max?: number; upTo?: number } = {}) {
   const db = await createDatabase();
   const pool = new pg.Pool({ connectionString: db.url, max: options.max ?? 5 });
-  await migrate(pool);
+  if (options.upTo === undefined) await migrate(pool);
+  else {
+    const old = migrationsUpTo(options.upTo);
+    try {
+      await migrate(pool, old.dir);
+    } finally {
+      old.remove();
+    }
+  }
   const drop = async () => {
     await endPool(pool);
     await db.drop();
@@ -125,8 +140,8 @@ function cookieFrom(res: Response): string {
  * engineSettings is the test seam for synthetic settings (T11, D9); rulesPack, for a synthetic rules pack (T13);
  * paymentSettings and paymentSeams, for synthetic payment settings and the payment test seams (T14).
  */
-export async function createWorld(options: { blobs?: BlobStore; engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams; city?: ApiOptions["city"] } = {}): Promise<World> {
-  const db = await freshDatabase();
+export async function createWorld(options: { upgrade?: { upTo: number; seed: (world: World) => Promise<void> }; blobs?: BlobStore; engineSettings?: EngineSettings; rulesPack?: RulesPack; paymentSettings?: PaymentSettings; paymentSeams?: PaymentSeams; city?: ApiOptions["city"] } = {}): Promise<World> {
+  const db = await freshDatabase(options.upgrade ? { upTo: options.upgrade.upTo } : {});
   const { pool } = db;
   const app = express();
   const listener = app.listen(0);
@@ -186,7 +201,7 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
   const estimatorA = await member(companyA, "estimator", "estimator-a@company-a.test");
   const ownerB = await member(companyB, "owner_admin", "owner-b@company-b.test");
 
-  return {
+  const world: World = {
     pool,
     requests: runtime.requests,
     authPool: runtime.authPool,
@@ -234,6 +249,12 @@ export async function createWorld(options: { blobs?: BlobStore; engineSettings?:
       rmSync(blobDir, { recursive: true, force: true });
     },
   };
+  // An upgrade-path world: the database was migrated only up to a version; the caller makes what that build would have left, then the rest is applied.
+  if (options.upgrade) {
+    await options.upgrade.seed(world);
+    await migrate(pool);
+  }
+  return world;
 }
 
 /**
@@ -264,6 +285,8 @@ export async function runtimeOn(w: World, apiOptions: ApiOptions = {}, authExtra
   return {
     baseURL,
     runtime,
+    /** The member's signed-in cookie on this runtime (for a test that calls a service with its own requester). */
+    cookieFor: cookieOf,
     async request(m: Member | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
       const cookie = m ? await cookieOf(m) : null;
       const res = await fetch(`${baseURL}${path}`, {

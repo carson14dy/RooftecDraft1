@@ -14,6 +14,7 @@ import { CITY_REGION } from "../city-data";
 import { addressKey, type PermitDb, PERMIT_COLS, provenance, rowFacts, tagsFor } from "../city-routes";
 import { type Handler } from "../http";
 import { layerZoneOf } from "../public-sources";
+import { sampleVisible } from "../sample-scope";
 import { SELECTION_LIMIT } from "./routes";
 
 /**
@@ -109,14 +110,36 @@ interface Candidate {
   lat: number;
 }
 
-/** Every row of one storm day's walk list before the limit, with the counts. Exported for the tests of the order. */
+/**
+ * Every row of one storm day's walk list before the limit, with the counts. Exported for the tests of the order.
+ * Sample storms pair with sample buildings only and real storms with real buildings only (migration 311): the two are walked apart and merged.
+ */
 export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddress: boolean, region: string | null) {
+  const real = await stormWalkPass(c, day, withSiteAddress, region, false);
+  const hasSample = (await c.query<{ s: boolean }>(
+    `select exists (select 1 from storm_report where sample and ${sampleVisible("storm_report")} and region_key = $2::text and kind in ('hail', 'wind') and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED}) as s`, [day, region])).rows[0]!.s;
+  if (!hasSample) return real;
+  const sample = await stormWalkPass(c, day, withSiteAddress, region, true);
+  const scored = [...real.scored, ...sample.scored];
+  scored.sort((a, b) => compareStormLeads({ building: a.building, total: a.score.total, hailInches: a.hail.inches, addressKey: a.addressKey }, { building: b.building, total: b.score.total, hailInches: b.hail.inches, addressKey: b.addressKey }));
+  const tiers = { A: real.counts.tiers.A + sample.counts.tiers.A, B: real.counts.tiers.B + sample.counts.tiers.B, C: real.counts.tiers.C + sample.counts.tiers.C, unknown: real.counts.tiers.unknown + sample.counts.tiers.unknown };
+  const leftOut = { doNotKnock: real.counts.leftOut.doNotKnock + sample.counts.leftOut.doNotKnock, openJob: real.counts.leftOut.openJob + sample.counts.leftOut.openJob, inTerritory: real.counts.leftOut.inTerritory + sample.counts.leftOut.inTerritory };
+  return {
+    ...real,
+    scored,
+    counts: { opportunities: scored.length, tiers, leftOut },
+    reportsUsed: { hail: real.reportsUsed.hail + sample.reportsUsed.hail, wind: real.reportsUsed.wind + sample.reportsUsed.wind, unknownSize: real.reportsUsed.unknownSize + sample.reportsUsed.unknownSize },
+  };
+}
+
+/** One pass of the walk list: real storms and buildings, or (sample) the sample storms and the sample buildings, which read no storm grid and no City record. */
+async function stormWalkPass(c: pg.PoolClient, day: string, withSiteAddress: boolean, region: string | null, sample: boolean) {
   const reports = (await c.query<ReportRow>(
     `select id, kind, magnitude::float8 as magnitude, st_y(location::geometry) as lat, st_x(location::geometry) as lon
-       from storm_report where region_key = $2::text and kind in ('hail', 'wind') and not sample and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED} order by id`,
-    [day, region],
+       from storm_report where region_key = $2::text and kind in ('hail', 'wind') and sample = $3 and ${sampleVisible("storm_report")} and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED} order by id`,
+    [day, region, sample],
   )).rows;
-  const grid = (await c.query<GridRow>(
+  const grid = sample ? null : (await c.query<GridRow>(
     `select north, west, rows, cols, di, dj, values_mm from storm_grid where region_key = $2::text and source = 'mrms_mesh_max_1440' and ${GRID_DAY} = $1::date order by valid_at desc limit 1`,
     [day, region],
   )).rows[0] ?? null;
@@ -125,10 +148,10 @@ export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddre
   const candidates: Candidate[] = boxes.length
     ? (await c.query<Candidate>(
         `select b.id, st_x(b.location) as lng, st_y(b.location) as lat from building_index b
-          where b.region_key = $5::text and b.gone_at is null and b.residential
+          where b.region_key = $5::text and b.sample = $6 and ${sampleVisible("b")} and b.gone_at is null and b.residential
             and exists (select 1 from unnest($1::float8[], $2::float8[], $3::float8[], $4::float8[]) bx(w, s, e, n) where b.location && st_makeenvelope(bx.w, bx.s, bx.e, bx.n, 4326))
           order by b.id`,
-        [boxes.map((x) => x[0]), boxes.map((x) => x[1]), boxes.map((x) => x[2]), boxes.map((x) => x[3]), region],
+        [boxes.map((x) => x[0]), boxes.map((x) => x[1]), boxes.map((x) => x[2]), boxes.map((x) => x[3]), region, sample],
       )).rows
     : [];
   const ids = candidates.map((b) => b.id);
@@ -193,7 +216,7 @@ export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddre
   const permitsSearched = run !== undefined;
   // Which regions have a completed permits run: a building counts as searched only when a region that covers it does.
   const searchedRegions = new Set((await c.query<{ region_key: string }>("select distinct region_key from city_refresh_run where layer = 'permits' and state = 'done' and rows_read > 0")).rows.map((r) => r.region_key));
-  const roofOf = await roofRecords(c, roofBuildings, day, permitsSearched, regionsOf, searchedRegions);
+  const roofOf = await roofRecords(c, roofBuildings, day, permitsSearched, regionsOf, searchedRegions, sample);
 
   const scored = rows.map((o) => {
     const b = candidates[o.building]!;
@@ -240,9 +263,14 @@ async function regionsAt(c: pg.PoolClient, buildings: Array<{ id: string; lng: n
 }
 
 /** The roof record of each building: the latest completed Roof permit at its one parcel's address and on that parcel, none at a known address, or unknown. */
-async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>, stormDay: string, permitsSearched: boolean, regionsOf: BuildingRegions, searchedRegions: Set<string>): Promise<Map<string, RoofRecord>> {
+async function roofRecords(c: pg.PoolClient, buildings: Array<{ id: string; lng: number; lat: number }>, stormDay: string, permitsSearched: boolean, regionsOf: BuildingRegions, searchedRegions: Set<string>, sample = false): Promise<Map<string, RoofRecord>> {
   const out = new Map<string, RoofRecord>();
   if (!buildings.length) return out;
+  // A sample building (migration 311) joins no parcel and no permit: its roof record is unknown, as when nothing matches.
+  if (sample) {
+    for (const b of buildings) out.set(b.id, { input: { kind: "unknown", why: "a sample building has no City record" }, address: null });
+    return out;
+  }
   // The City permits layer has not been refreshed to the end by this company: nothing was searched, so no roof part is known (never "none", never 0).
   if (!permitsSearched) {
     for (const b of buildings) out.set(b.id, { input: { kind: "unknown", why: "City permits not loaded" }, address: null });

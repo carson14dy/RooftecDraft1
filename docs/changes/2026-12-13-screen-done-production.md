@@ -1,0 +1,10 @@
+## 2026-12-13: screen-done-production, the Production page's first-use and role-view pixel cases
+
+Lane "screens 5", started by the coordinator for Carson DeYoung (2026-12-13). Tier M. Branch `claude/screen-done-production`. Closes the case list for open item "Production has only the Owner pixel case" of `docs/tasks/A36b-hidden.md`; the reference pictures still need the re-make.
+
+- **Six first-screen cases** in `tests/visual/cases-production.ts` (pushed onto `CASES` by `capture.ts`), on `Project-Production` at `/projects/P-1036/production`: the empty company at 1440 x 900 and 390 x 844 (`panelState` first use; `shows` the readiness panel's first-use heading, scrolled into the window at 390), and the role views as Gabe, Eli, Jaran (the General contractor) and Allen (the Project manager) at 1440 x 900 (`rooftec.viewAs`; `shows` the "Viewing as" bar). The role views at 390 are left out for the picture cap (goldens at 57.6 MB of 60 MB).
+- **Measured, app side, in the pinned image** (6 loads of each case, `CI=true`): every `shows` element wholly on screen before and after the picture, no page error, 6 byte-identical pictures per case; 1,126,902 bytes before compression in all. The four role pictures differ from each other and from the Owner's.
+- **The reference pictures are not made.** This session has no `design-ref/` (Carson holds it, `tests/visual/README.md`), so `npm run visual:remake` refuses and nothing was guessed. Until the re-make (`npm run visual:remake -- --only='production-first-use|role-production'`, which compresses as it writes, then a run of every case for the manifest) the pixel gate fails on "a reference picture for …" for these six, and `tests/unit/visual-gate.test.ts` fails its two manifest tests. That is expected and is why this pull request stays a draft.
+- No app code, product rule, workflow or golden value changed; no existing picture changed.
+
+Decision (2026-12-13, coordinator): first screen only and no 390 role views, by the cap; the "Viewing as" bar is the `shows` element for each role view (the same selector as `cases-a16b.ts`).

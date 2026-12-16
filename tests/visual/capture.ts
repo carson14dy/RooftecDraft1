@@ -15,6 +15,7 @@ import { A16B_CASES } from "./cases-a16b";
 import { A8B } from "./cases-a8b";
 import { A7C } from "./cases-a7c";
 import { A7B_CASES } from "./cases-a7b";
+import { PRODUCTION_CASES } from "./cases-production";
 import { A7D } from "./cases-a7d";
 import { decodePng, encodePng } from "./png";
 import { A8A } from "./cases-a8a";
@@ -329,6 +330,9 @@ CASES.push(...A8A);
 
 // A7b: the Pipeline and the nine project pages (cases-a7b.ts).
 CASES.push(...A7B_CASES);
+
+// Screen done, the Production page: first use and the role views (cases-production.ts).
+CASES.push(...PRODUCTION_CASES);
 
 // A7d: Tools, the Team Hub (three), the Customer panel and the Index (cases-a7d.ts).
 CASES.push(...A7D);

@@ -4,6 +4,7 @@ import { approvedProject, erecordsConsent, localDay, prepareAgreement, setS49 } 
 import { createWorld, hasDatabase, type Member, type World } from "./helpers";
 import { executedAt, invoice, paymentApiWorld, postSchedule, type ExecutedAt } from "./payment-api-helpers";
 import { CASH, ODD_PRICES, accept, addPrices, approved, fingerprintsOf, key, newOption, prepared, syntheticFull } from "./quote-helpers";
+import { asMember } from "./payment-sql-helpers";
 import { approvedChange, preparedChange } from "./t15-api-helpers";
 
 // gates2 sending (Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"; "Nothing for the
@@ -108,7 +109,7 @@ describe.skipIf(!hasDatabase)("gates2 sending: quotes, agreements and reminders"
     expect(made.body.deliveries[0].status).toBe("draft");
     const first = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
     expect([first.status, first.body.error], JSON.stringify(first.body)).toEqual([409, "acknowledge_required"]);
-    expect(keysOf(first)).toEqual(["delivery.reminder_not_reviewed"]);
+    expect(keysOf(first)).toEqual(["delivery.draft_not_reviewed"]);
     expect((await one<{ status: string; approved_by: string | null }>("select status, approved_by from delivery where id = $1", [id]))).toEqual({ status: "draft", approved_by: null });
     expect(await acksOf(id)).toEqual([]);
     expect((await w.request(w.estimatorA, "POST", `/api/deliveries/${id}/handoff`, {})).status).toBe(403);
@@ -116,8 +117,79 @@ describe.skipIf(!hasDatabase)("gates2 sending: quotes, agreements and reminders"
     const second = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, { acknowledge: fingerprintsOf(first) });
     expect([second.status, second.body.status], JSON.stringify(second.body)).toEqual([200, "handed"]);
     expect((await one<{ status: string; approved_by: string }>("select status, approved_by from delivery where id = $1", [id])).approved_by).toBe(w.ownerA.userId);
-    expect(await acksOf(id)).toEqual([{ warning_key: "delivery.reminder_not_reviewed", project_id: q.projectId }]);
+    expect(await acksOf(id)).toEqual([{ warning_key: "delivery.draft_not_reviewed", project_id: q.projectId }]);
     expect((await history(q.projectId)).some((h) => h.record.startsWith("Warning acknowledged"))).toBe(true);
+  });
+
+  it("an acknowledgement is for its own version: A's press does not open B, and A's fingerprints sent for B change nothing", async () => {
+    const a = await approvedProject(w, false);
+    await prepared(w, w.ownerA, a.projectId, { pricing: CASH });
+    const b = await approvedProject(w, false);
+    await prepared(w, w.ownerA, b.projectId, { pricing: CASH });
+    const bodyOf = (q: { versionId: string; owner: { projectContactId: string } }) => ({ purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
+    const askA = await post(bodyOf(a));
+    expect([askA.status, askA.body.error]).toEqual([409, "acknowledge_required"]);
+    expect((await post({ ...bodyOf(a), acknowledge: fingerprintsOf(askA) })).status).toBe(201);
+    // Version B is a different subject: the same facts ("version 1 has a newer one") are a different fingerprint.
+    const askB = await post({ ...bodyOf(b), acknowledge: fingerprintsOf(askA) });
+    expect([askB.status, askB.body.error], JSON.stringify(askB.body)).toEqual([409, "acknowledge_required"]);
+    expect(askB.body.warnings[0].fingerprint).not.toBe(askA.body.warnings[0].fingerprint);
+    expect(await deliveriesOf(b.versionId)).toBe(0);
+    expect(await acksOf(b.versionId)).toEqual([]);
+    expect(await acksOf(a.versionId)).toHaveLength(1);
+  });
+
+  it("a retried send with the same idempotency key after Acknowledge makes one delivery", async () => {
+    const q = await approvedProject(w, false);
+    await prepared(w, w.ownerA, q.projectId, { pricing: CASH });
+    const k = key("g2retry");
+    const body = { idempotencyKey: k, purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] };
+    const first = await post(body);
+    expect([first.status, first.body.error]).toEqual([409, "acknowledge_required"]);
+    const sent = await post({ ...body, acknowledge: fingerprintsOf(first) });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    const again = await post({ ...body, acknowledge: fingerprintsOf(first) });
+    expect(again.status, JSON.stringify(again.body)).toBeLessThan(300);
+    expect(again.body.deliveries.map((d: { id: string }) => d.id)).toEqual(sent.body.deliveries.map((d: { id: string }) => d.id));
+    expect(await deliveriesOf(q.versionId)).toBe(1);
+    expect(await acksOf(q.versionId)).toHaveLength(1);
+  });
+
+  it("a version superseded after it was queued warns at the handoff (nothing is written), and is not suppressed once acknowledged", async () => {
+    const q = await approvedProject(w, false);
+    const queued = await post({ purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(201);
+    const id = queued.body.deliveries[0].id as string;
+    await prepared(w, w.ownerA, q.projectId, { pricing: CASH });
+    const first = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, {});
+    expect([first.status, first.body.error], JSON.stringify(first.body)).toEqual([409, "acknowledge_required"]);
+    expect(keysOf(first)).toEqual(["delivery.superseded_version"]);
+    expect((await one<{ status: string }>("select status from delivery where id = $1", [id])).status).toBe("queued");
+    const second = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, { acknowledge: fingerprintsOf(first) });
+    expect([second.status, second.body.status], JSON.stringify(second.body)).toEqual([200, "sent"]);
+    expect((await one<{ state: string }>("select state from estimate_version where id = $1", [q.versionId])).state).toBe("approved");
+  });
+
+  it("legal 1 stays: an acknowledged send still needs e-records consent, and an opt-out after queueing still suppresses it", async () => {
+    const q = await approvedProject(w, false);
+    await prepared(w, w.ownerA, q.projectId, { pricing: CASH });
+    const sms = { purpose: "quote", versionId: q.versionId, linkExpiresOn: await localDay(w, 3), recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }] };
+    // No e-records consent on file: the consent stop is kept for an acknowledged send. The pre-send check suppresses it with its own reason, and no link exists.
+    const plain = await post(sms);
+    expect([plain.status, plain.body.error], JSON.stringify(plain.body)).toEqual([409, "acknowledge_required"]);
+    const noConsent = await post({ ...sms, acknowledge: fingerprintsOf(plain) });
+    expect(noConsent.status, JSON.stringify(noConsent.body)).toBe(201);
+    const stopped = await w.request(w.ownerA, "POST", `/api/deliveries/${noConsent.body.deliveries[0].id}/handoff`, { acknowledge: fingerprintsOf(plain) });
+    expect([stopped.status, stopped.body.status, stopped.body.reason], JSON.stringify(stopped.body)).toEqual([200, "suppressed", "no_erecords_consent"]);
+    expect(stopped.body.uri).toBeUndefined();
+    // With consent, the acknowledged send queues; an opt-out recorded afterwards suppresses it at the handoff, acknowledged or not.
+    await erecordsConsent(w, q.owner, q.projectId, "sms");
+    const made = await post({ ...sms, acknowledge: fingerprintsOf(plain) });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect((await w.request(w.ownerA, "POST", `/api/projects/${q.projectId}/outcomes`, { kind: "opt_out", note: "Synthetic: asked not to be contacted" })).status).toBe(201);
+    const id = made.body.deliveries[0].id as string;
+    const handed = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, { acknowledge: fingerprintsOf(plain) });
+    expect([handed.status, handed.body.status, handed.body.reason], JSON.stringify(handed.body)).toEqual([200, "suppressed", "opted_out"]);
   });
 });
 
@@ -181,6 +253,86 @@ describe.skipIf(!hasDatabase)("gates2 sending: money documents, change orders an
     const second = await w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: key("g2c"), mode: "manual", ...body, acknowledge: first.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
     expect(second.status, JSON.stringify(second.body)).toBe(201);
     expect(await acksOf(e.agreementId)).toEqual([{ warning_key: "delivery.change_order_not_executed", project_id: e.projectId }]);
+  });
+
+  const fp = (r: { body: { warnings?: Array<{ fingerprint: string; acknowledged: unknown }> } }) => (r.body.warnings ?? []).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+  const queueInvoice = (e: ExecutedAt, docId: string, over: Record<string, unknown> = {}) =>
+    w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: key("g2i"), mode: "manual", purpose: "invoice", paymentDocumentId: docId, recipients: [{ projectContactId: e.owner.projectContactId, channel: "in_person" }], ...over });
+  const invoiceOn = async (e: ExecutedAt) => {
+    expect((await postSchedule(w, e.agreementId, { deposit: "3000.00", progress: "3000.00", final: "4000.00" })).status).toBe(201);
+    const inv = await invoice(w, e.agreementId, "deposit");
+    expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+    return inv.body.document.id as string;
+  };
+  const rowsOn = (agreementId: string) => count("select count(*) as n from delivery where agreement_id = $1 and purpose = 'invoice'", [agreementId]);
+
+  it("an acknowledgement is for its own agreement: X's press does not open Y; a retry with the same idempotency key after Acknowledge makes one delivery", async () => {
+    const x = await executedAt(w, "10000.00");
+    const y = await executedAt(w, "10000.00");
+    const dx = await invoiceOn(x);
+    const dy = await invoiceOn(y);
+    await cancel(x);
+    await cancel(y);
+    const k = key("g2x");
+    const askX = await queueInvoice(x, dx, { idempotencyKey: k });
+    expect([askX.status, askX.body.error], JSON.stringify(askX.body)).toEqual([409, "acknowledge_required"]);
+    expect((await queueInvoice(x, dx, { idempotencyKey: k, acknowledge: fp(askX) })).status).toBe(201);
+    const again = await queueInvoice(x, dx, { idempotencyKey: k, acknowledge: fp(askX) });
+    expect(again.status, JSON.stringify(again.body)).toBeLessThan(300);
+    expect(await rowsOn(x.agreementId)).toBe(1);
+    expect(await acksOf(x.agreementId)).toHaveLength(1);
+    // Agreement Y has the same facts and a different subject: X's fingerprints open nothing.
+    const askY = await queueInvoice(y, dy, { acknowledge: fp(askX) });
+    expect([askY.status, askY.body.error], JSON.stringify(askY.body)).toEqual([409, "acknowledge_required"]);
+    expect(askY.body.warnings[0].fingerprint).not.toBe(askX.body.warnings[0].fingerprint);
+    expect(await rowsOn(y.agreementId)).toBe(0);
+    expect(await acksOf(y.agreementId)).toEqual([]);
+  });
+
+  it("the agreement's warning and the version's warning are asked together: one 409, one press records both", async () => {
+    const e = await executedAt(w, "10000.00");
+    const first = await preparedChange(w, w.ownerA, e.projectId, { total: "11300.00" });
+    await approvedChange(w, first.version.id);
+    // A newer change version supersedes the first, and the agreement is cancelled: a change order for the first has two warnings.
+    const newer = await preparedChange(w, w.ownerA, e.projectId, { total: "11500.00" });
+    expect(newer.version.id).not.toBe(first.version.id);
+    await cancel(e);
+    const body = { purpose: "change_order", versionId: first.version.id, agreementId: e.agreementId, recipients: [{ projectContactId: e.owner.projectContactId, channel: "in_person" }], linkExpiresOn: null };
+    const ask = await w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: key("g2both"), mode: "manual", ...body });
+    expect([ask.status, ask.body.error], JSON.stringify(ask.body)).toEqual([409, "acknowledge_required"]);
+    expect(ask.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.change_order_not_executed", "delivery.superseded_version"]);
+    expect(await count("select count(*) as n from delivery where version_id = $1", [first.version.id])).toBe(0);
+    // One press (every fingerprint, sent at once) goes through, and each is recorded on its own subject.
+    const done = await w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: key("g2both"), mode: "manual", ...body, acknowledge: fp(ask) });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    expect(await acksOf(e.agreementId)).toEqual([{ warning_key: "delivery.change_order_not_executed", project_id: e.projectId }]);
+    expect(await acksOf(first.version.id)).toEqual([{ warning_key: "delivery.superseded_version", project_id: e.projectId }]);
+  });
+
+  it("a press given for one agreement state never lets a send through in another: the handoff after the agreement was cancelled asks again, and the database does not take the old press", async () => {
+    const e = await executedAt(w, "10000.00");
+    const doc = await invoiceOn(e);
+    const queued = await queueInvoice(e, doc);
+    expect(queued.status, JSON.stringify(queued.body)).toBe(201);
+    const id = queued.body.deliveries[0].id as string;
+    expect((await w.request(w.ownerA, "POST", `/api/deliveries/${id}/approve`, {})).status).toBe(200);
+    // A press on record from when the agreement was approved (the state it is not in any more).
+    await w.pool.query(
+      `insert into warning_ack (company_id, project_id, warning_key, subject_table, subject_id, fingerprint, warning_text, warning_values, acknowledged_by)
+       values ($1, $2, 'delivery.money_document_not_executed', 'agreement', $3, $4, 'Synthetic stale press', '{"agreementState":"approved"}'::jsonb, $5)`,
+      [w.companyA, e.projectId, e.agreementId, "b".repeat(64), w.ownerA.userId],
+    );
+    await cancel(e);
+    // The database's own pre-send check, as the Owner's session reads it (it never takes a press that was given for another state).
+    const recheck = async () => (await asMember(w, w.ownerA, (c) => c.query<{ r: string | null }>("select delivery_recheck(d) as r from delivery d where d.id = $1", [id]))).rows[0]!.r;
+    const first = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, { acknowledge: ["b".repeat(64)] });
+    expect([first.status, first.body.error], JSON.stringify(first.body)).toEqual([409, "acknowledge_required"]);
+    expect(first.body.warnings.map((x: { values: unknown }) => x.values)).toEqual([{ agreementState: "cancelled" }]);
+    expect((await one<{ status: string }>("select status from delivery where id = $1", [id])).status).toBe("queued");
+    expect(await recheck()).toBe("agreement_cancelled");
+    const second = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, { acknowledge: fp(first) });
+    expect([second.status, second.body.status], JSON.stringify(second.body)).toEqual([200, "sent"]);
+    expect(await recheck()).toBeNull();
   });
 
   describe("the price book: one active product per recipe line", () => {

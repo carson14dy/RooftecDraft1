@@ -128,6 +128,9 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   gateRef.current = gate;
 
   const closeSheet = useCallback(() => {
+    // An Acknowledge press belongs to the save it was given for: closing the sheet drops it, so a later Save never sends an old press.
+    replaceAck.current = [];
+    setReplace(null);
     setSheet(NO_SHEET);
     impSeq.current += 1;
     impFile.current = null;
@@ -140,6 +143,8 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     if (!opener.current) opener.current = e && typeof e === "object" && "currentTarget" in e && (e as { currentTarget: unknown }).currentTarget instanceof HTMLElement ? (e as { currentTarget: HTMLElement }).currentTarget : document.activeElement instanceof HTMLElement ? document.activeElement : null;
     key.current = newKey();
     keySig.current = "";
+    replaceAck.current = [];
+    setReplace(null);
     setSheet({ ...NO_SHEET, pop, sel, F });
   }, []);
   // No reason: the engine has no route for it. A reason: the control is off for this person (viewing as someone else, or the server's `may`).
@@ -435,6 +440,8 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     // The server answered with a success or a refusal (4xx): the next press is a new request. A lost reply (status 0) or a gateway error (5xx, which may follow a commit)
     // keeps the key, so the same request pressed again is one event (the server replays it).
     if (r.ok || (r.status >= 400 && r.status < 500)) keySig.current = "";
+    // Any failure other than "acknowledge first" drops the press: the next Save asks again instead of resending an old one.
+    if (!r.ok && !(r.warnings && s.pop === "PGPROD")) replaceAck.current = [];
     if (!r.ok && r.warnings && s.pop === "PGPROD") {
       // The server asks to acknowledge first (nothing was changed): the warning shows with Acknowledge, and the same save goes again.
       setReplace(r.warnings);

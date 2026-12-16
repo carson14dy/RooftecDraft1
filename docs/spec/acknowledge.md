@@ -67,11 +67,11 @@ Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers st
 |---|---|---|---|
 | `delivery.superseded_version` | the version | queueing a quote, agreement, reminder, notice, change order, certificate or warranty; the pre-send check does not suppress it as superseded once acknowledged | `versionNumber` |
 | `delivery.another_version_accepted` | the version | queueing, reviewing a draft, handing off and sending in person (the database repeats the rule and reads the press) | `versionNumber` |
-| `delivery.money_document_not_executed` | the agreement | queueing an invoice, receipt, payment reminder or credit memo; the pre-send check then does not suppress it for the agreement's state | `agreementState` |
-| `delivery.change_order_not_executed` | the agreement | queueing a change order | `agreementState` |
-| `delivery.reminder_not_reviewed` | the delivery | handing off a reminder that is still a draft: the Owner reviews and hands off in one step | `purpose` |
+| `delivery.money_document_not_executed` | the agreement | queueing, reviewing or handing off an invoice, receipt, payment reminder or credit memo; the press holds for the agreement's state when it was given (the database reads `agreementState`), so a press while it was approved asks again once it is voided or cancelled | `agreementState` |
+| `delivery.change_order_not_executed` | the agreement | queueing, reviewing or handing off a change order; held to the state as above | `agreementState` |
+| `delivery.draft_not_reviewed` | the delivery | handing off a draft nobody reviewed (a reminder, money document, change order, certificate or warranty): the Owner reviews and hands off in one step | `purpose` |
 | `pricebook.replace_active_product` | the product replaced (no job) | adding a product, or bringing a retired one back, on a recipe line that has an active product: it is deactivated (its prices stay on file) and the new one takes its place | `recipeLine`, `replacedName`, `replacedSku` |
 
-A version that goes out beside a newer or an accepted one stays approved: sending is never acceptance, and it is not issued over them. The same facts are asked once: one press on the version serves the queue, the review and the handoff.
+A send that has an agreement warning and a version warning asks them together: one 409 holds both, one press records both (`requireAcknowledgedAcross`). A version that goes out beside a newer or an accepted one stays approved: sending is never acceptance, and it is not issued over them. The same facts are asked once: one press on the version serves the queue, the review and the handoff.
 
 Kept as they are, with the reason: a draft version is not sent (`version_closed`: its document is made at approval, so the answer says "approve this version first"); a certificate or warranty on an agreement that is not executed, and the legal sending stops of legal 1; `message_too_long`, `unsendable_text`, `no_document`, `unsafe_recipient`, `no_link_expiry`, `contract_version_moved`, `document_moved`, not a change version, state and outcome checks, role checks, a duplicate SKU, no price to restore and a fingerprint that does not match.

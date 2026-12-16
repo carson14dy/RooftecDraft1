@@ -40,7 +40,7 @@ import { getProjectRef } from "./measurements";
 import { sha256Hex } from "./quote-pdf";
 import type { BinaryHandler } from "./buildings/routes";
 import { registerCloseoutDocumentRoutes } from "./closeout-documents";
-import { requireAcknowledged, type Warning } from "./warnings";
+import { requireAcknowledgedAcross, type Subject, type Warning } from "./warnings";
 
 type BinaryRoute = (action: Action, handler: BinaryHandler) => express.RequestHandler;
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow } from "./quotes";
@@ -77,14 +77,25 @@ function versionWarnings(v: VersionRow, superseded: boolean, anotherAccepted: bo
   return out;
 }
 
-async function acknowledgeVersion(c: pg.PoolClient, v: VersionRow, warnings: Warning[], body: unknown): Promise<void> {
-  if (warnings.length > 0) await requireAcknowledged(c, { table: "estimate_version", id: v.id, projectId: v.project_id }, warnings, body);
+/**
+ * The agreement's and the version's warnings of one send, asked together: ONE 409 holds them all, so the Owner presses Acknowledge once and the same request
+ * goes again (docs/spec/acknowledge.md). Each press is recorded on its own subject (the agreement, the version) in the same transaction.
+ */
+async function acknowledgeSend(c: pg.PoolClient, v: VersionRow, a: AgreementRow | null, purpose: DeliveryPurpose, version: Warning[], body: unknown): Promise<void> {
+  const agreement: Subject | null = a === null ? null : { table: "agreement", id: a.id, projectId: a.project_id };
+  const groups: Array<{ subject: Subject; warnings: Warning[] }> = [];
+  if (agreement !== null && a !== null) groups.push({ subject: agreement, warnings: notExecutedWarning(a, purpose) });
+  groups.push({ subject: { table: "estimate_version", id: v.id, projectId: v.project_id }, warnings: version });
+  await requireAcknowledgedAcross(c, groups, body);
 }
 
-/** The agreement is not executed: for a money document or a change order, a warning with the agreement's state (the record is on the agreement). */
+/**
+ * The agreement is not executed: for a money document or a change order (no other purpose), a warning with the agreement's state. The record is on the
+ * agreement and holds the state: a press given while it was approved does not cover it once it is voided or cancelled (the database reads the state too).
+ */
 function notExecutedWarning(a: AgreementRow, purpose: DeliveryPurpose): Warning[] {
-  if (a.state === "executed") return [];
   const money = isMoneyPurpose(purpose);
+  if (a.state === "executed" || (!money && purpose !== "change_order")) return [];
   return [
     {
       key: money ? "delivery.money_document_not_executed" : "delivery.change_order_not_executed",
@@ -308,11 +319,14 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
   }
   // Gates 2: a newer version, or a money document or change order beside an agreement that is not executed, that the Owner acknowledged at the queue is
   // not suppressed for that reason (migration 355 does the same in delivery_recheck).
-  const acknowledged = async (table: string, id: string, key: string) =>
-    (await c.query<{ ok: boolean }>("select warning_acknowledged($1, $2, $3) as ok", [table, id, key])).rows[0]?.ok === true;
-  const supersededNow = (await isSuperseded(c, v.id, d.purpose)) && !(await acknowledged("estimate_version", v.id, "delivery.superseded_version"));
+  // The press on the agreement counts only for the state it was given for (agreement_state_acknowledged).
+  const supersededNow =
+    (await isSuperseded(c, v.id, d.purpose)) &&
+    !(await c.query<{ ok: boolean }>("select warning_acknowledged('estimate_version', $1, 'delivery.superseded_version') as ok", [v.id])).rows[0]?.ok;
   const notExecutedKey = isMoneyPurpose(d.purpose) ? "delivery.money_document_not_executed" : d.purpose === "change_order" ? "delivery.change_order_not_executed" : null;
-  const agreementAcknowledged = a !== null && notExecutedKey !== null && (await acknowledged("agreement", a.id, notExecutedKey));
+  const agreementAcknowledged =
+    a !== null && notExecutedKey !== null &&
+    (await c.query<{ ok: boolean }>("select agreement_state_acknowledged($1, $2, $3) as ok", [a.id, notExecutedKey, a.state])).rows[0]?.ok === true;
   return deliveryRecheck({
     purpose: d.purpose,
     channel: d.channel,
@@ -517,9 +531,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
     const expiry = paperLinkExpiry(i.recipients, i.purpose, i.enteredExpiry, v.today);
     // Gates 2 (Carson, 2026-12-16): a money document on an agreement that is not executed, or beside an accepted version, warns and goes after Acknowledge.
-    const notExecuted = notExecutedWarning(a, i.purpose);
-    if (notExecuted.length > 0) await requireAcknowledged(c, { table: "agreement", id: a.id, projectId: a.project_id }, notExecuted, i.body);
-    await acknowledgeVersion(c, v, versionWarnings(v, false, await projectHasAcceptedVersion(c, v.project_id, v.id)), i.body);
+    await acknowledgeSend(c, v, a, i.purpose, versionWarnings(v, false, await projectHasAcceptedVersion(c, v.project_id, v.id)), i.body);
     const ids: string[] = [];
     for (const [n, r] of i.recipients.entries()) {
       const { rows } = await c.query<{ id: string }>(
@@ -589,9 +601,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const files = await filesFor(c, i.purpose, v, a.id, null, i.closeoutDocumentId);
     if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
     const expiry = paperLinkExpiry(i.recipients, i.purpose, i.enteredExpiry, v.today);
-    const notExecuted = i.purpose === "change_order" ? notExecutedWarning(a, i.purpose) : [];
-    if (notExecuted.length > 0) await requireAcknowledged(c, { table: "agreement", id: a.id, projectId: a.project_id }, notExecuted, i.body);
-    await acknowledgeVersion(c, v, warnVersion, i.body);
+    await acknowledgeSend(c, v, a, i.purpose, warnVersion, i.body);
     const ids: string[] = [];
     for (const [n, r] of i.recipients.entries()) {
       const { rows } = await c.query<{ id: string }>(
@@ -672,7 +682,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       if (!day.known) throw new HttpError(400, "invalid", `linkExpiresOn: ${day.reason}.`);
       expiry = day.value;
     }
-    await acknowledgeVersion(c, v, warnVersion, b);
+    await acknowledgeSend(c, v, a, purpose, warnVersion, b);
     const ids: string[] = [];
     for (const [i, r] of recipients.entries()) {
       const { rows } = await c.query<{ id: string }>(
@@ -750,7 +760,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     }
     // F-A, now a warning: another version of the project is accepted (an executed copy is the accepted version's own).
     const accepted = d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id));
-    await acknowledgeVersion(c, v, versionWarnings(v, false, accepted), req.body);
+    const agreement = d.agreement_id === null ? null : await getAgreement(c, d.agreement_id);
+    await acknowledgeSend(c, v, agreement, d.purpose, versionWarnings(v, await isSuperseded(c, v.id, d.purpose), accepted), req.body);
     await c.query("update delivery set status = 'queued' where id = $1", [id]);
     return { body: { delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
   }));
@@ -777,11 +788,20 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       if (d.purpose === "executed_copy") await refuseSpanishPaper(c, d.agreement_id);
       else if (d.purpose === "agreement" || d.purpose === "reminder" || isNoticePurpose(d.purpose)) await refuseSpanishAgreement(c, d.agreement_id);
     }
-    // Gates 2: a reminder not yet reviewed is reviewed and handed off in one step after Acknowledge (the review is the queue move, as the approve route makes it).
-    if (unreviewed) {
-      await requireAcknowledged(c, { table: "delivery", id, projectId: d.project_id }, [{ key: "delivery.reminder_not_reviewed", text: "This reminder has not been reviewed by Owner/Admin; handing it off reviews it in the same step.", values: { purpose: d.purpose } }], req.body);
-    }
-    await acknowledgeVersion(c, v, versionWarnings(v, false, accepted), req.body);
+    // Gates 2: a draft not yet reviewed (a reminder, a money document, a change order, a certificate or a warranty: each starts as a draft) is reviewed and handed off
+    // in one step after Acknowledge (the review is the queue move, as the approve route makes it). Every warning of this send, on the delivery, the agreement and the
+    // version, is asked together, so the Owner presses once. The facts are read now: a version superseded, or an agreement voided, after queueing warns here.
+    await requireAcknowledgedAcross(
+      c,
+      [
+        ...(unreviewed
+          ? [{ subject: { table: "delivery", id, projectId: d.project_id }, warnings: [{ key: "delivery.draft_not_reviewed", text: `This ${d.purpose.replace(/_/g, " ")} has not been reviewed by Owner/Admin; handing it off reviews it in the same step.`, values: { purpose: d.purpose } }] }]
+          : []),
+        ...(a !== null ? [{ subject: { table: "agreement", id: a.id, projectId: a.project_id }, warnings: notExecutedWarning(a, d.purpose) }] : []),
+        { subject: { table: "estimate_version", id: v.id, projectId: v.project_id }, warnings: versionWarnings(v, await isSuperseded(c, v.id, d.purpose), accepted) },
+      ],
+      req.body,
+    );
     if (unreviewed) {
       await c.query("update delivery set status = 'queued' where id = $1", [id]);
       d = await getDelivery(c, id);

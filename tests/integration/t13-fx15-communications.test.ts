@@ -89,7 +89,15 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
     it("FX15-a2: the version is superseded by v2", async () => {
       const q = await queuedSms();
       await prepared(w, w.ownerA, q.projectId, { pricing: CASH });
-      await expectSuppressed(q.delivery.id, expected("FX15-a2").suppressed as string);
+      // Gates 2 (Carson, 2026-12-16, in the change note): a version superseded after queueing warns at the handoff with Acknowledge instead of being suppressed
+      // ("superseded", FX15-a2 before). Nothing is written until the press; then it goes, with its link.
+      const early = await handoff(q.delivery.id);
+      expect([early.status, early.body.error], JSON.stringify(early.body)).toEqual([409, "acknowledge_required"]);
+      expect(early.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.superseded_version"]);
+      expect((await w.pool.query("select status from delivery where id = $1", [q.delivery.id])).rows[0].status).toBe("queued");
+      expect(await linksFor(q.delivery.id)).toBe(0);
+      const go = await w.request(w.ownerA, "POST", `/api/deliveries/${q.delivery.id}/handoff`, { acknowledge: early.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect([go.status, go.body.status], JSON.stringify(go.body)).toEqual([200, "handed"]);
     });
 
     it("FX15-a3: the customer's decline is recorded", async () => {
@@ -548,7 +556,7 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
       const early = await handoff(r!.id);
       expect(early.status).toBe(409);
       expect(early.body.error).toBe("acknowledge_required");
-      expect(early.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.reminder_not_reviewed"]);
+      expect(early.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.draft_not_reviewed"]);
       expect((await w.pool.query("select status from delivery where id = $1", [r!.id])).rows[0].status).toBe("draft");
       expect((await w.request(w.estimatorA, "POST", `/api/deliveries/${r!.id}/approve`, {})).status).toBe(403);
       expect((await w.request(w.estimatorA, "POST", "/api/deliveries", { idempotencyKey: key("d"), purpose: "reminder", versionId: q.versionId, agreementId: q.agreement.id, mode: "manual", recipients: [] })).status).toBe(403);

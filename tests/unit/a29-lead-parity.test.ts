@@ -123,6 +123,7 @@ const DIFFERENCES: Record<string, string> = {
   pgStHitB: "re-pin key (A29 T1): empty live; the storm hit branch is off.",
   pgStHitT: "same.",
   pgStRadarT: "same.",
+  pgSpNote: "Sample 4 re-pin: the design says the sample's times and its own business hours; live names the zone the times are drawn in and says business minutes count the company's hours (the page carries no hours).",
   pgAsOfText: "live is the moment the data was read, in the design's sentence; the design's is a sample time.",
   pgLogAsOfText: "same.",
   pgStaleText: "the design names a sample person and time; live is empty until a stale edit is answered (T4).",

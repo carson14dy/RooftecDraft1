@@ -491,3 +491,15 @@ describe("the page in Español", () => {
     expect(doc.texts().join("|")).toBe(before);
   });
 });
+
+// Sample 5 walk (2026-12-15): the review request sheet read "Hand over puts the message on the follow-up person’s phone. the follow-up person sends it from
+// his own phone": the design's hole (pgFu) opens the second sentence, and the page filled it with fixed lower-case words. The read now names the person.
+describe("the follow-up person in the review request sheet (sample 5)", () => {
+  it("is the person the closeout read names", () => {
+    expect(live("owner_admin", body({ followUpName: "Wren Tester" })).pgFu).toBe("Wren Tester");
+  });
+  it("keeps the words when the read names no one, or comes from an older server", () => {
+    expect(live("owner_admin", body({ followUpName: null })).pgFu).toBe("the follow-up person");
+    expect(live("owner_admin", body()).pgFu).toBe("the follow-up person");
+  });
+});

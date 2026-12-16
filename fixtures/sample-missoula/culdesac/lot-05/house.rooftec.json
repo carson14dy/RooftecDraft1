@@ -1,0 +1,58 @@
+{
+  "format": "rooftec-studio-project",
+  "version": 1,
+  "name": "Synthetic cul-de-sac home, lot 5 (raised ranch), not a real property",
+  "savedAt": "2026-12-15T12:00:00.000Z",
+  "measured": {
+    "areaSqft": 1601.16,
+    "squares": 16.01,
+    "eaveFt": 98.0,
+    "rakeFt": 65.35,
+    "ridgeFt": 49.0,
+    "hipFt": 0,
+    "valleyFt": 0,
+    "category": "asphalt"
+  },
+  "waste": {
+    "pct": 10,
+    "source": "suggested"
+  },
+  "house": {
+    "source": "glb",
+    "fileName": "house.glb",
+    "units": "m"
+  },
+  "measure": {
+    "id": "synthetic-missoula-culdesac-lot-05",
+    "tier": "synthetic model",
+    "version": 1,
+    "gauges": {
+      "main-front": 4,
+      "main-back": 4
+    }
+  },
+  "job": {
+    "location": null,
+    "lat": null,
+    "lon": null,
+    "tz": "America/Denver"
+  },
+  "sample": {
+    "synthetic": true,
+    "note": "Synthetic sample house, not a real property. Every number is measured from the model built by scripts/sample-house/culdesac.py.",
+    "planes": [
+      {
+        "id": "main-front",
+        "name": "Main roof, front",
+        "pitchIn12": 4.0,
+        "areaSqft": 800.58
+      },
+      {
+        "id": "main-back",
+        "name": "Main roof, back",
+        "pitchIn12": 4.0,
+        "areaSqft": 800.58
+      }
+    ]
+  }
+}

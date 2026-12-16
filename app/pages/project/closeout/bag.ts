@@ -407,7 +407,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     pgCloseOn: owner && !closed, pgCloseOff: closeWhys.length > 0, pgCloseAny: closeWhys.length > 0, pgCloseWhy: closeWhys, pgComm: comm, pgPermitLine: permitLine,
     pgCloseGo: () => { if (!closeWhys.length && !closed) act.open("close"); },
     pgClosedLine: closed ? tp("Closed {1} by {2}. A follow-up task was written for the person who follows up.", dayOf(c.records.closed!.at), c.records.closed!.name ?? t("unknown")) : "",
-    pgFu: t("the follow-up person"), pgFuDue: t("due day unknown"), pgCloseNote: t("Closing moves this job to Paid and adds a follow-up task 30 days out."),
+    pgFu: c.followUpName ?? t("the follow-up person"), pgFuDue: t("due day unknown"), pgCloseNote: t("Closing moves this job to Paid and adds a follow-up task 30 days out."),
     pgChecks: checks, pgCkCount: tp("{1} of 6 lines done", checks.filter((x) => x.done).length),
     pgStages, pgCamOn: false, pgPunch, pgPunchAdd: () => (writes ? act.open("punch") : act.notice(t("The Owner, an Admin or the General contractor adds punch items."))),
     pgDocsOn: owner || gc, pgDocsDeny: pm || sales, // The rows (and so their links) are built only for a role the Index rule lets open them.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { ApiError, api } from "../lib/api";
+import { placeHint, type PlaceStructure } from "../lib/studio-place";
 
 export function meta() {
   return [{ title: "Roof Layer Studio import · Rooftec" }];
@@ -74,11 +75,7 @@ interface StudioSet {
   lines: SetLine[];
   estimate?: { savedOn: string | null; totals: EstimateTotal[] };
 }
-interface Structure {
-  id: string;
-  name: string;
-  sections: { id: string; name: string }[];
-}
+type Structure = PlaceStructure;
 
 const KIND_WORDS: Record<string, string> = {
   roof_area: "Roof area",
@@ -214,7 +211,8 @@ function EstimateBox({ estimate }: { estimate: { totals?: EstimateTotal[] } | un
   );
 }
 
-function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; structures: Structure[]; projectId: string; onChanged: () => void }) {
+function SetCard({ set, structures: read, projectId, onChanged }: { set: StudioSet; structures: Structure[] | null; projectId: string; onChanged: () => void }) {
+  const structures = read ?? [];
   const [structureId, setStructureId] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [replace, setReplace] = useState(false);
@@ -231,7 +229,7 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
     setError(null);
     setDoubleCount(false);
     setDone(null);
-    if (!structureId) return setError("Choose the structure these lines belong to first.");
+    if (!structureId) return setError(read !== null && read.length === 0 ? "Add a structure on the Measure tab first." : "Choose the structure these lines belong to first.");
     if (needsSection && !sectionId) return setError("Choose the section the roof area belongs to first.");
     if (replace && !reason.trim()) return setError("Replacing a current value needs a reason.");
     setBusy(true);
@@ -260,6 +258,7 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
 
   const idp = `set-${set.id}`;
   const open = set.lines.some((l) => !l.confirmation && l.confirmable);
+  const hint = open ? placeHint(read, structureId, set.lines.some((l) => !l.confirmation && l.confirmable && l.kind === "roof_area")) : null;
   return (
     <section className="sv-card sv-sf kit-panel" aria-labelledby={`${idp}-h`} data-testid="studio-set">
       <header>
@@ -312,6 +311,11 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
             </select>
           </div>
         </div>
+        {hint ? (
+          <p className="kit-p" role="note" data-testid="studio-place-hint">
+            {hint} <Link to={`/projects/${projectId}/measure`}>Open the Measure tab</Link>
+          </p>
+        ) : null}
       </div>
       <div className="studio-lines" style={{ overflowX: "auto" }}>
         <table style={TABLE}>
@@ -427,7 +431,7 @@ function SetCard({ set, structures, projectId, onChanged }: { set: StudioSet; st
 
 function StudioImport({ id }: { id: string }) {
   const [sets, setSets] = useState<StudioSet[] | null>(null);
-  const [structures, setStructures] = useState<Structure[]>([]);
+  const [structures, setStructures] = useState<Structure[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -446,7 +450,7 @@ function StudioImport({ id }: { id: string }) {
       .then((m) => {
         setStructures(m.structures);
       })
-      .catch(() => setStructures([]));
+      .catch(() => setStructures(null));
   }, [id]);
   useEffect(load, [load]);
 

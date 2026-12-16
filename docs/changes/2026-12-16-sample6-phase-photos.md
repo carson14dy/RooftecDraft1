@@ -15,7 +15,7 @@ Carson, 2026-12-16, relayed by the coordinator session: "I also want you to trea
     - shingles part way up the front, with bundles staged;
     - a ladder, tarps, and a roll-off on boards in the drive (that lot's parked car is hidden).
   - **After:** the new roof, with ridge vent, caps, valley metal, boots and drip edge.
-  - **Shot list.** Lot 7's list, cut to each home's features: a plain gable has no hip or valley close-up. 517 photos in all, 42 to 54 per home.
+  - **Shot list.** Lot 7's list, cut to each home's features: a plain gable has no hip or valley close-up. 517 photos in all, 41 to 54 per home.
   - **Rig cameras.** The sides, the four angled drone views and straight down come from Blender-Suite's virtual-homes rigs, chosen as `culdesac_photos.py` chooses them. They are reused in every phase, so before and after line up.
   - **Other cameras.** Each roof section from above and each close-up is a rig camera of the same device with a look-at pose. A ray-cast check confirms each one sees its subject.
 - **`scripts/sample-house/gpu_phases_job.sh`** (new) is the headless GPU job.

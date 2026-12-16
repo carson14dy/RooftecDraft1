@@ -21,11 +21,16 @@ This is the G7 record. Only measured values appear; anything not measured says s
 | `gpu_phases_job.sh` smoke at `230f710` (same settings) | 517 images, results.zip 3.2 MB and DONE in 4 min 52 s. Measurement files byte-identical. Two notes remain: lot 6's back rig photo (the same pick as main), and lot 9's driveway view. The 640 px render of lot 9's driveway view shows the house clearly; the ray to its aim point meets something that is not the house |
 | `fit_phase_photos.py` on that zip (the zip's names checked first: all JPEG or JSON, none absolute or with `..`), then `npx vitest run tests/unit/culdesac-phases.test.ts` | 6 of 6 pass. With one required photo deleted, 2 fail as they should. The smoke photos were then removed, not committed |
 | `npm run typecheck` | passes |
+| Review (reviewer agent, fresh eyes) | Eight findings, all fixed:<ul><li>**Fitter:** the budget now counts the real manifest bytes.</li><li>**Test:** it names every shot per phase, ties stages to phases, and requires the inspection lines, the five findings and the principal points.</li><li>**Job, start and setup:** it is one function, so it is safe piped into bash. It stops before any install when `DEVICE=gpu` finds no GPU. It pins numpy, shapely and pillow, and uses `uv venv --clear`.</li><li>**Job, finish:** it writes DONE only when the image count equals the manifests'. The driver's last status line says RENDERED.</li></ul> |
+| `gpu_phases_job.sh` with `DEVICE=gpu` on a box with no GPU, and with no `ROOFTEC_SHA` | each FAILs at 0 s, before any install |
+| `gpu_phases_job.sh` smoke at `ab38eda` (`SMOKE=1`), script fetched from the raw URL at that commit | 517 images, "as the manifests list", results.zip 3.2 MB and DONE in 4 min 49 s; measurements byte-identical |
+| `fit_phase_photos.py` on that zip, then the stricter test | 6 of 6 pass. With `lot-03/before/creased-tabs.jpg` deleted, 2 fail. The smoke photos were then removed, not committed |
+| Photos per home | Lots 1, 5 and 8: 41. Lots 3, 6, 10 and 12: 47. Lots 2 and 9: 49. Lots 4 and 11: 54 |
 
 **The GPU run.**
-- **Command:** `SHA=230f710447c45a99d62dd079845c9084ce998deb; curl -fsSL https://raw.githubusercontent.com/carson14dy/RooftecDraft1/$SHA/scripts/sample-house/gpu_phases_job.sh | ROOFTEC_SHA=$SHA bash`
+- **Command:** `SHA=ab38edad8a5155ffa36b8278be8f9c298fce9ce7; curl -fsSL https://raw.githubusercontent.com/carson14dy/RooftecDraft1/$SHA/scripts/sample-house/gpu_phases_job.sh | ROOFTEC_SHA=$SHA bash`
 - **Output:** 517 images at 1200 px and 128 samples.
-- **Estimate:** about 35 to 40 GPU-minutes. Sample 1's run did 111 images at 1600 px in about 11 minutes, about 6 s each. 1200 px is about 0.56 of those pixels, plus the photo finishing per image.
+- **Estimate:** about 35 to 40 GPU-minutes. Sample 1's run did 111 images at 1600 px in about 11 minutes, about 6 s each. 1200 px is about 0.56 of those pixels, plus the photo finishing per image. `LONG_SIDE=1024` would take about 25 to 30 minutes.
 
 Exit lines (rev 17): none touched.
 

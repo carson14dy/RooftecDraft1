@@ -1,5 +1,6 @@
 /** JSON calls to the Rooftec API from the browser. The session cookie travels with every call. */
 import { SAMPLE_NO_SEND } from "./sample-send";
+import { offerLeavePreview } from "./view-as-retry";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -32,6 +33,10 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   }
   if (!res.ok) {
     const code = data?.error ?? data?.code ?? "error";
+    // Gates 3: the server keeps refusing a write while the Owner previews someone else; the screen offers to leave the preview and repeat it.
+    if (res.status === 403 && code === "view_as_read_only") {
+      offerLeavePreview({ message: data?.message ?? `Request failed (${res.status}).`, repeat: () => api(method, path, body, undefined, keepalive) });
+    }
     throw new ApiError(res.status, code, res.status === 409 && code === "sample_no_send" ? SAMPLE_NO_SEND : data?.message ?? `Request failed (${res.status}).`, data && typeof data === "object" ? data : null);
   }
   return data as T;

@@ -60,8 +60,8 @@ test("the Owner lists, adds, edits, defaults and deletes areas; Sales and Crew n
   await expect(missoula).toContainText("America/Denver");
   // The rule set is unknown for both (invariant 6): the word, never blank.
   await expect(missoula).toContainText("Rule set: unknown");
-  // Delete is offered only for an area with no rows that is not the default: not Missoula (the default). Sioux Falls has no rows.
-  await expect(missoula.getByRole("button", { name: "Delete Missoula, MT" })).toHaveCount(0);
+  // Delete is offered for every area while the company has another one; the server warns first (Carson, 2026-12-16).
+  await expect(missoula.getByRole("button", { name: "Delete Missoula, MT" })).toBeVisible();
   await expect(sioux.getByRole("button", { name: "Delete Sioux Falls, SD" })).toBeVisible();
 
   // Add Helena.
@@ -100,13 +100,15 @@ test("the Owner lists, adds, edits, defaults and deletes areas; Sales and Crew n
   await helena.getByRole("button", { name: "Set Helena, MT as default" }).click();
   await expect(helena.getByTestId("area-default")).toHaveText("Default");
   await expect(missoula.getByTestId("area-default")).toHaveCount(0);
-  await expect(helena.getByRole("button", { name: "Delete Helena, MT" })).toHaveCount(0);
+  await expect(helena.getByRole("button", { name: "Delete Helena, MT" })).toBeVisible();
 
-  // The API refuses to delete the default with 409 area_in_use; the pane would never offer it.
+  // The API warns before deleting the default (409 acknowledge_required, area.delete_default) and deletes nothing.
   const areas = (await (await context.request.get("/api/areas")).json()).areas as { id: string; name: string }[];
   const refused = await context.request.delete(`/api/areas/${areas.find((a) => a.name === "Helena, MT")!.id}`);
   expect(refused.status()).toBe(409);
-  expect((await refused.json()).error).toBe("area_in_use");
+  const asked = await refused.json();
+  expect(asked.error).toBe("acknowledge_required");
+  expect(asked.warnings.map((x: { key: string }) => x.key)).toContain("area.delete_default");
 
   // Delete Sioux Falls (no rows, not the default).
   await sioux.getByRole("button", { name: "Delete Sioux Falls, SD" }).click();

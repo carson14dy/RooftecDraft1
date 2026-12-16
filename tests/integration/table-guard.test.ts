@@ -147,6 +147,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "add_company(text)",
       "app_request_context()",
       "app_tenant_context()",
+      "area_move_records(uuid,uuid)",
       "assign_area_region(text,text,numeric,numeric,geometry,text)",
       "auth_first_company_id(text)",
       "auth_has_ended_access(text)",
@@ -184,6 +185,7 @@ describe.skipIf(!hasDatabase)("table guard", () => {
       "app_request_context()": ["rooftec_app"],
       "assign_area_region(text,text,numeric,numeric,geometry,text)": ["rooftec_app"], // A60e: the data region of a new area; an active Owner/Admin only (checked inside)
       "app_tenant_context()": ["rooftec_app"],
+      "area_move_records(uuid,uuid)": ["rooftec_app"], // gates 3 A2 (363): moves an area's records to another of the company's areas before the area is deleted; an active Owner/Admin only (checked inside)
       "auth_first_company_id(text)": ["rooftec_auth"],
       "auth_has_ended_access(text)": ["rooftec_auth"], // A24: one boolean for one user id, asked only after a correct password
       "auth_owner_company_id(text)": ["rooftec_auth"], // owner-only mode: the one company the user owns

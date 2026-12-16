@@ -145,13 +145,14 @@ describe("P-101: the door record and who may change it", () => {
   it("the tiles follow the licence and the current result", () => {
     const k = bd(input({ role: "estimator", canvass: ok(body({ status: "interested", statusWords: "Interested" }, false, false)) }));
     const by = Object.fromEntries(k.tiles.map((t: { label: string }) => [t.label, t]));
-    expect(by["Not visited"].off).toBe(true);
+    expect(by["Not visited"].off).toBe(false);
     expect(by["Come back"].off).toBe(true);
     expect(by["Do not knock"].off).toBe(false);
     expect(by["Interested"]).toMatchObject({ pressed: "true", off: false });
     expect(by["Do not knock"]).toMatchObject({ id: "kit-dnk-b", popup: "dialog" });
     expect(by["Do not knock"].dot).toBe("kit-dot kit-s5");
-    expect(k.why.map((w: { t: string }) => w.t)).toEqual(["A door result needs your peddler license on file.", "Not visited cannot be chosen once a door is recorded."]);
+    expect(k.why.map((w: { t: string }) => w.t)).toEqual(["A door result needs your peddler license on file."]);
+    expect(bd({ ...input({ role: "estimator" }), nvWarn: "This door already has a result." }).why.map((w: { t: string }) => w.t)).toContain("This door already has a result. Tap Not visited again to Acknowledge.");
   });
   it("a tile records its own result once; Do not knock opens the reason sheet instead; a busy write turns every tile off", () => {
     const i = input({ role: "estimator" });
@@ -285,6 +286,17 @@ describe("P-100: Do not knock with its two reasons", () => {
     expect(pick.map((w) => w.pressed)).toEqual(["false", "true"]);
     pick[0]!.pick();
     expect(j.pick).toHaveBeenCalledWith("sign_posted");
+  });
+  it("with noReason set (Gates 3), the first press warns and arms, and the second saves with no reason", () => {
+    const noReason = { warned: false, text: "No reason was chosen.", arm: vi.fn(), save: vi.fn() };
+    const i = din({ noReason });
+    (dnkBag(i) as { kitDkGo: () => void }).kitDkGo();
+    expect(i.fail).toHaveBeenCalledWith("No reason was chosen.");
+    expect(noReason.arm).toHaveBeenCalledOnce();
+    expect(noReason.save).not.toHaveBeenCalled();
+    (dnkBag(din({ noReason: { ...noReason, warned: true } })) as { kitDkGo: () => void }).kitDkGo();
+    expect(noReason.save).toHaveBeenCalledOnce();
+    expect(i.save).not.toHaveBeenCalled();
   });
   it("is off for a role that only reads, for a building already Do not knock, and while a write is out", () => {
     for (const o of [{ role: "general_contractor" }, { already: true }, { busy: true }]) {

@@ -597,7 +597,7 @@ export function settingsValues(i: SettingsInput): Bag {
   const lsOff = offline || !ls;
   const leadItems = (ls ?? []).map((e) => ({
     t: e.label, retired: e.retired, live: !e.retired, renA: "Rename " + e.label, retA: "Retire " + e.label, resA: "Restore " + e.label,
-    // Other is the name-it fallback: it may be renamed, never retired (the server says so when it is pressed).
+    // Other is the name-it fallback: it may be renamed or retired; retiring it warns first and goes through on Acknowledge (362).
     dis: lsOff, ren: (ev?: unknown) => { if (!lsOff) actions.renameLeadSource?.(e.key, ev); }, ret: () => { if (!lsOff) actions.setLeadSourceRetired?.(e.key, !e.retired); },
   }));
   const lsRetired = leadItems.filter((x) => x.retired).length;

@@ -281,8 +281,8 @@ describe("the site card and its review sheet", () => {
     expect(mayRecordSite("crew" as never, data())).toBe(false);
   });
 
-  it("draws no control for a cancelled install entry, and opens the sheet on the head entry", () => {
-    expect(live("owner_admin", { schedule: { entries: [entry({ status: "cancelled" })], heads: { install: "e1", delivery: null } } }).pgSiteRec).toBe(false);
+  it("draws the control for a cancelled install entry too (the server warns, Gates 3), and opens the sheet on the head entry", () => {
+    expect(live("owner_admin", { schedule: { entries: [entry({ status: "cancelled" })], heads: { install: "e1", delivery: null } } }).pgSiteRec).toBe(true);
     const calls: unknown[] = [];
     const v = live("owner_admin", {}, { act: { ...NO_ACTIONS, open: (...a) => calls.push(a) } });
     (v.pgSiteGo as () => void)();
@@ -375,11 +375,23 @@ describe("recording a permit (PG-77)", () => {
     expect(o).toEqual({ done: true, notice: "Recorded: no permit needed." });
     expect(calls[0]!.body).toEqual({ idempotencyKey: "key-12345678", expectedCurrentPermitId: "pm1", permitRequired: "no", noPermitReason: "Synthetic: repair only" });
     calls.length = 0;
-    expect(await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "no", reason: "" } }))).toEqual({ done: false, err: { reason: "Say why no permit is needed." } });
+    // no reason is sent as it is: the server warns and the Owner acknowledges (Gates 3)
+    expect(await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "no", reason: "" } }))).toMatchObject({ done: true });
+    expect(calls[0]!.body).toEqual({ idempotencyKey: "key-12345678", expectedCurrentPermitId: "pm1", permitRequired: "no" });
+    calls.length = 0;
     expect(await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "no", reason: "x".repeat(501) } }))).toEqual({ done: false, err: { reason: "The reason is at most 500 characters." } });
     // The General contractor is told, and nothing is sent.
     expect(await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "no", reason: "ok" } }, { role: "general_contractor" }))).toEqual({ done: false, err: { req: "Only the Owner or an Admin records No permit needed." } });
     expect(calls).toEqual([]);
+  });
+
+  it("carries a warning to the page and sends the fingerprint on the next press", async () => {
+    const w = { key: "permit.no_permit_reason_missing", text: '"No permit needed" is kept with a reason, and none is given.', values: {}, fingerprint: "a".repeat(64), acknowledged: null };
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: "acknowledge_required", message: w.text, warnings: [w] }) }));
+    expect(await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "no", reason: "" } }))).toEqual({ done: false, warnings: [w], msg: w.text });
+    answer(201, { permit: {} });
+    await runPermitSave(env({ sheet: "permit", permitId: "pm1", f: { req: "no", reason: "" } }, { ack: [w.fingerprint] }));
+    expect(calls[0]!.body).toEqual({ idempotencyKey: "key-12345678", expectedCurrentPermitId: "pm1", permitRequired: "no", acknowledge: [w.fingerprint] });
   });
 
   it("holds a save that is missing its choice, status or day, before any call", async () => {
@@ -468,14 +480,16 @@ describe("recording a site review (P-79)", () => {
     answer(201, {});
     expect(await runSiteSave(env({ sheet: "site", entId: "e0", f: { weather: "1", site: "1", sign: "Wren" } }))).toMatchObject({ done: false, reload: true });
     const cancelled = data({ schedule: { entries: [entry({ status: "cancelled" })], heads: { install: "e1", delivery: null } } });
-    expect(await runSiteSave(env({ sheet: "site", entId: "e1", f: { weather: "1", site: "1", sign: "Wren" } }, { data: cancelled }))).toMatchObject({ done: false, reload: true });
     expect(calls).toEqual([]);
+    // a cancelled install entry is sent: the server warns and the Owner acknowledges (Gates 3)
+    expect(await runSiteSave(env({ sheet: "site", entId: "e1", f: { weather: "1", site: "1", sign: "Wren" } }, { data: cancelled }))).toMatchObject({ done: true });
+    expect(calls).toHaveLength(1);
   });
 
-  it("shows the server's sentence and reads again on 409 schedule_cancelled", async () => {
-    const msg = "A site review is not recorded for a cancelled install entry; schedule the install again first.";
-    vi.stubGlobal("fetch", async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: "schedule_cancelled", message: msg }) }));
-    expect(await runSiteSave(env({ sheet: "site", entId: "e1", f: { weather: "1", site: "1", sign: "Wren" } }))).toEqual({ done: false, msg, reload: true });
+  it("carries the cancelled-entry warning to the page", async () => {
+    const w = { key: "site_review.cancelled_entry", text: "A site review is of an install entry that is not cancelled, and this install entry is cancelled.", values: {}, fingerprint: "b".repeat(64), acknowledged: null };
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: "acknowledge_required", message: w.text, warnings: [w] }) }));
+    expect(await runSiteSave(env({ sheet: "site", entId: "e1", f: { weather: "1", site: "1", sign: "Wren" } }))).toEqual({ done: false, warnings: [w], msg: w.text });
   });
 });
 

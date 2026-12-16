@@ -90,6 +90,18 @@ describe("schedule entries (PG-78 and the move sheet)", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("an acknowledge_required answer comes back as warnings, and the same request is sent again with the fingerprint", async () => {
+    const w = { key: "schedule.reason_missing", text: "A move names its reason, and none is given.", values: {}, fingerprint: "f".repeat(64), acknowledged: null };
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: "acknowledge_required", message: w.text, warnings: [w] }) }));
+    const first = await runSave(env({ sheet: "move", entId: "e1", f: { date: "2026-12-20", reason: "" } }));
+    expect(first).toEqual({ done: false, warnings: [w], msg: w.text });
+    expect(afterAnswer(env({ sheet: "move" }).ui, first, true)).toMatchObject({ warnings: [w], msg: "" });
+    answer(201, { entry: {} });
+    await runSave({ ...env({ sheet: "move", entId: "e1", f: { date: "2026-12-20", reason: "" } }), ack: [w.fingerprint] });
+    expect(calls[0]!.body).toMatchObject({ acknowledge: [w.fingerprint] });
+    expect(calls[0]!.body).not.toHaveProperty("rescheduleReason");
+  });
+
   it("moves the install: new day keeps the span and the crew, goes back to tentative and names the reason", async () => {
     answer(201, { entry: {} });
     await runSave(env({ sheet: "move", entId: "e1", f: { date: "2026-12-20", reason: "weather" } }));
@@ -99,9 +111,9 @@ describe("schedule entries (PG-78 and the move sheet)", () => {
     }]);
   });
 
-  it("a move names a reason from the four and a different day, before any call", async () => {
+  it("a move needs a different day and a reason that is one of the four when one is given; no reason is the server's warning", async () => {
     answer(201, {});
-    expect(await runSave(env({ sheet: "move", entId: "e1", f: { date: "2026-12-20", reason: "" } }))).toMatchObject({ done: false, err: { reason: expect.any(String) } });
+    expect(await runSave(env({ sheet: "move", entId: "e1", f: { date: "2026-12-20", reason: "holiday" } }))).toMatchObject({ done: false, err: { reason: expect.any(String) } });
     expect(await runSave(env({ sheet: "move", entId: "e1", f: { date: "2026-12-14", reason: "crew" } }))).toMatchObject({ done: false, err: { date: expect.any(String) } });
     expect(await runSave(env({ sheet: "move", entId: "e1", f: { date: "nope", reason: "crew" } }))).toMatchObject({ done: false, err: { date: expect.any(String) } });
     expect(calls).toEqual([]);

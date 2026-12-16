@@ -445,6 +445,25 @@ describe.skipIf(!hasDatabase)("T15: readiness in SQL (migration 031)", () => {
       }, []);
     });
 
+    it("11b: (migration 369) a not-ready line that warns passes once its press is on record for the job; the work order may then be none; another key does not", async () => {
+      const ackSql = `insert into warning_ack (company_id, project_id, warning_key, subject_table, subject_id, fingerprint, warning_text, warning_values, acknowledged_by)
+                      values (app_company_id(), $1::uuid, $2::text, 'project', $1::uuid::text, encode(sha256(convert_to($1::uuid::text || $2::text, 'UTF8')), 'hex'), 'Synthetic warning', '{}'::jsonb, $3)`;
+      const out = await scratch(async (c) => {
+        await layer(c, S, { omit: ["wo"] });
+        const plain = await trySign(c, S);
+        await c.query(ackSql, [S.e.projectId, "readiness.work_order_missing", w.ownerA.userId]);
+        const lineOnly = await trySign(c, S);
+        await c.query(ackSql, [S.e.projectId, "readiness.work_order_or_install_missing", w.ownerA.userId]);
+        const id = await sign(c, S);
+        const row = (await c.query<{ wo: string | null }>("select work_order_version_id as wo from readiness_signoff where id = $1", [id])).rows;
+        return { plain, lineOnly, both: "no error", row };
+      });
+      expect(out.plain).toMatch(/^RT409: not_ready: crew:work_order_missing$/);
+      expect(out.lineOnly).toMatch(/^RT409: readiness_moved: the work order or install entry is missing$/);
+      expect(out.both).toBe("no error");
+      expect(out.row).toEqual([{ wo: null }]);
+    });
+
     it("12: schedule: missing, tentative, cancelled; confirmed with its note is ready", async () => {
       await expectBlockers(S, (c) => layer(c, S, { omit: ["entry"] }), [
         nr("crew", "crew_not_assigned"), nr("crew_documents", "crew_documents_other_member"), nr("schedule", "schedule_missing"), nr("site_weather_safety", "site_review_missing"),

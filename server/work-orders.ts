@@ -28,6 +28,7 @@ import { assertGcScope, jobFacts } from "./job-scope";
 import { notify, recipientsOf } from "./notifications";
 import { customerContext, idempotency, printable } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged } from "./warnings";
 
 /**
  * Work orders (T15, migration 029): the crew's money-free job sheet, one append-only version at a time, bound to the
@@ -198,6 +199,8 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
     }
 
     const { rows: agreement } = await c.query<{ id: string }>("select id from agreement where project_id = $1 and state = 'executed' order by executed_at limit 1", [projectId]);
+    // Gates 3: before execution there is no accepted contract version to write the work order from (acceptance happens at execution), so this stays
+    // an impossible action: the answer says what to add. The database guard's not_executed rule is converted too (migration 368), for any caller that has a version.
     if (!agreement[0]) throw new HttpError(409, "not_executed", "A work order is written on an executed agreement.");
     await c.query("select pg_advisory_xact_lock(hashtextextended('work_order:' || $1::text, 0))", [projectId]);
     const head = await headOf(c, projectId);
@@ -348,6 +351,15 @@ export function registerWorkOrderRoutes(api: express.Router, route: Route, _deps
     if (head?.id !== id) throw new HttpError(409, "work_order_superseded", "A newer work order version exists; decide on that one.", { headWorkOrderId: head?.id ?? null });
     const { rows: had } = await c.query("select 1 from work_order_acceptance where work_order_version_id = $1 and crew_member_id = $2", [id, crewMemberId]);
     if (had[0]) throw new HttpError(409, "already_decided", "This crew member already decided on this version.");
+    // The Owner may record a decision for a crew member who is no longer active, once acknowledged (the database repeats the rule, migration 368).
+    if (onBehalf) {
+      const { rows: cm } = await c.query<{ display_name: string; active: boolean }>("select display_name, active from crew_member where id = $1", [crewMemberId]);
+      if (cm[0] && !cm[0].active) {
+        await requireAcknowledged(c, { table: "project", id: wo[0].project_id, projectId: wo[0].project_id }, [
+          { key: "workorder.crew_inactive", text: `${cm[0].display_name} is inactive.`, values: { crewMemberId } },
+        ], b);
+      }
+    }
     const { rows } = await c.query<AcceptanceRow>(
       `insert into work_order_acceptance (company_id, work_order_version_id, crew_member_id, decision, typed_name, reason, on_behalf, idempotency_key, request_sha256)
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8) returning ${ACCEPTANCE_COLS}`,

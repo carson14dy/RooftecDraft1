@@ -13,9 +13,10 @@ import { kitLive } from "../../../shell/kit-text";
 import type { Bag } from "../../../ui/runtime";
 import { headSourceWord } from "../overview/data";
 import { gcMayWrite, mayDoAction } from "../access";
+import { SIGNOFF_WARNING_CODES } from "@rooftec/domain";
 import { applySheets, impactTiles } from "./co-apply";
 import { changeOrders, money, signed } from "./co-bag";
-import type { DecisionView, EntryView, FactView, PageData, ProposalView, WorkOrderView } from "./data";
+import type { DecisionView, EntryView, FactView, PageData, ProposalView, ReadinessBody, WorkOrderView } from "./data";
 import { hiddenCondition } from "./hc-bag";
 import { currentHidden } from "./hc-data";
 import { permitSite } from "./permit-bag";
@@ -220,6 +221,9 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const pm = role === "project_manager";
   const sales = role === "estimator";
   const ui = i.ui ?? NO_UI;
+  // Gates 3 (2026-12-16: nothing for the Owner is blocked): the Owner signs off with lines still open when every open line is one the server warns about (it asks for an Acknowledge on each,
+  // and the sign-off keeps what was not ready). The sample job keeps the design's disabled button (the pixel gate compares it with the pinned design).
+  const signable = (rd: { allowed: ReadinessBody["allowed"] }): boolean => rd.allowed.ok || (owner && rd.allowed.blockers.length > 0 && rd.allowed.blockers.every((b) => b.status === "not_ready" && SIGNOFF_WARNING_CODES.includes(b.code)));
   const me = i.me ?? null;
   const F = ui.f;
   // The General contractor writes by the server's count rule (gcMayWriteJob): any job with one General contractor in the company, only his assigned jobs with two or more; the Owner and Admins always.
@@ -280,11 +284,11 @@ function loaded(i: ProductionInput, head: Head): Bag {
     return {
       pgReady: true, pgCountOn: true, pgLines: lines, pgFind: find[1], pgFindCls: "pg-find is-" + find[0],
       pgNotCount: notReady.length ? tp("{1} of {2} not ready", notReady.length, total) : tp("All {1} lines are Ready", total), pgNotCls: notReady.length ? "kit-pill is-failed" : "kit-pill is-sent",
-      pgSignBtn: signer && needsSign, pgSignOff: !rd.allowed.ok || !online, pgSignWhy: why, pgSignGo: () => { if (rd.allowed.ok) act.open("sign", { sha: rd.factsSha256 }); }, pgSignX: "false",
+      pgSignBtn: signer && needsSign, pgSignOff: !signable(rd) || !online, pgSignWhy: why, pgSignGo: () => { if (signable(rd)) act.open("sign", { sha: rd.factsSha256 }); }, pgSignX: "false",
       pgSignFacts: lines.map((l) => ({ t: `${l.n} ${l.name}: ${l.fact}` })), pgSignStale: ui.sheet === "sign" && ui.sha !== rd.factsSha256, pgSignReload: () => act.open("sign", { sha: rd.factsSha256 }),
       pgSignNone: !signer && needsSign, pgSignNoneText: t("The Owner, an Admin, the Project manager or the General contractor assigned to this job signs off readiness."),
       pgDoneLine: latest && !changed ? t("Signed off. A change to any line asks for a new sign-off.") : "",
-      pgHist: rd.signoffs.map((s) => ({ t: tp("Signed by {1}, {2} · contract v{3} · work order v{4}", s.name ?? t("unknown"), dayOf(s.signedAt), s.contractVersionNumber, s.workOrderNumber) })), pgHistNone: rd.signoffs.length === 0,
+      pgHist: rd.signoffs.map((s) => ({ t: s.workOrderNumber === null ? tp("Signed by {1}, {2} · contract v{3} · no work order", s.name ?? t("unknown"), dayOf(s.signedAt), s.contractVersionNumber) : tp("Signed by {1}, {2} · contract v{3} · work order v{4}", s.name ?? t("unknown"), dayOf(s.signedAt), s.contractVersionNumber, s.workOrderNumber) })), pgHistNone: rd.signoffs.length === 0,
     };
   })();
 
@@ -449,7 +453,7 @@ function loaded(i: ProductionInput, head: Head): Bag {
   const sheets: Bag = {
     shp: { PG82: sheet === "sign", PG78: sheet === "ent", PG80: sheet === "wo", PG81: sheet === "dec", PG87: sheet === "crew", PGWD: sheet === "wd", ...ps.shp, ...co.shp, ...hc.shp, ...ap.shp },
     shCloseBtn: act.close, shScrim: act.close,
-    pgF: { ...F, scope: "", dates: "" }, pgErr: ui.err, pgBadA: { ...pgBadA, ...co.pgBadA, ...hc.pgBadA, ...ap.pgBadA }, pgIn: { ...pgIn, ...ps.pgIn, ...co.pgIn, ...hc.pgIn }, pgSaveOff: sheet === "sign" ? saveOff || !signLoaded || !signLoaded.allowed.ok || ui.sha !== signLoaded.factsSha256 : sheet === "hc" ? saveOff || hc.off : saveOff || !!ui.look?.running || !!ui.check?.running,
+    pgF: { ...F, scope: "", dates: "" }, pgErr: ui.err, pgBadA: { ...pgBadA, ...co.pgBadA, ...hc.pgBadA, ...ap.pgBadA }, pgIn: { ...pgIn, ...ps.pgIn, ...co.pgIn, ...hc.pgIn }, pgSaveOff: sheet === "sign" ? saveOff || !signLoaded || !signable(signLoaded) || ui.sha !== signLoaded.factsSha256 : sheet === "hc" ? saveOff || hc.off : saveOff || !!ui.look?.running || !!ui.check?.running,
     pgMsg: lineSheet ? "" : ui.msg, pgOffLine: lineSheet ? offLine || ui.msg : offLine,
     // PG-82
     pgSignLabel: ui.busy ? t("Signing") : t("Sign off"),

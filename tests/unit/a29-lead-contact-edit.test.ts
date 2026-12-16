@@ -49,14 +49,28 @@ describe("editContact", () => {
     expect(r).toEqual({ ok: true, body: { consentReset: [] } });
     expect(none.calls).toEqual([]);
   });
-  it("refuses an empty name, a bad phone or email, and clearing a phone or email that is on file, before sending", async () => {
+  it("refuses an empty name and a bad phone or email before sending; clearing one that is on file is allowed (Gates 3: the server warns)", async () => {
     const { f, calls } = fake();
     expect(W.contactProblems({ ...same, name: " " }, { phone: true, email: true })).toEqual({ name: "Enter the name." });
     expect(Object.keys(W.contactProblems({ ...same, phone: "12345", email: "nope" }, { phone: true, email: true })).sort()).toEqual(["email", "phone"]);
-    expect(Object.keys(W.contactProblems({ ...same, phone: "", email: "" }, { phone: true, email: true })).sort()).toEqual(["email", "phone"]);
-    expect(W.contactProblems({ ...same, phone: "", email: "" }, { phone: false, email: false })).toEqual({});
-    expect((await W.editContact(f, owner, JOB, cur, { ...same, phone: "" })).ok).toBe(false);
+    expect(W.contactProblems({ ...same, phone: "", email: "" }, { phone: true, email: true })).toEqual({});
+    expect((await W.editContact(f, owner, JOB, cur, { ...same, phone: "12345" })).ok).toBe(false);
     expect(calls).toEqual([]);
+  });
+  it("sends an emptied phone as an empty string with its revision, carries the server's warning to the page, and resends with the fingerprint", async () => {
+    const warning = { key: "contact.clear_value", text: "Clearing the phone number also clears its consent.", values: {}, fingerprint: "a".repeat(64), acknowledged: null };
+    const ask = fake({ status: 409, body: { error: "acknowledge_required", message: warning.text, warnings: [warning] } });
+    const r = await W.editContact(ask.f, owner, JOB, cur, { ...same, phone: "" });
+    expect(ask.calls[0]!.body).toEqual({ phone: "", phoneRevision: 2 });
+    expect(r).toMatchObject({ ok: false, status: 409, code: "acknowledge_required", warnings: [{ key: "contact.clear_value", fingerprint: warning.fingerprint }] });
+    expect(W.isStale(r)).toBe(false);
+    const again = fake({ body: { consentReset: ["phone"] } });
+    expect((await W.editContact(again.f, owner, JOB, cur, { ...same, phone: "" }, [warning.fingerprint])).ok).toBe(true);
+    expect(again.calls[0]!.body).toEqual({ phone: "", phoneRevision: 2, acknowledge: [warning.fingerprint] });
+    // nothing on file and nothing typed: nothing to send
+    const none = fake();
+    await W.editContact(none.f, owner, JOB, { ...cur, phone: null, phoneValue: "" }, { ...same, phone: "" });
+    expect(none.calls).toEqual([]);
   });
   it("reads a 409 stale_revision as the stale alert and a refusal as the server's sentence", async () => {
     const stale = await W.editContact(fake({ status: 409, body: { error: "stale_revision", message: "x" } }).f, owner, JOB, cur, { ...same, name: "N" });

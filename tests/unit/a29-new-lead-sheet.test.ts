@@ -83,6 +83,21 @@ describe("New lead: create", () => {
     expect(init.method).toBe("POST");
   });
 
+  it("leaves a blank next action and due date out of the body, carries the 409 warnings, and resends the same key with the fingerprint", async () => {
+    const blank = form({ next: "", due: "" });
+    const body = leadBody("key-aaaa-1111", blank, typed, TODAY, null);
+    expect(body).not.toHaveProperty("nextAction");
+    expect(body).not.toHaveProperty("nextActionDue");
+    const warning = { key: "project.open_without_next_action", text: "Every open Project needs a next action.", values: {}, fingerprint: "b".repeat(64), acknowledged: null };
+    const sent: any[] = [];
+    const answers = [json(409, { error: "acknowledge_required", message: warning.text, warnings: [warning] }), json(201, { created: true, project: { id: "job-2" } })];
+    const s = leadSession({ fetch: (async (_p: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return answers.shift()!; }) as unknown as typeof fetch, newKey: () => "key-aaaa-1111", today: () => TODAY });
+    expect(await s.submit(blank, typed, null)).toMatchObject({ ok: false, code: "acknowledge_required", warnings: [{ key: "project.open_without_next_action" }] });
+    expect(await s.submit(blank, typed, null, [warning.fingerprint])).toMatchObject({ ok: true, id: "job-2" });
+    expect(sent[0]).not.toHaveProperty("acknowledge");
+    expect(sent[1]).toMatchObject({ idempotencyKey: "key-aaaa-1111", acknowledge: [warning.fingerprint] });
+  });
+
   it("a refusal keeps the person's words and says why; no connection says so", async () => {
     const s = leadSession({ fetch: (async () => json(400, { message: "Every open Project needs a next action." })) as unknown as typeof fetch, newKey: () => "key-aaaa-1111", today: () => TODAY });
     expect(await s.submit(form(), typed, null)).toEqual({ ok: false, code: "error", message: "Every open Project needs a next action." });
@@ -125,7 +140,8 @@ describe("New lead: create", () => {
 
   it("reads Due, and names what is wrong before anything is sent", () => {
     expect(["today", "Tomorrow", "2026-12-31", "12/11", "1/2/27", "soon", "2/30"].map((d) => parseDue(d, TODAY))).toEqual(["2026-12-10", "2026-12-11", "2026-12-31", "2026-12-11", "2027-01-02", null, null]);
-    expect(Object.keys(errorsOf(form({ source: "", next: "", due: "" }), null, TODAY, null)).sort()).toEqual(["addr", "due", "next", "source"]);
+    // Gates 3: a blank next action or due date is the server's warning, not an error here; a typed due that is not a date still is.
+    expect(Object.keys(errorsOf(form({ source: "", next: "", due: "" }), null, TODAY, null)).sort()).toEqual(["addr", "source"]);
     expect(errorsOf(form({ due: "soon" }), typed, TODAY, null).due).toBe("Enter the due date as today, tomorrow or a date like 12/11.");
     expect(errorsOf(form({ phone: "(605) 555-0100" }), typed, TODAY, null).name).toMatch(/Name the person/);
     expect(errorsOf(form({ repeat: true }), typed, TODAY, null).repeat).toMatch(/repeat job/);

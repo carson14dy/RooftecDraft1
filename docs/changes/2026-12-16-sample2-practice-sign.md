@@ -7,10 +7,13 @@ Task record: [docs/tasks/sample2-practice-sign.md](../tasks/sample2-practice-sig
 - Before this, the sample guard (migration 310) refused the in-person hand-over the signature needs and the executed copy that execution queues, so the sample stopped at the agreement.
 
 ### What changed
-- **Migration 313** loosens `sample_no_send()` narrowly. A delivery past draft for a sample project is let through only when it is in person, manual, has no link, is for purpose `agreement` or `executed_copy`, and is `queued` or `sent`. Email, text, every signed link, every review request and every other purpose stay refused. No code path was added: the production signing path is unchanged (no seam, no sample branch).
-- **Out of every company-wide aggregate** unless `includeSample=1` (or labelled): timers by job, draft against measured, home productivity, home pipeline, home leads, the Paperwork card, the Calendar's clock chips, the lien and valid-until rows. Commission: a sample job never earns a line, so it is never in a person's running balance. The CPA export, receivables, margin, count reports and the Index already left sample jobs out (sample 2, T3).
+- **Migration 313** loosens `sample_no_send()` narrowly. A delivery past draft for a sample project is let through only when it is in person, manual, has no link, is for purpose `agreement` or `executed_copy`, and is `queued`, `sent`, `suppressed` or `failed` (the last two are the handoff recheck's own outcomes and send nothing). Email, text, every signed link, every review request and every other purpose stay refused. No code path was added: the production signing path is unchanged (no seam, no sample branch).
+- **Out of every company-wide aggregate** unless `includeSample=1` (or labelled): timers by job, draft against measured, home productivity, home pipeline, home leads, the Paperwork card, the Calendar's clock chips, the Activity feed and needs list (`/api/tools/activity`), the lien and valid-until rows. Commission: a sample job never earns a line, so it is never in a person's running balance (closeout says "A sample job earns no commission."). The CPA export, receivables, margin, count reports and the Index already left sample jobs out (sample 2, T3).
 - Document numbers: payment documents carry no number yet (NUM-1 unset, migration 018) and job numbers for a sample come from 90001, so the real counter is untouched; the test proves it.
 - No clock, legal or price value was added anywhere. The test uses the real constants (no `engineSettings` or `rulesPack` seam): the Missoula warnings are acknowledged, and the approver types the valid-until day because CLK-10 is not in the machine-readable constants.
+
+### Merge order
+Merge after #312 (the executed papers' SAMPLE line comes from #312's `sampleNote`).
 
 ### Checks
 See the task record. Execution and receipt papers carry the SAMPLE line only after PR 312 (`sampleNote`) merges; main did not have it when this was built.

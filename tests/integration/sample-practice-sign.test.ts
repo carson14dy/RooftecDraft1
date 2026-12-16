@@ -138,6 +138,9 @@ describe.skipIf(!hasDatabase)("sample 2d: a sample job is signed in person as a 
       "/api/pilot/baseline",
       "/api/pilot/reviews",
       "/api/maps/watched?day=2026-12-16",
+      "/api/tools/activity?filter=all&limit=100",
+      "/api/tools/activity?filter=money&limit=100",
+      "/api/tools/activity?filter=needs",
     ];
     const out = [];
     for (const p of paths) out.push(await getBody(p));
@@ -213,6 +216,10 @@ describe.skipIf(!hasDatabase)("sample 2d: a sample job is signed in person as a 
     // The sample job is still reachable by an explicit request, so the comparison is not blind.
     const withSample = await w.request(owner(), "GET", "/api/receivables/by-job?includeSample=1");
     expect(JSON.stringify(withSample.body)).toContain(sample.projectId);
+    // The company-wide activity feed (settled payment, executed agreement, sent delivery) shows the sample job's rows only on request.
+    const feedOf = async (extra: string) => JSON.stringify((await w.request(owner(), "GET", `/api/tools/activity?filter=all&limit=100${extra}`)).body.rows);
+    expect(await feedOf("")).not.toContain(sample.projectId);
+    expect(await feedOf("&includeSample=1")).toContain(sample.projectId);
     const lines = async (extra: string) => { const r = await w.fetchBytes(owner(), `/api/reports/cpa-export.csv?from=2000-01-01&to=2999-12-31${extra}`); return r.bytes.toString("utf8").split("\r\n").length; };
     expect(await lines("&includeSample=1")).toBeGreaterThan(await lines(""));
   });
@@ -297,6 +304,25 @@ describe.skipIf(!hasDatabase)("sample 2d: a sample job is signed in person as a 
       expect(await attempt({ purpose: "reminder" }, "queued")).toMatch(/sample_no_send|draft/);
       expect(await attempt({ capability_mode: "simulated" })).toMatch(/sample_no_send|simulated|manual/);
       expect(await attempt({ channel: "email_carson_mailbox" })).toMatch(/sample_no_send/);
+    });
+
+    it("a queued in-person hand-over whose agreement is voided before the handoff is suppressed with its reason, not refused", async () => {
+      const m = await make(true);
+      const contact = { projectContactId: m.projectContactId } as SeededContact;
+      const ag = await prepareAgreement(w, m.versionId, [{ projectContactId: m.projectContactId }]);
+      const j = { versionId: m.versionId, agreementId: ag.id as string, contact };
+      const queued = await handOver(j);
+      ok(queued, 201);
+      const id = queued.body.deliveries[0].id as string;
+      const voided = await w.request(owner(), "POST", `/api/agreements/${ag.id}/void`, { reason: "Synthetic: voided before the hand-over", revision: ag.revision });
+      ok(voided, 200);
+      const row = (await q("select status from delivery where id = $1", [id]))[0];
+      const handed = row.status === "queued" ? await w.request(owner(), "POST", `/api/deliveries/${id}/handoff`, {}) : { status: 200, body: { status: row.status } };
+      ok(handed, 200);
+      expect(handed.body.status).toBe("suppressed");
+      const after = (await q("select status, suppressed_reason, link_id from delivery where id = $1", [id]))[0];
+      expect([after.status, after.link_id]).toEqual(["suppressed", null]);
+      expect(after.suppressed_reason).toBeTruthy();
     });
 
     it("a review request and a signed link stay refused for a sample job", async () => {

@@ -326,7 +326,10 @@ export async function closeoutCommission(c: pg.PoolClient, projectId: string): P
   if (!(await isClosed(c, projectId))) return { made: null, held: "The job is not closed." };
   await syncCommission(c, projectId);
   const b = await basisOf(c, projectId);
-  if (b === null) return { made: null, held: "No seller is named on this job." };
+  if (b === null) {
+    const sample = (await c.query<{ sample: boolean }>("select sample from project where id = $1", [projectId])).rows[0]?.sample === true;
+    return { made: null, held: sample ? "A sample job earns no commission." : "No seller is named on this job." };
+  }
   if ((await c.query("select 1 from commission_line where project_id = $1 and kind = 'closeout_adjustment'", [projectId])).rowCount) return { made: null, held: null };
   const net = (await c.query<{ n: string }>(
     `select coalesce(sum(case kind when 'settled' then amount_cents else -amount_cents end), 0)::text as n

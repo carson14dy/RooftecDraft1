@@ -307,7 +307,7 @@ const MEMBER_TABLES = new Set(["tool_note", "tool_task", "tool_list"]);
  * exporting person's own notes, tasks and lists are read (MEMBER_TABLES). What stays out of the bundle is the rest: today only `notification`.
  */
 const BUNDLE_PRIVATE = PRIVATE_TABLES.filter((t) => t !== "project_step_entered" && !MEMBER_TABLES.has(t));
-const NEVER_TABLE = (t: string) => t.startsWith("auth_") || ["company", "membership", "audit_event", "schema_migrations", "spatial_ref_sys", "tenant_key"].includes(t) || BUNDLE_PRIVATE.includes(t);
+export const NEVER_TABLE = (t: string) => t.startsWith("auth_") || ["company", "membership", "audit_event", "schema_migrations", "spatial_ref_sys", "tenant_key"].includes(t) || BUNDLE_PRIVATE.includes(t);
 /** Parent rows and the child tables that hang off them with no project_id of their own. */
 const CHILDREN: ReadonlyArray<{ parent: string; child: string; col: string }> = [
   { parent: "contact", child: "contact_point", col: "contact_id" },

@@ -1,0 +1,419 @@
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { unzipSync, zipSync } from "fflate";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { exportBundleCommand, importBundleCommand, summaryLines } from "../../server/app";
+import { insertArea } from "../../server/areas";
+import { localDiskStore } from "../../server/blob";
+import { setSampleHouseDir } from "../../server/sample-job";
+import { createWorld, hasDatabase, runtimeOn, type World } from "./helpers";
+import { syntheticFull } from "./quote-helpers";
+
+// Sample 7, part 2 (docs/briefs/sample7-export-bundle.md): loading a project bundle. World A adds the sample job and exports the sample bundle. World B is a
+// SECOND database (the kept ids collide in one database, by design) with its own company and Owner, and the bundle is loaded there through the command.
+
+const MISSOULA = { name: "Missoula, MT", state: "MT", timeZone: "America/Denver", centre: { lon: -113.994, lat: 46.872 }, zoom: 11.5, bbox: [-114.75, 45.95, -113.65, 48.45] as [number, number, number, number] };
+const V1 = readFileSync(new URL("../../fixtures/studio/synthetic-v1.rooftec.json", import.meta.url));
+const png = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(64)]);
+const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+type Files = Record<string, Uint8Array>;
+const text = (f: Files, p: string) => Buffer.from(f[p]!).toString("utf8");
+const json = (f: Files, p: string) => JSON.parse(text(f, p));
+
+describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () => {
+  let a: World;
+  let b: World;
+  let rtA: Awaited<ReturnType<typeof runtimeOn>>;
+  let rtB: Awaited<ReturnType<typeof runtimeOn>>;
+  let work: string;
+  let zipA: string;
+  let original: Files;
+  let manifest: { exportId: string; projects: Array<{ projectId: string; path: string; jobNumber: string }>; files: Array<{ path: string; bytes: number; sha256: string }> };
+  let blobsB: ReturnType<typeof localDiskStore>;
+  let areaOfB: string;
+  const qa = async (sql: string, params: unknown[] = []) => (await a.pool.query(sql, params)).rows;
+  const qb = async (sql: string, params: unknown[] = []) => (await b.pool.query(sql, params)).rows;
+
+  /** Every table's row count. */
+  const counts = async (pool: pg.Pool): Promise<Record<string, number>> => {
+    const names = (await pool.query("select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1")).rows.map((r) => r.table_name as string).filter((n) => n !== "auth_session");
+    const out: Record<string, number> = {};
+    for (const n of names) out[n] = Number((await pool.query(`select count(*) as n from "${n}"`)).rows[0].n);
+    return out;
+  };
+  const blobFiles = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort() : []);
+  /** No trigger left switched off, no foreign key left deferrable. */
+  const guardsBack = async (pool: pg.Pool) => {
+    expect((await pool.query("select count(*)::int as n from pg_trigger where tgenabled = 'D'")).rows[0].n).toBe(0);
+    expect((await pool.query("select count(*)::int as n from pg_constraint where contype = 'f' and condeferrable and connamespace = 'public'::regnamespace")).rows[0].n).toBe(0);
+  };
+  /** A variant of the original bundle, written to a file: `edit` changes the files; bundle.json is kept in step (sizes and hashes) unless asked not to. */
+  const variant = (name: string, edit: (f: Files, m: Record<string, any>) => void, keepManifest = false): string => {
+    const f: Files = { ...original };
+    const m = JSON.parse(text(f, "bundle.json"));
+    edit(f, m);
+    if (!keepManifest) {
+      for (const e of m.files) {
+        if (f[e.path]) {
+          e.bytes = f[e.path]!.length;
+          e.sha256 = sha(f[e.path]!);
+        }
+      }
+    }
+    if ("bundle.json" in f) f["bundle.json"] = Buffer.from(JSON.stringify(m));
+    const path = join(work, name);
+    writeFileSync(path, zipSync(f, { level: 0 }));
+    return path;
+  };
+  const owner = () => b.ownerA.email;
+  const load = (file: string, who = owner(), seams?: Parameters<typeof importBundleCommand>[1] extends infer D ? (D extends { seams?: infer S } ? S : never) : never) => importBundleCommand({ email: who, file }, { owner: b.pool, blobs: blobsB, seams });
+
+  beforeAll(async () => {
+    work = mkdtempSync(join(tmpdir(), "rooftec-import-test-"));
+    const house = join(work, "house");
+    mkdirSync(join(house, "renders"), { recursive: true });
+    writeFileSync(join(house, "synthetic.rooftec.json"), V1);
+    writeFileSync(join(house, "renders", "front.png"), png());
+    writeFileSync(join(house, "renders", "manifest.json"), JSON.stringify({ photos: [{ phase: "after", stage: "finished_cleanup", shot: "front", group: "side:front", description: "d", file: "renders/front.png", captureDay: 2 }] }));
+    a = await createWorld({ engineSettings: syntheticFull("import-a") });
+    rtA = await runtimeOn(a, { engineSettings: syntheticFull("import-a"), ownerPool: a.pool });
+    // The job's audit lines get numbers well above what a freshly made company holds (a real source database is far past a new install), so the load keeps them.
+    // The case where a number is already taken is its own test, below.
+    await a.pool.query("select setval('audit_event_id_seq', 1000)");
+    expect((await rtA.request(a.ownerA, "POST", "/api/areas", MISSOULA)).status).toBe(201);
+    setSampleHouseDir(house);
+    try {
+      const added = await rtA.request(a.ownerA, "POST", "/api/sample-job");
+      expect(added.status, JSON.stringify(added.body)).toBe(201);
+    } finally {
+      setSampleHouseDir(null);
+    }
+    // The Owner's own notes (they come with the bundle), and a second member who touched the job (a person with no sign-in after the load).
+    const job = (await qa("select p.id from project p join property pr on pr.id = p.property_id where p.sample and pr.address_line = '107 Sample Ct'"))[0].id as string;
+    const list = (await qa("insert into tool_list (company_id, membership_id, name) values ($1, $2, 'owner list') returning id", [a.companyA, a.ownerA.membershipId]))[0].id as string;
+    await qa("insert into tool_task (company_id, membership_id, list_id, project_id, title) values ($1, $2, $3, $4, 'owner task')", [a.companyA, a.ownerA.membershipId, list, job]);
+    await qa("insert into tool_note (company_id, membership_id, project_id, title, body) values ($1, $2, $3, 'owner note', 'owner body')", [a.companyA, a.ownerA.membershipId, job]);
+    const { rows: stages } = await a.pool.query("select id from project_stage_status where project_id = $1 limit 1", [job]);
+    // An audit line by the second member (the audit trigger names only the signed-in actor, so the setup writes the line with it switched off).
+    const c = await a.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("alter table audit_event disable trigger user");
+      await c.query("insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after) values ($1, $2, 'update', 'project_stage_status', $3, '{\"by\":\"estimator\"}')", [a.companyA, a.estimatorA.userId, stages[0].id]);
+      await c.query("alter table audit_event enable trigger user");
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    zipA = join(work, "a.zip");
+    await exportBundleCommand({ email: a.ownerA.email, out: zipA, sampleOnly: true }, { owner: a.pool, runtime: a.runtime, blobs: localDiskStore(a.blobDir) });
+    original = unzipSync(new Uint8Array(readFileSync(zipA)));
+    manifest = json(original, "bundle.json");
+    // The export must be whole for the load to be whole: no stored file missing on the server.
+    expect(JSON.stringify(manifest.leftOut)).not.toContain("missing on the server");
+
+    b = await createWorld({ engineSettings: syntheticFull("import-b") });
+    rtB = await runtimeOn(b, { engineSettings: syntheticFull("import-b"), ownerPool: b.pool });
+    blobsB = localDiskStore(b.blobDir);
+    // The target already has an area of the same name (what bootstrap --area makes): the bundle's area is matched by name, not duplicated.
+    const client = await b.pool.connect();
+    try {
+      areaOfB = await insertArea(client, b.companyA, MISSOULA, true);
+    } finally {
+      client.release();
+    }
+  }, 300_000);
+  afterAll(async () => {
+    setSampleHouseDir(null);
+    await rtA?.close();
+    await rtB?.close();
+    await a?.close();
+    await b?.close();
+    if (work) rmSync(work, { recursive: true, force: true });
+  });
+
+  it("refuses what it cannot read, in plain words, before writing anything", async () => {
+    const before = await counts(b.pool);
+    const blobs = blobFiles(b.blobDir);
+    const none = join(work, "not-a-zip.zip");
+    writeFileSync(none, "this is not a zip file");
+    await expect(load(none)).rejects.toThrow(/^This file is not a Rooftec project bundle this version can read \(format .*\)\.$/);
+    await expect(load(variant("fmt.zip", (_f, m) => void (m.format = "rooftec-bundle/2")))).rejects.toThrow("This file is not a Rooftec project bundle this version can read (format rooftec-bundle/2).");
+    await expect(load(variant("nomanifest.zip", (f) => void delete f["bundle.json"], true))).rejects.toThrow(/not a Rooftec project bundle this version can read \(format none\)/);
+    const local = (await qb("select schema_version() as v"))[0].v as string;
+    await expect(load(variant("schema.zip", (_f, m) => void (m.schemaVersion = "0001")))).rejects.toThrow(`The bundle was made by a Rooftec at database version 0001; this one is at ${local}. Update the older one (npm run db:migrate after pulling) and export again.`);
+    // A changed photo, a missing file, an extra file, and unsafe names: each is named.
+    const photo = manifest.files.find((f) => /\/photos\/.*\.(png|jpg)$/.test(f.path))!.path;
+    await expect(load(variant("tamper.zip", (f) => void (f[photo] = Buffer.concat([Buffer.from(f[photo]!), Buffer.from("x")])), true))).rejects.toThrow(new RegExp(`${photo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(changed`));
+    await expect(load(variant("missing.zip", (f) => void delete f[photo], true))).rejects.toThrow(new RegExp(`${photo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(missing`));
+    await expect(load(variant("extra.zip", (f) => void (f["projects/extra.txt"] = Buffer.from("x")), true))).rejects.toThrow(/projects\/extra\.txt \(not in bundle\.json\)/);
+    const escape = join(work, "..", "rooftec-import-escape.txt");
+    await expect(load(variant("dotdot.zip", (f) => void (f["../rooftec-import-escape.txt"] = Buffer.from("x")), true))).rejects.toThrow(/\.\.\/rooftec-import-escape\.txt.*unsafe name/);
+    expect(existsSync(escape)).toBe(false);
+    await expect(load(variant("abs.zip", (f) => void (f["/tmp/rooftec-import-abs.txt"] = Buffer.from("x")), true))).rejects.toThrow(/unsafe name/);
+    await expect(load(variant("bslash.zip", (f) => void (f["a\\b.txt"] = Buffer.from("x")), true))).rejects.toThrow(/a\\\\b\.txt.*unsafe name/);
+    // Names the database does not know, or never takes from a bundle (the files are re-hashed so only the names are wrong).
+    const dir = manifest.projects[0]!.path;
+    const edit = (fn: (p: any) => void) => (f: Files) => {
+      const p = json(f, `${dir}/project.json`);
+      fn(p);
+      f[`${dir}/project.json`] = Buffer.from(JSON.stringify(p));
+    };
+    await expect(load(variant("tbl.zip", edit((p) => void (p.records.no_such_table = [{ id: "x" }]))))).rejects.toThrow(/names the table no_such_table/);
+    await expect(load(variant("auth.zip", edit((p) => void (p.records.auth_user = [{ id: "x" }]))))).rejects.toThrow(/names the table auth_user/);
+    await expect(load(variant("memb.zip", edit((p) => void (p.records.membership = [{ id: "x" }]))))).rejects.toThrow(/names the table membership/);
+    await expect(load(variant("col.zip", edit((p) => void (p.records.project[0].no_such_column = 1))))).rejects.toThrow(/names the column project\.no_such_column/);
+    await expect(load(variant("sql.zip", edit((p) => void (p.records['project"; drop table project; --'] = [{ id: "x" }]))))).rejects.toThrow(/names the table/);
+    // A person who is not an Owner or Admin, and one with no account.
+    await expect(load(zipA, b.estimatorA.email)).rejects.toThrow(/not an Owner or Admin/);
+    await expect(load(zipA, "nobody@nowhere.test")).rejects.toThrow(/No account/);
+    // Nothing was written: not a row, not a stored file, no switched-off trigger.
+    expect(await counts(b.pool)).toEqual(before);
+    expect(blobFiles(b.blobDir)).toEqual(blobs);
+    await guardsBack(b.pool);
+  }, 300_000);
+
+  it("refuses a company that already has other jobs, and ids that exist under another company", async () => {
+    // Another company in the SAME database as the bundle was made in: the sample ids exist there, under company A.
+    await expect(importBundleCommand({ email: a.ownerB.email, file: zipA }, { owner: a.pool, blobs: localDiskStore(a.blobDir) })).rejects.toThrow(/Rows of project with the same ids as this bundle's already exist under another company in this database.*Remove the other copy first\./);
+    // A company with a job of its own.
+    await b.pool.query("update area set is_default = is_default where id = $1", [areaOfB]);
+    const own = await rtB.request(b.ownerB, "POST", "/api/areas", MISSOULA);
+    expect(own.status).toBe(201);
+    const made = await rtB.request(b.ownerB, "POST", "/api/projects", { idempotencyKey: "import-own-1", workType: "replacement", leadSource: "phone_call", nextAction: "Measure", nextActionDue: "2026-11-12", property: { addressLine: "1 Own Rd", city: "Missoula", state: "MT", lat: 46.87, lng: -113.99 } });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const before = await counts(b.pool);
+    await expect(load(zipA, b.ownerB.email)).rejects.toThrow("This company already has jobs that are not in the bundle. Import into an empty company (bootstrap a new one).");
+    expect(await counts(b.pool)).toEqual(before);
+    await guardsBack(b.pool);
+  }, 120_000);
+
+  it("rolls back everything, files included, when the load fails half way, and leaves the guards on", async () => {
+    const before = await counts(b.pool);
+    const blobs = blobFiles(b.blobDir);
+    await expect(load(zipA, owner(), { beforeCommit: async () => void (await Promise.reject(new Error("forced failure after the last row"))) })).rejects.toThrow("forced failure after the last row");
+    expect(await counts(b.pool)).toEqual(before);
+    expect(blobFiles(b.blobDir)).toEqual(blobs);
+    await guardsBack(b.pool);
+    const seq = (await qb("select last_value::text as v from audit_event_id_seq"))[0].v;
+    // A foreign key the bundle breaks is caught at the end, and rolls back all the rest.
+    const dir = manifest.projects[0]!.path;
+    const broken = variant("fk.zip", (f) => {
+      const p = json(f, `${dir}/project.json`);
+      const link = p.records.inspection_photo?.[0] ?? p.records.estimate_version_measurement?.[0] ?? p.records.project_contact[0];
+      const col = Object.keys(link).find((k) => k.endsWith("_id") && k !== "company_id" && k !== "project_id" && typeof link[k] === "string" && /^[0-9a-f-]{36}$/.test(link[k]))!;
+      link[col] = "00000000-0000-4000-8000-0000000000aa";
+      f[`${dir}/project.json`] = Buffer.from(JSON.stringify(p));
+    });
+    await expect(load(broken)).rejects.toThrow(/points at a row that is not in the bundle or this database/);
+    expect(await counts(b.pool)).toEqual(before);
+    expect(blobFiles(b.blobDir)).toEqual(blobs);
+    expect((await qb("select last_value::text as v from audit_event_id_seq"))[0].v).toBe(seq);
+    await guardsBack(b.pool);
+  }, 300_000);
+
+  let loaded: Awaited<ReturnType<typeof load>>;
+  let afterLoad: Record<string, number>;
+
+  it("loads the bundle into the empty company: the counts, the files and the guards", async () => {
+    const before = await counts(b.pool);
+    loaded = await load(zipA);
+    afterLoad = await counts(b.pool);
+    expect(loaded.alreadyLoaded).toBe(false);
+    expect(loaded.projects).toEqual(manifest.projects.map((p) => p.jobNumber));
+    // Every project, and for every table the rows the bundle holds (de-duplicated across jobs), less the rows the target already had.
+    const projects = (await qb("select id::text as id, company_id::text as company_id, sample from project where company_id = $1 order by job_number", [b.companyA])).map((r) => r);
+    expect(projects.map((p) => p.id)).toEqual(manifest.projects.map((p) => p.projectId));
+    for (const p of projects) {
+      expect(p.company_id).toBe(b.companyA);
+      expect(p.sample).toBe(true);
+    }
+    const wanted = new Map<string, Set<string>>();
+    for (const p of manifest.projects) {
+      const rec = json(original, `${p.path}/project.json`).records as Record<string, Array<{ id?: string }>>;
+      for (const [t, rows] of Object.entries(rec)) {
+        const set = wanted.get(t) ?? new Set<string>();
+        wanted.set(t, set);
+        for (const r of rows) set.add(r.id ?? JSON.stringify(r));
+      }
+    }
+    for (const [t, ids] of wanted) {
+      const matched = ["area", "stage_definition", "company_lead_source", "team"].includes(t);
+      const grew = afterLoad[t]! - before[t]!;
+      if (matched) expect(grew, t).toBeLessThanOrEqual(ids.size);
+      else if (!["data_region", "building_index"].includes(t)) expect(grew, t).toBe(ids.size);
+      if (!matched && loaded.rows[t] !== undefined) expect(loaded.rows[t], t).toBe(grew);
+    }
+    // The area the target had is used, not copied.
+    expect(afterLoad.area).toBe(before.area);
+    expect((await qb("select count(*)::int as n from project where company_id = $1 and area_id is distinct from $2", [b.companyA, areaOfB]))[0].n).toBe(0);
+    // The audit rows came with their ids, and the import left its own single row.
+    const imports = await qb("select actor_user_id, table_name, record_id, after from audit_event where action = 'import'");
+    expect(imports).toHaveLength(1);
+    expect(imports[0]).toMatchObject({ actor_user_id: b.ownerA.userId, table_name: "bundle", record_id: manifest.exportId });
+    expect(imports[0].after).toMatchObject({ projects: loaded.projects });
+    const own = (json(original, `${manifest.projects[0]!.path}/project.json`).audit as Array<{ id: string; table_name: string }>).filter((r) => !["area", "stage_definition", "company_lead_source", "team"].includes(r.table_name));
+    expect(own.length).toBeGreaterThan(3);
+    for (const r of own) expect((await qb("select 1 from audit_event where id = $1::bigint and table_name = $2", [r.id, r.table_name])).length).toBe(1);
+    // Audit numbers were kept (they are far above a new company's); the step log's own running number was already in use here, so it was renumbered in order.
+    expect(loaded.renumbered).not.toContain("audit_event.id");
+    expect(loaded.renumbered).toEqual(["project_step_entered.seq"]);
+    // Every stored file is in the target's blob store under the key the row names, with the right SHA-256, under the target company.
+    let files = 0;
+    for (const t of ["photo", "job_document", "job_model_file", "studio_import"]) {
+      for (const r of await qb(`select id, blob_key, sha256 from "${t}" where blob_key is not null and company_id = $1`, [b.companyA])) {
+        if (t === "photo" && r.blob_key === null) continue;
+        expect(r.blob_key, `${t} ${r.id}`).toContain(`companies/${b.companyA}/`);
+        const bytes = readFileSync(join(b.blobDir, r.blob_key));
+        expect(sha(bytes), `${t} ${r.id}`).toBe(r.sha256);
+        files += 1;
+      }
+    }
+    expect(files).toBeGreaterThan(0);
+    expect(loaded.files).toBeGreaterThan(0);
+    // The sequences are past what came in; the real job counter was not touched (sample jobs never touch it).
+    expect((await qb("select count(*)::int as n from job_counter where company_id = $1", [b.companyA]))[0].n).toBe((await qb("select count(*)::int as n from project p where p.company_id = $1 and not p.sample", [b.companyA]))[0].n > 0 ? 1 : 0);
+    const next = (await qb("select nextval('audit_event_id_seq')::text as v"))[0].v;
+    expect(BigInt(next)).toBeGreaterThan(BigInt((await qb("select max(id)::text as m from audit_event"))[0].m));
+    await guardsBack(b.pool);
+    const lines = summaryLines(loaded).join("\n");
+    expect(lines).toMatch(/Loaded \d+ projects/);
+    expect(lines).toMatch(/Open question for Carson/);
+  }, 300_000);
+
+  it("maps the exporting Owner to the importing Owner and everyone else to a person who cannot sign in", async () => {
+    const people = manifest.projects.flatMap((p) => json(original, `${p.path}/project.json`).people as Array<{ id: string; membershipIds: string[]; role: string }>);
+    expect(people.map((p) => p.id)).toContain(a.estimatorA.userId);
+    // Nothing of the source Owner's user or membership exists here; their rows point at the importing Owner's membership.
+    expect((await qb("select count(*)::int as n from auth_user where id = $1", [a.ownerA.userId]))[0].n).toBe(0);
+    expect((await qb("select count(*)::int as n from membership where id = $1", [a.ownerA.membershipId]))[0].n).toBe(0);
+    expect((await qb("select count(*)::int as n from tool_note where membership_id = $1", [b.ownerA.membershipId]))[0].n).toBeGreaterThan(0);
+    // The second member: kept id, no account, a revoked membership, an address that is not a mailbox.
+    const u = (await qb("select id, name, email, \"emailVerified\" as ev from auth_user where id = $1", [a.estimatorA.userId]))[0];
+    expect(u.email).toMatch(/^imported-[0-9a-f]{16}@rooftec\.invalid$/);
+    expect(u.ev).toBe(false);
+    expect((await qb("select count(*)::int as n from auth_account where \"userId\" = $1", [a.estimatorA.userId]))[0].n).toBe(0);
+    const m = await qb("select id::text as id, role::text as role, is_owner, revoked_at from membership where user_id = $1", [a.estimatorA.userId]);
+    expect(m).toHaveLength(1);
+    expect(m[0].revoked_at).not.toBeNull();
+    expect(m[0].is_owner).toBe(false);
+    expect(m[0].id).toBe(people.find((p) => p.id === a.estimatorA.userId)!.membershipIds[0]);
+    // The company still has exactly one Owner who can sign in.
+    expect((await qb("select count(*)::int as n from membership where company_id = $1 and revoked_at is null and role = 'owner_admin'", [b.companyA]))[0].n).toBe(1);
+    const lines = summaryLines(loaded).join("\n");
+    expect(lines).toContain(b.ownerA.email);
+  }, 60_000);
+
+  it("shows the projects in the target app", async () => {
+    const list = await rtB.request(b.ownerA, "GET", "/api/projects");
+    expect(list.status).toBe(200);
+    const ids = (list.body as Array<{ id: string }>).map((p) => p.id);
+    for (const p of manifest.projects) expect(ids).toContain(p.projectId);
+    const main = manifest.projects[0]!;
+    expect((await rtB.request(b.ownerA, "GET", `/api/projects/${main.projectId}/history`)).status).toBe(200);
+    // Another company's Owner sees none of them.
+    const other = await rtB.request(b.ownerB, "GET", "/api/projects");
+    expect((other.body as Array<{ id: string }>).some((p) => ids.includes(p.id) && manifest.projects.some((m) => m.projectId === p.id))).toBe(false);
+  }, 60_000);
+
+  it("is safe to run again: it says so and changes no row, file or audit line", async () => {
+    const before = await counts(b.pool);
+    const blobs = blobFiles(b.blobDir);
+    const again = await load(zipA);
+    expect(again.alreadyLoaded).toBe(true);
+    expect(summaryLines(again)).toEqual(["Already loaded: nothing changed."]);
+    expect(await counts(b.pool)).toEqual(before);
+    expect(blobFiles(b.blobDir)).toEqual(blobs);
+    expect(before).toEqual(afterLoad);
+    expect((await qb("select count(*)::int as n from audit_event where action = 'import'"))[0].n).toBe(1);
+    await guardsBack(b.pool);
+  }, 120_000);
+
+  it("round trip: exporting from the target gives the same project data as the first bundle, apart from what the load changes by design", async () => {
+    const zipB = join(work, "b.zip");
+    await exportBundleCommand({ email: b.ownerA.email, out: zipB, sampleOnly: true }, { owner: b.pool, runtime: b.runtime, blobs: blobsB });
+    const second = unzipSync(new Uint8Array(readFileSync(zipB)));
+    const mb = json(second, "bundle.json");
+    expect(mb.projects.map((p: { projectId: string }) => p.projectId)).toEqual(manifest.projects.map((p) => p.projectId));
+    expect(Object.keys(second).sort()).toEqual(Object.keys(original).sort());
+
+    /**
+     * What the comparison IGNORES, and nothing else:
+     *  - bundle.json: exportId, exportedAt, appVersion, company (the name of the company the bundle came from), choice, and the file list (it holds the
+     *    hashes of the very files compared here, and of README.md and the csv folder, which carry the same ids);
+     *  - every id that the load changes by design: the company id; the target's own rows that the bundle's rows were matched to by name (area, stage_definition,
+     *    company_lead_source, team: their ids are mapped to the target's, and the rows themselves, with their times, revisions and audit rows, stay the target's, so
+     *    those tables' rows are compared by name or key only); the exporting Owner's user and membership ids (they become the importing Owner's);
+     *  - people: the exporting Owner's name (it becomes the importing Owner's) and the membership list of that person;
+     *  - the audit rows about the target's own rows (matched ones), and the one 'import' audit row (it is not in the first bundle's job records at all);
+     *  - project_step_entered.seq: the log's running number was already taken in the target, so the rows were numbered anew in the same order; only the order is compared;
+     *  - data_region.created_at: a region the target already had stays as it was (global rows are never overwritten);
+     *  - blob_key (the key the target's store returned, under the target's company);
+     *  - the actor names in history (the Owner's) .
+     * Everything else (every other column of every row, every audit row of the job's own records, every file's bytes) must be equal.
+     */
+    const nat = new Set(["area", "stage_definition", "company_lead_source", "team"]);
+    const natKey: Record<string, string> = { area: "name", stage_definition: "key", company_lead_source: "key", team: "name" };
+    const mapSrc = new Map<string, string>([[a.companyA, "COMPANY"], [b.companyA, "COMPANY"], [a.ownerA.userId, "OWNER"], [b.ownerA.userId, "OWNER"], [a.ownerA.membershipId, "OWNER_M"], [b.ownerA.membershipId, "OWNER_M"]]);
+    const natIds = (f: Files, which: "src" | "dst") => {
+      const out = new Map<string, string>();
+      for (const p of manifest.projects) {
+        const rec = json(f, `${p.path}/project.json`).records;
+        for (const t of Object.keys(natKey)) for (const r of rec[t] ?? []) out.set(r.id, `${t}:${r[natKey[t]!]}`);
+      }
+      void which;
+      return out;
+    };
+    const idsA = natIds(original, "src");
+    const idsB = natIds(second, "dst");
+    const norm = (f: Files, ids: Map<string, string>, p: string) => {
+      const pj = json(f, p);
+      const m = new Map([...mapSrc, ...ids]);
+      const walk = (v: unknown): unknown => {
+        if (typeof v === "string") return m.get(v) ?? v;
+        if (Array.isArray(v)) return v.map(walk);
+        if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+        return v;
+      };
+      const rec: Record<string, unknown[]> = {};
+      for (const [t, rows] of Object.entries(pj.records as Record<string, Array<Record<string, unknown>>>)) {
+        const stepRank = t === "project_step_entered" ? new Map([...rows].map((r) => Number(r.seq)).sort((x, y) => x - y).map((v, i) => [v, i])) : null;
+        rec[t] = rows.map((r) => {
+          const o = { ...r };
+          if (stepRank) o.seq = stepRank.get(Number(r.seq));
+          if (t === "data_region") delete o.created_at;
+          if ("blob_key" in o) o.blob_key = o.blob_key === null ? null : "BLOB";
+          return nat.has(t) ? { [natKey[t]!]: r[natKey[t]!] } : o;
+        });
+        // The matched tables' rows came out in the order of their (different) ids: compared in the order of their names.
+        if (nat.has(t)) rec[t]!.sort((x, y) => String((x as Record<string, unknown>)[natKey[t]!]).localeCompare(String((y as Record<string, unknown>)[natKey[t]!])));
+      }
+      const matched = new Set(Object.keys(natKey));
+      const audit = (pj.audit as Array<Record<string, unknown>>).filter((r) => !matched.has(String(r.table_name)) && r.action !== "import");
+      const people = (pj.people as Array<{ id: string; name: string; role: string; membershipIds: string[] }>).map((x) => (m.get(x.id) === "OWNER" ? { id: "OWNER", name: "OWNER", role: x.role, membershipIds: ["OWNER_M"] } : x));
+      people.sort((x, y) => (x.id < y.id ? -1 : 1));
+      return walk({ ...pj, records: rec, audit, people });
+    };
+    for (const p of manifest.projects) {
+      const x = norm(original, idsA, `${p.path}/project.json`) as Record<string, unknown>;
+      const y = norm(second, idsB, `${p.path}/project.json`) as Record<string, unknown>;
+      // leftOut and summary and columns are compared as they are; records and audit rows one table at a time for a readable failure.
+      for (const k of Object.keys(x)) {
+        if (k === "records") {
+          for (const t of Object.keys(x.records as object)) expect((y.records as Record<string, unknown>)[t], `${p.path} ${t}`).toEqual((x.records as Record<string, unknown>)[t]);
+          expect(Object.keys(y.records as object)).toEqual(Object.keys(x.records as object));
+        } else expect(y[k], `${p.path} ${k}`).toEqual(x[k]);
+      }
+    }
+    // The stored files: the same bytes, file by file (documents, photos, signatures, models).
+    for (const path of Object.keys(original)) {
+      if (/\/project\.json$|^bundle\.json$|^README\.md$|^csv\//.test(path)) continue;
+      expect(Buffer.from(second[path]!).equals(Buffer.from(original[path]!)), path).toBe(true);
+    }
+  }, 300_000);
+});

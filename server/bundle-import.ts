@@ -1,0 +1,832 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
+
+import { Unzip, UnzipInflate, UnzipPassThrough } from "fflate";
+import type pg from "pg";
+
+import type { BlobStore } from "./blob";
+import { photoKey } from "./blob/shared";
+import { BUNDLE_FORMAT, NEVER_TABLE, PROJECT_FORMAT } from "./bundle-export";
+import { NEVER } from "./project-export";
+
+/**
+ * Loading a project bundle (docs/briefs/sample7-export-bundle.md, part 2): `node server/cli.js import-bundle <file.zip> --email <owner>`.
+ *
+ * It restores rows as a restore does, not by replaying each service: the ids, times and audit rows stay as the bundle has them, because a replay
+ * would make new hashes, times and audit rows. All of it is ONE transaction as the database owner:
+ *   - the zip is untrusted input. It is streamed into a fresh temporary folder (never held whole), and every file is checked against bundle.json
+ *     (format, schema version, size, SHA-256, safe names, nothing extra) before the database is touched. Table and column names reach SQL only after
+ *     they are found in this database's own catalog, and always quoted;
+ *   - every refusal comes before the first write and says why in plain words;
+ *   - on the loaded tables the user triggers are switched off (an insert trigger would renumber jobs, write new audit rows, refuse rows that arrive
+ *     already synced or accepted) and every foreign key is made deferrable and deferred, so rows go in in any order and ALL foreign keys are checked at
+ *     once at the end. Check constraints and unique indexes stay on. Triggers and keys are put back before the commit; any failure rolls back
+ *     everything, DDL included (PostgreSQL's DDL is transactional);
+ *   - the stored files go through the blob store's own whole-file put, and the row keeps the key the store returns. Those puts are outside the
+ *     transaction's reach: a failure removes the files this run added (a file that was already there is left alone).
+ * The login must be a superuser or have BYPASSRLS (the tables the load writes force row-level security); a login with neither is refused, as the
+ * restore tools do.
+ */
+
+// ---------- plain-words refusals ----------
+
+/** A refusal: nothing was written. The message is shown to the person as it is. */
+export class BundleRefusal extends Error {}
+
+export const refuseFormat = (format: unknown): string => `This file is not a Rooftec project bundle this version can read (format ${typeof format === "string" && format ? format : "none"}).`;
+export const refuseSchema = (bundle: unknown, local: unknown): string => `The bundle was made by a Rooftec at database version ${String(bundle)}; this one is at ${String(local)}. Update the older one (npm run db:migrate after pulling) and export again.`;
+export const REFUSE_NOT_EMPTY = "This company already has jobs that are not in the bundle. Import into an empty company (bootstrap a new one).";
+export const REFUSE_PARTIAL = "Some of this bundle's jobs are already in this company and some are not. Nothing was changed; import into an empty company.";
+export const ALREADY_LOADED = "Already loaded: nothing changed.";
+export const refuseOtherCompany = (table: string): string => `Rows of ${table} with the same ids as this bundle's already exist under another company in this database (for example a sample job added here earlier). Remove the other copy first.`;
+export const refuseFiles = (problems: string[]): string => `The bundle's files do not match its bundle.json: ${listNames(problems)}.`;
+export const refuseNames = (what: string): string => `The bundle names ${what}, which this database does not have or never takes from a bundle. Nothing was changed.`;
+
+/** The first few names, then a count of the rest. */
+export function listNames(names: string[], cap = 8): string {
+  const shown = names.slice(0, cap).join(", ");
+  return names.length > cap ? `${shown} and ${names.length - cap} more` : shown;
+}
+
+// ---------- pure helpers (tests/unit/bundle-import.test.ts) ----------
+
+/** A zip entry name that may be written under the temporary folder: relative, forward slashes, no `.` or `..` segment, no drive, no control character. */
+export function isSafeEntryPath(name: string): boolean {
+  if (!name || name.length > 500) return false;
+  if (name.startsWith("/") || name.includes("\\") || /^[A-Za-z]:/.test(name) || name.includes("\0")) return false;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f]/.test(name)) return false;
+  const parts = name.split("/");
+  return parts.every((p) => p !== "" && p !== "." && p !== "..");
+}
+
+/** `value` with every string that is a key of `map` replaced by its value, at any depth (objects, arrays). Exact match only; the input is not changed. */
+export function remapDeep(value: unknown, map: ReadonlyMap<string, string>): unknown {
+  if (typeof value === "string") return map.get(value) ?? value;
+  if (Array.isArray(value)) return value.map((x) => remapDeep(x, map));
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, remapDeep(v, map)]));
+  return value;
+}
+
+/** Rows bootstrap (and the company's insert triggers) already made, matched by what names them rather than by id. */
+export const NATURAL_KEYS: Readonly<Record<string, string>> = { area: "name", stage_definition: "key", company_lead_source: "key", team: "name" };
+
+/** Bundle row id -> the target's row id, for the rows whose natural key the target already has. */
+export function matchNaturalKeys(table: string, bundleRows: Array<Record<string, unknown>>, targetRows: Array<{ id: string; key: string }>): Map<string, string> {
+  const col = NATURAL_KEYS[table];
+  const out = new Map<string, string>();
+  if (!col) return out;
+  const byKey = new Map(targetRows.map((r) => [r.key, r.id]));
+  for (const r of bundleRows) {
+    const hit = typeof r[col] === "string" ? byKey.get(r[col] as string) : undefined;
+    if (hit !== undefined && typeof r.id === "string") out.set(r.id, hit);
+  }
+  return out;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  role: string;
+  membershipIds: string[];
+}
+
+/** The same person across jobs: ids and membership ids merged, sorted. */
+export function mergePeople(lists: Person[][]): Person[] {
+  const by = new Map<string, Person>();
+  for (const p of lists.flat()) {
+    const have = by.get(p.id);
+    if (!have) by.set(p.id, { ...p, membershipIds: [...new Set(p.membershipIds)].sort() });
+    else have.membershipIds = [...new Set([...have.membershipIds, ...p.membershipIds])].sort();
+  }
+  return [...by.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * Which exported person becomes the importing Owner. The bundle does not say who exported it, so, in order: the one Owner/Admin whose own private notes, tasks
+ * or lists are in the bundle (those are only ever the exporter's); the only Owner/Admin; else the Owner/Admin with the lowest id (a deterministic guess,
+ * and the summary says so). Null when nobody exported is an Owner/Admin.
+ */
+export function pickSourceOwner(people: Person[], privateMembershipIds: ReadonlySet<string>): { person: Person; rule: "own notes" | "only owner" | "lowest id" } | null {
+  const owners = people.filter((p) => p.role === "owner_admin");
+  if (!owners.length) return null;
+  const writers = owners.filter((p) => p.membershipIds.some((m) => privateMembershipIds.has(m)));
+  if (writers.length === 1) return { person: writers[0]!, rule: "own notes" };
+  if (owners.length === 1) return { person: owners[0]!, rule: "only owner" };
+  return { person: [...owners].sort((a, b) => (a.id < b.id ? -1 : 1))[0]!, rule: "lowest id" };
+}
+
+/** The address a person with no sign-in gets: not a real mailbox (.invalid), stable from their id. */
+export const placeholderEmail = (userId: string): string => `imported-${createHash("sha256").update(userId).digest("hex").slice(0, 16)}@rooftec.invalid`;
+
+/** The area a stored key sits under (`companies/<c>/areas/<a>/photos/...`), or null for the older shape. */
+export function areaOfKey(key: string): string | null {
+  const m = /^companies\/[0-9a-f-]{36}\/areas\/([0-9a-f-]{36})\//i.exec(key);
+  return m ? m[1]!.toLowerCase() : null;
+}
+
+const sha256Of = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const SHA = /^[0-9a-f]{64}$/;
+
+// ---------- the zip, streamed into a folder ----------
+
+export interface Unpacked {
+  /** name -> what was written */
+  entries: Map<string, { bytes: number; sha256: string }>;
+  /** names refused while unpacking (unsafe, or twice) */
+  problems: string[];
+}
+
+/** The most one bundle may unpack to: what one zip holds (no ZIP64), and so what an export can write. */
+export const UNPACK_LIMIT = 4_294_967_295;
+
+/**
+ * Streams `zipPath` into `dir` with fflate's streaming Unzip: one chunk at a time, each file hashed as it is written, never the whole zip in memory.
+ * An entry with an unsafe name, or one that comes twice, is not written and is named in `problems`. Sizes in a streamed zip may be absent from the
+ * headers, so the running total is capped by `limit`.
+ */
+export async function unpackZip(zipPath: string, dir: string, limit = UNPACK_LIMIT): Promise<Unpacked> {
+  const entries = new Map<string, { bytes: number; sha256: string }>();
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  const open = new Set<number>();
+  let failure: BundleRefusal | null = null;
+  let started = 0;
+  let total = 0;
+  const root = resolve(dir);
+
+  const un = new Unzip();
+  un.register(UnzipInflate);
+  un.register(UnzipPassThrough);
+  un.onfile = (f) => {
+    if (failure) return;
+    const name = f.name;
+    if (name.endsWith("/")) return; // a folder entry: nothing to write
+    if (!isSafeEntryPath(name)) {
+      problems.push(`${JSON.stringify(name)} (unsafe name)`);
+      return;
+    }
+    if (seen.has(name)) {
+      problems.push(`${name} (twice in the zip)`);
+      return;
+    }
+    seen.add(name);
+    if (seen.size > 200_000) {
+      failure = new BundleRefusal("The bundle holds more than 200000 files.");
+      return;
+    }
+    const target = resolve(root, ...name.split("/"));
+    if (!target.startsWith(root + sep)) {
+      problems.push(`${name} (outside the folder)`);
+      return;
+    }
+    let fd: number;
+    try {
+      mkdirSync(dirname(target), { recursive: true });
+      fd = openSync(target, "wx");
+    } catch {
+      problems.push(`${name} (cannot be unpacked: its name clashes with another file)`);
+      return;
+    }
+    open.add(fd);
+    started += 1;
+    const hash = createHash("sha256");
+    let bytes = 0;
+    f.ondata = (err, data, final) => {
+      if (failure) return;
+      if (err) {
+        failure = new BundleRefusal(`The zip cannot be read: ${err.message}`);
+        return;
+      }
+      total += data.length;
+      bytes += data.length;
+      if (total > limit) {
+        failure = new BundleRefusal("The bundle unpacks to more than 4 GB, which no export makes. Nothing was changed.");
+        return;
+      }
+      hash.update(data);
+      let off = 0;
+      while (off < data.length) off += writeSync(fd, data, off);
+      if (final) {
+        closeSync(fd);
+        open.delete(fd);
+        entries.set(name, { bytes, sha256: hash.digest("hex") });
+        started -= 1;
+      }
+    };
+    f.start();
+  };
+
+  try {
+    for await (const chunk of createReadStream(zipPath)) {
+      un.push(chunk as Uint8Array);
+      if (failure) break;
+    }
+    if (!failure) un.push(new Uint8Array(0), true);
+  } catch (error) {
+    failure ??= new BundleRefusal(`The zip cannot be read: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    for (const fd of open) {
+      try {
+        closeSync(fd);
+      } catch {
+        /* already closed */
+      }
+    }
+  }
+  if (failure) throw failure;
+  if (started > 0) throw new BundleRefusal("The zip is cut short (a file in it does not end). Nothing was changed.");
+  return { entries, problems };
+}
+
+// ---------- the manifest and the files, checked ----------
+
+export interface Manifest {
+  format: string;
+  schemaVersion: string;
+  exportId: string;
+  files: Array<{ path: string; bytes: number; sha256: string }>;
+  projects: Array<{ jobNumber: string; projectId: string; path: string; sample: boolean; address?: string }>;
+}
+
+/** bundle.json from the unpacked folder, with the format and shape checked. Throws the refusal when it is not a bundle this version reads. */
+export function readManifest(dir: string, unpacked: Unpacked): Manifest {
+  if (!unpacked.entries.has("bundle.json")) throw new BundleRefusal(refuseFormat(unpacked.entries.size === 0 ? "not a zip, or empty" : "none"));
+  let m: unknown;
+  try {
+    m = JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8"));
+  } catch {
+    throw new BundleRefusal(refuseFormat("bundle.json is not JSON"));
+  }
+  const o = (m ?? {}) as Record<string, unknown>;
+  if (o.format !== BUNDLE_FORMAT) throw new BundleRefusal(refuseFormat(o.format));
+  if (typeof o.schemaVersion !== "string") throw new BundleRefusal(refuseFormat(`${BUNDLE_FORMAT} without a schema version`));
+  if (!Array.isArray(o.files) || !Array.isArray(o.projects)) throw new BundleRefusal(refuseFormat(`${BUNDLE_FORMAT} without its file and project lists`));
+  return o as unknown as Manifest;
+}
+
+/** What is wrong between bundle.json and the unpacked files: unsafe or double names, a listed file missing or changed, a file nobody listed. */
+export function checkFiles(manifest: Manifest, unpacked: Unpacked): string[] {
+  const problems = [...unpacked.problems];
+  const listed = new Set<string>();
+  for (const f of manifest.files) {
+    const path = typeof f?.path === "string" ? f.path : "";
+    if (!isSafeEntryPath(path)) {
+      problems.push(`${JSON.stringify(path)} (unsafe name in bundle.json)`);
+      continue;
+    }
+    listed.add(path);
+    const got = unpacked.entries.get(path);
+    if (!got) problems.push(`${path} (missing)`);
+    else if (got.sha256 !== f.sha256 || got.bytes !== f.bytes) problems.push(`${path} (changed: its SHA-256 or size differs from bundle.json)`);
+  }
+  for (const name of unpacked.entries.keys()) if (name !== "bundle.json" && !listed.has(name)) problems.push(`${name} (not in bundle.json)`);
+  for (const p of manifest.projects) {
+    if (typeof p?.projectId !== "string" || !isSafeEntryPath(String(p.path)) || !listed.has(`${p.path}/project.json`)) problems.push(`${JSON.stringify(p?.path)} (a project without its project.json)`);
+  }
+  return [...new Set(problems)];
+}
+
+// ---------- reading the projects ----------
+
+type Row = Record<string, unknown>;
+interface ProjectFile {
+  path: string;
+  projectId: string;
+  sample: boolean;
+  records: Record<string, Row[]>;
+  people: Person[];
+  audit: Row[];
+  leftOut: Array<{ what: string; why: string }>;
+}
+
+function readProject(dir: string, entry: Manifest["projects"][number]): ProjectFile {
+  let p: Record<string, unknown>;
+  try {
+    p = JSON.parse(readFileSync(join(dir, entry.path, "project.json"), "utf8")) as Record<string, unknown>;
+  } catch {
+    throw new BundleRefusal(refuseFiles([`${entry.path}/project.json (not JSON)`]));
+  }
+  if (p.format !== PROJECT_FORMAT) throw new BundleRefusal(refuseFormat(`${String(p.format)} in ${entry.path}/project.json`));
+  if (p.projectId !== entry.projectId) throw new BundleRefusal(refuseFiles([`${entry.path}/project.json (names another project than bundle.json does)`]));
+  const records = p.records;
+  if (records === null || typeof records !== "object" || Array.isArray(records)) throw new BundleRefusal(refuseFormat(`${PROJECT_FORMAT} without records`));
+  for (const [t, rows] of Object.entries(records)) if (!Array.isArray(rows) || rows.some((r) => r === null || typeof r !== "object" || Array.isArray(r))) throw new BundleRefusal(refuseNames(`rows of ${t} that are not objects`));
+  return {
+    path: entry.path,
+    projectId: entry.projectId,
+    sample: entry.sample === true,
+    records: records as Record<string, Row[]>,
+    people: Array.isArray(p.people) ? (p.people as Person[]).map((x) => ({ id: String(x.id), name: String(x.name ?? "not recorded"), role: String(x.role ?? "not recorded"), membershipIds: Array.isArray(x.membershipIds) ? x.membershipIds.map(String) : [] })) : [],
+    audit: Array.isArray(p.audit) ? (p.audit as Row[]) : [],
+    leftOut: Array.isArray(p.leftOut) ? (p.leftOut as Array<{ what: string; why: string }>) : [],
+  };
+}
+
+// ---------- the database's shape ----------
+
+interface Col {
+  name: string;
+  udt: string;
+  notNull: boolean;
+  hasDefault: boolean;
+  generated: boolean;
+  identity: boolean;
+}
+type Catalog = Map<string, Col[]>;
+
+async function loadCatalog(c: pg.PoolClient): Promise<Catalog> {
+  const r = await c.query<{ t: string; col: string; udt: string; nn: boolean; hasdef: boolean; gen: string; ident: string }>(
+    `select c.relname as t, a.attname as col, ty.typname as udt, a.attnotnull as nn, a.atthasdef as hasdef, a.attgenerated::text as gen, a.attidentity::text as ident
+       from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_type ty on ty.oid = a.atttypid
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
+      order by c.relname, a.attnum`,
+  );
+  const out: Catalog = new Map();
+  for (const x of r.rows) {
+    const list = out.get(x.t) ?? [];
+    list.push({ name: x.col, udt: x.udt, notNull: x.nn, hasDefault: x.hasdef, generated: x.gen !== "", identity: x.ident !== "" });
+    out.set(x.t, list);
+  }
+  return out;
+}
+
+const q = (name: string): string => `"${name.replace(/"/g, '""')}"`;
+const keyOf = (r: Row): string => (r.id !== undefined && r.id !== null ? String(r.id) : JSON.stringify(r));
+const byKey = (a: Row, b: Row): number => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0);
+
+// ---------- the load ----------
+
+export interface ImportTarget {
+  companyId: string;
+  userId: string;
+  membershipId: string;
+  name: string;
+  email: string;
+}
+export interface ImportDeps {
+  blobs: BlobStore;
+  now?: Date;
+  /** Test seam: runs after every row is in and checked, before the commit. A throw rolls everything back. */
+  beforeCommit?: () => Promise<void>;
+  /** Test seam: runs after the zip is unpacked and checked, before the database is touched. */
+  afterUnpack?: (dir: string) => Promise<void>;
+}
+export interface ImportSummary {
+  alreadyLoaded: boolean;
+  exportId: string;
+  projects: string[];
+  rows: Record<string, number>;
+  rowTotal: number;
+  files: number;
+  binaryCells: number;
+  people: { id: string; name: string; asImporter: boolean; created: boolean }[];
+  skippedAudit: number;
+  renumbered: string[];
+  deadLinks: string[];
+  unrestoredFiles: string[];
+  leftOut: string[];
+  question: string | null;
+}
+
+/** The lines the CLI prints. */
+export function summaryLines(s: ImportSummary): string[] {
+  if (s.alreadyLoaded) return [ALREADY_LOADED];
+  const lines = [`Loaded ${s.projects.length} project${s.projects.length === 1 ? "" : "s"} (${s.projects.join(", ")}): ${s.rowTotal} rows, ${s.files} stored files, ${s.binaryCells} binary cells.`];
+  lines.push(`Rows by table: ${Object.entries(s.rows).sort().map(([t, n]) => `${t} ${n}`).join(", ")}`);
+  if (s.skippedAudit) lines.push(`Audit rows left out: ${s.skippedAudit} (they describe rows this company already had; those keep their own history).`);
+  if (s.renumbered.length) lines.push(`Renumbered, order kept (their numbers were already taken here): ${s.renumbered.join(", ")}.`);
+  for (const d of s.deadLinks) lines.push(`Dead link: ${d}`);
+  for (const f of s.unrestoredFiles) lines.push(`File not in the bundle: ${f}`);
+  if (s.leftOut.length) lines.push(`Left out of the bundle by the export: ${s.leftOut.join("; ")}`);
+  if (s.question) lines.push(`Open question for Carson: ${s.question}`);
+  return lines;
+}
+
+const BATCH_ROWS = 500;
+const BATCH_BYTES = 8_000_000;
+
+interface Plan {
+  /** table -> the rows to insert, each ready as a JSON object for jsonb_populate_recordset */
+  tables: Map<string, Row[]>;
+  cols: Map<string, string[]>;
+  renumber: Set<string>;
+}
+
+/** Loads the bundle at `zipPath` into the company of `target`. Throws BundleRefusal (nothing written) or the failure that rolled everything back. */
+export async function importBundle(owner: pg.Pool, zipPath: string, target: ImportTarget, deps: ImportDeps): Promise<ImportSummary> {
+  const now = deps.now ?? new Date();
+  const dir = mkdtempSync(join(tmpdir(), "rooftec-import-"));
+  const createdBlobs: string[] = [];
+  try {
+    const unpacked = await unpackZip(zipPath, dir);
+    const manifest = readManifest(dir, unpacked);
+    const client = await owner.connect();
+    try {
+      // The schema version first: a bundle from another version is refused before anything else is looked at.
+      const local = (await client.query<{ v: string | null }>("select schema_version() as v")).rows[0]?.v ?? "unknown";
+      if (manifest.schemaVersion !== local) throw new BundleRefusal(refuseSchema(manifest.schemaVersion, local));
+      const bad = checkFiles(manifest, unpacked);
+      if (bad.length) throw new BundleRefusal(refuseFiles(bad));
+      await deps.afterUnpack?.(dir);
+      const projects = manifest.projects.map((p) => readProject(dir, p));
+      return await load(client, dir, manifest, unpacked, projects, target, deps, now, createdBlobs);
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    // The files this run added to the blob store go; a file that was already there was never in the list.
+    for (const key of createdBlobs) await deps.blobs.delete(key).catch(() => undefined);
+    throw error;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpacked: Unpacked, projects: ProjectFile[], target: ImportTarget, deps: ImportDeps, now: Date, createdBlobs: string[]): Promise<ImportSummary> {
+  const exportId = typeof manifest.exportId === "string" ? manifest.exportId : "unknown";
+  const summary: ImportSummary = { alreadyLoaded: false, exportId, projects: manifest.projects.map((p) => String(p.jobNumber)), rows: {}, rowTotal: 0, files: 0, binaryCells: 0, people: [], skippedAudit: 0, renumbered: [], deadLinks: [], unrestoredFiles: [], leftOut: [], question: null };
+  const catalog = await loadCatalog(client);
+
+  // ---- names: every table and column must be in this database, and none may be one a bundle never carries ----
+  const merged = new Map<string, Map<string, Row>>();
+  const unknownTables: string[] = [];
+  const unknownColumns: string[] = [];
+  for (const p of projects) {
+    for (const [t, rows] of Object.entries(p.records)) {
+      const cols = catalog.get(t);
+      if (!cols || NEVER_TABLE(t)) {
+        unknownTables.push(t);
+        continue;
+      }
+      const names = new Set(cols.map((x) => x.name));
+      const into = merged.get(t) ?? new Map<string, Row>();
+      merged.set(t, into);
+      for (const r of rows) {
+        for (const k of Object.keys(r)) if (!names.has(k)) unknownColumns.push(`${t}.${k}`);
+        if (!into.has(keyOf(r))) into.set(keyOf(r), r);
+      }
+    }
+  }
+  if (unknownTables.length) throw new BundleRefusal(refuseNames(`the table${new Set(unknownTables).size === 1 ? "" : "s"} ${listNames([...new Set(unknownTables)].sort())}`));
+  if (unknownColumns.length) throw new BundleRefusal(refuseNames(`the column${new Set(unknownColumns).size === 1 ? "" : "s"} ${listNames([...new Set(unknownColumns)].sort())}`));
+  const projectRows = projects.map((p) => p.records.project?.find((r) => r.id === p.projectId));
+  if (projectRows.some((r) => !r)) throw new BundleRefusal(refuseFiles(["a project.json without its own project row"]));
+  const sourceCompanies = new Set(projectRows.map((r) => String(r!.company_id)));
+  if (sourceCompanies.size > 1) throw new BundleRefusal("The bundle's projects come from more than one company. Nothing was changed.");
+  const sourceCompany = [...sourceCompanies][0] ?? target.companyId;
+
+  const auditAll = new Map<string, Row>();
+  for (const p of projects) for (const a of p.audit) if (a && typeof a === "object") auditAll.set(String(a.id), a);
+
+  await client.query("begin");
+  try {
+    await client.query("set local lock_timeout = '20s'");
+    // One import at a time on this database.
+    await client.query("select pg_advisory_xact_lock(hashtextextended('rooftec-import-bundle', 0))");
+
+    const login = (await client.query<{ ok: boolean }>("select (rolsuper or rolbypassrls) as ok from pg_roles where rolname = current_user")).rows[0];
+    if (!login?.ok) throw new BundleRefusal("The database login (DATABASE_URL) must be a superuser or have BYPASSRLS to load a bundle, as the restore tools need. Nothing was changed.");
+
+    // ---- the target company: empty, or already holding exactly this bundle ----
+    const ids = projects.map((p) => p.projectId);
+    const there = (await client.query<{ id: string; company_id: string }>("select id::text as id, company_id::text as company_id from project where id = any($1::uuid[])", [ids])).rows;
+    if (there.some((r) => r.company_id !== target.companyId)) throw new BundleRefusal(refuseOtherCompany("project"));
+    if (there.length === ids.length && ids.length > 0) {
+      await client.query("rollback");
+      return { ...summary, alreadyLoaded: true };
+    }
+    if (there.length > 0) throw new BundleRefusal(REFUSE_PARTIAL);
+    const held = Number((await client.query<{ n: string }>("select count(*) as n from project where company_id = $1", [target.companyId])).rows[0]!.n);
+    if (held > 0) throw new BundleRefusal(REFUSE_NOT_EMPTY);
+
+    // ---- what to load, and into which tables ----
+    const loaded = new Set<string>([...merged.keys(), "audit_event", "auth_user", "membership"]);
+    const loadedList = [...loaded].sort();
+    const stray = (
+      await client.query<{ t: string; tg: string; st: string }>(
+        `select c.relname as t, g.tgname as tg, g.tgenabled::text as st from pg_trigger g join pg_class c on c.oid = g.tgrelid
+          where not g.tgisinternal and g.tgenabled <> 'O' and c.relnamespace = 'public'::regnamespace and c.relname = any($1::text[])`,
+        [loadedList],
+      )
+    ).rows;
+    if (stray.length) throw new BundleRefusal(`A trigger on ${listNames(stray.map((s) => `${s.t}.${s.tg}`))} is switched off or set to a replica mode in this database; the load would switch it on. Nothing was changed.`);
+
+    // ---- the remap: company, rows bootstrap made, people ----
+    const remap = new Map<string, string>();
+    if (sourceCompany !== target.companyId) remap.set(sourceCompany, target.companyId);
+    const matchedSourceRows = new Map<string, Set<string>>(); // table -> bundle ids of rows the target already has
+    for (const [t, key] of Object.entries(NATURAL_KEYS)) {
+      const rows = [...(merged.get(t)?.values() ?? [])];
+      if (!rows.length) continue;
+      const have = (await client.query<{ id: string; k: string }>(`select id::text as id, ${q(key)}::text as k from ${q(t)} where company_id = $1`, [target.companyId])).rows;
+      const hit = matchNaturalKeys(t, rows, have.map((h) => ({ id: h.id, key: h.k })));
+      matchedSourceRows.set(t, new Set(hit.keys()));
+      for (const [src, tgt] of hit) if (src !== tgt) remap.set(src, tgt);
+    }
+
+    const people = mergePeople(projects.map((p) => p.people));
+    const privateMemberships = new Set<string>();
+    for (const t of ["tool_note", "tool_task", "tool_list"]) for (const r of merged.get(t)?.values() ?? []) if (typeof r.membership_id === "string") privateMemberships.add(r.membership_id);
+    const sourceOwner = pickSourceOwner(people, privateMemberships);
+    const newUsers: Row[] = [];
+    const newMemberships: Row[] = [];
+    const roles = new Set(((await client.query<{ r: string[] }>("select enum_range(null::member_role)::text[] as r")).rows[0]?.r) ?? []);
+    for (const person of people) {
+      const asImporter = sourceOwner?.person.id === person.id && person.id !== target.userId;
+      if (asImporter) {
+        remap.set(person.id, target.userId);
+        for (const m of person.membershipIds) remap.set(m, target.membershipId);
+        summary.people.push({ id: person.id, name: person.name, asImporter: true, created: false });
+        continue;
+      }
+      const haveUser = (await client.query("select 1 from auth_user where id = $1", [person.id])).rows.length > 0;
+      if (!haveUser) newUsers.push({ id: person.id, name: person.name, email: placeholderEmail(person.id), emailVerified: false });
+      if (!person.membershipIds.length) {
+        summary.people.push({ id: person.id, name: person.name, asImporter: false, created: !haveUser });
+        continue;
+      }
+      const live = (await client.query<{ id: string }>("select id::text as id from membership where company_id = $1 and user_id = $2 order by created_at, id limit 1", [target.companyId, person.id])).rows[0];
+      if (live) {
+        for (const m of person.membershipIds) if (m !== live.id) remap.set(m, live.id);
+      } else {
+        const first = person.membershipIds[0]!;
+        const taken = (await client.query("select 1 from membership where id = $1::uuid", [first])).rows.length > 0;
+        const id = taken ? randomUUID() : first;
+        for (const m of person.membershipIds) if (m !== id) remap.set(m, id);
+        newMemberships.push({ id, company_id: target.companyId, user_id: person.id, role: roles.has(person.role) ? person.role : "crew", revoked_at: now.toISOString(), is_owner: false });
+      }
+      summary.people.push({ id: person.id, name: person.name, asImporter: false, created: !haveUser });
+    }
+    if (sourceOwner && summary.people.some((p) => p.asImporter)) {
+      const via = { "own notes": "their own private notes are in the bundle", "only owner": "they are the only Owner/Admin in it", "lowest id": "more than one Owner/Admin is in it and the bundle does not say who exported, so the one with the lowest id was taken" }[sourceOwner.rule];
+      summary.question = `the person "${sourceOwner.person.name}" in the bundle (${via}) was matched to ${target.email}, who is importing, so what they owned or approved shows under this login. Every other person became a name-only member with no password who cannot sign in. Is that the right way to treat the exporting Owner?`;
+    }
+
+    // ---- rows that cannot go in as they are: ids already used elsewhere ----
+    for (const t of loaded) {
+      const cols = catalog.get(t)!;
+      if (!cols.some((x) => x.name === "company_id") || !cols.some((x) => x.name === "id")) continue;
+      const mine = [...(merged.get(t)?.values() ?? [])].filter((r) => !matchedSourceRows.get(t)?.has(String(r.id))).map((r) => remapDeep(r.id, remap)).filter((x): x is string => typeof x === "string");
+      if (!mine.length) continue;
+      const clash = await client.query(`select 1 from ${q(t)} where id::text = any($1::text[]) and company_id <> $2 limit 1`, [mine, target.companyId]);
+      if (clash.rows.length) throw new BundleRefusal(refuseOtherCompany(t));
+    }
+
+    // ---- the rows themselves, made ready (this also puts the files in the blob store) ----
+    const plan = await prepare(client, dir, unpacked, projects, merged, catalog, remap, matchedSourceRows, target, deps, summary, createdBlobs, auditAll);
+
+    // ---- switch the guards off, load, check every key at once, put everything back ----
+    for (const t of loadedList) await client.query(`alter table ${q(t)} disable trigger user`);
+    const fks = (
+      await client.query<{ t: string; name: string }>(
+        `select c.relname as t, k.conname as name from pg_constraint k join pg_class c on c.oid = k.conrelid
+          where k.contype = 'f' and not k.condeferrable and c.relnamespace = 'public'::regnamespace and c.relname = any($1::text[]) order by 1, 2`,
+        [loadedList],
+      )
+    ).rows;
+    for (const f of fks) await client.query(`alter table ${q(f.t)} alter constraint ${q(f.name)} deferrable initially deferred`);
+    await client.query("set constraints all deferred");
+
+    let added = 0;
+    const insertRows = async (table: string, rows: Row[], cols: string[], global: boolean): Promise<number> => {
+      if (!rows.length) return 0;
+      let done = 0;
+      const colList = cols.map(q).join(", ");
+      const sel = cols.map((c) => `r.${q(c)}`).join(", ");
+      const sql = `insert into ${q(table)} (${colList}) overriding system value select ${sel} from jsonb_populate_recordset(null::${q(table)}, $1::jsonb) with ordinality as r order by r.ordinality on conflict do nothing`;
+      for (let i = 0; i < rows.length; ) {
+        const batch: Row[] = [];
+        let size = 0;
+        while (i < rows.length && batch.length < BATCH_ROWS && size < BATCH_BYTES) {
+          const row = rows[i++]!;
+          batch.push(row);
+          size += JSON.stringify(row).length;
+        }
+        done += (await client.query(sql, [JSON.stringify(batch)])).rowCount ?? 0;
+      }
+      if (!global && done !== rows.length) throw new BundleRefusal(`${rows.length - done} row${rows.length - done === 1 ? "" : "s"} of ${table} could not be loaded: a row with the same id or the same unique value is already in this database. Nothing was changed.`);
+      return done;
+    };
+
+    // People first (they are rows too, with no triggers to name them), then the job's tables.
+    const userCols = ["id", "name", "email", "emailVerified"];
+    const added0 = await insertRows("auth_user", newUsers, userCols, false);
+    const memCols = ["id", "company_id", "user_id", "role", "revoked_at", "is_owner"];
+    const added1 = await insertRows("membership", newMemberships, memCols, false);
+    added += added0 + added1;
+    if (added0) summary.rows.auth_user = added0;
+    if (added1) summary.rows.membership = added1;
+    for (const t of [...plan.tables.keys()].sort()) {
+      const rows = plan.tables.get(t)!;
+      const global = !catalog.get(t)!.some((x) => x.name === "company_id");
+      const n = await insertRows(t, rows, plan.cols.get(t)!, global);
+      if (n) summary.rows[t] = n;
+      summary.rowTotal += n;
+      added += n;
+    }
+    summary.rowTotal += added0 + added1;
+
+    const real = projectRows.filter((r) => r!.sample !== true).map((r) => Number(r!.job_number));
+    if (real.length) {
+      await client.query(
+        `insert into job_counter as c (company_id, last_number) values ($1, $2) on conflict (company_id) do update set last_number = greatest(c.last_number, excluded.last_number), updated_at = now()`,
+        [target.companyId, Math.max(1001, ...real)],
+      );
+    }
+
+    await client.query("set constraints all immediate");
+    for (const f of fks) await client.query(`alter table ${q(f.t)} alter constraint ${q(f.name)} not deferrable`);
+    // The one audit row for the import itself, only when something was added. After every key is checked, so a refused load uses up no number.
+    if (added > 0) {
+      await client.query(
+        `insert into audit_event (company_id, actor_user_id, action, table_name, record_id, after) values ($1, $2, 'import', 'bundle', $3, $4::jsonb)`,
+        [target.companyId, target.userId, exportId, JSON.stringify({ projects: summary.projects, rows: summary.rowTotal, files: summary.files })],
+      );
+    }
+
+    for (const t of loadedList) await client.query(`alter table ${q(t)} enable trigger user`);
+    const left = (
+      await client.query<{ n: string }>(
+        `select (select count(*) from pg_trigger where tgenabled = 'D')
+              + (select count(*) from pg_constraint k join pg_class c on c.oid = k.conrelid where k.contype = 'f' and k.condeferrable and c.relnamespace = 'public'::regnamespace and c.relname = any($1::text[])) as n`,
+        [loadedList],
+      )
+    ).rows[0]!.n;
+    if (Number(left) > 0) throw new Error("A trigger or key was not put back after the load; rolled back.");
+    await deps.beforeCommit?.();
+    // The sequences go past what came in. Last, because setval is the one thing a rollback does not undo.
+    for (const t of loadedList) {
+      for (const col of catalog.get(t)!.filter((x) => x.identity)) {
+        const max = (await client.query<{ m: string | null }>(`select max(${q(col.name)})::text as m from ${q(t)}`)).rows[0]!.m;
+        if (max === null) continue;
+        const seq = (await client.query<{ s: string | null }>("select pg_get_serial_sequence($1, $2) as s", [q(t), col.name])).rows[0]!.s;
+        if (!seq) continue;
+        const cur = (await client.query<{ last_value: string; is_called: boolean }>(`select last_value::text, is_called from ${seq}`)).rows[0]!;
+        const floor = cur.is_called ? BigInt(cur.last_value) : 0n;
+        const want = BigInt(max) > floor ? BigInt(max) : floor;
+        if (want > 0n && (want !== floor || !cur.is_called)) await client.query("select setval($1::regclass, $2::bigint, true)", [seq, want.toString()]);
+      }
+    }
+    await client.query("commit");
+    return summary;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    if (error instanceof BundleRefusal) throw error;
+    const e = error as { code?: string; message?: string; table?: string; constraint?: string; detail?: string };
+    if (e.code === "23503") throw new Error(`A row points at a row that is not in the bundle or this database (${e.constraint ?? "a foreign key"}${e.detail ? `: ${e.detail}` : ""}). Nothing was changed.`);
+    if (typeof e.code === "string" && e.code.startsWith("23")) throw new Error(`The bundle's rows were refused by the database (${e.message}${e.detail ? `; ${e.detail}` : ""}). Nothing was changed.`);
+    if (e.code === "55P03") throw new Error("The database is busy with the app; stop the app (npm run stack:down, then start only the database) and try again. Nothing was changed.");
+    throw error;
+  }
+}
+
+// ---------- rows made ready ----------
+
+async function prepare(
+  client: pg.PoolClient,
+  dir: string,
+  unpacked: Unpacked,
+  projects: ProjectFile[],
+  merged: Map<string, Map<string, Row>>,
+  catalog: Catalog,
+  remap: Map<string, string>,
+  matched: Map<string, Set<string>>,
+  target: ImportTarget,
+  deps: ImportDeps,
+  summary: ImportSummary,
+  createdBlobs: string[],
+  auditAll: Map<string, Row>,
+): Promise<Plan> {
+  const plan: Plan = { tables: new Map(), cols: new Map(), renumber: new Set() };
+  const stored = new Map<string, string>(); // sha256 -> the key the store returned
+  const leftOut = new Set<string>();
+  for (const p of projects) for (const l of p.leftOut) if (l && typeof l.what === "string") leftOut.add(l.what);
+  summary.leftOut = [...leftOut].filter((w) => !/^other members' private/.test(w)).sort();
+
+  // Each project's files by SHA-256, for the rows that name a stored original.
+  const bySha = new Map<string, Map<string, { path: string; bytes: number }>>();
+  for (const p of projects) {
+    const m = new Map<string, { path: string; bytes: number }>();
+    for (const [name, e] of [...unpacked.entries].sort((a, b) => (a[0] < b[0] ? -1 : 1))) if (name.startsWith(`${p.path}/`) && !m.has(e.sha256)) m.set(e.sha256, { path: name, bytes: e.bytes });
+    bySha.set(p.path, m);
+  }
+  const owner = new Map<string, ProjectFile>(); // "table:key" -> the first project that holds the row, for its files
+  for (const p of projects) for (const [t, rows] of Object.entries(p.records)) for (const r of rows) if (!owner.has(`${t}:${keyOf(r)}`)) owner.set(`${t}:${keyOf(r)}`, p);
+
+  for (const [table, rowsByKey] of [...merged].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    const cols = catalog.get(table)!;
+    const insertable = cols.filter((c) => !c.generated);
+    const rows = [...rowsByKey.values()].sort(byKey).filter((r) => !matched.get(table)?.has(String(r.id)));
+    if (!rows.length) continue;
+    const present = new Set<string>();
+    for (const r of rows) for (const k of Object.keys(r)) present.add(k);
+
+    // Identity numbers (seq, audit ids) the bundle brings: kept unless one is already taken here, then all of this table's are made new, in order.
+    const identity = insertable.filter((c) => c.identity && present.has(c.name));
+    let renumber = false;
+    for (const c of identity) {
+      const vals = rows.map((r) => r[c.name]).filter((v) => v !== null && v !== undefined).map(String);
+      if (vals.length && (await client.query(`select 1 from ${q(table)} where ${q(c.name)}::text = any($1::text[]) limit 1`, [vals])).rows.length) renumber = true;
+    }
+    if (renumber) summary.renumbered.push(`${table}.${identity.map((c) => c.name).join(", ")}`);
+    const use = insertable.filter((c) => present.has(c.name) && !(renumber && c.identity));
+    // A required column the export left out: a link's token hash gets a hash of random bytes (the link is dead); any other is a refusal.
+    const filled: Col[] = [];
+    for (const c of insertable) {
+      if (present.has(c.name) || !c.notNull || c.hasDefault) continue;
+      if (NEVER.has(c.name)) filled.push(c);
+      else throw new BundleRefusal(`The bundle leaves out ${table}.${c.name}, which this database requires, so ${table} cannot be loaded. Nothing was changed.`);
+    }
+    if (filled.length) summary.deadLinks.push(`${table}: ${filled.map((c) => c.name).join(", ")} was left out of the bundle, so ${rows.length} link${rows.length === 1 ? "" : "s"} got a random hash and can never be opened`);
+
+    const out: Row[] = [];
+    for (const src of rows) {
+      const row: Row = {};
+      const project = owner.get(`${table}:${keyOf(src)}`)!;
+      for (const c of use) {
+        let v = src[c.name];
+        if (v !== null && typeof v === "object" && !Array.isArray(v) && "$file" in (v as object)) {
+          if (c.udt !== "bytea") throw new BundleRefusal(refuseNames(`a file in ${table}.${c.name}, which is not a binary column`));
+          v = "\\x" + (await readCell(dir, unpacked, project, v as Row)).toString("hex");
+          summary.binaryCells += 1;
+        } else if (c.udt === "bytea" && v !== null && v !== undefined) {
+          throw new BundleRefusal(refuseNames(`a binary value in ${table}.${c.name} that is not a file of the bundle`));
+        }
+        row[c.name] = c.name === "company_id" ? target.companyId : remapDeep(v, remap);
+      }
+      for (const c of filled) row[c.name] = sha256Of(randomBytes(32));
+      const blobCol = use.find((c) => c.name === "blob_key");
+      if (blobCol) await restoreBlob(table, src, row, project, bySha, remap, target, deps, summary, stored, createdBlobs, dir, blobCol.notNull);
+      out.push(row);
+    }
+    plan.tables.set(table, out);
+    plan.cols.set(table, [...use.map((c) => c.name), ...filled.map((c) => c.name)]);
+    if (renumber) plan.renumber.add(table);
+  }
+
+  // The audit rows the job's records carry, as they were (the ids too, unless taken), minus those about rows the target already had.
+  const auditCols = catalog.get("audit_event")!;
+  const skipped = (a: Row) => matched.get(String(a.table_name))?.has(String(a.record_id)) === true;
+  const auditRows = [...auditAll.values()].sort((a, b) => Number(BigInt(String(a.id)) - BigInt(String(b.id))) || 0).filter((a) => !skipped(a));
+  summary.skippedAudit = auditAll.size - auditRows.length;
+  if (auditRows.length) {
+    const allowed = new Set(auditCols.filter((c) => !c.generated).map((c) => c.name));
+    for (const a of auditRows) for (const k of Object.keys(a)) if (!allowed.has(k)) throw new BundleRefusal(refuseNames(`the column audit_event.${k}`));
+    const ids = auditRows.map((a) => String(a.id));
+    const taken = (await client.query("select 1 from audit_event where id::text = any($1::text[]) limit 1", [ids])).rows.length > 0;
+    if (taken) summary.renumbered.push("audit_event.id");
+    const names = ["company_id", "at", "actor_user_id", "action", "table_name", "record_id", "before", "after"];
+    const use = taken ? names : ["id", ...names];
+    plan.tables.set(
+      "audit_event",
+      auditRows.map((a) => {
+        const row: Row = { company_id: target.companyId };
+        for (const k of use) if (k !== "company_id" && k in a) row[k] = remapDeep(a[k], remap);
+        if (!taken) row.id = a.id;
+        return row;
+      }),
+    );
+    plan.cols.set("audit_event", use.filter((k) => k === "company_id" || k === "id" || auditRows.some((a) => k in a)));
+  }
+  return plan;
+}
+
+/** The bytes of one `$file` cell: inside the row's own project folder, listed in bundle.json, and the size and SHA-256 the cell says. */
+async function readCell(dir: string, unpacked: Unpacked, project: ProjectFile, cell: Row): Promise<Buffer> {
+  const rel = String(cell.$file);
+  const path = `${project.path}/${rel}`;
+  if (!isSafeEntryPath(rel) || !unpacked.entries.has(path)) throw new BundleRefusal(refuseFiles([`${path} (a binary cell points at a file that is not in the bundle)`]));
+  const e = unpacked.entries.get(path)!;
+  if (e.sha256 !== cell.sha256 || e.bytes !== cell.bytes) throw new BundleRefusal(refuseFiles([`${path} (differs from what its row says)`]));
+  return readFileSync(join(dir, path));
+}
+
+/** Stores the original a row names through the blob store, and points the row at the key the store returns. */
+async function restoreBlob(table: string, src: Row, row: Row, project: ProjectFile, bySha: Map<string, Map<string, { path: string; bytes: number }>>, remap: Map<string, string>, target: ImportTarget, deps: ImportDeps, summary: ImportSummary, stored: Map<string, string>, createdBlobs: string[], dir: string, required: boolean): Promise<void> {
+  const oldKey = typeof src.blob_key === "string" ? src.blob_key : null;
+  if (oldKey === null) return;
+  const sha = typeof src.sha256 === "string" && SHA.test(src.sha256) ? src.sha256 : null;
+  const file = sha ? bySha.get(project.path)?.get(sha) : undefined;
+  if (!sha || !file) {
+    // The bytes are not in the bundle (a crew member's own paper, a photo still on the phone): the old key names nothing here.
+    summary.unrestoredFiles.push(`${table} ${String(src.id)}${required ? " (its row keeps the old key, which names nothing in this install)" : ""}`);
+    row.blob_key = required ? oldKey : null;
+    return;
+  }
+  let key = stored.get(sha);
+  if (!key) {
+    const area = areaOfKey(oldKey);
+    const areaId = area ? (remap.get(area) ?? area) : null;
+    const bytes = readFileSync(join(dir, file.path));
+    // The store's key is content-addressed (photoKey), so a file already under it is found, not added; only an added file is removed on a failure.
+    const existed = (await deps.blobs.size(photoKey(target.companyId, sha, areaId))) !== null;
+    key = await deps.blobs.put(target.companyId, sha, bytes, areaId);
+    if (!existed) createdBlobs.push(key);
+    stored.set(sha, key);
+    summary.files += 1;
+  }
+  row.blob_key = key;
+}

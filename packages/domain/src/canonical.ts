@@ -622,7 +622,7 @@ function changeOrderCheck(): Check {
     reason: str,
     lines: listOf(obj({ text: str, cents: nonZeroCents })),
     scope: listOf(str),
-    totals: obj({ old: positiveCents, change: big, next: positiveCents }),
+    totals: obj({ old: nullable(positiveCents), change: nullable(big), next: nullable(positiveCents) }),
     workNotIncluded: listOf(str),
     validUntil: nullable(day),
     terms: listOf(str),
@@ -630,9 +630,11 @@ function changeOrderCheck(): Check {
   return (v, p) => {
     shapeCheck(v, p);
     const d = v as ChangeOrderDocument;
-    if (d.totals.old + d.totals.change !== d.totals.next) fail(`${p}.totals`, "old plus change is not the new total");
+    const t = d.totals;
+    if ((t.old === null || t.next === null) !== (t.change === null)) fail(`${p}.totals`, "change is unknown exactly when old or new total is unknown");
+    if (t.old !== null && t.change !== null && t.next !== null && t.old + t.change !== t.next) fail(`${p}.totals`, "old plus change is not the new total");
     if (d.lines.length > CHANGE_ORDER_MAX_LINES) fail(`${p}.lines`, "too many lines");
-    if (d.lines.length > 0 && d.lines.reduce((a, l) => a + l.cents, 0n) !== d.totals.change) fail(`${p}.lines`, "lines do not add up to the change");
+    if (d.lines.length > 0 && d.lines.reduce((a, l) => a + l.cents, 0n) !== d.totals.change && d.totals.change !== null) fail(`${p}.lines`, "lines do not add up to the change");
     if (d.terms.length !== 1 || d.terms[0] !== CHANGE_ORDER_TERMS) fail(`${p}.terms`, "terms are not the change order terms");
   };
 }

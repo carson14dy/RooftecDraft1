@@ -246,6 +246,13 @@ describe("payment documents: acknowledged required fields (Carson, 2026-12-16)",
     expect(joined(receiptLines(r))).toContain("Property: not set");
   });
 
+  it("a blank customer or property prints not set when acknowledged, and still stops without it", () => {
+    expect(() => inv({ customer: e(" ") })).toThrow(RangeError);
+    const t = joined(invoiceLines(inv({ customer: e(" "), property: e("") }, ACK)));
+    expect(t).toContain("Customer: not set");
+    expect(t).toContain("Property: not set");
+  });
+
   it("amount rules are not acknowledgeable", () => {
     expect(() => inv({ dueNow: 0n }, ACK)).toThrow(RangeError);
     expect(() => rec({ remaining: -1n }, ACK)).toThrow(RangeError);

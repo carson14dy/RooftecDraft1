@@ -147,6 +147,13 @@ describe("change order document: acknowledged problems (Carson, 2026-12-16)", ()
     expect(changeOrderFromCanonical(changeOrderToCanonical(doc))).toEqual(doc);
   });
 
+  it("required_fields: a blank customer or property prints not set too, and still stops without the acknowledgement", () => {
+    expect(() => build({ customer: e("  ") })).toThrow(RangeError);
+    const t = printed(buildAck({ customer: e("  "), property: e("") }, { acknowledged: ["required_fields"] }));
+    expect(t).toContain("Customer: not set");
+    expect(t).toContain("Property: not set");
+  });
+
   it("total_unknown: an unknown total prints not set, never $0.00, and round-trips", () => {
     const opts = { acknowledged: ["total_unknown"] } as const;
     const a = buildAck({ totals: { old: null, next: 1120000n } }, opts);

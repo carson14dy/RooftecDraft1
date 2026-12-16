@@ -8,8 +8,8 @@ Carson, 2026-12-16: "I want that for the entire rooftec app as well. Nothing for
 
 ### What changed
 - **Change order** (`packages/domain/src/change-order-document.ts`): `buildChangeOrder(input, { acknowledged })` takes `required_fields` and `total_unknown`.
-  - With `required_fields` acknowledged, a missing contractor legal name or address, customer or property prints "not set" instead of stopping the build.
-  - With `total_unknown` acknowledged, an unknown old or new contract total is stored as `null` and prints "not set". The change is then unknown too. It is never zero and never made up.
+  - With `required_fields` acknowledged, a missing (null or blank) contractor legal name or address, customer or property prints "not set" instead of stopping the build.
+  - With `total_unknown` acknowledged, an unknown old or new contract total is stored as `null` and prints "not set". The change is then unknown too. It is never zero and never made up. The lines still print as typed; with the change unknown there is no sum to check them against, so no lines-mismatch check runs (the builder and the decoder agree).
   - Without an acknowledgement every case stops exactly as before.
 - **Invoice, receipt and credit memo** (`packages/domain/src/payment-document.ts`): `opts.acknowledged` takes `required_fields`, with the same "not set" printing. The amount rules (more than zero, balances) are arithmetic, not rules, and are unchanged.
 - **Stored change order** (`packages/domain/src/canonical.ts`): the totals may be `null`. The decoder requires the change to be unknown exactly when the old or new total is. The sum check still holds when all three are known.
@@ -24,6 +24,7 @@ Carson, 2026-12-16: "I want that for the entire rooftec app as well. Nothing for
 A fully known input gives the same document, the same canonical JSON and the same printed lines with or without acknowledgements (tested). No golden value changed.
 
 ### Checks
-- `npx vitest run packages/domain/test/change-order-document.test.ts packages/domain/test/payment-document.test.ts`: 30 passed.
+- `npx vitest run packages/domain/test/change-order-document.test.ts packages/domain/test/payment-document.test.ts`: 32 passed.
+- Reviewer: pass, no blocker. Of its two optional findings, a blank customer or property now prints "not set" too (fixed, tested); lines beside an unknown change are intended (above).
 - `npm run typecheck`: clean.
 - `npm test`: 372 files passed, 1 skipped; 6491 tests passed, 1 expected fail, 5 skipped, 1 todo.

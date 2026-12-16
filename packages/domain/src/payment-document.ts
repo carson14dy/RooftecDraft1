@@ -103,8 +103,10 @@ export interface PaymentBuildOptions {
 const acked = (o: PaymentBuildOptions | undefined): boolean => o?.acknowledged?.includes("required_fields") === true;
 
 /** Typed text, or "not set" when the value is absent and the caller acknowledged it. */
-function textOrNotSet(name: string, value: Entered<string> | null, ok: boolean): string {
-  return value === null && ok ? "not set" : text(name, value as Entered<string>);
+/** Typed text, or "not set" when it is missing (null or blank) and the caller acknowledged required_fields. */
+export function textOrNotSet(name: string, value: Entered<string> | null, ok: boolean): string {
+  const blank = value === null || (typeof value.value === "string" && value.value.trim() === "");
+  return blank && ok ? "not set" : text(name, value as Entered<string>);
 }
 
 function requireS49(s49: S49Block, ok = false): ContractorText {

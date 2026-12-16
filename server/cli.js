@@ -41,6 +41,11 @@
 // as Settings, Add sample job. It needs the Missoula, MT service area. Run twice it adds nothing. sample-remove deletes every sample record and file and
 // nothing else. Both print the result as JSON; the email must be an Owner or an Admin (a short-lived session is made for them and deleted after).
 //
+//   node server/cli.js export-bundle --email owner@example.org --out bundle.zip [--sample-only] [--project <id or job number>]...
+// export-bundle writes the project bundle (docs/briefs/sample7-export-bundle.md): one zip with everything the app holds for the jobs, the same zip the
+// Settings button downloads. With neither flag it holds every project; --sample-only, the sample jobs; --project (repeatable), just those jobs, named by id
+// or job number. The email must be an Owner or an Admin (a short-lived session is made for them and deleted after). It prints one summary line.
+//
 // Every command runs as the database owner (DATABASE_URL). The CLI never reads ROOFTEC_DB_LOGIN_SECRET: only the
 // server sets and uses the runtime logins (server/db-logins.ts).
 const [command, ...rest] = process.argv.slice(2);
@@ -49,7 +54,7 @@ const flag = (name) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 
-const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "clear-sign-in-locks", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import", "sample-add", "sample-remove"];
+const COMMANDS = ["migrate", "bootstrap", "reset-password", "two-factor-off", "clear-sign-in-locks", "reconcile", "backup-start", "backup-snapshot", "mark-durable", "backup-finish", "reconcile-facts", "storms-import", "buildings-import", "sample-add", "sample-remove", "export-bundle"];
 
 async function load() {
   if (process.env.NODE_ENV === "production") return import("../build/server/index.js");
@@ -107,6 +112,21 @@ try {
     try {
       const out = await mod.sampleJobCommand({ action: command === "sample-add" ? "add" : "remove", email, sourceDir: flag("source-dir") });
       console.log(JSON.stringify(out, null, 2));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+  } else if (command === "export-bundle") {
+    const email = flag("email");
+    const outPath = flag("out");
+    if (!email || !outPath) {
+      console.error("export-bundle needs --email (an Owner or Admin) and --out <file.zip>");
+      process.exit(2);
+    }
+    const projects = rest.flatMap((a, i) => (a === "--project" && rest[i + 1] ? [rest[i + 1]] : []));
+    try {
+      const out = await mod.exportBundleCommand({ email, out: outPath, sampleOnly: rest.includes("--sample-only"), projects });
+      console.log(`bundle: ${out.projects} project${out.projects === 1 ? "" : "s"}, ${out.files} files, ${out.bytes} bytes, ${out.path}`);
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
       process.exitCode = 1;

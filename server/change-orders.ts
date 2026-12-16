@@ -40,7 +40,7 @@ import { rawUpload } from "./raw-upload";
 import { getProjectRef } from "./measurements";
 import { renderChangeOrderPdf } from "./change-order-pdf";
 import { agreementPropertyText, customerDocumentFacts } from "./payment-documents";
-import { currentSchedule, lockPayments, writeChangeSchedule } from "./payment-ledger";
+import { CONTRACT_TOTAL_UNKNOWN, currentSchedule, lockPayments, writeChangeSchedule } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
 import type { DefaultsAsOf } from "./settings";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, versionChangedPrices, versionHeader, type VersionRow } from "./quotes";
@@ -79,7 +79,7 @@ export interface ChangeContract {
 
 /** The project's executed agreement, its root version and the contract version now in force; 409 when no agreement is executed. */
 export async function changeContract(c: pg.PoolClient, projectId: string): Promise<ChangeContract> {
-  const { rows } = await c.query<{ agreement_id: string; root_id: string; option_id: string; version_number: number; base_id: string; old_total: string }>(
+  const { rows } = await c.query<{ agreement_id: string; root_id: string; option_id: string; version_number: number; base_id: string; old_total: string | null }>(
     `select a.id as agreement_id, a.version_id as root_id, v.option_id, a.version_number, b.id as base_id, b.total_cents::text as old_total
        from agreement a
        join estimate_version v on v.company_id = a.company_id and v.id = a.version_id
@@ -90,6 +90,7 @@ export async function changeContract(c: pg.PoolClient, projectId: string): Promi
   );
   const r = rows[0];
   if (!r) throw new HttpError(409, "change_needs_executed_agreement", "A change order needs the executed agreement.");
+  if (r.old_total === null) throw new HttpError(409, "contract_total_unknown", CONTRACT_TOTAL_UNKNOWN);
   return { agreementId: r.agreement_id, rootId: r.root_id, optionId: r.option_id, rootNumber: r.version_number, baseId: r.base_id, oldTotal: BigInt(r.old_total) };
 }
 

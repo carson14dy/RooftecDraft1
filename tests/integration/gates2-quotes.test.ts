@@ -4,9 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildRoof, hasDatabase, type World } from "./helpers";
 import { pdfText } from "../pdf-text";
-import { approvedProject } from "./agreement-helpers";
-import { paymentApiWorld } from "./payment-api-helpers";
+import { approvedProject, erecordsConsent, execute, localDay, oralNotice, prepareAgreement, recordSignature, seedContact, sendAgreementSms } from "./agreement-helpers";
+import { paymentApiWorld, postSchedule } from "./payment-api-helpers";
 import { CASH, accept, approve, approveAcknowledging, fingerprintsOf, key, newOption, oneSection, prepare, prepared } from "./quote-helpers";
+import { prepareChange } from "./t15-api-helpers";
 
 // gates2 quotes (Carson, 2026-12-16): four quote rules warn and never stop. Without an acknowledgement the route answers 409
 // acknowledge_required and writes nothing; with it the action goes through, the press is recorded and shows in the job's History.
@@ -151,6 +152,7 @@ describe.skipIf(!hasDatabase)("gates2 quotes: warnings that never stop", () => {
       expect([second.status, second.body.file?.versionId], JSON.stringify(second.body)).toEqual([201, p.versionId]);
       expect(await copies(p.versionId)).toBe(1);
       expect(await acks(p.versionId)).toEqual([{ warning_key: "quote.signed_copy_closed_version", project_id: p.projectId }]);
+      expect((await history(p.projectId)).some((h) => h.record.startsWith("Warning acknowledged"))).toBe(true);
     });
 
     it("a version with no customer document stays a stop that says what to do; an accepted version stays as it is", async () => {
@@ -165,5 +167,28 @@ describe.skipIf(!hasDatabase)("gates2 quotes: warnings that never stop", () => {
       const closed = await attach(accepted);
       expect([closed.status, closed.body.error]).toEqual([409, "version_closed"]);
     });
+  });
+
+  it("downstream: an unknown-total version carried to an executed agreement answers a plain 409 at the schedule, the ledger and a change order (no 500)", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("0", "6.00"), w.ownerA);
+    const owner = await seedContact(w, w.companyA, built.projectId, "Pat Unknown", "owner");
+    const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
+    expect((await approveAcknowledging(w, w.ownerA, v.version.id)).status).toBe(200);
+    const agreement = await prepareAgreement(w, v.version.id, [{ projectContactId: owner.projectContactId }]);
+    await erecordsConsent(w, owner, built.projectId, "sms");
+    await sendAgreementSms(w, { versionId: v.version.id, agreementId: agreement.id, contact: owner, linkExpiresOn: await localDay(w, 7) });
+    const sig = await recordSignature(w, agreement, owner);
+    expect(sig.status, JSON.stringify(sig.body)).toBe(201);
+    const noticed = await oralNotice(w, agreement.id, sig.body.agreement.revision);
+    const ran = await execute(w, noticed, owner);
+    expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+
+    const schedule = await postSchedule(w, agreement.id, { deposit: "1.00", progress: "1.00", final: "1.00" });
+    expect([schedule.status, schedule.body.error], JSON.stringify(schedule.body)).toEqual([409, "contract_total_unknown"]);
+    expect(schedule.body.message).toContain("The contract total is unknown");
+    const change = await prepareChange(w, w.ownerA, built.projectId, { total: "11200.00" });
+    expect([change.status, change.body.error], JSON.stringify(change.body)).toEqual([409, "contract_total_unknown"]);
+    const payments = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/payments`);
+    expect(payments.status, JSON.stringify(payments.body)).toBeLessThan(500);
   });
 });

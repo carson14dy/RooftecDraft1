@@ -99,6 +99,10 @@ describe.skipIf(!hasDatabase)("T12 review: quote routes", () => {
     expect([again.status, again.body.version?.number], JSON.stringify(again.body)).toEqual([201, 101]);
     expect(await versions()).toBe(101);
     head = again.body.version.id as string;
+    // The press is recorded against the option and shows in the job's History.
+    expect((await w.pool.query("select warning_key from warning_ack where subject_table = 'estimate_option' and project_id = $1", [built.projectId])).rows).toEqual([{ warning_key: "quote.version_limit" }]);
+    const hist = await w.request(w.ownerA, "GET", `/api/projects/${built.projectId}/history`);
+    expect(hist.body.history.some((h: { record: string }) => h.record.startsWith("Warning acknowledged"))).toBe(true);
     // Raw SQL as the app's role: version 101 after the head is refused by the check on number.
     const c = await w.pool.connect();
     try {

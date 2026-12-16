@@ -8282,5 +8282,6 @@
  "app.next-confirm-with-the-customer": "Siguiente: confirmar con el cliente.",
  "app.for-example-x": "Por ejemplo, {1}",
  "app.no-signed-form-is-on-file-for-this-change-order-you-can-still-apply-it-you-will-be-asked-t": "No hay un formulario firmado en el expediente de esta orden de cambio. Aun así puede aplicarla: se le pedirá que confirme que no había ninguno.",
- "app.acknowledge-and-apply": "Confirmar y aplicar"
+ "app.acknowledge-and-apply": "Confirmar y aplicar",
+ "app.leave-the-preview-and-do-this": "Salir de la vista previa y hacer esto"
 }

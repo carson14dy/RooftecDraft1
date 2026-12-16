@@ -3,7 +3,9 @@ import type pg from "pg";
 
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import type { Handler } from "./http";
+import { isUuid } from "./db";
 import { idParam, revision } from "./http";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 /**
  * Service areas (A60a; docs/briefs/a60a-areas-foundation.md, migrations 180 and 181). A company serves one or more areas
@@ -13,9 +15,11 @@ import { idParam, revision } from "./http";
  *   GET    /api/areas                 every member: the company's areas (rowCount, the tagged rows, only for area.manage)
  *   POST   /api/areas                 create one; area.manage. The first area of a company becomes its default
  *   PATCH  /api/areas/:id             edit name, state, timeZone, centre, zoom, bbox (with revision); area.manage.
- *                                      timeZone and state are refused 409 area_in_use once a project uses the area
+ *                                      timeZone and state: once a project uses the area, 409 acknowledge_required (area.zone_change_moves_job_days), then it goes through
  *   POST   /api/areas/:id/default     make this the company's default (the old default is unset in the same transaction)
- *   DELETE /api/areas/:id             refused 409 area_in_use for the default area and for any area a record still carries
+ *   DELETE /api/areas/:id             warns (409 acknowledge_required) for the default area and for any area a record still carries; on Acknowledge the
+ *                                      records move to the company's default area (the old default hands over first) and the area is deleted.
+ *                                      Body: { acknowledge?, newDefaultId? }. The company's only area stays (409 area_in_use: add another first)
  *
  * Writes need area.manage (Owner/Admin only). ruleSetKey and dataRegionKey are read-only here: a request that sends them is refused.
  * The data region is assigned by the database (migration 254, assign_area_region): an existing region whose box holds the centre, else a
@@ -98,6 +102,25 @@ export async function defaultArea(c: pg.PoolClient): Promise<AreaView | null> {
   return rows[0] ? view(rows[0]) : null;
 }
 
+/** The words for each kind of record that carries an area, for the delete warning. */
+const KIND_WORDS: Record<(typeof AREA_TAGGED_TABLES)[number], [string, string]> = {
+  property: ["property", "properties"], project: ["project", "projects"], photo: ["photo", "photos"], job_document: ["job document", "job documents"],
+  job_model_file: ["model file", "model files"], studio_import: ["studio import", "studio imports"], watched_address: ["watched address", "watched addresses"],
+  territory: ["territory", "territories"], canvass_event: ["canvass event", "canvass events"], city_refresh_run: ["City refresh run", "City refresh runs"],
+  city_tag_change: ["permit tag change", "permit tag changes"], city_export_upload: ["City export upload", "City export uploads"],
+  city_permit_export: ["permit export", "permit exports"], storm_day_notice_sent: ["storm-day notice", "storm-day notices"],
+};
+
+/** What carries one area, by table (only the tables with rows). */
+async function kindCounts(c: pg.PoolClient, areaId: string): Promise<Record<string, number>> {
+  const sql = AREA_TAGGED_TABLES.map((t) => `select '${t}' as t, count(*)::int as n from ${t} where area_id = $1`).join(" union all ");
+  const { rows } = await c.query<{ t: string; n: number }>(sql, [areaId]);
+  return Object.fromEntries(rows.filter((r) => r.n > 0).map((r) => [r.t, r.n]));
+}
+
+const kindsText = (counts: Record<string, number>): string =>
+  Object.entries(counts).map(([t, n]) => `${n} ${KIND_WORDS[t as keyof typeof KIND_WORDS]?.[n === 1 ? 0 : 1] ?? t}`).join(", ");
+
 /** Counts of the rows that carry each area, over every tagged table (RLS limits them to the company). */
 async function rowCounts(c: pg.PoolClient): Promise<Map<string, number>> {
   const sql = AREA_TAGGED_TABLES.map((t) => `select area_id, count(*) as n from ${t} where area_id is not null group by area_id`).join(" union all ");
@@ -111,7 +134,7 @@ const num = (v: unknown, field: string, lo: number, hi: number): number => {
   return v;
 };
 
-const WRITABLE = new Set(["name", "state", "timeZone", "centre", "zoom", "bbox", "revision"]);
+const WRITABLE = new Set(["name", "state", "timeZone", "centre", "zoom", "bbox", "revision", "acknowledge"]);
 const READ_ONLY = new Set(["ruleSetKey", "dataRegionKey", "isDefault", "id", "country"]);
 
 function body(req: express.Request): Record<string, unknown> {
@@ -237,11 +260,17 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
     if (current.revision !== rev) throw new HttpError(409, "stale_revision", `This area changed since you read it; it is now at revision ${current.revision}.`);
     const f = whole({ name: current.name, state: current.state, timeZone: current.timeZone, centre: current.centre, zoom: current.zoom, bbox: current.bbox, ...sent });
     if (sent.timeZone !== undefined) await checkZone(c, f.timeZone);
-    // A job keeps the rules it was pinned with, and a later clock reads this area's zone: neither the zone nor the state moves under a job.
+    // A job keeps the rule set it was pinned with (181), but its deadline days are counted in its area's zone as it is now (251): a change of zone
+    // moves those jobs' days. Carson, 2026-12-16: warn, acknowledge, then it goes through.
     if (f.timeZone !== current.timeZone || f.state !== current.state) {
       const { rows: used } = await c.query<{ n: number }>("select count(*)::int as n from project where company_id = app_company_id() and area_id = $1", [id]);
-      if (used[0]!.n > 0) {
-        throw new HttpError(409, "area_in_use", `${used[0]!.n} project${used[0]!.n === 1 ? "" : "s"} use this area, so its time zone and state stay as they are. Add a new area instead.`);
+      const n = used[0]!.n;
+      if (n > 0) {
+        await requireAcknowledged(c, { table: "area", id, projectId: null }, [{
+          key: "area.zone_change_moves_job_days",
+          text: `${n} project${n === 1 ? "" : "s"} use${n === 1 ? "s" : ""} ${current.name}. Each keeps the rule set it was created with, but its deadline days are counted in the area's current time zone, so changing the time zone or state (${current.timeZone}, ${current.state} to ${f.timeZone}, ${f.state}) moves those days.`,
+          values: { areaId: id, projects: n, from: { timeZone: current.timeZone, state: current.state }, to: { timeZone: f.timeZone, state: f.state } },
+        }], req.body);
       }
     }
     const { rows } = await c.query<AreaRow>(
@@ -273,14 +302,55 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
     await c.query("select pg_advisory_xact_lock(hashtextextended('areas:' || app_company_id()::text, 0))");
     const area = await getArea(c, id);
     if (!area) throw new HttpError(404, "not_found", "Not found.");
-    if (area.isDefault) throw new HttpError(409, "area_in_use", "This is the default area. Make another area the default first.");
-    const used = (await rowCounts(c)).get(id) ?? 0;
-    if (used > 0) throw inUse(used);
+    const warnings: Warning[] = [];
+    // Where the records go: the company's default area, or the one that takes over when this is the default.
+    let target: AreaView | null = null;
+    if (area.isDefault) {
+      const named = (req.body as { newDefaultId?: unknown } | undefined)?.newDefaultId;
+      if (named !== undefined && (typeof named !== "string" || !isUuid(named))) throw bad("newDefaultId is the id of another area.", "newDefaultId");
+      const { rows } = await c.query<{ id: string }>(
+        "select id from area where company_id = app_company_id() and id <> $1 and ($2::uuid is null or id = $2::uuid) order by created_at, id limit 1",
+        [id, named ?? null],
+      );
+      if (!rows[0]) {
+        // Exception 3: impossible, so there is nothing to acknowledge.
+        if (named !== undefined) throw bad("newDefaultId is not another area of this company.", "newDefaultId");
+        throw new HttpError(409, "area_in_use", "This is the company's only area, so it is kept. Add another area first.");
+      }
+      target = (await getArea(c, rows[0].id))!;
+      warnings.push({
+        key: "area.delete_default",
+        text: `${area.name} is the company's default area. ${target.name} becomes the default area first.`,
+        values: { areaId: id, newDefaultId: target.id, newDefaultName: target.name },
+      });
+    }
+    const counts = await kindCounts(c, id);
+    if (Object.keys(counts).length > 0) {
+      target ??= (await defaultArea(c));
+      if (!target) throw new HttpError(409, "area_in_use", "This area has no other area to hand its records to. Add another area first.");
+      const total = Object.values(counts).reduce((a, b) => a + b, 0);
+      warnings.push({
+        key: "area.delete_moves_records",
+        text: `${total} record${total === 1 ? "" : "s"} still carry ${area.name} (${kindsText(counts)}). They move to ${target.name}, the default area; jobs keep their rule set, and their deadline days follow ${target.name}'s time zone (${target.timeZone}).${counts.storm_day_notice_sent ? ` A storm-day notice that ${target.name} already has for the same day is kept once.` : ""}`,
+        values: { areaId: id, counts, moveToId: target.id, moveToName: target.name, moveToTimeZone: target.timeZone },
+      });
+    }
+    const acknowledged = warnings.length ? await requireAcknowledged(c, { table: "area", id, projectId: null }, warnings, req.body) : [];
     try {
       await c.query("savepoint area_delete");
+      if (area.isDefault) {
+        // The old default is unset first, then the new one is set: the one-default index holds at every step.
+        await c.query("update area set is_default = false where company_id = app_company_id() and id = $1", [id]);
+        await c.query("update area set is_default = true where company_id = app_company_id() and id = $1", [target!.id]);
+      }
+      let moved: Record<string, number> = {};
+      if (Object.keys(counts).length > 0) {
+        moved = (await c.query<{ m: Record<string, number> }>("select area_move_records($1, $2) as m", [id, target!.id])).rows[0]!.m;
+      }
       // `not is_default` holds the rule in the statement itself: no row deleted means the area became the default or is gone.
       const gone = await c.query("delete from area where company_id = app_company_id() and id = $1 and not is_default", [id]);
-      if (gone.rowCount === 0) throw new HttpError(409, "area_in_use", "This is the default area. Make another area the default first.");
+      if (gone.rowCount === 0) throw new HttpError(409, "area_in_use", "This area became the default area meanwhile. Try again.");
+      return { body: { deleted: true, id, moved, ...(target ? { movedTo: target.id } : {}), warnings: acknowledged } };
     } catch (error) {
       // A table missing from the list above still stops the delete here (foreign key, on delete restrict).
       // PostgreSQL 18 reports ON DELETE RESTRICT as restrict_violation (23001); earlier versions as foreign_key_violation (23503).
@@ -291,6 +361,5 @@ export function registerAreaRoutes(api: express.Router, route: Route): void {
       }
       throw error;
     }
-    return { body: { deleted: true, id } };
   }));
 }

@@ -14,6 +14,7 @@ import { JobTabsFocus } from "./JobTabsFocus";
 import { Nav } from "./Nav";
 import { Popups } from "./popups/Popups";
 import { Rail } from "./Rail";
+import { LeavePreview } from "../kit/LeavePreview";
 import { ViewAsBar } from "./ViewAsBar";
 
 export function OfficeFrame({ bag, children, after }: { bag: Bag; children: ReactNode; after?: ReactNode }): ReactNode {
@@ -36,6 +37,7 @@ export function OfficeFrame({ bag, children, after }: { bag: Bag; children: Reac
       </div>
       <Popups bag={bag} />
       <JobTabsFocus />
+      <LeavePreview />
       {after}
     </>
   );

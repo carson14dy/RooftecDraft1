@@ -742,7 +742,7 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - The server's role has no `s3:DeleteObject` (`infra/aws/iam.tf:34-36`, "No delete"), and the photo bucket is versioned (`infra/aws/storage.tf:55-65`). So Remove deletes every sample record, but its photo files stay in the bucket, unreferenced, and Remove reports them as not deleted.
     - On local disk the files are deleted.
     - Open for Carson: grant delete on the photos bucket with a noncurrent-version expiry (an infra PR), or accept the leftover files.
-19. **A real job at the sample's exact address would open the sample job (found 2026-12-15).**
+19. **A real job at the sample's exact address would open the sample job (found 2026-12-15; resolved 2026-12-16 by migration 311: a project on a sample property is a sample by inheritance, so it is labelled, never sent and removed with the sample).**
     - `POST /projects` reuses an existing property and its open project at the same normalized address (`server/projects.ts:307`, `:370`). So while the sample exists, a real lead typed as "409 Woodford St" would land in the sample job, and Remove would take it out.
     - The house number does not exist in Missoula, so this is unlikely.
     - Fix for a later lane: refuse a real create at a sample property's address with a sentence ("the sample job holds this address; remove it first").

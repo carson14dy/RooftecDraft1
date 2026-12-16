@@ -145,7 +145,9 @@ test.beforeAll(async ({ baseURL: base }) => {
   jobA = await approvedJob(a, { street: "Walk Ave", city: "Sioux Falls", lat: 43.55, lng: -96.74, phone: "605-555-0172" });
   await signedWithDeposit(a, jobA);
   // Track B is sample 2's sample job (107 Sample Ct, Missoula), added through the Owner's own Add route, as Settings does.
-  const added = await call(m, "POST", "/api/sample-job");
+  // One Add makes twelve lots with their papers and phase photos (sample 2f): past the request context's 15 s default under parallel load.
+  const res = await m.api.fetch("/api/sample-job", { method: "POST", timeout: 120_000 });
+  const added = { status: res.status(), body: await res.json() };
   expect([200, 201], JSON.stringify(added.body)).toContain(added.status);
   jobM = added.body.projectId as string;
   jobNoM = `P-${added.body.jobNumber as number}`;

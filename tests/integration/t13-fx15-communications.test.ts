@@ -327,8 +327,13 @@ describe.skipIf(!hasDatabase)("T13: FX15 communications", () => {
         { purpose: "quote", versionId: q.versionId, recipients: [{ projectContactId: q.owner.projectContactId, channel: "sms_carson_phone", contactPointId: q.owner.phonePointId }], linkExpiresOn: await localDay(w, 3) },
         { purpose: "agreement", versionId: q.versionId, agreementId: agreement.id, recipients: [{ projectContactId: q.owner.projectContactId, channel: "in_person" }] },
       ]) {
+        // The same facts are asked once: the quote's press is on the version, so the agreement that follows needs none.
         const k = key("d");
         const r = await w.request(w.ownerA, "POST", "/api/deliveries", { idempotencyKey: k, mode: "manual", ...body });
+        if (body.purpose === "agreement") {
+          expect(r.status, JSON.stringify(r.body)).toBe(201);
+          continue;
+        }
         expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "acknowledge_required"]);
         expect(r.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.another_version_accepted"]);
         expect(await deliveriesOf(q.versionId)).toBe(0);

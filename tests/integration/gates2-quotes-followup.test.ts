@@ -124,6 +124,19 @@ describe.skipIf(!hasDatabase)("gates2 quotes follow-up: accept with unknown vali
     expect((await w.pool.query("select count(*)::int as n from estimate_version where project_id = $1", [built.projectId])).rows[0].n).toBe(1);
   });
 
+  it("a retry of a prepare made before acceptance gets the version it made, after the version is accepted (review)", async () => {
+    const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
+    const keyed = { idempotencyKey: key("prepare-before"), pricing: FINAL, expectedHeadVersionId: null };
+    const made = await prepare(w, w.ownerA, built.projectId, keyed);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const id = made.body.version.id as string;
+    expect((await approve(w, w.ownerA, id)).status).toBe(200);
+    expect((await accept(w, w.ownerA, id, { acknowledge: fingerprintsOf(await accept(w, w.ownerA, id)) })).status).toBe(200);
+    const again = await prepare(w, w.ownerA, built.projectId, keyed);
+    expect([again.status, again.body.version?.id]).toEqual([200, id]);
+    expect((await w.pool.query("select count(*)::int as n from estimate_version where project_id = $1", [built.projectId])).rows[0].n).toBe(1);
+  });
+
   it("approving or accepting another version while one is accepted stays a stop, and its sentence says to start a change order", async () => {
     const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
     const a1 = await approvedFinal(built.projectId);

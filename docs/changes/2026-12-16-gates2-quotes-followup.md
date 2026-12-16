@@ -49,3 +49,8 @@ Resting pages are unchanged except where a version has no valid-until date (appr
 
 ### Migration note
 Migration 356 (numbers 356 to 359 were set aside for this lane; 357 to 359 are unused).
+
+### Review
+- Reviewer: pass.
+- Fixed: a retry of a prepare made before a version was accepted now gets the version it made. The key is looked up ahead of the accepted-version check (`server/quotes.ts`, tested).
+- Open, for legal 1, which owns agreement execution: executing an agreement on an approved version whose valid-until is unset still stops with "nothing can execute yet" (`server/agreements.ts`, `executeCheck`). The way past it is to record acceptance with Acknowledge first, and the message does not say so yet.

@@ -806,6 +806,11 @@ export function registerQuoteRoutes(api: express.Router, route: Route, options: 
 
     // (1) The option, under the project's lock and then its own.
     await withProjectLock(c, project.id);
+    // A retry of a prepare that was made before a version was accepted gets the version it made, ahead of the check below (review).
+    {
+      const { rows } = await c.query<{ id: string; request_sha256: string }>("select id, request_sha256 from estimate_version where idempotency_key = $1", [key]);
+      if (rows[0] && rows[0].request_sha256 === requestSha256) return { status: 200, body: await detail(c, actor, rows[0].id) };
+    }
     // An accepted version is never changed (invariant 2): a new price comes as a change order on it, in this one step. With the agreement
     // executed, the person acknowledges and the same pricing is prepared as a change order on the accepted version; without it there is
     // nothing to amend, and the answer says what to do first (Carson, 2026-12-16: "Nothing for the owner should be blocked"; exception 3).

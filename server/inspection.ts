@@ -289,7 +289,22 @@ async function lockedView(c: pg.PoolClient, projectId: string, amounts: boolean)
   );
   const v = rows[0];
   if (!v) return null;
-  const priced = quoteFromSnapshot(snapshotFromCanonical(v.snapshot_json)).draft;
+  const snapshot = snapshotFromCanonical(v.snapshot_json);
+  const priced = quoteFromSnapshot(snapshot).draft;
+  // How each pinned area was measured (sample 4, 2026-12-15: the locked table typed "on the roof" for every section, a Roof Layer Studio total
+  // too): the method of the section's pinned roof-area measurement, or "footprint" for a plan area; null when neither is pinned.
+  const pinned = new Map<string, string[]>();
+  for (const sec of snapshot.sections) pinned.set(sec.id, [...sec.measurementIds]);
+  const ids = [...pinned.values()].flat();
+  const methods = new Map<string, { kind: string; method: string }>();
+  if (ids.length > 0) {
+    const m = await c.query<{ id: string; kind: string; method: string }>("select id, kind, method from measurement where id = any($1::uuid[])", [ids]);
+    for (const r of m.rows) methods.set(r.id, { kind: r.kind, method: r.method });
+  }
+  const methodOf = (sectionId: string): string | null => {
+    const rows = (pinned.get(sectionId) ?? []).map((id) => methods.get(id)).filter((r) => r !== undefined);
+    return rows.find((r) => r.kind === "roof_area")?.method ?? (rows.some((r) => r.kind === "plan_area") ? "footprint" : null);
+  };
   return {
     versionNumber: v.number,
     acceptedAt: iso(v.accepted_at),
@@ -301,6 +316,7 @@ async function lockedView(c: pg.PoolClient, projectId: string, amounts: boolean)
       scope: s.scope.kind === "excluded" ? ("out" as const) : ("in" as const),
       pitch: pitchKnown(s.pitch),
       squares: maybeView(s.area.squares, formatSquares),
+      method: methodOf(s.id),
       ...(amounts
         ? { customerPrice: s.customer === null ? unknown("not priced: excluded from the scope") : { cash: money(s.customer.cash.total), insurance: money(s.customer.insurance.total) } }
         : {}),

@@ -12,6 +12,7 @@ import { createElement, isValidElement, type ReactNode } from "react";
 
 import type { Viewer } from "../../lib/viewer";
 import type { Bag } from "../../ui/runtime";
+import { SampleLabel } from "../../kit/SampleLabel";
 import { leadTarget, parcelSite, type PageHere } from "../shared/building-drawer";
 import type { DrawerBody, DrawerPermit, MapsActions, MapsData, MapsLoad, MapsProperty, MapsState, PipelineRowLite, StormDayRow, StormReportRow, WatchedRing } from "./types";
 
@@ -322,7 +323,7 @@ export function mapsValues(viewer: Viewer, data: MapsData, state: MapsState, act
 
   const pgP: Bag = drawerOpen
     ? {
-      id: first?.jobNumber ?? "",
+      id: first?.sample === true || (drawer?.properties ?? []).some((p) => p.sample === true) ? createElement("span", null, createElement(SampleLabel), " ", first?.jobNumber ?? "") : first?.jobNumber ?? "",
       addr: row ? addressOf(row) : firstProp?.addressLine?.trim() || (drawer?.parcel?.address ?? "").trim() || "Address unknown",
       draft: isDraft(row),
       stepName: stepName(jobRow?.step),

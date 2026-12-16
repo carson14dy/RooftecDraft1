@@ -156,7 +156,7 @@ function loaded(i: CloseoutInput, head: Exclude<PageData["head"], string>, cl: P
   const retired = head.status === "retired";
   const today = i.now ? todayIn(i.now, zone) : null;
   const frame = frameValues({
-    jobId, jobNumber: head.jobNumber, address,
+    sample: head.sample === true, jobId, jobNumber: head.jobNumber, address,
     sub: [head.jobNumber, wordOf(head.work_type), o?.funding ? `Funding: ${o.funding}` : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: o ? (retired ? "lost-dead" : o.step.id) : "", label: o ? (retired ? "Lost & Dead" : o.step.label) : "" },
     accountable: o?.step.accountable?.name ?? null, next: o?.step.due?.text ?? null, due: o?.step.due?.on ?? null, today,
@@ -203,7 +203,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
   const openPunch = c.punch.filter((p) => p.status === "open");
   const missingStages = STAGE_ORDER.filter((s) => c.stages.missing.includes(s));
   const presentStages = STAGE_ORDER.filter((s) => c.stages.present.includes(s));
-  const physWhy = openPunch.length ? (openPunch.length === 1 ? t("1 punch item is open.") : tp("{1} punch items are open.", openPunch.length)) : missingStages.length ? `${tp("{1} has no uploaded photo", stageWord(missingStages[0]!))}.` : "";
+  const physWhy = openPunch.length ? (openPunch.length === 1 ? t("1 punch item is open.") : tp("{1} punch items are open.", openPunch.length)) : missingStages.length ? tp("{1} has no uploaded photo.", stageWord(missingStages[0]!)) : "";
   const labor = c.laborWarranty.years !== null;
   const paid = c.flags.paid.known ? c.flags.paid.value : null;
   const reasons = c.closeAllowed.ok ? [] : c.closeAllowed.reasons;
@@ -262,7 +262,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     {
       name: t("Stage photos"), done: !missingStages.length, word: !missingStages.length ? t("Done") : t("Missing"), pill: !missingStages.length ? PILL_OK : PILL_OPEN, icon: !missingStages.length ? "kitg-tick" : "kitg-stop",
       icls: "pg-ic" + (!missingStages.length ? " is-ok" : " is-miss"), ev: tp("{1} of 4 stages have uploaded photos", presentStages.length), href: photosHref, evLink: !missingStages.length, evText: false,
-      why: missingStages.length ? `${tp("{1} has no uploaded photo", stageWord(missingStages[0]!))}.` : "", who: "", canMark: false, mark: noop, canWalk: false, walk: noop,
+      why: missingStages.length ? tp("{1} has no uploaded photo.", stageWord(missingStages[0]!)) : "", who: "", canMark: false, mark: noop, canWalk: false, walk: noop,
     },
     {
       name: t("Punch list"), done: !openPunch.length, word: !openPunch.length ? t("Done") : t("Missing"), pill: !openPunch.length ? PILL_OK : PILL_OPEN, icon: !openPunch.length ? "kitg-tick" : "kitg-stop",
@@ -407,7 +407,7 @@ function ready(i: CloseoutInput, head: Head, c: CloseoutBody, o: Over, zone: str
     pgCloseOn: owner && !closed, pgCloseOff: closeWhys.length > 0, pgCloseAny: closeWhys.length > 0, pgCloseWhy: closeWhys, pgComm: comm, pgPermitLine: permitLine,
     pgCloseGo: () => { if (!closeWhys.length && !closed) act.open("close"); },
     pgClosedLine: closed ? tp("Closed {1} by {2}. A follow-up task was written for the person who follows up.", dayOf(c.records.closed!.at), c.records.closed!.name ?? t("unknown")) : "",
-    pgFu: t("the follow-up person"), pgFuDue: t("due day unknown"), pgCloseNote: t("Closing moves this job to Paid and adds a follow-up task 30 days out."),
+    pgFu: c.followUpName ?? t("the follow-up person"), pgFuDue: t("due day unknown"), pgCloseNote: t("Closing moves this job to Paid and adds a follow-up task 30 days out."),
     pgChecks: checks, pgCkCount: tp("{1} of 6 lines done", checks.filter((x) => x.done).length),
     pgStages, pgCamOn: false, pgPunch, pgPunchAdd: () => (writes ? act.open("punch") : act.notice(t("The Owner, an Admin or the General contractor adds punch items."))),
     pgDocsOn: owner || gc, pgDocsDeny: pm || sales, // The rows (and so their links) are built only for a role the Index rule lets open them.

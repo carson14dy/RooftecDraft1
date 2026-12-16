@@ -18,6 +18,7 @@ import { acceptProposal, decideProposal } from "./proposal";
 import type { KeyBook } from "../materials/actions";
 import { handedTo, type FollowStep, handOffQueued, moveDelivery, type Outcome, planAsk, planSheet, resumable, runFollowStep, runResume, runSend, runSheet, type PaperSend, SEND_CHANNEL, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND, zonedToIso } from "./save";
 import { t, tp } from "./words";
+import { isSampleHead, SAMPLE_NO_SEND } from "../../../lib/sample-send";
 
 // The kit sheet of the work day (P-68) is the shell's generated block (app/ui/generated/_shell/Sheets.tsx). It also holds the design's sample text for
 // other sheets, so it loads on demand, when the work-day sheet opens, and not with the route (client-bundle.test.ts reads static imports only).
@@ -49,10 +50,12 @@ const ReasonSheet = lazy(() =>
 /** The heading each sheet puts focus on when it opens. */
 const FOCUS: Record<string, string> = { ret: "kit-sheet-k-h", sch: "pg-61-h", pay: "pg-62-h", inv: "pg-65-h", cred: "pg-66-h", hand: "pg-67-h", fol: "pg-63-h", ref: "pg-64-h", wd: "kit-sheet-s-h" };
 
-export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
+export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag; toast?: { show: (text: string, undo?: (() => void) | null) => void }; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const online = useOnline();
   const { data, reload } = usePaymentsData(jobId, role);
+  const dataRef = useRef(data);
+  dataRef.current = data;
   // The clock is read only after mount, so the server's render and the first client render match.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -89,7 +92,8 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
   const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean> } | null>(null);
   // Who this page handed since the deliveries were last read (until the new read replaces that one): a second click cannot hand the paper to the same person before the read catches up.
   const justHanded = useRef<{ at: unknown; ids: Set<string> } | null>(null);
-  const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
+  // The office popup manager's toast (app/routes/project-*.tsx passes it beside the frame bag, from useOffice()).
+  const toastOf = toast;
   const toastRef = useRef(toastOf);
   toastRef.current = toastOf;
   const say = useCallback((text: string) => toastRef.current?.show(text, null), []);
@@ -163,6 +167,7 @@ export function Payments({ office, jobId, role, timeZone }: { office: Bag; jobId
         void runSheet((...x) => fetch(...x), plan).then(finish);
       },
       send: (documentId, channel) => {
+        if (isSampleHead(dataRef.current.head)) return say(SAMPLE_NO_SEND);
         // The links of an earlier send stay until the person dismisses them (or the job changes): asking for another does not take them away.
         setAsk({ doc: documentId, channel, day: "", err: "", again: {} });
       },

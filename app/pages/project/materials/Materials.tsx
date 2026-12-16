@@ -36,7 +36,7 @@ const KitSheets = lazy(() =>
 /** The heading each sheet puts focus on when it opens. */
 const FOCUS: Record<string, string> = { line: "pg-line-h", act: "pg-act-h", place: "pg-71-h", conf: "pg-conf-h", sup: "pg-sup2-h", rec: "kit-sheet-s-h", supadd: "kit-sheet-s-h", move: "kit-sheet-s-h", rcpt: "pg-rcpt-h", cost: "pg-cost-h" };
 
-export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobId: string; role: MemberRole; timeZone?: string }) {
+export function Materials({ office, toast, jobId, role, timeZone }: { office: Bag; toast?: { show: (text: string, undo?: (() => void) | null) => void }; jobId: string; role: MemberRole; timeZone?: string }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const asked = params.get("tab");
@@ -54,7 +54,8 @@ export function Materials({ office, jobId, role, timeZone }: { office: Bag; jobI
   useEffect(() => setHost(document.body), []);
   const [ui, setUi] = useState<UiState>(NO_UI);
   // What a write said goes to the shell's toast (the office layout hands its popup manager through the Outlet context, with the frame bag).
-  const toastOf = (office as unknown as { m?: { toast?: { show: (text: string, undo?: (() => void) | null) => void } } }).m?.toast;
+  // The office popup manager's toast (app/routes/project-*.tsx passes it beside the frame bag, from useOffice()).
+  const toastOf = toast;
   const toastRef = useRef(toastOf);
   toastRef.current = toastOf;
   const say = useCallback((text: string) => toastRef.current?.show(text, null), []);

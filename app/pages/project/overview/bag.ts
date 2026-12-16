@@ -50,7 +50,8 @@ export interface Actions {
   pickFile: (f: File | null) => void;
   saveFile: () => void;
   attachModel: (f: File | null) => void;
-  addPhotos: (files: File[]) => void;
+  /** Saves the chosen photos on this device under `stage` and uploads them (the crew phone's path: app/lib/photo-capture.ts, app/lib/uploader.ts). */
+  addPhotos: (files: File[], stage: string) => void;
   viewPhoto: (id: string) => void;
   openModel: () => void;
   retry: () => void;
@@ -206,7 +207,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
   // ---- the frame
   const squaresMeasured = o.sections.filter((s) => s.measured && s.squares !== null).reduce((n, s) => n + Number(s.squares), 0);
   const frame = frameValues({
-    jobId, jobNumber, address,
+    sample: head.sample === true, jobId, jobNumber, address,
     sub: [jobNumber, wordOf(head.work_type), o.funding ? `Funding: ${o.funding}` : "", o.sections.some((s) => s.measured) ? tp("{1} squares measured", squaresMeasured.toFixed(2)) : "", head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: retired ? "lost-dead" : o.step.id, label: retired ? "Lost & Dead" : o.step.label },
     accountable: o.step.accountable?.name ?? null,
@@ -240,7 +241,7 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     return {
       id: r.id, word: r.word, block: r.block, pre: cap(r.text), post: "", chip: false, p: null, hasP: !!r.who, noP: !r.who, init: r.who ? initialsOf(roleWord(r.who)) : "", av: PLAIN_AVATAR, who: r.who ? roleWord(r.who) : "",
       cls: "pg-rail-r" + (r.block ? " is-block" : ""), wcls: "pg-rw" + (r.block ? " is-block" : ""), link: tabKey !== "overview" && mayOpen(tabKey), read: false, readLabel: "",
-      chipBtn: false, chipTxt: false, whoLine: r.who ? `, for ${roleWord(r.who)}` : ", no one needs to act", href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
+      chipBtn: false, chipTxt: false, whoLine: r.who ? tp(", for {1}", roleWord(r.who)) : t(", no one needs to act"), href: mayOpen(tabKey) ? tabHref(tabKey) : "", act: OPEN[tabKey] ?? "", may: true,
     };
   });
   const blocking = o.railCount;
@@ -304,8 +305,10 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
 
   // ---- photos tab: full on a job assigned to the General contractor and for the office roles, read only on any other job for him
   const gcFull = !gc || i.data.assignedToMe === true;
-  // Add photos is not offered: the page does not upload photos (Overview.tsx addPhotos), so it says so and draws no control.
-  const canAddPh = false;
+  // Add photos (Carson, 2026-12-14: blocked features are finished with the recommended choice; this revises A28's "not wired" reading). It is drawn
+  // only where the server takes a photo (photo.upload, server/authorize.ts): the Owner/Admin on any job, the General contractor on a job assigned to
+  // him (server/photos.ts assertGcScope). The Project manager and Sales hold no photo.upload, so they get no control.
+  const canAddPh = !retired && (role === "owner_admin" || (gc && i.data.assignedToMe === true));
   const stagesShown = ui.stage === "all" || STAGES.includes(ui.stage) ? ui.stage : "all";
   const mkTile = (p: OverviewBody["photos"][number]) => {
     const phone = p.state !== "synced" && p.state !== "uploaded";
@@ -363,12 +366,13 @@ function loaded(i: OverviewInput, head: Exclude<OverviewData["head"], string>, o
     pgFileKind: (e: { target?: { value?: string } }) => act.patch({ fileForm: { ...ff, kind: e?.target?.value ?? "Permit" } }),
     pgFileKinds: ["Permit", "Insurance", ...(o.canAddSupplierFile ? ["Supplier"] : []), "Other"].map((v) => ({ v })), pgFileOpens: OPENS[ff.kind] ?? "",
     pgFileNote: (e: { target?: { value?: string } }) => act.patch({ fileForm: { ...ff, note: e?.target?.value ?? "" } }), pgFileOff: i.offline, pgFileSave: act.saveFile,
-    pgPhCanAdd: canAddPh, pgPhOffline: false, pgPhRO: true,
-    pgPhROText: gcFull ? t("Photos are added from the crew phone for now. This page does not upload photos yet.") : t("Read only: this job is not assigned to you."),
+    pgPhCanAdd: canAddPh, pgPhOffline: canAddPh && i.offline, pgPhRO: !canAddPh,
+    pgPhROText: gcFull ? t("Read only: this role does not add photos. They come from the crew phone.") : t("Read only: this job is not assigned to you."),
     pgPhAsk: () => act.patch({ phAsk: true }), pgPhAskOn: ui.phAsk && canAddPh,
     pgPhAskText: stagesShown === "all" ? tp("Choose one or more photos. They go into {1}; pick a stage above to file them elsewhere.", stageWord(addStage)) : tp("Choose one or more photos. They go into {1}.", stageWord(addStage)),
     pgPhAdd: (e: { target?: { files?: FileList | null; value?: string } }) => {
-      act.addPhotos(Array.from(e?.target?.files ?? []));
+      // Offline nothing is saved (the page says so); the files are not taken.
+      if (!i.offline) act.addPhotos(Array.from(e?.target?.files ?? []), addStage);
       if (e?.target) e.target.value = "";
     },
     pgPhSum: phSum,

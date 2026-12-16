@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { useViewer } from "../lib/viewer";
+import { SJ } from "../paper/sample-job-live";
 import { LK } from "../paper/sign-in-locks-live";
 import { TF } from "../paper/two-factor-live";
 import { SettingsPage } from "../pages/settings/SettingsPage";
@@ -29,6 +30,9 @@ export default function SettingsRoute() {
           </p>
           <p data-testid="settings-sign-in-locks" style={{ margin: "16px 24px" }}>
             <Link to="/account/sign-in-locks">{LK.settingsLink}</Link>
+          </p>
+          <p data-testid="settings-sample-job" style={{ margin: "16px 24px" }}>
+            <Link to="/account/practice-job">{SJ.settingsLink}</Link>
           </p>
         </>
       ) : null}

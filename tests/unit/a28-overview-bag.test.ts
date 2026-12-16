@@ -53,6 +53,7 @@ const overview = (over: Partial<OverviewBody> = {}): OverviewBody => ({
   canAddSupplierFile: true,
   canOpenPhotos: true,
   canListPhotos: true,
+  sample: false,
   ...over,
 });
 /** GET /api/me/access, as the server answers it today for the tab areas: only Payments reads "none" for every role but the Owner/Admin. */
@@ -208,11 +209,12 @@ describe("the frame's tabs are the pinned design's, for every role (A28 done gat
 });
 
 describe("the Photos tab", () => {
-  it("draws no Add photos control (the page uploads nothing), and says so, or that the job is not the General contractor's", () => {
-    for (const role of ["owner_admin", "project_manager", "estimator"] as const) {
-      expect(bag({ role, tab: "photos" })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Photos are added from the crew phone for now. This page does not upload photos yet." });
+  it("draws Add photos for the Owner/Admin and for a General contractor on his assigned job only; the others read, and are told so (2026-12-15: revises A28's no-control reading)", () => {
+    expect(bag({ role: "owner_admin", tab: "photos" })).toMatchObject({ pgPhCanAdd: true, pgPhRO: false });
+    for (const role of ["project_manager", "estimator"] as const) {
+      expect(bag({ role, tab: "photos" })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Read only: this role does not add photos. They come from the crew phone." });
     }
-    expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: true }) })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: expect.stringContaining("crew phone") });
+    expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: true }) })).toMatchObject({ pgPhCanAdd: true, pgPhRO: false });
     for (const assigned of [false, null]) {
       expect(bag({ role: "general_contractor", tab: "photos", data: data({ assignedToMe: assigned }) })).toMatchObject({ pgPhCanAdd: false, pgPhRO: true, pgPhROText: "Read only: this job is not assigned to you." });
     }
@@ -320,6 +322,55 @@ describe("the page in Español", () => {
     for (const typed of ["700 Dash Test Ave", "Wren Tester", "Call about the gutters", "Main roof, 14.60 sq at 6/12", "P-1001"]) expect(shown, typed).toContain(typed);
     expect(shown).toContain(es["app.nothing-is-blocking-the-next-step"]);
     expect(shown).not.toContain("Nothing is blocking the next step.");
+  });
+});
+
+describe("the Overview's activity, summary and server lines in Español", () => {
+  const W = makeWords({ en, es }, rules);
+  const hist: HistoryRow[] = ["Document sent", "Payment document", "Payment", "Payment notice", "Installment", "Payment schedule", "Agreement", "Clock"].map((record, i) => ({ at: "2026-12-09T15:00:00.000Z", who: "Wren Tester", whoId: "u1", record, action: i === 6 ? ("changed" as const) : ("added" as const), kind: "Money" as const }));
+  const ov: Partial<OverviewBody> = {
+    rail: [{ id: "a", text: "Agreement executed", word: "Not ready", block: true, who: "estimator" }, { id: "b", text: "Crew assigned", word: "Not ready", block: true, who: "owner_admin" }, { id: "c", text: "Crew assigned", word: "Ready", block: false, who: null }],
+    clocks: { line: "Cancellation windows end Nov 18, 2026 and Nov 18, 2026. Hold released.", items: [] },
+    lien: { known: false, deadline: null, label: "no work day or material delivery recorded", basis: null },
+    file: [{ k: "Accepted version", v: "Quote v1, accepted Dec 15, 2026" }],
+  };
+  const shownIn = (language: "en" | "es", over: Partial<OverviewInput> = {}) => {
+    const v = bag({ data: data({ history: { history: hist, truncated: false } }, ov), ...over });
+    const doc = new FDoc(`<div data-sh-words>${renderToStaticMarkup(createElement(Fragment, null, Page(v), PageAfter(v)))}</div>`);
+    const gaps = walkWords(doc as unknown as Document, W, language);
+    return { shown: doc.texts(), gaps };
+  };
+  const es_ = es as Record<string, string>;
+
+  it("turns the activity lines, the who-line, the clock line, the lien reason and the accepted version", () => {
+    const { shown, gaps } = shownIn("es");
+    const lines = ["Documento enviado: agregado", "Documento de pago: agregado", "Pago: agregado", "Aviso de pago: agregado", "Cuota: agregado", "Calendario de pagos: agregado", "Contrato: cambiado", "Plazo: agregado"];
+    for (const l of lines) expect(shown, l).toContain(l);
+    expect(shown).toContain(", para Estimador");
+    expect(shown).toContain(", para Propietario/Administrador");
+    expect(shown).toContain(", nadie tiene que actuar");
+    expect(shown).toContain("Los plazos de cancelación terminan el nov 18, 2026 y el nov 18, 2026. Retención liberada.");
+    expect(shown).toContain("no hay día de trabajo ni entrega de materiales registrados");
+    expect(shown).toContain("Versión aceptada");
+    expect(shown).toContain("Cotización v1, aceptada el dic 15, 2026");
+    expect(shown).toContain(es_["app.physical-work"]);
+    expect(shown.filter((x) => /\b(added|changed)$|for Estimator|no one needs|Cancellation windows|Accepted version/.test(x))).toEqual([]);
+    expect(gaps.filter((g) => /\b(Physical work$|Paperwork$|Balance$|added$|changed$|, for )/.test(g))).toEqual([]);
+  });
+
+  it("turns the server's other clock lines and leaves English exactly as drawn", () => {
+    for (const [line, want] of [["Cancellation windows end Nov 18, 2026. Order hold in place.", "Los plazos de cancelación terminan el nov 18, 2026. Retención del pedido vigente."], ["Cancellation windows: unknown. Hold released.", "Plazos de cancelación: desconocidos. Retención liberada."]] as const) {
+      const v = bag({ data: data({}, { clocks: { line, items: [] } }) });
+      const doc = new FDoc(`<div data-sh-words>${renderToStaticMarkup(createElement(Fragment, null, Page(v), PageAfter(v)))}</div>`);
+      walkWords(doc as unknown as Document, W, "es");
+      expect(doc.texts()).toContain(want);
+    }
+    const v = bag({ data: data({ history: { history: hist, truncated: false } }, ov) });
+    const doc = new FDoc(`<div data-sh-words>${renderToStaticMarkup(createElement(Fragment, null, Page(v), PageAfter(v)))}</div>`);
+    const before = doc.texts().join("|");
+    walkWords(doc as unknown as Document, W, "en");
+    expect(doc.texts().join("|")).toBe(before);
+    expect(before).toContain("Document sent added");
   });
 });
 

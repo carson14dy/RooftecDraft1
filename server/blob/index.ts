@@ -96,6 +96,12 @@ export function localDiskStore(root: string): BlobStore {
     read(key) {
       return createReadStream(keyPath(key));
     },
+    async delete(key) {
+      const file = keyPath(key);
+      if (!(await stat(file).catch(() => null))?.isFile()) return false;
+      await rm(file, { force: true });
+      return true;
+    },
     async readHead(key, bytes) {
       const handle = await open(keyPath(key), "r");
       try {

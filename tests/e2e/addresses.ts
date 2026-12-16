@@ -30,6 +30,7 @@ export const SPECS = [
   "a36b-change-orders",
   "a36b-hidden-apply",
   "a37-closeout",
+  "sample-walk-back",
   "a4-office-links",
   "a41-maps",
   "a42-canvass",
@@ -78,6 +79,8 @@ export const SPECS = [
   "a60d-area-sources",
   "a60e-area-storms",
   "owner9-sign-in-lockout",
+  "sample-walk-front",
+  "sample2-missoula-job",
 ] as const;
 
 export type Spec = (typeof SPECS)[number];

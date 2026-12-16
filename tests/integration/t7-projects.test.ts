@@ -143,8 +143,11 @@ describe.skipIf(!hasDatabase)("T7: idempotent lead and Project creation", () => 
     });
 
     it("needs an accountable member, a next action and a due date (A18)", async () => {
-      expect((await w.request(w.ownerA, "POST", "/api/projects", lead({ nextAction: "" }))).status).toBe(400);
-      expect((await w.request(w.ownerA, "POST", "/api/projects", lead({ nextActionDue: undefined }))).status).toBe(400);
+      // Gates 3: a missing next action or due date is a warning to acknowledge (409 with the warning, nothing written), not a refusal.
+      for (const over of [{ nextAction: "" }, { nextActionDue: undefined }]) {
+        const asked = await w.request(w.ownerA, "POST", "/api/projects", lead(over));
+        expect([asked.status, asked.body.error, asked.body.warnings[0].key]).toEqual([409, "acknowledge_required", "project.open_without_next_action"]);
+      }
       expect((await w.request(w.ownerA, "POST", "/api/projects", lead({ accountableUserId: w.ownerB.userId }))).status).toBe(400);
     });
 
@@ -190,10 +193,12 @@ describe.skipIf(!hasDatabase)("T7: idempotent lead and Project creation", () => 
 
     it("marks a lead dead only with a reason, and restores it with one (A18/S13)", async () => {
       let p = (await w.request(w.ownerA, "GET", `/api/projects/${id}`)).body;
-      expect((await w.request(w.ownerA, "POST", `/api/projects/${id}/lead-class`, { leadClass: "dead", revision: p.revision })).status).toBe(400);
+      const asked = await w.request(w.ownerA, "POST", `/api/projects/${id}/lead-class`, { leadClass: "dead", revision: p.revision });
+      expect([asked.status, asked.body.warnings[0].key]).toEqual([409, "project.lead_class_without_reason"]); // Gates 3: a warning, not a refusal
+      expect((await w.request(w.ownerA, "GET", `/api/projects/${id}`)).body.lead_class).toBe("unverified");
       const dead = await w.request(w.ownerA, "POST", `/api/projects/${id}/lead-class`, { leadClass: "dead", reason: "Insurance denied the claim", revision: p.revision });
       expect(dead.body.lead_class).toBe("dead");
-      expect((await w.request(w.ownerA, "POST", `/api/projects/${id}/lead-class`, { leadClass: "active", revision: dead.body.revision })).status).toBe(400);
+      expect((await w.request(w.ownerA, "POST", `/api/projects/${id}/lead-class`, { leadClass: "active", revision: dead.body.revision })).status).toBe(409);
       const back = await w.request(w.ownerA, "POST", `/api/projects/${id}/lead-class`, { leadClass: "active", reason: "Paying cash instead", revision: dead.body.revision });
       expect(back.body.lead_class).toBe("active");
       const audit = await w.pool.query("select after->>'lead_class' as c from audit_event where record_id = $1 and table_name = 'project' order by id", [id]);

@@ -69,13 +69,31 @@ describe.skipIf(!hasDatabase)("A19: inquiries", () => {
     expect(cols.rows.filter((c) => /price|amount|total|cost/.test(c.column_name))).toEqual([]);
   });
 
-  it("dismissing needs a reason and removes the inquiry from the list; a dismissed one cannot be filed", async () => {
+  it("dismissing needs a reason and removes the inquiry from the list; a dismissed one is filed or dismissed again only after Acknowledge", async () => {
     const id = await make("website_form", "4 Nope Ct");
     expect((await w.request(w.ownerA, "POST", `/api/inquiries/${id}/dismiss`, {})).status).toBe(400);
     expect((await w.request(w.ownerA, "POST", `/api/inquiries/${id}/dismiss`, { reason: "Spam" })).status).toBe(200);
     expect((await w.request(w.ownerA, "GET", "/api/inquiries")).body.some((x: { id: string }) => x.id === id)).toBe(false);
-    expect((await file(id)).status).toBe(409);
-    expect((await w.request(w.ownerA, "POST", `/api/inquiries/${id}/dismiss`, { reason: "again" })).status).toBe(409);
+    // Dismissing again warns, writes nothing, and replaces the dismissal after Acknowledge.
+    const again = await w.request(w.ownerA, "POST", `/api/inquiries/${id}/dismiss`, { reason: "again" });
+    expect([again.status, again.body.error, again.body.warnings[0].key]).toEqual([409, "acknowledge_required", "inquiry.already_dismissed"]);
+    expect((await w.pool.query("select dismissed_reason from inquiry where id = $1", [id])).rows[0].dismissed_reason).toBe("Spam");
+    const again2 = await w.request(w.ownerA, "POST", `/api/inquiries/${id}/dismiss`, { reason: "again", acknowledge: [again.body.warnings[0].fingerprint] });
+    expect(again2.status, JSON.stringify(again2.body)).toBe(200);
+    expect((await w.pool.query("select dismissed_reason from inquiry where id = $1", [id])).rows[0].dismissed_reason).toBe("again");
+    // Filing warns and writes nothing; after Acknowledge the dismissal is cleared and the inquiry is filed in one step.
+    const refused = await file(id);
+    expect([refused.status, refused.body.error, refused.body.warnings[0].key]).toEqual([409, "acknowledge_required", "inquiry.dismissed"]);
+    expect((await w.pool.query("select filed_project_id, dismissed_at from inquiry where id = $1", [id])).rows[0].filed_project_id).toBeNull();
+    const filed = await w.request(w.ownerA, "POST", `/api/inquiries/${id}/file`, { ...body, acknowledge: [refused.body.warnings[0].fingerprint] });
+    expect(filed.status, JSON.stringify(filed.body)).toBeLessThan(300);
+    const row = (await w.pool.query("select filed_project_id, dismissed_at from inquiry where id = $1", [id])).rows[0];
+    expect(row.filed_project_id).not.toBeNull();
+    expect(row.dismissed_at).toBeNull();
+    const acks = await w.pool.query("select warning_key from warning_ack where subject_table = 'inquiry' and subject_id = $1 order by warning_key", [id]);
+    expect(acks.rows.map((r) => r.warning_key)).toEqual(["inquiry.already_dismissed", "inquiry.dismissed"]);
+    // A filed inquiry cannot also be dismissed (the database keeps the two apart): that refusal stays.
+    expect((await w.request(w.ownerA, "POST", `/api/inquiries/${id}/dismiss`, { reason: "late" })).status).toBe(409);
   });
 
   it("an unusable stored time zone leaves the wait null, not a 500", async () => {

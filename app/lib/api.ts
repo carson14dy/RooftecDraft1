@@ -4,10 +4,13 @@ import { SAMPLE_NO_SEND } from "./sample-send";
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  /** The whole JSON body of the answer, for the fields beside error and message (a 409's `warnings`). */
+  readonly body: Record<string, unknown> | null;
+  constructor(status: number, code: string, message: string, body: Record<string, unknown> | null = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -29,7 +32,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   }
   if (!res.ok) {
     const code = data?.error ?? data?.code ?? "error";
-    throw new ApiError(res.status, code, res.status === 409 && code === "sample_no_send" ? SAMPLE_NO_SEND : data?.message ?? `Request failed (${res.status}).`);
+    throw new ApiError(res.status, code, res.status === 409 && code === "sample_no_send" ? SAMPLE_NO_SEND : data?.message ?? `Request failed (${res.status}).`, data && typeof data === "object" ? data : null);
   }
   return data as T;
 }

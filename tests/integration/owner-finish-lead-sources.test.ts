@@ -198,10 +198,11 @@ describe.skipIf(!hasDatabase)("Owner finish: lead sources", () => {
       const e = await entry(homeShow);
       expect((await patch(homeShow, { retired: true, revision: e.revision })).status).toBe(200);
       const refused = await make(homeShow);
-      expect([refused.status, refused.body.message]).toEqual([400, "That lead source is retired. Pick one that is in use."]);
+      // Gates 3: a retired source is a warning to acknowledge (409, nothing written), not a refusal.
+      expect([refused.status, refused.body.error, refused.body.warnings[0].key]).toEqual([409, "acknowledge_required", "project.lead_source_retired"]);
       const ys = await entry("yard_sign");
       expect((await patch("yard_sign", { retired: true, revision: ys.revision })).status).toBe(200);
-      expect((await make("yard_sign")).status).toBe(400);
+      expect((await make("yard_sign")).status).toBe(409);
       const read = await w.request(w.ownerA, "GET", `/api/projects/${projectId}`);
       expect(read.body.project ?? read.body).toMatchObject({ leadSourceLabel: "Home and garden show" });
       expect((await entry(homeShow)).projects).toBe(1);

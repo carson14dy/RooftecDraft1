@@ -110,3 +110,83 @@ describe("change order document", () => {
     expect(changeOrderUnprintable(bad)).toContain('"中" (U+4E2D)');
   });
 });
+
+describe("change order document: acknowledged problems (Carson, 2026-12-16)", () => {
+  const ALL = { acknowledged: ["required_fields", "total_unknown"] as const };
+  const buildAck = (over: Record<string, unknown>, opts: Parameters<typeof buildChangeOrder>[1] = ALL) =>
+    buildChangeOrder(input(over) as unknown as Parameters<typeof buildChangeOrder>[0], opts);
+  const noName = { ...S49, legalName: null };
+
+  it("without an acknowledgement each problem still stops the build", () => {
+    expect(code(() => build({ s49: noName }))).toBe("required_fields");
+    expect(code(() => build({ s49: { ...S49, address: e("  ") } }))).toBe("required_fields");
+    expect(code(() => build({ lines: [{ text: e("Decking"), cents: e(100000n) }] }))).toBe("lines_mismatch");
+    expect(() => build({ customer: null })).toThrow();
+    expect(() => build({ totals: { old: null, next: 1120000n } })).toThrow(RangeError);
+    expect(() => build({ totals: { old: 1000000n, next: null } })).toThrow(RangeError);
+    // Another code acknowledged does not open this one.
+    expect(code(() => buildAck({ s49: noName }, { acknowledged: ["total_unknown"] }))).toBe("required_fields");
+    expect(() => buildAck({ totals: { old: null, next: 1120000n } }, { acknowledged: ["required_fields"] })).toThrow(RangeError);
+  });
+
+  it("a fully known input is byte-identical with or without the acknowledgements", () => {
+    const plain = build();
+    const acked = buildAck({});
+    expect(changeOrderToCanonical(acked)).toBe(changeOrderToCanonical(plain));
+    expect(changeOrderLines(acked)).toEqual(changeOrderLines(plain));
+    expect(Object.keys(acked)).toEqual(Object.keys(plain));
+  });
+
+  it("required_fields: missing S49 values, customer and property print not set", () => {
+    const doc = buildAck({ s49: { ...noName, address: null }, customer: null, property: null }, { acknowledged: ["required_fields"] });
+    const t = printed(doc);
+    expect(t).toContain("Contractor: legal name not set");
+    expect(t).toContain("Address: not set");
+    expect(t).toContain("Customer: not set");
+    expect(t).toContain("Property: not set");
+    expect(changeOrderFromCanonical(changeOrderToCanonical(doc))).toEqual(doc);
+  });
+
+  it("required_fields: a blank customer or property prints not set too, and still stops without the acknowledgement", () => {
+    expect(() => build({ customer: e("  ") })).toThrow(RangeError);
+    const t = printed(buildAck({ customer: e("  "), property: e("") }, { acknowledged: ["required_fields"] }));
+    expect(t).toContain("Customer: not set");
+    expect(t).toContain("Property: not set");
+  });
+
+  it("total_unknown: an unknown total prints not set, never $0.00, and round-trips", () => {
+    const opts = { acknowledged: ["total_unknown"] } as const;
+    const a = buildAck({ totals: { old: null, next: 1120000n } }, opts);
+    expect(a.totals).toEqual({ old: null, change: null, next: 1120000n });
+    const ta = printed(a);
+    expect(ta).toContain("Old contract: not set");
+    expect(ta).toContain("This change: not set");
+    expect(ta).toContain("New contract total: $11,200.00");
+    expect(ta).not.toContain("$0.00");
+    const b = buildAck({ totals: { old: null, next: null } }, opts);
+    expect(b.totals).toEqual({ old: null, change: null, next: null });
+    expect(printed(b)).toContain("New contract total: not set");
+    const c = buildAck({ totals: { old: 1000000n, next: null }, lines: [] }, opts);
+    expect(c.totals.change).toBeNull();
+    for (const doc of [a, b, c]) {
+      const text = changeOrderToCanonical(doc);
+      expect(changeOrderFromCanonical(text)).toEqual(doc);
+      expect(changeOrderFromCanonical(text)).not.toBe(doc);
+    }
+    // A known total of zero is still refused, acknowledged or not.
+    expect(() => buildAck({ totals: { old: 0n, next: null } }, opts)).toThrow(RangeError);
+    // The decoder refuses a change that is known beside an unknown total.
+    const text = changeOrderToCanonical(a);
+    expect(() => changeOrderFromCanonical(text.replace('"change":null', '"change":{"$n":"120000"}'))).toThrow(/unknown exactly when/);
+  });
+
+  it("lines_mismatch stays a stop even with every acknowledgement (the stored document must decode)", () => {
+    expect(code(() => buildAck({ lines: [{ text: e("Decking"), cents: e(100000n) }] }))).toBe("lines_mismatch");
+  });
+
+  it("internal figures and unprintable text are not acknowledgeable", () => {
+    expect(() => buildAck({ reason: e("") })).toThrow(RangeError);
+    expect(() => buildAck({ reason: e("Pat 中") })).toThrow(RangeError);
+    expect(() => buildAck({ reason: inferred("margin 30%", "synthetic", AT) })).toThrow();
+  });
+});

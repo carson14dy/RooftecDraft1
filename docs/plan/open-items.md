@@ -763,3 +763,17 @@ Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers st
 5. **Apply on a change order (D113.10)** turns on behind the warning: the 2026-12-16 quotes are the dated decision D113.10 waited for. Every change order was a practice copy until now.
 6. **Kept as stops (truly impossible), each naming what to add:** no stored document, no schedule, no customer, nothing due, a character the PDF font cannot draw, a link with no end day, an unsafe recipient address, a change order with no executed agreement, paying out an unknown commission.
 7. **Boundaries.** Consent, opt-out and executed-copy stops in `server/deliveries.ts` and `server/review-request.ts` are legal gates (legal 1). Closeout documents are gates 3's.
+
+## Gates 3: nothing the Owner does is blocked (2026-12-16)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"
+Carson, 2026-12-16: "I want that for the entire rooftec app as well. Nothing for the owner should be blocked"
+Carson, 2026-12-16 (relayed by the coordinator): "Keep the exceptions" (sign-in security stays; signed or accepted versions are never overwritten, an edit makes a new version in one step; a truly impossible action warns with what to add).
+
+This lane converts every stop outside legal (lane legal 1) and documents and money (lane gates 2). The inventory, with file and line, is in [docs/tasks/gates3-owner-never-blocked.md](../tasks/gates3-owner-never-blocked.md). The choices below were made for Carson under "just do recommended"; he may change any of them.
+
+1. **View as stays a preview.** A write while viewing as another role would run under that role's permissions, so the warning instead offers "Leave the preview and do this": one step ends the preview and repeats the action as the Owner.
+2. **Delete for good keeps signed papers, payments and photos.** The warning lists every linked kind and count. With Acknowledge, the job's working records go and those three kinds stay, and the warning says so.
+    - Open for Carson: should delete for good remove signed papers, payments and photos too? It cannot be undone.
+3. **Owner-only mode still refuses adding companies and people** (`server/people.ts:179`; Owner-only mode, item 3 above). It is listed as a choice, not as sign-in security.
+4. **Derived quantities wait for a store decision.** A second roof-area total on one property (`would_double_count`) and material counts past what was ordered, substituted or delivered (`db/migrations/030_materials_costs.sql`) feed quantities and costs. Each converts only after it is decided what is stored and how totals read it.

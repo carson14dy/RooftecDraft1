@@ -68,7 +68,7 @@ export function registerReviewRequestRoutes(api: express.Router, route: Route): 
       "select id, contact_id from project_contact where project_id = $1 order by is_primary desc, created_at, id limit 1", [project.id])).rows[0];
     if (!pc) throw new HttpError(409, "no_customer", "The job has no customer to ask.");
     const point = (await c.query<{ consent_text: boolean | null }>(
-      "select consent_text from contact_point where id = $1 and contact_id = $2 and kind = 'phone'", [contactPointId, pc.contact_id])).rows[0];
+      "select consent_text from contact_point where id = $1 and contact_id = $2 and kind = 'phone' and normalized <> ''", [contactPointId, pc.contact_id])).rows[0];
     if (!point) throw new HttpError(400, "invalid", "contactPointId is not a phone number of the job's customer.", { field: "contactPointId" });
     const merged = await mergedStops(c, pc.id);
     // The hand-over path's own opt-out check (recheckFacts): this job's opt-out, or one on any job under this number or this customer's merge group.

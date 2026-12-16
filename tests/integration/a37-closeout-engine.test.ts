@@ -202,12 +202,20 @@ describe.skipIf(!hasDatabase)("A37: closing, the follow-up task, the review requ
     });
 
     it("closing writes one follow-up task for the seller, named in the answer with its due day, and a replay writes no second one", async () => {
+      // Sample 5: before the close, the read names that person to that person only (the review request's hand-over goes to the same one); the
+      // Owner, who is not the follow-up person here, gets no name (the read never names the seller: W52).
+      const before = await read(e.projectId, gabe);
+      expect(before.status, JSON.stringify(before.body)).toBe(200);
+      expect(typeof before.body.followUpName).toBe("string");
+      expect(before.body.followUpName.length).toBeGreaterThan(0);
+      expect((await read(e.projectId)).body.followUpName).toBeNull();
       const k = key("close");
       const closed = await complete(e.projectId, "closed", w.ownerA, k);
       expect(closed.status, JSON.stringify(closed.body)).toBe(201);
       const due = await plus30();
       expect(closed.body.followUp).toMatchObject({ due, assignee: { userId: gabe.userId } });
       expect(typeof closed.body.followUp.assignee.name).toBe("string");
+      expect(closed.body.followUp.assignee.name).toBe(before.body.followUpName);
       expect(closed.body.followUpReason).toBeUndefined();
       // A21's own read: the assignee lists the task (in their default list); another member does not.
       const mine = await w.request(gabe, "GET", "/api/tools/tasks");

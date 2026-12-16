@@ -131,10 +131,10 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
     requeueKeys.current = {};
   }, [jobId]);
 
-  /** The request with the fingerprints the person acknowledged (prepare, execute and the override take them; nothing else does). */
+  /** The request with the fingerprints the person acknowledged (prepare, a signature, execute and the override take them; nothing else does). */
   const carrying = useCallback((plan: Extract<Plan, { ok: true }>): Extract<Plan, { ok: true }> => {
     const prints = Object.keys(pressedRef.current);
-    return plan.request && prints.length && (plan.kind === "p50" || plan.kind === "p55" || plan.kind === "ovr") ? { ...plan, request: { ...plan.request, body: withAcknowledged(plan.request.body, prints) } } : plan;
+    return plan.request && prints.length && (plan.kind === "p50" || plan.kind === "p51" || plan.kind === "p55" || plan.kind === "ovr") ? { ...plan, request: { ...plan.request, body: withAcknowledged(plan.request.body, prints) } } : plan;
   }, []);
 
   const finish = useCallback(

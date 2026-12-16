@@ -106,12 +106,13 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       expect((await w.pool.query("select count(*)::int as n from signed_link where agreement_id = $1", [ag.id])).rows[0].n).toBe(0);
     });
 
-    it("a signed return cannot be recorded: the paper was never delivered (not_delivered)", async () => {
+    it("a signed return on a paper never delivered warns first (acknowledge_required, legal 1 part 3)", async () => {
       const p = await spanishJob();
       const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
       expect((await uploadReturn(w, ag.id)).status).toBe(201); // the file upload itself is open; recording the signature is what needs a delivery
       const sig = await recordSignature(w, ag, p.owner);
-      expect([sig.status, sig.body.error]).toEqual([409, "not_delivered"]);
+      expect([sig.status, sig.body.error]).toEqual([409, "acknowledge_required"]);
+      expect(sig.body.warnings[0].key).toBe("legal.signature.not_delivered");
     });
 
     it("the order gate stays closed: there is no executed agreement", async () => {

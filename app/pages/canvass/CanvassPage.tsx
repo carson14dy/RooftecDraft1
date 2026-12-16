@@ -77,6 +77,8 @@ export function CanvassPage() {
   const [note, setNote] = useState("");
   const [noteErr, setNoteErr] = useState("");
   const [dnk, setDnk] = useState<{ chosen: DnkReason | null; err: string }>({ chosen: null, err: "" });
+  // Gates 3 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): Do not knock with no reason is answered with a warning; the second press sends the acknowledgement.
+  const [dnkWarn, setDnkWarn] = useState<{ id: string; fingerprints: string[] } | null>(null);
   // A press while a write is out does nothing: the ref answers at once, before the state has drawn.
   const out = useRef(false);
   // The building whose sheet is open now, read by a write that finishes later (the person may have closed the sheet meanwhile).
@@ -251,7 +253,7 @@ export function CanvassPage() {
           }
         }, S("Door result saved."));
       },
-      openDnk: () => { setDnk({ chosen: null, err: "" }); m.open("P-100", typeof document !== "undefined" ? document.activeElement : null); },
+      openDnk: () => { setDnk({ chosen: null, err: "" }); setDnkWarn(null); m.open("P-100", typeof document !== "undefined" ? document.activeElement : null); },
       setNote: (t) => { setNote(t); setNoteErr(""); },
       saveNote: (t) => { void actions.addNote(buildingId, t); },
       noteError: setNoteErr,
@@ -274,8 +276,32 @@ export function CanvassPage() {
         ...dnkBag({
           buildingId, role: viewer.role, already: body?.status === "do_not_knock", reasons: body?.dnkReasons ?? [], chosen: dnk.chosen, err: dnk.err, busy: st.busy,
           label: String((drawerValues.kitBd as Bag).label ?? ""),
-          pick: (reason) => setDnk({ chosen: reason, err: "" }),
+          pick: (reason) => { setDnkWarn(null); setDnk({ chosen: reason, err: "" }); },
           fail: (message) => setDnk((d) => ({ ...d, err: message })),
+          noReason: {
+            warned: dnkWarn?.id === buildingId,
+            text: "",
+            // First press: the server's answer is the warning (409 acknowledge_required, nothing written); it is shown, and the next press resends with its fingerprints.
+            arm: () => {
+              let warned = false;
+              void run(async () => {
+                try {
+                  await writes.recordResult(buildingId, "do_not_knock");
+                  toast(S("Door result saved."));
+                } catch (e) {
+                  const list = acknowledgeRequired(e);
+                  if (!list) throw e;
+                  warned = true;
+                  setDnkWarn({ id: buildingId, fingerprints: list.filter((x) => !x.acknowledged).map((x) => x.fingerprint) });
+                  setDnk((d) => ({ ...d, err: `${(e as Error).message} Press Mark do not knock again to Acknowledge.` }));
+                }
+              }, undefined, (text) => toast(text)).then(() => { if (!warned) backToDrawerFor(buildingId); });
+            },
+            save: () => {
+              const fingerprints = dnkWarn?.id === buildingId ? dnkWarn.fingerprints : [];
+              void run(() => writes.recordResult(buildingId, "do_not_knock", undefined, fingerprints), S("Door result saved."), (text) => toast(text)).then((ok) => { if (ok) backToDrawerFor(buildingId); });
+            },
+          },
           save: (reason) => { void run(() => writes.recordResult(buildingId, "do_not_knock", reason), S("Door result saved."), (text) => toast(text)).then(() => backToDrawerFor(buildingId)); },
         }),
         shCloseBtn: backToDrawer, shScrim: backToDrawer,

@@ -33,6 +33,7 @@ import { registerChangeRequestRoutes } from "./change-requests";
 import { registerProductionRoutes } from "./production";
 import { registerSummaryRoutes } from "./project-summary";
 import { registerReadinessRoutes } from "./readiness";
+import { sampleVisible } from "./sample-scope";
 
 /**
  * Leads and Projects (T7). A lead is a stage-1 Project, and New lead and + Project are this one
@@ -323,10 +324,25 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
     // (migration 023), so a second tap, a retry or a second tab opens the first property instead of making another.
     const buildingId = p.buildingId === undefined || p.buildingId === null ? null : p.buildingId;
     if (buildingId !== null && !isUuid(buildingId)) throw new HttpError(400, "invalid", "buildingId must be a building id.");
+    let buildingSample = false;
     if (buildingId !== null) {
-      const known = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
+      const known = await c.query<{ sample: boolean }>(`select sample from building_index b where id = $1 and gone_at is null and ${sampleVisible("b")}`, [buildingId]);
       if (!known.rows[0]) throw new HttpError(400, "invalid", "That building is not in the building index.");
+      // A sample building (migration 311): what is made on it is a sample too, the contact included (the transaction is the request's).
+      buildingSample = known.rows[0].sample;
+      if (buildingSample) await c.query("select set_config('rooftec_sample.add', 'on', true)");
     }
+    // A sample building and a real property (or the reverse) never meet: neither is linked to the other, and nothing is made on the pair, so Remove never meets a real job.
+    const sameKind = async (id: string): Promise<void> => {
+      if (buildingId === null) return;
+      const propertySample = (await c.query<{ sample: boolean }>("select sample from property where id = $1", [id])).rows[0]?.sample === true;
+      if (propertySample === buildingSample) return;
+      throw new HttpError(
+        409,
+        buildingSample ? "sample_address_is_real" : "sample_address_is_sample",
+        buildingSample ? "This address already belongs to a real property, so the sample building cannot be used for it." : "This building is a real one; the sample address cannot be placed on it.",
+      );
+    };
     const byBuilding = async () =>
       buildingId === null
         ? null
@@ -355,6 +371,7 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
               $10, $11, $12, case when $12::text is null then null else now() end, $13, $14)`;
     if (linked) {
       // The building already has this company's property: open it, as the same address would.
+      await sameKind(linked.id);
       propertyId = linked.id;
       at = linked.lat === null || linked.lng === null ? null : { lat: linked.lat, lng: linked.lng };
       propertyReused = true;
@@ -370,6 +387,7 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
           [normalized, normalizedUnit],
         );
         propertyId = existing.rows[0]!.id;
+        await sameKind(propertyId);
         propertyReused = true;
         // The same address already has a property: link it to the building if it has none yet.
         if (buildingId !== null) await c.query("update property set building_id = $1 where id = $2 and building_id is null", [buildingId, propertyId]);
@@ -380,6 +398,7 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
       if (inserted.rows[0]) propertyId = inserted.rows[0].id;
       else {
         const again = await byBuilding();
+        await sameKind(again!.id);
         propertyId = again!.id;
         at = again!.lat === null || again!.lng === null ? null : { lat: again!.lat, lng: again!.lng };
         propertyReused = true;
@@ -388,6 +407,9 @@ export async function createOrOpenProject(c: pg.PoolClient, actor: Actor, body: 
       propertyId = (await c.query<{ id: string }>(`${insertSql} returning id`, values)).rows[0]!.id;
     }
   }
+
+  // A sample property found or made above (an address, a building, an id): the project and the contact are samples too (migration 311).
+  if ((await c.query("select 1 from property where id = $1 and sample", [propertyId])).rows[0]) await c.query("select set_config('rooftec_sample.add', 'on', true)");
 
   if (repeatOf) {
     const r = await c.query("select 1 from project where id = $1 and property_id = $2", [repeatOf, propertyId]);

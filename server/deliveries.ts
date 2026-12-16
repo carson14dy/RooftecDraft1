@@ -40,6 +40,7 @@ import { getProjectRef } from "./measurements";
 import { sha256Hex } from "./quote-pdf";
 import type { BinaryHandler } from "./buildings/routes";
 import { registerCloseoutDocumentRoutes } from "./closeout-documents";
+import { requireAcknowledged, type Warning } from "./warnings";
 
 type BinaryRoute = (action: Action, handler: BinaryHandler) => express.RequestHandler;
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow } from "./quotes";
@@ -57,6 +58,41 @@ import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVe
  */
 
 const VERSION_ACCEPTED = "Another version of this project is accepted; changes go through a change order.";
+
+/** A draft has no stored document yet (it is made at approval), so the stop that stays says what to do first. */
+const NOT_APPROVED_YET = (v: { state: string }): string => (v.state === "draft" ? " Approve this version first." : "");
+
+/**
+ * Warnings that never stop a send (gates 2, docs/spec/acknowledge.md). The facts are the version's and the agreement's at that moment; the press is recorded on
+ * the version (superseded, another accepted: the same press serves the queue, the review and the handoff) or on the agreement (not executed).
+ */
+function versionWarnings(v: VersionRow, superseded: boolean, anotherAccepted: boolean): Warning[] {
+  const out: Warning[] = [];
+  if (superseded) {
+    out.push({ key: "delivery.superseded_version", text: `Version ${v.number} has a newer version, so what goes out is no longer the latest one.`, values: { versionNumber: v.number } });
+  }
+  if (anotherAccepted) {
+    out.push({ key: "delivery.another_version_accepted", text: `${VERSION_ACCEPTED} Version ${v.number} goes out as it is.`, values: { versionNumber: v.number } });
+  }
+  return out;
+}
+
+async function acknowledgeVersion(c: pg.PoolClient, v: VersionRow, warnings: Warning[], body: unknown): Promise<void> {
+  if (warnings.length > 0) await requireAcknowledged(c, { table: "estimate_version", id: v.id, projectId: v.project_id }, warnings, body);
+}
+
+/** The agreement is not executed: for a money document or a change order, a warning with the agreement's state (the record is on the agreement). */
+function notExecutedWarning(a: AgreementRow, purpose: DeliveryPurpose): Warning[] {
+  if (a.state === "executed") return [];
+  const money = isMoneyPurpose(purpose);
+  return [
+    {
+      key: money ? "delivery.money_document_not_executed" : "delivery.change_order_not_executed",
+      text: `The agreement is ${a.state}, not executed; ${money ? "money documents belong on an executed agreement" : "a change order belongs on an executed agreement"}.`,
+      values: { agreementState: a.state },
+    },
+  ];
+}
 
 type Route = (action: Action, handler: Handler) => express.RequestHandler;
 
@@ -270,12 +306,19 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     );
     payment = { installmentPaid: paid[0]?.paid === true };
   }
+  // Gates 2: a newer version, or a money document or change order beside an agreement that is not executed, that the Owner acknowledged at the queue is
+  // not suppressed for that reason (migration 355 does the same in delivery_recheck).
+  const acknowledged = async (table: string, id: string, key: string) =>
+    (await c.query<{ ok: boolean }>("select warning_acknowledged($1, $2, $3) as ok", [table, id, key])).rows[0]?.ok === true;
+  const supersededNow = (await isSuperseded(c, v.id, d.purpose)) && !(await acknowledged("estimate_version", v.id, "delivery.superseded_version"));
+  const notExecutedKey = isMoneyPurpose(d.purpose) ? "delivery.money_document_not_executed" : d.purpose === "change_order" ? "delivery.change_order_not_executed" : null;
+  const agreementAcknowledged = a !== null && notExecutedKey !== null && (await acknowledged("agreement", a.id, notExecutedKey));
   return deliveryRecheck({
     purpose: d.purpose,
     channel: d.channel,
-    version: { state: v.state, superseded: await isSuperseded(c, v.id, d.purpose), validUntil: v.valid_until, today: v.today },
+    version: { state: v.state, superseded: supersededNow, validUntil: v.valid_until, today: v.today },
     versionAmends: amends,
-    agreement: a === null ? null : { state: a.state },
+    agreement: a === null ? null : { state: agreementAcknowledged ? "executed" : a.state },
     approverActive: d.approved_by !== null && f.approver_active,
     files: d.files,
     boundFiles: bound,
@@ -438,7 +481,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   // one stored payment document on an executed agreement. The link is made at the handoff, as for a quote; sending issues no version.
   async function moneyDelivery(
     c: pg.PoolClient,
-    i: { key: string; purpose: DeliveryPurpose; paymentDocumentId: string; mode: "manual" | "simulated"; enteredExpiry: string | null; recipients: Array<{ projectContactId: string; channel: DeliveryChannel; contactPointId: string | null }> },
+    i: { key: string; body: unknown; purpose: DeliveryPurpose; paymentDocumentId: string; mode: "manual" | "simulated"; enteredExpiry: string | null; recipients: Array<{ projectContactId: string; channel: DeliveryChannel; contactPointId: string | null }> },
   ) {
     const { rows: found } = await c.query<{ id: string; kind: "invoice" | "receipt" | "credit_memo"; agreement_id: string; sha256: string }>(
       "select id, kind, agreement_id, sha256 from payment_document where id = $1",
@@ -465,7 +508,6 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.idempotency_key = any($1) order by d.idempotency_key`, [keys]);
       return { body: { deliveries: await viewsOf(c, rows) } };
     }
-    if (a.state !== "executed") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; money documents go only on an executed agreement.`);
     const { rows: ok } = await c.query<{ id: string }>(
       "select id from project_contact where project_id = $1 and id = any($2::uuid[]) and role in ('owner', 'signer', 'payer')",
       [a.project_id, i.recipients.map((r) => r.projectContactId)],
@@ -474,6 +516,10 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const files = await filesFor(c, i.purpose, v, a.id, doc.id);
     if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
     const expiry = paperLinkExpiry(i.recipients, i.purpose, i.enteredExpiry, v.today);
+    // Gates 2 (Carson, 2026-12-16): a money document on an agreement that is not executed, or beside an accepted version, warns and goes after Acknowledge.
+    const notExecuted = notExecutedWarning(a, i.purpose);
+    if (notExecuted.length > 0) await requireAcknowledged(c, { table: "agreement", id: a.id, projectId: a.project_id }, notExecuted, i.body);
+    await acknowledgeVersion(c, v, versionWarnings(v, false, await projectHasAcceptedVersion(c, v.project_id, v.id)), i.body);
     const ids: string[] = [];
     for (const [n, r] of i.recipients.entries()) {
       const { rows } = await c.query<{ id: string }>(
@@ -493,7 +539,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
   // version); a certificate or warranty is a stored closeout document, current for the agreement's contract version.
   async function t15Delivery(
     c: pg.PoolClient,
-    i: { key: string; purpose: DeliveryPurpose; versionId: string | null; agreementId: string; closeoutDocumentId: string | null; enteredExpiry: string | null; recipients: Array<{ projectContactId: string; channel: DeliveryChannel; contactPointId: string | null }> },
+    i: { key: string; body: unknown; purpose: DeliveryPurpose; versionId: string | null; agreementId: string; closeoutDocumentId: string | null; enteredExpiry: string | null; recipients: Array<{ projectContactId: string; channel: DeliveryChannel; contactPointId: string | null }> },
   ) {
     const label = i.purpose.replace(/_/g, " ");
     let versionId = i.versionId;
@@ -521,10 +567,10 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       const { rows } = await c.query<DeliveryRow>(`${DELIVERY_SELECT} where d.idempotency_key = any($1) order by d.idempotency_key`, [keys]);
       return { body: { deliveries: await viewsOf(c, rows) } };
     }
-    if (a.state !== "executed") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; a ${label} goes only on an executed agreement.`);
-    if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
-    if (await isSuperseded(c, v.id, i.purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
-    if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
+    // A certificate or a warranty stays on an executed agreement; a change order on another state warns (gates 2).
+    if (a.state !== "executed" && i.purpose !== "change_order") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; a ${label} goes only on an executed agreement.`);
+    if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.${NOT_APPROVED_YET(v)}`);
+    const warnVersion = versionWarnings(v, await isSuperseded(c, v.id, i.purpose), await projectHasAcceptedVersion(c, v.project_id, v.id));
     if (i.purpose === "change_order") {
       const { rows } = await c.query<{ amends_id: string | null }>("select amends_id from estimate_version where id = $1", [v.id]);
       if (rows[0]?.amends_id === null) throw new HttpError(409, "version_closed", `Version ${v.number} amends nothing; only a change version goes as a change order.`);
@@ -543,6 +589,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const files = await filesFor(c, i.purpose, v, a.id, null, i.closeoutDocumentId);
     if (files === null) throw new HttpError(409, "no_document", "There is no stored document to send.");
     const expiry = paperLinkExpiry(i.recipients, i.purpose, i.enteredExpiry, v.today);
+    const notExecuted = i.purpose === "change_order" ? notExecutedWarning(a, i.purpose) : [];
+    if (notExecuted.length > 0) await requireAcknowledged(c, { table: "agreement", id: a.id, projectId: a.project_id }, notExecuted, i.body);
+    await acknowledgeVersion(c, v, warnVersion, i.body);
     const ids: string[] = [];
     for (const [n, r] of i.recipients.entries()) {
       const { rows } = await c.query<{ id: string }>(
@@ -582,11 +631,11 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     });
     if (money) {
       if (mode !== "manual") throw new HttpError(400, "invalid", "A money document is a recorded handover; it is never simulated.");
-      return moneyDelivery(c, { key, purpose, paymentDocumentId: paymentDocumentId!, mode, enteredExpiry, recipients });
+      return moneyDelivery(c, { key, body: b, purpose, paymentDocumentId: paymentDocumentId!, mode, enteredExpiry, recipients });
     }
     if (t15) {
       if (mode !== "manual") throw new HttpError(400, "invalid", "A change order, certificate or warranty is a recorded handover; it is never simulated.");
-      return t15Delivery(c, { key, purpose, versionId, agreementId: agreementId!, closeoutDocumentId, enteredExpiry, recipients });
+      return t15Delivery(c, { key, body: b, purpose, versionId, agreementId: agreementId!, closeoutDocumentId, enteredExpiry, recipients });
     }
     // The stored notice of cancellation on its own is a recorded handover, never a practice copy (migration 193).
     if (isNoticePurpose(purpose) && mode !== "manual") throw new HttpError(400, "invalid", "A notice of cancellation is a recorded handover; it is never simulated.");
@@ -609,9 +658,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     // A quote goes while its version is approved; an agreement goes while the agreement itself is approved (prepared and approved by the Owner
     // or an Admin), whatever state its quote version has reached (issued or accepted): the check below holds it for everyone.
     if (handoverOnly && purpose === "quote" && v.state !== "approved") throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved version is handed over.`);
-    if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.`);
-    if (await isSuperseded(c, v.id, purpose)) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
-    if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
+    if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version is sent.${NOT_APPROVED_YET(v)}`);
+    // Gates 2: a newer version, or another version accepted, warns; Acknowledge is asked below, after the refusals that stay.
+    const warnVersion = versionWarnings(v, await isSuperseded(c, v.id, purpose), await projectHasAcceptedVersion(c, v.project_id, v.id));
     // The notice on its own goes on an executed agreement only: before signing it already travels with the agreement (plan gate, 2026-12-14).
     if (a !== null && isNoticePurpose(purpose) && a.state !== "executed") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; a notice of cancellation goes alone only on an executed agreement.`);
     if (a !== null && !isNoticePurpose(purpose) && a.state !== "approved") throw new HttpError(409, "agreement_closed", `The agreement is ${a.state}; it is no longer sent for signing.`);
@@ -623,6 +672,7 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       if (!day.known) throw new HttpError(400, "invalid", `linkExpiresOn: ${day.reason}.`);
       expiry = day.value;
     }
+    await acknowledgeVersion(c, v, warnVersion, b);
     const ids: string[] = [];
     for (const [i, r] of recipients.entries()) {
       const { rows } = await c.query<{ id: string }>(
@@ -684,15 +734,13 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     return { status: 201, body: { delivery: (await viewsOf(c, [await getDelivery(c, rows[0]!.id)]))[0] } };
   }));
 
-  // Owner/Admin's review of a draft (a reminder): draft -> queued.
+  // Owner/Admin's review of a draft (a reminder): draft -> queued. Another version accepted warns (gates 2) and goes after Acknowledge.
   api.post("/deliveries/:id/approve", route("delivery.send", async (req, _actor, c) => {
     const id = idParam(req);
     const before = await getDelivery(c, id);
     const v = await lockedVersion(c, before.version_id);
     const d = await getDelivery(c, id);
     if (d.status !== "draft") throw new HttpError(409, "not_draft", `This delivery is ${d.status}; only a draft is reviewed.`);
-    // F-A: no other version is queued for delivery once one of the project's versions is accepted (as the handoff).
-    if (d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id))) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
     // A33b3: a Spanish paper, or any paper once the sale is Spanish, is not queued for sending (the same hold as the queue and the handoff). An executed copy of a
     // Spanish paper (executed after the Owner acknowledged, legal1) is queued by the execute move itself but is never reviewed or handed over here.
     // The executed copy is held only when the paper itself is Spanish; an English paper on a job switched to Spanish still hands off its executed copy.
@@ -700,6 +748,9 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
       if (d.purpose === "executed_copy") await refuseSpanishPaper(c, d.agreement_id);
       else if (d.purpose === "agreement" || d.purpose === "reminder" || isNoticePurpose(d.purpose)) await refuseSpanishAgreement(c, d.agreement_id);
     }
+    // F-A, now a warning: another version of the project is accepted (an executed copy is the accepted version's own).
+    const accepted = d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id));
+    await acknowledgeVersion(c, v, versionWarnings(v, false, accepted), req.body);
     await c.query("update delivery set status = 'queued' where id = $1", [id]);
     return { body: { delivery: (await viewsOf(c, [await getDelivery(c, id)]))[0] } };
   }));
@@ -711,11 +762,11 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     const id = idParam(req);
     const before = await getDelivery(c, id);
     const { v, a } = await lockedBinding(c, before.version_id, before.agreement_id, isT15Purpose(before.purpose));
-    const d = await getDelivery(c, id);
-    if (d.status === "draft") throw new HttpError(409, "not_reviewed", "A reminder is reviewed by Owner/Admin before it is handed off.");
-    if (d.status !== "queued") throw new HttpError(409, d.status === "suppressed" ? "suppressed" : "already_handed", `This delivery is ${d.status}; it is never handed off again.`);
-    // F-A: refused before any link exists; the row stays queued (an executed copy is the accepted version's own).
-    if (d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id))) throw new HttpError(409, "version_accepted", VERSION_ACCEPTED);
+    let d = await getDelivery(c, id);
+    const unreviewed = d.status === "draft";
+    if (d.status !== "draft" && d.status !== "queued") throw new HttpError(409, d.status === "suppressed" ? "suppressed" : "already_handed", `This delivery is ${d.status}; it is never handed off again.`);
+    // F-A, now a warning (gates 2): another version of the project is accepted (an executed copy is the accepted version's own).
+    const accepted = d.purpose !== "executed_copy" && (await projectHasAcceptedVersion(c, v.project_id, v.id));
     // A33a, A38a: a Spanish sale's invoice, receipt and credit memo are not handed over by link until A33b prints them in Spanish; refused
     // before any link exists, and the row stays queued.
     if (isMoneyPurpose(d.purpose) && isElectronic(d.channel)) await refuseSpanishPapers(c, d.project_id);
@@ -725,6 +776,15 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     if (d.agreement_id !== null) {
       if (d.purpose === "executed_copy") await refuseSpanishPaper(c, d.agreement_id);
       else if (d.purpose === "agreement" || d.purpose === "reminder" || isNoticePurpose(d.purpose)) await refuseSpanishAgreement(c, d.agreement_id);
+    }
+    // Gates 2: a reminder not yet reviewed is reviewed and handed off in one step after Acknowledge (the review is the queue move, as the approve route makes it).
+    if (unreviewed) {
+      await requireAcknowledged(c, { table: "delivery", id, projectId: d.project_id }, [{ key: "delivery.reminder_not_reviewed", text: "This reminder has not been reviewed by Owner/Admin; handing it off reviews it in the same step.", values: { purpose: d.purpose } }], req.body);
+    }
+    await acknowledgeVersion(c, v, versionWarnings(v, false, accepted), req.body);
+    if (unreviewed) {
+      await c.query("update delivery set status = 'queued' where id = $1", [id]);
+      d = await getDelivery(c, id);
     }
     const check = await recheckFacts(c, d, v, a);
     if (!check.ok) {
@@ -773,7 +833,8 @@ export function registerDeliveryRoutes(api: express.Router, route: Route, option
     await c.query("update delivery set status = 'sent' where id = $1", [id]);
     // A manual delivery in person issues an approved version (sending is never acceptance). A change order's handover does
     // not: only a quote or agreement issues a version (migration 026), and a change is accepted from its approved state.
-    if (d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose) && !isNoticePurpose(d.purpose)) {
+    // A version with a newer one, or beside an accepted one (acknowledged above), goes out as it is and stays approved: it is never issued over them.
+    if (d.capability_mode === "manual" && v.state === "approved" && !isT15Purpose(d.purpose) && !isNoticePurpose(d.purpose) && !accepted && !(await isSuperseded(c, v.id, d.purpose))) {
       await c.query("update estimate_version set state = 'issued', issued_delivery_id = $1 where id = $2 and revision = $3", [id, v.id, v.revision]);
       await recordStep(c, v.project_id);
     }

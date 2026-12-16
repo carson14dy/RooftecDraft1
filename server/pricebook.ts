@@ -25,6 +25,7 @@ import {
 import { type Action, type Actor, can, HttpError } from "./authorize";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { idempotencyKey, replay } from "./properties";
+import { requireAcknowledged } from "./warnings";
 
 /**
  * The manual pricebook (T11, A4/B4, Dec. 11, Dec. 13). Owner/Admin enters products and prices by hand: no
@@ -287,21 +288,47 @@ async function getProduct(c: pg.PoolClient, id: string): Promise<LoadedProduct> 
 }
 
 /**
- * Refuses a SKU on another active product, or a second active product on a recipe line (Dec. 11), with 409. A
- * retired product keeps its SKU, so its replacement can be added under the same one (review F18).
+ * Refuses a SKU on another active product with 409. A second active product on a recipe line (Dec. 11) is not refused (gates 2, Carson, 2026-12-16): it is
+ * returned, and the route warns 'pricebook.replace_active_product' and, once acknowledged, deactivates it and adds the new one in the same step. A retired
+ * product keeps its SKU, so its replacement can be added under the same one (review F18); the product being replaced does not hold its SKU against its replacement.
  */
 /** A collision is within one kind: a real product and a SAMPLE one never collide (migration 312). The kind is the product's own, or the request's tag for a new one. */
 const SAME_KIND = "sample = coalesce((select s.sample from product s where s.id = $2), coalesce(current_setting('rooftec_sample.add', true), '') = 'on')";
 
-async function assertNoCollision(c: pg.PoolClient, sku: string | null, activeOnLine: RecipeLineKey | null, except: string | null): Promise<void> {
+interface ReplacedProduct {
+  id: string;
+  name: string;
+  sku: string | null;
+}
+
+async function findCollision(c: pg.PoolClient, sku: string | null, activeOnLine: RecipeLineKey | null, except: string | null): Promise<ReplacedProduct | null> {
+  let replaced: ReplacedProduct | null = null;
+  if (activeOnLine !== null) {
+    const { rows } = await c.query<ReplacedProduct>(`select id, name, sku from product where recipe_line = $1 and active and id is distinct from $2 and ${SAME_KIND} limit 1`, [activeOnLine, except]);
+    replaced = rows[0] ?? null;
+  }
   if (sku !== null) {
-    const { rowCount } = await c.query(`select 1 from product where sku = $1 and active and id is distinct from $2 and ${SAME_KIND}`, [sku, except]);
+    const { rowCount } = await c.query(`select 1 from product where sku = $1 and active and id is distinct from $2 and id is distinct from $3 and ${SAME_KIND}`, [sku, except, replaced?.id ?? null]);
     if (rowCount) throw new HttpError(409, "duplicate", `SKU ${sku} is already on an active product in the pricebook.`);
   }
-  if (activeOnLine !== null) {
-    const { rowCount } = await c.query(`select 1 from product where recipe_line = $1 and active and id is distinct from $2 and ${SAME_KIND}`, [activeOnLine, except]);
-    if (rowCount) throw new HttpError(409, "duplicate", "That recipe line already has an active product: deactivate it first (one product per line, Dec. 11).");
-  }
+  return replaced;
+}
+
+/** The warning for the product a new or returning one replaces, acknowledged before it is deactivated (the press is recorded on the replaced product; the price book has no job). */
+async function replaceActive(c: pg.PoolClient, replaced: ReplacedProduct, recipeLine: RecipeLineKey, body: unknown): Promise<void> {
+  await requireAcknowledged(
+    c,
+    { table: "product", id: replaced.id, projectId: null },
+    [
+      {
+        key: "pricebook.replace_active_product",
+        text: `The ${recipeLine} line already has an active product, ${replaced.name}${replaced.sku ? ` (SKU ${replaced.sku})` : ""}; it is deactivated (its prices stay on file) and this one takes its place.`,
+        values: { recipeLine, replacedName: replaced.name, replacedSku: replaced.sku },
+      },
+    ],
+    body,
+  );
+  await c.query("update product set active = false where id = $1", [replaced.id]);
 }
 
 export function registerPricebookRoutes(api: express.Router, route: Route, options: { settings: EngineSettings }): void {
@@ -392,14 +419,16 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
     };
     const first = await again();
     if (first) return asProduct(first, 200);
+    let replaced: ReplacedProduct | null = null;
     try {
-      await assertNoCollision(c, want.sku, recipeLine, null);
+      replaced = await findCollision(c, want.sku, recipeLine, null);
     } catch (error) {
       // A concurrent request with this key may have made the product between the two reads (review F30).
       const raced = await again();
       if (raced) return asProduct(raced, 200);
       throw error;
     }
+    if (replaced) await replaceActive(c, replaced, recipeLine, req.body);
     const { rows } = await c.query<{ id: string }>(
       `insert into product (company_id, recipe_line, name, sku, package_unit, coverage, coverage_source, idempotency_key)
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7) on conflict do nothing returning id`,
@@ -459,7 +488,8 @@ export function registerPricebookRoutes(api: express.Router, route: Route, optio
       );
     }
     // A SKU names one active product: checked when it changes, and when a retired product comes back (review F18).
-    await assertNoCollision(c, active && (sku !== current.sku || !current.active) ? sku : null, active && !current.active ? current.recipeLine : null, id);
+    const replaced = await findCollision(c, active && (sku !== current.sku || !current.active) ? sku : null, active && !current.active ? current.recipeLine : null, id);
+    if (replaced) await replaceActive(c, replaced, current.recipeLine, req.body);
     const { rows } = await c.query<{ id: string }>(
       `update product set ${sets.map(([col], i) => `${col} = $${i + 1}`).join(", ")}
         where id = $${sets.length + 1} and revision = $${sets.length + 2} returning id`,

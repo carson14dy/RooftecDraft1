@@ -11,7 +11,8 @@ import { exportBundleCommand, importBundleCommand, summaryLines } from "../../se
 import { insertArea } from "../../server/areas";
 import { localDiskStore } from "../../server/blob";
 import { setSampleHouseDir } from "../../server/sample-job";
-import { createWorld, hasDatabase, runtimeOn, type World } from "./helpers";
+import { importBundle } from "../../server/bundle-import";
+import { createWorld, freshDatabase, hasDatabase, runtimeOn, type World } from "./helpers";
 import { syntheticFull } from "./quote-helpers";
 
 // Sample 7, part 2 (docs/briefs/sample7-export-bundle.md): loading a project bundle. World A adds the sample job and exports the sample bundle. World B is a
@@ -33,7 +34,7 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
   let work: string;
   let zipA: string;
   let original: Files;
-  let manifest: { exportId: string; projects: Array<{ projectId: string; path: string; jobNumber: string }>; files: Array<{ path: string; bytes: number; sha256: string }> };
+  let manifest: { exportId: string; leftOut: unknown; projects: Array<{ projectId: string; path: string; jobNumber: string }>; files: Array<{ path: string; bytes: number; sha256: string }> };
   let blobsB: ReturnType<typeof localDiskStore>;
   let areaOfB: string;
   const qa = async (sql: string, params: unknown[] = []) => (await a.pool.query(sql, params)).rows;
@@ -410,10 +411,75 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
         } else expect(y[k], `${p.path} ${k}`).toEqual(x[k]);
       }
     }
-    // The stored files: the same bytes, file by file (documents, photos, signatures, models).
+    // The other files: the same bytes, file by file (documents, photos, signature images and returned papers, models). The three listings that are JSON
+    // (documents.json, photos.json, signatures.json) are compared after the same id mapping.
+    const mapJson = (v: unknown): unknown => {
+      if (typeof v === "string") return mapSrc.get(v) ?? idsA.get(v) ?? idsB.get(v) ?? v;
+      if (Array.isArray(v)) return v.map(mapJson);
+      if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "blob_key").map(([k, x]) => [k, mapJson(x)]));
+      return v;
+    };
     for (const path of Object.keys(original)) {
       if (/\/project\.json$|^bundle\.json$|^README\.md$|^csv\//.test(path)) continue;
-      expect(Buffer.from(second[path]!).equals(Buffer.from(original[path]!)), path).toBe(true);
+      if (path.endsWith(".json") && /\/(documents|photos|signatures)\/[a-z]+\.json$/.test(path)) expect(mapJson(json(second, path)), path).toEqual(mapJson(json(original, path)));
+      else expect(Buffer.from(second[path]!).equals(Buffer.from(original[path]!)), path).toBe(true);
+    }
+  }, 300_000);
+
+  it("loads into a bare install (no area, an audit number already taken), refuses a login without the rights and a switched-off trigger", async () => {
+    const c = await freshDatabase();
+    const loginName = `rt_import_${randomBytes(4).toString("hex")}`;
+    const blobDir = mkdtempSync(join(tmpdir(), "rooftec-import-c-"));
+    const blobs = localDiskStore(blobDir);
+    try {
+      // What bootstrap makes: a company (its insert triggers seed stages, lead sources and a team), an account and an Owner membership.
+      const company = (await c.pool.query("insert into company (name) values ('Bare Roofing') returning id")).rows[0].id as string;
+      await c.pool.query('insert into auth_user (id, name, email, "emailVerified") values ($1, $2, $3, true)', ["bare-owner", "Bare Owner", "bare@owner.test"]);
+      const mem = (await c.pool.query("insert into membership (company_id, user_id, role) values ($1, 'bare-owner', 'owner_admin') returning id", [company])).rows[0].id as string;
+      const target = { companyId: company, userId: "bare-owner", membershipId: mem, name: "Bare Owner", email: "bare@owner.test" };
+      // Two audit numbers the bundle also uses are taken here.
+      const own = (json(original, `${manifest.projects[0]!.path}/project.json`).audit as Array<{ id: string; table_name: string }>).filter((r) => !["area", "stage_definition", "company_lead_source", "team"].includes(r.table_name));
+      const taken = own.slice(0, 2).map((r) => r.id);
+      for (const id of taken) await c.pool.query("insert into audit_event (id, company_id, action, table_name, record_id) overriding system value values ($1::bigint, $2, 'insert', 'note', 'x')", [id, company]);
+      const before = await counts(c.pool);
+
+      // A login that is neither a superuser nor BYPASSRLS: refused in plain words, before anything is read.
+      await c.pool.query(`create role ${loginName} login password 'pw'`);
+      await c.pool.query(`grant all on all tables in schema public to ${loginName}`);
+      const limited = new pg.Pool({ connectionString: c.url.replace(/\/\/[^@]*@/, `//${loginName}:pw@`), max: 1 });
+      try {
+        await expect(importBundle(limited, zipA, target, { blobs })).rejects.toThrow(/must be a superuser or have BYPASSRLS/);
+      } finally {
+        await limited.end();
+        await c.pool.query(`drop owned by ${loginName}`);
+        await c.pool.query(`drop role ${loginName}`);
+      }
+      // A trigger someone switched off would be switched on by the load: refused.
+      await c.pool.query("alter table area disable trigger area_revision");
+      await expect(importBundle(c.pool, zipA, target, { blobs })).rejects.toThrow(/area\.area_revision is switched off/);
+      await c.pool.query("alter table area enable trigger area_revision");
+      expect(await counts(c.pool)).toEqual(before);
+
+      const done = await importBundle(c.pool, zipA, target, { blobs });
+      expect(done.alreadyLoaded).toBe(false);
+      expect(done.renumbered).toContain("audit_event.id");
+      // The bundle's own area came in with its own id, since this install had none.
+      const bundleArea = (json(original, `${manifest.projects[0]!.path}/project.json`).records.area as Array<{ id: string }>)[0]!.id;
+      expect((await c.pool.query("select company_id::text as c from area where id = $1", [bundleArea])).rows[0].c).toBe(company);
+      // The audit lines came in the order they had, with new numbers after the taken ones.
+      const ids = new Set(manifest.projects.flatMap((p) => json(original, `${p.path}/project.json`).audit.map((r: { id: string }) => r.id)));
+      const wanted = [...ids].filter((id) => !taken.includes(id));
+      expect(wanted.length).toBeGreaterThan(0);
+      const sourceOrder = manifest.projects.flatMap((p) => json(original, `${p.path}/project.json`).audit as Array<{ id: string; table_name: string; record_id: string; at: string }>).filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i).filter((r) => !["area", "stage_definition", "company_lead_source", "team"].includes(r.table_name)).sort((x, y) => Number(BigInt(x.id) - BigInt(y.id)));
+      const got = (await c.pool.query("select table_name, record_id from audit_event where company_id = $1 and action <> 'import' and record_id <> 'x' and table_name not in ('company', 'membership', 'team', 'company_lead_source', 'stage_definition', 'area') order by id", [company])).rows;
+      expect(got.map((r) => `${r.table_name}:${r.record_id}`)).toEqual(sourceOrder.map((r) => `${r.table_name}:${r.record_id}`));
+      await guardsBack(c.pool);
+      expect((await c.pool.query("select count(*)::int as n from project where company_id = $1", [company])).rows[0].n).toBe(manifest.projects.length);
+      for (const r of (await c.pool.query("select blob_key, sha256 from photo where company_id = $1 and blob_key is not null", [company])).rows) expect(sha(readFileSync(join(blobDir, r.blob_key)))).toBe(r.sha256);
+      expect((await importBundle(c.pool, zipA, target, { blobs })).alreadyLoaded).toBe(true);
+    } finally {
+      await c.drop();
+      rmSync(blobDir, { recursive: true, force: true });
     }
   }, 300_000);
 });

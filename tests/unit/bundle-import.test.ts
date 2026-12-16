@@ -1,0 +1,207 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { zipSync } from "fflate";
+import { afterAll, describe, expect, it } from "vitest";
+
+import {
+  areaOfKey,
+  checkFiles,
+  isSafeEntryPath,
+  listNames,
+  matchNaturalKeys,
+  mergePeople,
+  pickSourceOwner,
+  placeholderEmail,
+  readManifest,
+  refuseFiles,
+  refuseFormat,
+  refuseNames,
+  refuseOtherCompany,
+  refuseSchema,
+  remapDeep,
+  summaryLines,
+  unpackZip,
+  type ImportSummary,
+  type Person,
+} from "../../server/bundle-import";
+
+const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const scratch: string[] = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), "rooftec-import-unit-"));
+  scratch.push(d);
+  return d;
+};
+afterAll(() => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+describe("isSafeEntryPath", () => {
+  it("takes plain relative paths", () => {
+    for (const ok of ["bundle.json", "projects/P-90001/project.json", "projects/P-90001/photos/before_work/a.jpg", "csv/projects.csv"]) expect(isSafeEntryPath(ok), ok).toBe(true);
+  });
+  it("refuses absolute, parent, backslash, drive, empty-segment, dot and control-character paths", () => {
+    for (const bad of ["", "/etc/passwd", "../x", "a/../../x", "a/./b", "a//b", "a\\b", "C:/x", "c:x", "a/b/", "x\0y", "a\nb", "..", "."]) expect(isSafeEntryPath(bad), JSON.stringify(bad)).toBe(false);
+    expect(isSafeEntryPath("a".repeat(501))).toBe(false);
+  });
+});
+
+describe("the refusal messages", () => {
+  it("say what is wrong in plain words", () => {
+    expect(refuseFormat("rooftec-bundle/2")).toBe("This file is not a Rooftec project bundle this version can read (format rooftec-bundle/2).");
+    expect(refuseFormat(undefined)).toBe("This file is not a Rooftec project bundle this version can read (format none).");
+    expect(refuseSchema("0369", "0370")).toBe("The bundle was made by a Rooftec at database version 0369; this one is at 0370. Update the older one (npm run db:migrate after pulling) and export again.");
+    expect(refuseOtherCompany("project")).toMatch(/under another company.*Remove the other copy first\.$/);
+    expect(refuseFiles(["a.jpg (missing)"])).toBe("The bundle's files do not match its bundle.json: a.jpg (missing).");
+    expect(refuseNames("the table auth_user")).toContain("never takes from a bundle");
+  });
+  it("lists a few names and counts the rest", () => {
+    expect(listNames(["a", "b"])).toBe("a, b");
+    expect(listNames(Array.from({ length: 12 }, (_, i) => `f${i}`), 3)).toBe("f0, f1, f2 and 9 more");
+  });
+});
+
+describe("remapDeep", () => {
+  const map = new Map([["old-company", "new-company"], ["u1", "u2"]]);
+  it("replaces exact strings at any depth, and nothing else", () => {
+    const input = { company_id: "old-company", note: "old-company is not a word here", nested: { list: ["u1", { who: "u1", n: 1, none: null }], deep: { deeper: { x: "old-company" } } }, flag: true };
+    expect(remapDeep(input, map)).toEqual({ company_id: "new-company", note: "old-company is not a word here", nested: { list: ["u2", { who: "u2", n: 1, none: null }], deep: { deeper: { x: "new-company" } } }, flag: true });
+    expect(input.company_id).toBe("old-company");
+  });
+  it("leaves keys alone and passes plain values through", () => {
+    expect(remapDeep({ "old-company": "x" }, map)).toEqual({ "old-company": "x" });
+    expect(remapDeep(5, map)).toBe(5);
+    expect(remapDeep(null, map)).toBeNull();
+  });
+});
+
+describe("natural keys", () => {
+  it("matches the target's rows by name or key, and only those", () => {
+    const hit = matchNaturalKeys("area", [{ id: "a1", name: "Missoula, MT" }, { id: "a2", name: "Sioux Falls, SD" }], [{ id: "t1", key: "Missoula, MT" }]);
+    expect([...hit]).toEqual([["a1", "t1"]]);
+    expect([...matchNaturalKeys("stage_definition", [{ id: "s1", key: "quote" }, { id: "s2", key: "lead" }], [{ id: "x1", key: "lead" }, { id: "x2", key: "quote" }])]).toEqual([["s1", "x2"], ["s2", "x1"]]);
+  });
+  it("matches nothing for a table with no natural key", () => {
+    expect(matchNaturalKeys("project", [{ id: "p1", name: "x" }], [{ id: "t", key: "x" }]).size).toBe(0);
+  });
+});
+
+describe("people", () => {
+  const owner: Person = { id: "u-owner", name: "O", role: "owner_admin", membershipIds: ["m-o"] };
+  const admin: Person = { id: "u-admin", name: "A", role: "owner_admin", membershipIds: ["m-a"] };
+  const crew: Person = { id: "u-crew", name: "C", role: "crew", membershipIds: ["m-c"] };
+  it("merges one person across jobs", () => {
+    expect(mergePeople([[{ ...crew, membershipIds: ["m-2"] }], [crew, owner]]).map((p) => [p.id, p.membershipIds])).toEqual([["u-crew", ["m-2", "m-c"]], ["u-owner", ["m-o"]]]);
+  });
+  it("picks the exporter by their own notes, else the only Owner, else the lowest id", () => {
+    expect(pickSourceOwner([crew], new Set())).toBeNull();
+    expect(pickSourceOwner([owner, crew], new Set())).toMatchObject({ rule: "only owner", person: { id: "u-owner" } });
+    expect(pickSourceOwner([owner, admin, crew], new Set(["m-o"]))).toMatchObject({ rule: "own notes", person: { id: "u-owner" } });
+    expect(pickSourceOwner([owner, admin], new Set(["m-a"]))).toMatchObject({ rule: "own notes", person: { id: "u-admin" } });
+    expect(pickSourceOwner([owner, admin], new Set(["m-a", "m-o"]))).toMatchObject({ rule: "lowest id", person: { id: "u-admin" } });
+    expect(pickSourceOwner([owner, admin], new Set())).toMatchObject({ rule: "lowest id", person: { id: "u-admin" } });
+  });
+  it("gives a person with no sign-in a stable address that is not a mailbox", () => {
+    expect(placeholderEmail("u-crew")).toBe(placeholderEmail("u-crew"));
+    expect(placeholderEmail("u-crew")).toMatch(/^imported-[0-9a-f]{16}@rooftec\.invalid$/);
+    expect(placeholderEmail("u-crew")).not.toBe(placeholderEmail("u-owner"));
+  });
+});
+
+describe("blob keys", () => {
+  it("finds the area in a stored key", () => {
+    expect(areaOfKey("companies/11111111-1111-4111-8111-111111111111/areas/22222222-2222-4222-8222-222222222222/photos/ab/abcd")).toBe("22222222-2222-4222-8222-222222222222");
+    expect(areaOfKey("companies/11111111-1111-4111-8111-111111111111/photos/ab/abcd")).toBeNull();
+  });
+});
+
+describe("unpackZip and the manifest", () => {
+  const make = (files: Record<string, Uint8Array | string>) => {
+    const dir = tmp();
+    const zip = join(dir, "in.zip");
+    writeFileSync(zip, zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, typeof v === "string" ? new TextEncoder().encode(v) : v])), { level: 0 }));
+    const out = join(dir, "out");
+    mkdirSync(out);
+    return { zip, out };
+  };
+  const manifestFor = (files: Record<string, string>, extra: Record<string, unknown> = {}) => ({
+    format: "rooftec-bundle/1",
+    schemaVersion: "0370",
+    exportId: "e",
+    files: Object.entries(files).map(([path, c]) => ({ path, bytes: Buffer.byteLength(c), sha256: sha(Buffer.from(c)) })),
+    projects: [],
+    ...extra,
+  });
+
+  it("writes each file under the folder, hashed as written", async () => {
+    const { zip, out } = make({ "bundle.json": "{}", "projects/P-1/project.json": "[1,2]", "projects/P-1/photos/a.jpg": "abc" });
+    const u = await unpackZip(zip, out);
+    expect(u.problems).toEqual([]);
+    expect([...u.entries.keys()].sort()).toEqual(["bundle.json", "projects/P-1/photos/a.jpg", "projects/P-1/project.json"]);
+    expect(u.entries.get("projects/P-1/photos/a.jpg")).toEqual({ bytes: 3, sha256: sha(Buffer.from("abc")) });
+    expect(readFileSync(join(out, "projects/P-1/photos/a.jpg"), "utf8")).toBe("abc");
+  });
+
+  it("never writes outside the folder, and names the unsafe entries", async () => {
+    const { zip, out } = make({ "ok.txt": "1", "../escape-unit.txt": "x", "/abs-unit.txt": "x", "a\\b.txt": "x" });
+    const u = await unpackZip(zip, out);
+    expect([...u.entries.keys()]).toEqual(["ok.txt"]);
+    expect(u.problems).toHaveLength(3);
+    expect(u.problems.every((p) => /unsafe name/.test(p))).toBe(true);
+    expect(existsSync(join(out, "..", "escape-unit.txt"))).toBe(false);
+    expect(existsSync("/abs-unit.txt")).toBe(false);
+  });
+
+  it("stops at its byte limit and says the zip is cut short when it is", async () => {
+    const { zip, out } = make({ "big.bin": Buffer.alloc(5000, 1) });
+    await expect(unpackZip(zip, out, 1000)).rejects.toThrow(/more than 4 GB/);
+    const { zip: z2, out: o2 } = make({ "x.bin": Buffer.alloc(5000, 2) });
+    const bytes = readFileSync(z2);
+    writeFileSync(z2, bytes.subarray(0, 2500));
+    await expect(unpackZip(z2, o2)).rejects.toThrow(/cannot be read|cut short/);
+  });
+
+  it("reads bundle.json: no file, not JSON and another format are refused with the format named", async () => {
+    const none = make({ "x.txt": "1" });
+    expect(() => readManifest(none.out, { entries: new Map(), problems: [] })).toThrow(/format not a zip, or empty/);
+    const u0 = await unpackZip(none.zip, none.out);
+    expect(() => readManifest(none.out, u0)).toThrow(/format none/);
+    const bad = make({ "bundle.json": "not json" });
+    const ub = await unpackZip(bad.zip, bad.out);
+    expect(() => readManifest(bad.out, ub)).toThrow(/bundle\.json is not JSON/);
+    const other = make({ "bundle.json": JSON.stringify({ format: "rooftec-bundle/9" }) });
+    const uo = await unpackZip(other.zip, other.out);
+    expect(() => readManifest(other.out, uo)).toThrow("This file is not a Rooftec project bundle this version can read (format rooftec-bundle/9).");
+  });
+
+  it("checks every listed file: changed, missing, extra and unsafe are each named", async () => {
+    const files = { "a.txt": "aaa", "b.txt": "bbb" };
+    const { zip, out } = make({ ...files, "bundle.json": JSON.stringify(manifestFor(files)) });
+    const u = await unpackZip(zip, out);
+    const m = readManifest(out, u);
+    expect(checkFiles(m, u)).toEqual([]);
+    expect(checkFiles({ ...m, files: [...m.files, { path: "gone.txt", bytes: 1, sha256: "0".repeat(64) }] }, u)).toEqual(["gone.txt (missing)"]);
+    expect(checkFiles({ ...m, files: m.files.map((f) => (f.path === "a.txt" ? { ...f, sha256: "1".repeat(64) } : f)) }, u)[0]).toMatch(/^a\.txt \(changed/);
+    expect(checkFiles({ ...m, files: m.files.filter((f) => f.path !== "b.txt") }, u)).toEqual(["b.txt (not in bundle.json)"]);
+    expect(checkFiles({ ...m, files: [...m.files, { path: "../x", bytes: 1, sha256: "0".repeat(64) }] }, u)[0]).toMatch(/unsafe name in bundle\.json/);
+    expect(checkFiles(m, { ...u, problems: ['"../z" (unsafe name)'] })).toEqual(['"../z" (unsafe name)']);
+    expect(checkFiles({ ...m, projects: [{ jobNumber: "P-1", projectId: "x", path: "projects/P-1", sample: true }] }, u)[0]).toMatch(/a project without its project\.json/);
+  });
+});
+
+describe("summaryLines", () => {
+  const base: ImportSummary = { alreadyLoaded: false, exportId: "e", projects: ["P-90001", "P-90002"], rows: { photo: 3, project: 2 }, rowTotal: 5, files: 3, binaryCells: 1, people: [], skippedAudit: 2, renumbered: ["project_step_entered.seq"], deadLinks: ["delivery_link: token_sha256 was left out"], unrestoredFiles: ["photo p1"], leftOut: ["a thing"], question: "is it right?" };
+  it("prints one summary with the counts, the notes and the open question", () => {
+    const text = summaryLines(base).join("\n");
+    expect(text).toContain("Loaded 2 projects (P-90001, P-90002): 5 rows, 3 stored files, 1 binary cells.");
+    expect(text).toContain("Rows by table: photo 3, project 2");
+    expect(text).toContain("Renumbered, order kept");
+    expect(text).toContain("Dead link: delivery_link");
+    expect(text).toContain("File not in the bundle: photo p1");
+    expect(text).toContain("Open question for Carson: is it right?");
+  });
+  it("says only that nothing changed when it was already loaded", () => {
+    expect(summaryLines({ ...base, alreadyLoaded: true })).toEqual(["Already loaded: nothing changed."]);
+  });
+});

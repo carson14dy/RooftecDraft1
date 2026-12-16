@@ -425,7 +425,10 @@ export async function importBundle(owner: pg.Pool, zipPath: string, target: Impo
     const manifest = readManifest(dir, unpacked);
     const client = await owner.connect();
     try {
-      // The schema version first: a bundle from another version is refused before anything else is looked at.
+      // The login first: the tables the load writes force row-level security, so a login with neither superuser nor BYPASSRLS cannot load a bundle.
+      const login = (await client.query<{ ok: boolean }>("select (rolsuper or rolbypassrls) as ok from pg_roles where rolname = current_user")).rows[0];
+      if (!login?.ok) throw new BundleRefusal("The database login (DATABASE_URL) must be a superuser or have BYPASSRLS to load a bundle, as the restore tools need. Nothing was changed.");
+      // The schema version next: a bundle from another version is refused before anything else is looked at.
       const local = (await client.query<{ v: string | null }>("select schema_version() as v")).rows[0]?.v ?? "unknown";
       if (manifest.schemaVersion !== local) throw new BundleRefusal(refuseSchema(manifest.schemaVersion, local));
       const bad = checkFiles(manifest, unpacked);
@@ -486,9 +489,6 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
     await client.query("set local lock_timeout = '20s'");
     // One import at a time on this database.
     await client.query("select pg_advisory_xact_lock(hashtextextended('rooftec-import-bundle', 0))");
-
-    const login = (await client.query<{ ok: boolean }>("select (rolsuper or rolbypassrls) as ok from pg_roles where rolname = current_user")).rows[0];
-    if (!login?.ok) throw new BundleRefusal("The database login (DATABASE_URL) must be a superuser or have BYPASSRLS to load a bundle, as the restore tools need. Nothing was changed.");
 
     // ---- the target company: empty, or already holding exactly this bundle ----
     const ids = projects.map((p) => p.projectId);
@@ -731,7 +731,12 @@ async function prepare(
       const vals = rows.map((r) => r[c.name]).filter((v) => v !== null && v !== undefined).map(String);
       if (vals.length && (await client.query(`select 1 from ${q(table)} where ${q(c.name)}::text = any($1::text[]) limit 1`, [vals])).rows.length) renumber = true;
     }
-    if (renumber) summary.renumbered.push(`${table}.${identity.map((c) => c.name).join(", ")}`);
+    if (renumber) {
+      summary.renumbered.push(`${table}.${identity.map((c) => c.name).join(", ")}`);
+      // New numbers are given in insert order, so the rows go in in the order of the numbers they had.
+      const first = identity[0]!.name;
+      rows.sort((x, y) => (BigInt(String(x[first] ?? 0)) < BigInt(String(y[first] ?? 0)) ? -1 : BigInt(String(x[first] ?? 0)) > BigInt(String(y[first] ?? 0)) ? 1 : byKey(x, y)));
+    }
     const use = insertable.filter((c) => present.has(c.name) && !(renumber && c.identity));
     // A required column the export left out: a link's token hash gets a hash of random bytes (the link is dead); any other is a refusal.
     const filled: Col[] = [];

@@ -17,7 +17,8 @@ Rooftec, plan revision 19. Updated 2026-11-08 with T14 (the payment ledger and i
       - 313: lead sources, areas, canvass, watched addresses, and view-as offering "Leave the preview and do this";
       - 311: measuring, studio import, hidden conditions, materials and orders;
       - 315: work days, production, readiness sign-off and closeout;
-      - 317: deleting an open job.
+      - 317: deleting an open job;
+      - 321: the Owner's company totals and a pitch correction's reason.
     - Migrations 360 to 369. `warning_acknowledged()` (360) lets a trigger that repeats a converted rule pass after Acknowledge.
     - Kept: sign-in security; tenancy; concurrency; accepted versions; impossible actions (each says what to add); delete for good with linked records; the lien-clock inputs (for legal 1).
     - Open for Carson: [open-items, "Gates 3"](docs/plan/open-items.md). Record: [docs/tasks/gates3-owner-never-blocked.md](docs/tasks/gates3-owner-never-blocked.md).

@@ -43,7 +43,7 @@ Inventory done (this file, pull request 302). Legal 1's shared block is on main 
 - **Left, listed in [open-items](../plan/open-items.md) ("Gates 3"):**
   - the Maps permit tag (`app/pages/maps/MapsPage.tsx:131`, not built; it needs a store and a migration number);
   - changing your phone on the profile (`app/pages/settings/ProfileBlock.tsx:98`, not built; the sign-in email stays fixed, sign-in security);
-  - a pitch correction's reason, which the Measure tab still asks for on the screen (the server never requires it). A follow-up converts it after pull request 311.
+  - a pitch correction's reason, which the Measure tab still asks for on the screen (the server never requires it). Pull request 321 makes it warn instead.
 - **Still stopping the Owner, not converted (checked 2026-12-16 against the legal 1 and gates 2 records on main, which do not list them):**
   - **Lien-clock inputs**, kept as refusals because a warning would feed the lien clock:
     - a work day before the agreement is executed (`server/work-day-proposals.ts` :97, :211; `server/lien.ts:175`; `work_day_guard`, 028:233 as in 368);
@@ -52,8 +52,8 @@ Inventory done (this file, pull request 302). Legal 1's shared block is on main 
 
     Legal 1 owns lien semantics but does not list them. They need an owner.
   - **Closeout documents** (`server/closeout-documents.ts` :74, :160, :163, :167, :169, :208, :225, :252, :257, :263, :276, :297, :300, :303, :323). Gates 2's record hands them to gates 3, to print "unknown" for a missing fact. This lane kept :276 and :297 as refusals and did not convert the rest. They need a pull request that prints "unknown" in the certificate and warranty builders and their PDF, plus the `closeout_document_guard` change.
-  - **The Owner's company totals** (`server/visibility.ts:58`, `revenue_totals_off`): reports and the CPA export refuse until the Owner turns his own switch on in Settings. Found by the closing sweep; a follow-up pull request turns it on by default for the Owner.
-  - **A pitch correction's reason** is still asked for on the Measure tab (the server never requires it). A follow-up pull request converts it.
+  - **The Owner's company totals** (`server/visibility.ts:58`, `revenue_totals_off`): reports and the CPA export refuse until the Owner turns his own switch on in Settings. Found by the closing sweep; pull request 321 has the Owner always see them.
+  - **A pitch correction's reason** is still asked for on the Measure tab (the server never requires it). Pull request 321 makes it warn instead.
   - **The Lead page's Text and Do not contact sheets** (`app/pages/project/lead/Lead.tsx:92`) are not built. They are a customer send (gates 2) and an opt-out record (legal 1), and are not in either record.
 - **Kept with an unchanged message (exception 3, impossible):** `server/city-data.ts` :325, :331; `server/city-routes.ts` :55, :364; `server/storm/area-import.ts:129`; `db/migrations/220_public_sources.sql:41`; `server/review-request.ts:69`. :325 and :364 name the missing setting. :331 ("No area of this company names the region") and `area-import.ts:129` ("no data region yet") do not say where to add it: a wording follow-up.
 - **Inventory caveat:** the closing sweep read the dashboard, reports, tools, team, property, account and other settings panes by grep, not line by line.

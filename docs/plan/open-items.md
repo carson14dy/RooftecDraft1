@@ -811,5 +811,5 @@ This lane converts every stop outside legal (lane legal 1) and documents and mon
     - changing your phone on the profile (the sign-in email stays fixed, sign-in security);
     - Delete on an open job is only on Archive rows of the Index (an open job is deleted from the API, or retired first).
     - Open for Carson: build them, or leave them.
-10. **A pitch correction's reason** is still asked for on the Measure tab (the server never requires it). A follow-up after pull request 311 converts it.
+10. **A pitch correction's reason** is still asked for on the Measure tab (the server never requires it). Pull request 321 makes it warn instead.
 11. **Any member's Acknowledge counts** (legal 1's block): the rule is for the Owner, and today only the Owner signs in. Open for Carson when other roles return: should their Acknowledge be refused?

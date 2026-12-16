@@ -6372,7 +6372,7 @@
  "app.index-changing-the-index-needs-connection": "Changing the Index needs a connection. Nothing was saved.",
  "app.index-that-job-could-not-be-found": "That job could not be found. Reload the page and try again.",
  "app.index-type-x-exactly": "Type {1} exactly to delete it for good.",
- "app.index-x-cannot-be-deleted-for-good": "{1} cannot be deleted for good. {2} It can still be restored.",
+ "app.index-x-cannot-be-deleted-for-good": "{1} cannot be deleted for good. {2}",
  "app.index-still-reading-the-job": "Still reading the job. Try again in a moment.",
  "app.index-the-job-could-not-be-read": "The job could not be read. Close this and try again.",
  "app.index-this-list-as-csv": "This list as CSV",

@@ -6372,7 +6372,7 @@
  "app.index-changing-the-index-needs-connection": "Cambiar el Índice necesita conexión. No se guardó nada.",
  "app.index-that-job-could-not-be-found": "No se encontró ese trabajo. Recargue la página e intente de nuevo.",
  "app.index-type-x-exactly": "Escriba {1} exactamente para eliminarlo para siempre.",
- "app.index-x-cannot-be-deleted-for-good": "{1} no se puede eliminar para siempre. {2} Aún se puede restaurar.",
+ "app.index-x-cannot-be-deleted-for-good": "{1} no se puede eliminar para siempre. {2}",
  "app.index-still-reading-the-job": "Aún se está leyendo el trabajo. Intente de nuevo en un momento.",
  "app.index-the-job-could-not-be-read": "No se pudo leer el trabajo. Cierre esto e intente de nuevo.",
  "app.index-this-list-as-csv": "Esta lista como CSV",

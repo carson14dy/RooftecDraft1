@@ -36,7 +36,7 @@ Branch `claude/sample7-import-bundle`. Brief: `docs/briefs/sample7-export-bundle
   - Load as a restore does, rather than replaying services.
   - Match people as above.
   - Keep migration 375 inside the lane's block 370-379, because another lane used 370.
-- **Needs Carson's yes:** the T12 exception above. It is a product-rule change.
+- Carson, 2026-12-16: approved the T12 exception (Allow loader exception).
 
 ### Checks
 

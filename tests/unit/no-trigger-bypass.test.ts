@@ -47,7 +47,7 @@ describe("no trigger bypass and no hand-made customer document", () => {
     expect(found).toEqual([]);
   });
 
-  // The one exception (sample 7 part 2, 2026-12-16; it stands only with Carson's yes, asked in the pull request): the CLI's import-bundle loads a
+  // The one exception (sample 7 part 2; Carson, 2026-12-16: approved the T12 exception, "Allow loader exception"): the CLI's import-bundle loads a
   // bundle's rows as a restore does. It switches only user triggers off, never the replication role or the foreign-key triggers, inside one
   // transaction, and switches them on again before commit; tests/integration/sample7-import.test.ts proves none is left off after success or failure.
   it("the restore exception switches user triggers only, and on again in the same file", () => {

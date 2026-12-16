@@ -55,7 +55,7 @@
   - "Already loaded" is decided by project ids alone.
   - A bundle person who is a user in another company gets a revoked membership row.
   - The unzip cap is a disk ceiling (4 GB), not a ratio limit.
+- **Decided:** Carson, 2026-12-16: approved the T12 exception (Allow loader exception).
 - **Open for Carson:**
-  - the T12 exception;
   - how people map: the exporting Owner becomes the importing person, and everyone else becomes a name-only, revoked member who cannot sign in.
 - **Wall clock, provider wait, user wait, cost:** not measured.

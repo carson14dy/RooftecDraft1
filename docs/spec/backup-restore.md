@@ -53,7 +53,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
 - **What it leaves out.** Auth tables, sessions, passwords, two-factor values and link token hashes stay out, including any inside audit values. So do other members' private notes and notifications.
 - **Loading.** `node server/cli.js import-bundle <file.zip> --email <owner>` loads a bundle into an empty company on a local install.
   - **Checks first:** the format, the database version (it must equal the local `schema_version()`) and every file's SHA-256.
-  - **The load:** it works as a restore does. Ids, times and history are kept. User triggers are off and foreign keys deferred inside one transaction, and both are restored before commit. This is the one exception to the T12 trigger guard, and it needs Carson's yes.
+  - **The load:** it works as a restore does. Ids, times and history are kept. User triggers are off and foreign keys deferred inside one transaction, and both are restored before commit. This is the one exception to the T12 trigger guard (Carson, 2026-12-16: approved the T12 exception, "Allow loader exception").
   - **Re-runs:** a second load changes nothing.
 
 ## Retention and deletion

@@ -281,7 +281,7 @@ Row E2:
 Row E3:
 
 - crew phone day (Wed Nov 18) is drawn with change order v3 applied; with Apply off the office cannot reach it. Keep, or redraw on contract v2?
-- D113.10 names Apply only. "Upload the signed form…" and the homeowner "Your change order" page stay on a practice copy. Off too?
+- (2026-12-16: Apply is on behind the warning, see the Gates 2 section below; the Upload and the homeowner page are unchanged.) D113.10 names Apply only. "Upload the signed form…" and the homeowner "Your change order" page stay on a practice copy. Off too?
 - "until a real change order is allowed" has no switch. Who allows it, where recorded?
 
 Row E4:

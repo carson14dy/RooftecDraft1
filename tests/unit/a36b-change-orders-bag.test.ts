@@ -196,9 +196,9 @@ describe("unknown is not zero", () => {
     expect(cards[0]!.retLabel).toBe("Return change order v3…");
     expect(v.pgCoContract).toBe("Contract in force v2 · $10,000.00");
     expect(rowsOf(v, "pgLin").map((l) => l.t)).toEqual(["v2 · Accepted (contract)", "v3 · Change order · Priced, waiting for approval"]);
-    // An approved one is a practice copy: no send control, and the design's own note shows. The signed form and the apply are offered (PR 4); Apply stays off until the signed form is uploaded.
+    // An approved one is a practice copy: no send control, and the design's own note shows. The signed form and the apply are offered (PR 4); Apply is on (2026-12-16) and asks for an acknowledgement when no signed form is on file.
     const approved = live("owner_admin", { changes: { changeRequests: [{ ...priced, price: { versionId: "v3", state: "approved" } }] }, changeOrders: ORDERS([ver({ state: "approved" })]) });
-    expect(rowsOf(approved, "pgCoCards")[0]).toMatchObject({ canApprove: false, noSend: true, word: "Approved", canUpload: true, canApply: true, applyOff: true });
+    expect(rowsOf(approved, "pgCoCards")[0]).toMatchObject({ canApprove: false, noSend: true, word: "Approved", canUpload: true, canApply: true, applyOff: false });
     const html = renderToStaticMarkup(Page(approved) as never);
     expect(html).toContain("Practice copy. This is not a change order and binds no one.");
     expect(html).toContain("unknown, set by counsel");

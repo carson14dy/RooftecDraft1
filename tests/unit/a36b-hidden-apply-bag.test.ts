@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeWords } from "../../app/lib/words";
 import { NO_ACTIONS, productionBag, type ProductionInput } from "../../app/pages/project/production/bag";
 import { appliedChange, applyCard, impactTiles } from "../../app/pages/project/production/co-apply";
-import { loadApply, mediaTypeOf, PRACTICE_COPY, runApplySave } from "../../app/pages/project/production/co-apply-save";
+import { loadApply, mediaTypeOf, NO_SIGNED_FORM, runApplySave } from "../../app/pages/project/production/co-apply-save";
 import type { ChangeOrdersBody, ChangeRequestView } from "../../app/pages/project/production/co-data";
 import { runCoSave } from "../../app/pages/project/production/co-save";
 import { LOADING, type PageData } from "../../app/pages/project/production/data";
@@ -313,13 +313,13 @@ describe("the signed form and the apply", () => {
   const pdf = (name = "signed.pdf", size = 2000) => ({ name, type: "application/pdf", size, arrayBuffer: async () => new TextEncoder().encode("%PDF-1.4 synthetic").buffer as ArrayBuffer });
   const owner = (changes: ChangeOrdersBody["changes"], ui: Partial<UiState> = {}) => live("owner_admin", { changeOrders: ORDERS(changes) }, { ui: { ...NO_UI, ...ui } });
 
-  const PRACTICE = "Practice copy: it changes nothing until a real change order is allowed.";
-  it("offers the upload to the Owner on an approved change order, and Apply always off: the practice-copy line stands first, signed form or not (D113.10)", () => {
-    expect(PRACTICE_COPY()).toBe(PRACTICE);
+  const NOTE = "No signed form is on file for this change order. You can still apply it: you will be asked to acknowledge that none was on file.";
+  it("offers the upload and Apply to the Owner on an approved change order: Apply is on, and with no signed form the card says so (Carson, 2026-12-16; D113.10 lifted)", () => {
+    expect(NO_SIGNED_FORM()).toBe(NOTE);
     const v = owner([ver()]);
-    expect(rowsOf(v, "pgCoCards")[0]).toMatchObject({ canUpload: true, canApply: true, applyOff: true, hasApplyWhy: true, applyWhy: [{ t: PRACTICE }, { t: "Upload the signed form first." }], hasSigned: false });
+    expect(rowsOf(v, "pgCoCards")[0]).toMatchObject({ canUpload: true, canApply: true, applyOff: false, hasApplyWhy: true, applyWhy: [{ t: NOTE }], hasSigned: false });
     const filed = owner([ver({ returnFiles: [{ id: "f1", method: "pdf_returned", createdAt: AT }] })]);
-    expect(rowsOf(filed, "pgCoCards")[0]).toMatchObject({ canUpload: true, canApply: true, applyOff: true, hasApplyWhy: true, applyWhy: [{ t: PRACTICE }], hasSigned: true, signed: "Signed form recorded Dec 10, 2026 · Signed PDF returned" });
+    expect(rowsOf(filed, "pgCoCards")[0]).toMatchObject({ canUpload: true, canApply: true, applyOff: false, hasApplyWhy: false, applyWhy: [], hasSigned: true, signed: "Signed form recorded Dec 10, 2026 · Signed PDF returned" });
     // Not on a draft, a returned or accepted one, or one that a newer version superseded; never for anyone but the Owner.
     for (const state of ["draft", "returned", "accepted"]) expect(rowsOf(owner([ver({ state })]), "pgCoCards")[0]).toMatchObject({ canUpload: false, canApply: false });
     const old = rowsOf(owner([ver(), ver({ versionId: "v4", number: 4, state: "draft" })]), "pgCoCards").find((c) => c.head === "Change order v3");
@@ -328,7 +328,7 @@ describe("the signed form and the apply", () => {
       const v2 = live(role, { ...asRole(role), changes: { changeRequests: [reqView({ status: "priced", price: { versionId: "v3", state: "approved" } })] } });
       for (const c of rowsOf(v2, "pgCoCards")) expect(c).toMatchObject({ canUpload: false, canApply: false, hasSigned: false });
     }
-    expect(applyCard({ owner: true, online: false, superseded: false, ver: ver(), why: "w", act: NO_ACTIONS, dayOf: (x) => x })).toMatchObject({ upOff: true, applyOff: true });
+    expect(applyCard({ owner: true, online: false, superseded: false, ver: ver(), why: "w", act: NO_ACTIONS, dayOf: (x) => x })).toMatchObject({ upOff: true, applyOff: true, applyWhy: [{ t: NOTE }, { t: "Applying needs a connection." }] });
   });
 
   it("draws PG-85 with the three ways and the chosen file, and PG-86 with the version's own figures and no sample", () => {
@@ -339,17 +339,24 @@ describe("the signed form and the apply", () => {
     expect(up).toMatchObject({ pgFileName: "form.pdf · 2 KB", pgFileHint: true });
     const ap = owner([ver({ returnFiles: [{ id: "f1", method: "pdf_returned", createdAt: AT }] })], { sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: "2027-01-05" } });
     expect((ap.shp as Record<string, boolean>).PG86).toBe(true);
-    expect(ap).toMatchObject({ pgApH: "Apply change order v3 · P-2001", pgApVer: "Change order v3, amends v2", pgApOld: "$10,000.00", pgApChg: "+$1,200.00", pgApNew: "$11,200.00", pgApUntil: "Price valid until Jan 5, 2027, set when it was approved.", pgApOff: true, pgApBlocked: true, pgApBlocks: [{ t: PRACTICE }], pgApLabel: "Apply" });
+    expect(ap).toMatchObject({ pgApH: "Apply change order v3 · P-2001", pgApVer: "Change order v3, amends v2", pgApOld: "$10,000.00", pgApChg: "+$1,200.00", pgApNew: "$11,200.00", pgApUntil: "Price valid until Jan 5, 2027, set when it was approved.", pgApOff: false, pgApBlocked: false, pgApBlocks: [], pgApLabel: "Apply" });
     const none = owner([ver()], { sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: null } });
-    expect(none).toMatchObject({ pgApUntil: "No valid-until date on this version.", pgApOff: true, pgApBlocked: true, pgApBlocks: [{ t: PRACTICE }, { t: "Upload the signed form first." }] });
-    // Offline or busy changes nothing: Apply is off whatever the read, the connection or the file.
-    for (const online of [true, false]) expect(live("owner_admin", { changeOrders: ORDERS([ver({ returnFiles: [{ id: "f1", method: "pdf_returned", createdAt: AT }] })]) }, { online, ui: { ...NO_UI, sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: "2027-01-05" } } }).pgApOff).toBe(true);
+    expect(none).toMatchObject({ pgApUntil: "No valid-until date on this version.", pgApOff: false, pgApBlocked: true, pgApBlocks: [{ t: NOTE }] });
+    // Apply is off only while the sheet reads the version or is busy; the press itself answers offline in words (save.ts press).
     expect(owner([ver()], { sheet: "ap", entId: "v3", apply: { state: "loading", message: "", revision: 0, until: null } }).pgApOff).toBe(true);
+    expect(owner([ver()], { sheet: "ap", entId: "v3", busy: true, apply: { state: "ready", message: "", revision: 4, until: null } })).toMatchObject({ pgApOff: true, pgApLabel: "Applying…" });
+    // After the server asked: its sentences replace the note, and the button acknowledges (Apply on, reasons as warnings).
+    const asked = [
+      { key: "change_order.accept_job_closed", text: "Rule: a change order is accepted while the job is open. The job is closed.", values: {}, fingerprint: "f".repeat(64), acknowledged: null },
+      { key: "change_order.accept_without_signed_copy", text: "Rule: a change order is accepted on the customer's returned signed copy. None is on file.", values: {}, fingerprint: "e".repeat(64), acknowledged: { by: "Wren Tester", at: "2026-12-16T10:00:00.000Z" } },
+    ];
+    const warned = owner([ver()], { sheet: "ap", entId: "v3", apply: { state: "ready", message: "", revision: 4, until: null, warnings: asked } });
+    expect(warned).toMatchObject({ pgApOff: false, pgApBlocked: true, pgApBlocks: [{ t: asked[0]!.text }], pgApLabel: "Acknowledge and apply" });
     const text = textOf(ap);
     expect(text).not.toMatch(/ridge vent|Jaran|Carson|\b42 ft\b/);
   });
 
-  it("uploads the signed form's own bytes with its type, hash and way, and applies nothing: a press on the Apply sheet sends no request", async () => {
+  it("uploads the signed form's own bytes with its type, hash and way; a press on the Apply sheet asks the server, shows its warnings, and the next press acknowledges them", async () => {
     answer({ status: 201, json: { file: { id: "f1" } } });
     const d = { changeOrders: ORDERS([ver()]) };
     const up = await runApplySave(env({ sheet: "up", entId: "v3", f: { how: "pdf_returned" }, file: pdf() }, d));
@@ -360,19 +367,28 @@ describe("the signed form and the apply", () => {
     calls.length = 0;
     const files = [{ id: "f1", method: "pdf_returned", createdAt: AT }, { id: "f2", method: "field_form_photo", createdAt: AT }];
     const ready = { state: "ready" as const, message: "", revision: 4, until: "2027-01-05" };
-    const no = await runApplySave(env({ sheet: "ap", entId: "v3", apply: ready }, { changeOrders: ORDERS([ver({ returnFiles: files })]) }));
-    expect(no).toEqual({ done: false, msg: PRACTICE });
-    expect(calls).toEqual([]);
-    expect(read("app/pages/project/production/co-apply-save.ts")).not.toMatch(/\}\/accept/);
+    const withFiles = { changeOrders: ORDERS([ver({ returnFiles: files })]) };
+    const warning = { key: "change_order.accept_job_closed", text: "Rule: the job is closed.", values: { versionNumber: 3 }, fingerprint: "a".repeat(64), acknowledged: null };
+    answer({ status: 409, json: { error: "acknowledge_required", message: warning.text, warnings: [warning] } }, { status: 200, json: { version: { state: "accepted" } } });
+    const first = await runApplySave(env({ sheet: "ap", entId: "v3", apply: ready }, withFiles));
+    expect(first).toEqual({ done: false, warnings: [warning] });
+    expect(calls[0]).toMatchObject({ method: "POST", path: "/api/quote-versions/v3/accept", body: { revision: 4, idempotencyKey: "key-12345678", returnFileId: "f2" } });
+    expect(calls[0]!.body).not.toHaveProperty("acknowledge");
+    const second = await runApplySave(env({ sheet: "ap", entId: "v3", apply: { ...ready, warnings: [warning] } }, withFiles));
+    expect(second).toEqual({ done: true, notice: "Change order v3 applied." });
+    expect(calls[1]!.body).toMatchObject({ revision: 4, idempotencyKey: "key-12345678", returnFileId: "f2", acknowledge: [warning.fingerprint] });
+    // Any other 409 is the page's: the sentence, a new read, the sheet closed.
+    calls.length = 0;
+    answer({ status: 409, json: { error: "stale_revision", message: "This record changed since you read it." } });
+    expect(await runApplySave(env({ sheet: "ap", entId: "v3", apply: ready }, withFiles))).toEqual({ done: false, msg: "This record changed since you read it.", reload: true, close: true });
   });
 
-  it("refuses an upload with no file, no way, a wrong type or too large a file or no read, and any apply, before any request", async () => {
+  it("refuses an upload with no file, no way, a wrong type or too large a file or no read, and an apply with no read, before any request", async () => {
     const d = { changeOrders: ORDERS([ver()]) };
     expect(await runApplySave(env({ sheet: "up", entId: "v3", f: {} }, d))).toEqual({ done: false, err: { file: "Choose the signed form.", how: "Choose how it came back." } });
     expect(await runApplySave(env({ sheet: "up", entId: "v3", f: { how: "pdf_returned" }, file: { ...pdf("a.txt"), type: "text/plain" } }, d))).toEqual({ done: false, err: { file: "A PDF, JPEG or PNG." } });
     expect(await runApplySave(env({ sheet: "up", entId: "v3", f: { how: "pdf_returned" }, file: pdf("big.pdf", 50_000_001) }, d))).toEqual({ done: false, err: { file: "The file is over 50 MB. Choose a smaller one." } });
-    const ready = { state: "ready" as const, message: "", revision: 4, until: null };
-    expect(await runApplySave(env({ sheet: "ap", entId: "v3", apply: ready }, d))).toEqual({ done: false, msg: PRACTICE });
+    expect(await runApplySave(env({ sheet: "ap", entId: "v3", apply: { state: "loading", message: "", revision: 0, until: null } }, d))).toEqual({ done: false, msg: "The change order was not read, so nothing was saved." });
     expect(await runApplySave(env({ sheet: "up", entId: "gone", f: { how: "pdf_returned" }, file: pdf() }, d))).toMatchObject({ done: false, reload: true });
     expect(calls).toEqual([]);
     expect(mediaTypeOf({ name: "photo.JPG", type: "" })).toBe("image/jpeg");
@@ -384,7 +400,7 @@ describe("the signed form and the apply", () => {
     expect(o).toEqual({ done: false, msg: "Version 3 has a newer version; it cannot take a signed form.", reload: true, close: true });
     calls.length = 0;
     answer({ status: 200, json: { version: { revision: 7, validUntil: { known: true, value: "2027-01-05" } } } });
-    expect(await loadApply("v3")).toEqual({ state: "ready", message: "", revision: 7, until: "2027-01-05" });
+    expect(await loadApply("v3")).toEqual({ state: "ready", message: "", warnings: [], revision: 7, until: "2027-01-05" });
     answer({ status: 200, json: { version: { revision: 7, validUntil: { known: false, reason: "unset (CLK-10)" } } } });
     expect((await loadApply("v3")).until).toBeNull();
     answer({ status: 404, json: { message: "Not found." } });

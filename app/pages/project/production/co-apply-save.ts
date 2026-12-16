@@ -1,17 +1,20 @@
 // What the Production page's two last change-order sheets send (A36b, PR 4), on ./co-save.ts's pattern: one request on one idempotency key, the server's sentence is the page's, a 409 asks for a new read.
 //   * PG-85 uploads the customer's signed form for an approved or issued change order (POST /api/quote-versions/:id/change-return-files, the Owner or an Admin): the file's own bytes with its type,
 //     its SHA-256 and the way it came back. Nothing is sent without a file and a way.
-//   * PG-86 applies nothing: Apply is always off (D113.10, ./co-apply.ts PRACTICE_COPY), so this page never calls /api/quote-versions/:id/accept. The sheet only reads the change order.
+//   * PG-86 applies the change order (POST /api/quote-versions/:id/accept, the Owner or an Admin), on the version's revision and, when one is on file, its newest returned signed form. A rule the
+//     server warns about answers 409 acknowledge_required: the sheet keeps the warnings and its button then acknowledges them; the same request goes again with their fingerprints
+//     (docs/spec/acknowledge.md; Carson, 2026-12-16, which is the dated decision D113.10 waited for).
 import { PHOTO_MAX_BYTES } from "@rooftec/domain";
 
+import { acknowledgeRequired, withAcknowledged } from "../../../lib/acknowledge";
 import { ApiError, api } from "../../../lib/api";
 import { sha256Hex } from "../overview/data";
 import { failed, type Outcome, type SaveEnv } from "./save";
 import type { ApplyState, PickedUpload } from "./ui";
 import { t, tp } from "./words";
 
-/** The design's first reason for Apply (pgCoBlocks, D113.10): it always stands, so Apply is always off and nothing is accepted from this page. */
-export const PRACTICE_COPY = (): string => t("Practice copy: it changes nothing until a real change order is allowed.");
+/** What the page already knows when no signed form is on file: Apply is still open, and the server asks for the acknowledgement. */
+export const NO_SIGNED_FORM = (): string => t("No signed form is on file for this change order. You can still apply it: you will be asked to acknowledge that none was on file.");
 
 /** The heading each of these sheets puts focus on when it opens. */
 export const AP_FOCUS: Record<string, string> = { up: "pg-85-h", ap: "pg-86-h" };
@@ -51,7 +54,7 @@ export async function loadApply(versionId: string): Promise<ApplyState> {
   try {
     const d = await api<{ version: { revision: number; validUntil?: { known: boolean; value?: string } } }>("GET", `/api/quote-versions/${encodeURIComponent(versionId)}`);
     const u = d.version.validUntil;
-    return { state: "ready", message: "", revision: d.version.revision, until: u?.known === true && typeof u.value === "string" ? u.value : null };
+    return { state: "ready", message: "", warnings: [], revision: d.version.revision, until: u?.known === true && typeof u.value === "string" ? u.value : null };
   } catch (e) {
     return { state: "failed", message: e instanceof ApiError ? e.message : t("The change order could not be read. Try again."), revision: 0, until: null };
   }
@@ -59,12 +62,26 @@ export async function loadApply(versionId: string): Promise<ApplyState> {
 
 export async function runApplySave(env: SaveEnv): Promise<Outcome> {
   const { ui, data, key } = env;
-  // PG-86: a practice copy changes nothing (D113.10); its button is off, and a press that got here sends nothing.
-  if (ui.sheet !== "up") return { done: false, msg: PRACTICE_COPY() };
   const orders = typeof data.changeOrders === "string" ? null : data.changeOrders;
   const ver = orders?.changes.find((v) => v.versionId === ui.entId) ?? null;
   if (!ver) return NO_READ(t("The change order was not read, so nothing was saved."));
   try {
+    if (ui.sheet !== "up") {
+      // PG-86: apply. The first press sends the request; a warning comes back to the sheet, and the next press (Acknowledge and apply) sends it again with the fingerprints.
+      const read = ui.apply;
+      if (!read || read.state !== "ready") return { done: false, msg: t("The change order was not read, so nothing was saved.") };
+      const last = (ver.returnFiles ?? []).slice(-1)[0];
+      const body = { revision: read.revision, idempotencyKey: key, ...(last ? { returnFileId: last.id } : {}) };
+      const asked = (read.warnings ?? []).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+      try {
+        await api("POST", `/api/quote-versions/${encodeURIComponent(ver.versionId)}/accept`, asked.length > 0 ? withAcknowledged(body, asked) : body);
+      } catch (e) {
+        const warnings = acknowledgeRequired(e);
+        if (warnings) return { done: false, warnings };
+        throw e;
+      }
+      return { done: true, notice: tp("Change order v{1} applied.", ver.number) };
+    }
     const err: Record<string, string> = {};
     const how = HOWS.some(([k]) => k === ui.f.how) ? ui.f.how! : null;
     const file = ui.file;

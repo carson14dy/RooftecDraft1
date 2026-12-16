@@ -185,7 +185,7 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
           "foreign-key.zip",
           edit((p) => {
             const project = p.records.project[0];
-            const owner = p.records.photo[0].captured_by as string;
+            const owner = p.people[0].id as string; // a person the bundle names (the first sample job may have no photos)
             (p.records.job_document ??= []).push({ id: "00000000-0000-4000-8000-0000000000dd", company_id: project.company_id, project_id: project.id, kind: "other", blob_key: foreignKey, sha256: "e".repeat(64), media_type: "application/pdf", byte_size: 10, idempotency_key: "crafted-document-1", request_sha256: "f".repeat(64), created_by: owner, created_xact: 1 });
           }),
         ),

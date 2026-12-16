@@ -1,0 +1,2979 @@
+{
+ "synthetic": true,
+ "note": "Synthetic cul-de-sac home, lot 5 (raised ranch), not a real property. Rendered photos of a sample roof replacement. stage keys are the app's upload stages (packages/domain/src/photos.ts), groups follow docs/spec/photo-contract.md 7a, inspectionLine and finding are packages/domain/src/inspection.ts keys, captureDay is days after the first visit. camera.pose is world->camera R and t (OpenCV axes) and the camera centre, in the cul-de-sac's scene frame (metres, x east, y north, z up); intrinsics are in pixels of the rendered image.",
+ "lot": 5,
+ "roofShape": "gable",
+ "garageWing": false,
+ "planes": [
+  "main-front",
+  "main-back"
+ ],
+ "beforeColour": "light gray",
+ "afterColour": "charcoal",
+ "fixturesShow": "before",
+ "measured": {
+  "areaSqft": 1601.16,
+  "squares": 16.01,
+  "eaveFt": 98.0,
+  "rakeFt": 65.35,
+  "ridgeFt": 49.0,
+  "hipFt": 0,
+  "valleyFt": 0,
+  "category": "asphalt"
+ },
+ "studioFile": "../../culdesac/lot-05/house.rooftec.json",
+ "photos": [
+  {
+   "phase": "before",
+   "shot": "side-front",
+   "stage": "before_work",
+   "group": "side:front",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: the front of the house",
+   "file": "before/side-front.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -11.749811277333533,
+      138.7921476796839,
+      1.48187327818002
+     ],
+     "R": [
+      [
+       0.38218266028959563,
+       0.9231069570819249,
+       -0.04254344755320858
+      ],
+      [
+       -0.14485786860571248,
+       0.014377414109149602,
+       -0.9893480113425445
+      ],
+      [
+       -0.9126623674823666,
+       0.3842744080628114,
+       0.13921410676666243
+      ]
+     ],
+     "t": [
+      -123.56637898149536,
+      -2.2314364196139023,
+      -64.26417863598228
+     ],
+     "qvec": [
+      0.6196317820216712,
+      0.5542091526211104,
+      0.3510628994409482,
+      -0.430886881803896
+     ]
+    },
+    "lookAt": [
+     -28.5751,
+     145.8764,
+     4.0483
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "side-back",
+   "stage": "before_work",
+   "group": "side:back",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: the back of the house",
+   "file": "before/side-back.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -40.372151134722536,
+      150.6638847911307,
+      1.5607516305846374
+     ],
+     "R": [
+      [
+       -0.4297295608715459,
+       -0.9028245181632307,
+       0.015504156269827382
+      ],
+      [
+       0.10689630234747508,
+       -0.06791554176438566,
+       -0.9919479116817373
+      ],
+      [
+       0.8966078685797524,
+       -0.424612003518178,
+       0.12569392049180955
+      ]
+     ],
+     "t": [
+      118.64974427541013,
+      16.096237354644185,
+      99.975505366515
+     ],
+     "qvec": [
+      0.39624765546810437,
+      0.3579427539409294,
+      -0.555904684955826,
+      0.6370516055911292
+     ]
+    },
+    "lookAt": [
+     -28.1741,
+     144.8872,
+     3.2708
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "side-left",
+   "stage": "before_work",
+   "group": "side:left",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: the left side of the house",
+   "file": "before/side-left.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -33.83668288409731,
+      129.60426179875353,
+      1.6264072407540873
+     ],
+     "R": [
+      [
+       0.9441795333029848,
+       -0.328656166923049,
+       -0.02258578722182221
+      ],
+      [
+       0.01943292368092845,
+       0.12400597502896593,
+       -0.9920911648619187
+      ],
+      [
+       0.3288576520479797,
+       0.9362732651539855,
+       0.12347065569799054
+      ]
+     ],
+     "t": [
+      74.57987704157347,
+      -13.800612922141772,
+      -110.41836685428248
+     ],
+     "qvec": [
+      0.7402121594566555,
+      0.6512877441216983,
+      -0.11869686102149923,
+      0.11756395992585707
+     ]
+    },
+    "lookAt": [
+     -27.9082,
+     146.4831,
+     3.8523
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "side-right",
+   "stage": "before_work",
+   "group": "side:right",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: the right side of the house",
+   "file": "before/side-right.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -22.570498630886465,
+      158.8149570956315,
+      1.4782340847087976
+     ],
+     "R": [
+      [
+       -0.9277247205696232,
+       0.3728628833486333,
+       -0.017323337179017954
+      ],
+      [
+       -0.058060509586840406,
+       -0.18999530140732554,
+       -0.9800667130738144
+      ],
+      [
+       -0.3687218531794284,
+       -0.908226315741635,
+       0.19791194990114172
+      ]
+     ],
+     "t": [
+      -80.12980440954394,
+      30.312409009791864,
+      135.62512709515198
+     ],
+     "qvec": [
+      0.1415908965331043,
+      0.12684501456522476,
+      0.6204468730061551,
+      -0.760859990802309
+     ]
+    },
+    "lookAt": [
+     -27.1998,
+     147.4122,
+     3.963
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "drone-angle-front",
+   "stage": "before_work",
+   "group": "drone:angle",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: about 45 degrees over the front",
+   "file": "before/drone-angle-front.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "orbit0",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -10.478959356534588,
+      140.47589668489513,
+      25.119813321175716
+     ],
+     "R": [
+      [
+       0.30624493760413474,
+       0.9519432900175551,
+       -0.004242136749867797
+      ],
+      [
+       0.7221553388062723,
+       -0.23521986173351744,
+       -0.6505100111400214
+      ],
+      [
+       -0.620246475013747,
+       0.19615191607057753,
+       -0.7594858324435055
+      ]
+     ],
+     "t": [
+      -130.40939732084743,
+      56.95084748296158,
+      -14.976011568118972
+     ],
+     "qvec": [
+      0.2790785030359342,
+      0.758444235224365,
+      0.5518199463257856,
+      -0.20584526281274995
+     ]
+    },
+    "lookAt": [
+     -28.4296,
+     146.1528,
+     3.1394
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "drone-angle-back",
+   "stage": "before_work",
+   "group": "drone:angle",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: about 45 degrees over the back",
+   "file": "before/drone-angle-back.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "orbit0",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -44.82002898575057,
+      151.27825370572987,
+      24.996861958582617
+     ],
+     "R": [
+      [
+       -0.30070186193989296,
+       -0.9537143256109896,
+       -0.0027129857922301524
+      ],
+      [
+       -0.7494335608952015,
+       0.23805048686163233,
+       -0.6178036048761378
+      ],
+      [
+       0.589853975973173,
+       -0.18374149169650342,
+       -0.7863277595952848
+      ]
+     ],
+     "t": [
+      130.86658767569713,
+      -54.158344439840185,
+      73.8890907584156
+     ],
+     "qvec": [
+      0.1943070156520697,
+      0.5584745765907847,
+      -0.7624106620350577,
+      0.2628324613373425
+     ]
+    },
+    "lookAt": [
+     -28.424,
+     146.1708,
+     3.1394
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "drone-angle-left",
+   "stage": "before_work",
+   "group": "drone:angle",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: about 45 degrees over the left side",
+   "file": "before/drone-angle-left.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "orbit0",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -33.050672681559945,
+      128.70654038070452,
+      24.697245325115965
+     ],
+     "R": [
+      [
+       0.9509608593251161,
+       -0.30930971039921873,
+       -0.0009654149072110313
+      ],
+      [
+       -0.2358338189337691,
+       -0.7230354270085517,
+       -0.6493089961088597
+      ],
+      [
+       0.2001395483663631,
+       0.6176951183916329,
+       -0.7605240926796216
+      ]
+     ],
+     "t": [
+      71.26392191497438,
+      101.30106559483909,
+      -54.10380490197501
+     ],
+     "qvec": [
+      0.3418337825745661,
+      0.9266229517734355,
+      -0.1470780343584868,
+      0.053736563800143085
+     ]
+    },
+    "lookAt": [
+     -27.3775,
+     146.2157,
+     3.1394
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "drone-angle-right",
+   "stage": "before_work",
+   "group": "drone:angle",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: about 45 degrees over the right side",
+   "file": "before/drone-angle-right.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "orbit0",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -22.248315660725215,
+      163.04761000992048,
+      24.675590618328854
+     ],
+     "R": [
+      [
+       -0.9633108392362836,
+       0.2683542677961602,
+       0.004266017731877965
+      ],
+      [
+       0.2063193577656369,
+       0.7506030109867033,
+       -0.6277160451859239
+      ],
+      [
+       -0.17165236544424026,
+       -0.6038055082514755,
+       -0.778430708354221
+      ]
+     ],
+     "t": [
+      -65.29183213797539,
+      -102.3045046535798,
+      113.83830650499928
+     ],
+     "qvec": [
+      0.04706767307876701,
+      0.12700084458410837,
+      0.9343906957208271,
+      -0.329498496381523
+     ]
+    },
+    "lookAt": [
+     -26.9973,
+     146.3427,
+     3.1394
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "plane-main-front",
+   "stage": "inspection",
+   "group": "roof-section:main-front",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: the front slope, from above",
+   "file": "before/plane-main-front.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "drone",
+    "rigShot": null,
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -21.627105712890625,
+      144.59698486328125,
+      15.829200744628906
+     ],
+     "R": [
+      [
+       0.2079120828817585,
+       0.9781475173979478,
+       -0.0
+      ],
+      [
+       0.9279522171137567,
+       -0.19724272141292432,
+       -0.3162277527404683
+      ],
+      [
+       -0.30931739127542124,
+       0.0657475707372885,
+       -0.9486833024759703
+      ]
+     ],
+     "t": [
+      -136.9406451717761,
+      53.59525607771921,
+      -1.1796419726766676
+     ],
+     "qvec": [
+      0.12448499808497376,
+      0.7671111566733116,
+      0.621194111808317,
+      -0.10080592251350565
+     ]
+    },
+    "lookAt": [
+     -25.3389,
+     145.386,
+     4.445
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "plane-main-back",
+   "stage": "inspection",
+   "group": "roof-section:main-back",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Before work, the old light gray roof: the back slope, from above",
+   "file": "before/plane-main-back.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "drone",
+    "rigShot": null,
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -33.67188262939453,
+      147.1571807861328,
+      15.829200744628906
+     ],
+     "R": [
+      [
+       -0.20791218510110393,
+       -0.978147495670507,
+       0.0
+      ],
+      [
+       -0.9279522421237506,
+       0.1972428280840866,
+       -0.31622761281535094
+      ],
+      [
+       0.30931724753719825,
+       -0.06574757396974547,
+       -0.9486833491176623
+      ]
+     ],
+     "t": [
+      136.94063316194254,
+      -55.2659671293635,
+      35.10742085950573
+     ],
+     "qvec": [
+      0.10080587019777221,
+      0.6211940791597399,
+      -0.7671111983120258,
+      0.12448494678007765
+     ]
+    },
+    "lookAt": [
+     -29.9601,
+     146.3682,
+     4.445
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "drone-straight-down",
+   "stage": "before_work",
+   "group": "drone:straight-down",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "The old roof, straight down",
+   "file": "before/drone-straight-down.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "nadir",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -31.300557494052665,
+      144.5536427815514,
+      34.70177116183628
+     ],
+     "R": [
+      [
+       0.20726767190468018,
+       0.9782842619222466,
+       0.0
+      ],
+      [
+       0.9782842619222465,
+       -0.2072676719046802,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       -1.0
+      ]
+     ],
+     "t": [
+      -134.9269600556112,
+      60.58213979049709,
+      34.70177116183628
+     ],
+     "qvec": [
+      0.0,
+      0.7769387594607056,
+      0.6295761731602246,
+      0.0
+     ]
+    },
+    "lookAt": [
+     -31.3006,
+     144.5536,
+     24.7018
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "hail-bruises",
+   "stage": "inspection",
+   "group": "roof-section:main-back",
+   "inspectionLine": null,
+   "finding": "pre_existing_damage",
+   "description": "Hail bruises and granule loss on the back slope",
+   "file": "before/hail-bruises.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -31.029861450195312,
+      147.7621307373047,
+      5.796259880065918
+     ],
+     "R": [
+      [
+       -0.5563160183097978,
+       -0.8309708104211199,
+       0.0
+      ],
+      [
+       -0.6398918347812528,
+       0.4283929991404304,
+       -0.6379795279378087
+      ],
+      [
+       0.5301423653625643,
+       -0.35491823074552614,
+       -0.7700533240836318
+      ]
+     ],
+     "t": [
+      105.5236085576522,
+      -79.45812218021857,
+      73.35714734644985
+     ],
+     "qvec": [
+      0.15970571119014557,
+      0.4430982697532805,
+      -0.8298738370279335,
+      0.29911105591641696
+     ]
+    },
+    "lookAt": [
+     -30.0454,
+     147.103,
+     4.3663
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "missing-shingles",
+   "stage": "inspection",
+   "group": "roof-section:main-front",
+   "inspectionLine": null,
+   "finding": "pre_existing_damage",
+   "description": "Wind-blown missing shingles, felt showing",
+   "file": "before/missing-shingles.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -23.613035202026367,
+      141.7728729248047,
+      5.3985443115234375
+     ],
+     "R": [
+      [
+       -0.06881018398155522,
+       0.9976297702957868,
+       0.0
+      ],
+      [
+       0.6644313786887944,
+       0.04582826893501678,
+       -0.7459428347937445
+      ],
+      [
+       -0.7441747789290715,
+       -0.05132846370188042,
+       -0.6660099753155897
+      ]
+     ],
+     "t": [
+      -143.06165594676105,
+      13.219041633718945,
+      -6.69975712582237
+     ],
+     "qvec": [
+      0.2788405053242229,
+      0.6227703273276227,
+      0.6672046965197715,
+      -0.29873564389395707
+     ]
+    },
+    "lookAt": [
+     -25.0656,
+     141.6727,
+     4.0985
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "creased-tabs",
+   "stage": "inspection",
+   "group": "roof-section:main-front",
+   "inspectionLine": null,
+   "finding": "pre_existing_damage",
+   "description": "Creased and lifted shingle tabs",
+   "file": "before/creased-tabs.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -24.0225772857666,
+      143.50833129882812,
+      5.419015884399414
+     ],
+     "R": [
+      [
+       -0.08894011138498964,
+       0.9960369755118661,
+       0.0
+      ],
+      [
+       0.6263358964615092,
+       0.05592802854239051,
+       -0.777544468456383
+      ],
+      [
+       -0.7744630406872772,
+       -0.06915489163129326,
+       -0.628827957054138
+      ]
+     ],
+     "t": [
+      -145.07617496719024,
+      11.233590256036859,
+      -5.272666462890923
+     ],
+     "qvec": [
+      0.2907576138741954,
+      0.6090894468644893,
+      0.6659009117319029,
+      -0.3178773842963908
+     ]
+    },
+    "lookAt": [
+     -25.3773,
+     143.3874,
+     4.319
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "lifted-ridge-cap",
+   "stage": "inspection",
+   "group": "accessory:ridge",
+   "inspectionLine": null,
+   "finding": "pre_existing_damage",
+   "description": "A ridge cap lifted by wind",
+   "file": "before/lifted-ridge-cap.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -26.105113983154297,
+      144.48529052734375,
+      6.132400035858154
+     ],
+     "R": [
+      [
+       -0.36958315184466956,
+       0.9291976613576682,
+       0.0
+      ],
+      [
+       0.35691495865319217,
+       0.14196092052881498,
+       -0.9232869593643147
+      ],
+      [
+       -0.8579160834033537,
+       -0.3412313044989448,
+       -0.38411090933192515
+      ]
+     ],
+     "t": [
+      -143.9034043637496,
+      -5.531994185487517,
+      29.262428776489287
+     ],
+     "qvec": [
+      0.3115553158558767,
+      0.4670564304659664,
+      0.6884139346543999,
+      -0.45921436224924667
+     ]
+    },
+    "lookAt": [
+     -28.1153,
+     143.6858,
+     5.2324
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "box-vent-rust",
+   "stage": "inspection",
+   "group": "accessory:box-vent-1",
+   "inspectionLine": "ventilation",
+   "finding": "pre_existing_damage",
+   "description": "Rusted box vent",
+   "file": "before/box-vent-rust.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -30.43461799621582,
+      146.32467651367188,
+      6.249960422515869
+     ],
+     "R": [
+      [
+       -0.6234043074913129,
+       -0.7818996543043594,
+       0.0
+      ],
+      [
+       -0.5212657984305753,
+       0.4156023631684925,
+       -0.7453567220568279
+      ],
+      [
+       0.5827941633096642,
+       -0.4646585911478317,
+       -0.6666658509963598
+      ]
+     ],
+     "t": [
+      95.43814202654369,
+      -72.01895678516289,
+      89.89477095352895
+     ],
+     "qvec": [
+      0.17715262112146388,
+      0.396124721627089,
+      -0.8224464301181212,
+      0.3678097651390121
+     ]
+    },
+    "lookAt": [
+     -29.2107,
+     145.3489,
+     4.85
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "pipe-boot-worn",
+   "stage": "inspection",
+   "group": "accessory:plumbing-vent-1",
+   "inspectionLine": "flashing",
+   "finding": null,
+   "description": "Worn, rusted pipe flashing",
+   "file": "before/pipe-boot-worn.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -30.762264251708984,
+      144.59202575683594,
+      5.656544208526611
+     ],
+     "R": [
+      [
+       -0.8386718383534671,
+       -0.5446370787531969,
+       0.0
+      ],
+      [
+       -0.31444557575116444,
+       0.4842061977878063,
+       -0.8164976043531265
+      ],
+      [
+       0.44469487004387026,
+       -0.6847735468540384,
+       -0.5773488218448233
+      ]
+     ],
+     "t": [
+      52.95073380731421,
+      -75.06685812101264,
+      115.95841456249394
+     ],
+     "qvec": [
+      0.1305618029799642,
+      0.25222548726464483,
+      -0.8515026215441288,
+      0.4407711477401956
+     ]
+    },
+    "lookAt": [
+     -30.0691,
+     143.5246,
+     4.7565
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "gutter-dent",
+   "stage": "inspection",
+   "group": "accessory:gutter-front",
+   "inspectionLine": "gutters",
+   "finding": "pre_existing_damage",
+   "description": "A dent in the front gutter",
+   "file": "before/gutter-dent.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -21.855710983276367,
+      140.11874389648438,
+      3.9576001167297363
+     ],
+     "R": [
+      [
+       -0.21179749745865084,
+       0.9773135730512765,
+       0.0
+      ],
+      [
+       0.17535410433139212,
+       0.038001682868824146,
+       -0.9837717266689832
+      ],
+      [
+       -0.9614534612576877,
+       -0.2083603897790665,
+       -0.17942460758415338
+      ]
+     ],
+     "t": [
+      -141.56893514036736,
+      2.40111565476659,
+      8.89203796842519
+     ],
+     "qvec": [
+      0.40211303691437933,
+      0.4820854248099289,
+      0.5977507398388622,
+      -0.49859081595173643
+     ]
+    },
+    "lookAt": [
+     -23.9991,
+     139.6542,
+     3.5576
+    ]
+   }
+  },
+  {
+   "phase": "before",
+   "shot": "access-driveway",
+   "stage": "inspection",
+   "group": null,
+   "inspectionLine": "access",
+   "finding": null,
+   "description": "Access: the driveway and the street side for the dumpster",
+   "file": "before/access-driveway.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 0,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -12.308436393737793,
+      130.91165161132812,
+      1.600000023841858
+     ],
+     "R": [
+      [
+       0.7834539643009747,
+       0.621449825666632,
+       -0.0
+      ],
+      [
+       -0.020738662667214275,
+       0.026144970695744545,
+       -0.999443019075172
+      ],
+      [
+       -0.6211036899679978,
+       0.7830175953873779,
+       0.03337141923721327
+      ]
+     ],
+     "t": [
+      -71.71192978457046,
+      -2.0788329510914307,
+      -110.20433618635441
+     ],
+     "qvec": [
+      0.678780221101413,
+      0.6564940164175179,
+      0.22875728794814204,
+      -0.23652298209713898
+     ]
+    },
+    "lookAt": [
+     -23.4755,
+     144.9899,
+     2.2
+    ]
+   }
+  },
+  {
+   "phase": "during",
+   "shot": "drone-straight-down",
+   "stage": "decking_repairs",
+   "group": "drone:straight-down",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Tear-off: half the back slope down to the deck, the rest dried in",
+   "file": "during/drone-straight-down.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 1,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "nadir",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -31.300557494052665,
+      144.5536427815514,
+      34.70177116183628
+     ],
+     "R": [
+      [
+       0.20726767190468018,
+       0.9782842619222466,
+       0.0
+      ],
+      [
+       0.9782842619222465,
+       -0.2072676719046802,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       -1.0
+      ]
+     ],
+     "t": [
+      -134.9269600556112,
+      60.58213979049709,
+      34.70177116183628
+     ],
+     "qvec": [
+      0.0,
+      0.7769387594607056,
+      0.6295761731602246,
+      0.0
+     ]
+    },
+    "lookAt": [
+     -31.3006,
+     144.5536,
+     24.7018
+    ]
+   }
+  },
+  {
+   "phase": "during",
+   "shot": "walk-around-front",
+   "stage": "decking_repairs",
+   "group": "side:front",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Work in progress from the street",
+   "file": "during/walk-around-front.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 1,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -11.749811277333533,
+      138.7921476796839,
+      1.48187327818002
+     ],
+     "R": [
+      [
+       0.38218266028959563,
+       0.9231069570819249,
+       -0.04254344755320858
+      ],
+      [
+       -0.14485786860571248,
+       0.014377414109149602,
+       -0.9893480113425445
+      ],
+      [
+       -0.9126623674823666,
+       0.3842744080628114,
+       0.13921410676666243
+      ]
+     ],
+     "t": [
+      -123.56637898149536,
+      -2.2314364196139023,
+      -64.26417863598228
+     ],
+     "qvec": [
+      0.6196317820216712,
+      0.5542091526211104,
+      0.3510628994409482,
+      -0.430886881803896
+     ]
+    },
+    "lookAt": [
+     -28.5751,
+     145.8764,
+     4.0483
+    ]
+   }
+  },
+  {
+   "phase": "during",
+   "shot": "dumpster-yard-protection",
+   "stage": "decking_repairs",
+   "group": null,
+   "inspectionLine": "access",
+   "finding": null,
+   "description": "The dumpster on boards in the drive, tarps over the shrubs",
+   "file": "during/dumpster-yard-protection.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 1,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -11.672861099243164,
+      126.68720245361328,
+      3.200000286102295
+     ],
+     "R": [
+      [
+       0.8116052303039811,
+       0.5842062565081119,
+       -0.0
+      ],
+      [
+       0.08338411986606534,
+       -0.11584091586436655,
+       -0.9897615726860012
+      ],
+      [
+       -0.5782249032144702,
+       0.8032956691458526,
+       -0.14273061771790102
+      ]
+     ],
+     "t": [
+      -64.53770117215306,
+      18.81613012536847,
+      -108.06008202900436
+     ],
+     "qvec": [
+      0.6231038630761555,
+      0.7194054426896993,
+      0.2319937884672526,
+      -0.20093846560731252
+     ]
+    },
+    "lookAt": [
+     -20.9905,
+     139.6317,
+     0.9
+    ]
+   }
+  },
+  {
+   "phase": "during",
+   "shot": "plane-main-back",
+   "stage": "decking_repairs",
+   "group": "roof-section:main-back",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "The back slope: half torn off to the deck, half dried in",
+   "file": "during/plane-main-back.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 1,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "drone",
+    "rigShot": null,
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -33.67188262939453,
+      147.1571807861328,
+      15.829200744628906
+     ],
+     "R": [
+      [
+       -0.20791218510110393,
+       -0.978147495670507,
+       0.0
+      ],
+      [
+       -0.9279522421237506,
+       0.1972428280840866,
+       -0.31622761281535094
+      ],
+      [
+       0.30931724753719825,
+       -0.06574757396974547,
+       -0.9486833491176623
+      ]
+     ],
+     "t": [
+      136.94063316194254,
+      -55.2659671293635,
+      35.10742085950573
+     ],
+     "qvec": [
+      0.10080587019777221,
+      0.6211940791597399,
+      -0.7671111983120258,
+      0.12448494678007765
+     ]
+    },
+    "lookAt": [
+     -29.9601,
+     146.3682,
+     4.445
+    ]
+   }
+  },
+  {
+   "phase": "during",
+   "shot": "deck-replaced-sheets",
+   "stage": "decking_repairs",
+   "group": "roof-section:main-back",
+   "inspectionLine": "decking",
+   "finding": null,
+   "description": "Two rotted deck sheets replaced with new OSB",
+   "file": "during/deck-replaced-sheets.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 1,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -33.52516555786133,
+      143.23724365234375,
+      6.966259956359863
+     ],
+     "R": [
+      [
+       -0.3888923905514614,
+       -0.921283185872384,
+       0.0
+      ],
+      [
+       -0.6455046661344819,
+       0.2724806623790207,
+       -0.7134970319686701
+      ],
+      [
+       0.6573328187225865,
+       -0.27747356641366855,
+       -0.700658251483488
+      ]
+     ],
+     "t": [
+      118.92438239017994,
+      -55.69962402548135,
+      66.66270793417233
+     ],
+     "qvec": [
+      0.21385159593984285,
+      0.5097266911181438,
+      -0.7684450703228518,
+      0.3223947412291928
+     ]
+    },
+    "lookAt": [
+     -31.0859,
+     142.2076,
+     4.3663
+    ]
+   }
+  },
+  {
+   "phase": "during",
+   "shot": "ice-water-eave",
+   "stage": "underlayment_flashing",
+   "group": "accessory:eaves",
+   "inspectionLine": "flashing",
+   "finding": null,
+   "description": "Ice and water shield 3 ft up from the eave, drip edge on",
+   "file": "during/ice-water-eave.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 1,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -33.013675689697266,
+      150.78416442871094,
+      5.210000038146973
+     ],
+     "R": [
+      [
+       -0.4802133446656065,
+       -0.8771517221125839,
+       0.0
+      ],
+      [
+       -0.48847674144615266,
+       0.2674258556276377,
+       -0.8305864703978596
+      ],
+      [
+       0.7285503528728952,
+       -0.3988587069837569,
+       -0.5568896795524456
+      ]
+     ],
+     "t": [
+      116.40698187329565,
+      -52.122641369052616,
+      87.09509718273401
+     ],
+     "qvec": [
+      0.23995980465985628,
+      0.44979175160823087,
+      -0.7590337409900977,
+      0.40493759071168095
+     ]
+    },
+    "lookAt": [
+     -31.1821,
+     149.7814,
+     3.81
+    ]
+   }
+  },
+  {
+   "phase": "during",
+   "shot": "drip-edge",
+   "stage": "underlayment_flashing",
+   "group": "accessory:drip-edge",
+   "inspectionLine": "flashing",
+   "finding": null,
+   "description": "New drip edge at the back eave",
+   "file": "during/drip-edge.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 1,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -32.7646369934082,
+      156.07870483398438,
+      3.8076000213623047
+     ],
+     "R": [
+      [
+       -0.7155717819831819,
+       -0.6985392077968234,
+       0.0
+      ],
+      [
+       -0.036277215587050674,
+       0.037161767747994914,
+       -0.9986505728467265
+      ],
+      [
+       0.6975965800221962,
+       -0.7146061699904575,
+       -0.0519329698063308
+      ]
+     ],
+     "t": [
+      85.58164514928049,
+      -3.1863084367850294,
+      134.58904416769897
+     ],
+     "qvec": [
+      0.25964255042196094,
+      0.27349562157151364,
+      -0.6716893849722334,
+      0.6376670456493846
+     ]
+    },
+    "lookAt": [
+     -30.7497,
+     154.0147,
+     3.6576
+    ]
+   }
+  },
+  {
+   "phase": "during",
+   "shot": "plane-main-front",
+   "stage": "underlayment_flashing",
+   "group": "roof-section:main-front",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Starter and the first courses of new charcoal shingles going on",
+   "file": "during/plane-main-front.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 1,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "drone",
+    "rigShot": null,
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -21.627105712890625,
+      144.59698486328125,
+      15.829200744628906
+     ],
+     "R": [
+      [
+       0.2079120828817585,
+       0.9781475173979478,
+       -0.0
+      ],
+      [
+       0.9279522171137567,
+       -0.19724272141292432,
+       -0.3162277527404683
+      ],
+      [
+       -0.30931739127542124,
+       0.0657475707372885,
+       -0.9486833024759703
+      ]
+     ],
+     "t": [
+      -136.9406451717761,
+      53.59525607771921,
+      -1.1796419726766676
+     ],
+     "qvec": [
+      0.12448499808497376,
+      0.7671111566733116,
+      0.621194111808317,
+      -0.10080592251350565
+     ]
+    },
+    "lookAt": [
+     -25.3389,
+     145.386,
+     4.445
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "side-front",
+   "stage": "finished_cleanup",
+   "group": "side:front",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: the front of the house",
+   "file": "after/side-front.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -11.749811277333533,
+      138.7921476796839,
+      1.48187327818002
+     ],
+     "R": [
+      [
+       0.38218266028959563,
+       0.9231069570819249,
+       -0.04254344755320858
+      ],
+      [
+       -0.14485786860571248,
+       0.014377414109149602,
+       -0.9893480113425445
+      ],
+      [
+       -0.9126623674823666,
+       0.3842744080628114,
+       0.13921410676666243
+      ]
+     ],
+     "t": [
+      -123.56637898149536,
+      -2.2314364196139023,
+      -64.26417863598228
+     ],
+     "qvec": [
+      0.6196317820216712,
+      0.5542091526211104,
+      0.3510628994409482,
+      -0.430886881803896
+     ]
+    },
+    "lookAt": [
+     -28.5751,
+     145.8764,
+     4.0483
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "side-back",
+   "stage": "finished_cleanup",
+   "group": "side:back",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: the back of the house",
+   "file": "after/side-back.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -40.372151134722536,
+      150.6638847911307,
+      1.5607516305846374
+     ],
+     "R": [
+      [
+       -0.4297295608715459,
+       -0.9028245181632307,
+       0.015504156269827382
+      ],
+      [
+       0.10689630234747508,
+       -0.06791554176438566,
+       -0.9919479116817373
+      ],
+      [
+       0.8966078685797524,
+       -0.424612003518178,
+       0.12569392049180955
+      ]
+     ],
+     "t": [
+      118.64974427541013,
+      16.096237354644185,
+      99.975505366515
+     ],
+     "qvec": [
+      0.39624765546810437,
+      0.3579427539409294,
+      -0.555904684955826,
+      0.6370516055911292
+     ]
+    },
+    "lookAt": [
+     -28.1741,
+     144.8872,
+     3.2708
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "side-left",
+   "stage": "finished_cleanup",
+   "group": "side:left",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: the left side of the house",
+   "file": "after/side-left.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -33.83668288409731,
+      129.60426179875353,
+      1.6264072407540873
+     ],
+     "R": [
+      [
+       0.9441795333029848,
+       -0.328656166923049,
+       -0.02258578722182221
+      ],
+      [
+       0.01943292368092845,
+       0.12400597502896593,
+       -0.9920911648619187
+      ],
+      [
+       0.3288576520479797,
+       0.9362732651539855,
+       0.12347065569799054
+      ]
+     ],
+     "t": [
+      74.57987704157347,
+      -13.800612922141772,
+      -110.41836685428248
+     ],
+     "qvec": [
+      0.7402121594566555,
+      0.6512877441216983,
+      -0.11869686102149923,
+      0.11756395992585707
+     ]
+    },
+    "lookAt": [
+     -27.9082,
+     146.4831,
+     3.8523
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "side-right",
+   "stage": "finished_cleanup",
+   "group": "side:right",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: the right side of the house",
+   "file": "after/side-right.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "ground",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -22.570498630886465,
+      158.8149570956315,
+      1.4782340847087976
+     ],
+     "R": [
+      [
+       -0.9277247205696232,
+       0.3728628833486333,
+       -0.017323337179017954
+      ],
+      [
+       -0.058060509586840406,
+       -0.18999530140732554,
+       -0.9800667130738144
+      ],
+      [
+       -0.3687218531794284,
+       -0.908226315741635,
+       0.19791194990114172
+      ]
+     ],
+     "t": [
+      -80.12980440954394,
+      30.312409009791864,
+      135.62512709515198
+     ],
+     "qvec": [
+      0.1415908965331043,
+      0.12684501456522476,
+      0.6204468730061551,
+      -0.760859990802309
+     ]
+    },
+    "lookAt": [
+     -27.1998,
+     147.4122,
+     3.963
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "drone-angle-front",
+   "stage": "finished_cleanup",
+   "group": "drone:angle",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: about 45 degrees over the front",
+   "file": "after/drone-angle-front.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "orbit0",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -10.478959356534588,
+      140.47589668489513,
+      25.119813321175716
+     ],
+     "R": [
+      [
+       0.30624493760413474,
+       0.9519432900175551,
+       -0.004242136749867797
+      ],
+      [
+       0.7221553388062723,
+       -0.23521986173351744,
+       -0.6505100111400214
+      ],
+      [
+       -0.620246475013747,
+       0.19615191607057753,
+       -0.7594858324435055
+      ]
+     ],
+     "t": [
+      -130.40939732084743,
+      56.95084748296158,
+      -14.976011568118972
+     ],
+     "qvec": [
+      0.2790785030359342,
+      0.758444235224365,
+      0.5518199463257856,
+      -0.20584526281274995
+     ]
+    },
+    "lookAt": [
+     -28.4296,
+     146.1528,
+     3.1394
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "drone-angle-back",
+   "stage": "finished_cleanup",
+   "group": "drone:angle",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: about 45 degrees over the back",
+   "file": "after/drone-angle-back.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "orbit0",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -44.82002898575057,
+      151.27825370572987,
+      24.996861958582617
+     ],
+     "R": [
+      [
+       -0.30070186193989296,
+       -0.9537143256109896,
+       -0.0027129857922301524
+      ],
+      [
+       -0.7494335608952015,
+       0.23805048686163233,
+       -0.6178036048761378
+      ],
+      [
+       0.589853975973173,
+       -0.18374149169650342,
+       -0.7863277595952848
+      ]
+     ],
+     "t": [
+      130.86658767569713,
+      -54.158344439840185,
+      73.8890907584156
+     ],
+     "qvec": [
+      0.1943070156520697,
+      0.5584745765907847,
+      -0.7624106620350577,
+      0.2628324613373425
+     ]
+    },
+    "lookAt": [
+     -28.424,
+     146.1708,
+     3.1394
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "drone-angle-left",
+   "stage": "finished_cleanup",
+   "group": "drone:angle",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: about 45 degrees over the left side",
+   "file": "after/drone-angle-left.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "orbit0",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -33.050672681559945,
+      128.70654038070452,
+      24.697245325115965
+     ],
+     "R": [
+      [
+       0.9509608593251161,
+       -0.30930971039921873,
+       -0.0009654149072110313
+      ],
+      [
+       -0.2358338189337691,
+       -0.7230354270085517,
+       -0.6493089961088597
+      ],
+      [
+       0.2001395483663631,
+       0.6176951183916329,
+       -0.7605240926796216
+      ]
+     ],
+     "t": [
+      71.26392191497438,
+      101.30106559483909,
+      -54.10380490197501
+     ],
+     "qvec": [
+      0.3418337825745661,
+      0.9266229517734355,
+      -0.1470780343584868,
+      0.053736563800143085
+     ]
+    },
+    "lookAt": [
+     -27.3775,
+     146.2157,
+     3.1394
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "drone-angle-right",
+   "stage": "finished_cleanup",
+   "group": "drone:angle",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: about 45 degrees over the right side",
+   "file": "after/drone-angle-right.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "orbit0",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -22.248315660725215,
+      163.04761000992048,
+      24.675590618328854
+     ],
+     "R": [
+      [
+       -0.9633108392362836,
+       0.2683542677961602,
+       0.004266017731877965
+      ],
+      [
+       0.2063193577656369,
+       0.7506030109867033,
+       -0.6277160451859239
+      ],
+      [
+       -0.17165236544424026,
+       -0.6038055082514755,
+       -0.778430708354221
+      ]
+     ],
+     "t": [
+      -65.29183213797539,
+      -102.3045046535798,
+      113.83830650499928
+     ],
+     "qvec": [
+      0.04706767307876701,
+      0.12700084458410837,
+      0.9343906957208271,
+      -0.329498496381523
+     ]
+    },
+    "lookAt": [
+     -26.9973,
+     146.3427,
+     3.1394
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "plane-main-front",
+   "stage": "finished_cleanup",
+   "group": "roof-section:main-front",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: the front slope, from above",
+   "file": "after/plane-main-front.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "drone",
+    "rigShot": null,
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -21.627105712890625,
+      144.59698486328125,
+      15.829200744628906
+     ],
+     "R": [
+      [
+       0.2079120828817585,
+       0.9781475173979478,
+       -0.0
+      ],
+      [
+       0.9279522171137567,
+       -0.19724272141292432,
+       -0.3162277527404683
+      ],
+      [
+       -0.30931739127542124,
+       0.0657475707372885,
+       -0.9486833024759703
+      ]
+     ],
+     "t": [
+      -136.9406451717761,
+      53.59525607771921,
+      -1.1796419726766676
+     ],
+     "qvec": [
+      0.12448499808497376,
+      0.7671111566733116,
+      0.621194111808317,
+      -0.10080592251350565
+     ]
+    },
+    "lookAt": [
+     -25.3389,
+     145.386,
+     4.445
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "plane-main-back",
+   "stage": "finished_cleanup",
+   "group": "roof-section:main-back",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Finished, new charcoal shingles: the back slope, from above",
+   "file": "after/plane-main-back.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "drone",
+    "rigShot": null,
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -33.67188262939453,
+      147.1571807861328,
+      15.829200744628906
+     ],
+     "R": [
+      [
+       -0.20791218510110393,
+       -0.978147495670507,
+       0.0
+      ],
+      [
+       -0.9279522421237506,
+       0.1972428280840866,
+       -0.31622761281535094
+      ],
+      [
+       0.30931724753719825,
+       -0.06574757396974547,
+       -0.9486833491176623
+      ]
+     ],
+     "t": [
+      136.94063316194254,
+      -55.2659671293635,
+      35.10742085950573
+     ],
+     "qvec": [
+      0.10080587019777221,
+      0.6211940791597399,
+      -0.7671111983120258,
+      0.12448494678007765
+     ]
+    },
+    "lookAt": [
+     -29.9601,
+     146.3682,
+     4.445
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "drone-straight-down",
+   "stage": "finished_cleanup",
+   "group": "drone:straight-down",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Straight down over the whole finished roof",
+   "file": "after/drone-straight-down.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "rig",
+    "rig": "drone",
+    "rigShot": "nadir",
+    "device": "mavic_3e",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 554.7002,
+     "fy": 554.7002,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": -0.008737206835599264,
+     "k2": 0.0017659625859455727,
+     "p1": -0.00013770916138932852,
+     "p2": -5.51263519408743e-07
+    },
+    "pose": {
+     "center": [
+      -31.300557494052665,
+      144.5536427815514,
+      34.70177116183628
+     ],
+     "R": [
+      [
+       0.20726767190468018,
+       0.9782842619222466,
+       0.0
+      ],
+      [
+       0.9782842619222465,
+       -0.2072676719046802,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       -1.0
+      ]
+     ],
+     "t": [
+      -134.9269600556112,
+      60.58213979049709,
+      34.70177116183628
+     ],
+     "qvec": [
+      0.0,
+      0.7769387594607056,
+      0.6295761731602246,
+      0.0
+     ]
+    },
+    "lookAt": [
+     -31.3006,
+     144.5536,
+     24.7018
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "ridge-vent",
+   "stage": "finished_cleanup",
+   "group": "accessory:ridge",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "The new ridge vent on the main ridge",
+   "file": "after/ridge-vent.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -25.289657592773438,
+      146.39781188964844,
+      6.432399749755859
+     ],
+     "R": [
+      [
+       -0.21548246252902975,
+       0.9765077103343452,
+       0.0
+      ],
+      [
+       0.43430148618815373,
+       0.09583575504160488,
+       -0.8956549152158809
+      ],
+      [
+       -0.8746139305071617,
+       -0.19299792670694732,
+       -0.44474967436709106
+      ]
+     ],
+     "t": [
+      -148.4080697809256,
+      2.7144014913499697,
+      8.996595034842843
+     ],
+     "qvec": [
+      0.33000137050680717,
+      0.5323136896596914,
+      0.6625835592470066,
+      -0.4107605851102118
+     ]
+    },
+    "lookAt": [
+     -27.6495,
+     145.8771,
+     5.2324
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "pipe-boot",
+   "stage": "finished_cleanup",
+   "group": "accessory:plumbing-vent-1",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "New pipe boot on a plumbing vent",
+   "file": "after/pipe-boot.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -30.762264251708984,
+      144.59202575683594,
+      5.656544208526611
+     ],
+     "R": [
+      [
+       -0.8386718383534671,
+       -0.5446370787531969,
+       0.0
+      ],
+      [
+       -0.31444557575116444,
+       0.4842061977878063,
+       -0.8164976043531265
+      ],
+      [
+       0.44469487004387026,
+       -0.6847735468540384,
+       -0.5773488218448233
+      ]
+     ],
+     "t": [
+      52.95073380731421,
+      -75.06685812101264,
+      115.95841456249394
+     ],
+     "qvec": [
+      0.1305618029799642,
+      0.25222548726464483,
+      -0.8515026215441288,
+      0.4407711477401956
+     ]
+    },
+    "lookAt": [
+     -30.0691,
+     143.5246,
+     4.7565
+    ]
+   }
+  },
+  {
+   "phase": "after",
+   "shot": "gutter-drip-edge",
+   "stage": "finished_cleanup",
+   "group": "accessory:gutter-front",
+   "inspectionLine": null,
+   "finding": null,
+   "description": "Drip edge, fascia and gutter at the front eave",
+   "file": "after/gutter-drip-edge.jpg",
+   "width": 800,
+   "height": 600,
+   "captureDay": 2,
+   "camera": {
+    "poseFrom": "look-at on the roof model",
+    "rig": "roof",
+    "rigShot": null,
+    "device": "iphone_15",
+    "intrinsics": {
+     "model": "OPENCV",
+     "width": 800,
+     "height": 600,
+     "fx": 600.9252,
+     "fy": 600.9252,
+     "cx": 400.0,
+     "cy": 300.0,
+     "k1": 0.02245680193911223,
+     "k2": 0.011845011971854235,
+     "p1": -0.0002304943525293759,
+     "p2": -0.0004066376350880573
+    },
+    "pose": {
+     "center": [
+      -21.855710983276367,
+      140.11874389648438,
+      3.9576001167297363
+     ],
+     "R": [
+      [
+       -0.21179749745865084,
+       0.9773135730512765,
+       0.0
+      ],
+      [
+       0.17535410433139212,
+       0.038001682868824146,
+       -0.9837717266689832
+      ],
+      [
+       -0.9614534612576877,
+       -0.2083603897790665,
+       -0.17942460758415338
+      ]
+     ],
+     "t": [
+      -141.56893514036736,
+      2.40111565476659,
+      8.89203796842519
+     ],
+     "qvec": [
+      0.40211303691437933,
+      0.4820854248099289,
+      0.5977507398388622,
+      -0.49859081595173643
+     ]
+    },
+    "lookAt": [
+     -23.9991,
+     139.6542,
+     3.5576
+    ]
+   }
+  }
+ ]
+}

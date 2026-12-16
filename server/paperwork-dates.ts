@@ -94,7 +94,7 @@ export function registerPaperworkRoutes(api: express.Router, route: Route, deps:
     const executed = await c.query<{ id: string; project_id: string; job_number: number }>(
       `select distinct on (a.project_id) a.id, a.project_id, p.job_number
          from agreement a join project p on p.company_id = a.company_id and p.id = a.project_id
-        where a.state = 'executed' and p.deleted_at is null and p.status = 'open'
+        where a.state = 'executed' and p.deleted_at is null and p.status = 'open' and not p.sample
         order by a.project_id, a.executed_at desc nulls last, a.created_at desc`,
     );
     for (const a of executed.rows) {
@@ -109,7 +109,7 @@ export function registerPaperworkRoutes(api: express.Router, route: Route, deps:
       `select v.project_id, p.job_number, to_char(v.valid_until, 'YYYY-MM-DD') as valid_until,
               to_char((now() at time zone project_time_zone(v.company_id, v.project_id))::date, 'YYYY-MM-DD') as job_today
          from estimate_version v join project p on p.company_id = v.company_id and p.id = v.project_id
-        where v.state = 'approved' and v.amends_id is null and p.deleted_at is null and p.status = 'open'
+        where v.state = 'approved' and v.amends_id is null and p.deleted_at is null and p.status = 'open' and not p.sample
           and not version_is_superseded(v.company_id, v.id)`,
     );
     for (const q of quotes.rows) {

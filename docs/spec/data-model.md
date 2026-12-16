@@ -353,7 +353,7 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
 - A sample project takes its job number from 90001 upward (one more than the company's highest sample number), so `job_counter` and the real numbering are untouched.
 - Every other sample record is a sample because it hangs off a sample root by foreign key (or by `evidence`/`notification` subject or `index_action.project_id`, which have none).
 - `sample_purge()`: SECURITY DEFINER, executable by `rooftec_app` only, the one way sample records are deleted; it refuses (RT409 `sample_purge_refused`) when the set reaches or points at a real root record. `append_only()` and the immutability guards allow a DELETE only inside it.
-- Send guard: a `delivery`, `signed_link` or `review_request` for a sample project is refused (RT409 `sample_no_send`).
+- Send guard: a `delivery`, `signed_link` or `review_request` for a sample project is refused (RT409 `sample_no_send`), except (migration 313, Carson, 2026-12-16: "practice only") a `delivery` that is in person (`channel = 'in_person'`), manual, linkless, of purpose `agreement` or `executed_copy`, at status `queued` or `sent`: the practice signature of a sample job. A sample job's executed agreement, payments and clocks stay out of company-wide totals and lists unless asked for.
 
 ### SAMPLE prices (sample 2c, migration 312, 2026-12-16)
 

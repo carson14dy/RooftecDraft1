@@ -128,9 +128,9 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     expect(got.photos?.result, JSON.stringify(steps)).toBe("added 57");
     // The photos that show an inspection line or the sample finding are linked to it through the inspection route: 10 line links and 6 finding links.
     expect(got.photo_links, JSON.stringify(steps)).toMatchObject({ result: "added 16" });
-    // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown and the app refuses to
-    // approve it: the version stays a draft, the step is held with the app's own reason, and no price is invented.
-    expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "total_unknown" });
+    // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown. Approving it needs a person's Acknowledge (2026-12-16),
+    // which a seeding command never presses for them: the version stays a draft, the step is held with the app's own reason, and no price is invented.
+    expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "acknowledge_required" });
     // Montana's rule set is unknown, which no longer stops the agreement (legal 1): the page reads and the quote is ready to prepare.
     expect(got.agreement).toMatchObject({ result: "ready_to_prepare" });
     // The steps a Missoula job can reach, each through the real route; everything past the agreement is held with the agreement's own reason.
@@ -303,7 +303,7 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
       // The runtime of the world has no owner pool for the storm step: the command passes its own.
       const added = (await run("add")) as { status: string; projectId: string; steps: Array<{ step: string; result: string }> };
       expect(added.status).toBe("added");
-      expect(added.steps.find((s) => s.step === "quote")).toMatchObject({ result: "held", reason: "total_unknown" });
+      expect(added.steps.find((s) => s.step === "quote")).toMatchObject({ result: "held", reason: "acknowledge_required" });
       expect((await q("select count(*)::int as n from project where sample"))[0].n).toBe(8);
       expect((await q("select count(*)::int as n from auth_session"))[0].n).toBe(sessions);
       expect(((await run("add")) as { status: string }).status).toBe("already_added");
@@ -473,13 +473,13 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     expect(step(lots, 6, "measurements")).toMatchObject({ result: "added" });
     expect((await q("select count(*)::int as n from inspection_finding f join project p on p.id = f.project_id join property pr on pr.id = p.property_id where pr.address_line = '106 Sample Ct'"))[0].n).toBe(1);
     expect((await q("select count(*)::int as n from measurement m join project p on p.id = m.project_id join property pr on pr.id = p.property_id where pr.address_line = '106 Sample Ct' and m.label = 'measured'"))[0].n).toBeGreaterThan(0);
-    // Lots 8, 9, 10 and 12: measured from their own files and quoted at the recorded rates. A total the recorded rates leave unknown stays a draft (held, total_unknown).
+    // Lots 8, 9, 10 and 12: measured from their own files and quoted at the recorded rates. A total the recorded rates leave unknown stays a draft (held, acknowledge_required: the app asks for an acknowledgement of the unknown total, which Add does not give).
     const quoted: Record<number, string> = {};
     for (const lot of [8, 9, 10, 12]) {
       expect(step(lots, lot, "measurements"), `lot ${lot}`).toMatchObject({ result: "added" });
       const quote = step(lots, lot, "quote")!;
       quoted[lot] = JSON.stringify(quote);
-      if (quote.result === "held") expect(quote.reason, `lot ${lot}`).toBe("total_unknown");
+      if (quote.result === "held") expect(quote.reason, `lot ${lot}`).toBe("acknowledge_required");
       else expect(quote.result, `lot ${lot}`).toBe("added, approved");
     }
     console.log("SAMPLE COURT QUOTES", JSON.stringify(quoted));

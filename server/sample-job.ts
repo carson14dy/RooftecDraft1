@@ -492,7 +492,7 @@ async function measureJob(request: Requester, steps: StepResult[], job: { projec
   return sectionId;
 }
 
-/** The draft quote at the recorded direct rate, cash; the app refuses to approve an unknown total, so it stays a draft (held, total_unknown). Returns the prepared version's id (a draft when the approval is held) or null. */
+/** The draft quote at the recorded direct rate, cash; an unknown total needs the Owner's acknowledgement before approval, which Add leaves to the Owner, so it stays a draft (held, acknowledge_required). Returns the prepared version's id (a draft when the approval is held) or null. */
 async function quoteJob(request: Requester, steps: StepResult[], projectId: string, keyBase: string): Promise<{ id: string | null; approved: boolean }> {
   let versionId: string | null = null;
   let approved = false;

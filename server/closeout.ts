@@ -25,7 +25,7 @@ import { type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { getProjectRef, maybeView } from "./measurements";
 import { closeoutCommissionSafely } from "./commission";
 import { loadJobProfit } from "./materials";
-import { loadLedger } from "./payment-ledger";
+import { loadLedgerIfKnown } from "./payment-ledger";
 import { headPermit } from "./production";
 import { idempotency } from "./quotes";
 import { sha256Hex } from "./quote-pdf";
@@ -189,7 +189,8 @@ async function closeoutFacts(c: pg.PoolClient, projectId: string) {
     return r ? { at: r.created_at.toISOString(), by: r.created_by } : null;
   };
   const agreement = await executedAgreement(c, projectId);
-  const facts = agreement ? await loadLedger(c, agreement) : null;
+  // An executed agreement whose contract total is unknown has no ledger summary: Paid reads unknown, never 0 or paid.
+  const facts = agreement ? await loadLedgerIfKnown(c, agreement) : null;
   const flags = completionFlags({ physical: mark("physical"), paperwork: mark("paperwork"), ledger: facts?.summary ?? null });
   const photos = (await c.query<{ stage: PhotoStage; synced: boolean }>("select stage, state = 'synced' as synced from photo where project_id = $1", [projectId])).rows;
   const open = Number((await c.query<{ n: string }>(

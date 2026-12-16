@@ -23,7 +23,7 @@ import { AMOUNT_BEARING, type Action, type Actor, can, HttpError } from "./autho
 import { isUuid } from "./db";
 import { type Handler, idParam } from "./http";
 import { getProjectRef } from "./measurements";
-import { loadLedger } from "./payment-ledger";
+import { loadLedgerIfKnown } from "./payment-ledger";
 
 // A15 (plan 1.4, 1.4a): own jobs for Sales, assigned jobs for the General contractor, and the money each role gets. The routes ask
 // these questions of the database's facts and the database asks them again (migration 042). Money is left out by the server: a
@@ -213,8 +213,8 @@ async function balanceState(c: pg.PoolClient, projectId: string): Promise<{ stat
   );
   const a = rows[0];
   if (!a) return { state: "unknown", agreement: null };
-  const facts = await loadLedger(c, a);
-  if (!facts.schedule) return { state: "unknown", agreement: a };
+  const facts = await loadLedgerIfKnown(c, a);
+  if (!facts || !facts.schedule) return { state: "unknown", agreement: a };
   const paid = INSTALLMENT_KINDS.map((k) => facts.summary.perInstallment[k].isPaid);
   if (paid.some((p) => p.known && !p.value)) return { state: "outstanding", agreement: a };
   if (paid.every((p) => p.known && p.value)) return { state: "paid", agreement: a };
@@ -288,8 +288,8 @@ export function registerJobScopeRoutes(api: express.Router, route: Route): void 
     const { state, agreement } = await balanceState(c, projectId);
     const body: Record<string, unknown> = { balance: { word: balanceWord(actor.role, state) } };
     if (agreement && mayReadScheduleAmounts(actor.role, f.own, can(actor, "schedule.read"))) {
-      const facts = await loadLedger(c, agreement);
-      body.schedule = facts.schedule
+      const facts = await loadLedgerIfKnown(c, agreement);
+      body.schedule = facts?.schedule
         ? { known: true, installments: INSTALLMENT_KINDS.map((k) => ({ kind: k, amount: formatDollars(facts.schedule!.installments[k].amountCents), dueUpon: facts.schedule!.installments[k].dueUpon, dueOn: facts.schedule!.installments[k].dueOn })) }
         : { known: false };
     }

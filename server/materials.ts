@@ -743,9 +743,9 @@ export async function loadJobProfit(c: pg.PoolClient, projectId: string) {
       : null,
   });
   const agreement = (await c.query<{ id: string }>("select id from agreement where project_id = $1 and state = 'executed' order by executed_at desc, id limit 1", [projectId])).rows[0];
-  const contract: Maybe<Cents> = agreement
-    ? known(BigInt((await c.query<{ t: string }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t))
-    : unknown(PROFIT_CONTRACT_UNKNOWN);
+  const contractTotal = agreement ? (await c.query<{ t: string | null }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t : null;
+  // Unknown is not zero: an approved version with an unknown total leaves the contract, and so the profit, unknown.
+  const contract: Maybe<Cents> = contractTotal !== null ? known(BigInt(contractTotal)) : unknown(PROFIT_CONTRACT_UNKNOWN);
   return { inputs, costs, contract, profit: jobProfit({ contract, direct: costs.direct }) };
 }
 

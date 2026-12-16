@@ -105,6 +105,7 @@ const REASON_WORDS: Record<string, string> = {
   no_owner_connection: "the server has no owner connection for this step",
   no_sample_building: "the building is not on the map yet",
   total_unknown: "the total is unknown until the sample prices are set, so the quote stays a draft",
+  acknowledge_required: "the total is unknown, and approving it needs your acknowledgement on the Quote tab; the sample leaves that choice to you",
 };
 
 export type SampleStep = { step: string; result: string; reason?: string };

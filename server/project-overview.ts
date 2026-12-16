@@ -9,7 +9,7 @@ import { type Handler, idParam } from "./http";
 import { mayOpenProjectFile } from "./job-documents";
 import { jobFacts } from "./job-scope";
 import { lienView } from "./lien";
-import { loadLedger } from "./payment-ledger";
+import { loadLedgerIfKnown } from "./payment-ledger";
 import { loadReadiness } from "./readiness";
 import type { ResolvedRulesPack } from "./rules-pack";
 import { stepsOf } from "./steps";
@@ -50,8 +50,8 @@ const squares = (sqft: string | null): string | null => (sqft === null ? null : 
 /** `cancelled`: the agreement the job stood on was cancelled; the balance is then unknown (nothing is owed on it), and Collected still reads that agreement's ledger. */
 async function balanceOf(c: pg.PoolClient, agreement: { id: string; version_id: string } | null, cancelled = false): Promise<{ state: BalanceState; collectedCents: bigint | null }> {
   if (!agreement) return { state: "unknown", collectedCents: null };
-  const facts = await loadLedger(c, agreement);
-  if (!facts.schedule) return { state: "unknown", collectedCents: null };
+  const facts = await loadLedgerIfKnown(c, agreement);
+  if (!facts || !facts.schedule) return { state: "unknown", collectedCents: null };
   if (cancelled) return { state: "unknown", collectedCents: facts.summary.collected };
   const paid = INSTALLMENT_KINDS.map((k) => facts.summary.perInstallment[k].isPaid);
   const collectedCents = facts.summary.collected;

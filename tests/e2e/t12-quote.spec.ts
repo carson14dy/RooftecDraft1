@@ -190,7 +190,7 @@ async function prepare(page: Page, n: number, fill?: (sheet: ReturnType<typeof d
   await expect(page.getByRole("heading", { name: `Quote, version ${n}` })).toBeVisible();
 }
 
-test("FX06: an unknown total reads Unknown and cannot be approved; a typed price is approved with no acknowledgment, and its PDF opens", async ({ browser }) => {
+test("FX06: an unknown total reads Unknown and asks for an acknowledgement; a typed price is approved with no acknowledgment, and its PDF opens", async ({ browser }) => {
   const { ctx, page } = await signedIn(browser, owner, 3);
   try {
     await page.goto(quotePath(fx06));
@@ -211,15 +211,9 @@ test("FX06: an unknown total reads Unknown and cannot be approved; a typed price
     // The floor is named as a note, never a block (A5).
     await expect(main).toContainText("Warning only: margin floor not checked. It never blocks.");
     const approve = page.getByRole("button", { name: "Approve version 1…" });
-    await expect(approve).toBeDisabled();
-    // A disabled button sends nothing; the page never reaches the server's own refusal (review F40).
-    const approvals: string[] = [];
-    page.on("request", (r) => {
-      if (r.method() === "POST" && r.url().endsWith("/approve")) approvals.push(r.url());
-    });
-    await approve.click({ force: true });
-    await page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/approve"), { timeout: 1500 }).catch(() => null);
-    expect(approvals).toEqual([]);
+    // An unknown total no longer switches Approve off (2026-12-16): the server answers 409 acknowledge_required and the page shows the Acknowledge.
+    // Nothing is clicked here; the approval itself is covered by tests/integration/gates2-quotes.test.ts.
+    await expect(approve).toBeEnabled();
     await expect(main.getByText(/^Approved by /)).toHaveCount(0);
     // The customer preview prints "not set" for the unknown total, never 0.00, and no warning text.
     await expect(main).toContainText("Total: not set");

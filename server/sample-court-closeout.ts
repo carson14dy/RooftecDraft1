@@ -445,9 +445,11 @@ export async function runCourtCloseout(input: CloseoutInput): Promise<CloseoutOu
   });
   await step("installments_paid", async () => {
     const p = await payments();
+    const installments = p.schedule?.installments as Array<{ kind: string; isPaid: { known: boolean; value?: boolean } }> | undefined;
+    if (!Array.isArray(installments)) throw new Held("held", "payment_schedule_not_set");
     let n = 0;
     for (const kind of ["progress", "final"] as const) {
-      const row = (p.schedule?.installments as Array<{ kind: string; isPaid: { known: boolean; value?: boolean } }>).find((i) => i.kind === kind);
+      const row = installments.find((i) => i.kind === kind);
       if (row && row.isPaid.known && row.isPaid.value === true) continue;
       if ((await payInstallment(kind)) === "added") n++;
     }

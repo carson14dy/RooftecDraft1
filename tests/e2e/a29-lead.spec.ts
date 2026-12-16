@@ -291,3 +291,35 @@ test("/projects/new is not a page any more: it reads as a job that is not found"
     await ctx.close();
   }
 });
+
+test("the Owner can cancel a visit that arrived and mark a cancelled visit arrived: each answers a warning with an Acknowledge, then goes through (Carson, 2026-12-16)", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 24);
+  try {
+    const visit = async (id: string) => ((await (await page.request.post(`/api/projects/${id}/appointments`, { data: { startsAt: "2026-12-21T15:00:00Z" } })).json()) as { id: string; revision: number });
+    // An arrived visit: Cancel visit is drawn for the Owner; the server's warning is shown and Acknowledge sends it again.
+    const a = await visit(consented.id);
+    expect((await page.request.post(`/api/appointments/${a.id}/arrived`, { data: {} })).status()).toBe(201);
+    await page.goto(`/projects/${consented.id}/lead`);
+    await page.getByRole("button", { name: "Cancel visit", exact: true }).click();
+    await page.locator("#pg-visit-reason").fill("weather");
+    await page.locator("#pg-visit-go").click();
+    const warning = page.locator('[data-warning="appointment.change_after_arrival"]');
+    await expect(warning).toBeVisible();
+    await warning.getByRole("button", { name: "Acknowledge" }).click();
+    await expect(page.getByText("Visit cancelled.")).toBeVisible();
+    // A visit cancelled before anyone arrived: Mark arrived is drawn for the Owner; the server's warning is shown and Acknowledge books it again.
+    const b = await visit(unconsented.id);
+    expect((await page.request.post(`/api/appointments/${b.id}/cancel`, { data: { reason: "weather", revision: b.revision } })).status()).toBe(200);
+    await page.goto(`/projects/${unconsented.id}/lead`);
+    const sent = page.waitForResponse((r) => r.url().includes("/arrived"));
+    await page.getByRole("button", { name: "Mark arrived", exact: true }).click();
+    const got = await sent;
+    expect([got.status(), (await got.json()).error]).toEqual([409, "acknowledge_required"]);
+    const again = page.locator('[data-warning="appointment.arrive_after_cancel"]');
+    await expect(again).toBeVisible();
+    await again.getByRole("button", { name: "Acknowledge" }).click();
+    await expect(page.getByText("Arrival recorded.")).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
+});

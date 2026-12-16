@@ -6,6 +6,8 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { createPortal } from "react-dom";
 
+import { AcknowledgeWarnings } from "../../kit/AcknowledgeWarnings";
+import type { WarningView } from "../../lib/acknowledge";
 import { createLatest } from "../../lib/latest";
 import { newKey } from "../../lib/api";
 import type { MemberRole } from "../../lib/viewer";
@@ -68,6 +70,8 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
   const [errs, setErrs] = useState<Errs>({});
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // The server's warnings for this create (a retired source, no next action or due date, an accountable person who left): shown with Acknowledge; the same create goes again.
+  const [warnings, setWarnings] = useState<{ list: WarningView[]; ack: string[]; again: boolean } | null>(null);
   const [geo, setGeo] = useState<Geocode | null>(null);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [sources, setSources] = useState<{ key: string; label: string }[] | null>(null);
@@ -118,21 +122,27 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
   const results = useMemo(() => (place || F.addr.trim().length < 3 ? [] : placesFrom(geo, F.addr)), [geo, place, F.addr]);
   const dup = dupState.dup;
 
-  const create = async (again: boolean) => {
+  const create = async (again: boolean, acknowledge: string[] = []) => {
     const s = session.current!;
     if (s.busy || !online || viewing) return;
     const e = errorsOf(F, place, today(), dup?.job.id ?? null);
     setErrs(e);
     if (Object.keys(e).length || !place) return;
     setMsg("");
+    if (!acknowledge.length) setWarnings(null);
     setBusy(true);
-    const r = await s.submit(F, place, dup?.job.id ?? null);
+    const r = await s.submit(F, place, dup?.job.id ?? null, acknowledge);
     setBusy(false);
+    if (!r.ok && r.warnings) {
+      setWarnings({ list: r.warnings, ack: acknowledge, again });
+      return;
+    }
     if (!r.ok) {
       if (r.code !== "busy") setMsg(r.message);
       return;
     }
     const existing = !r.created && r.reason === "open_project_exists";
+    setWarnings(null);
     if (again) {
       s.again();
       const b = blankLead({});
@@ -157,6 +167,7 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
         setF((f) => ({ ...f, [k]: val, dupOk: k === "addr" || k === "unit" ? false : f.dupOk }));
         setErrs((x) => ({ ...x, [k]: undefined, ...(k === "name" ? { name: undefined } : {}) }));
         setMsg("");
+        setWarnings(null);
         dirty();
       },
       toggle: (k) => {
@@ -187,9 +198,21 @@ function NewLead({ m, store, bag, role, viewing, online, navigate, today }: Host
     setSpot(host);
     return () => host.remove();
   }, [notice, results.length]);
+  // The warnings sit right under the status line of the sheet (the generated block has no place for them).
+  const [warnSpot, setWarnSpot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!warnings) return setWarnSpot(null);
+    const line = document.querySelector("p.kit-why");
+    if (!line) return setWarnSpot(null);
+    const host = document.createElement("div");
+    line.after(host);
+    setWarnSpot(host);
+    return () => host.remove();
+  }, [warnings]);
   return (
     <>
       {Sheets({ ...bag, ...v })}
+      {warnSpot && warnings ? createPortal(<AcknowledgeWarnings warnings={warnings.list} busy={busy} onAcknowledge={(fp) => void create(warnings.again, [...warnings.ack, fp])} />, warnSpot) : null}
       {spot ? createPortal(<p className="kit-p kit-muted" data-testid="geocode-notice" data-sh-nw="">{notice}</p>, spot) : null}
     </>
   );

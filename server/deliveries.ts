@@ -239,7 +239,7 @@ async function recheckFacts(c: pg.PoolClient, d: DeliveryRow, v: VersionRow, a: 
     `select exists (select 1 from membership m where m.user_id = $1 and m.revoked_at is null and m.role = 'owner_admin') as approver_active,
             exists (select 1 from project_contact pc where pc.id = $2 and pc.project_id = $3 and pc.role in ('owner', 'signer', 'payer'))
               and ($7 or $4::uuid is null or exists (select 1 from agreement_signer s where s.agreement_id = $4 and s.project_contact_id = $2)) as on_project,
-            cp.normalized as current, cp.consent_text, cp.consent_email,
+            nullif(cp.normalized, '') as current, cp.consent_text, cp.consent_email,
             (exists (select 1 from encounter_outcome e where e.project_id = $3 and e.kind = 'opt_out')
               or (cp.id is not null and contact_point_opted_out(cp.id))) as opted_out,
             exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.capability_mode in ('manual', 'live') and e.subject_table = 'project_contact'
@@ -299,7 +299,7 @@ export async function mergedStops(c: pg.PoolClient, projectContactId: string): P
     `with me as (select coalesce(c.merged_into, c.id) as survivor from project_contact pc join contact c on c.id = pc.contact_id where pc.id = $1),
           grp as (select c.id, c.stop_text_at, c.stop_email_at from contact c, me where c.id = me.survivor or c.merged_into = me.survivor),
           pts as (select cp.contact_id, bool_or(cp.consent_text) filter (where cp.kind = 'phone') as text, bool_or(cp.consent_email) filter (where cp.kind = 'email') as email
-                    from contact_point cp where cp.contact_id in (select id from grp) group by cp.contact_id)
+                    from contact_point cp where cp.contact_id in (select id from grp) and cp.normalized <> '' group by cp.contact_id)
      select (select count(*) from grp) > 1
               and exists (select 1 from encounter_outcome e join project_contact p on p.project_id = e.project_id
                            where p.contact_id in (select id from grp) and e.kind = 'opt_out') as opted_out,
@@ -351,7 +351,7 @@ export async function executedCopyBlock(c: pg.PoolClient, a: { id: string; proje
               and exists (select 1 from agreement_signer s where s.agreement_id = $3 and s.project_contact_id = $1) as on_project,
             (exists (select 1 from encounter_outcome e where e.project_id = $2 and e.kind = 'opt_out')
               or (cp.id is not null and contact_point_opted_out(cp.id))) as opted_out,
-            cp.normalized as current, cp.kind, cp.consent_text, cp.consent_email,
+            nullif(cp.normalized, '') as current, cp.kind, cp.consent_text, cp.consent_email,
             exists (select 1 from evidence e where e.kind = 'e_records_consent' and e.capability_mode in ('manual', 'live') and e.subject_table = 'project_contact'
                       and e.subject_id in (select p2.id::text from project_contact p1 join project_contact p2 on p2.company_id = p1.company_id
                                              and p2.project_id = p1.project_id and p2.contact_id = p1.contact_id where p1.id = $1)

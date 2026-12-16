@@ -145,11 +145,11 @@ describe.skipIf(!hasDatabase)("Owner reach: edit the lead's contact", () => {
     expect((await edit(id, { phone: "605-555-0188" })).status).toBe(400);
   });
 
-  it("refuses an empty name, a cleared or bad phone or email, and an empty request; a lead with no customer answers 409", async () => {
+  it("refuses an empty name, a bad phone or email, and an empty request; a lead with no customer answers 409", async () => {
     const id = await make({ name: "Valid Person", phone: "605-555-0158", email: "valid@example.test" });
     const c = await read(id);
     const rev = { revision: c.revision, phoneRevision: point(c, "phone").revision, emailRevision: point(c, "email").revision };
-    for (const body of [{ name: "  ", revision: rev.revision }, { phone: "", phoneRevision: rev.phoneRevision }, { email: "", emailRevision: rev.emailRevision }, { phone: "12345", phoneRevision: rev.phoneRevision }, { email: "not-an-email", emailRevision: rev.emailRevision }, {}]) {
+    for (const body of [{ name: "  ", revision: rev.revision }, { phone: "12345", phoneRevision: rev.phoneRevision }, { email: "not-an-email", emailRevision: rev.emailRevision }, {}]) {
       expect((await edit(id, body)).status, JSON.stringify(body)).toBe(400);
     }
     expect(await read(id)).toMatchObject({ name: "Valid Person" });

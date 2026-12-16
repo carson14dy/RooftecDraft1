@@ -2,17 +2,20 @@
 // and the writes are ./visit-sheet.ts. The day and time field is named for the job's zone ("Day and time, Mountain"). A refusal or a stale answer keeps the sheet open.
 import type { ReactNode } from "react";
 
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
 import { staleText } from "./sheets";
 import { t, tp } from "./words";
 import { type VisitSheet, type VisitMode, visitWords, zoneWord } from "./visit-sheet";
 
-export function VisitDialog({ s, zone, offline, close, set, save, reload, keep }: {
+export function VisitDialog({ s, zone, offline, close, set, save, acknowledge, reload, keep }: {
   s: VisitSheet & { mode: VisitMode };
   zone: string;
   offline: boolean;
   close: () => void;
   set: (k: "when" | "reason", v: string) => void;
   save: () => void;
+  /** Acknowledge a warning the server asked for (the visit arrived before it is cancelled or moved): the same save is sent again with it. */
+  acknowledge: (fingerprint: string) => void;
   reload: () => void;
   keep: () => void;
 }): ReactNode {
@@ -54,6 +57,7 @@ export function VisitDialog({ s, zone, offline, close, set, save, reload, keep }
             {s.E.when ? <p className="sv-err">{s.E.when}</p> : null}
           </>
         )}
+        {s.warnings.length ? <AcknowledgeWarnings warnings={s.warnings} busy={s.busy} onAcknowledge={acknowledge} /> : null}
         {s.msg ? <p className="sv-err" role="alert">{s.msg}</p> : null}
         {offline ? <p className="kit-p kit-muted">{w.offline}</p> : null}
         <div className="sh-acts">

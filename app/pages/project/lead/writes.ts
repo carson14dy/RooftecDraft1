@@ -120,27 +120,30 @@ export async function confirmVisit(f: Fetch, g: Gate, visit: VisitRef, v: { how:
 }
 
 /** Arrived: one press. The time is the server's. A second press changes nothing. No revision is sent: the server's answer cannot differ, and a stale one would only refuse the press. */
-export async function markArrived(f: Fetch, g: Gate, visit: VisitRef): Promise<Done> {
+export async function markArrived(f: Fetch, g: Gate, visit: VisitRef, acknowledge: readonly string[] = []): Promise<Done> {
   if (!allowed(g, "bookVisit")) return denied(g);
-  return send(f, "POST", `/api/appointments/${visit.id}/arrived`, {});
+  // A visit that was cancelled asks first (409 acknowledge_required: arriving at it books it again); the fingerprints the person pressed ride in `acknowledge`.
+  return send(f, "POST", `/api/appointments/${visit.id}/arrived`, acknowledge.length ? withAcknowledged({}, acknowledge) : {});
 }
 
 /** Cancel the visit: a reason is required. */
-export async function cancelVisit(f: Fetch, g: Gate, visit: VisitRef, reason: string): Promise<Done> {
+export async function cancelVisit(f: Fetch, g: Gate, visit: VisitRef, reason: string, acknowledge: readonly string[] = []): Promise<Done> {
   if (!allowed(g, "bookVisit")) return denied(g);
   if (!clean(reason)) return refuse(t("Say why the visit is cancelled."));
   if (clean(reason).length > 500) return refuse(t("The reason is too long."));
   if (visit.revision === undefined) return noRevision();
-  return send(f, "POST", `/api/appointments/${visit.id}/cancel`, { revision: visit.revision, reason: clean(reason) });
+  const body = { revision: visit.revision, reason: clean(reason) };
+  return send(f, "POST", `/api/appointments/${visit.id}/cancel`, acknowledge.length ? withAcknowledged(body, acknowledge) : body);
 }
 
 /** Reschedule: the old time is cancelled and the new one is linked to it. */
-export async function rescheduleVisit(f: Fetch, g: Gate, visit: VisitRef, v: { startsAt: string; endsAt?: string | null }): Promise<Done> {
+export async function rescheduleVisit(f: Fetch, g: Gate, visit: VisitRef, v: { startsAt: string; endsAt?: string | null }, acknowledge: readonly string[] = []): Promise<Done> {
   if (!allowed(g, "bookVisit")) return denied(g);
   const at = times(v.startsAt, v.endsAt);
   if (typeof at === "string") return refuse(at);
   if (visit.revision === undefined) return noRevision();
-  return send(f, "POST", `/api/appointments/${visit.id}/reschedule`, { revision: visit.revision, ...at });
+  const body = { revision: visit.revision, ...at };
+  return send(f, "POST", `/api/appointments/${visit.id}/reschedule`, acknowledge.length ? withAcknowledged(body, acknowledge) : body);
 }
 
 /** Do not contact: an opt_out outcome on the job (the do-not-contact stop on a whole customer is customers.ts, not this page). It needs the dnc flag and the right to record an outcome on the job (manage, or logCall for Sales on their own job). */

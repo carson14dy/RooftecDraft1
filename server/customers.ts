@@ -323,8 +323,21 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     if (typeof b.into !== "string" || !isUuid(b.into)) throw new HttpError(400, "invalid", "into is the id of the customer to merge into.");
     const aId = b.into.toLowerCase();
     if (aId === bId) throw new HttpError(409, "merge_self", "A customer is not merged into itself.");
-    // Lock both rows first, then read: a second statement sees what a merge that held these locks before us committed (a chain cannot form).
-    await c.query("select 1 from contact where id = any($1::uuid[]) order by id for update", [[bId, aId]]);
+    // Lock every row this merge reads or moves, in one statement in id order (so two merges cannot wait on each other): B, A, A's root (the survivor
+    // the pointer is written to) and the customers merged into B (they are re-pointed). Then read: a second statement sees what a merge that held
+    // these locks before us committed, so a chain cannot form. The set is read before it is locked; if it changed in between, lock the larger set.
+    const lockSet = async (): Promise<string[]> => {
+      const r = await c.query<{ id: string; merged_into: string | null }>("select id, merged_into from contact where id = any($1::uuid[]) or merged_into = $2", [[bId, aId], bId]);
+      return [...new Set(r.rows.flatMap((x) => [x.id, ...(x.id === aId && x.merged_into ? [x.merged_into] : [])]))];
+    };
+    let locked = new Set<string>();
+    for (let tries = 0; ; tries += 1) {
+      const ids = [...new Set([...locked, ...(await lockSet()), bId, aId])].sort();
+      await c.query("select 1 from contact where id = any($1::uuid[]) order by id for update", [ids]);
+      locked = new Set(ids);
+      if ((await lockSet()).every((x) => locked.has(x))) break;
+      if (tries >= 4) throw new HttpError(409, "busy", "Another change to these customers is in progress. Try again.");
+    }
     const { rows } = await c.query<{ id: string; merged_into: string | null; revision: number; has_merged: boolean }>(
       `select id, merged_into, revision, exists (select 1 from contact k where k.merged_into = contact.id) as has_merged
          from contact where id = any($1::uuid[])`,
@@ -333,9 +346,10 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     const B = rows.find((r) => r.id === bId);
     const A = rows.find((r) => r.id === aId);
     if (!B || !A) throw new HttpError(404, "not_found", "Not found.");
-    if (B.merged_into === aId) return { body: { id: bId, mergedInto: aId, revision: B.revision, replayed: true } };
     // A merge is never a chain: the survivor is the root of the target's own merge (a merged target stands for the customer it is merged into).
     const target = A.merged_into ?? aId;
+    // A repeat is recognised by the state it made: B already points at the target it asked for, or at that target's root.
+    if (B.merged_into === aId || B.merged_into === target) return { body: { id: bId, mergedInto: B.merged_into, revision: B.revision, replayed: true } };
     if (target === bId) throw new HttpError(409, "merge_self", "That customer is already merged into this one; a customer is not merged into itself.");
     // Rules that used to refuse are warnings now (legal1): each is computed only when the rule is broken, and an Acknowledge lets the merge go on.
     const subject = { table: "contact", id: bId, projectId: null };

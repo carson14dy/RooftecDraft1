@@ -527,6 +527,57 @@ describe.skipIf(!hasDatabase)("A45: customers and the customer panel", () => {
       expect(await pointer(e.contactId)).toBeNull();
     });
 
+    it("a retry of a merge that went to the target's root is the same request: replayed, nothing asked, nothing written again", async () => {
+      const root = await fresh("QR");
+      const mid = await fresh("QM");
+      const b = await fresh("QB");
+      expect((await merge(w.ownerA, mid.contactId, root.contactId, await rev(mid.contactId))).status).toBe(200);
+      const k = key("merge");
+      const body = (revision: number) => ({ into: mid.contactId, revision, idempotencyKey: k });
+      const before = await rev(b.contactId);
+      const first = await w.request(w.ownerA, "POST", `/api/customers/${b.contactId}/merge`, body(before));
+      expect([first.status, first.body.error]).toEqual([409, "acknowledge_required"]);
+      const done = await w.request(w.ownerA, "POST", `/api/customers/${b.contactId}/merge`, { ...body(before), acknowledge: first.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+      expect(done.status, JSON.stringify(done.body)).toBe(200);
+      expect(await pointer(b.contactId)).toBe(root.contactId);
+      // The retry (the old revision, the same key, no acknowledgement) is answered as done: B points at the root, not at the target it named.
+      const again = await w.request(w.ownerA, "POST", `/api/customers/${b.contactId}/merge`, body(before));
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      expect(again.body).toMatchObject({ replayed: true, mergedInto: root.contactId, revision: done.body.revision });
+      expect(await rev(b.contactId)).toBe(before + 1);
+    });
+
+    it("a merge waits for the locks on its target's root and on the customers merged into the merged one, so a concurrent merge cannot make a chain", async () => {
+      const root = await fresh("LR");
+      const mid = await fresh("LM");
+      const b = await fresh("LB");
+      const held = await fresh("LH");
+      const other = await fresh("LO");
+      expect((await merge(w.ownerA, mid.contactId, root.contactId, await rev(mid.contactId))).status).toBe(200);
+      expect((await merge(w.ownerA, held.contactId, b.contactId, await rev(held.contactId))).status).toBe(200);
+      const waits = async (locked: string, send: () => Promise<{ status: number; body: { error?: string } }>) => {
+        const holder = await w.pool.connect();
+        try {
+          await holder.query("begin");
+          await holder.query("select 1 from contact where id = $1 for update", [locked]);
+          let settled = false;
+          const sent = send().finally(() => { settled = true; });
+          await new Promise((r) => setTimeout(r, 700));
+          expect(settled, `the merge must wait for the lock on ${locked}`).toBe(false);
+          await holder.query("rollback");
+          return await sent;
+        } finally {
+          holder.release();
+        }
+      };
+      // B into mid (root is the target): waits for root's lock.
+      const toRoot = await waits(root.contactId, async () => merge(w.ownerA, b.contactId, mid.contactId, await rev(b.contactId)));
+      expect(toRoot.status).toBe(409);
+      // B into other, with `held` merged into B: waits for held's lock (it is re-pointed).
+      const movesHeld = await waits(held.contactId, async () => merge(w.ownerA, b.contactId, other.contactId, await rev(b.contactId)));
+      expect(movesHeld.status).toBe(409);
+    });
+
     it("a repeated press of the same merge makes no second effect, even with the old revision", async () => {
       const a = await fresh("PA");
       const b = await fresh("PB");

@@ -19,8 +19,8 @@ import random
 import sys
 import time
 
+import bpy  # first: with the bpy module (pip install bpy), bmesh and mathutils exist only after bpy is imported
 import bmesh
-import bpy
 from mathutils import Matrix, Vector, noise
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -646,17 +646,9 @@ def export_lot(path, coll, empty, roof):
     empty.matrix_world = saved
 
 
-def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    ap = argparse.ArgumentParser(prog="culdesac.py")
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--samples", type=int, default=48)
-    ap.add_argument("--skip-render", action="store_true")
-    ap.add_argument("--only")
-    args = ap.parse_args(argv)
-    out = os.path.abspath(args.out)
+def build_scene(out):
+    """Build the whole cul-de-sac, write each lot's measurements and the manifest; return the lots (used by culdesac_photos.py)."""
     os.makedirs(os.path.join(out, "renders"), exist_ok=True)
-
     bpy.ops.wm.read_factory_settings(use_empty=True)
     random.seed(7)
     rnd = random.Random(2026)
@@ -700,7 +692,7 @@ def main():
         door, run = build_yard(h if not h.get("sample") else dict(h, W=bh.HOUSE_W), empty, facing, info, site, mats, rnd)
         front_mid = to_world(empty, F(info["W"] / 2, info["front_y"]))
         lots.append(dict(h=h, coll=coll, empty=empty, roof=roof, project=project, dims=dims, facing=facing, front=front_mid,
-                         door=door, run=run, garage_side=h["garage"]))
+                         door=door, run=run, garage_side=h["garage"], info=info, planes=planes))
         print(f"culdesac: lot {n} measured {json.dumps(project['measured'])}", flush=True)
 
     # Cars on some driveways and on the street.
@@ -753,20 +745,39 @@ def main():
     with open(os.path.join(out, "manifest.json"), "w") as fh:
         json.dump(manifest, fh, indent=1)
         fh.write("\n")
+    return lots
 
+
+def overview_views(out, lots, scale=1.0, ext="jpg"):
+    """The aerial, oblique and street views and each home's front photo: name -> (camera, (width, height), path)."""
+    def res(w, h):
+        return (max(16, int(round(w * scale))), max(16, int(round(h * scale))))
+    views = {
+        "aerial": (bh.camera("Aerial", (0, 90, 400), (0, 90, 0), ortho=206), res(1400, 1400), os.path.join(out, "renders", f"aerial.{ext}")),
+        "oblique": (bh.camera("Oblique", (-58, -22, 46), (6, 92, 0), lens=30), res(1600, 1000), os.path.join(out, "renders", f"oblique.{ext}")),
+        "street": (bh.camera("Street", (1.2, 10.0, 1.6), (-1.0, 140.0, 3.0), lens=35), res(1280, 853), os.path.join(out, "renders", f"street.{ext}")),
+    }
+    for L in lots:
+        n = L["h"]["lot"]
+        target = L["front"] + Vector((0, 0, 2.6))
+        loc = L["front"] + L["facing"] * 15.0 + L["facing"].cross(Vector((0, 0, 1))) * 2.0 + Vector((0, 0, 1.7))
+        views[f"lot-{n:02d}"] = (bh.camera(f"Front lot {n}", loc, target, lens=30), res(1024, 683), os.path.join(out, f"lot-{n:02d}", f"front.{ext}"))
+    return views
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    ap = argparse.ArgumentParser(prog="culdesac.py")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--samples", type=int, default=48)
+    ap.add_argument("--skip-render", action="store_true")
+    ap.add_argument("--only")
+    args = ap.parse_args(argv)
+    out = os.path.abspath(args.out)
+    lots = build_scene(out)
     if not args.skip_render:
         bh.setup_world_and_render(args.samples)
-        views = {
-            "aerial": (bh.camera("Aerial", (0, 90, 400), (0, 90, 0), ortho=206), (1400, 1400), os.path.join(out, "renders", "aerial.jpg")),
-            "oblique": (bh.camera("Oblique", (-58, -22, 46), (6, 92, 0), lens=30), (1600, 1000), os.path.join(out, "renders", "oblique.jpg")),
-            "street": (bh.camera("Street", (1.2, 10.0, 1.6), (-1.0, 140.0, 3.0), lens=35), (1280, 853), os.path.join(out, "renders", "street.jpg")),
-        }
-        for L in lots:
-            n = L["h"]["lot"]
-            target = L["front"] + Vector((0, 0, 2.6))
-            loc = L["front"] + L["facing"] * 15.0 + L["facing"].cross(Vector((0, 0, 1))) * 2.0 + Vector((0, 0, 1.7))
-            views[f"lot-{n:02d}"] = (bh.camera(f"Front lot {n}", loc, target, lens=30), (1024, 683), os.path.join(out, f"lot-{n:02d}", "front.jpg"))
-        for name, (cam, res, path) in views.items():
+        for name, (cam, res, path) in overview_views(out, lots).items():
             if args.only and args.only != name:
                 continue
             render(path, cam, res, quality=80 if name.startswith("lot-") else 82)

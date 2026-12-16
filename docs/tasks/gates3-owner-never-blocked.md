@@ -26,12 +26,12 @@ Treatment: **warn** = a warning with Acknowledge, then the action proceeds and t
 | `app/pages/canvass/phone/values.ts:301` | UI "Not visited cannot be chosen once a door is recorded." | client-side refusal of "Not visited" after a door result | warn |
 | `app/pages/index/IndexPage.tsx:228` | blocked: "{id} cannot be deleted for good. {message}" | same as above, the message | warn; keep signed papers, payments and photos (Carson question) |
 | `app/pages/index/values.ts:453` | df.blocked -> pgDf.blocked, free:false, why: "{refusal}" | Delete-for-good dialog disabled when purge_refused | warn; keep signed papers, payments and photos (Carson question) |
-| `app/pages/maps/MapsPage.tsx:131` | "Changing a permit tag is not available yet. Nothing was saved." | permit tag change | warn |
+| `app/pages/maps/MapsPage.tsx:131` | "Changing a permit tag is not available yet. Nothing was saved." | permit tag change | build the change (the Owner's own tag on a permit, kept apart from the City's copy); last in this lane's order |
 | `app/pages/pricebook/Pricebook.tsx:141` | toast "Nothing changes while you view as someone else." | pricebook controls while viewing as | leave the preview in one step, then do it |
 | `app/pages/pricebook/bag.ts:325` | comment: viewing-as and server `may` reasons | pricebook controls disabled reason | leave the preview in one step, then do it |
 | `app/pages/project/closeout/bag.ts:228` | UI off: paperwork tile "Generate the completion certificate and the warranty first." | paperwork button disabled until both docs and physical | warn |
 | `app/pages/project/closeout/bag.ts:340` | UI cbWhy "Record physical completion first. A callback starts once the work is done." | callback button disabled | warn |
-| `app/pages/project/lead/Lead.tsx:92` | "This sheet is not built yet. Nothing was changed." | Lead sheet placeholder | warn |
+| `app/pages/project/lead/Lead.tsx:92` | "This sheet is not built yet. Nothing was changed." | Lead sheet placeholder | the two actions behind it are Text the customer (a customer send: gates 2, with consent: legal 1) and Do not contact (an opt-out record: legal 1); handed to those lanes, listed here so it is not lost |
 | `app/pages/project/production/hc-save.ts:61` | UI "Add at least one photo of it first. The crew phone takes the photos of the job." | hidden-condition save blocked with no photo | warn |
 | `app/pages/project/production/permit-save.ts:123` | UI "A site review is not recorded for a cancelled install entry. Schedule the install again first." | UI-side refusal, mirrors production.ts:467 | warn |
 | `app/pages/settings/ProfileBlock.tsx:98` | UI "Phone and sign-in email cannot be changed here yet." | placeholder, no edit path | phone: warn; sign-in email kept |

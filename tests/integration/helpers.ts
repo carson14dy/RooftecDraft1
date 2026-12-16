@@ -264,6 +264,8 @@ export async function runtimeOn(w: World, apiOptions: ApiOptions = {}, authExtra
   return {
     baseURL,
     runtime,
+    /** The member's signed-in cookie on this runtime (for a test that calls a service with its own requester). */
+    cookieFor: cookieOf,
     async request(m: Member | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
       const cookie = m ? await cookieOf(m) : null;
       const res = await fetch(`${baseURL}${path}`, {

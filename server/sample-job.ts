@@ -209,6 +209,8 @@ export interface AddOutcome {
   lots: LotResult[];
   main: MainResult;
   hint?: string;
+  /** Steps that broke (a server error, a failed file upload): their lots are not marked complete, and a second Add retries them. Absent when none failed. */
+  failedSteps?: Array<{ lot: number; step: string; reason: string }>;
 }
 
 /** The note every sample job ends with: its presence says the lot's steps all ran, so a second Add skips the lot. */
@@ -250,7 +252,7 @@ interface LotInfo {
   point: { lat: number; lng: number };
   rows: StructureRow;
 }
-function lotInfo(l: CuldesacLot): LotInfo {
+function lotInfo(l: CuldesacLot, companyId: string): LotInfo {
   const point = scenePoint(l.sceneMetres.x, l.sceneMetres.y);
   const fp = footprintOf(l.style, l.sceneMetres.x, l.sceneMetres.y, l.facingDegrees);
   return {
@@ -262,16 +264,16 @@ function lotInfo(l: CuldesacLot): LotInfo {
     addressLine: lotAddressLine(l.lot),
     point,
     rows: {
-      sourceId: lotSourceId(l.lot), buildId: null, occupancy: "Residential", primaryUse: "Single Family Dwelling", secondaryUse: null, sqFeet: fp.areaSqft,
+      sourceId: lotSourceId(l.lot, companyId), buildId: null, occupancy: "Residential", primaryUse: "Single Family Dwelling", secondaryUse: null, sqFeet: fp.areaSqft,
       imageDate: null, productionDate: null, validation: null, lat: point.lat, lon: point.lng, footprint: fp.polygon,
     },
   };
 }
 
 /** The sample buildings, through the importer's own insert step in a transaction with rooftec_sample.add on; only the missing lots are inserted. */
-async function ensureBuildings(pool: pg.Pool, lots: LotInfo[], now: Date): Promise<{ ids: Map<number, string>; added: number }> {
+async function ensureBuildings(pool: pg.Pool, companyId: string, lots: LotInfo[], now: Date): Promise<{ ids: Map<number, string>; added: number }> {
   const idsOf = async () => {
-    const { rows } = await pool.query<{ id: string; source_id: string }>("select id, source_id from building_index where source = 'sample' and region_key = $1 and source_id = any($2)", [MISSOULA_REGION, lots.map((l) => l.rows.sourceId)]);
+    const { rows } = await pool.query<{ id: string; source_id: string }>("select id, source_id from building_index where source = 'sample' and sample_company_id = $3 and region_key = $1 and source_id = any($2)", [MISSOULA_REGION, lots.map((l) => l.rows.sourceId), companyId]);
     return new Map(rows.map((r) => [r.source_id, r.id]));
   };
   const have = await idsOf();
@@ -281,6 +283,7 @@ async function ensureBuildings(pool: pg.Pool, lots: LotInfo[], now: Date): Promi
     try {
       await c.query("begin");
       await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      await c.query("select set_config('rooftec_sample.company', $1, true)", [companyId]);
       await insertStructures(c, missing.map((l) => l.rows), SAMPLE_RELEASE, now, MISSOULA_REGION, "sample");
       await c.query("commit");
     } catch (error) {
@@ -309,12 +312,14 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   if (!area) throw new HttpError(409, "sample_needs_missoula", "The sample job is a Missoula job: add the Missoula, MT service area first (Settings, Areas).");
 
   // b. What is there already, lot by lot. A real property at any of the twelve addresses is refused before any write.
-  const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { addressTaken?: boolean; lots?: Array<{ lot: number; projectId: string | null; jobNumber: number | null; complete: boolean }> };
+  const present = must(await request("GET", "/api/sample-job"), [200], "the sample job's status").body as { companyId?: string; addressTaken?: boolean; lots?: Array<{ lot: number; projectId: string | null; jobNumber: number | null; complete: boolean }> };
   if (present.addressTaken) throw new HttpError(409, "sample_property_exists", "A property at one of the Sample Court addresses (101 to 112 Sample Ct, Missoula) already exists, so the sample job was not made.");
+  const companyId = present.companyId;
+  if (!companyId) throw new HttpError(500, "sample_step_failed", "Adding the sample job stopped at the sample job's status: it names no company.");
   const done = new Map((present.lots ?? []).map((l) => [l.lot, l]));
 
   const manifest = culdesacLots();
-  const infos = manifest.map(lotInfo);
+  const infos = manifest.map((l) => lotInfo(l, companyId));
   const mainInfo = infos.find((l) => l.lot === MAIN_LOT);
   if (!mainInfo) throw new HttpError(500, "sample_files_missing", "The sample cul-de-sac files are not in this build, so the sample job was not made.");
 
@@ -323,7 +328,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   let buildingIds = new Map<number, string>();
   if (!options.ownerPool) buildingStep.push({ step: "buildings", result: "held", reason: "no_owner_connection" });
   else {
-    const built = await ensureBuildings(options.ownerPool, infos, now);
+    const built = await ensureBuildings(options.ownerPool, companyId, infos, now);
     buildingIds = built.ids;
     buildingStep.push({ step: "buildings", result: built.added > 0 ? `added ${built.added}` : "present" });
   }
@@ -363,12 +368,13 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     try {
       await c.query("begin");
       await c.query("select set_config('rooftec_sample.add', 'on', true)");
-      const have = await c.query("select 1 from storm_report where sample and region_key = 'us-mt-missoula' and source_key = $1", [STORM_KEY]);
+      await c.query("select set_config('rooftec_sample.company', $1, true)", [companyId]);
+      const have = await c.query("select 1 from storm_report where sample and sample_company_id = $2 and region_key = 'us-mt-missoula' and source_key = $1", [stormKey(companyId), companyId]);
       if (have.rows[0]) {
         await c.query("commit");
         return "present";
       }
-      await upsertReports(c, [stormReport()], "us-mt-missoula");
+      await upsertReports(c, [stormReport(companyId)], "us-mt-missoula");
       await c.query("commit");
     } catch (error) {
       await c.query("rollback").catch(() => undefined);
@@ -382,6 +388,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
   lots.find((l) => l.lot === MAIN_LOT)?.steps.push(...stormSteps);
 
   const wroteAny = lots.some((l) => wrote(l.steps));
+  const failedSteps = lots.flatMap((l) => l.steps.filter((s) => s.result === FAILED).map((s) => ({ lot: l.lot, step: s.step, reason: s.reason ?? "" })));
   return {
     status: wroteAny ? "added" : "already_added",
     projectId: main.projectId,
@@ -389,7 +396,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     steps: main.steps,
     lots,
     main,
-    ...(wroteAny ? {} : { hint: ALREADY_HINT }),
+    ...(failedSteps.length > 0 ? { failedSteps, hint: `${failedSteps.length === 1 ? "One step" : `${failedSteps.length} steps`} failed (${failedSteps.map((f) => `lot ${f.lot} ${f.step}: ${f.reason}`).join("; ")}). Add again to retry them.` } : wroteAny ? {} : { hint: ALREADY_HINT }),
   };
 }
 
@@ -500,8 +507,9 @@ async function quoteJob(request: Requester, steps: StepResult[], projectId: stri
   return versionId;
 }
 
-/** The last step of a lot, written only when the others ran: the note that marks the lot complete. */
+/** The last step of a lot, written only when no step failed (each is added, present or held for the app's own reason): the note that marks the lot complete. */
 async function markerNote(request: Requester, steps: StepResult[], projectId: string, keyBase: string, text: string): Promise<void> {
+  if (steps.some((s) => s.result === FAILED)) return;
   await attemptTo(steps, "note", async () => {
     const r = heldUnless(await request("POST", "/api/tools/notes", { idempotencyKey: `${keyBase}-note`, title: MARKER_TITLE, body: text, projectId }), [200, 201]);
     return r.status === 201 ? "added" : "present";
@@ -720,12 +728,13 @@ async function addMainJob(request: Requester, env: LotEnv & { options: AddOption
   return { projectId, jobNumber: lead.jobNumber, steps };
 }
 
-const STORM_KEY = "sample-missoula-hail-2026-07-14-sample-ct";
-function stormReport(): StormReport {
+/** Each company has its own sample storm (migration 311): the company is part of the key, so two companies never share a row. */
+const stormKey = (companyId: string): string => `sample-missoula-hail-2026-07-14-sample-ct-${companyId}`;
+function stormReport(companyId: string): StormReport {
   const at = scenePoint(0, 90);
   return {
     source: "spc_daily",
-    sourceKey: STORM_KEY,
+    sourceKey: stormKey(companyId),
     kind: "hail",
     evidence: "reported",
     occurredAt: "2026-07-14T22:30:00.000Z",
@@ -744,6 +753,8 @@ function stormReport(): StormReport {
   };
 }
 
+/** The result of a step that did not run because something broke (not because the app refused it): it keeps its lot open. */
+export const FAILED = "failed";
 class Held extends Error {
   constructor(
     readonly result: string,
@@ -752,10 +763,15 @@ class Held extends Error {
     super(reason);
   }
 }
-/** A reply that is not one of the expected statuses becomes the step's "held: <the app's own code>". */
+/**
+ * A reply that is not one of the expected statuses. The app's own refusal (403 or 409 with its code: no licence, the rule set unknown, nothing to send)
+ * is a business reason and the step is "held: <the app's own code>". Anything else (a 5xx, an answer with no code, a bad request) is a failure:
+ * the step is "failed", the lot is not marked complete, and a second Add retries it.
+ */
 function heldUnless(r: Reply, ok: readonly number[]): Reply {
-  if (!ok.includes(r.status)) throw new Held("held", reasonOf(r));
-  return r;
+  if (ok.includes(r.status)) return r;
+  const refused = (r.status === 403 || r.status === 409) && typeof r.body?.error === "string";
+  throw new Held(refused ? "held" : FAILED, reasonOf(r));
 }
 
 interface LoadedHouse {
@@ -812,8 +828,10 @@ async function uploadPhoto(request: Requester, projectId: string, sectionId: str
   ).body as { photo: { state: string }; upload?: { url: string; headers: Record<string, string> } };
   if (made.photo.state === "synced") return id;
   if (made.upload) {
-    const put = await fetch(made.upload.url, { method: "PUT", headers: made.upload.headers, body: new Uint8Array(bytes) });
-    if (!put.ok && put.status !== 412) throw new Held("held", `upload_link_${put.status}`);
+    // A refused or unreachable upload link is a failure, never a business hold: the photo is not there, so the lot stays open for a retry.
+    const put = await fetch(made.upload.url, { method: "PUT", headers: made.upload.headers, body: new Uint8Array(bytes) }).catch(() => null);
+    if (!put) throw new Held(FAILED, "upload_link_unreachable");
+    if (!put.ok && put.status !== 412) throw new Held(FAILED, `upload_link_${put.status}`);
     heldUnless(await request("POST", `/api/photos/${id}/confirm`, {}), [200]);
     return id;
   }

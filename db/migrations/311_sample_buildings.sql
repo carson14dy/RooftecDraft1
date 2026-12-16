@@ -4,9 +4,14 @@
 --   * inheritance: a property inserted on a sample building (building_id names one) is a sample, and a project on a sample property is a sample,
 --     in addition to the 310 rule (the setting). A lead made on a Sample Court pin with no header is therefore a sample.
 --   * the real import (server/buildings/import.ts) never updates a sample row and its gone sweep skips them (code, not here).
---   * sample_purge() seeds from the catalog, so it also takes the sample building_index rows. Buildings are installation-wide (like storm_report), so a building another
+--   * sample_purge() seeds from the catalog, so it also takes the sample building_index rows. A sample building belongs to the company that added it (sample_company_id, below), yet another company can still come to hold a property or a canvass row on it, so a building another
 --     company still holds a property or a canvass row on is left standing (never another company's records), and goes with the last remover.
 --     The canvass rows and sample properties of the caller's company on a removed building go with it as foreign-key descendants.
+--   * sample_company_id (building_index and storm_report, which have no company_id): the company that added the sample row, set at insert from the
+--     transaction-local setting rooftec_sample.company (a sample row with no company is refused, RT409 sample_company_missing; a real row never has one) and
+--     never changed after. Every company has its own sample buildings and storm (the server keys them by company), the readers show a company only its own, and
+--     sample_purge() takes only the caller's. Sample storm rows 310 wrote before this column had no company and cannot be attributed: this migration deletes them
+--     (nothing references storm_report), and the next Add makes them again.
 -- sample_purge() is rewritten whole with its seeds read from the catalog (any public table with a boolean `sample` column is a root); search path and grants are kept (checked in tests).
 
 -- ---------- the tag ----------
@@ -15,8 +20,52 @@ alter table building_index drop constraint building_index_source_check;
 alter table building_index add constraint building_index_source_check check (source in ('usa_structures', 'sample'));
 alter table building_index add constraint building_index_sample_source check ((source = 'sample') = sample);
 
-create trigger building_index_00_sample_tag before insert on building_index for each row execute function sample_tag();
+-- ---------- the company of a sample building or storm ----------
+-- A sample row of the two installation-wide stores belongs to one company: sample_company_id is set (forced) from rooftec_sample.company when the row is a
+-- sample (rooftec_sample.add on), and is null for a real row. The setting reads '' on a pooled connection after an earlier transaction: that is missing too.
+-- Sample storm rows from 310 had no company: they go, so the constraint below can hold from the start.
+delete from storm_report where sample;
+alter table building_index add column sample_company_id uuid references company (id);
+alter table storm_report add column sample_company_id uuid references company (id);
+alter table building_index add constraint building_index_sample_company check (sample = (sample_company_id is not null));
+alter table storm_report add constraint storm_report_sample_company check (sample = (sample_company_id is not null));
+create index building_index_sample_company_idx on building_index (sample_company_id) where sample_company_id is not null;
+create index storm_report_sample_company_idx on storm_report (sample_company_id) where sample_company_id is not null;
+
+create function sample_scope_tag() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+declare
+  v_company uuid;
+begin
+  new.sample := coalesce(current_setting('rooftec_sample.add', true), '') = 'on';
+  if new.sample then
+    v_company := nullif(current_setting('rooftec_sample.company', true), '')::uuid;
+    if v_company is null then
+      raise exception 'sample_company_missing: a sample % needs the company that adds it (rooftec_sample.company)', replace(tg_table_name, '_', ' ') using errcode = 'RT409';
+    end if;
+    new.sample_company_id := v_company;
+  else
+    new.sample_company_id := null;
+  end if;
+  return new;
+end
+$$;
+
+create function sample_company_fixed() returns trigger
+  language plpgsql set search_path = public, pg_temp
+  as $$
+begin
+  raise exception 'sample_fixed: a sample record''s company never changes' using errcode = 'RT409';
+end
+$$;
+
+create trigger building_index_00_sample_tag before insert on building_index for each row execute function sample_scope_tag();
 create trigger building_index_sample_fixed before update on building_index for each row when (old.sample is distinct from new.sample) execute function sample_fixed();
+create trigger building_index_sample_company_fixed before update on building_index for each row when (old.sample_company_id is distinct from new.sample_company_id) execute function sample_company_fixed();
+drop trigger storm_report_00_sample_tag on storm_report;
+create trigger storm_report_00_sample_tag before insert on storm_report for each row execute function sample_scope_tag();
+create trigger storm_report_sample_company_fixed before update on storm_report for each row when (old.sample_company_id is distinct from new.sample_company_id) execute function sample_company_fixed();
 
 -- ---------- inheritance ----------
 create function property_sample_tag() returns trigger
@@ -82,8 +131,7 @@ begin
      where c.contype = 'f' and c.conparentid = 0 and cc.relnamespace = 'public'::regnamespace and pc.relnamespace = 'public'::regnamespace;
 
   -- The roots, read from the catalog: every public table with a boolean column named sample (a later migration adds one to its table and needs no
-  -- change here). Rows with sample = true: this company's when the table has a company_id, installation-wide when it has none (building_index,
-  -- storm_report). A sample building another company holds a property or a canvass row on stays standing until that company removes theirs.
+  -- change here). Rows with sample = true: this company's by company_id when the table has one, else by sample_company_id (building_index, storm_report). A sample building another company holds a property or a canvass row on stays standing until that company removes theirs.
   select coalesce(array_agg(c.relname::text order by c.relname), '{}') into v_roots
     from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attname = 'sample' and not a.attisdropped and a.atttypid = 'boolean'::regtype
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r';
@@ -91,7 +139,9 @@ begin
     execute format('insert into sample_doomed select %L, x.ctid, %s, 0 from %I x where x.sample%s%s', rec.t,
       case when exists (select 1 from pg_attribute a where a.attrelid = format('public.%I', rec.t)::regclass and a.attname = 'id' and not a.attisdropped) then 'x.id::text' else 'null' end,
       rec.t,
-      case when exists (select 1 from pg_attribute a where a.attrelid = format('public.%I', rec.t)::regclass and a.attname = 'company_id' and not a.attisdropped) then format(' and x.company_id = %L', v_company) else '' end,
+      case when exists (select 1 from pg_attribute a where a.attrelid = format('public.%I', rec.t)::regclass and a.attname = 'company_id' and not a.attisdropped) then format(' and x.company_id = %L', v_company)
+           when exists (select 1 from pg_attribute a where a.attrelid = format('public.%I', rec.t)::regclass and a.attname = 'sample_company_id' and not a.attisdropped) then format(' and x.sample_company_id = %L', v_company)
+           else '' end,
       case when rec.t = 'building_index' then format(' and not exists (select 1 from property p where p.building_id = x.id and p.company_id <> %L) and not exists (select 1 from canvass_event e where e.building_id = x.id and e.company_id <> %L)', v_company, v_company) else '' end);
   end loop;
 

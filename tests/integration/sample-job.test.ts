@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { sampleJobCommand } from "../../server/app";
-import { setSampleHouseDir } from "../../server/sample-job";
+import { addSampleJob, type Requester, setSampleHouseDir, withRequester } from "../../server/sample-job";
 import { lotSourceId, scenePoint } from "../../server/sample-culdesac-layout";
 import { approvedProject } from "./agreement-helpers";
 import { createWorld, hasDatabase, type Member, newProject, runtimeOn, type World } from "./helpers";
@@ -515,7 +515,7 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     const lot8 = (await q("select p.id from project p join property pr on pr.id = p.property_id where pr.address_line = '108 Sample Ct'"))[0].id;
     await w.pool.query("delete from tool_note where project_id = $1", [lot8]);
     // And one building is missing.
-    await w.pool.query("delete from building_index where source = 'sample' and source_id = $1", [lotSourceId(1)]);
+    await w.pool.query("delete from building_index where source = 'sample' and source_id = $1", [lotSourceId(1, w.companyA)]);
     const before = await snapshot();
     const resumed = await api("POST", "/api/sample-job");
     expect(resumed.status, JSON.stringify(resumed.body)).toBe(201);
@@ -540,5 +540,40 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     expect((await q("select count(*)::int as n from canvasser_licence"))[0].n).toBe(licences);
     expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
     expect((await q("select count(*)::int as n from canvass_event"))[0].n).toBe(0);
+  }, 240_000);
+
+  it("a failed step (a 500 on one lot's photo) is reported and leaves the lot open; a second Add retries it and completes it", async () => {
+    const cookie = await rt.cookieFor(w.ownerA);
+    let failedOnce = false;
+    const first = await withRequester(rt.runtime.router, cookie, (request) => {
+      const flaky: Requester = async (method, path, body, headers) => {
+        if (!failedOnce && method === "POST" && path === "/api/photos") {
+          failedOnce = true;
+          return { status: 500, body: { error: "boom", message: "A server error." } };
+        }
+        return request(method, path, body, headers);
+      };
+      return addSampleJob(flaky, { ownerPool: w.pool });
+    });
+    expect(failedOnce).toBe(true);
+    const lots = first.lots as Lot[];
+    expect(first.failedSteps).toEqual([{ lot: 4, step: "photos", reason: "boom" }]);
+    expect(first.hint).toMatch(/failed/);
+    expect(step(lots, 4, "photos")).toEqual({ step: "photos", result: "failed", reason: "boom" });
+    expect(step(lots, 4, "note"), "no closing note for a lot with a failed step").toBeUndefined();
+    expect(step(lots, 5, "note")).toEqual({ step: "note", result: "added" });
+    const status = await api("GET", "/api/sample-job");
+    expect(status.body.lots.find((l: { lot: number }) => l.lot === 4).complete).toBe(false);
+    expect(status.body.lots.find((l: { lot: number }) => l.lot === 5).complete).toBe(true);
+
+    const again = await api("POST", "/api/sample-job");
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body.failedSteps).toBeUndefined();
+    const lot4 = (again.body.lots as Lot[]).find((l) => l.lot === 4)!;
+    expect(lot4.steps.find((s) => s.step === "photos")).toEqual({ step: "photos", result: "added 1" });
+    expect(lot4.steps.find((s) => s.step === "note")).toEqual({ step: "note", result: "added" });
+    expect((await api("GET", "/api/sample-job")).body.lots.find((l: { lot: number }) => l.lot === 4).complete).toBe(true);
+    expect((await q("select count(*)::int as n from photo ph join project p on p.id = ph.project_id join property pr on pr.id = p.property_id where pr.address_line = '104 Sample Ct'"))[0].n).toBe(1);
+    expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
   }, 240_000);
 });

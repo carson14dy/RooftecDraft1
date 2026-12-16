@@ -15,6 +15,7 @@ import type { Handler } from "../http";
 import { stripAmounts } from "../job-scope";
 import { creditOf, day, type PermitDb, PERMIT_COLS, permitView, provenance, regionExtent, roofAgeOf, tagsFor } from "../city-routes";
 import { permitsSourceOf } from "../public-sources";
+import { sampleVisible } from "../sample-scope";
 import { watchOf } from "./watched";
 
 /**
@@ -137,7 +138,7 @@ export function registerDrawerRoutes(api: express.Router, route: Route): void {
       `select id, source, source_id as "sourceId", build_id as "buildId", occupancy, primary_use as "primaryUse", secondary_use as "secondaryUse", residential,
               sq_feet as "sqFeet", validation, to_char(image_date, 'YYYY-MM-DD') as "imageDate", to_char(production_date, 'YYYY-MM-DD') as "productionDate",
               release, gone_at as "goneAt", st_y(location) as lat, st_x(location) as lng, sample
-         from building_index where id = $1`, [id])).rows[0];
+         from building_index b where id = $1 and ${sampleVisible("b")}`, [id])).rows[0];
     if (!b) throw new HttpError(404, "not_found", "Not found.");
 
     // The company's properties at the building (row-level security leaves only this company's): linked, inside the footprint, or within 15 m.
@@ -147,7 +148,7 @@ export function registerDrawerRoutes(api: express.Router, route: Route): void {
               case when p.building_id = bi.id then 'linked' when st_intersects(p.location::geometry, bi.footprint) then 'inside_footprint' else 'within_15_m' end as match,
               (select count(*)::int from project pj where pj.property_id = p.id and pj.status = 'open' and pj.deleted_at is null) as open_projects,
               (select min(st_distance(p.location, f.footprint::geography))::float8
-                 from (select footprint from building_index x where x.gone_at is null and x.footprint is not null order by x.footprint <-> p.location::geometry limit 5) f
+                 from (select footprint from building_index x where x.gone_at is null and ${sampleVisible("x")} and x.footprint is not null order by x.footprint <-> p.location::geometry limit 5) f
                 where p.location is not null) as pin_distance_m
          from property p, building_index bi
         where bi.id = $1
@@ -320,7 +321,7 @@ async function stormPart(c: pg.PoolClient, buildingId: string, km: number, from:
             count(*) filter (where kind = 'tornado')::int as tornado, max(magnitude) filter (where kind = 'hail')::float8 as largest,
             count(*) filter (where kind = 'hail' and magnitude is null)::int as unknown_size, bool_or(preliminary) as preliminary
        from (select ${REPORT_DAY} as d, kind, magnitude, preliminary from storm_report
-              where sample = (select sample from building_index where id = $1) and region_key = (select region_key from building_index where id = $1) and st_dwithin(location, (select location::geography from building_index where id = $1), $2) and ${NOT_SUPERSEDED}) r
+              where sample = (select sample from building_index where id = $1) and sample_company_id is not distinct from (select sample_company_id from building_index where id = $1) and region_key = (select region_key from building_index where id = $1) and st_dwithin(location, (select location::geography from building_index where id = $1), $2) and ${NOT_SUPERSEDED}) r
       where ($3::date is null or d >= $3::date) and ($4::date is null or d <= $4::date)
       group by d order by d desc limit ${MAX_DAYS}`, [buildingId, km * 1000, from, to]);
   const days: DrawerStormDay[] = rows.map((r) => ({ day: r.day, hail: r.hail, wind: r.wind, tornado: r.tornado, largestHailIn: r.largest, hailSizeUnknown: r.unknown_size, preliminary: r.preliminary }));

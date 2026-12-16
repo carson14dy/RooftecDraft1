@@ -14,6 +14,7 @@ import { CITY_REGION } from "../city-data";
 import { addressKey, type PermitDb, PERMIT_COLS, provenance, rowFacts, tagsFor } from "../city-routes";
 import { type Handler } from "../http";
 import { layerZoneOf } from "../public-sources";
+import { sampleVisible } from "../sample-scope";
 import { SELECTION_LIMIT } from "./routes";
 
 /**
@@ -116,7 +117,7 @@ interface Candidate {
 export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddress: boolean, region: string | null) {
   const real = await stormWalkPass(c, day, withSiteAddress, region, false);
   const hasSample = (await c.query<{ s: boolean }>(
-    `select exists (select 1 from storm_report where sample and region_key = $2::text and kind in ('hail', 'wind') and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED}) as s`, [day, region])).rows[0]!.s;
+    `select exists (select 1 from storm_report where sample and ${sampleVisible("storm_report")} and region_key = $2::text and kind in ('hail', 'wind') and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED}) as s`, [day, region])).rows[0]!.s;
   if (!hasSample) return real;
   const sample = await stormWalkPass(c, day, withSiteAddress, region, true);
   const scored = [...real.scored, ...sample.scored];
@@ -135,7 +136,7 @@ export async function stormWalkList(c: pg.PoolClient, day: string, withSiteAddre
 async function stormWalkPass(c: pg.PoolClient, day: string, withSiteAddress: boolean, region: string | null, sample: boolean) {
   const reports = (await c.query<ReportRow>(
     `select id, kind, magnitude::float8 as magnitude, st_y(location::geometry) as lat, st_x(location::geometry) as lon
-       from storm_report where region_key = $2::text and kind in ('hail', 'wind') and sample = $3 and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED} order by id`,
+       from storm_report where region_key = $2::text and kind in ('hail', 'wind') and sample = $3 and ${sampleVisible("storm_report")} and ${REPORT_DAY} = $1::date and ${NOT_SUPERSEDED} order by id`,
     [day, region, sample],
   )).rows;
   const grid = sample ? null : (await c.query<GridRow>(
@@ -147,7 +148,7 @@ async function stormWalkPass(c: pg.PoolClient, day: string, withSiteAddress: boo
   const candidates: Candidate[] = boxes.length
     ? (await c.query<Candidate>(
         `select b.id, st_x(b.location) as lng, st_y(b.location) as lat from building_index b
-          where b.region_key = $5::text and b.sample = $6 and b.gone_at is null and b.residential
+          where b.region_key = $5::text and b.sample = $6 and ${sampleVisible("b")} and b.gone_at is null and b.residential
             and exists (select 1 from unnest($1::float8[], $2::float8[], $3::float8[], $4::float8[]) bx(w, s, e, n) where b.location && st_makeenvelope(bx.w, bx.s, bx.e, bx.n, 4326))
           order by b.id`,
         [boxes.map((x) => x[0]), boxes.map((x) => x[1]), boxes.map((x) => x[2]), boxes.map((x) => x[3]), region, sample],

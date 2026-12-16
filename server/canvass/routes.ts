@@ -30,6 +30,7 @@ import { isUuid } from "../db";
 import { type Handler, idParam } from "../http";
 import { sha256Hex } from "../quote-pdf";
 import { idempotency, printable } from "../quotes";
+import { sampleVisible } from "../sample-scope";
 import { registerPhoneRoutes } from "./phone";
 import { isCalendarDay, registerWalkListRoutes } from "./walk-list";
 
@@ -112,7 +113,7 @@ async function myLicence(c: pg.PoolClient): Promise<{ onFile: boolean; number: s
 
 async function buildingCanvass(c: pg.PoolClient, buildingId: string, hideDnk = false) {
   const b = await c.query<{ id: string; lat: number; lng: number; gone: boolean }>(
-    "select id, st_y(location) as lat, st_x(location) as lng, gone_at is not null as gone from building_index where id = $1",
+    `select id, st_y(location) as lat, st_x(location) as lng, gone_at is not null as gone from building_index b where id = $1 and ${sampleVisible("b")}`,
     [buildingId],
   );
   if (!b.rows[0]) throw new HttpError(404, "not_found", "Not found.");
@@ -161,6 +162,8 @@ async function buildingCanvass(c: pg.PoolClient, buildingId: string, hideDnk = f
 
 /** A residential selection: inside a box, a territory, or near a storm day's reports. Never a lead list. */
 async function selection(c: pg.PoolClient, q: Record<string, unknown>, hideDnk: boolean) {
+  // The counts leave the sample buildings out unless includeSample=1 (as server/reports.ts does for money); the buildings listed still show them, so the sample court can be walked.
+  const noSample = q.includeSample === "1" ? "" : " and not b.sample";
   const cur = current(hideDnk);
   const statuses = statusFilter(q);
   let where: string;
@@ -185,7 +188,7 @@ async function selection(c: pg.PoolClient, q: Record<string, unknown>, hideDnk: 
     // at this latitude) first, then the exact distance on the sphere. 68 ms against 1.4 s on the real 103,437 buildings.
     where = `b.id in (select bb.id from storm_report r
                         join building_index bb on bb.location && st_expand(r.location::geometry, $4)
-                       where ((r.occurred_at at time zone 'UTC') - interval '12 hours')::date = $1::date and r.kind = any($3) and r.sample = bb.sample
+                       where ((r.occurred_at at time zone 'UTC') - interval '12 hours')::date = $1::date and r.kind = any($3) and r.sample = bb.sample and r.sample_company_id is not distinct from bb.sample_company_id
                          and st_dwithin(r.location, bb.location::geography, $2))`;
     params = [day, km * 1000, kinds, km / 75];
     label = `Within ${km} km of the ${kinds.join(", ")} reports of storm day ${day}`;
@@ -205,13 +208,13 @@ async function selection(c: pg.PoolClient, q: Record<string, unknown>, hideDnk: 
       left join status s on s.building_id = b.id
       left join assigned a on a.building_id = b.id
       left join notes nt on nt.building_id = b.id
-     where b.gone_at is null and b.residential and ${where} ${statusClause}`;
+     where b.gone_at is null and b.residential and ${sampleVisible("b")} and ${where} ${statusClause}`;
   const rows = await c.query(`${base} order by b.id limit ${SELECTION_LIMIT}`, all);
   const counts = await c.query<{ status: string; n: number }>(
     `with ${cur}
      select coalesce(s.status, 'not_visited') as status, count(*)::int as n
        from building_index b left join status s on s.building_id = b.id
-      where b.gone_at is null and b.residential and ${where}
+      where b.gone_at is null and b.residential and ${sampleVisible("b")} and ${where}${noSample}
       group by 1`,
     params,
   );
@@ -265,7 +268,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
          from building_index b
          left join status s on s.building_id = b.id
          left join assigned a on a.building_id = b.id
-        where b.location && st_makeenvelope($1, $2, $3, $4, 4326) and (s.status is not null or a.assigned_to is not null)
+        where ${sampleVisible("b")} and b.location && st_makeenvelope($1, $2, $3, $4, 4326) and (s.status is not null or a.assigned_to is not null)
         limit 5000`,
       [west, south, east, north],
     );
@@ -340,7 +343,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     if (dnkReasonMissing) {
       throw new HttpError(400, "dnk_reason_required", `dnkReason is needed for Do not knock: ${DNK_REASONS.map((r) => r.key).join(" or ")}.`);
     }
-    const exists = await c.query("select 1 from building_index where id = $1 and gone_at is null", [buildingId]);
+    const exists = await c.query(`select 1 from building_index b where id = $1 and gone_at is null and ${sampleVisible("b")}`, [buildingId]);
     if (!exists.rows[0]) throw new HttpError(404, "not_found", "Not found.");
     if (status !== null) {
       // The domain's words first; the database's guard (migration 024) holds the same rules under a lock.
@@ -373,7 +376,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
     const requestSha256 = sha256Hex(canonicalJson({ buildingIds, assignedTo }));
     const first = `${key}:${buildingIds[0]}`;
     if (await priorEvent(c, first, requestSha256)) return { status: 200, body: { replayed: true, assigned: buildingIds.length } };
-    const known = await c.query<{ n: number }>("select count(*)::int as n from building_index where id = any($1) and gone_at is null", [buildingIds]);
+    const known = await c.query<{ n: number }>(`select count(*)::int as n from building_index b where id = any($1) and gone_at is null and ${sampleVisible("b")}`, [buildingIds]);
     if (known.rows[0]!.n !== buildingIds.length) throw new HttpError(400, "invalid", "Every building id must be a building in the index.");
     await c.query(
       `insert into canvass_event (company_id, building_id, kind, assigned_to, idempotency_key, request_sha256, actor)
@@ -389,11 +392,12 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
   api.get("/canvass/selection", route("canvass.read", async (req, a, c) => ({ body: await selection(c, req.query, !seesDnk(a)) })));
 
   // Territories.
-  api.get("/territories", route("canvass.read", async (_req, _a, c) => {
+  api.get("/territories", route("canvass.read", async (req, _a, c) => {
+    const noSample = req.query.includeSample === "1" ? "" : " and not b.sample";
     const { rows } = await c.query(
       `select t.id, t.name, st_asgeojson(t.area, 6)::json as area, t.assigned_to as "assignedTo", an.name as "assignedName",
               t.created_at as "createdAt", t.revision, to_char(t.storm_day, 'YYYY-MM-DD') as "stormDay",
-              (select count(*)::int from building_index b where b.gone_at is null and b.residential and st_intersects(b.location, t.area)) as buildings
+              (select count(*)::int from building_index b where b.gone_at is null and b.residential${noSample} and ${sampleVisible("b")} and st_intersects(b.location, t.area)) as buildings
          from territory t
          left join membership am on am.id = t.assigned_to
          left join company_member_names() an on an.user_id = am.user_id
@@ -469,7 +473,9 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
   }));
 
   // The company's canvass rows as CSV, with the index's credit. Owner/Admin.
-  api.get("/canvass/export.csv", binary("canvass.manage", async (_req, _a, c) => {
+  api.get("/canvass/export.csv", binary("canvass.manage", async (req, _a, c) => {
+    // The sample court's knocks are not the company's: the CSV leaves them out unless includeSample=1 (as server/reports.ts and index-lists.ts do).
+    const noSample = req.query.includeSample === "1" ? "" : " and not b.sample";
     const { rows } = await c.query<{ id: string; lat: number; lng: number; status: CanvassStatus | null; dnk_reason: DnkReason | null; status_at: Date | null; assigned_name: string | null; notes: number | null; last_at: Date | null }>(
       `with ${CURRENT}
        select b.id, st_y(b.location) as lat, st_x(b.location) as lng, s.status, s.dnk_reason, s.at as status_at, an.name as assigned_name, nt.n as notes, l.at as last_at
@@ -480,6 +486,7 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
          left join membership am on am.id = a.assigned_to
          left join company_member_names() an on an.user_id = am.user_id
          left join notes nt on nt.building_id = l.building_id
+        where ${sampleVisible("b")}${noSample}
         order by l.at desc, b.id`,
     );
     const out: CanvassExportRow[] = rows.map((r) => ({

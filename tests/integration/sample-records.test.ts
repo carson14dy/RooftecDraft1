@@ -75,6 +75,7 @@ describe.skipIf(!hasDatabase)("310: sample records", () => {
     try {
       await c.query("begin");
       if (sample) await c.query("select set_config('rooftec_sample.add', 'on', true)");
+      if (sample) await c.query("select set_config('rooftec_sample.company', $1, true)", [A()]); // migration 311: a sample storm names its company
       const r = await fn(c);
       await c.query("commit");
       return r;

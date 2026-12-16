@@ -91,7 +91,8 @@ export function uuidFor(name: string): string {
   const h = createHash("sha1").update(`rooftec-sample:${name}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, "0")}${h.slice(18, 20)}-${h.slice(20, 32)}`;
 }
-export const lotSourceId = (lot: number): string => uuidFor(`sample-court-lot-${lot}`);
+/** A lot's building source id. Each company has its own sample buildings (migration 311), so the company is part of the name; with none, the company-free id. */
+export const lotSourceId = (lot: number, companyId?: string): string => uuidFor(companyId ? `sample-court-lot-${lot}:${companyId}` : `sample-court-lot-${lot}`);
 /** A photo's id from its job and file, so a second upload of the same render is the same photo. */
 export const photoIdFor = (projectId: string, file: string): string => uuidFor(`photo:${projectId}:${file}`);
 

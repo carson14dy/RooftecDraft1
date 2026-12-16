@@ -30,7 +30,7 @@ export function registerSampleJobRoutes(
 ): void {
   const { db, auth, blobs } = deps;
 
-  api.get("/sample-job", route("sample.manage", async (_req, _actor, c) => {
+  api.get("/sample-job", route("sample.manage", async (_req, actor, c) => {
     const addresses = Array.from({ length: LOT_COUNT }, (_, i) => normalizeAddress(lotAddressLine(i + 1), CITY.city));
     // Each lot by its address: the sample project on it (the oldest) and whether the lot's closing note is there (the lot is complete).
     const { rows } = await c.query<{ addr: string; sample: boolean; id: string | null; job_number: number | null; done: boolean }>(
@@ -42,7 +42,9 @@ export function registerSampleJobRoutes(
       [addresses, MARKER_TITLE],
     );
     const anyProject = (await c.query<{ n: number }>("select count(*)::int as n from project where sample and company_id = app_company_id()")).rows[0]!.n > 0;
-    const anyBuilding = (await c.query<{ n: number }>("select count(*)::int as n from building_index where sample")).rows[0]!.n > 0;
+    // The caller's company only: the sample buildings and storm of another company in the same database are not this company's (migration 311).
+    const anyBuilding = (await c.query<{ n: number }>("select count(*)::int as n from building_index where sample and sample_company_id = app_company_id()")).rows[0]!.n > 0
+      || (await c.query<{ n: number }>("select count(*)::int as n from storm_report where sample and sample_company_id = app_company_id()")).rows[0]!.n > 0;
     const lots = addresses.map((addr, i) => {
       const mine = rows.filter((r) => r.addr === addr && r.sample && r.id !== null);
       const head = mine.find((r) => r.done) ?? mine[0];
@@ -51,6 +53,7 @@ export function registerSampleJobRoutes(
     const main = lots[MAIN_LOT - 1]!;
     return {
       body: {
+        companyId: actor.companyId,
         present: anyProject || anyBuilding,
         projectId: main.projectId,
         jobNumber: main.jobNumber,

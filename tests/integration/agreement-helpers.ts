@@ -112,9 +112,20 @@ export async function approvedProject(w: World, prices = true, m: Member = w.own
   return { projectId: built.projectId, propertyId: built.propertyId, versionId: v.version.id, owner };
 }
 
-/** POST /quote-versions/:id/agreements, expecting 201. */
+/**
+ * A request that, when it answers 409 acknowledge_required (legal1: a warning, never a wall), is sent again with every pending warning acknowledged.
+ * A test of a gate itself sends w.request directly instead.
+ */
+export async function acknowledging(w: World, m: Member, method: string, path: string, body: Record<string, unknown>) {
+  const first = await w.request(m, method, path, body);
+  if (first.status !== 409 || first.body.error !== "acknowledge_required") return first;
+  const prints = (first.body.warnings as Array<{ fingerprint: string; acknowledged: unknown }>).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+  return w.request(m, method, path, { ...body, acknowledge: prints });
+}
+
+/** POST /quote-versions/:id/agreements, expecting 201 (a legal warning is acknowledged on the way). */
 export async function prepareAgreement(w: World, versionId: string, signers: Array<{ projectContactId: string; relationship?: string }>, over: Record<string, unknown> = {}) {
-  const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${versionId}/agreements`, {
+  const r = await acknowledging(w, w.ownerA, "POST", `/api/quote-versions/${versionId}/agreements`, {
     idempotencyKey: key("agreement"),
     signers: signers.map((s) => ({ relationship: "owner", ...s })),
     paperOfRecord: "rooftec_pdf",
@@ -230,7 +241,7 @@ export async function readyToExecute(w: World, opts: { prices?: boolean } = {}) 
 }
 
 export async function execute(w: World, agreement: { id: string; revision: number }, contact: SeededContact, over: Record<string, unknown> = {}) {
-  return w.request(w.ownerA, "POST", `/api/agreements/${agreement.id}/execute`, {
+  return acknowledging(w, w.ownerA, "POST", `/api/agreements/${agreement.id}/execute`, {
     idempotencyKey: key("execute"),
     revision: agreement.revision,
     executedCopyTo: [{ projectContactId: contact.projectContactId, channel: "in_person" }],

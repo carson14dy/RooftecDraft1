@@ -121,10 +121,11 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       expect(gate.body).toMatchObject({ allowed: false, reasons: ["no_executed_agreement"] });
     });
 
-    it("execute is refused with the lawyer-approval reason, before the execute check, and nothing moves", async () => {
+    it("execute on an unsigned Spanish paper says what to add (a signed return), and nothing moves", async () => {
       const p = await spanishJob();
       const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
-      expectRefused(await execute(w, ag, p.owner), "execute");
+      const ran = await execute(w, ag, p.owner);
+      expect([ran.status, ran.body.error], JSON.stringify(ran.body)).toEqual([409, "signature_missing"]);
       const { rows } = await w.pool.query("select state from agreement where id = $1", [ag.id]);
       expect(rows[0].state).toBe("approved");
     });
@@ -134,7 +135,7 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       const ag = await prepareAgreement(w, p.versionId, [{ projectContactId: p.owner.projectContactId }]);
       await setLanguage(p.projectId, "en");
       expectRefused(await deliver(p, ag.id, { projectContactId: p.owner.projectContactId, channel: "in_person" }), "send after switch");
-      expectRefused(await execute(w, ag, p.owner), "execute after switch");
+      expect((await execute(w, ag, p.owner)).body.error, "execute after switch: the English paper's signer return is missing").toBe("signature_missing");
       // A new prepare after the switch is English (void the Spanish one first): the paper follows the sale's language at prepare time.
       const read = await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/agreement`);
       const voided = await w.request(w.ownerA, "POST", `/api/agreements/${ag.id}/void`, { reason: "Synthetic: switch to English", revision: read.body.agreement.revision });
@@ -148,7 +149,13 @@ describe.skipIf(!hasDatabase)("A33b3: the Spanish agreement papers", () => {
       const count = async (table: string, agreementId: string) => (await w.pool.query(`select count(*)::int as n from ${table} where agreement_id = $1`, [agreementId])).rows[0].n as number;
       const [deliveriesBefore, linksBefore] = [await count("delivery", r.agreement.id), await count("signed_link", r.agreement.id)];
       await setLanguage(r.projectId, "es");
-      expectRefused(await execute(w, r.agreement, r.owner), "execute English paper on a Spanish job");
+      // Legal 1: the lawyer-approval reason is a warning at execute; it asks, and nothing is written until it is acknowledged (legal-ack-gates.test.ts executes after it).
+      const asked = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreement.id}/execute`, {
+        idempotencyKey: `es-exec-${Math.random()}`,
+        revision: r.agreement.revision,
+        executedCopyTo: [{ projectContactId: r.owner.projectContactId, channel: "in_person" }],
+      });
+      expect([asked.status, asked.body.error, asked.body.warnings.map((x: { key: string }) => x.key)], JSON.stringify(asked.body)).toEqual([409, "acknowledge_required", ["legal.spanish_wording_not_lawyer_approved"]]);
       const state = await w.pool.query("select state, execution_key from agreement where id = $1", [r.agreement.id]);
       expect([state.rows[0].state, state.rows[0].execution_key]).toEqual(["approved", null]);
       expect([await count("delivery", r.agreement.id), await count("signed_link", r.agreement.id)]).toEqual([deliveriesBefore, linksBefore]);

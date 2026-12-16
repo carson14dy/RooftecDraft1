@@ -88,6 +88,7 @@ import { getProjectRef } from "./measurements";
 import { createExecutionDraftOrder, registerMaterialRoutes } from "./materials";
 import { loadLedger } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
+import { requireAcknowledged, type Subject, type Warning, type WarningView, warningStates } from "./warnings";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow, versionHeader } from "./quotes";
 import type { ResolvedRulesPack } from "./rules-pack";
 
@@ -677,7 +678,8 @@ export async function agreementPaperIsSpanish(c: pg.PoolClient, agreementId: str
   );
   return rows[0]!.spanish;
 }
-export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: string): Promise<void> {
+/** The facts of the Spanish hold on one agreement: the job's sales language now, and whether the stored paper was printed in Spanish. */
+async function spanishFacts(c: pg.PoolClient, agreementId: string): Promise<{ salesLanguage: string; paperSpanish: boolean; held: boolean }> {
   // Held when the stored paper is Spanish, or when the job's sales language is Spanish now (A33a line 12: a sale not held in English
   // never makes an English paper the paper of record), until a paper in the job's language is prepared. No word row says "the paper's
   // language does not match the sale", so both cases use the lawyer-approval reason.
@@ -685,7 +687,125 @@ export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: stri
     "select p.sales_language::text as language from agreement a join project p on p.id = a.project_id where a.id = $1",
     [agreementId],
   );
-  if (rows[0]?.language === "es" || (await agreementPaperIsSpanish(c, agreementId))) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
+  const paperSpanish = await agreementPaperIsSpanish(c, agreementId);
+  const salesLanguage = rows[0]?.language ?? "en";
+  return { salesLanguage, paperSpanish, held: salesLanguage === "es" || paperSpanish };
+}
+export async function refuseSpanishAgreement(c: pg.PoolClient, agreementId: string): Promise<void> {
+  if ((await spanishFacts(c, agreementId)).held) throw new HttpError(409, SPANISH_WORDING_NOT_APPROVED.code, SPANISH_WORDING_NOT_APPROVED.text, { wordKey: SPANISH_WORDING_NOT_APPROVED.wordKey });
+}
+
+// ---------- legal warnings that do not stop the action (legal1; docs/spec/acknowledge.md) ----------
+
+/** One subject's warnings. */
+interface WarningGroup {
+  subject: Subject;
+  warnings: Warning[];
+}
+
+/** Rule set unknown (a job outside South Dakota's rules): the warning, on the project; none for a South Dakota job. */
+async function ruleSetGroup(c: pg.PoolClient, projectId: string): Promise<WarningGroup[]> {
+  const rs = await projectRuleSet(c, projectId);
+  if (rs.known) return [];
+  return [
+    {
+      subject: { table: "project", id: projectId, projectId },
+      warnings: [
+        {
+          key: "legal.rule_set_unknown",
+          text: `The job's state rules are not set (${rs.reason}). Only the federal cancellation rule runs; no state rule or state window is applied.`,
+          values: { reason: rs.reason },
+        },
+      ],
+    },
+  ];
+}
+
+/** A Spanish paper executed: the lawyer has not approved the Spanish wording. Sending a link or a delivery on it stays refused. */
+async function spanishGroup(c: pg.PoolClient, a: Pick<AgreementRow, "id" | "project_id">): Promise<WarningGroup[]> {
+  const f = await spanishFacts(c, a.id);
+  if (!f.held) return [];
+  return [
+    {
+      subject: { table: "agreement", id: a.id, projectId: a.project_id },
+      warnings: [
+        {
+          key: "legal.spanish_wording_not_lawyer_approved",
+          text: `${SPANISH_WORDING_NOT_APPROVED.text} This paper is a practice copy in Spanish; executing it records it as it is.`,
+          values: { salesLanguage: f.salesLanguage, paperSpanish: f.paperSpanish },
+        },
+      ],
+    },
+  ];
+}
+
+/** The Owner's override of the hold: each unmet condition is a warning on the agreement, with the facts as stored. */
+function holdGroup(a: AgreementRow, state: HoldState, clocks: Map<string, ClockRowRead>, signatures: readonly SignatureRead[]): WarningGroup[] {
+  if (state.status !== "held") return [];
+  const reasons = state.reasons;
+  const warnings: Warning[] = [];
+  const end = (kind: string) => clocks.get(kind)?.due_at ?? "not set";
+  if (reasons.includes("windows_open") || reasons.includes("holiday_table_gap")) {
+    warnings.push({
+      key: "legal.hold.windows_open",
+      text: "The cancellation windows have not both ended, or one is not set. Releasing the hold now is the Owner's override; the windows themselves are not changed.",
+      values: { stateWindowEnds: end("sd_signing"), federalWindowEnds: end("ftc") },
+    });
+  }
+  if (reasons.includes("oral_notice_missing")) {
+    warnings.push({
+      key: "legal.hold.oral_notice_missing",
+      text: "The oral notice of the right to cancel was not recorded at or before execution (S24).",
+      values: { oralNoticeAt: a.oral_notice_at ?? "not set", executedAt: a.executed_at ?? "not set" },
+    });
+  }
+  if (reasons.includes("acknowledgment_missing")) {
+    warnings.push({
+      key: "legal.hold.acknowledgment_missing",
+      text: "A signer's acknowledgment of the notice of cancellation is not recorded (S24).",
+      values: { signersWithoutAcknowledgment: signatures.filter((g) => satisfiesGate(g.capability_mode) && g.notice_acknowledged_at === null).map((g) => g.project_contact_id).sort() },
+    });
+  }
+  return warnings.length === 0 ? [] : [{ subject: { table: "agreement", id: a.id, projectId: a.project_id }, warnings }];
+}
+
+/**
+ * Every group's warnings must be acknowledged before the action goes ahead. Each group goes through requireAcknowledged; when any is pending the
+ * answer is one 409 acknowledge_required listing every group's warnings (the transaction rolls back, so no press is recorded by a refused call).
+ */
+async function requireGroupsAcknowledged(c: pg.PoolClient, groups: readonly WarningGroup[], body: unknown): Promise<WarningView[]> {
+  const all: WarningView[] = [];
+  let refused: HttpError | null = null;
+  for (const g of groups) {
+    try {
+      all.push(...(await requireAcknowledged(c, g.subject, g.warnings, body)));
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.code !== "acknowledge_required") throw e;
+      all.push(...((e.extra.warnings as WarningView[] | undefined) ?? []));
+      refused ??= e;
+    }
+  }
+  if (refused) {
+    const first = all.find((w) => !w.acknowledged) ?? all[0]!;
+    throw new HttpError(409, "acknowledge_required", first.text, { warnings: all });
+  }
+  return all;
+}
+
+/** The warnings that apply to a job and its live agreement now: the rule set, a Spanish paper before execution, the hold's override once executed. */
+async function readGroups(c: pg.PoolClient, projectId: string, a: AgreementRow | null): Promise<WarningGroup[]> {
+  const groups = await ruleSetGroup(c, projectId);
+  if (a === null || a.state === "voided" || a.state === "cancelled") return groups;
+  if (a.state === "approved") return [...groups, ...(await spanishGroup(c, a))];
+  const { state, clocks } = await holdOf(c, a);
+  return [...groups, ...holdGroup(a, state, clocks, await signaturesOf(c, a.id))];
+}
+
+/** The groups' warnings as the screen reads them: pending, or acknowledged with who and when. */
+async function groupViews(c: pg.PoolClient, groups: readonly WarningGroup[]): Promise<WarningView[]> {
+  const out: WarningView[] = [];
+  for (const g of groups) out.push(...(await warningStates(c, g.subject, g.warnings)));
+  return out;
 }
 
 /** The papers a sale prepares, for the language check: the agreement, both notices, the receipt. */
@@ -1122,6 +1242,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         history: all.map((x) => ({ id: x.id, state: x.state, versionNumber: x.version_number })),
         orderGate: gate,
         payments,
+        // legal1: the legal warnings that apply now (pending, or acknowledged with who and when), so the screen shows them.
+        warnings: await groupViews(c, await readGroups(c, project.id, live)),
       },
     };
   }));
@@ -1138,6 +1260,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         missing: built.missingContact,
         unprintable: built.unprintable,
         warnings: signerWarnings(input.signers, input.ownerCheck),
+        // legal1: the legal warnings prepare would ask to acknowledge (WarningView[]); preview never refuses for them. `warnings` above stays the signer codes.
+        legalWarnings: await groupViews(c, await ruleSetGroup(c, v.project_id)),
       },
     };
   }));
@@ -1179,6 +1303,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     if (built.unprintable.length > 0) {
       throw new HttpError(409, "unprintable_text", "The agreement's PDF cannot print some of this text; correct it on the contact or company record.", { fields: built.unprintable });
     }
+    // legal1: a job whose state rules are unknown prepares once its warning is acknowledged (every impossible case above has already said what to add).
+    await requireGroupsAcknowledged(c, await ruleSetGroup(c, v.project_id), b);
     const contractJson = contractPaperToCanonical(built.contract, built.contractPrinted);
     const printedNotice = built.noticePrinted;
     const noticeJson = noticePaperToCanonical(built, printedNotice);
@@ -1548,8 +1674,6 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     }
     // A60c: a draft prepared under other rules than the job's now (a rule set pinned or set since) never starts clocks under a guessed rule set.
     if (a.rule_set !== (await jobRuleSet(c, a.project_id))) throw new HttpError(409, "rule_set_changed", "This agreement was prepared under other rules; void it and prepare again.");
-    // A33b3: a Spanish paper never executes (after the replay check, before the execute check).
-    await refuseSpanishAgreement(c, id);
     if (a.state !== "approved") throw new HttpError(409, "not_approved", `This agreement is ${a.state}.`);
     if (a.revision !== rev) throw new HttpError(409, "stale_revision", `This record changed since you read it; it is now at revision ${a.revision}.`);
     if (a.rules_pack_sha256 !== resolved.sha256) {
@@ -1601,6 +1725,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       if (reason !== null) blocked.push({ ...copy, reason, name: signers.find((s) => s.project_contact_id === copy.projectContactId)!.display_name });
     }
     if (blocked.length > 0) throw executedCopyRefusal(blocked);
+    // legal1: an unknown rule set and a Spanish paper warn; the press is recorded and the execution goes ahead (sending a Spanish paper stays refused).
+    await requireGroupsAcknowledged(c, [...(await ruleSetGroup(c, a.project_id)), ...(await spanishGroup(c, a))], b);
     // (2) Accept the version through T12's checks, unless it already is: evidence bound to the document hash.
     let evidenceId = v.accepted_evidence_id;
     if (v.state === "approved" || v.state === "issued") {
@@ -1734,15 +1860,14 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     };
     if (override !== null) {
       if (state.status === "releasable") refuse("use_computed_release", "The computed release time has passed; release without an override.");
-      if (reasons.includes("windows_open") || reasons.includes("holiday_table_gap")) refuse("windows_open", "An override waits until both cancellation windows have ended.");
-      if (reasons.includes("oral_notice_missing")) refuse("oral_notice_missing", "The oral notice was not recorded before execution (S24).");
-      if (reasons.includes("acknowledgment_missing")) refuse("acknowledgment_missing", "A signer's acknowledgment of the notice is missing (S24).");
-      if (state.status !== "held" || !state.canOverride) refuse("hold_active", "Orders are held.");
+      // legal1: the override never waits. Each unmet condition is a warning; with every one acknowledged the release goes ahead (the database guard checks the rows).
+      const { clocks } = await holdOf(c, a);
+      await requireGroupsAcknowledged(c, holdGroup(a, state, clocks, await signaturesOf(c, id)), b);
     } else if (state.status !== "releasable") {
       if (reasons.includes("windows_open") || reasons.includes("holiday_table_gap")) refuse("hold_active", "Orders are held: a cancellation window is open or unknown.");
       if (reasons.includes("oral_notice_missing")) refuse("oral_notice_missing", "The oral notice was not recorded before execution (S24).");
       if (reasons.includes("acknowledgment_missing")) refuse("acknowledgment_missing", "A signer's acknowledgment of the notice is missing (S24).");
-      if (reasons.includes("mail_grace_unset")) refuse("mail_grace_unset", "Mail grace is not set (CLK-6), so the release time is unknown; only an Owner override after both windows end releases the hold.");
+      if (reasons.includes("mail_grace_unset")) refuse("mail_grace_unset", "Mail grace is not set (CLK-6), so the release time is unknown; only an Owner override releases the hold.");
       refuse("hold_active", "Orders are held until the computed release time.");
     }
     const { rows } = await c.query(

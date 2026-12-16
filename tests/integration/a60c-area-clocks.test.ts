@@ -4,6 +4,7 @@ import { RULE_SET_UNKNOWN_CLOCK } from "@rooftec/domain";
 
 import { withTenant } from "../../server/db";
 import {
+  acknowledging,
   agreementOf,
   approvedProject,
   attemptWithMessage,
@@ -130,7 +131,13 @@ describe.skipIf(!hasDatabase)("A60c: area clocks and the rule set", () => {
       const body = { ...createBody(p), stormAnswer: "yes", insuranceAnswer: "yes" };
       const preview = await api("POST", `/quote-versions/${p.versionId}/agreements/preview`, body);
       expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-      const made = await api("POST", `/quote-versions/${p.versionId}/agreements`, body);
+      expect(preview.body.legalWarnings).toMatchObject([{ key: "legal.rule_set_unknown", values: { reason: "Montana rules not set yet" }, acknowledged: null }]);
+      // Legal 1: the first prepare asks (409, nothing written); the same request with the warning acknowledged goes ahead.
+      const asked = await api("POST", `/quote-versions/${p.versionId}/agreements`, body);
+      expect(asked.status, JSON.stringify(asked.body)).toBe(409);
+      expect(asked.body.error).toBe("acknowledge_required");
+      expect(await counts(p.projectId)).toEqual({ a: 0, d: 0 });
+      const made = await api("POST", `/quote-versions/${p.versionId}/agreements`, { ...body, acknowledge: asked.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
       expect(made.status, JSON.stringify(made.body)).toBe(201);
       expect(made.body.agreement).toMatchObject({ ruleSet: "unknown", federal: null, stormAnswer: "yes" });
       expect(made.body.agreement.notices).toEqual({ kinds: ["door_to_door_notice"], stormBecause: null });
@@ -148,12 +155,14 @@ describe.skipIf(!hasDatabase)("A60c: area clocks and the rule set", () => {
       expect((await api("GET", `/projects/${p.projectId}`)).body.time_zone).toBe("America/Denver");
       expect((await api("GET", `/projects/${p.projectId}/agreement`)).body.ruleSet.known).toBe(false);
       expect((await api("POST", `/quote-versions/${p.versionId}/agreements`, body)).status).toBe(200);
+      // The acknowledgement shows on the read, with who and when.
+      expect(read.body.warnings).toMatchObject([{ key: "legal.rule_set_unknown", acknowledged: { by: expect.any(String), at: expect.any(String) } }]);
     });
 
     it("a job with no area previews and prepares the same way, frozen unknown", async () => {
       const p = await approvedProject(w, !priced++);
       expect((await api("POST", `/quote-versions/${p.versionId}/agreements/preview`, createBody(p))).status).toBe(200);
-      const made = await api("POST", `/quote-versions/${p.versionId}/agreements`, createBody(p));
+      const made = await acknowledging(w, w.ownerA, "POST", `/api/quote-versions/${p.versionId}/agreements`, createBody(p));
       expect(made.status, JSON.stringify(made.body)).toBe(201);
       expect(made.body.agreement.ruleSet).toBe("unknown");
       expect(await counts(p.projectId)).toEqual({ a: 1, d: 0 });
@@ -273,11 +282,23 @@ describe.skipIf(!hasDatabase)("legal 1: an unknown rule set warns and does not b
     expect(paid.status, JSON.stringify(paid.body)).toBe(201);
   });
 
-  it("the Owner override is refused before the federal window ends and allowed after it, with the state window ignored", async () => {
+  it("the Owner override before the federal window ends asks to acknowledge, then goes ahead; the clocks are unchanged", async () => {
     const mt = await job(missoula, null);
-    const early = await api("POST", `/agreements/${mt.agreementId}/release-hold`, { revision: mt.revision, override: { reason: "Synthetic: customer asked to start" } });
+    const clocksBefore = await clockRows(mt.agreementId);
+    const body = { revision: mt.revision, override: { reason: "Synthetic: customer asked to start" } };
+    const early = await api("POST", `/agreements/${mt.agreementId}/release-hold`, body);
     expect(early.status).toBe(409);
-    expect(early.body.error).toBe("windows_open");
+    expect(early.body.error).toBe("acknowledge_required");
+    expect(early.body.warnings).toMatchObject([{ key: "legal.hold.windows_open", values: { stateWindowEnds: "not set", federalWindowEnds: expect.any(String) }, acknowledged: null }]);
+    expect((await agreementOf(w, mt.projectId)).agreement.hold.status).toBe("held");
+    const ok0 = await api("POST", `/agreements/${mt.agreementId}/release-hold`, { ...body, acknowledge: early.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+    expect(ok0.status, JSON.stringify(ok0.body)).toBe(200);
+    expect(ok0.body.agreement.hold).toMatchObject({ status: "released", released: { kind: "owner_override" } });
+    expect(await clockRows(mt.agreementId)).toEqual(clocksBefore);
+  });
+
+  it("the Owner override after the federal window ends needs no acknowledgement, with the state window ignored", async () => {
+    const mt = await job(missoula, null);
     await backdateExecution(w, mt.agreementId, 30);
     const page = (await agreementOf(w, mt.projectId)).agreement;
     expect(page.hold).toMatchObject({ status: "held", reasons: ["mail_grace_unset"], canOverride: true, reasonText: [RULE_SET_UNKNOWN_CLOCK.hold] });

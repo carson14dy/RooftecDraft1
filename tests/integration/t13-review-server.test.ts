@@ -431,7 +431,8 @@ describe.skipIf(!hasDatabase)("T13 review: the oral notice counts only when reco
     expect(page.agreement.hold.reasons).toContain("oral_notice_missing");
     expect(page.agreement.hold.canOverride).toBe(false);
     const override = await w.request(w.ownerA, "POST", `/api/agreements/${agreement.id}/release-hold`, { revision: page.agreement.revision, override: { reason: "Synthetic: customer asked to start" } });
-    expect([override.status, override.body.error]).toEqual([409, "oral_notice_missing"]);
+    expect([override.status, override.body.error]).toEqual([409, "acknowledge_required"]);
+    expect(override.body.warnings.map((x: { key: string }) => x.key)).toEqual(["legal.hold.oral_notice_missing"]);
     const raw = await asMember(w, w.ownerA, (c) => attemptWithMessage(c, "update agreement set hold_release_kind = 'owner_override', hold_override_reason = 'Synthetic' where id = $1", [agreement.id]));
     expect(raw).toMatch(/^RT409: oral_notice_missing: /);
     expect((await w.request(w.ownerA, "GET", `/api/projects/${p.projectId}/order-gate`)).body.allowed).toBe(false);

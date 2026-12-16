@@ -117,8 +117,10 @@ describe.skipIf(!hasDatabase)("F16: the hold's database backstops, with the real
     expect(msg).toMatch(/^RT409: windows_open/);
     const page = await agreementOf(w, r.projectId);
     const viaRoute = await w.request(w.ownerA, "POST", `/api/agreements/${r.agreement.id}/release-hold`, { revision: page.agreement.revision, override: { reason: "Synthetic: SD ended, FTC still open" } });
+    // Legal 1: the route asks for the warning to be acknowledged; the database guard still refuses a raw override with no acknowledgement row (above).
     expect(viaRoute.status).toBe(409);
-    expect(viaRoute.body.error).toBe("windows_open");
+    expect(viaRoute.body.error).toBe("acknowledge_required");
+    expect(viaRoute.body.warnings.map((x: { key: string }) => x.key)).toEqual(["legal.hold.windows_open"]);
     expect((await w.pool.query("select hold_released_at from agreement where id = $1", [r.agreement.id])).rows[0].hold_released_at).toBeNull();
   });
 

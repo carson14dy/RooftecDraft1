@@ -54,7 +54,7 @@ export async function paperSendControls(c: pg.PoolClient, a: AgreementRow, docs:
                       and (e.detail ->> 'channel') = case when cp.kind = 'phone' then 'sms' else 'email' end) as erecords
        from project_contact pc
        join contact ct on ct.id = pc.contact_id
-       join contact_point cp on cp.contact_id = pc.contact_id and cp.kind in ('phone', 'email') and cp.normalized is not null
+       join contact_point cp on cp.contact_id = pc.contact_id and cp.kind in ('phone', 'email') and cp.normalized <> ''
       where pc.project_id = $1 and pc.role in ('owner', 'signer', 'payer')
       order by pc.created_at, pc.id, cp.created_at, cp.id`,
     [a.project_id],

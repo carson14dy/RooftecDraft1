@@ -119,7 +119,7 @@ async function stateOf(c: pg.PoolClient, contactIds: string[]): Promise<{ signal
             case when bool_or(m.email is false) then false when bool_or(m.email) then true end as email
        from (select contact_id, bool_or(consent_call) filter (where kind = 'phone') as call, bool_or(consent_text) filter (where kind = 'phone') as text,
                     bool_or(consent_email) filter (where kind = 'email') as email
-               from contact_point where contact_id = any($1::uuid[]) group by contact_id) m`,
+               from contact_point where contact_id = any($1::uuid[]) and normalized <> '' group by contact_id) m`,
     [contactIds],
   );
   const r = rows[0]!;
@@ -248,7 +248,7 @@ export function registerCustomerRoutes(api: express.Router, route: Route): void 
     const ct = await readable(c, actor, idParam(req));
     const points = (
       await c.query<{ id: string; contact_id: string; kind: string; value: string; consent_call: boolean; consent_text: boolean; consent_email: boolean }>(
-        "select id, contact_id, kind, value, consent_call, consent_text, consent_email from contact_point where contact_id = any($1::uuid[]) order by created_at, id",
+        "select id, contact_id, kind, value, consent_call, consent_text, consent_email from contact_point where contact_id = any($1::uuid[]) and normalized <> '' order by created_at, id",
         [ct.members],
       )
     ).rows;

@@ -69,10 +69,20 @@ export interface DuplicateWarning {
   detail: string;
 }
 
-/** A visit that has arrived happened: it is not cancelled or moved afterwards (409). */
-async function refuseIfArrived(c: pg.PoolClient, appointmentId: string): Promise<void> {
-  const { rows } = await c.query<{ arrived_at: Date | null }>("select arrived_at from appointment where id = $1", [appointmentId]);
-  if (rows[0]?.arrived_at) throw new HttpError(409, "arrived", "This visit has already happened (it was marked arrived), so it cannot be cancelled or moved.");
+/**
+ * A visit that has arrived happened, so cancelling or moving it afterwards is a warning (Carson, 2026-12-16): the visit stays on record as arrived, with its first
+ * arrival time. The facts include the action and the new time, so a different change asks again. The database's trigger twin (360) lets the write through once the
+ * press is on record.
+ */
+async function acknowledgeChangeAfterArrival(c: pg.PoolClient, appointmentId: string, body: unknown, change: { action: "cancel" | "reschedule"; newStart?: string }): Promise<void> {
+  const { rows } = await c.query<{ arrived_at: Date | null; project_id: string }>("select arrived_at, project_id from appointment where id = $1", [appointmentId]);
+  const v = rows[0];
+  if (!v?.arrived_at) return;
+  await requireAcknowledged(c, { table: "appointment", id: appointmentId, projectId: v.project_id }, [{
+    key: "appointment.change_after_arrival",
+    text: `This visit was marked arrived on ${v.arrived_at.toISOString().slice(0, 10)}, so it happened. ${change.action === "cancel" ? "Cancelling" : "Moving"} it does not remove the arrival from the job's record.`,
+    values: { appointment: appointmentId, arrivedAt: v.arrived_at.toISOString(), action: change.action, ...(change.newStart ? { newStart: change.newStart } : {}) },
+  }], body);
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -686,16 +696,24 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const id = idParam(req);
     await assertWorkContactsOfVisit(c, a, id);
     const b = obj(req.body);
-    const cur = (await c.query<{ state: string; arrived_at: Date | null; arrived_by: string | null; revision: number }>(
-      "select state, arrived_at, arrived_by, revision from appointment where id = $1 for update",
+    const cur = (await c.query<{ state: string; arrived_at: Date | null; arrived_by: string | null; revision: number; project_id: string; cancel_reason: string | null }>(
+      "select state, arrived_at, arrived_by, revision, project_id, cancel_reason from appointment where id = $1 for update",
       [id],
     )).rows[0];
     if (!cur) throw new HttpError(404, "not_found", "Not found.");
     const view = (r: { arrived_at: Date | null; arrived_by: string | null; revision: number }, changed: boolean) =>
       ({ body: { id, arrivedAt: r.arrived_at, arrivedBy: r.arrived_by, revision: r.revision, changed } });
     if (cur.arrived_at) return view(cur, false);
-    if (cur.state === "cancelled") throw new HttpError(409, "cancelled", "A cancelled visit has no arrived time.");
     if (b.revision !== undefined && revision(b) !== cur.revision) return staleOrMissing(c, "appointment", id);
+    // A cancelled visit that someone arrived at is a warning, not a stop (Carson, 2026-12-16): after Acknowledge the visit is booked again and the arrival is
+    // recorded, so it is never both cancelled and arrived (the database's trigger twin, 360, does the same).
+    if (cur.state === "cancelled") {
+      await requireAcknowledged(c, { table: "appointment", id, projectId: cur.project_id }, [{
+        key: "appointment.arrive_after_cancel",
+        text: "This visit was cancelled. Marking it arrived books it again and records that it happened.",
+        values: { appointment: id, cancelReason: cur.cancel_reason },
+      }], b);
+    }
     const { rows } = await c.query("update appointment set arrived_at = now() where id = $1 returning arrived_at, arrived_by, revision", [id]);
     return { status: 201, ...view(rows[0], true) };
   }));
@@ -703,10 +721,11 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const id = idParam(req);
     await assertWorkContactsOfVisit(c, a, id);
     const b = obj(req.body);
-    await refuseIfArrived(c, id);
+    const reason = text(b, "reason", 500);
+    await acknowledgeChangeAfterArrival(c, id, b, { action: "cancel" });
     const { rows } = await c.query(
       "update appointment set state = 'cancelled', cancel_reason = $1 where id = $2 and revision = $3 and state <> 'cancelled' returning id, state, revision",
-      [text(b, "reason", 500), id, revision(b)],
+      [reason, id, revision(b)],
     );
     return rows[0] ? { body: rows[0] } : staleOrMissing(c, "appointment", id);
   }));
@@ -717,7 +736,7 @@ export function registerProjectRoutes(api: express.Router, route: Route): void {
     const b = obj(req.body);
     const startsAt = isoTime(b.startsAt, "startsAt");
     if (!startsAt) throw new HttpError(400, "invalid", "startsAt is required.");
-    await refuseIfArrived(c, id);
+    await acknowledgeChangeAfterArrival(c, id, b, { action: "reschedule", newStart: startsAt });
     const old = await c.query<{ project_id: string }>(
       "update appointment set state = 'cancelled', cancel_reason = 'rescheduled' where id = $1 and revision = $2 and state <> 'cancelled' returning project_id",
       [id, revision(b)],

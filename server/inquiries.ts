@@ -72,6 +72,8 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
     const out = await createOrOpenProject(c, actor, {
       workType: b.workType, nextAction: b.nextAction, nextActionDue: b.nextActionDue, accountableUserId: b.accountableUserId,
       idempotencyKey: `inquiry-${q.id}`,
+      // The create's own warnings (no next action, a left accountable person) ask the same way; the press is on the key `inquiry-<id>`, stable across retries.
+      acknowledge: b.acknowledge,
       leadSource: SOURCE_OF[q.source_kind],
       inquiryReceivedAt: q.received_at.toISOString(),
       property: q.property_id ? { id: q.property_id } : { addressLine: q.address_line, city: q.city },

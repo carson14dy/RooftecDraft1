@@ -399,20 +399,22 @@ class Home:
 # ---------------------------------------------------------------------------------------------------------------------
 # Cameras
 # ---------------------------------------------------------------------------------------------------------------------
-def first_clear_view(home, template, target, offsets, rigs, note):
+def first_clear_view(home, template, target, offsets, rigs, note, check=None, any_own=False):
     """A copy of rig camera `template` moved to the first of `offsets` (world metres from `target`) that sees `target`:
-    the ray from the camera to the target must first meet this home (a tree crown, a neighbour or a parked car fails)."""
+    the ray from the camera to the target (or to `check`, when the target hangs in the air) must first meet this home and
+    its props (a tree crown, a neighbour or a parked car fails); with `any_own`, anywhere on this home will do."""
     import numpy as np
     scene = bpy.context.scene
     dg = bpy.context.evaluated_depsgraph_get()
     own = {o.name for o in home.L["coll"].all_objects}
     target = Vector(target)
+    probe = Vector(check) if check is not None else target
     chosen = None
     for off in offsets:
         c = target + Vector(off)
-        d = target - c
+        d = probe - c
         hit, loc, _n, _i, obj, _m = scene.ray_cast(dg, c, d.normalized(), distance=d.length + 0.5)
-        if hit and obj.name in own and (loc - target).length < max(1.0, 0.25 * d.length):
+        if hit and obj.name in own and (any_own or (loc - probe).length < max(1.0, 0.25 * d.length)):
             chosen = c
             break
     if chosen is None:
@@ -524,11 +526,11 @@ def phase_shots(home, phase, picks, phone, drone, rigs, note):
                         near(home.dent, [(0.9, -2.0, 0.4), (-0.9, -2.0, 0.4), (0.0, -2.4, 0.9)]), line="gutters", finding=dmg))
         L = home.L
         side = L["facing"].cross(up)
-        street = L["door"] + L["facing"] * (L["run"] + 1.5)
         target = L["front"] + up * 2.2
-        offs = [tuple(street + side * k + up * 1.6 - target) for k in (2.0, -2.0, 4.5, -4.5, 0.0)]
+        offs = [tuple(L["door"] + L["facing"] * (L["run"] + d) + side * k + up * z - target)
+                for d, z in ((1.5, 1.6), (4.0, 1.6), (1.5, 2.6)) for k in (2.0, -2.0, 4.5, -4.5, 0.0, 7.0, -7.0)]
         out.append(shot(phase, "access-driveway", "inspection", None, "Access: the driveway and the street side for the dumpster",
-                        first_clear_view(home, phone, target, offs, rigs, note), line="access"))
+                        first_clear_view(home, phone, target, offs, rigs, note, any_own=True), line="access"))
     if phase == "during":
         out.append(shot(phase, "drone-straight-down", "decking_repairs", "drone:straight-down",
                         "Tear-off: half the back slope down to the deck, the rest dried in", picks["drone-straight-down"]))
@@ -536,10 +538,10 @@ def phase_shots(home, phase, picks, phone, drone, rigs, note):
         L = home.L
         side = L["facing"].cross(up)
         target = (home.dumpster + L["front"] + up * 1.0) / 2
-        base = L["door"] + L["facing"] * (L["run"] + 3.0)
-        offs = [tuple(base + side * k + up * 3.2 - target) for k in (6.0, -6.0, 9.0, -9.0, 3.0, -3.0)]
+        offs = [tuple(L["door"] + L["facing"] * (L["run"] + d) + side * k + up * z - target)
+                for d, z in ((3.0, 3.2), (6.0, 4.5), (1.0, 3.2)) for k in (6.0, -6.0, 9.0, -9.0, 3.0, -3.0, 0.0)]
         out.append(shot(phase, "dumpster-yard-protection", "decking_repairs", None, "The dumpster on boards in the drive, tarps over the shrubs",
-                        first_clear_view(home, phone, target, offs, rigs, note), line="access"))
+                        first_clear_view(home, phone, target, offs, rigs, note, check=home.dumpster), line="access"))
         out.append(shot(phase, "plane-main-back", "decking_repairs", "roof-section:main-back", "The back slope: half torn off to the deck, half dried in",
                         above("main-back")))
         sx, sy = home.sheets[0]

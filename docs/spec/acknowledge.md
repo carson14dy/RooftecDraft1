@@ -43,6 +43,18 @@ Table `warning_ack` (migration 341): append-only, row-level security by company,
 
 A job that has a warning acknowledgement cannot be deleted for good ("other records"), like any record that points at it.
 
+## Legal stops converted (legal 1, 2026-12-16)
+
+| Key | Subject | Where it is asked | Values |
+|---|---|---|---|
+| `legal.rule_set_unknown` | the project | prepare and execute (preview shows it in `legalWarnings`, never refuses) | `reason` |
+| `legal.spanish_wording_not_lawyer_approved` | the agreement | execute only; links, deliveries and executed-copy hand-offs on a Spanish paper stay refused | `salesLanguage`, `paperSpanish` |
+| `legal.hold.windows_open` | the agreement | the Owner override of the order hold | the state and federal window ends as stored ("not set" when unknown) |
+| `legal.hold.oral_notice_missing` | the agreement | the Owner override | `oralNoticeAt`, `executedAt` |
+| `legal.hold.acknowledgment_missing` | the agreement | the Owner override | `signersWithoutAcknowledgment` |
+
+The agreement read (`GET /projects/:id/agreement`) returns `warnings` for those that apply now, acknowledged ones included. Kept as they are, with the reason: `required_fields` at prepare (S49: the notice must print the seller's name, address and phone, so it says what to add), `time_zone_mismatch` (a clock in another zone needs clock work), `rule_set_changed` and `rules_pack_changed` (frozen agreements: void and prepare again), the consent and send stops (nothing sends that did not before), and the plain computed-time release (it points to the override). The full inventory of legal stops is in `docs/tasks/legal1-warn-dont-block.md`.
+
 ## Trigger twins (gates 3, migration 360)
 
 Some converted rules are also enforced by a database trigger. `warning_acknowledged(subject_table, subject_id, key)` (migration 360) is true when a `warning_ack` row of this company exists for that subject and key. The route records the press with `requireAcknowledged` before its write, in the same transaction, so a trigger that repeats the rule lets the write through when this returns true. The trigger reads only the key and the subject, not the fingerprint: the route asks again when the facts change. Carson, 2026-12-16: "Nothing for the owner should be blocked".

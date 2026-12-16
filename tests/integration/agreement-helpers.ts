@@ -112,9 +112,20 @@ export async function approvedProject(w: World, prices = true, m: Member = w.own
   return { projectId: built.projectId, propertyId: built.propertyId, versionId: v.version.id, owner };
 }
 
-/** POST /quote-versions/:id/agreements, expecting 201. */
+/**
+ * A request that, when it answers 409 acknowledge_required (legal1: a warning, never a wall), is sent again with every pending warning acknowledged.
+ * A test of a gate itself sends w.request directly instead.
+ */
+export async function acknowledging(w: World, m: Member, method: string, path: string, body: Record<string, unknown>) {
+  const first = await w.request(m, method, path, body);
+  if (first.status !== 409 || first.body.error !== "acknowledge_required") return first;
+  const prints = (first.body.warnings as Array<{ fingerprint: string; acknowledged: unknown }>).filter((x) => !x.acknowledged).map((x) => x.fingerprint);
+  return w.request(m, method, path, { ...body, acknowledge: prints });
+}
+
+/** POST /quote-versions/:id/agreements, expecting 201 (a legal warning is acknowledged on the way). */
 export async function prepareAgreement(w: World, versionId: string, signers: Array<{ projectContactId: string; relationship?: string }>, over: Record<string, unknown> = {}) {
-  const r = await w.request(w.ownerA, "POST", `/api/quote-versions/${versionId}/agreements`, {
+  const r = await acknowledging(w, w.ownerA, "POST", `/api/quote-versions/${versionId}/agreements`, {
     idempotencyKey: key("agreement"),
     signers: signers.map((s) => ({ relationship: "owner", ...s })),
     paperOfRecord: "rooftec_pdf",
@@ -230,7 +241,7 @@ export async function readyToExecute(w: World, opts: { prices?: boolean } = {}) 
 }
 
 export async function execute(w: World, agreement: { id: string; revision: number }, contact: SeededContact, over: Record<string, unknown> = {}) {
-  return w.request(w.ownerA, "POST", `/api/agreements/${agreement.id}/execute`, {
+  return acknowledging(w, w.ownerA, "POST", `/api/agreements/${agreement.id}/execute`, {
     idempotencyKey: key("execute"),
     revision: agreement.revision,
     executedCopyTo: [{ projectContactId: contact.projectContactId, channel: "in_person" }],
@@ -329,13 +340,13 @@ export async function rawExecuteMove(c: pg.PoolClient, agreementId: string, evid
 export async function rawClocks(c: pg.PoolClient, agreementId: string, pack: RulesPack) {
   const { computeAgreementClocks } = await import("../../server/clocks");
   const a = (
-    await c.query<{ at: string; tz: string; v: string; s: string }>(
-      `select to_char(executed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, time_zone as tz, rules_pack_version as v, rules_pack_sha256 as s
+    await c.query<{ at: string; tz: string; v: string; s: string; rs: "SD" | "unknown" }>(
+      `select to_char(executed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, time_zone as tz, rules_pack_version as v, rules_pack_sha256 as s, rule_set as rs
          from agreement where id = $1`,
       [agreementId],
     )
   ).rows[0]!;
-  const clocks = await computeAgreementClocks(c, { executedAt: a.at, timeZone: a.tz, pack });
+  const clocks = await computeAgreementClocks(c, { executedAt: a.at, timeZone: a.tz, pack, ruleSet: a.rs });
   for (const row of clocks.rows) {
     await c.query(
       `insert into deadline_clock (company_id, agreement_id, kind, trigger, starts_at, start_local_day, due_at, due_local_day, unknown_reason, rule, rules_pack_version, rules_pack_sha256)

@@ -746,3 +746,13 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - `POST /projects` reuses an existing property and its open project at the same normalized address (`server/projects.ts:307`, `:370`). So while the sample exists, a real lead typed as "409 Woodford St" would land in the sample job, and Remove would take it out.
     - The house number does not exist in Missoula, so this is unlikely.
     - Fix for a later lane: refuse a real create at a sample property's address with a sentence ("the sample job holds this address; remove it first").
+
+## Legal 1: warn, don't block (2026-12-16)
+
+Brief: [legal1-warn-dont-block](../briefs/legal1-warn-dont-block.md). Carson, 2026-12-16: "We don't need legal rules. It's just a personal use private app"; asked to choose the scope, he chose "Warn, don't block (Recommended): Missoula jobs (real and sample) can be signed and move on. Where a Montana value isn't set, the app shows a warning instead of stopping, and shows the federal 3-day cancellation reminder that applies everywhere. Nothing invents Montana values."
+
+1. **The Montana values are optional now, not blocking.** MTR-1 to MTR-5 stay Unset in `docs/spec/constants.md`, and counsel's review of them is optional. Until one is set, a Montana job's state window reads "not set" and only the federal window is counted.
+2. **The federal date counts on Central time.** The federal window (CLK-4, CLK-5) is counted on the CLK-1 calendar, America/Chicago, as the clock guard requires (A60c/A60e decision; Carson, 2026-12-15, item 3 of that list). Missoula is an hour behind, so the window ends at 11 p.m. Mountain on its last day. Open for Carson: count it on the job's zone (clock-guard work) or keep it.
+3. **The Owner override after the federal window.** On a job whose rule set is unknown, the hold's release time stays unknown (CLK-6 is unset and the state window is not set), so orders wait for the Owner override, which is allowed once the federal window ends. Build choice (recommended): the override no longer waits for a state window that is not set.
+4. **The Montana paper.** A Montana agreement prints the same contract and door-to-door notice as a Sioux Falls job, without the storm-damage notice. The contract's South Dakota lines (the deductible-rebate paragraph, the excise line) still print. Open for Carson: a Montana paper, or keep it.
+5. **Sample job items 5, 13 and 15 of "Sample 2" above.** The rule-set stop is gone; a sample job's own stop (no delivery leaves the app, so its signature has no `sent` delivery) is the sample lane's, unchanged here.

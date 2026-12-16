@@ -250,7 +250,9 @@ export function CanvassPage() {
     nvWarn: nvWarn?.id === buildingId ? nvWarn.text : null,
     act: {
       record: (status) => {
-        const acknowledge = status === "not_visited" && nvWarn?.id === buildingId ? nvWarn.fingerprints : [];
+        // Legal 1 part 3: every other result goes through the shared ask (a licence-less result is shown with Acknowledge and sent again).
+        if (status !== "not_visited") { void actions.recordResult(buildingId, status); return; }
+        const acknowledge = nvWarn?.id === buildingId ? nvWarn.fingerprints : [];
         void run(async () => {
           try {
             await writes.recordResult(buildingId, status, undefined, acknowledge);

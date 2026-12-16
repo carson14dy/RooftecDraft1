@@ -308,7 +308,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       const e = await executedFor(w, built.projectId, { mode: "final-entered", total: "10000.00" });
       const sectionId = built.sections.A!;
       const rev = (await one<{ revision: number }>("select revision from roof_section where id = $1", [sectionId])).revision;
-      const patched = await w.request(w.ownerA, "PATCH", `/api/sections/${sectionId}`, { pitch: "7.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", revision: rev });
+      const patched = await w.request(w.ownerA, "PATCH", `/api/sections/${sectionId}`, { pitch: "7.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", reason: "synthetic: re-read on the roof", revision: rev });
       expect(patched.status, JSON.stringify(patched.body)).toBe(200);
       const r = await prepareChange(w, w.ownerA, e.projectId, { pricing: CASH });
       expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "total_unknown"]);

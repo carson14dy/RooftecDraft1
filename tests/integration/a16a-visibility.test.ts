@@ -48,16 +48,17 @@ describe.skipIf(!hasDatabase)("A16a: Show revenue totals", () => {
     ["crew", () => w.crewA],
   ] as const;
 
-  it("shows every switch off by default, the Owner's included, and the totals gate refuses every role (Crew too)", async () => {
-    expect((await switches()).map((s) => [s.role, s.on])).toEqual(ROLES.map((r) => [r, false]));
-    for (const [role, who] of ASSERT) expect(await gate(who(), role), role).toBe("403 revenue_totals_off");
-    for (const m of [w.ownerA, allen, w.estimatorA, jaran, w.crewA]) expect((await w.request(m, "GET", "/api/me")).body.revenueTotals, m.email).toBe(false);
+  it("shows every switch off by default except the Owner's, which is always on (Carson, 2026-12-16), and the totals gate refuses the other roles (Crew too)", async () => {
+    expect((await switches()).map((s) => [s.role, s.on])).toEqual(ROLES.map((r) => [r, r === "owner_admin"]));
+    for (const [role, who] of ASSERT) expect(await gate(who(), role), role).toBe(role === "owner_admin" ? "open" : "403 revenue_totals_off");
+    expect((await w.request(w.ownerA, "GET", "/api/me")).body.revenueTotals).toBe(true);
+    for (const m of [allen, w.estimatorA, jaran, w.crewA]) expect((await w.request(m, "GET", "/api/me")).body.revenueTotals, m.email).toBe(false);
   });
 
   it("answers a wrapped handler 403 with its one line until the switch is on, and runs the handler once it is", async () => {
     const handler = totals(async () => ({ body: { companyTotal: "unreached" } }));
     const run = (m: Member, role: string) => asMember(w, m, (c) => handler({} as never, { role } as Actor, c).then((r) => r.body, (e: HttpError) => ({ status: e.status, message: e.message })));
-    expect(await run(w.ownerA, "owner_admin")).toEqual({ status: 403, message: REVENUE_OFF });
+    expect(await run(w.ownerA, "owner_admin")).toEqual({ companyTotal: "unreached" });
     expect(await run(jaran, "general_contractor")).toEqual({ status: 403, message: REVENUE_OFF });
   });
 
@@ -68,9 +69,9 @@ describe.skipIf(!hasDatabase)("A16a: Show revenue totals", () => {
     expect((await set("general_contractor", true, { confirmed: false })).status).toBe(400);
     const on = await set("general_contractor", true);
     expect(on.status, JSON.stringify(on.body)).toBe(200);
-    expect(on.body.switches.map((s: { role: string; on: boolean }) => [s.role, s.on])).toEqual([["owner_admin", false], ["project_manager", false], ["estimator", false], ["general_contractor", true]]);
+    expect(on.body.switches.map((s: { role: string; on: boolean }) => [s.role, s.on])).toEqual([["owner_admin", true], ["project_manager", false], ["estimator", false], ["general_contractor", true]]);
     expect(await gate(jaran, "general_contractor")).toBe("open");
-    for (const [role, who] of ASSERT.filter(([r]) => r !== "general_contractor")) expect(await gate(who(), role), role).toBe("403 revenue_totals_off");
+    for (const [role, who] of ASSERT.filter(([r]) => r !== "general_contractor")) expect(await gate(who(), role), role).toBe(role === "owner_admin" ? "open" : "403 revenue_totals_off");
     // The next request reads it (FX02): his own /me says so; the others' do not.
     expect((await w.request(jaran, "GET", "/api/me")).body.revenueTotals).toBe(true);
     expect((await w.request(allen, "GET", "/api/me")).body.revenueTotals).toBe(false);
@@ -101,7 +102,9 @@ describe.skipIf(!hasDatabase)("A16a: Show revenue totals", () => {
     expect(await gate(admin, "owner_admin")).toBe("open");
     expect((await w.request(admin, "GET", "/api/me")).body.revenueTotals).toBe(true);
     expect((await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "crew", on: true, confirmed: true })).status).toBe(400);
+    // Turning the Owner's row off stores nothing and changes nothing: it is always on.
     expect((await set("owner_admin", false, {})).status).toBe(200);
+    expect(await gate(w.ownerA, "owner_admin")).toBe("open");
   });
 
   it("is refused in the database for anyone but an active Owner/Admin, append-only, audited and in the record export", async () => {
@@ -124,10 +127,10 @@ describe.skipIf(!hasDatabase)("A16a: Show revenue totals", () => {
   it("keeps another company's switches apart, and sends the Owner's viewer the four rows and nobody else's", async () => {
     // Company A has its General contractor on (test 3): B's stays off, so a gate with no tenant filter would open here.
     expect(await gate(w.ownerB, "general_contractor")).toBe("403 revenue_totals_off");
-    expect((await switches(w.ownerB)).every((s) => s.on === false)).toBe(true);
+    expect((await switches(w.ownerB)).map((s) => [s.role, s.on])).toEqual(ROLES.map((r) => [r, r === "owner_admin"]));
     const owner = await readViewer(w.auth, w.requests, new Headers({ cookie: w.ownerA.cookie }));
     expect(owner?.revenueSwitches?.map((s) => s.role)).toEqual([...ROLES]);
-    expect(owner?.revenueTotals).toBe(false);
+    expect(owner?.revenueTotals).toBe(true);
     for (const m of [allen, jaran, w.estimatorA]) expect((await readViewer(w.auth, w.requests, new Headers({ cookie: m.cookie })))?.revenueSwitches, m.email).toBeUndefined();
   });
 
@@ -142,12 +145,15 @@ describe.skipIf(!hasDatabase)("A16a: Show revenue totals", () => {
     await set("estimator", false, {});
   });
 
-  it("answers 403 to the Owner on every dashboard and reports route while its switch is off (a new totals route without totals() fails here)", async () => {
+  it("answers 403 to a role whose switch is off on every dashboard and reports route, and never to the Owner (a new totals route without totals() fails here)", async () => {
     const stack = (w.runtime.router as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }).stack;
     const paths = stack.flatMap((l) => (l.route && l.route.methods.get ? [l.route.path] : [])).filter((p) => /^\/(dashboard|reports)(\/|$)/.test(p));
     for (const p of paths) {
-      const res = await w.request(w.ownerA, "GET", "/api" + p.replace(/:\w+/g, "00000000-0000-4000-8000-000000000000"));
-      expect([res.status, res.body.error], p).toEqual([403, "revenue_totals_off"]);
+      const url = "/api" + p.replace(/:\w+/g, "00000000-0000-4000-8000-000000000000");
+      const res = await w.request(allen, "GET", url);
+      expect([res.status, res.body.error], p).toEqual([403, /cpa-export/.test(p) ? "forbidden" : "revenue_totals_off"]); // the CPA export is Owner/Admin only, before its switch
+      const own = await w.request(w.ownerA, "GET", url);
+      expect(own.body?.error, p).not.toBe("revenue_totals_off");
     }
   });
 

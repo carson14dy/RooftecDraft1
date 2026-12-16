@@ -309,7 +309,7 @@ describe("the header's switchers and sheets drawn from the real viewer (A13)", (
 
 describe("Show revenue totals in Settings and its confirm sheet, from the real switches (A16a)", () => {
   const rows = (on: string[]) =>
-    (["owner_admin", "project_manager", "estimator", "general_contractor"] as const).map((role) => ({ role, on: on.includes(role), who: role === "owner_admin" ? "Pat Example" : "" }));
+    (["owner_admin", "project_manager", "estimator", "general_contractor"] as const).map((role) => ({ role, on: on.includes(role), who: role === "project_manager" ? "Alex Example" : "" }));
   const owner = (on: string[]) => viewerFrom(viewerRecord({ userId: "u1", name: "Pat Example", role: "owner_admin", revenueSwitches: rows(on) }));
   /** The office bag with `id` open, the revenue state kept as the layout keeps it, and the calls recorded. */
   function setup(on: string[], id: string, state: LiveLocal["revenue"] = LIVE_LOCAL.revenue) {
@@ -328,22 +328,22 @@ describe("Show revenue totals in Settings and its confirm sheet, from the real s
   }
   const switchesOf = (b: Bag) => [...all(tree(Popups(b)))].filter((n) => n.props.role === "switch");
 
-  it("draws the four switches off for a new company, the Owner's included, with the people who hold each role", () => {
+  it("draws three switches off for a new company with the people who hold each role; the Owner has none, his totals are always on (Carson, 2026-12-16)", () => {
     const { bag } = setup([], "P-08");
     const sw = switchesOf(bag);
-    expect(sw.map((n) => n.props["aria-label"])).toEqual(["Show revenue totals to Owner", "Show revenue totals to Project manager", "Show revenue totals to Sales", "Show revenue totals to General contractor"]);
-    expect(sw.map((n) => n.props["aria-checked"])).toEqual(["false", "false", "false", "false"]);
-    expect(text(popupRoot(bag, "P-08")!)).toContain("Pat Example");
+    expect(sw.map((n) => n.props["aria-label"])).toEqual(["Show revenue totals to Project manager", "Show revenue totals to Sales", "Show revenue totals to General contractor"]);
+    expect(sw.map((n) => n.props["aria-checked"])).toEqual(["false", "false", "false"]);
+    expect(text(popupRoot(bag, "P-08")!)).toContain("Alex Example");
     expect(problems(popupRoot(bag, "P-08")!)).toEqual([]);
   });
 
-  it("draws the Owner's switch on once the server says so; turning a switch on asks first, turning it off does not", () => {
-    const on = setup(["owner_admin"], "P-08");
-    expect(switchesOf(on.bag).map((n) => n.props["aria-checked"])).toEqual(["true", "false", "false", "false"]);
+  it("draws a switch on once the server says so; turning a switch on asks first, turning it off does not", () => {
+    const on = setup(["project_manager"], "P-08");
+    expect(switchesOf(on.bag).map((n) => n.props["aria-checked"])).toEqual(["true", "false", "false"]);
     (switchesOf(on.bag)[0]!.props.onClick as () => void)();
-    expect(on.calls).toEqual(["owner_admin false"]);
-    const off = setup(["owner_admin"], "P-08");
-    (switchesOf(off.bag)[3]!.props.onClick as () => void)();
+    expect(on.calls).toEqual(["project_manager false"]);
+    const off = setup(["project_manager"], "P-08");
+    (switchesOf(off.bag)[2]!.props.onClick as () => void)();
     expect(off.calls).toEqual([]); // nothing is saved before the confirm
     expect(off.local().revenue.role).toBe("general_contractor");
     expect(off.m.state.open).toBe("P-118");

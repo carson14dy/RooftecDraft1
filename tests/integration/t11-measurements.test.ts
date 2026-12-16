@@ -95,7 +95,7 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
       const stale = await w.request(w.ownerA, "PATCH", `/api/sections/${s.id}`, { name: "Porch roof", revision: s.revision });
       expect(stale.status).toBe(409);
       expect(stale.body.error).toBe("stale_revision");
-      const range = await w.request(w.ownerA, "PATCH", `/api/sections/${s.id}`, { pitchLow: "0.50", pitchHigh: "1.50", pitchLabel: "measured", revision: ok.body.revision });
+      const range = await w.request(w.ownerA, "PATCH", `/api/sections/${s.id}`, { pitchLow: "0.50", pitchHigh: "1.50", pitchLabel: "measured", reason: "synthetic: re-read on the roof", revision: ok.body.revision });
       expect(range.body).toMatchObject({ pitch: null, pitchLow: "0.50", pitchHigh: "1.50", pitchHighInclusive: true, pitchLabel: "measured" });
       // The audit row keeps before and after.
       const { rows } = await w.pool.query(
@@ -128,7 +128,7 @@ describe.skipIf(!hasDatabase)("T11: structures, sections and measurements", () =
       expect(unlabelled.status).toBe(400);
       expect((await read()).pitch_label).toBe("measured");
       // A new pitch is a new reading: it takes the time now.
-      const moved = await w.request(w.ownerA, "PATCH", `/api/sections/${made.body.id}`, { revision: source.body.revision, pitch: "6.50", pitchLabel: "measured", pitchSource: "synthetic gauge" });
+      const moved = await w.request(w.ownerA, "PATCH", `/api/sections/${made.body.id}`, { revision: source.body.revision, pitch: "6.50", pitchLabel: "measured", pitchSource: "synthetic gauge", reason: "synthetic: re-read on the roof" });
       expect(moved.status).toBe(200);
       expect(new Date((await read()).pitch_at).getTime()).toBeGreaterThan(new Date(before.pitch_at).getTime() + 86_400_000);
     });

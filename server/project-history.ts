@@ -51,6 +51,7 @@ const WORDS: Record<string, readonly [string, Kind]> = {
   agreement: ["Agreement", "Paperwork"],
   agreement_document: ["Agreement document", "Paperwork"],
   deadline_clock: ["Clock", "Paperwork"],
+  warning_ack: ["Warning acknowledged", "Paperwork"],
   cancellation_request: ["Late cancellation request", "Paperwork"],
   // The Owner's decision may carry the documented costs he keeps: a money row.
   cancellation_decision: ["Late cancellation decision", "Money"],
@@ -146,9 +147,9 @@ export async function historyOf(c: pg.PoolClient, actor: Actor, projectId: strin
   const known = Object.keys(WORDS).filter((t) => owner || WORDS[t]![1] !== "Money");
   // The customer's own acts: the Project manager always, Sales on a job they sold.
   const customer = !owner && actor.role !== "general_contractor" && f.own ? CUSTOMER_ACTED : [];
-  const { rows } = await c.query<{ at: Date; actor_user_id: string | null; actor_link_id: string | null; action: string; table_name: string }>(
+  const { rows } = await c.query<{ at: Date; actor_user_id: string | null; actor_link_id: string | null; action: string; table_name: string; record_id: string }>(
     `with kin(t, id) as (${GRANDCHILDREN})
-     select a.at, a.actor_user_id, a.actor_link_id, a.action, a.table_name
+     select a.at, a.actor_user_id, a.actor_link_id, a.action, a.table_name, a.record_id
        from audit_event a
       where (
               (a.table_name = 'project' and a.record_id = $1::text)
@@ -170,15 +171,23 @@ export async function historyOf(c: pg.PoolClient, actor: Actor, projectId: strin
     const { rows: n } = await c.query<{ user_id: string; name: string }>("select user_id, name from company_member_names() where user_id = any($1)", [ids]);
     for (const r of n) names.set(r.user_id, r.name);
   }
+  // A press of Acknowledge shows the sentence that was acknowledged (acknowledge.md). The sentence may name an amount, so only the Owner or an Admin reads it here.
+  const said = new Map<string, string>();
+  const ackIds = shown.filter((r) => r.table_name === "warning_ack").map((r) => r.record_id);
+  if (owner && ackIds.length) {
+    const { rows: t } = await c.query<{ id: string; warning_text: string }>("select id::text as id, warning_text from warning_ack where id::text = any($1)", [ackIds]);
+    for (const r of t) said.set(r.id, r.warning_text);
+  }
   return {
     truncated,
     history: shown.map((r) => {
       const word = WORDS[r.table_name];
+      const text = r.table_name === "warning_ack" ? said.get(r.record_id) : undefined;
       return {
         at: r.at.toISOString(),
         who: r.actor_user_id ? (names.get(r.actor_user_id) ?? "not recorded") : r.actor_link_id ? "The customer" : "not recorded",
         whoId: r.actor_user_id,
-        record: word ? word[0] : "Record",
+        record: word ? (text ? `${word[0]}: ${text}` : word[0]) : "Record",
         action: ACTION[r.action] ?? "changed",
         kind: word ? word[1] : "Paperwork",
       };

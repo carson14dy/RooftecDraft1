@@ -60,7 +60,6 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
   let lots: Lot[] = [];
   let addSeconds = 0;
   let baselineSnapshot: Record<string, string>;
-  let baselineAudit = 0;
   let baselineAuditCore = 0;
   let baselineTotals: Awaited<ReturnType<typeof totals>>;
 
@@ -81,7 +80,6 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     // The Owner's default task list (the first task makes one) belongs to the baseline, not to the sample.
     expect((await api("POST", "/api/tools/tasks", { idempotencyKey: "real-task-0001", title: "A real task" })).status).toBe(201);
     baselineSnapshot = await snapshot();
-    baselineAudit = await auditCount();
     baselineAuditCore = await auditCore();
     baselineTotals = await totals();
   }, 240_000);
@@ -240,7 +238,7 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
       expect(r.sample).toBe(true);
       expect(r.name).toMatch(/ Sample$/);
       expect(r.points).toMatch(/^406-555-01\d\d,[a-z]+\.sample@example\.com$/);
-      phones.add(String(r.points).split(",")[0]);
+      phones.add(String(r.points).split(",")[0]!);
     }
     expect(phones.size).toBe(12);
     // Consent is recorded for the preferred channel on lots 1 to 6 and 8 to 12; lot 7's stays unrecorded, as sample 2 first made it.

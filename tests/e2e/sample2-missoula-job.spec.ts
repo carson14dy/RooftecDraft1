@@ -39,17 +39,19 @@ test("the Owner adds the sample job, sees it labelled everywhere, and removes it
   await page.getByRole("button", { name: "Add sample job" }).click();
   await expect(page.getByTestId("sample-note")).toHaveText(/^The sample job (was added|was already there)\./, { timeout: 200_000 });
   await expect(page.getByTestId("sample-lots").locator("> li")).toHaveCount(12);
-  await expect(page.getByTestId("sample-lot-1")).toContainText("Lot 1, 101 Sample Ct, Missoula, MT 59808: Not visited.");
-  await expect(page.getByTestId("sample-lot-4")).toContainText("Interested: a lead");
+  await expect(page.getByTestId("sample-lot-1")).toContainText("Lot 1, 101 Sample Ct, Missoula, MT 59808: New lead.");
+  await expect(page.getByTestId("sample-lot-4")).toContainText("Measured");
   await expect(page.getByTestId("sample-lot-6")).toContainText("Inspected with storm damage");
   await expect(page.getByTestId("sample-lot-9")).toContainText("Signed: held back");
-  // The Owner has no peddler licence on file, and the sample never enters one: the knocks are held, in words.
-  await expect(page.getByTestId("sample-lot-2")).toContainText("no peddler licence is on file");
+  // The Owner has no peddler licence on file, and the sample never enters one: lot 11's knock is held, in words.
+  await expect(page.getByTestId("sample-lot-11")).toContainText("no peddler licence is on file");
+  // Every home has its customer and wants-and-needs sheets, as job files.
+  await expect(page.getByTestId("sample-lot-3")).toContainText("The customer and household sheet (a job file): added.");
   // The main job (lot 7): the house's measurements and photos were added.
   const main = page.getByTestId("sample-lot-7");
   await expect(main).toContainText("107 Sample Ct");
   await expect(main).toContainText("The job: added.");
-  await expect(main).toContainText("A second household contact: held back");
+  await expect(main).toContainText("The customer and household sheet (a job file): added.");
   await expect(main).toContainText("Measurements: added.");
   await expect(main).toContainText(/Photos: added \d+\./);
   const link = page.getByTestId("sample-job-link");

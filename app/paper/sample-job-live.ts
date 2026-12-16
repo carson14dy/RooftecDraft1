@@ -32,6 +32,14 @@ export const SJ = {
 const STEP_NAMES: Record<string, string> = {
   project: "The job",
   household: "A second household contact",
+  price_book: "The SAMPLE price book",
+  consent: "The customer's consent for their preferred way to be contacted",
+  customer_file: "The customer and household sheet (a job file)",
+  wants_file: "The wants and needs sheet (a job file)",
+  insurance_file: "The insurance claim paper (an Insurance job file)",
+  inspection_file: "The roof inspection summary (a job file)",
+  inspection_checklist: "The inspection checklist",
+  quote_option_2: "The second quote option (upgrades)",
   note: "A note",
   task: "A task",
   measurements: "Measurements",
@@ -69,6 +77,8 @@ const STEP_NAMES: Record<string, string> = {
 
 /** The stage each home shows, in words. */
 export const STAGE_WORDS: Record<string, string> = {
+  new_lead: "New lead",
+  measured: "Measured",
   not_visited: "Not visited",
   no_answer: "Knocked, no answer",
   not_interested: "Not interested",
@@ -76,7 +86,7 @@ export const STAGE_WORDS: Record<string, string> = {
   inspection_booked: "Inspection booked",
   inspected: "Inspected with storm damage",
   main_job: "The main job: a full replacement",
-  quoted: "Quoted (a draft quote)",
+  quoted: "Quoted",
   signed: "Signed (practice signing not built yet)",
   in_production: "In production (practice signing not built yet)",
   come_back: "Come back later",

@@ -1,10 +1,12 @@
 import {
+  type AgreementRuleSet,
   type FtcWindow,
   type IsoDay,
   type LocalTime,
   type Maybe,
   type RulesPack,
   type WalkedDay,
+  RULE_SET_UNKNOWN_CLOCK,
   US_ZONE_ABBREVIATIONS,
   ftcWindow,
   holdReleaseAtMs,
@@ -66,12 +68,19 @@ const walkedDays = (days: readonly WalkedDay[]) => days.map((d) => ({ day: d.day
 export interface AgreementClocks {
   readonly executedAt: string;
   readonly transactionDay: IsoDay;
-  readonly sd: { readonly dueAt: string; readonly dueMs: bigint; readonly local: LocalTime };
+  /** Unknown on an agreement frozen unknown: no state window exists (migration 340). */
+  readonly sd: Maybe<{ readonly dueAt: string; readonly dueMs: bigint; readonly local: LocalTime }>;
   readonly ftc: Maybe<{ readonly window: FtcWindow; readonly dueAt: string; readonly dueMs: bigint; readonly local: LocalTime }>;
   readonly hold: Maybe<{ readonly dueAt: string; readonly dueMs: bigint; readonly local: LocalTime }>;
   readonly executedLocal: LocalTime;
   /** The sd_signing, ftc and hold rows, in that order. */
   readonly rows: readonly ClockRow[];
+}
+
+/** The state window of clocks computed under a known rule set; throws on an unknown one (tests and callers that never compute one). */
+export function knownSd(c: AgreementClocks) {
+  if (!c.sd.known) throw new Error(`no state window: ${c.sd.reason}`);
+  return c.sd.value;
 }
 
 const instant = async (c: pg.PoolClient, expr: string, params: unknown[]): Promise<{ iso: string; ms: bigint }> => {
@@ -86,9 +95,11 @@ const instant = async (c: pg.PoolClient, expr: string, params: unknown[]): Promi
  * - FTC (CLK-4, CLK-5): the business-day walk from the local day of executed_at; it ends at the local midnight ending
  *   the last business day. Unknown when the walk leaves the holiday table.
  * - Hold (CLK-7): the later end plus the mail grace (CLK-6); unknown while CLK-6 is unset or a window is unknown.
+ * With ruleSet "unknown" (migration 340) no state window is computed: sd_signing and hold are unknown with their fixed reasons, the FTC walk is as above.
  */
-export async function computeAgreementClocks(c: pg.PoolClient, input: { executedAt: string; timeZone: string; pack: RulesPack }): Promise<AgreementClocks> {
+export async function computeAgreementClocks(c: pg.PoolClient, input: { executedAt: string; timeZone: string; pack: RulesPack; ruleSet?: AgreementRuleSet }): Promise<AgreementClocks> {
   const { pack, timeZone } = input;
+  const stateRules = input.ruleSet !== "unknown";
   if (timeZone !== pack.timeZone) throw new Error(`The agreement's time zone (${timeZone}) is not the rules pack's (${pack.timeZone})`);
   const { rows: start } = await c.query<{ iso: string; ms: string; day: string }>(
     `select ${ISO_US("$1::timestamptz")} as iso, floor(extract(epoch from $1::timestamptz) * 1000)::bigint::text as ms,
@@ -100,37 +111,54 @@ export async function computeAgreementClocks(c: pg.PoolClient, input: { executed
   const day = start[0]!.day;
 
   // SD: SQL adds the hours to the exact instant; the domain's end must agree to the millisecond.
-  const sd = await instant(c, "$1::timestamptz + make_interval(hours => $2::int)", [executedAt, pack.sdElapsedHours.toString()]);
-  const sdDomain = sdWindowEndMs(executedMs, pack);
-  if (sd.ms !== sdDomain) throw new Error(`internal: the SD end disagrees (${sd.ms} in SQL, ${sdDomain} in the domain)`);
+  const sd = stateRules ? await instant(c, "$1::timestamptz + make_interval(hours => $2::int)", [executedAt, pack.sdElapsedHours.toString()]) : null;
+  if (sd !== null) {
+    const sdDomain = sdWindowEndMs(executedMs, pack);
+    if (sd.ms !== sdDomain) throw new Error(`internal: the SD end disagrees (${sd.ms} in SQL, ${sdDomain} in the domain)`);
+  }
 
   const walk = ftcWindow(day, pack);
   let ftcEnd: { iso: string; ms: bigint } | null = null;
   if (walk.known) ftcEnd = await instant(c, "local_midnight_after($1::date, $2)", [walk.value.lastDay, timeZone]);
 
-  const release = holdReleaseAtMs([known(sd.ms), ftcEnd === null ? unknown((walk as { reason: string }).reason) : known(ftcEnd.ms)], pack);
+  const release: Maybe<bigint> = sd === null
+    ? unknown(RULE_SET_UNKNOWN_CLOCK.hold)
+    : holdReleaseAtMs([known(sd.ms), ftcEnd === null ? unknown((walk as { reason: string }).reason) : known(ftcEnd.ms)], pack);
   let holdEnd: { iso: string; ms: bigint } | null = null;
   if (release.known) {
-    holdEnd = await instant(c, "greatest($1::timestamptz, $2::timestamptz) + make_interval(hours => $3::int)", [sd.iso, ftcEnd!.iso, pack.mailGraceHours!.toString()]);
+    holdEnd = await instant(c, "greatest($1::timestamptz, $2::timestamptz) + make_interval(hours => $3::int)", [sd!.iso, ftcEnd!.iso, pack.mailGraceHours!.toString()]);
     if (holdEnd.ms !== release.value) throw new Error(`internal: the hold release disagrees (${holdEnd.ms} in SQL, ${release.value} in the domain)`);
   }
 
-  const texts = await localTimes(c, timeZone, [executedAt, sd.iso, ...(ftcEnd ? [ftcEnd.iso] : []), ...(holdEnd ? [holdEnd.iso] : [])]);
-  const [executedLocal, sdLocal] = texts as [LocalTime, LocalTime];
-  const ftcLocal = ftcEnd ? texts[2]! : null;
-  const holdLocal = holdEnd ? texts[ftcEnd ? 3 : 2]! : null;
+  const texts = await localTimes(c, timeZone, [executedAt, ...(sd ? [sd.iso] : []), ...(ftcEnd ? [ftcEnd.iso] : []), ...(holdEnd ? [holdEnd.iso] : [])]);
+  const executedLocal = texts[0]!;
+  const sdLocal = sd ? texts[1]! : null;
+  const at = sd ? 2 : 1;
+  const ftcLocal = ftcEnd ? texts[at]! : null;
+  const holdLocal = holdEnd ? texts[ftcEnd ? at + 1 : at]! : null;
 
   const rows: ClockRow[] = [
-    {
-      kind: "sd_signing",
-      trigger: "executed_at",
-      startsAt: executedAt,
-      startLocalDay: day,
-      dueAt: sd.iso,
-      dueLocalDay: sdLocal.day,
-      unknownReason: null,
-      rule: { clock: "CLK-3", elapsedHours: pack.sdElapsedHours.toString(), trigger: "executed_at" },
-    },
+    sd === null
+      ? {
+          kind: "sd_signing",
+          trigger: "executed_at",
+          startsAt: executedAt,
+          startLocalDay: day,
+          dueAt: null,
+          dueLocalDay: null,
+          unknownReason: RULE_SET_UNKNOWN_CLOCK.sdSigning,
+          rule: { clock: "CLK-3", set: false, trigger: "executed_at" },
+        }
+      : {
+          kind: "sd_signing",
+          trigger: "executed_at",
+          startsAt: executedAt,
+          startLocalDay: day,
+          dueAt: sd.iso,
+          dueLocalDay: sdLocal!.day,
+          unknownReason: null,
+          rule: { clock: "CLK-3", elapsedHours: pack.sdElapsedHours.toString(), trigger: "executed_at" },
+        },
     walk.known
       ? {
           kind: "ftc",
@@ -160,13 +188,13 @@ export async function computeAgreementClocks(c: pg.PoolClient, input: { executed
       dueAt: holdEnd?.iso ?? null,
       dueLocalDay: null,
       unknownReason: release.known ? null : release.reason,
-      rule: { clock: "CLK-7", mailGraceHours: pack.mailGraceHours === null ? null : pack.mailGraceHours.toString(), windows: ["sd_signing", "ftc"] },
+      rule: { clock: "CLK-7", mailGraceHours: pack.mailGraceHours === null ? null : pack.mailGraceHours.toString(), windows: sd === null ? ["ftc"] : ["sd_signing", "ftc"] },
     },
   ];
   return {
     executedAt,
     transactionDay: day,
-    sd: { dueAt: sd.iso, dueMs: sd.ms, local: sdLocal },
+    sd: sd === null ? unknown(RULE_SET_UNKNOWN_CLOCK.sdSigning) : known({ dueAt: sd.iso, dueMs: sd.ms, local: sdLocal! }),
     ftc: walk.known ? known({ window: walk.value, dueAt: ftcEnd!.iso, dueMs: ftcEnd!.ms, local: ftcLocal! }) : unknown(walk.reason),
     hold: release.known ? known({ dueAt: holdEnd!.iso, dueMs: holdEnd!.ms, local: holdLocal! }) : unknown(release.reason),
     executedLocal,

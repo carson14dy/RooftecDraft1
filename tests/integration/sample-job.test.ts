@@ -126,13 +126,13 @@ describe.skipIf(!hasDatabase)("sample 2: the sample Missoula job", () => {
     // The real house leaves its ice and water barrier, vents, nails and deck repair unknown (README), so the quote's total is unknown and the app refuses to
     // approve it: the version stays a draft, the step is held with the app's own reason, and no price is invented.
     expect(got.quote, JSON.stringify(steps)).toMatchObject({ result: "held", reason: "total_unknown" });
-    // Montana's agreement rules are unset, so the real preview route refuses.
-    expect(got.agreement).toMatchObject({ result: "held", reason: "rule_set_unknown" });
+    // Montana's rule set is unknown, which no longer stops the agreement (legal 1): the page reads and the quote is ready to prepare.
+    expect(got.agreement).toMatchObject({ result: "ready_to_prepare" });
     // The steps a Missoula job can reach, each through the real route; everything past the agreement is held with the agreement's own reason.
     expect(got.inspection, JSON.stringify(steps)).toMatchObject({ result: "added" });
     expect(got.schedule_delivery, JSON.stringify(steps)).toMatchObject({ result: "added" });
     expect(got.permit, JSON.stringify(steps)).toMatchObject({ result: "added" });
-    for (const step of ["payment_schedule", "deposit_invoice", "payment", "change_order", "material_order", "work_day", "closeout"]) expect(got[step], step).toEqual({ step, result: "held", reason: "rule_set_unknown" });
+    for (const step of ["payment_schedule", "deposit_invoice", "payment", "change_order", "material_order", "work_day", "closeout"]) expect(got[step], step).toEqual({ step, result: "held", reason: "agreement_not_executed" });
     expect(got.review_request).toMatchObject({ result: "held", reason: "nothing_leaves_the_app" });
 
     // The address, the point, the people and the labels.

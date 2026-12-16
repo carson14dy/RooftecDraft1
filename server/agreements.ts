@@ -46,6 +46,8 @@ import {
   type NoticePaper,
   noticePaper,
   noticesRequired,
+  type AgreementRuleSet,
+  RULE_SET_UNKNOWN_CLOCK,
 parseAgreementAnswer,
 answerOfColumn,
 answerText,
@@ -120,10 +122,12 @@ export async function projectRuleSet(c: pg.PoolClient, projectId: string) {
   return ruleSetFor({ ruleSetKey: r.rule_set_key, projectHasArea: r.has_area, areaState: r.state, companyHasAreas: r.company_has_areas });
 }
 
-/** 409 rule_set_unknown, with the reason, when the job's rule set is unknown (nothing is written). */
-async function requireRuleSet(c: pg.PoolClient, projectId: string): Promise<void> {
-  const rs = await projectRuleSet(c, projectId);
-  if (!rs.known) throw new HttpError(409, "rule_set_unknown", rs.reason);
+/**
+ * The rule set an agreement freezes at prepare (migration 340): 'SD' when the job's rule set is known, else 'unknown' (warn, don't block:
+ * the agreement is prepared and executed with the federal rule only, and no state rule is applied).
+ */
+async function jobRuleSet(c: pg.PoolClient, projectId: string): Promise<AgreementRuleSet> {
+  return (await projectRuleSet(c, projectId)).known ? "SD" : "unknown";
 }
 
 export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -215,6 +219,8 @@ export interface AgreementRow {
   /** A33c1: 'yes' or 'no'; null is unknown. Set at prepare and never changed. */
   storm_answer: "yes" | "no" | null;
   insurance_answer: "yes" | "no" | null;
+  /** Migration 340: the rule set frozen at prepare, 'SD' or 'unknown'. Never changes. */
+  rule_set: AgreementRuleSet;
 }
 
 export const AGREEMENT_SELECT = `
@@ -229,7 +235,7 @@ export const AGREEMENT_SELECT = `
          ${ISO_US("a.cancellation_received_at")} as cancellation_received_at, a.cancellation_method, a.cancellation_postmark_unreadable, a.cancellation_note,
          to_char(a.refund_due_by, 'YYYY-MM-DD') as refund_due_by, a.cancelled_by, ${ISO_US("a.cancelled_at")} as cancelled_at,
          a.void_reason, a.voided_by, ${ISO_US("a.voided_at")} as voided_at, a.revision,
-         a.storm_answer, a.insurance_answer
+         a.storm_answer, a.insurance_answer, a.rule_set
     from agreement a`;
 
 export async function getAgreement(c: pg.PoolClient, id: string): Promise<AgreementRow> {
@@ -344,7 +350,7 @@ function parsePrepare(b: Record<string, unknown>): PrepareInput {
 /** The pages a textPdf has (its page objects). */
 const pdfPageCount = (bytes: Uint8Array): number => (Buffer.from(bytes).toString("latin1").match(/\/Type \/Page /g) ?? []).length;
 
-async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInput, agreementId: string, pack: RulesPack) {
+async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInput, agreementId: string, pack: RulesPack, ruleSet: AgreementRuleSet) {
   const co = await companyIdentity(c);
   const { rows: docs } = await c.query<{ document_json: string }>("select document_json from estimate_document where version_id = $1", [v.id]);
   if (!docs[0] || v.document_sha256 === null) throw new HttpError(409, "no_document", `Version ${v.number} has no stored customer document.`);
@@ -383,7 +389,7 @@ async function buildDocuments(c: pg.PoolClient, v: VersionRow, input: PrepareInp
   });
   const notice = noticeDocument({ contractor, agreementId, versionNumber: BigInt(v.number), quoteSha256: v.document_sha256, rulesPack: pack });
   // A33c1: the answers the Owner/Admin gave at prepare (none given: unknown, which counts as yes for the storm notice, 1.4e).
-  const noticeKinds = noticesRequired({ storm: input.storm, insurance: input.insurance }).kinds;
+  const noticeKinds = noticesRequired({ storm: input.storm, insurance: input.insurance, ruleSet }).kinds;
   const stormNoticeRequired = noticeKinds.includes("storm_notice");
   const footerText = language === "es" ? words.agreementFooter(agreementId, String(v.number), v.document_sha256) : contract.footer;
   const unprintable = [...agreementUnprintable(contract).map((f) => `contract.${f}`), ...agreementUnprintable(notice).map((f) => `notice.${f}`)];
@@ -577,7 +583,8 @@ async function holdOf(c: pg.PoolClient, a: AgreementRow | null): Promise<{ state
   const counting = signatures.filter((s) => satisfiesGate(s.capability_mode));
   const input: HoldInput = {
     agreement: a.state,
-    windowEndsMs: [msOf(a.executed_at, clocks, "sd_signing"), msOf(a.executed_at, clocks, "ftc")],
+    // An agreement frozen unknown has no state window (migration 340): only the federal window counts, and the override needs that one alone.
+    windowEndsMs: a.rule_set === "unknown" ? [msOf(a.executed_at, clocks, "ftc")] : [msOf(a.executed_at, clocks, "sd_signing"), msOf(a.executed_at, clocks, "ftc")],
     releaseAtMs: msOf(a.executed_at, clocks, "hold"),
     // S24/P1: recorded with its actor before executed_at: the stated time and the time it was entered (review F5).
     oralNoticeBeforeExecution:
@@ -585,6 +592,7 @@ async function holdOf(c: pg.PoolClient, a: AgreementRow | null): Promise<{ state
     everySignerAcknowledged: counting.length > 0 && counting.every((s) => s.notice_acknowledged_at !== null),
     released: a.hold_released_ms !== null ? { atMs: BigInt(a.hold_released_ms), kind: a.hold_release_kind! } : null,
     nowMs: now,
+    ...(a.rule_set === "unknown" ? { storm: false } : {}),
   };
   return { state: holdState(input), clocks };
 }
@@ -710,7 +718,7 @@ async function agreementRules(c: pg.PoolClient, a: AgreementRow) {
     warrantyYears: f.years,
     salesLanguage: f.language,
   });
-  const notices = noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer) });
+  const notices = noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer), ruleSet: a.rule_set });
   const required = new Set<string>(["agreement", "receipt", ...notices.kinds]);
   return {
     gate: gate.practice ? { practice: true as const, reasons: gate.reasons.map((code) => ({ code, wordKey: practiceReasonWordKey(code) })) } : { practice: false as const },
@@ -870,6 +878,15 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
       required: BigInt(signers.length),
     }),
     revision: a.revision,
+    // Migration 340: the rule set frozen at prepare. On "unknown" no state rule applies; `federal` is the one cancellation window that does.
+    ruleSet: a.rule_set,
+    federal:
+      a.rule_set !== "unknown" || a.executed_at === null
+        ? null
+        : (() => {
+            const k = clocks.get("ftc");
+            return k && k.due_at !== null && k.due_local_day !== null ? { lastDay: k.due_local_day, endsLocal: local(k.due_at), rule: "federal rule only" as const } : null;
+          })(),
     paperOfRecord: a.paper_of_record,
     ownerCheck,
     // A33c1: the answers stored at prepare, "yes", "no" or "unknown".
@@ -938,7 +955,9 @@ export async function agreementView(c: pg.PoolClient, a: AgreementRow, pack: Res
     hold: {
       status: hold.state.status,
       reasons: hold.state.status === "held" ? hold.state.reasons : hold.state.status === "cancelled" ? ["cancelled"] : [],
-      reasonText: (hold.state.status === "held" ? hold.state.reasons : hold.state.status === "cancelled" ? (["cancelled"] as HoldReason[]) : []).map((r) => HOLD_REASON_TEXT[r]),
+      reasonText: (hold.state.status === "held" ? hold.state.reasons : hold.state.status === "cancelled" ? (["cancelled"] as HoldReason[]) : []).map((r) =>
+        r === "mail_grace_unset" && a.rule_set === "unknown" ? RULE_SET_UNKNOWN_CLOCK.hold : HOLD_REASON_TEXT[r],
+      ),
       canOverride: hold.state.status === "held" ? hold.state.canOverride : false,
       released:
         a.hold_released_at === null
@@ -1110,9 +1129,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
   // What prepare would print, with no write.
   api.post("/quote-versions/:id/agreements/preview", route("agreement.manage", async (req, _actor, c) => {
     const v = await getVersion(c, idParam(req));
-    await requireRuleSet(c, v.project_id);
     const input = parsePrepare(obj(req.body));
-    const built = await buildDocuments(c, v, input, randomUUID(), pack);
+    const built = await buildDocuments(c, v, input, randomUUID(), pack, await jobRuleSet(c, v.project_id));
     return {
       body: {
         contract: { lines: built.contractPrinted.lines },
@@ -1137,7 +1155,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       if (replay[0].request_sha256 !== requestSha256) throw new HttpError(409, "key_reused", "This key was already used for a different request.");
       return { body: { agreement: await viewOf(c, replay[0].id) } };
     }
-    await requireRuleSet(c, v.project_id);
+    const ruleSet = await jobRuleSet(c, v.project_id);
     if (!["approved", "issued", "accepted"].includes(v.state)) throw new HttpError(409, "version_closed", `Version ${v.number} is ${v.state}; only an approved, issued or accepted version gets an agreement.`);
     if (v.superseded) throw new HttpError(409, "superseded", `Version ${v.number} has a newer version.`);
     if (await projectHasAcceptedVersion(c, v.project_id, v.id)) throw new HttpError(409, "version_accepted", "Another version of this project is accepted; changes go through a change order.");
@@ -1145,7 +1163,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     const { rows: live } = await c.query("select 1 from agreement where version_id = $1 and state <> 'voided'", [v.id]);
     if (live.length > 0) throw new HttpError(409, "agreement_exists", `Version ${v.number} already has a live agreement; void it first.`);
     const agreementId = randomUUID();
-    const built = await buildDocuments(c, v, input, agreementId, pack);
+    const built = await buildDocuments(c, v, input, agreementId, pack, ruleSet);
     if (built.co.legal_name === null || built.co.legal_address === null || built.noticePrinted === null) {
       throw new HttpError(409, "required_fields", "Set the company's legal name, address and phone first (S49): the notice of cancellation must give them.", {
         fields: [
@@ -1169,8 +1187,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     await c.query(
       `insert into agreement (id, company_id, project_id, option_id, version_id, version_number, quote_document_sha256, rules_pack_version,
          rules_pack_sha256, rules_pack_counsel, time_zone, paper_of_record, owner_check_source, owner_checked_on, contract_sha256, notice_sha256,
-         idempotency_key, request_sha256, storm_answer, insurance_answer)
-       values ($1, app_company_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::date, $14, $15, $16, $17, $18, $19)`,
+         idempotency_key, request_sha256, storm_answer, insurance_answer, rule_set)
+       values ($1, app_company_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::date, $14, $15, $16, $17, $18, $19, $20)`,
       [
         agreementId,
         v.project_id,
@@ -1191,6 +1209,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
         requestSha256,
         columnOfAnswer(input.storm),
         columnOfAnswer(input.insurance),
+        ruleSet,
       ],
     );
     for (const [i, s] of input.signers.entries()) {
@@ -1527,8 +1546,8 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       }
       throw new HttpError(409, "already_executed", "This agreement is already executed.");
     }
-    // A60c: a draft prepared before the job's rule set was known (or before this check) never starts clocks under a guessed rule set.
-    await requireRuleSet(c, a.project_id);
+    // A60c: a draft prepared under other rules than the job's now (a rule set pinned or set since) never starts clocks under a guessed rule set.
+    if (a.rule_set !== (await jobRuleSet(c, a.project_id))) throw new HttpError(409, "rule_set_changed", "This agreement was prepared under other rules; void it and prepare again.");
     // A33b3: a Spanish paper never executes (after the replay check, before the execute check).
     await refuseSpanishAgreement(c, id);
     if (a.state !== "approved") throw new HttpError(409, "not_approved", `This agreement is ${a.state}.`);
@@ -1604,7 +1623,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
     }
     // (3) executed_at is this transaction's database time: the clocks are computed from it before anything moves.
     const { rows: at } = await c.query<{ iso: string }>(`select ${ISO_US("now()")} as iso`);
-    const clocks = await computeAgreementClocks(c, { executedAt: at[0]!.iso, timeZone: a.time_zone, pack });
+    const clocks = await computeAgreementClocks(c, { executedAt: at[0]!.iso, timeZone: a.time_zone, pack, ruleSet: a.rule_set });
     const names = await memberNames(c, [a.oral_notice_by, actor.userId]);
     const { rows: consents } = await c.query<{ contact_id: string; at: string }>(
       `select pc.contact_id, ${ISO_US("min(e.captured_at)")} as at from evidence e
@@ -1654,7 +1673,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       countersigner: entered(names.get(actor.userId) ?? actor.userId, "company member", ""),
       executedAt: clocks.executedLocal,
       clocks: {
-        sdEndsAt: clocks.sd.local,
+        sdEndsAt: clocks.sd.known ? clocks.sd.value.local : null,
         ftc: clocks.ftc.known ? known({ days: clocks.ftc.value.window.days, lastDay: clocks.ftc.value.window.lastDay }) : unknown(clocks.ftc.reason),
         holdRelease: clocks.hold.known ? known(clocks.hold.value.local) : unknown(clocks.hold.reason),
       },
@@ -1815,7 +1834,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
       sentAtMs: ok[0]!.sent_ms === null ? null : BigInt(ok[0]!.sent_ms),
       sdEndMs: windowEnd("sd_signing"),
       ftcEndMs: windowEnd("ftc"),
-      stormNoticeRequired: noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer) }).stormBecause !== null,
+      stormNoticeRequired: noticesRequired({ storm: answerOfColumn(a.storm_answer), insurance: answerOfColumn(a.insurance_answer), ruleSet: a.rule_set }).stormBecause !== null,
       insurerDenial,
     });
     if (verdict.kind === "late_request") {

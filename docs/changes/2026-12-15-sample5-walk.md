@@ -1,6 +1,6 @@
 ## 2026-12-15: Sample 5, the back half of the Owner's job flow, walked end to end
 
-Branch `claude/sample5-walk-back`. HOLD until PRs 280, 282, 287 and 289 merge: the walk passes with them, and on main alone it stops at the photos step.
+Branch `claude/sample5-walk-back`. It needed PRs 280, 282, 287 and 289, all merged; on main the walk passes.
 
 ### Scope
 - `tests/e2e/sample-walk-back.spec.ts` (new):
@@ -15,4 +15,4 @@ Branch `claude/sample5-walk-back`. HOLD until PRs 280, 282, 287 and 289 merge: t
 - Coordinator plan: two tracks, because a Missoula job cannot reach an executed agreement on main (MTR-1 to MTR-5 unset). No Montana value is invented and no South Dakota rule applies.
 
 ### Checks
-- `npx playwright test tests/e2e/sample-walk-back.spec.ts` on a local production build with the four fixes merged (PostgreSQL 18 + PostGIS 3.7.0, owner-only on): 2 passed.
+- `npx playwright test tests/e2e/sample-walk-back.spec.ts` on main with those four merged (local production build, PostgreSQL 18 + PostGIS 3.7.0, owner-only on): 2 passed.

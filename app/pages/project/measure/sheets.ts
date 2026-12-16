@@ -199,8 +199,7 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
   const cP = !!want && !!pitch && !samePitch(pitch, want);
   // Only the toggle changed on a pitch on file: the same pitch with the other label (the server keeps it as a new reading, with its reason).
   const cL = flipped && !!want && !!pitch && samePitch(pitch, want);
-  // An area's reason is asked for but never required: without one the server warns and Acknowledge records that none was given. A pitch's reason stays asked.
-  if ((cP || cL) && !trim(F.why)) E.why = t("Say why the measured value changes.");
+  // A reason is asked for but never required, for an area or a pitch: without one the server warns and Acknowledge records that none was given.
   // The generated sheet draws no line under Roof system, so when that is the only error its sentence goes to the sheet's own message line (pg-msg), which takes focus.
   // With more than one error the page's "Fix the N marked fields" sentence stays, so the count is not lost.
   if (Object.keys(E).length) return { E, ...(E.system && Object.keys(E).length === 1 ? { msg: E.system } : {}) };
@@ -267,13 +266,12 @@ export function planCorrect(F: Fields, b: InspectionBody): Plan {
     if (pitch && samePitch(pitch, pitchIn(s))) E.rise = t("That is the current value.");
     if (F.pmode === "range" && !E.rise2 && trim(F.rise2) === "") E.rise2 = t("Enter the second rise.");
   }
-  if (!why && field !== "sq") E.why = t("Say why it changes.");
   if (Object.keys(E).length) return { E };
   if (field === "sq") {
     const head = ar.head!;
     return { run: (f, projectId, k) => correctArea(f, projectId, s.id, { kind: "roof_area", value: sqft, method: head.method === "typed_report_total" ? "typed_report_total" : "sloped_area_on_roof", source: head.source, ...(head.includesWaste ? { includesWaste: true } : {}), supersedes: ar.headId!, reason: why }, k), done: tp("Correction recorded on {1}. The old value stays in the history.", s.name) };
   }
-  return { run: (f) => correctPitch(f, s.id, { revision: s.revision ?? 0, pitch: pitch!, label: s.pitchLabel ?? "entered", reason: why }), done: tp("Correction recorded on {1}. The old value stays in the history.", s.name) };
+  return { run: (f, _projectId, k) => correctPitch(f, s.id, { revision: s.revision ?? 0, pitch: pitch!, label: s.pitchLabel ?? "entered", reason: why }, k), done: tp("Correction recorded on {1}. The old value stays in the history.", s.name) };
 }
 
 /** PG-RET: the retraction sheet's Save. */
@@ -281,8 +279,7 @@ export function planRetract(F: Fields, b: InspectionBody): Plan {
   const s = findSection(b, F.key ?? "");
   if (!s) return { E: {}, msg: t("This section is not on the job any more. Reload the page.") };
   const why = trim(F.why);
-  if (!why && F.field === "pitch") return { E: { why: t("Say why it is retracted.") } };
-  if (F.field === "pitch") return { run: (f) => retractPitch(f, s.id, { revision: s.revision ?? 0, reason: why }), done: tp("Pitch retracted on {1}. It reads unknown now; the old value stays in the history.", s.name) };
+  if (F.field === "pitch") return { run: (f, _projectId, k) => retractPitch(f, s.id, { revision: s.revision ?? 0, reason: why }, k), done: tp("Pitch retracted on {1}. It reads unknown now; the old value stays in the history.", s.name) };
   const ar = areaChain(s);
   if (!ar.head || !ar.headId) return { E: {}, msg: t("This section has no area to retract.") };
   return {

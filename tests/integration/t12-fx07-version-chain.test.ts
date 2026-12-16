@@ -125,10 +125,10 @@ describe.skipIf(!hasDatabase)("FX07: an accepted version, its pins and its docum
       } else {
         const sectionId = built.sections[ch.sectionId!]!;
         const rev = (await w.pool.query<{ revision: number }>("select revision from roof_section where id = $1", [sectionId])).rows[0]!.revision;
-        const r = await w.request(w.ownerA, "PATCH", `/api/sections/${sectionId}`, { pitch: ch.pitch, pitchLabel: "measured", pitchSource: "synthetic pitch gauge", revision: rev });
+        const r = await w.request(w.ownerA, "PATCH", `/api/sections/${sectionId}`, { pitch: ch.pitch, pitchLabel: "measured", pitchSource: "synthetic pitch gauge", reason: "synthetic: re-read on the roof", revision: rev });
         expect(r.status, ch.name).toBe(200);
         // An edit against the old revision is a conflict, never an overwrite (invariant 7).
-        const stale = await w.request(w.ownerA, "PATCH", `/api/sections/${sectionId}`, { pitch: "5.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", revision: rev });
+        const stale = await w.request(w.ownerA, "PATCH", `/api/sections/${sectionId}`, { pitch: "5.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", reason: "synthetic: re-read on the roof", revision: rev });
         expect(stale.status).toBe(409);
       }
     }

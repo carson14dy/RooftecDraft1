@@ -136,13 +136,27 @@ describe("corrections and retractions are asked for a reason; none is the server
   });
   it("corrects and clears a pitch by PATCH with the revision and the reason", async () => {
     const { f, calls } = fake({ body: {} });
-    expect(await W.correctPitch(f, "sec1", { revision: 2, pitch: { kind: "exact", rise: "7.00" }, label: "measured", reason: "" })).toMatchObject({ ok: false });
-    expect(await W.retractPitch(f, "sec1", { revision: 2, reason: " " })).toMatchObject({ ok: false });
-    expect(calls).toHaveLength(0);
+    // A blank reason is not a refusal here: nothing is sent for it, and the server's warning is the stop (Carson, 2026-12-16).
+    expect(await W.correctPitch(f, "sec1", { revision: 2, pitch: { kind: "exact", rise: "7.00" }, label: "measured", reason: "" })).toMatchObject({ ok: true });
+    expect(await W.retractPitch(f, "sec1", { revision: 2, reason: " " })).toMatchObject({ ok: true });
+    expect(calls[0]!.body).not.toHaveProperty("reason");
+    expect(calls[1]!.body).toEqual({ revision: 2, pitch: null });
+    calls.length = 0;
     await W.correctPitch(f, "sec1", { revision: 2, pitch: { kind: "exact", rise: "7.00" }, label: "measured", reason: "Gauge slipped" });
     await W.retractPitch(f, "sec1", { revision: 3, reason: "Not this roof" });
     expect(calls[0]).toMatchObject({ method: "PATCH", path: "/api/sections/sec1", body: { revision: 2, pitch: "7.00", pitchLabel: "measured", reason: "Gauge slipped" } });
     expect(calls[1]!.body).toEqual({ revision: 3, pitch: null, reason: "Not this roof" });
+  });
+  it("hands the server's pitch warning to the page and resends the same pitch change with the acknowledged fingerprint", async () => {
+    const warning = { key: "measurement.pitch_without_reason", text: "No reason.", values: {}, fingerprint: "fp9", acknowledged: null };
+    const { f, calls } = fake({ status: 409, body: { error: "acknowledge_required", message: "No reason.", warnings: [warning] } }, { body: {} });
+    const k = W.newTicket();
+    const r = await W.correctPitch(f, "sec1", { revision: 2, pitch: { kind: "exact", rise: "7.00" }, label: "measured", reason: "" }, k);
+    expect(r).toMatchObject({ ok: false, status: 409, code: "acknowledge_required", warnings: [warning] });
+    k.ack = ["fp9"];
+    expect(await W.correctPitch(f, "sec1", { revision: 2, pitch: { kind: "exact", rise: "7.00" }, label: "measured", reason: "" }, k)).toMatchObject({ ok: true });
+    expect(calls[1]!.body).toMatchObject({ revision: 2, pitch: "7.00", acknowledge: ["fp9"] });
+    expect(calls[1]!.body).not.toHaveProperty("reason");
   });
   it("leaves a section out with its reason and brings it back without one", async () => {
     const { f, calls } = fake({ body: {} });
@@ -237,9 +251,12 @@ describe("the section sheet", () => {
     // Nothing differs, so nothing is sent and nothing is said to be saved (SF2).
     expect(planSection(F, body())).toMatchObject({ E: {}, msg: "Nothing was changed, so nothing was saved." });
   });
-  it("needs a reason to change a measured pitch or area, then sends the correction with it", async () => {
+  it("asks for a reason to change a measured pitch or area but does not need one (blank is the server's warning), then sends the correction with it", async () => {
     const F = { ...secFields(body(), "s1", null), rise: "7", sqft: "1900" };
-    expect(planSection(F, body())).toMatchObject({ E: { why: "Say why the measured value changes." } });
+    expect(planSection(F, body())).not.toHaveProperty("E");
+    const blank = fake({ body: { revision: 6 } }, { body: {} });
+    await run(planSection(F, body()), blank.f);
+    expect(blank.calls[0]!.body).not.toHaveProperty("reason");
     const { f, calls } = fake({ body: { revision: 6 } }, { body: {} });
     await run(planSection({ ...F, why: "Gauge slipped" }, body()), f);
     expect(calls[0]).toMatchObject({ method: "PATCH", path: "/api/sections/s1", body: { revision: 5, pitch: "7.00", pitchLabel: "measured", reason: "Gauge slipped" } });
@@ -294,7 +311,7 @@ describe("the correct, retract and structure sheets", () => {
   it("corrects an area typed in squares, as whole square feet superseding the head, with the reason the sheet asks for (blank is the server's warning)", async () => {
     const F = { ...corFields(front()), field: "sq", val: "19.00" };
     expect(planCorrect(F, body())).not.toHaveProperty("E");
-    expect(planCorrect({ ...F, field: "pitch", rise: "7" }, body())).toMatchObject({ E: { why: "Say why it changes." } });
+    expect(planCorrect({ ...F, field: "pitch", rise: "7" }, body())).not.toHaveProperty("E");
     expect(planCorrect({ ...F, val: "18.40", why: "x" }, body())).toMatchObject({ E: { val: "That is the current value." } });
     const { f, calls } = fake({ body: {} });
     await run(planCorrect({ ...F, why: "Tape was short" }, body()), f);
@@ -307,8 +324,8 @@ describe("the correct, retract and structure sheets", () => {
     expect(calls[0]).toMatchObject({ method: "PATCH", body: { revision: 5, pitch: "7.00", pitchLabel: "measured", reason: "Gauge slipped" } });
     expect(planCorrect({ ...F, rise: "6" }, body())).toMatchObject({ E: { rise: "That is the current value." } });
   });
-  it("retracts an area with or without a reason (blank is the server's warning), a pitch only with one", async () => {
-    expect(planRetract({ ...corFields(front()), field: "pitch" }, body())).toMatchObject({ E: { why: "Say why it is retracted." } });
+  it("retracts an area or a pitch with or without a reason (blank is the server's warning)", async () => {
+    expect(planRetract({ ...corFields(front()), field: "pitch" }, body())).not.toHaveProperty("E");
     expect(planRetract({ ...corFields(front()), field: "sq" }, body())).not.toHaveProperty("E");
     const a = fake({ body: {} });
     await run(planRetract({ ...corFields(front()), field: "sq", why: "Wrong roof" }, body()), a.f);
@@ -596,9 +613,9 @@ describe("a Save that would send nothing says so, and never says it saved (SF2)"
   it("refuses a Save that changes nothing at all", () => {
     expect(planSection(secFields(body(), "s1", null), body())).toMatchObject({ E: {}, msg: expect.stringContaining("Nothing was changed") });
   });
-  it("sends the pitch's label change (same pitch, new label) with a reason when only the toggle flipped on a pitch on file", async () => {
+  it("sends the pitch's label change (same pitch, new label) with a reason when only the toggle flipped on a pitch on file (blank is the server's warning)", async () => {
     const F = flip(body(), "s1");
-    expect(planSection(F, body())).toMatchObject({ E: { why: "Say why the measured value changes." } });
+    expect(planSection(F, body())).not.toHaveProperty("E");
     const { f, calls } = fake({ body: {} });
     await run(planSection({ ...F, why: "It was typed from the report" }, body()), f);
     expect(calls).toHaveLength(1);

@@ -18,6 +18,7 @@ import {
   isSafeEntryPath,
   listNames,
   matchNaturalKeys,
+  embedCompany,
   namesCompany,
   uuidKey,
   mergePeople,
@@ -118,6 +119,11 @@ describe("people", () => {
     expect(pickSourceOwner([owner, admin], new Set(), null)).toMatchObject({ rule: "lowest id", person: { id: "u-admin" } });
     // The exporter touched no row of the bundle: nobody becomes the importer (a guess would pick another Owner).
     expect(pickSourceOwner([admin, crew], new Set(["m-a"]), named)).toBeNull();
+  });
+  it("refuses an exporter who is not an Owner/Admin of the bundle, or whose membership is not theirs", () => {
+    expect(() => pickSourceOwner([owner, crew], new Set(), { userId: "u-crew", membershipId: "m-c" })).toThrow(/^The bundle names its exporter wrongly/);
+    expect(() => pickSourceOwner([owner, crew], new Set(), { userId: "u-owner", membershipId: "m-c" })).toThrow(/^The bundle names its exporter wrongly/);
+    expect(pickSourceOwner([owner, crew], new Set(), { userId: "u-owner", membershipId: "m-o" })).toMatchObject({ rule: "named by the bundle" });
   });
   it("gives a person with no sign-in a stable address that is not a mailbox", () => {
     expect(placeholderEmail("u-crew")).toBe(placeholderEmail("u-crew"));
@@ -232,6 +238,23 @@ describe("a company id inside a value", () => {
     expect(namesCompany("11111111-1111-4111-8111-111111111111", set)).toBeNull();
     expect(namesCompany(null, set)).toBeNull();
     expect(namesCompany({ $file: second, sha256: "x", bytes: 1 }, set)).toBeNull();
+  });
+  it("is found in every form Postgres reads a uuid: a hyphen after any four digits, braces, and an object key", () => {
+    const k = uuidKey(second);
+    const groups = k.match(/.{4}/g)!;
+    expect(namesCompany(groups.join("-"), set)).not.toBeNull();
+    expect(namesCompany(`{${groups.slice(0, 4).join("-")}${groups.slice(4).join("")}}`, set)).not.toBeNull();
+    expect(namesCompany(`x ${groups.slice(0, 2).join("")}-${groups.slice(2, 3).join("")}-${groups.slice(3).join("-").toUpperCase()} y`, set)).not.toBeNull();
+    expect(namesCompany({ [groups.join("-")]: 1 }, set)).not.toBeNull();
+    expect(namesCompany({ n: [{ [`{${second}}`]: null }] }, set)).not.toBeNull();
+    expect(namesCompany(groups.slice(1).join("-"), set)).toBeNull();
+  });
+  it("embedCompany replaces the source company inside text and keys, in any written form, and only that", () => {
+    const src = "0a1b2c3d-1111-4222-8333-444455556666";
+    const tgt = "99999999-aaaa-4bbb-8ccc-dddddddddddd";
+    const out = embedCompany({ key: `companies/${src}/areas/x`, [`companies/${src.toUpperCase()}`]: ["0a1b-2c3d1111-4222-8333444455556666", "other 11111111-1111-4111-8111-111111111111"] }, src, tgt);
+    expect(out).toEqual({ key: `companies/${tgt}/areas/x`, [`companies/${tgt}`]: [tgt, "other 11111111-1111-4111-8111-111111111111"] });
+    expect(embedCompany("abc", "not-a-uuid", tgt)).toBe("abc");
   });
 });
 

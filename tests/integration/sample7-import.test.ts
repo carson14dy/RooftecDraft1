@@ -406,7 +406,8 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
       const pj = json(f, p);
       const m = new Map([...mapSrc, ...ids]);
       const walk = (v: unknown): unknown => {
-        if (typeof v === "string") return m.get(v) ?? v;
+        // The company id is also moved inside text (a stored key in an audit payload), by design.
+        if (typeof v === "string") return m.get(v) ?? v.split(a.companyA).join("COMPANY").split(b.companyA).join("COMPANY");
         if (Array.isArray(v)) return v.map(walk);
         if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
         return v;
@@ -444,7 +445,7 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
     // The other files: the same bytes, file by file (documents, photos, signature images and returned papers, models). The three listings that are JSON
     // (documents.json, photos.json, signatures.json) are compared after the same id mapping.
     const mapJson = (v: unknown): unknown => {
-      if (typeof v === "string") return mapSrc.get(v) ?? idsA.get(v) ?? idsB.get(v) ?? v;
+      if (typeof v === "string") return mapSrc.get(v) ?? idsA.get(v) ?? idsB.get(v) ?? v.split(a.companyA).join("COMPANY").split(b.companyA).join("COMPANY");
       if (Array.isArray(v)) return v.map(mapJson);
       if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "blob_key").map(([k, x]) => [k, mapJson(x)]));
       return v;
@@ -558,6 +559,10 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
         ["bare", (p) => void (p.records.project[0].next_action = second.replace(/-/g, ""))],
         ["audit-after", (p) => void (ownAudit(p).after = { nested: [{ companyId: second.toUpperCase() }] })],
         ["audit-before", (p) => void (ownAudit(p).before = { note: `x ${second.replace(/-/g, "")}` })],
+        // Every written form Postgres reads: a hyphen after any four digits, braces, and an object key.
+        ["odd-hyphens", (p) => void (p.records.project[0].next_action = second.replace(/-/g, "").replace(/(.{4})(.{4})(.{4})(.{4})(.{4})(.{4})(.{4})(.{4})/, "$1-$2$3-$4$5-$6-$7$8"))],
+        ["braces", (p) => void (p.records.project[0].next_action = `{${second}}`)],
+        ["key", (p) => void (ownAudit(p).after = { [second.toUpperCase().replace(/-/g, "")]: 1 })],
       ];
       for (const [name, fn] of refusals) {
         await expect(importBundle(c.pool, variant(`other-${name}.zip`, edit(fn)), target, { blobs }), name).rejects.toThrow(/names another company of this database.*nothing was changed/);
@@ -598,6 +603,36 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
     }
   }, 300_000);
 
+  it("does not refuse a bundle whose own source company is in the database: it is not another company, and ids written inside payloads move to the target", async () => {
+    const c = await freshDatabase();
+    const blobDir = mkdtempSync(join(tmpdir(), "rooftec-import-s-"));
+    try {
+      const target = await bareTarget(c.pool, "Moved Roofing", "moved-owner");
+      // The bundle's source company exists here (as company A did before its copy was removed).
+      const src = (await c.pool.query("insert into company (name) values ('Source Roofing') returning id")).rows[0].id as string;
+      const moved = variant("source-in-db.zip", (f) => {
+        for (const [i, pr] of manifest.projects.entries()) {
+          const p = json(f, `${pr.path}/project.json`);
+          for (const rows of Object.values(p.records as Record<string, Array<Record<string, unknown>>>)) for (const r of rows) if ("company_id" in r) r.company_id = src;
+          if (i === 0) {
+            const a = p.audit.find((x: { table_name: string }) => !["area", "stage_definition", "company_lead_source", "team"].includes(x.table_name));
+            a.after = { path: `companies/${src}/areas/z/photos/q`, bare: src.replace(/-/g, "").toUpperCase() };
+          }
+          p.audit.forEach((x: Record<string, unknown>) => (x.company_id = src));
+          f[`${pr.path}/project.json`] = Buffer.from(JSON.stringify(p));
+        }
+      });
+      const done = await importBundle(c.pool, moved, target, { blobs: localDiskStore(blobDir) });
+      expect(done.alreadyLoaded).toBe(false);
+      expect((await c.pool.query("select count(*)::int as n from project where company_id = $1", [target.companyId])).rows[0].n).toBe(manifest.projects.length);
+      expect((await c.pool.query("select count(*)::int as n from audit_event where row_to_json(audit_event)::text ilike $1", [`%${src.replace(/-/g, "")}%`])).rows[0].n).toBe(0);
+      expect((await c.pool.query("select count(*)::int as n from audit_event where company_id = $1 and after::text like $2", [target.companyId, `%companies/${target.companyId}/areas/z/photos/q%`])).rows[0].n).toBe(1);
+    } finally {
+      await c.drop();
+      rmSync(blobDir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
   it("uses the exporter the bundle names to find the importing Owner, and guesses (their own notes) only for a bundle that does not name one", async () => {
     // Without exportedBy (a bundle from before the field): the Owner who wrote the private notes is matched, as before.
     const old = variant("no-exporter.zip", (_f, m) => void delete m.exportedBy);
@@ -614,19 +649,24 @@ describe.skipIf(!hasDatabase)("sample 7 part 2: loading a project bundle", () =>
       await c.drop();
       rmSync(blobDir, { recursive: true, force: true });
     }
-    // A bundle that names the estimator as its exporter: the estimator, not the notes' author, becomes the importer.
+    // A bundle that names the estimator (not an Owner/Admin) as its exporter is refused, and so is one that names the Owner with the estimator's membership.
     const estimatorMembership = (await qa("select id::text as id from membership where user_id = $1", [a.estimatorA.userId]))[0].id as string;
-    const named = variant("named-estimator.zip", (_f, m) => void (m.exportedBy = { userId: a.estimatorA.userId, membershipId: estimatorMembership }));
     const d = await freshDatabase();
     const blobDirD = mkdtempSync(join(tmpdir(), "rooftec-import-h-"));
     try {
       const target = await bareTarget(d.pool, "Named Roofing", "named-owner");
+      const wrong = variant("named-estimator.zip", (_f, m) => void (m.exportedBy = { userId: a.estimatorA.userId, membershipId: estimatorMembership }));
+      await expect(importBundle(d.pool, wrong, target, { blobs: localDiskStore(blobDirD) })).rejects.toThrow(/^The bundle names its exporter wrongly/);
+      const swapped = variant("named-swapped.zip", (_f, m) => void (m.exportedBy = { userId: a.ownerA.userId, membershipId: estimatorMembership }));
+      await expect(importBundle(d.pool, swapped, target, { blobs: localDiskStore(blobDirD) })).rejects.toThrow(/^The bundle names its exporter wrongly/);
+      expect((await d.pool.query("select count(*)::int as n from project")).rows[0].n).toBe(0);
+      // The Owner named with their own membership is taken.
+      const named = variant("named-owner.zip", (_f, m) => void (m.exportedBy = { userId: a.ownerA.userId, membershipId: a.ownerA.membershipId }));
       const done = await importBundle(d.pool, named, target, { blobs: localDiskStore(blobDirD) });
       expect(done.question).toContain("names them as the person who exported it");
-      expect(done.people.find((x) => x.asImporter)?.id).toBe(a.estimatorA.userId);
-      expect((await d.pool.query("select count(*)::int as n from auth_user where id = $1", [a.estimatorA.userId])).rows[0].n).toBe(0);
-      expect((await d.pool.query("select count(*)::int as n from auth_user where id = $1", [a.ownerA.userId])).rows[0].n).toBe(1);
-      expect((await d.pool.query("select count(*)::int as n from membership where id = $1", [estimatorMembership])).rows[0].n).toBe(0);
+      expect(done.people.find((x) => x.asImporter)?.id).toBe(a.ownerA.userId);
+      expect((await d.pool.query("select count(*)::int as n from auth_user where id = $1", [a.ownerA.userId])).rows[0].n).toBe(0);
+      expect((await d.pool.query("select count(*)::int as n from auth_user where id = $1", [a.estimatorA.userId])).rows[0].n).toBe(1);
     } finally {
       await d.drop();
       rmSync(blobDirD, { recursive: true, force: true });

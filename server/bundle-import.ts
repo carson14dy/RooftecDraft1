@@ -120,7 +120,13 @@ export function pickSourceOwner(
   // because a guess could map a different Owner to the importer.
   if (exportedBy) {
     const named = people.find((p) => p.id === exportedBy.userId);
-    return named ? { person: named, rule: "named by the bundle" } : null;
+    if (!named) return null;
+    // The name is trusted only when the bundle's own people agree with it: an Owner/Admin who holds the membership it gives. Otherwise a crafted exportedBy
+    // could make any person, or any membership, become the importing Owner.
+    if (named.role !== "owner_admin" || !named.membershipIds.includes(exportedBy.membershipId)) {
+      throw new BundleRefusal(`The bundle names its exporter wrongly: ${named.name} is not an Owner or Admin holding the membership it gives. Nothing was changed.`);
+    }
+    return { person: named, rule: "named by the bundle" };
   }
   const owners = people.filter((p) => p.role === "owner_admin");
   if (!owners.length) return null;
@@ -141,6 +147,9 @@ const UUID_TOKEN = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]
 export function namesCompany(value: unknown, companies: ReadonlySet<string>): string | null {
   if (typeof value === "string") {
     for (const m of value.matchAll(UUID_TOKEN)) if (companies.has(uuidKey(m[0]))) return m[0];
+    // Postgres also takes a hyphen after any group of four digits, and braces: drop both, lower-case, and look for each company's 32 digits.
+    const flat = value.toLowerCase().replace(/[-{}]/g, "");
+    for (const c of companies) if (c.length === 32 && flat.includes(c)) return `${c.slice(0, 8)}-${c.slice(8, 12)}-${c.slice(12, 16)}-${c.slice(16, 20)}-${c.slice(20)}`;
     return null;
   }
   if (Array.isArray(value)) {
@@ -152,12 +161,32 @@ export function namesCompany(value: unknown, companies: ReadonlySet<string>): st
   }
   if (value !== null && typeof value === "object") {
     if ("$file" in (value as object)) return null;
-    for (const x of Object.values(value as Record<string, unknown>)) {
-      const hit = namesCompany(x, companies);
+    for (const [k, x] of Object.entries(value as Record<string, unknown>)) {
+      const hit = namesCompany(k, companies) ?? namesCompany(x, companies);
       if (hit) return hit;
     }
   }
   return null;
+}
+
+/**
+ * `value` with the source company's id replaced by the target's wherever it is written inside a string or an object key (in any case, bare, or with a hyphen after any
+ * group of four digits), e.g. `companies/<id>/...` in an audit or evidence payload. A source that is not a uuid is left alone (remapDeep still maps exact matches).
+ */
+export function embedCompany(value: unknown, source: string, target: string): unknown {
+  const k = uuidKey(source);
+  if (!/^[0-9a-f]{32}$/.test(k) || k === uuidKey(target)) return value;
+  const re = new RegExp(k.match(/.{4}/g)!.join("-?"), "gi");
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return v.replace(re, target);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v !== null && typeof v === "object") {
+      if ("$file" in (v as object)) return v;
+      return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([kk, x]) => [walk(kk) as string, walk(x)]));
+    }
+    return v;
+  };
+  return walk(value);
 }
 
 /** The address a person with no sign-in gets: not a real mailbox (.invalid), stable from their id. */
@@ -684,10 +713,12 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
           where k.contype = 'f' and k.confrelid = 'public.company'::regclass and k.connamespace = 'public'::regnamespace and cardinality(k.conkey) = 1`,
       )
     ).rows) companyCols.set(r.t, (companyCols.get(r.t) ?? new Set()).add(r.col));
+    // The bundle's own source company is not "another company": a bundle made in company A and loaded into company B of one database (A's copy removed) is fine.
     const otherCompanies = new Set((await client.query<{ id: string }>("select id::text as id from company where id <> $1", [target.companyId])).rows.map((r) => uuidKey(r.id)));
+    otherCompanies.delete(uuidKey(sourceCompany));
 
     // ---- the rows themselves, made ready (this also puts the files in the blob store) ----
-    const plan = await prepare(client, dir, unpacked, projects, merged, catalog, remap, matchedSourceRows, target, deps, summary, createdBlobs, auditAll, companyCols, otherCompanies);
+    const plan = await prepare(client, dir, unpacked, projects, merged, catalog, remap, matchedSourceRows, target, deps, summary, createdBlobs, auditAll, companyCols, otherCompanies, sourceCompany);
 
     // ---- switch the guards off, load, check every key at once, put everything back ----
     for (const t of loadedList) await client.query(`alter table ${q(t)} disable trigger user`);
@@ -812,6 +843,7 @@ async function prepare(
   auditAll: Map<string, Row>,
   companyCols: ReadonlyMap<string, ReadonlySet<string>>,
   otherCompanies: ReadonlySet<string>,
+  sourceCompany: string,
 ): Promise<Plan> {
   const plan: Plan = { tables: new Map(), cols: new Map(), renumber: new Set() };
   const stored = new Map<string, string>(); // sha256 -> the key the store returned
@@ -875,7 +907,7 @@ async function prepare(
         if (c.name === "company_id") row[c.name] = target.companyId;
         else if (companyCols.get(table)?.has(c.name)) row[c.name] = v === null || v === undefined ? v : target.companyId;
         else {
-          row[c.name] = remapDeep(v, remap);
+          row[c.name] = embedCompany(remapDeep(v, remap), sourceCompany, target.companyId);
           // The stored key is dropped below (and never kept), so it is not read here.
           const other = c.name === "blob_key" ? null : namesCompany(row[c.name], otherCompanies);
           if (other) throw new BundleRefusal(refuseOtherCompanyValue(`${table}.${c.name}`, other));
@@ -909,7 +941,7 @@ async function prepare(
         const row: Row = { company_id: target.companyId };
         for (const k of names) {
           if (k === "company_id" || !(k in a)) continue;
-          row[k] = remapDeep(a[k], remap);
+          row[k] = embedCompany(remapDeep(a[k], remap), sourceCompany, target.companyId);
           const other = namesCompany(row[k], otherCompanies);
           if (other) throw new BundleRefusal(refuseOtherCompanyValue(`audit_event.${k}`, other));
         }

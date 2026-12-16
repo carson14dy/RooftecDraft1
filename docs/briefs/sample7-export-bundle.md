@@ -41,7 +41,7 @@ The coordinator's recommended design (Carson's standing "just do recommended") i
 - [ ] Database test: Add the sample job, export the sample bundle; every sample project is in it; every file's SHA-256 matches bundle.json; the photos match the blob store; no secret column or auth table is present; a Crew member is refused; two exports match except for the export id and time.
 - [ ] End-to-end: the Owner presses "Download project bundle" in Settings and gets a zip (the default, sample jobs: none in that test company; then All jobs: bundle.json names the job the test made, and its project.json is there).
 - [ ] Part 2: import into an empty company; counts and files match; a second import changes nothing; export, import, export again gives identical project data. The comparison ignores only these, as `tests/integration/sample7-import.test.ts` states:
-  - `company_id`;
+  - `company_id`, and the company id where it sits inside a text value (stored-file keys and the like);
   - rows bootstrap already made, which are matched by name (area, stages, lead sources, team);
   - the exporting Owner's user and membership ids;
   - `blob_key` (the bytes are compared);

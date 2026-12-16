@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { PassThrough, type Readable } from "node:stream";
 
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, type S3Client as S3ClientType, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectVersionsCommand, PutObjectCommand, type S3Client as S3ClientType, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { CONSTANTS } from "@rooftec/domain/server";
 
@@ -168,7 +168,25 @@ export function s3Store(options: S3StoreOptions): BlobStore {
     },
     async delete(key) {
       const existed = (await this.size(key)) !== null;
-      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+      // The bucket is versioned: a plain delete only adds a delete marker and the bytes stay as a noncurrent version.
+      // So every version and delete marker of this one key is removed by its version id (Carson, 2026-12-16: "Delete files too").
+      // Only the sample job's Remove calls this (server/sample-job.ts); the app's other routes never delete a file.
+      let keyMarker: string | undefined;
+      let versionIdMarker: string | undefined;
+      for (;;) {
+        const page = await client.send(new ListObjectVersionsCommand({ Bucket: bucket, Prefix: key, KeyMarker: keyMarker, VersionIdMarker: versionIdMarker }));
+        // Prefix matches longer keys too: only the exact key is touched.
+        const found = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])].filter((v) => v.Key === key && v.VersionId);
+        for (let i = 0; i < found.length; i += 1000) {
+          const out = await client.send(
+            new DeleteObjectsCommand({ Bucket: bucket, Delete: { Quiet: true, Objects: found.slice(i, i + 1000).map((v) => ({ Key: key, VersionId: v.VersionId! })) } }),
+          );
+          if (out.Errors?.length) throw new Error(`blob store: ${out.Errors.length} version(s) of ${key} were not deleted (${out.Errors[0]!.Code ?? "error"})`);
+        }
+        if (!page.IsTruncated) break;
+        keyMarker = page.NextKeyMarker;
+        versionIdMarker = page.NextVersionIdMarker;
+      }
       return existed;
     },
     stat,

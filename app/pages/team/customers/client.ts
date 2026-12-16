@@ -1,5 +1,6 @@
 // Customers (A45): the one client of the engine routes under /api/customers (server/customers.ts). Plain async functions over app/lib/api.ts
 // (cookies, authorize() and View as apply); nothing is cached. A read that fails is "unavailable" (never "none", invariant 6).
+import { withAcknowledged } from "../../../lib/acknowledge";
 import { api, ApiError, newKey } from "../../../lib/api";
 import type { Channel, CustomerDetail, CustomerRow, LoadState } from "./panel";
 
@@ -45,8 +46,8 @@ export async function clearStop(id: string, revision: number, channels: Channel[
 }
 
 /** Merges customer `id` into `into`. One key stands for one attempt: a retry sends the same key. */
-export async function mergeInto(id: string, into: string, revision: number, idempotencyKey: string): Promise<{ id: string; mergedInto: string; revision: number }> {
-  return api("POST", `${path(id)}/merge`, { into, revision, idempotencyKey });
+export async function mergeInto(id: string, into: string, revision: number, idempotencyKey: string, acknowledged: readonly string[] = []): Promise<{ id: string; mergedInto: string; revision: number }> {
+  return api("POST", `${path(id)}/merge`, acknowledged.length ? withAcknowledged({ into, revision, idempotencyKey }, acknowledged) : { into, revision, idempotencyKey });
 }
 
 /** Undoes a merge of `id`; `revision` is the one the merge answered with. */

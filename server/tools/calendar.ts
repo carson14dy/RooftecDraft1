@@ -8,6 +8,7 @@ import { idParam, oneOf, revision } from "../http";
 import { hoursOf } from "../inquiries";
 import { assertGcScope } from "../job-scope";
 import { notify, recipientsOf } from "../notifications";
+import { requireAcknowledged } from "../warnings";
 import { body, checkProject, companyToday, hashOf, jobNumbers, keyOf, optionalId, plain, type Route } from "./common";
 
 /**
@@ -691,8 +692,15 @@ export function registerCalendarRoutes(api: express.Router, route: Route): void 
     const projectId = optionalId(b, "projectId");
     if (!projectId) throw new HttpError(400, "invalid", "projectId is the job to match.");
     const cur = await lockBooking(c, id, rev);
-    if (cur.state === "declined") throw new HttpError(409, "declined", "A declined request is not matched to a job.");
     await linkable(c, a, projectId);
+    // A declined request is matched to a job only after Acknowledge: the customer was told no, and the job would now show this request.
+    if (cur.state === "declined") {
+      await requireAcknowledged(c, { table: "booking_request", id, projectId }, [{
+        key: "booking.match_declined",
+        text: "This booking request was declined. Matching it links a request the customer was told no to this job.",
+        values: { booking: id, project: projectId },
+      }], b);
+    }
     await c.query("update booking_request set project_id = $2 where id = $1", [id, projectId]);
     return { body: { booking: await oneBooking(c, a, id) } };
   }));

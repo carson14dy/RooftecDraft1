@@ -5,6 +5,7 @@ import type pg from "pg";
 import { type Action, HttpError } from "./authorize";
 import { type Handler, idParam, text } from "./http";
 import { createOrOpenProject, getProject } from "./projects";
+import { requireAcknowledged } from "./warnings";
 
 /**
  * Opportunity leads and business hours (A19). An inquiry is a lead nobody has filed: no price, no job number. Filing one
@@ -57,9 +58,17 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
     const { rows } = await c.query<InquiryRow>(`select ${COLS} from inquiry where id = $1 for update`, [id]);
     const q = rows[0];
     if (!q) throw new HttpError(404, "not_found", "Not found.");
-    if (q.dismissed_at) throw new HttpError(409, "dismissed", "This inquiry was dismissed.");
-    if (q.filed_project_id) return { body: { created: false, reason: "already_filed", project: await getProject(c, q.filed_project_id, actor), warnings: [] } };
     const b = (req.body ?? {}) as Record<string, unknown>;
+    if (q.dismissed_at) {
+      // A dismissed inquiry is filed only after the dismissal is cleared (the database keeps filed and dismissed apart): one step, after Acknowledge.
+      await requireAcknowledged(c, { table: "inquiry", id, projectId: null }, [{
+        key: "inquiry.dismissed",
+        text: `This inquiry was dismissed on ${q.dismissed_at.toISOString().slice(0, 10)}. Filing it clears the dismissal and files it as a lead.`,
+        values: { inquiry: id, dismissedAt: q.dismissed_at.toISOString() },
+      }], b);
+      await c.query("update inquiry set dismissed_at = null, dismissed_by = null, dismissed_reason = null where id = $1", [id]);
+    }
+    if (q.filed_project_id) return { body: { created: false, reason: "already_filed", project: await getProject(c, q.filed_project_id, actor), warnings: [] } };
     const out = await createOrOpenProject(c, actor, {
       workType: b.workType, nextAction: b.nextAction, nextActionDue: b.nextActionDue, accountableUserId: b.accountableUserId,
       idempotencyKey: `inquiry-${q.id}`,
@@ -74,14 +83,25 @@ export function registerInquiryRoutes(api: express.Router, route: Route): void {
 
   api.post("/inquiries/:id/dismiss", route("lead.create", async (req, actor, c) => {
     const reason = text(req.body, "reason", 500);
+    const id = idParam(req);
+    const cur = await c.query<{ filed_project_id: string | null; dismissed_at: Date | null }>("select filed_project_id, dismissed_at from inquiry where id = $1 for update", [id]);
+    if (!cur.rows[0]) throw new HttpError(404, "not_found", "Not found.");
+    // Dismissing again: the earlier dismissal is replaced by this one, after Acknowledge. A filed inquiry cannot also be dismissed (the database keeps
+    // the two apart), so that refusal stays: the job it became is the record.
+    if (cur.rows[0].dismissed_at && !cur.rows[0].filed_project_id) {
+      await requireAcknowledged(c, { table: "inquiry", id, projectId: null }, [{
+        key: "inquiry.already_dismissed",
+        text: `This inquiry was already dismissed on ${cur.rows[0].dismissed_at.toISOString().slice(0, 10)}. Dismissing it again replaces that dismissal and its reason.`,
+        values: { inquiry: id, dismissedAt: cur.rows[0].dismissed_at.toISOString() },
+      }], req.body);
+      await c.query("update inquiry set dismissed_at = null, dismissed_by = null, dismissed_reason = null where id = $1", [id]);
+    }
     const { rowCount } = await c.query(
       `update inquiry set dismissed_at = now(), dismissed_by = $2, dismissed_reason = $3
         where id = $1 and filed_project_id is null and dismissed_at is null`,
-      [idParam(req), actor.userId, reason],
+      [id, actor.userId, reason],
     );
     if (!rowCount) {
-      const there = await c.query("select 1 from inquiry where id = $1", [idParam(req)]);
-      if (!there.rowCount) throw new HttpError(404, "not_found", "Not found.");
       throw new HttpError(409, "closed", "This inquiry is already filed or dismissed.");
     }
     return { body: { dismissed: true } };

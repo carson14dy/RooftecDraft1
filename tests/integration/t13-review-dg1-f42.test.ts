@@ -59,7 +59,7 @@ describe.skipIf(!hasDatabase)("T13 review: DG1 and F42", () => {
       expect(ok.body.delivery.status).toBe("queued");
     });
 
-    it("route and raw SQL both refuse draft -> queued after another version is accepted; the row stays draft", async () => {
+    it("the route warns (acknowledge_required) and raw SQL refuses draft -> queued after another version is accepted; the row stays draft", async () => {
       const p = await draftReminder();
       const option = await newOption(w, w.ownerA, p.projectId, "Synthetic option 2");
       const other = await prepared(w, w.ownerA, p.projectId, { pricing: CASH, optionId: option });
@@ -69,7 +69,7 @@ describe.skipIf(!hasDatabase)("T13 review: DG1 and F42", () => {
 
       const r = await w.request(w.ownerA, "POST", `/api/deliveries/${p.reminder.id}/approve`, {});
       expect(r.status, JSON.stringify(r.body)).toBe(409);
-      expect(r.body.error).toBe("version_accepted");
+      expect(r.body.error).toBe("acknowledge_required");
       expect(await statusOf(p.reminder.id)).toBe("draft");
 
       const raw = await asOwner((c) => attemptWithMessage(c, "update delivery set status = 'queued' where id = $1", [p.reminder.id]));

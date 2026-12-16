@@ -308,7 +308,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       const e = await executedFor(w, built.projectId, { mode: "final-entered", total: "10000.00" });
       const sectionId = built.sections.A!;
       const rev = (await one<{ revision: number }>("select revision from roof_section where id = $1", [sectionId])).revision;
-      const patched = await w.request(w.ownerA, "PATCH", `/api/sections/${sectionId}`, { pitch: "7.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", revision: rev });
+      const patched = await w.request(w.ownerA, "PATCH", `/api/sections/${sectionId}`, { pitch: "7.00", pitchLabel: "measured", pitchSource: "synthetic pitch gauge", reason: "synthetic: re-read on the roof", revision: rev });
       expect(patched.status, JSON.stringify(patched.body)).toBe(200);
       const r = await prepareChange(w, w.ownerA, e.projectId, { pricing: CASH });
       expect([r.status, r.body.error], JSON.stringify(r.body)).toEqual([409, "total_unknown"]);
@@ -476,7 +476,7 @@ describe.skipIf(!hasDatabase)("T15: change orders through the routes", () => {
       expect(acc.status, JSON.stringify(acc.body)).toBe(200);
       expect(acc.body.schedule.number).toBe(2);
       const again = await postSchedule(w, e.agreementId, { deposit: "5000.00", progress: "3000.00", final: "3200.00" });
-      expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "schedule_invoiced"]);
+      expect([again.status, again.body.error], JSON.stringify(again.body)).toEqual([409, "acknowledge_required"]); // gates 2: payment.schedule_replaces_invoiced warns
       expect(Number((await one<{ n: string }>("select count(*) as n from payment_schedule where agreement_id = $1", [e.agreementId])).n)).toBe(2);
       // the deposit stays 3,000.00 on the schedule in force, and a progress invoice is not due against an $8,000 plan
       const prog = await invoice(w, e.agreementId, "progress");

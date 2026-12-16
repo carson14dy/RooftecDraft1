@@ -9,6 +9,8 @@ import { newKey } from "../../../lib/api";
 import type { PageData } from "./data";
 import { awaitingOutcome, SEND_PURPOSE, type SendKind, sendOffers } from "./send";
 import { handedTo, planAsk, runFollowStep, runSend, type SendChannel, type SendLink, type SendRecipient, UNREAD_SEND } from "../payments/save";
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
+import type { WarningView } from "../../../lib/acknowledge";
 import { t, tp } from "./words";
 
 interface Ask {
@@ -20,6 +22,9 @@ interface Ask {
   again: Record<string, boolean>;
   /** People the Owner unticked: they are offered but not sent to. */
   skip: Record<string, boolean>;
+  /** Gates 2: the warnings the server asked to acknowledge, and the fingerprints pressed so far. */
+  warnings?: WarningView[];
+  ack?: string[];
 }
 
 export interface SendPanelsInput {
@@ -79,7 +84,7 @@ export function useCloseoutSend(i: SendPanelsInput): { open: (doc: SendKind, cha
     return handed;
   };
 
-  const runAsk = () => {
+  const runAsk = (acknowledged: readonly string[] = ask?.ack ?? []) => {
     if (!ask || sending.current || !today) return;
     const doc = docOf(ask.doc);
     const offered = sendOffers(read, ask.channel);
@@ -100,8 +105,10 @@ export function useCloseoutSend(i: SendPanelsInput): { open: (doc: SendKind, cha
     const readAt = data.deliveries;
     const sentDoc = { id: doc.id, kind: SEND_PURPOSE[ask.doc], agreementId: read.agreementId };
     const { doc: kind, channel } = ask;
-    void runSend((...x) => fetch(...x), sentDoc, channel, send, sendKeys.current[k]!, day)
+    void runSend((...x) => fetch(...x), sentDoc, channel, send, sendKeys.current[k]!, day, acknowledged)
       .then((o) => {
+        // Gates 2: the server asks to acknowledge first; nothing was written, so the same request goes again after Acknowledge.
+        if (o.warnings) return setAsk((a) => (a && a.doc === kind ? { ...a, warnings: o.warnings, err: "" } : a));
         if (o.links.length) setLinks((cur) => ({ doc: doc.id, items: [...(cur && cur.doc === doc.id ? cur.items.filter((x) => !o.links.some((n) => n.uri === x.uri)) : []), ...o.links] }));
         if (o.handedIds?.length) {
           const ids = justHanded.current && justHanded.current.at === readAt ? justHanded.current.ids : new Set<string>();
@@ -223,6 +230,15 @@ export function useCloseoutSend(i: SendPanelsInput): { open: (doc: SendKind, cha
                   </div>
                 ))
             : null}
+          <AcknowledgeWarnings
+            warnings={(ask.warnings ?? []).map((w) => ((ask.ack ?? []).includes(w.fingerprint) && !w.acknowledged ? { ...w, acknowledged: { by: "", at: "", pending: true as const } } : w))}
+            busy={sending.current}
+            onAcknowledge={(fp) => {
+              const next = [...new Set([...(ask.ack ?? []), fp])];
+              setAsk({ ...ask, ack: next });
+              if ((ask.warnings ?? []).every((w) => w.acknowledged || next.includes(w.fingerprint))) runAsk(next);
+            }}
+          />
           {ask.err ? (
             <p className="kit-p" role="alert">
               {ask.err}

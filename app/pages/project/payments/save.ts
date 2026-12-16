@@ -5,6 +5,7 @@
 import { dollars, handoffLabel } from "@rooftec/domain";
 import type { DeliveryStatus, SuppressReason } from "@rooftec/domain";
 
+import { type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { INSTALLMENTS, amountText, newPaymentBody, canResume, recordOutcome, relatedPaymentBody, resumeOutcome, rowActions, scheduleRequest, scheduleSum } from "../../../components/payments/payments-view";
 import type { EventView, InstallmentKind, PayerType, PaymentsData as PaymentsBody, RowAction } from "../../../components/payments/payments-view";
 import { dayText } from "../../../shell/ProjectFrame";
@@ -274,6 +275,8 @@ export interface Outcome {
   msg?: string;
   /** Read the page again (the server's answer says what the page showed is old). */
   reload?: boolean;
+  /** Gates 2 (docs/spec/acknowledge.md): the server asked to acknowledge these warnings first (409 acknowledge_required). Nothing was written; the page shows them with Acknowledge and sends the same request again. */
+  warnings?: WarningView[];
 }
 
 async function call(f: Fetch, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
@@ -300,6 +303,7 @@ async function call(f: Fetch, method: string, path: string, body?: unknown): Pro
 
 /** What the server refused with, in the server's own sentence. A dropped connection does not know whether the write arrived, and says so; a retry keeps the same idempotency key. */
 function refusal(r: { status: number; body: any }): Outcome {
+  if (r.status === 409 && r.body?.error === "acknowledge_required" && Array.isArray(r.body.warnings)) return { done: false, notice: "", msg: "", warnings: r.body.warnings as WarningView[] };
   if (r.status === 0) return { done: false, notice: "", msg: t("The connection dropped, so it may or may not have been saved. Try again: it will not be recorded twice.") };
   const message = String(r.body?.message ?? t("The server refused it."));
   if (r.status === 409 && r.body?.error === "schedule_moved") return { done: false, notice: "", msg: message, reload: true };
@@ -457,6 +461,8 @@ export interface SendOutcome {
   partial?: boolean;
   /** The project contacts this send handed (or found already handed): the page counts them as handed until the deliveries are read again. */
   handedIds?: string[];
+  /** Gates 2: the server asks to acknowledge first (409 acknowledge_required): nothing was written; the page shows the warnings with Acknowledge and sends the same request again. */
+  warnings?: WarningView[];
 }
 export const SEND_CHANNEL = { email: "email_carson_mailbox", text: "sms_carson_phone" } as const;
 
@@ -524,11 +530,13 @@ export function sendBody(doc: SendDoc, channel: SendChannel, recipients: readonl
  * queued row is approved and handed over. Approve and handoff are steps of each row's own state and say, after a lost reply, that the page reloads to show where the send stands (A34c's sentence).
  * The message names who was handed and who was not, and says the next send goes only to the rest.
  */
-export async function runSend(f: Fetch, doc: SendDoc, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string): Promise<SendOutcome> {
+export async function runSend(f: Fetch, doc: SendDoc, channel: SendChannel, recipients: readonly SendRecipient[], key: string, linkExpiresOn: string, acknowledge: readonly string[] = []): Promise<SendOutcome> {
   const links: SendLink[] = [];
   const handedIds: string[] = [];
   const lost = t("The connection dropped, so the hand-over may or may not have moved. The page reloads to show where it stands.");
-  const made = await call(f, "POST", "/api/deliveries", sendBody(doc, channel, recipients, key, linkExpiresOn));
+  const body = sendBody(doc, channel, recipients, key, linkExpiresOn);
+  const made = await call(f, "POST", "/api/deliveries", acknowledge.length ? withAcknowledged(body, acknowledge) : body);
+  if (made.status === 409 && made.body?.error === "acknowledge_required" && Array.isArray(made.body.warnings)) return { done: false, msg: "", links, warnings: made.body.warnings as WarningView[] };
   if (made.status < 200 || made.status >= 300) {
     const r = refusal(made);
     return { done: false, msg: r.msg ?? "", links, reload: r.reload, ...(made.status === 0 ? { lost: true } : {}) };
@@ -572,12 +580,12 @@ export async function runSend(f: Fetch, doc: SendDoc, channel: SendChannel, reci
       continue;
     }
     if (status === "draft") {
-      const a = await call(f, "POST", `/api/deliveries/${encodeURIComponent(row.id)}/approve`, {});
+      const a = await call(f, "POST", `/api/deliveries/${encodeURIComponent(row.id)}/approve`, acknowledge.length ? { acknowledge } : {});
       if (a.status === 0 || a.body?.unreadable) return { done: false, msg: lost, links, reload: true, lost: true, handedIds };
       if (a.status < 200 || a.status >= 300) return { done: false, msg: compose([refusal(a).msg ?? ""], rest), links, reload: true, handedIds, ...(both(rest.length) ? { partial: true } : {}) };
       status = "queued";
     }
-    const h = await call(f, "POST", `/api/deliveries/${encodeURIComponent(row.id)}/handoff`, {});
+    const h = await call(f, "POST", `/api/deliveries/${encodeURIComponent(row.id)}/handoff`, acknowledge.length ? { acknowledge } : {});
     if (h.status === 0 || h.body?.unreadable) return { done: false, msg: lost, links, reload: true, lost: true, handedIds };
     if (h.status < 200 || h.status >= 300) return { done: false, msg: compose([refusal(h).msg ?? ""], rest), links, reload: true, handedIds, ...(both(rest.length) ? { partial: true } : {}) };
     if (h.body?.status === "suppressed") {

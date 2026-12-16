@@ -60,3 +60,41 @@ The agreement read (`GET /projects/:id/agreement`) returns `warnings` for those 
 ## Trigger twins (gates 3, migration 360)
 
 Some converted rules are also enforced by a database trigger. `warning_acknowledged(subject_table, subject_id, key)` (migration 360) is true when a `warning_ack` row of this company exists for that subject and key. The route records the press with `requireAcknowledged` before its write, in the same transaction, so a trigger that repeats the rule lets the write through when this returns true. The trigger reads only the key and the subject, not the fingerprint: the route asks again when the facts change. Carson, 2026-12-16: "Nothing for the owner should be blocked".
+
+## Payments and commission converted (gates 2 payments, migrations 352 to 354, 2026-12-16)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge" and "Nothing for the owner should be blocked". The deposit cap (MNY-7), the executed-agreement rule, the one-invoice-per-installment rule and the invoiced-schedule rule now warn with Acknowledge for the Owner. Every figure is what it was computed to be; an unknown amount stays unknown.
+
+| Key | Subject | Where it is asked | Values |
+|---|---|---|---|
+| `payment.schedule_not_executed` | the agreement | an installment schedule | `state` |
+| `payment.deposit_over_cap` | the agreement | a schedule's deposit, or a payment on the deposit, past the MNY-7 cap; a schedule so entered is stored with cap check `over_cap_acknowledged` | `installment`, `amountCents`, `capCents` (and `paidCents` for a payment) |
+| `payment.schedule_replaces_invoiced` | the agreement | a new schedule for the same contract after an invoice exists; the new schedule supersedes, issued invoices stay as issued | `scheduleNumber`, `invoiceId` |
+| `payment.record_not_executed` | the agreement | a payment recorded on an agreement that is not executed (a refund or reversal on a cancelled one never asked) | `state`, `kind`, `amountCents`, `paymentsSoFar` (payments recorded or in flight on the agreement, so each further one asks again) |
+| `payment.invoice_not_executed` | the agreement | an invoice | `state`, `installment` |
+| `payment.credit_memo_not_executed` | the invoice it corrects | a credit memo on an agreement that is not executed or cancelled | `state` |
+| `payment.second_invoice` | the agreement | a second invoice for an installment; the first stays | `installment`, `existingInvoiceId`, `invoicesSoFar` (so a third asks again) |
+| `payment.credit_exceeds_due` | the invoice | credits past the invoice's amount due, within the installments invoiced through it | the amounts in cents |
+| `payment_document.required_fields` | the agreement | an invoice, credit memo or receipt with the contractor's legal name or address, the customer's name or the property's address not set; the paper prints "not set" there, and a payment is recorded either way | `document`, `missing` |
+| `commission.approve_unknown_amount` | the commission line | approve a line whose amount is unknown; it stays unknown, never 0 | `reason` |
+| `commission.pay_out_unapproved` | the commission line | pay out a line never approved (the approval stays empty) | `amountCents` |
+| `commission.rates_start_day` | the company | a new pair of rates that starts on or before today, or before the pair before it | `startDay`, `today`, `latestStartDay` |
+
+Kept, with the reason: no schedule, nothing due, credits past the installments invoiced through the invoice (the ledger holds no credit beyond what was invoiced, so it could not be read), an agreement never executed (no accepted contract to schedule), "a credit memo corrects an invoice", an unknown contract total (set the total first), a day that already has a pair of rates (`start_day_taken`), paying out an unknown amount (nothing to pay), a text that would print an internal word or constant ID on a customer document (R8, the database backstop), and every stale-schedule, key-reuse, event-reuse and role check. The database repeats each converted rule in a trigger that lets the write through when the press is on record (`warning_acknowledged()`): migration 352 (schedule, cap, ledger), 353 (documents; the one-invoice-per-installment unique index becomes a plain index) and 354 (commission lines and rates).
+
+## Sending and the price book converted (gates 2, migration 355)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"; "I want that for the entire rooftec app as well. Nothing for the owner should be blocked"; "Keep the exceptions". Each rule below warns with Acknowledge for the Owner and no longer refuses.
+
+| Key | Subject | Where it is asked | Values |
+|---|---|---|---|
+| `delivery.superseded_version` | the version | queueing a quote, agreement, reminder, notice, change order, certificate or warranty; the pre-send check does not suppress it as superseded once acknowledged | `versionNumber` |
+| `delivery.another_version_accepted` | the version | queueing, reviewing a draft, handing off and sending in person (the database repeats the rule and reads the press) | `versionNumber` |
+| `delivery.money_document_not_executed` | the agreement | queueing, reviewing or handing off an invoice, receipt, payment reminder or credit memo; the press holds for the agreement's state when it was given (the database reads `agreementState`), so a press while it was approved asks again once it is voided or cancelled | `agreementState` |
+| `delivery.change_order_not_executed` | the agreement | queueing, reviewing or handing off a change order; held to the state as above | `agreementState` |
+| `delivery.draft_not_reviewed` | the delivery | handing off a draft nobody reviewed (a reminder, money document, change order, certificate or warranty): the Owner reviews and hands off in one step | `purpose` |
+| `pricebook.replace_active_product` | the product replaced (no job) | adding a product, or bringing a retired one back, on a recipe line that has an active product: it is deactivated (its prices stay on file) and the new one takes its place | `recipeLine`, `replacedName`, `replacedSku` |
+
+A send that has an agreement warning and a version warning asks them together: one 409 holds both, one press records both (`requireAcknowledgedAcross`). A version that goes out beside a newer or an accepted one stays approved: sending is never acceptance, and it is not issued over them. The same facts are asked once: one press on the version serves the queue, the review and the handoff.
+
+Kept as they are, with the reason: a draft version is not sent (`version_closed`: its document is made at approval, so the answer says "approve this version first"); a certificate or warranty on an agreement that is not executed, and the legal sending stops of legal 1; `message_too_long`, `unsendable_text`, `no_document`, `unsafe_recipient`, `no_link_expiry`, `contract_version_moved`, `document_moved`, not a change version, state and outcome checks, role checks, a duplicate SKU, no price to restore and a fingerprint that does not match.

@@ -4,13 +4,14 @@
 // its code and never read as a success. Money goes through the domain's exact parser: "42.50" is what the routes take, an empty field never posts 0 (decision 5).
 import { dollars, formatDollars } from "@rooftec/domain";
 
+import type { WarningView } from "../../lib/acknowledge";
 import type { BookMay } from "./data";
 import { t } from "./words";
 
 export type Fetch = typeof fetch;
 export type Done<T = unknown> =
   | { ok: true; body: T }
-  | { ok: false; status: number; code: string; message: string };
+  | { ok: false; status: number; code: string; message: string; warnings?: WarningView[] };
 
 /** Who is asking: the book's `may` (or a rate line's), and whether the Owner is viewing as another person. */
 export interface Gate {
@@ -43,7 +44,10 @@ async function send<T>(f: Fetch, method: string, path: string, json?: unknown, r
   } catch {
     body = { message: text };
   }
-  if (!res.ok) return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`) };
+  if (!res.ok) {
+    const warnings = res.status === 409 && body?.error === "acknowledge_required" && Array.isArray(body.warnings) ? (body.warnings as WarningView[]) : null;
+    return { ok: false, status: res.status, code: String(body?.error ?? body?.code ?? "error"), message: String(body?.message ?? `Request failed (${res.status}).`), ...(warnings ? { warnings } : {}) };
+  }
   return { ok: true, body: body as T };
 }
 
@@ -107,19 +111,21 @@ export function retireProduct(f: Fetch, g: Gate, a: { id: string; revision: numb
   if (!allowed(g, "edit")) return denied(g);
   return send(f, "PATCH", `/api/pricebook/products/${enc(a.id)}`, { active: false, revision: a.revision });
 }
-export function addProduct(f: Fetch, g: Gate, a: { recipeLine: string; packageUnit: string; name: string; sku: string; coverage: string; coverageSource: string; key: string }): Promise<Done> | Done {
+export function addProduct(f: Fetch, g: Gate, a: { recipeLine: string; packageUnit: string; name: string; sku: string; coverage: string; coverageSource: string; key: string; acknowledge?: readonly string[] }): Promise<Done> | Done {
   if (!allowed(g, "add")) return denied(g);
   return send(f, "POST", "/api/pricebook/products", {
     key: a.key, recipeLine: a.recipeLine, packageUnit: a.packageUnit, name: a.name.trim(),
     ...(a.sku.trim() ? { sku: a.sku.trim() } : {}),
     ...(a.coverage.trim() ? { coverage: a.coverage.trim(), coverageSource: a.coverageSource.trim() } : {}),
+    ...(a.acknowledge?.length ? { acknowledge: a.acknowledge } : {}),
   });
 }
-export function editProduct(f: Fetch, g: Gate, a: { id: string; revision: number; name: string; sku: string; active: boolean; coverage?: string; coverageSource?: string }): Promise<Done> | Done {
+export function editProduct(f: Fetch, g: Gate, a: { id: string; revision: number; name: string; sku: string; active: boolean; coverage?: string; coverageSource?: string; acknowledge?: readonly string[] }): Promise<Done> | Done {
   if (!allowed(g, "edit")) return denied(g);
   return send(f, "PATCH", `/api/pricebook/products/${enc(a.id)}`, {
     revision: a.revision, name: a.name.trim(), sku: a.sku.trim() ? a.sku.trim() : null, active: a.active,
     ...(a.coverage !== undefined ? { coverage: a.coverage.trim() ? a.coverage.trim() : null, coverageSource: (a.coverageSource ?? "").trim() ? a.coverageSource!.trim() : null } : {}),
+    ...(a.acknowledge?.length ? { acknowledge: a.acknowledge } : {}),
   });
 }
 

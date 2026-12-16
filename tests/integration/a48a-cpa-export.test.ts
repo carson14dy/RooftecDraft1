@@ -158,11 +158,10 @@ describe.skipIf(!hasDatabase)("A48a R4: CPA export", () => {
   }, 300_000);
   afterAll(async () => w?.close());
 
-  it("is refused to the Owner while the revenue switch is off, and to every role but Owner/Admin", async () => {
-    const off = await get(`?from=${day}&to=${day}`);
-    expect(off.status).toBe(403);
-    expect(await w.pool.query("select 1 from audit_event where after->>'report' = 'cpa-export'").then((r) => r.rowCount)).toBe(0);
-    expect((await w.request(w.ownerA, "POST", "/api/company/revenue-switch", { role: "owner_admin", on: true, confirmed: true })).status).toBe(200);
+  it("is given to the Owner without any switch (Carson, 2026-12-16: nothing for the Owner is blocked), and refused to every role but Owner/Admin", async () => {
+    const own = await get(`?from=${day}&to=${day}`);
+    expect(own.status).toBe(200);
+    expect(await w.pool.query("select 1 from audit_event where after->>'report' = 'cpa-export'").then((r) => r.rowCount)).toBeGreaterThan(0);
     for (const m of others) expect((await get(`?from=${day}&to=${day}`, m)).status, m.email).toBe(403);
     expect((await w.request(null, "GET", `${PATH}?from=${day}&to=${day}`)).status).toBe(401);
     expect((await get(`?from=${day}&to=${day}`)).status).toBe(200);

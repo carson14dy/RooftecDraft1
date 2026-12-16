@@ -64,7 +64,7 @@ Approved by Carson DeYoung on 2026-11-06 (drafted in session 1).
   - Merge and unmerge keep tenant boundaries and raw source IDs.
   - Values are in [constants.md](constants.md) DUP-1 and DUP-2.
 - **Accountability (A18/S13).**
-  - Every open Project has an accountable person, next action and due date.
+  - Every open Project has an accountable person, next action and due date. Gates 3, 2026-12-16 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): a missing one warns with Acknowledge; a new lead saved without them stores "No next action set (warning acknowledged)." and today as its due date.
   - Stage-1 action classes come with a restore and a reason, and call activity is logged.
 - **Lead source (N18-2, LP1).**
   - Required at create, from a fixed list plus "other".

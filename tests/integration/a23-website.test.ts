@@ -155,12 +155,12 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
     expect((await website(w.ownerA)).body.inquiries.count).toBe(before);
   });
 
-  it("the revenue line is absent with the switch off (the Owner included), and present as unknown with a reason when it is on for the Owner or the Project manager; never for the General contractor", async () => {
+  it("the revenue line is absent with the switch off, present as unknown with a reason for the Owner always (Carson, 2026-12-16) and for the Project manager once on; never for the General contractor", async () => {
     const keys = (b: unknown) => Object.keys(b as object).filter((k) => /^revenueTotal/i.test(k));
-    for (const m of [w.ownerA, pm, gc]) expect(keys((await website(m)).body), m.email).toEqual([]);
-    expect(JSON.stringify((await website(w.ownerA)).body)).not.toMatch(/revenue/i);
+    for (const m of [pm, gc]) expect(keys((await website(m)).body), m.email).toEqual([]);
+    expect(JSON.stringify((await website(pm)).body)).not.toMatch(/revenue/i);
+    expect((await website(w.ownerA)).body.revenueTotal).toBe("unknown");
 
-    expect((await setSwitch("owner_admin", true)).status).toBe(200);
     expect((await setSwitch("project_manager", true)).status).toBe(200);
     expect((await setSwitch("general_contractor", true)).status).toBe(200);
     for (const m of [w.ownerA, pm]) {
@@ -176,7 +176,7 @@ describe.skipIf(!hasDatabase)("A23: the Website tab", () => {
     expect(keys((await website(w.estimatorA)).body)).toEqual([]);
 
     expect((await setSwitch("owner_admin", false)).status).toBe(200);
-    expect(keys((await website(w.ownerA)).body)).toEqual([]);
+    expect((await website(w.ownerA)).body.revenueTotal).toBe("unknown"); // the Owner's row stays on
   });
 
   it("a visit row seeded as the table's owner shows its figures for the range; a missing figure stays unknown, never zero", async () => {

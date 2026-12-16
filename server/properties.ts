@@ -8,6 +8,8 @@ import { geocode, type GeocodeArea } from "./geocode";
 import { getArea } from "./areas";
 import { type Handler, idParam, oneOf, optionalText, revision, staleOrMissing, text } from "./http";
 import { isUuid } from "./db";
+import { NO_REASON_GIVEN } from "./measurements";
+import { requireAcknowledged } from "./warnings";
 
 /**
  * Properties (T6): the one shared Property record behind Map, Leads, Projects and Organizer (G1).
@@ -356,18 +358,29 @@ export function registerPropertyRoutes(api: express.Router, route: Route): void 
       throw new HttpError(400, "invalid", "Send exclusionReason together with excluded.");
     }
     if (!sets.length) throw new HttpError(400, "invalid", "Nothing to change.");
-    // A30: a reason sent with a pitch change or retraction is kept with the section and in the audit history; it is never required here
-    // (the old Measure screen sends none; the new screen's sheet asks for one). A change without one clears the earlier reason.
+    // A30: a reason sent with a pitch change or retraction is kept with the section and in the audit history. Changing or retracting a pitch
+    // already on file with no reason is a warning (Carson, 2026-12-16): Acknowledge stores NO_REASON_GIVEN. A change without a reason on a
+    // section with no pitch yet clears the earlier reason.
     if (at0("pitch") >= 0) {
       const reason = optionalText(b, "reason", 500);
       const cols = ["pitch", "pitch_low", "pitch_high", "pitch_high_inclusive", "pitch_label"];
-      const { rows: before } = await c.query<{ unchanged: boolean }>(
-        `select row(pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label) is not distinct from row(${cols.map((col, i) => `$${i + 1}::${sets[at0(col)]![2]}`).join(", ")}) as unchanged
+      const { rows: before } = await c.query<{ unchanged: boolean; had: boolean }>(
+        `select row(pitch, pitch_low, pitch_high, pitch_high_inclusive, pitch_label) is not distinct from row(${cols.map((col, i) => `$${i + 1}::${sets[at0(col)]![2]}`).join(", ")}) as unchanged,
+                (pitch is not null or pitch_low is not null) as had
            from roof_section where id = $${cols.length + 1}`,
         [...cols.map((col) => sets[at0(col)]![1]), id],
       );
       if (before[0] && !before[0].unchanged) {
-        sets.push(["pitch_reason", reason ?? null, "text"]);
+        const retract = sets[at0("pitch")]![1] === null && sets[at0("pitch_low")]![1] === null;
+        if (before[0].had && !reason) {
+          const now = retract ? "retract" : sets[at0("pitch")]![1] !== null ? String(sets[at0("pitch")]![1]) : `${String(sets[at0("pitch_low")]![1])} to ${String(sets[at0("pitch_high")]![1])}`;
+          await requireAcknowledged(c, { table: "roof_section", id, projectId: null }, [{
+            key: "measurement.pitch_without_reason",
+            text: `${retract ? "A pitch retraction" : "A pitch correction"} is normally given a reason, and none was given. It is recorded as: ${NO_REASON_GIVEN}`,
+            values: { pitch: now, revision: rev },
+          }], b);
+        }
+        sets.push(["pitch_reason", reason ?? (before[0].had ? NO_REASON_GIVEN : null), "text"]);
       }
     }
     const assignments = sets.map(([col, , cast], i) => `${col} = $${i + 1}${cast ? `::${cast}` : ""}`);

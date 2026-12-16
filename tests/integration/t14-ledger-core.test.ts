@@ -68,7 +68,7 @@ describe.skipIf(!hasDatabase)("T14 stage 3: payment-ledger library", () => {
     expect(schedule.depositRule).toEqual({ cap: "off" });
   });
 
-  it("3. cap on: a deposit over the lesser of the percent and the dollar cap is 409 deposit_over_cap; at the cap it passes", async () => {
+  it("3. cap on: a deposit over the lesser of the percent and the dollar cap warns (payment.deposit_over_cap, gates 2); at the cap it passes", async () => {
     const ea = await executedAgreement(w);
     const T = ea.totalCents;
     const byPercent = (2n * T * 100000n + 1000000n) / 2000000n; // mulDivHalfUp(T, 10%, 100%)
@@ -76,7 +76,7 @@ describe.skipIf(!hasDatabase)("T14 stage 3: payment-ledger library", () => {
     const settings = syntheticPayments("t14core", { depositRule: SYNTHETIC_CAP_ON });
     const progress = (T - cap) / 2n;
     const over = { deposit: cap + 1n, progress, final: T - cap - 1n - progress };
-    expect(await refused(create(ea, over, settings))).toBe("409:deposit_over_cap");
+    expect(await refused(create(ea, over, settings))).toBe("409:acknowledge_required");
     const { schedule } = await create(ea, { deposit: cap, progress, final: T - cap - progress }, settings);
     expect(schedule.capCheck).toBe("passed");
     expect(schedule.depositRule).toEqual({ cap: "on", percent: "100000", maxCents: "100000" });
@@ -112,7 +112,7 @@ describe.skipIf(!hasDatabase)("T14 stage 3: payment-ledger library", () => {
     expect((await asMember(w, w.ownerA, (c) => currentSchedule(c, ea.agreementId)))?.id).toBe(second.schedule.id);
   });
 
-  it("7. an agreement that is not executed is 409 not_executed", async () => {
+  it("7. an agreement that is not executed has no contract to schedule: 409 not_executed, saying to execute it first (gates 2: a cancelled agreement warns instead)", async () => {
     const r = await readyToExecute(w);
     const T = BigInt((await w.pool.query("select total_cents::text as t from estimate_version where id = $1", [r.versionId])).rows[0].t);
     const ea = { agreementId: r.agreement.id } as ExecutedAgreement;

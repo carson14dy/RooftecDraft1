@@ -639,3 +639,35 @@ test("the Owner reverses the settled deposit from its ledger row, and the server
     await ctx.close();
   }
 });
+
+test("a credit memo past what is due warns on the page; Acknowledge sends the same request again and the credit memo is written (gates 2)", async ({ browser }) => {
+  const { ctx, page } = await signedIn(browser, owner, 19);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const memos = async () => ((await call("GET", `/api/projects/${projectId}/payments`)).body.documents as Array<{ kind: string }>).filter((d) => d.kind === "credit_memo").length;
+    const before = await memos();
+    await page.goto(`/projects/${projectId}/payments`);
+    await page.getByRole("button", { name: "Credit memo on the progress invoice" }).click();
+    // Past the invoice's amount due: the server answers with a warning, the sheet closes, nothing is written.
+    // The progress invoice asked for a third of the contract (the deposit was paid before it); a credit a dollar above that passes the amount due and not the installments invoiced.
+    const contract = BigInt(((await call("GET", `/api/projects/${projectId}/payments`)).body.summary.contract as string).replace(".", ""));
+    const over = contract / 3n + 100n;
+    await page.locator("#pg-f-amt").fill(`${over / 100n}.${String(over % 100n).padStart(2, "0")}`);
+    await page.locator("#pg-f-why").fill("Synthetic credit past what is due");
+    await page.getByRole("button", { name: "Create credit memo" }).click();
+    const warning = page.locator("[data-warning='payment.credit_exceeds_due']");
+    await expect(warning).toContainText("Credits would pass");
+    await expect(page.locator("#pg-66")).toHaveCount(0);
+    expect(await memos()).toBe(before);
+    // Acknowledge: the same request goes again with the fingerprint, and the credit memo is made.
+    await warning.getByRole("button", { name: "Acknowledge" }).click();
+    await expect.poll(memos).toBe(before + 1);
+    await expect(page.locator("[data-warning='payment.credit_exceeds_due']")).toHaveCount(0);
+    const history = (await call("GET", `/api/projects/${projectId}/history`)).body.history as Array<{ record: string }>;
+    expect(history.some((h) => h.record.startsWith("Warning acknowledged"))).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});

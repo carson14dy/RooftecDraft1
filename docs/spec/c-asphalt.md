@@ -152,7 +152,7 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
 - **Menards handoff without an API (CG7).** The order exports as a PDF and CSV pick list. The receipt photo and typed totals close it.
 - **Cost tracking.**
   - Estimated vs actual cost per line, with scope-linked variance (A16).
-  - Rescheduling moves the delivery with the crew date and needs a reason (A14/P16).
+  - Rescheduling moves the delivery with the crew date and needs a reason (A14/P16). Gates 3, 2026-12-16 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): a move or cancel with no reason warns with Acknowledge and is stored with no reason.
 
 ## Readiness, change orders and closeout (T15)
 
@@ -177,7 +177,7 @@ Stage C is the manual-evidence core for full asphalt-shingle replacement (Dec. 2
 - **Closeout (Dec. 18, A21).**
   - The required stage photos ([photo-contract.md](photo-contract.md)) and a final checklist.
   - Physical completion, paperwork and paid balance tracked separately (N18-12).
-  - Punch items, a certificate of completion, and a warranty document with the labor-warranty years.
+  - Punch items, a certificate of completion, and a warranty document with the labor-warranty years. Gates 3, 2026-12-16 (Carson, 2026-12-16: "Nothing for the owner should be blocked"): physical completion with an open punch item or a stage with no photo, a callback before completion, and a readiness sign-off with a not-ready line of materials, crew, work order, schedule or site each warn with Acknowledge and go through; the agreement, payment, permit and crew-document lines, the completion day and the certificate and warranty facts are unchanged.
   - The Owens Corning evidence pack: shift-code photo, color, squares, receipt.
   - A callback is a linked service Project whose cost posts to the original job.
   - A manufacturer registration line (N18-13).

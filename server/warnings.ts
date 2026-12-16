@@ -61,6 +61,15 @@ export async function acknowledgedOn(c: pg.PoolClient, subject: Pick<Subject, "t
   return rows.map((r) => ({ key: r.key, text: r.text, values: r.values, fingerprint: r.fingerprint, acknowledged: { by: r.name ?? "not recorded", at: r.at.toISOString() } }));
 }
 
+/** The fingerprints a request names in `body.acknowledge` (absent is none); anything but a list of strings is a 400. */
+function askedFingerprints(body: unknown): Set<string> {
+  const named = (body as { acknowledge?: unknown } | null | undefined)?.acknowledge;
+  if (named !== undefined && (!Array.isArray(named) || named.some((x) => typeof x !== "string"))) {
+    throw new HttpError(400, "invalid", "acknowledge is a list of warning fingerprints.");
+  }
+  return new Set<string>((named as string[] | undefined) ?? []);
+}
+
 /**
  * Records the acknowledgements a request names (`body.acknowledge`, fingerprints; absent is none) for the warnings that are pending, in the caller's
  * transaction. Then, if any warning is still not acknowledged, throws 409 acknowledge_required (message: the first pending text; `warnings`: every
@@ -68,11 +77,7 @@ export async function acknowledgedOn(c: pg.PoolClient, subject: Pick<Subject, "t
  * ignored: the screen was stale, and the warning whose facts changed asks again. Returns every warning, all acknowledged, for the route to echo.
  */
 export async function requireAcknowledged(c: pg.PoolClient, subject: Subject, warnings: readonly Warning[], body: unknown): Promise<WarningView[]> {
-  const named = (body as { acknowledge?: unknown } | null | undefined)?.acknowledge;
-  if (named !== undefined && (!Array.isArray(named) || named.some((x) => typeof x !== "string"))) {
-    throw new HttpError(400, "invalid", "acknowledge is a list of warning fingerprints.");
-  }
-  const asked = new Set<string>((named as string[] | undefined) ?? []);
+  const asked = askedFingerprints(body);
   const states = await warningStates(c, subject, warnings);
   const pending = states.filter((s) => !s.acknowledged);
   const open = pending.filter((s) => !asked.has(s.fingerprint));
@@ -86,4 +91,25 @@ export async function requireAcknowledged(c: pg.PoolClient, subject: Subject, wa
     );
   }
   return pending.length ? warningStates(c, subject, warnings) : states;
+}
+
+/**
+ * One press for warnings on several subjects (an agreement and a version, say): when any warning of any group is still pending, throws ONE 409
+ * acknowledge_required whose `warnings` hold every warning of every group (message: the first pending text), so the person presses Acknowledge once and
+ * the same request goes again with all the fingerprints. When every pending one is named, each group is recorded on its own subject. Returns all warnings.
+ */
+export async function requireAcknowledgedAcross(
+  c: pg.PoolClient,
+  groups: ReadonlyArray<{ subject: Subject; warnings: readonly Warning[] }>,
+  body: unknown,
+): Promise<WarningView[]> {
+  const asked = askedFingerprints(body);
+  const live = groups.filter((g) => g.warnings.length > 0);
+  const all: WarningView[] = [];
+  for (const g of live) all.push(...(await warningStates(c, g.subject, g.warnings)));
+  const open = all.filter((s) => !s.acknowledged && !asked.has(s.fingerprint));
+  if (open.length) throw new HttpError(409, "acknowledge_required", open[0]!.text, { warnings: all });
+  const done: WarningView[] = [];
+  for (const g of live) done.push(...(await requireAcknowledged(c, g.subject, g.warnings, body)));
+  return done;
 }

@@ -758,6 +758,21 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - **Done in PR A:** twelve sample projects (lots 1 to 6 up to quoted), the customer and household, wants and needs and the insurance claim as job files in the project export, the SAMPLE price book made by Add, and a versioned closing note (a sample from the first Sample Court Add answers "Remove the old sample job first, then Add.").
     - **Unfielded for Carson (the app has no field; the data is in the job files):** household members as people on a job; contact time and manner beyond per-channel consent; shingle line and colour; gutters, ridge vent and upgrades as choices; budget range; timeline and deadlines; an insurance claim record (insurer, claim number, adjuster, deductible); concerns, access and parking; a roof-inspection report PDF (the app's report prints the permit's inspections).
     - **PR B plan (after #319 merges):** signing to closeout, after a production-path walk of one lot to closed-out on a Missoula company with real constants and no seams; set the reachable stages from that walk; list per lot the warnings Add acknowledges, as dated choices. Lots 9, 10 and 12 are held today at `required_fields` (the company's own legal details, which Add never writes); lot 7 stays the walkable main job and another lot carries the closed-out example.
+22. **Sample Court past signing, PR B (2026-12-16).** Carson, 2026-12-16: build with the recommended option; he may change it later. Change note: [2026-12-16-sample2-court-closeout](../changes/2026-12-16-sample2-court-closeout.md).
+    - **Done:**
+      - Lot 9 is signed with a deposit (practice signature).
+      - Lot 10 is in production, with a decking change order.
+      - Lot 12 is closed out, with its warranty and certificate.
+      - The phase photos (before, during, after) are on each lot's job.
+      - The SAMPLE line is on the inspection report, pick list, work order and job record.
+      - Lot 7 is unchanged.
+    - **Waits on Carson's own values, which Add never writes:**
+      - The company's legal name, address and phone (S49). Without them, lots 9, 10 and 12 hold at the agreement.
+      - The labor warranty years. Without them, lot 12 holds at the warranty.
+      - Once set in Settings, the next Add carries the held lots on.
+    - **Held on every signed lot:** material purchase, receipts and the readiness sign-off (`order_hold`: the open cancellation window, and Montana's mail days, which are not set).
+    - **Lot 12's final inspection** is a made-up "passed" with the note "Sample: made up. No City record." This reverses item 21's "no City result is invented" for the closed-out lot only.
+    - **Open for Carson and sample 7:** the project export carries no generated paper. The contract, notice, execution record, invoice, receipt, change order, certificate and warranty are only rows in its CSVs. The zip for a local app needs them added to the export, or the zip built from their PDF routes.
 
 ## Legal 1: legal stops warn with Acknowledge (2026-12-16)
 

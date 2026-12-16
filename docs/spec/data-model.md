@@ -374,6 +374,7 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
 ### Sample buildings (sample 2b, migration 311, 2026-12-16)
 
 - Migration 311 (2026-12-16, sample 2b): `building_index.sample` (tagged at insert, fixed after; `source` allows `sample`). A property on a sample building, and a project on a sample property, are sample by inheritance. `sample_purge()` seeds every public table with a `sample` boolean column, read from the catalog, company-scoped where the table has `company_id`, otherwise installation-wide. The buildings importer never updates or gone-marks a sample row.
+- Migration 314 (2026-12-16, sample 2f): `sample_purge()` builds its per-table deleted-row counts from one-table objects, so a sample that reaches more than 50 tables (a closed-out job) purges. Before, a single `jsonb_build_object` call passed more than 100 arguments. Its refusals, rights and result are as before.
 
 ## Open items
 

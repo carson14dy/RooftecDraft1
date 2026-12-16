@@ -79,6 +79,12 @@ export async function projectIsSample(c: pg.PoolClient, projectId: string): Prom
   return rows[0]?.sample === true;
 }
 
+/** Whether the material order's project is a sample job. */
+export async function orderIsSample(c: pg.PoolClient, orderId: string): Promise<boolean> {
+  const { rows } = await c.query<{ sample: boolean }>("select p.sample from material_order o join project p on p.company_id = o.company_id and p.id = o.project_id where o.id = $1", [orderId]);
+  return rows[0]?.sample === true;
+}
+
 /** Whether the quote version's project is a sample job. */
 export async function versionIsSample(c: pg.PoolClient, versionId: string): Promise<boolean> {
   const { rows } = await c.query<{ sample: boolean }>("select p.sample from estimate_version v join project p on p.company_id = v.company_id and p.id = v.project_id where v.id = $1", [versionId]);

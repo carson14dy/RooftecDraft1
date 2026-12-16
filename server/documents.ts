@@ -17,6 +17,7 @@ import { headPermit } from "./production";
 import { pickListOfOrder } from "./materials";
 import { pdfLines, textPdf } from "./pdf";
 import { renderPickListPdf } from "./pick-list";
+import { SAMPLE_PRICES_NOTE, projectIsSample } from "./sample-prices";
 import { sha256Hex } from "./quote-pdf";
 import { workOrderLines } from "./work-order-lines";
 
@@ -234,7 +235,8 @@ async function inspectionReportBytes(c: pg.PoolClient, projectId: string): Promi
   if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
   const permit = await headPermit(c, projectId);
   if (!permit) throw new HttpError(404, "not_found", "No permit record on this job.");
-  return Buffer.from(renderInspectionReportPdf({ jobNumber: formatJobNumber(rows[0].job_number), permitNumber: permit.permit_number, authority: permit.authority, inspections: permit.inspections }));
+  const sampleNote = (await projectIsSample(c, projectId)) ? SAMPLE_PRICES_NOTE : undefined;
+  return Buffer.from(renderInspectionReportPdf({ jobNumber: formatJobNumber(rows[0].job_number), permitNumber: permit.permit_number, authority: permit.authority, inspections: permit.inspections }, sampleNote));
 }
 
 // ---------- the one-document viewer (A32 Document screen) ----------
@@ -302,10 +304,10 @@ async function fileOf(c: pg.PoolClient, r: StoredRow): Promise<FileOut> {
     case "work_order": {
       const { rows } = await c.query<{ content_json: string }>("select content_json from work_order_version where id = $1", [r.id]);
       if (!rows[0]) throw new HttpError(404, "not_found", "Not found.");
-      return pdf(Buffer.from(textPdf("Work Order", workOrderLines(decodeWorkOrder(rows[0].content_json)))), false);
+      return pdf(Buffer.from(textPdf("Work Order", workOrderLines(decodeWorkOrder(rows[0].content_json)), (await projectIsSample(c, r.project_id)) ? { sampleNote: SAMPLE_PRICES_NOTE } : {})), false);
     }
     case "pick_list":
-      return pdf(Buffer.from(renderPickListPdf(await pickListOfOrder(c, r.id))), false);
+      return pdf(Buffer.from(renderPickListPdf(await pickListOfOrder(c, r.id), (await projectIsSample(c, r.project_id)) ? SAMPLE_PRICES_NOTE : undefined)), false);
     case "inspection_report":
       return pdf(await inspectionReportBytes(c, r.project_id), false);
     default:

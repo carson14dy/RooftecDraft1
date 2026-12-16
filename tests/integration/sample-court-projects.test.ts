@@ -105,7 +105,9 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     expect((await q("select count(*)::int as n from project where sample and company_id = $1", [w.companyA]))[0].n).toBe(12);
     expect((await q("select count(*)::int as n from project where sample and company_id = $1 and job_number >= 90001", [w.companyA]))[0].n).toBe(12);
     expect(MARKER_TITLE).not.toBe(LEGACY_MARKER_TITLE);
-    expect((await api("GET", "/api/sample-job")).body.lots.every((l: { complete: boolean }) => l.complete)).toBe(true);
+    // This company has no legal details (Add never writes them): lots 9, 10 and 12 hold at the agreement (required_fields, a hold the Owner can lift), so they have no
+    // closing marker yet and the next Add picks them up. Docs/briefs/sample2-court-closeout.md; the closed-out walk is in sample-court-closeout.test.ts.
+    expect(((await api("GET", "/api/sample-job")).body.lots as Array<{ lot: number; complete: boolean }>).filter((l) => !l.complete).map((l) => l.lot)).toEqual([9, 10, 12]);
   }, 300_000);
 
   it("lot 1 is a new lead and lot 2 has its inspection booked, neither with photos or measurements", async () => {
@@ -126,7 +128,7 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     expect((await q("select count(*)::int as n from inspection_answer where project_id = $1", [p.id]))[0].n).toBe(6);
     expect((await q("select kind, note from inspection_finding where project_id = $1", [p.id]))).toEqual([{ kind: "pre_existing_damage", note: expect.stringMatching(/^Sample: hail damage on the charcoal shingles/) }]);
     expect((await q("select count(*)::int as n from inspection_photo where project_id = $1 and finding_id is not null", [p.id]))[0].n).toBe(2);
-    expect((await q("select count(*)::int as n from photo where project_id = $1 and state = 'synced'", [p.id]))[0].n).toBe(9);
+    expect((await q("select count(*)::int as n from photo where project_id = $1 and state = 'synced'", [p.id]))[0].n).toBe(30);
     expect((await q("select count(*)::int as n from measurement where project_id = $1", [p.id]))[0].n).toBe(0);
     // The app's inspection report prints the permit's inspection entries: the entry is only scheduled, so no City result is invented.
     const pdf = await w.fetchBytes(owner(), `/api/projects/${p.id}/inspection-report.pdf`);
@@ -152,7 +154,7 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     expect((await q("select count(*)::int as n from studio_import where project_id = $1", [p.id]))[0].n).toBe(1);
     expect((await q("select count(*)::int as n from estimate_version where project_id = $1", [p.id]))[0].n).toBe(0);
     expect((await q("select stories from roof_section where structure_id in (select id from structure where property_id = (select property_id from project where id = $1))", [p.id]))[0].stories).toBe(1);
-    expect((await q("select count(*)::int as n from photo where project_id = $1 and state = 'synced'", [p.id]))[0].n).toBe(9);
+    expect((await q("select count(*)::int as n from photo where project_id = $1 and state = 'synced'", [p.id]))[0].n).toBe(33);
     // Lot 3 is a two-story home: the section carries the manifest's stories (the other lots keep one).
     expect((await q("select stories from roof_section where structure_id in (select id from structure where property_id = (select property_id from project where id = $1))", [(await lotProject(3)).id]))).toEqual([]);
   });
@@ -291,7 +293,7 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     await w.pool.query("delete from tool_note where project_id = $1 and title = $2", [p.id, MARKER_TITLE]);
     const read = (await api("GET", "/api/sample-job")).body;
     expect(read.legacy).toBe(false);
-    expect(read.lots.filter((l: { complete: boolean }) => !l.complete).map((l: { lot: number }) => l.lot)).toEqual([8]);
+    expect(read.lots.filter((l: { complete: boolean }) => !l.complete).map((l: { lot: number }) => l.lot)).toEqual([8, 9, 10, 12]);
     const photos = (await q("select count(*)::int as n from photo where project_id = $1", [p.id]))[0].n;
     const versions = (await q("select count(*)::int as n from estimate_version where project_id = $1", [p.id]))[0].n;
     const again = await api("POST", "/api/sample-job");
@@ -302,7 +304,7 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     expect((await q("select count(*)::int as n from photo where project_id = $1", [p.id]))[0].n).toBe(photos);
     expect((await q("select count(*)::int as n from estimate_version where project_id = $1", [p.id]))[0].n).toBe(versions);
     expect((await q("select count(*)::int as n from job_document where project_id = $1", [p.id]))[0].n).toBe(2);
-    expect((await api("GET", "/api/sample-job")).body.lots.every((l: { complete: boolean }) => l.complete)).toBe(true);
+    expect(((await api("GET", "/api/sample-job")).body.lots as Array<{ lot: number; complete: boolean }>).filter((l) => !l.complete).map((l) => l.lot)).toEqual([9, 10, 12]);
   });
 
   it("Add resumes lots 3, 5 and 6 too: closing notes out, a second Add redoes only those lots, with no failed or key_reused step and no doubled link, version or file", async () => {
@@ -374,7 +376,7 @@ describe.skipIf(!hasDatabase)("sample 2e: the twelve Sample Court projects", () 
     expect((await api("GET", "/api/sample-job")).body).toMatchObject({ present: false, legacy: false });
     const added = await api("POST", "/api/sample-job");
     expect(added.status, JSON.stringify(added.body).slice(0, 500)).toBe(201);
-    expect((await q("select count(*)::int as n from tool_note where title = $1", [MARKER_TITLE]))[0].n).toBe(12);
+    expect((await q("select count(*)::int as n from tool_note where title = $1", [MARKER_TITLE]))[0].n).toBe(9);
     expect((await q("select count(*)::int as n from tool_note where title = $1", [LEGACY_MARKER_TITLE]))[0].n).toBe(0);
     expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
     expect(differing(baselineSnapshot, await snapshot())).toEqual([]);

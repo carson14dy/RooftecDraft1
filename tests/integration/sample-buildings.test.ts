@@ -466,5 +466,6 @@ describe.skipIf(!hasDatabase)("311: sample buildings of two companies", () => {
     expect(await mine(w.companyB)).toEqual({ buildings: 0, storms: 0 });
     expect(await anySample()).toBe(none);
     expect((await status(w.ownerB)).present).toBe(false);
-  });
+    // Two full Adds of twelve lots (with the phase photos, sample 2f) and two Removes: past the 30 s default on a slow runner.
+  }, 180_000);
 });

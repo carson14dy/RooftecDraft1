@@ -13,6 +13,7 @@ fixtures/*
 fixtures/sample-missoula/*
 !fixtures/sample-missoula/house/
 !fixtures/sample-missoula/culdesac/
+!fixtures/sample-missoula/culdesac-phases/
 tests
 infra
 deploy

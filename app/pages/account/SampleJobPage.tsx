@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate } from "react-router";
 
 import { useViewer } from "../../lib/viewer";
-import { alreadyNote, lotHeading, sampleFailure, sampleLots, sampleView, SJ, stepLine, type SampleLot, type SampleStep, type SampleView } from "../../paper/sample-job-live";
+import { alreadyNote, lotHeading, resumeNote, sampleFailure, sampleLots, sampleView, SJ, stepLine, type SampleLot, type SampleStep, type SampleView } from "../../paper/sample-job-live";
 import { call } from "../../paper/two-factor-live";
 
 export function SampleJobPage() {
@@ -94,6 +94,7 @@ export function SampleJobPage() {
       {lots.length > 0 ? (
         <div>
           <h2 style={{ fontSize: 16, margin: "0 0 4px" }}>{SJ.lotsTitle}</h2>
+          {resumeNote(lots) ? <p data-testid="sample-resume" style={{ margin: "0 0 4px" }}>{resumeNote(lots)}</p> : null}
           <ul data-testid="sample-lots" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 8 }}>
             {lots.map((l) => (
               <li key={l.lot} data-testid={`sample-lot-${l.lot}`}>

@@ -81,3 +81,53 @@ export async function culdesacRigPhoto(file: string): Promise<Buffer | null> {
   if (!m) throw new Error("the sample rig photo was not inlined as base64");
   return Buffer.from(m[1]!, "base64");
 }
+
+// ---------- the phase photos (fixtures/sample-missoula/culdesac-phases, sample 6): each home through a roof replacement ----------
+// Bundled the same way as the cul-de-sac above (.dockerignore lets in fixtures/sample-missoula/culdesac-phases/). Both globs are lazy: a lot's manifest and a photo's
+// bytes load only while Add runs, never at server start. Nothing in app/ imports this module.
+const phaseManifestFiles = import.meta.glob("../fixtures/sample-missoula/culdesac-phases/lot-*/manifest.json", { query: "?raw", import: "default" }) as Record<string, () => Promise<string>>;
+const phasePhotoFiles = import.meta.glob("../fixtures/sample-missoula/culdesac-phases/lot-*/*/*.jpg", { query: "?inline", import: "default" }) as Record<string, () => Promise<string>>;
+
+export type PhotoPhase = "before" | "during" | "after";
+/** One phase photo as the lot's manifest lists it; `stage` is the app's upload stage (checked by the caller against UPLOAD_STAGES). */
+export interface PhasePhoto {
+  phase: PhotoPhase;
+  shot: string;
+  stage: string;
+  /** Path inside the lot's folder, e.g. before/side-front.jpg. */
+  file: string;
+  captureDay: number | null;
+}
+export interface PhaseLot {
+  beforeColour: string;
+  afterColour: string;
+  photos: PhasePhoto[];
+}
+
+/** A lot's phase manifest, read now. Null when the build does not carry it or it is not readable (nothing is guessed: the caller holds the step). */
+export async function culdesacPhases(lot: number): Promise<PhaseLot | null> {
+  const entry = Object.entries(phaseManifestFiles).find(([key]) => lotOf(key) === lot);
+  if (!entry) return null;
+  try {
+    const parsed = JSON.parse(await entry[1]()) as { beforeColour?: unknown; afterColour?: unknown; photos?: Array<Record<string, unknown>> };
+    const photos = (Array.isArray(parsed.photos) ? parsed.photos : []).map((p) => ({
+      phase: String(p.phase ?? "") as PhotoPhase,
+      shot: String(p.shot ?? ""),
+      stage: String(p.stage ?? ""),
+      file: String(p.file ?? ""),
+      captureDay: typeof p.captureDay === "number" ? p.captureDay : null,
+    }));
+    return { beforeColour: String(parsed.beforeColour ?? ""), afterColour: String(parsed.afterColour ?? ""), photos };
+  } catch {
+    return null;
+  }
+}
+
+/** A phase photo's bytes by lot and manifest path: loaded now, decoded from the inlined base64. Null when the build does not carry the file. */
+export async function culdesacPhasePhoto(lot: number, file: string): Promise<Buffer | null> {
+  const entry = Object.entries(phasePhotoFiles).find(([key]) => lotOf(key) === lot && key.endsWith(`/${file}`));
+  if (!entry) return null;
+  const m = /^data:[^,]*;base64,(.*)$/s.exec(await entry[1]());
+  if (!m) throw new Error("the sample phase photo was not inlined as base64");
+  return Buffer.from(m[1]!, "base64");
+}

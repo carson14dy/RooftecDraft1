@@ -27,12 +27,12 @@ function quantityText(l: PickListLine): string {
   return ids.length > 0 ? `unknown (${ids.join(", ")})` : "unknown";
 }
 
-export function renderPickListPdf(p: PickList): Uint8Array {
+export function renderPickListPdf(p: PickList, sampleNote?: string): Uint8Array {
   const content = [
     { text: "Pick list", size: 16, bold: true },
     { text: p.number, gap: 6 },
     ...p.lines.map((l, i) => ({ text: `${l.label} - ${l.sku ?? "no SKU"} - ${quantityText(l)}`, ...(i === 0 ? { gap: 10 } : {}) })),
     ...(p.warnings.length > 0 ? [{ text: "Warnings", bold: true, gap: 12 }, ...p.warnings.map((w) => ({ text: w.message }))] : []),
   ];
-  return textPdf("Pick list", content, { footer: (page, pages) => `Pick list - page ${page} of ${pages}` });
+  return textPdf("Pick list", content, { footer: (page, pages) => `Pick list - page ${page} of ${pages}`, ...(sampleNote === undefined ? {} : { sampleNote }) });
 }

@@ -761,6 +761,14 @@ async function load(client: pg.PoolClient, dir: string, manifest: Manifest, unpa
     added += added0 + added1;
     if (added0) summary.rows.auth_user = added0;
     if (added1) summary.rows.membership = added1;
+    // A renumbered table (audit_event among them) takes its new numbers from its identity sequence. A number stored past the sequence (an insert that
+    // overrode it, as an earlier load or a hand fix can) would collide with one the sequence hands out: move each sequence past the table's highest
+    // number first. Numbers are only ever skipped, never reused.
+    for (const t of [...plan.tables.keys()].filter((x) => plan.renumber.has(x) || x === "audit_event").sort()) {
+      for (const col of catalog.get(t)!.filter((c) => c.identity)) {
+        await client.query(`select setval(s, greatest(coalesce((select max(${q(col.name)}) from ${q(t)}), 0), nextval(s))) from (select pg_get_serial_sequence($1, $2) as s) x where s is not null`, [`public.${t}`, col.name]);
+      }
+    }
     for (const t of [...plan.tables.keys()].sort()) {
       const rows = plan.tables.get(t)!;
       const global = !catalog.get(t)!.some((x) => x.name === "company_id");

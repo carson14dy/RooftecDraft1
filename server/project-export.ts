@@ -17,6 +17,7 @@ import { getProjectRef } from "./measurements";
 import { textPdf, type PdfLine } from "./pdf";
 import { GRANDCHILD_TABLES, GRANDCHILDREN, historyOf, type HistoryRow, PRIVATE_TABLES } from "./project-history";
 import { overviewOf } from "./project-overview";
+import { SAMPLE_PRICES_NOTE, projectIsSample } from "./sample-prices";
 import type { ResolvedRulesPack } from "./rules-pack";
 
 /**
@@ -107,7 +108,7 @@ export function registerProjectExportRoutes(api: express.Router, deps: Deps): vo
           bytes: strToU8(csvOf(["at", "who", "whoId", "record", "action", "kind"], history as unknown as Record<string, unknown>[])),
           rows: history.length,
         });
-        files.unshift({ path: "job-record.pdf", bytes: recordPdf(ref, overview, history) });
+        files.unshift({ path: "job-record.pdf", bytes: recordPdf(ref, overview, history, (await projectIsSample(c, projectId)) ? SAMPLE_PRICES_NOTE : undefined) });
 
         const blobsOut: Blob[] = [];
         for (const p of (await c.query<{ id: string; stage: string; mime: string; blob_key: string; size_bytes: string; sha256: string }>(
@@ -146,7 +147,7 @@ export function registerProjectExportRoutes(api: express.Router, deps: Deps): vo
   });
 }
 
-function recordPdf(ref: { address_line: string | null; city: string | null }, o: Awaited<ReturnType<typeof overviewOf>>, history: HistoryRow[]): Uint8Array {
+function recordPdf(ref: { address_line: string | null; city: string | null }, o: Awaited<ReturnType<typeof overviewOf>>, history: HistoryRow[], sampleNote?: string): Uint8Array {
   const L: PdfLine[] = [];
   const h = (text: string) => L.push({ text, size: 13, bold: true, gap: 12 });
   const t = (text: string) => L.push({ text, size: 10 });
@@ -168,7 +169,7 @@ function recordPdf(ref: { address_line: string | null; city: string | null }, o:
   h("History, newest first");
   if (!history.length) t("Nothing recorded.");
   for (const r of history) t(`${r.at}  ${r.who}  ${r.record} ${r.action}`);
-  return textPdf("Rooftec job record", L);
+  return textPdf("Rooftec job record", L, sampleNote === undefined ? {} : { sampleNote });
 }
 
 async function writeZip(plan: { exportId: string; files: Array<{ path: string; bytes: Uint8Array; rows?: number }>; blobs: Blob[]; tables: string[]; createdAt: Date }, store: BlobStore, out: Writable): Promise<void> {

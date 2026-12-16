@@ -141,7 +141,9 @@ export function readinessFacts(i: ReadinessInput): readonly ReadinessFact[] {
 
   // permits_holds
   const permits = ((): ReadinessFact => {
-    if (!i.hold.allows) return fact("permits_holds", "not_ready", "order_hold", src("agreement", i.hold.agreementId, "system", i.hold.at));
+    // With no agreement there is no record behind the hold (the server sends an empty id and the epoch), so the line says "No record yet" and
+    // never "Recorded on Dec 31, 1969" (sample 5 walk, 2026-12-16).
+    if (!i.hold.allows) return fact("permits_holds", "not_ready", "order_hold", i.hold.agreementId ? src("agreement", i.hold.agreementId, "system", i.hold.at) : null);
     const p = i.permit;
     if (p === null) return fact("permits_holds", "not_ready", "permit_missing", null);
     const s = row("permit", p);

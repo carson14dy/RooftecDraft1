@@ -254,3 +254,17 @@ describe("crew insurance runs through the install's last day (A10 fix, read here
   });
 });
 
+
+describe("the order hold with no agreement (sample 5 walk, 2026-12-16)", () => {
+  it("is not ready with no record behind it, so no epoch day is shown", () => {
+    const j = structuredClone(base) as Record<string, any>;
+    j.hold = { allows: false, agreementId: "", at: new Date(0).toISOString() };
+    const f = byLine(readinessFacts(toInput(j as Json)), "permits_holds");
+    expect([f.status, f.code, f.source]).toEqual(["not_ready", "order_hold", null]);
+  });
+  it("keeps its agreement as the record when there is one", () => {
+    const j = structuredClone(base) as Record<string, any>;
+    j.hold = { allows: false, agreementId: "a-1", at: "2026-12-01T18:00:00.000Z" };
+    expect(byLine(readinessFacts(toInput(j as Json)), "permits_holds").source).toMatchObject({ table: "agreement", id: "a-1", at: "2026-12-01T18:00:00.000Z" });
+  });
+});

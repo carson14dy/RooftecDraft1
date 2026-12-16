@@ -746,3 +746,17 @@ Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Car
     - `POST /projects` reuses an existing property and its open project at the same normalized address (`server/projects.ts:307`, `:370`). So while the sample exists, a real lead typed as "409 Woodford St" would land in the sample job, and Remove would take it out.
     - The house number does not exist in Missoula, so this is unlikely.
     - Fix for a later lane: refuse a real create at a sample property's address with a sentence ("the sample job holds this address; remove it first").
+
+## Gates 3: nothing the Owner does is blocked (2026-12-16)
+
+Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge"
+Carson, 2026-12-16: "I want that for the entire rooftec app as well. Nothing for the owner should be blocked"
+Carson, 2026-12-16 (relayed by the coordinator): "Keep the exceptions" (sign-in security stays; signed or accepted versions are never overwritten, an edit makes a new version in one step; a truly impossible action warns with what to add).
+
+This lane converts every stop outside legal (lane legal 1) and documents and money (lane gates 2). The inventory, with file and line, is in [docs/tasks/gates3-owner-never-blocked.md](../tasks/gates3-owner-never-blocked.md). The choices below were made for Carson under "just do recommended"; he may change any of them.
+
+1. **View as stays a preview.** A write while viewing as another role would run under that role's permissions, so the warning instead offers "Leave the preview and do this": one step ends the preview and repeats the action as the Owner.
+2. **Delete for good keeps signed papers, payments and photos.** The warning lists every linked kind and count. With Acknowledge, the job's working records go and those three kinds stay, and the warning says so.
+    - Open for Carson: should delete for good remove signed papers, payments and photos too? It cannot be undone.
+3. **Owner-only mode still refuses adding companies and people** (`server/people.ts:179`; Owner-only mode, item 3 above). It is listed as a choice, not as sign-in security.
+4. **Derived quantities wait for a store decision.** A second roof-area total on one property (`would_double_count`) and material counts past what was ordered, substituted or delivered (`db/migrations/030_materials_costs.sql`) feed quantities and costs. Each converts only after it is decided what is stored and how totals read it.

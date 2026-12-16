@@ -108,10 +108,13 @@ const PRODUCTIVITY: Array<{ key: string; id: string; from: string; ts: string; w
   { key: "calls", id: "k.id", from: "call_activity k join project p on p.company_id = k.company_id and p.id = k.project_id", ts: "k.at", where: "true", own: "k.by_user_id = $5" },
 ];
 
+/** A sample job (migration 310; a practice signature, 313) stays out of these counts unless the request asks (includeSample=1). A literal: no query's parameter list changes. */
+const noSample = (req: express.Request): string => (req.query.includeSample === "1" ? "" : " and not p.sample");
+
 export function registerDashboardCardRoutes(api: express.Router, route: Route): void {
   // Month bounds in the company's time zone (company.time_zone): the month starts at local midnight, and "this month so far" runs to the end
   // of today (local). project.read, like the other /home routes: every office role (the General contractor through the pipeline area), never Crew.
-  api.get("/home/productivity", route("project.read", async (_req, actor, c) => {
+  api.get("/home/productivity", route("project.read", async (req, actor, c) => {
     const b = (await c.query<{ ts: Date; te: Date; ls: Date; this_start: string; today: string; last_start: string; last_end: string; dom: number; dim: number }>(
       `with z as (select time_zone as tz, (now() at time zone time_zone) as local from company where id = $1),
             m as (select tz, local, date_trunc('month', local) as ms from z)
@@ -128,7 +131,7 @@ export function registerDashboardCardRoutes(api: express.Router, route: Route): 
         const r = (await c.query<{ this_n: number; last_n: number }>(
           `select count(distinct ${q.id}) filter (where ${q.ts} >= $2 and ${q.ts} < $3)::int as this_n,
                   count(distinct ${q.id}) filter (where ${q.ts} >= $4 and ${q.ts} < $2)::int as last_n
-             from ${q.from} where p.company_id = $1 and p.deleted_at is null and ${q.where}${own ? ` and ${q.own}` : ""}`,
+             from ${q.from} where p.company_id = $1 and p.deleted_at is null${noSample(req)} and ${q.where}${own ? ` and ${q.own}` : ""}`,
           own ? [actor.companyId, b.ts, b.te, b.ls, actor.userId] : [actor.companyId, b.ts, b.te, b.ls],
         )).rows[0]!;
         out.push({ key: q.key, thisMonth: r.this_n, lastMonth: r.last_n });
@@ -143,8 +146,8 @@ export function registerDashboardCardRoutes(api: express.Router, route: Route): 
     return { body };
   }));
 
-  api.get("/home/pipeline", route("project.read", async (_req, _a, c) => {
-    const { rows } = await c.query<{ id: string }>("select id from project where deleted_at is null");
+  api.get("/home/pipeline", route("project.read", async (req, _a, c) => {
+    const { rows } = await c.query<{ id: string }>(`select p.id from project p where p.deleted_at is null${noSample(req)}`);
     const counted = countSteps((await stepsOf(c, rows.map((r) => r.id))).values());
     // Opportunity Leads is an unfiled inquiry with no job (A19): it counts inquiries, never a job.
     counted["opportunity-leads"] = (await c.query<{ n: number }>(`select count(*)::int as n from inquiry where ${OPEN_STORM}`)).rows[0]!.n;
@@ -181,9 +184,9 @@ export function registerDashboardCardRoutes(api: express.Router, route: Route): 
     return { body: { projects: body } };
   }));
 
-  api.get("/home/leads", route("lead.create", async (_req, _a, c) => {
+  api.get("/home/leads", route("lead.create", async (req, _a, c) => {
     const opportunities = (await c.query<{ n: number }>(`select count(*)::int as n from inquiry where ${OPEN_STORM}`)).rows[0]!.n;
-    const inLeads = (await c.query<{ n: number }>(`select count(*)::int as n from project p where ${IN_LEADS}`)).rows[0]!.n;
+    const inLeads = (await c.query<{ n: number }>(`select count(*)::int as n from project p where ${IN_LEADS}${noSample(req)}`)).rows[0]!.n;
     return { body: { opportunities, inLeads } };
   }));
 }

@@ -139,6 +139,7 @@ This file is entity-level. Column names, types and value lists the plan does not
   - **PaymentEvent:** append-only; provider or manual; evidence level; tender type. Refunds and reversals are new rows (A7).
   - **Invoice:** a running balance of contract total, paid to date and due now (P4).
   - **CreditMemo:** corrections are made by adjustment invoice or credit memo (P18).
+  - **Warns with Acknowledge for the Owner (Carson, 2026-12-16: "Nothing for the owner should be blocked"):** a schedule on a cancelled agreement, a deposit past the MNY-7 cap, a new schedule that replaces an invoiced one (issued invoices stay as issued), a payment, invoice or credit memo on an agreement that is not executed, a second invoice for an installment, credits past the amount due (not past what was invoiced: the ledger cannot show that), a document with its contractor, customer or property fields not set (it prints "not set"), approving a commission line with an unknown amount (it stays unknown), paying out an unapproved line, and rates that start on or before today. Each is a warning the person acknowledges, recorded in the job's History ([acknowledge.md](acknowledge.md)). Still stops, saying what to add: no schedule, nothing due, an unknown contract total, an unknown amount to pay out, and a text that would print an internal word.
 - **Money states, kept apart (CG12):** contract value, installment, invoice, receivable (invoiced and due), payment request, pending, settled, refunded, reversed and payout. Remaining contract value is not a receivable until it is invoiced.
 - **Cost views (CG14):** estimated, committed, invoiced and paid are states of one line, never added together. An unknown cost keeps profit incomplete.
 - **Payment data (Dec. 16):** provider tokens, references and statuses only; never raw card or bank data.
@@ -353,7 +354,7 @@ Carson, 2026-12-14 (moving to Missoula): a company serves one or more areas, and
 - A sample project takes its job number from 90001 upward (one more than the company's highest sample number), so `job_counter` and the real numbering are untouched.
 - Every other sample record is a sample because it hangs off a sample root by foreign key (or by `evidence`/`notification` subject or `index_action.project_id`, which have none).
 - `sample_purge()`: SECURITY DEFINER, executable by `rooftec_app` only, the one way sample records are deleted; it refuses (RT409 `sample_purge_refused`) when the set reaches or points at a real root record. `append_only()` and the immutability guards allow a DELETE only inside it.
-- Send guard: a `delivery`, `signed_link` or `review_request` for a sample project is refused (RT409 `sample_no_send`).
+- Send guard: a `delivery`, `signed_link` or `review_request` for a sample project is refused (RT409 `sample_no_send`), except (migration 313, Carson, 2026-12-16: "practice only") a `delivery` that is in person (`channel = 'in_person'`), manual, linkless, of purpose `agreement` or `executed_copy`, at status `queued` or `sent`: the practice signature of a sample job. A sample job's executed agreement, payments and clocks stay out of company-wide totals and lists unless asked for.
 
 ### SAMPLE prices (sample 2c, migration 312, 2026-12-16)
 

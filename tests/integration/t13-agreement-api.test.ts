@@ -148,7 +148,7 @@ describe.skipIf(!hasDatabase)("T13: agreements, signatures and execution through
       expect((await sign({ contractSha256: "f".repeat(64) })).body.error).toBe("document_mismatch");
       const undelivered = await sign();
       expect(undelivered.status).toBe(409);
-      expect(undelivered.body.error).toBe("not_delivered");
+      expect(undelivered.body.error).toBe("acknowledge_required"); // legal 1 part 3: a warning, acknowledged elsewhere (legal-ack-part3)
       await erecordsConsent(w, p.owner, p.projectId, "sms");
       await sendAgreementSms(w, { versionId: p.versionId, agreementId: a.id, contact: p.owner, linkExpiresOn: await localDay(w, 5) });
       const k = key("sig");

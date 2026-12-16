@@ -123,7 +123,8 @@ describe.skipIf(!hasDatabase)("T14 review F27", () => {
     });
   }
 
-  const KNOWN_409 = new Set(["schedule_invoiced", "already_invoiced", "exceeds_due", "nothing_due", "key_reused"]);
+  // Gates 2 (Carson, 2026-12-16): schedule_invoiced, already_invoiced and exceeds_due are now the warning "acknowledge_required" (nothing is written until it is acknowledged).
+  const KNOWN_409 = new Set(["acknowledge_required", "schedule_invoiced", "already_invoiced", "exceeds_due", "nothing_due", "key_reused"]);
 
   it("B. raw-SQL and API writers on one agreement at once: no 40P01, no 5xx, only the documented refusals; SQL equals the domain afterwards", async () => {
     const e = await executedAt(w, "8140.00");

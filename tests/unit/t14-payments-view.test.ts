@@ -29,7 +29,7 @@ describe("labels", () => {
     expect(Object.keys(KIND_TEXT).sort()).toEqual([...kinds].sort());
     expect(Object.keys(PAYER_TEXT).sort()).toEqual([...PAYER_TYPES].sort());
     expect(Object.keys(INSTALLMENT_TEXT).sort()).toEqual([...INSTALLMENTS].sort());
-    expect(Object.keys(CAP_CHECK_TEXT).sort()).toEqual(["no_cap", "not_checked_mny7_unset", "passed"]);
+    expect(Object.keys(CAP_CHECK_TEXT).sort()).toEqual(["no_cap", "not_checked_mny7_unset", "over_cap_acknowledged", "passed"]);
     expect(Object.keys(DOC_KIND_TEXT).sort()).toEqual(["credit_memo", "invoice", "receipt"]);
     for (const t of [KIND_TEXT, PAYER_TEXT, INSTALLMENT_TEXT, CAP_CHECK_TEXT, DOC_KIND_TEXT]) {
       for (const v of Object.values(t)) expect(v.length).toBeGreaterThan(0);

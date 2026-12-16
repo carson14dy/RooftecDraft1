@@ -55,14 +55,14 @@ describe.skipIf(!hasDatabase)("T14 concurrency over HTTP", () => {
     expect((await ledger(w, e.projectId)).body.summary.collected).toBe("0.00");
   });
 
-  it("3. 8 invoices for the deposit (different keys): one 201, seven already_invoiced", async () => {
+  it("3. 8 invoices for the deposit (different keys): one 201, seven warn (payment.second_invoice, gates 2)", async () => {
     const e = await fresh();
     const rs = await all(() => invoice(w, e.agreementId, "deposit"));
     const bodies = JSON.stringify(rs.map((r) => [r.status, r.body.error]));
     expect(rs.filter((r) => r.status === 201), bodies).toHaveLength(1);
     const refused = rs.filter((r) => r.status === 409);
     expect(refused, bodies).toHaveLength(N - 1);
-    for (const r of refused) expect(r.body.error).toBe("already_invoiced");
+    for (const r of refused) expect([r.body.error, r.body.warnings.map((x: { key: string }) => x.key)]).toEqual(["acknowledge_required", ["payment.second_invoice"]]);
     expect((await counts(w, e.agreementId)).invoices).toBe(1);
   });
 

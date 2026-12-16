@@ -231,10 +231,10 @@ test("Sales: no licence means no tile; with one, Come back is recorded and Do no
     await expect(page.getByRole("link", { name: "Open the canvass phone" })).toHaveAttribute("href", "/canvass/phone");
     // The licence refusal is shown: the tiles are off and the drawer says why.
     await expect(drawer).toContainText("A door result needs your peddler license on file.");
-    await expect(drawer.getByRole("button", { name: "Come back", exact: true })).toBeDisabled();
+    await expect(drawer.getByRole("button", { name: "Come back", exact: true })).toBeEnabled(); // a warning, not a wall (legal 1 part 3)
     const refused = await page.request.post(`/api/canvass/buildings/${ids.comeBack}/events`, { data: { idempotencyKey: randomUUID(), kind: "status", status: "come_back" }, headers: { origin: baseURL!, ...client(5) } });
     expect(refused.status()).toBe(409);
-    expect((await refused.json()).error).toBe("peddler_licence_required");
+    expect((await refused.json()).error).toBe("acknowledge_required");
     // The owner records the licence (W6); the page reads it again.
     const salesId = await memberId(ownerApi, "estimator");
     const lic = await ownerApi.post("/api/canvass/licences", { data: { membershipId: salesId, licenceNumber: `PL-A42S-${RUN}`, expiresOn: null } });

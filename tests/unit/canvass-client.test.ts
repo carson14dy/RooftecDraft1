@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  afterAction, boxOk, canvassHash, downloadExport, EXPORT_FILE, EXPORT_HREF, exportFileName, fetchExport, fetchBuildingCanvass, fetchBuildingSource, fetchCanvassDots, fetchLicences, fetchSelection, fetchTerritories,
+  afterAction, boxOk, canvassHash, canvassWarningText, downloadExport, EXPORT_FILE, EXPORT_HREF, exportFileName, fetchExport, fetchBuildingCanvass, fetchBuildingSource, fetchCanvassDots, fetchLicences, fetchSelection, fetchTerritories,
   fetchWalkList, INITIAL_CANVASS, parseCanvassHash, patchTerritory, postAssignOne, postAssignSelection, postLicence, postNote, postResult, postTerritory,
   refusalWords, selectionQuery,
 } from "../../app/pages/canvass/client";
@@ -205,5 +207,18 @@ describe("the export is fetched first and saved only when the server sent it", (
     const offline = await downloadExport().catch((e: unknown) => e);
     expect(refusalWords(offline)).toMatch(/was not downloaded/);
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("the peddler licence warning (legal 1 part 3)", () => {
+  it("is worded from a fixed sentence that both word files hold, and an unknown key shows the server's own sentence", () => {
+    const text = canvassWarningText({ key: "legal.canvass.peddler_licence", text: "A door-knock outcome needs your City peddler licence on file first (W6)." });
+    const en = JSON.parse(readFileSync("public/words/en.json", "utf8")) as Record<string, string>;
+    const es = JSON.parse(readFileSync("public/words/es.json", "utf8")) as Record<string, string>;
+    const key = Object.keys(en).find((k) => en[k] === text);
+    expect(key).toBeTruthy();
+    expect(es[key!]).toBeTruthy();
+    expect(es[key!]).not.toBe(text);
+    expect(canvassWarningText({ key: "legal.other", text: "As sent." })).toBe("As sent.");
   });
 });

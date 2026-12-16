@@ -145,8 +145,9 @@ describe("P-101: the door record and who may change it", () => {
   it("the tiles follow the licence and the current result", () => {
     const k = bd(input({ role: "estimator", canvass: ok(body({ status: "interested", statusWords: "Interested" }, false, false)) }));
     const by = Object.fromEntries(k.tiles.map((t: { label: string }) => [t.label, t]));
+    // Legal 1 part 3 and gates 3: no tile is off for a rule (no licence, or Not visited over a result); sending one asks to acknowledge.
     expect(by["Not visited"].off).toBe(false);
-    expect(by["Come back"].off).toBe(true);
+    expect(by["Come back"].off).toBe(false);
     expect(by["Do not knock"].off).toBe(false);
     expect(by["Interested"]).toMatchObject({ pressed: "true", off: false });
     expect(by["Do not knock"]).toMatchObject({ id: "kit-dnk-b", popup: "dialog" });

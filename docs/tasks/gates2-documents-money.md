@@ -187,3 +187,16 @@ Triggers that refuse and that the W and V rows need relaxed for an acknowledged 
 ## Exit lines
 
 None touched by PR 1. Each later PR records the invariant lines it changes (invariants 2, 3 and 6; R8).
+
+## PR 3a, quotes (2026-12-16)
+
+- Branch `claude/gates2-quotes`; migration 350. Change note: [2026-12-16-gates2-quotes.md](../changes/2026-12-16-gates2-quotes.md).
+- Converted: `server/quotes.ts` approve `total_unknown` (and database `009`/`014` guard, `approval_fields` check), approve `superseded`, `option_limit`, `version_limit`, signed copy on a closed version (`quote_signed_copy_guard`).
+- Local checks (builder, PostgreSQL 16 with PostGIS):
+  - `npm run typecheck`: clean.
+  - `npm test`: 373 files passed, 1 skipped; 6489 tests passed.
+  - Integration: 111 quote, agreement, payment, change-order and sample files (1343 tests). The failures were two flipped tests, since fixed and re-run (`t12-schema` 21 of 21, `t12-fx06` pass), and `t14-work-day`, which fails on local role grants and is not touched.
+  - `npm run secrets:check`: clean. `npm run words:check`: clean.
+  - Golden pins after keeping FX06 byte-identical: 195 passed.
+- Not run locally: Playwright and the pixel gate (CI).
+- Defect found and fixed: the first version of the change edited the signed FX06 fixture, which the golden pin tests refuse. Reverted, and the test now reads the signed value as the warning's rule.

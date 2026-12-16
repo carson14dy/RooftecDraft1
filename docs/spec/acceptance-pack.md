@@ -93,6 +93,7 @@ This case must pass before anything else ships.
   - Omit the garage measurement and leave one pitch uncertain.
   - The warnings persist on the draft and finalized quote, the material order and allowed exports.
   - Finalizing needs no acknowledgment; approval and permissions still apply.
+  - Approving a version whose total is unknown warns with Acknowledge for the Owner (Carson, 2026-12-16: "Nothing for the owner should be blocked"); the total stays unknown and the customer document prints "Total: not set". The signed fixture is unchanged: its `approveError` (`total_unknown`) is now the rule the warning names (`quote.approve_total_unknown`), and the answer is `409 acknowledge_required` until the Owner acknowledges.
   - The material-order half (FX06-m1) is signed 2026-11-16 by the advisor Carson named, as Carson delegated, and golden since A11 (`fixtures/golden/fx06-material-order.json`): the order carries the version's sixteen warning codes unchanged and has no acknowledge key.
 - **FX07 Version chain.**
   - Approve and accept v1, then change a quantity, the pricebook and a manual measurement. v1, its document hash and its work and order instructions do not change.

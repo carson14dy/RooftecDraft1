@@ -81,13 +81,14 @@ describe.skipIf(!hasDatabase)("FX06 on finalized quotes: frozen warnings that ne
     expect(codes(rows[0].warnings)).toEqual(expected(finalized.versions.directRate.expect.addedCodes));
   });
 
-  it("refuses the Estimator's approval (403) and asks the Owner to acknowledge the unknown total (409 acknowledge_required; fixture approveError total_unknown, 2026-12-16)", async () => {
+  it("refuses the Estimator's approval (403) and asks the Owner to acknowledge the unknown total (409 acknowledge_required, 2026-12-16)", async () => {
     expect((await approve(w, w.estimatorA, direct)).status).toBe(403);
     const r = await approve(w, w.ownerA, direct);
     expect(r.status).toBe(finalized.versions.directRate.expect.approveStatus);
-    // The golden fixture still names the old refusal; the rule is now a warning (Carson, 2026-12-16), so the answer names the rule, not "total_unknown".
+    // The rule is now a warning (Carson, 2026-12-16): the answer names it and nothing is written until it is acknowledged.
+    // The signed fixture's approveError ("total_unknown") is the rule the warning names: quote.approve_total_unknown.
     expect(r.body.error).toBe("acknowledge_required");
-    expect(r.body.warnings.map((x: { key: string }) => x.key)).toEqual(["quote.approve_total_unknown"]);
+    expect(r.body.warnings.map((x: { key: string }) => x.key)).toEqual([`quote.approve_${finalized.versions.directRate.expect.approveError}`]);
   });
 
   it("approves the Owner's typed $12,500.00 version with nothing acknowledged; its warnings persist in the view and the export", async () => {

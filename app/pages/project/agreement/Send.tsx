@@ -3,6 +3,8 @@
 // nothing leaves the app; the log hands each one to Carson's own phone or mailbox later, after the pre-send check runs again. The request is `planSend` (./save.ts); the key stays until a value changes.
 import { useRef, useState } from "react";
 
+import { AcknowledgeWarnings } from "../../../kit/AcknowledgeWarnings";
+import { type ShownWarning, type WarningView, withAcknowledged } from "../../../lib/acknowledge";
 import { newKey } from "../../../lib/api";
 import type { AgreementPage } from "./data";
 import { isElectronic, planSend, runSheet, type SendChannelChoice, type SendForm } from "./save";
@@ -24,27 +26,40 @@ export function SendPanel({ page, today, online, handoverOnly = false, notice = 
   const [err, setErr] = useState<{ msg: string; day: string }>({ msg: "", day: "" });
   const [busy, setBusy] = useState(false);
   const key = useRef(newKey());
+  // Gates 2 (docs/spec/acknowledge.md): a rule that warns (a newer version, another version accepted) shows its warning with Acknowledge, then the same request goes again.
+  const [warnings, setWarnings] = useState<WarningView[]>([]);
+  const [ack, setAck] = useState<string[]>([]);
   const change = (patch: Partial<SendForm>) => {
     key.current = newKey();
+    setWarnings([]);
+    setAck([]);
     setErr({ msg: "", day: "" });
     setForm((f) => ({ ...f, ...patch }));
   };
   if (!a) return null;
   const electronic = isElectronic(form);
-  const submit = () => {
+  const submit = (acknowledged: readonly string[] = ack) => {
     if (busy) return;
     const plan = planSend({ form, page, today, key: key.current });
     if (!plan.ok) return setErr({ msg: plan.msg, day: plan.err.day ?? "" });
     setBusy(true);
-    void runSheet((...x) => fetch(...x), plan).then((o) => {
+    const sent = acknowledged.length && plan.request ? { ...plan, request: { ...plan.request, body: withAcknowledged(plan.request.body, acknowledged) } } : plan;
+    void runSheet((...x) => fetch(...x), sent).then((o) => {
       setBusy(false);
       if (o.done) {
         key.current = newKey();
         return onDone(o.notice);
       }
+      if (o.warnings) return setWarnings(o.warnings);
       setErr({ msg: o.msg ?? "", day: "" });
     });
   };
+  const acknowledge = (fingerprint: string) => {
+    const next = [...new Set([...ack, fingerprint])];
+    setAck(next);
+    if (warnings.every((w) => w.acknowledged || next.includes(w.fingerprint))) submit(next);
+  };
+  const shown: ShownWarning[] = warnings.map((w) => (ack.includes(w.fingerprint) && !w.acknowledged ? { ...w, acknowledged: { by: "", at: "", pending: true as const } } : w));
   return (
     <form className="kit-panel" data-testid="send-form" aria-label={notice ? t("Send the notice of cancellation") : t("Send the agreement")} onSubmit={(e) => (e.preventDefault(), submit())}>
       <p className="kit-p">{t("At $0: an SMS or email is handed to Carson’s own phone or mailbox, paper goes in person. Nothing is sent by the app.")}</p>
@@ -131,6 +146,7 @@ export function SendPanel({ page, today, online, handoverOnly = false, notice = 
           ) : null}
         </>
       ) : null}
+      <AcknowledgeWarnings warnings={shown} onAcknowledge={acknowledge} busy={busy} />
       {err.msg && !err.day ? (
         <p className="kit-p" role="alert">
           {err.msg}

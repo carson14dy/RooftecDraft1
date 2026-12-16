@@ -132,12 +132,19 @@ describe.skipIf(!hasDatabase)("T14: money deliveries and the payment reminder", 
       revision: (await w.request(w.ownerA, "GET", `/api/projects/${ea.projectId}/agreement`)).body.agreement.revision,
     });
     expect(c.status, JSON.stringify(c.body)).toBe(200);
+    // Gates 2: the agreement was approved when the row was queued and is cancelled now; the handoff warns with the state it is in now (nothing is written),
+    // and once that state is acknowledged the row goes (an acknowledgement given for another state would not count: gates2-sending.test.ts).
     const h = await handoff(id);
-    expect(h.body.status, JSON.stringify(h.body)).toBe("suppressed");
-    expect(h.body.reason).toBe("agreement_cancelled");
+    expect([h.status, h.body.error], JSON.stringify(h.body)).toEqual([409, "acknowledge_required"]);
+    expect(h.body.warnings.map((x: { key: string; values: unknown }) => [x.key, x.values])).toEqual([["delivery.money_document_not_executed", { agreementState: "cancelled" }]]);
+    expect((await w.pool.query("select status from delivery where id = $1", [id])).rows[0].status).toBe("queued");
+    // Gates 2: a money document on an agreement that is not executed warns; it is no longer refused (gates2-sending.test.ts has the acknowledged path). Asked before the press: once acknowledged, the same facts are not asked twice.
     const late = await queueMoney(ea, "payment_reminder", prog.body.document.id);
     expect(late.status).toBe(409);
-    expect(late.body.error).toBe("agreement_closed");
+    expect(late.body.error).toBe("acknowledge_required");
+    expect(late.body.warnings.map((x: { key: string }) => x.key)).toEqual(["delivery.money_document_not_executed"]);
+    const acked = await w.request(w.ownerA, "POST", `/api/deliveries/${id}/handoff`, { acknowledge: h.body.warnings.map((x: { fingerprint: string }) => x.fingerprint) });
+    expect([acked.status, acked.body.status], JSON.stringify(acked.body)).toEqual([200, "sent"]);
   });
 
   it("6. a payer contact can be the recipient", async () => {

@@ -100,7 +100,7 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
   const fuBusy = useRef(false);
   // The day the link stops is entered by the person (the server has no default lifetime), so "Send by email" first asks for it, then runs the send.
   // `again` holds the people the person ticked "Hand again" for (by project contact): who was already handed comes from the deliveries read, not from this page's memory.
-  const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean> } | null>(null);
+  const [ask, setAsk] = useState<{ doc: string; channel: SendChannel; day: string; err: string; again: Record<string, boolean>; warnings?: WarningView[]; ack?: string[] } | null>(null);
   // Who this page handed since the deliveries were last read (until the new read replaces that one): a second click cannot hand the paper to the same person before the read catches up.
   const justHanded = useRef<{ at: unknown; ids: Set<string> } | null>(null);
   // The office popup manager's toast (app/routes/project-*.tsx passes it beside the frame bag, from useOffice()).
@@ -304,7 +304,7 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
   };
   // The asked-for day is typed; the request goes to the people not yet handed this paper by this channel (and those ticked "Hand again"), and its key is built from
   // that set, so a changed set is a different request with a new idempotency key. Nothing is sent until "Make the link".
-  const runAsk = () => {
+  const runAsk = (acknowledged: readonly string[] = ask?.ack ?? []) => {
     if (!ask || sending.current || !today) return;
     const { doc, entry } = paperOf(ask.doc, ask.channel);
     if (!doc || !entry?.recipients.length) {
@@ -321,8 +321,10 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
     sending.current = true;
     sendKeys.current[k] ??= newKey();
     const read = data.deliveries;
-    void runSend((...x) => fetch(...x), doc, ask.channel, send, sendKeys.current[k]!, day)
+    void runSend((...x) => fetch(...x), doc, ask.channel, send, sendKeys.current[k]!, day, acknowledged)
       .then((o) => {
+        // Gates 2: the server asks to acknowledge first; nothing was written, so the same request goes again after Acknowledge.
+        if (o.warnings) return setAsk((a) => (a ? { ...a, warnings: o.warnings, err: "" } : a));
         // New links join the ones still shown for the same paper (a retry hands over only the rows not yet handed); a send with none leaves them alone.
         if (o.links.length) setLinks((cur) => ({ doc: ask.doc, items: [...(cur && cur.doc === ask.doc ? cur.items.filter((x) => !o.links.some((n) => n.uri === x.uri)) : []), ...o.links] }));
         if (o.handedIds?.length) {
@@ -548,6 +550,15 @@ export function Payments({ office, toast, jobId, role, timeZone }: { office: Bag
                   </div>
                 ))
             : null}
+          <AcknowledgeWarnings
+            warnings={(ask.warnings ?? []).map((w) => ((ask.ack ?? []).includes(w.fingerprint) && !w.acknowledged ? { ...w, acknowledged: { by: "", at: "", pending: true as const } } : w))}
+            busy={sending.current}
+            onAcknowledge={(fp) => {
+              const next = [...new Set([...(ask.ack ?? []), fp])];
+              setAsk({ ...ask, ack: next });
+              if ((ask.warnings ?? []).every((w) => w.acknowledged || next.includes(w.fingerprint))) runAsk(next);
+            }}
+          />
           {ask.err ? (
             <p className="kit-p" role="alert">
               {ask.err}

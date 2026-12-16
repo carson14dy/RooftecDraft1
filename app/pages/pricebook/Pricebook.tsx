@@ -9,6 +9,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
+import { AcknowledgeWarnings } from "../../kit/AcknowledgeWarnings";
+import type { WarningView } from "../../lib/acknowledge";
 import { newKey } from "../../lib/api";
 import { offerLeavePreview } from "../../lib/view-as-retry";
 import type { MemberRole } from "../../lib/viewer";
@@ -84,6 +86,9 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   const [sheet, setSheet] = useState<SheetState>(NO_SHEET);
   const [status, say] = useState("");
   const [ask, setAsk] = useState<Ask>(null);
+  // Gates 2 (docs/spec/acknowledge.md): a second active product on a recipe line warns; Acknowledge sends the same save again.
+  const [replace, setReplace] = useState<WarningView[] | null>(null);
+  const replaceAck = useRef<string[]>([]);
   const [askText, setAskText] = useState("");
   const [askErr, setAskErr] = useState("");
   const [askBusy, setAskBusy] = useState(false);
@@ -123,6 +128,9 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
   gateRef.current = gate;
 
   const closeSheet = useCallback(() => {
+    // An Acknowledge press belongs to the save it was given for: closing the sheet drops it, so a later Save never sends an old press.
+    replaceAck.current = [];
+    setReplace(null);
     setSheet(NO_SHEET);
     impSeq.current += 1;
     impFile.current = null;
@@ -135,6 +143,8 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     if (!opener.current) opener.current = e && typeof e === "object" && "currentTarget" in e && (e as { currentTarget: unknown }).currentTarget instanceof HTMLElement ? (e as { currentTarget: HTMLElement }).currentTarget : document.activeElement instanceof HTMLElement ? document.activeElement : null;
     key.current = newKey();
     keySig.current = "";
+    replaceAck.current = [];
+    setReplace(null);
     setSheet({ ...NO_SHEET, pop, sel, F });
   }, []);
   // No reason: the engine has no route for it. A reason: the control is off for this person (viewing as someone else, or the server's `may`).
@@ -381,10 +391,10 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
       if (editing) {
         if (!r?.p) return;
         done = tp("Product saved: {1}", name);
-        call = editProduct(fetch, gateRef.current, { id: r.p.id, revision: r.p.revision, name, sku: F.sku ?? "", active: F.active !== "false", ...(fixed || line?.key === "shingles" ? {} : { coverage: cov, coverageSource: F.covFrom ?? "" }) });
+        call = editProduct(fetch, gateRef.current, { id: r.p.id, revision: r.p.revision, name, sku: F.sku ?? "", active: F.active !== "false", acknowledge: replaceAck.current, ...(fixed || line?.key === "shingles" ? {} : { coverage: cov, coverageSource: F.covFrom ?? "" }) });
       } else {
         done = tp("Product added: {1}", name);
-        call = addProduct(fetch, gateRef.current, { recipeLine: line!.key, packageUnit: line!.packageUnit, name, sku: F.sku ?? "", coverage: cov, coverageSource: F.covFrom ?? "", key: key.current });
+        call = addProduct(fetch, gateRef.current, { recipeLine: line!.key, packageUnit: line!.packageUnit, name, sku: F.sku ?? "", coverage: cov, coverageSource: F.covFrom ?? "", key: key.current, acknowledge: replaceAck.current });
       }
     } else if (s.pop === "PGSUP") {
       // Project Materials' rule (materials/save.ts addSupplier): a name is required, and a name another supplier already has (case aside) is refused. An edit leaves its own name alone.
@@ -430,7 +440,15 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
     // The server answered with a success or a refusal (4xx): the next press is a new request. A lost reply (status 0) or a gateway error (5xx, which may follow a commit)
     // keeps the key, so the same request pressed again is one event (the server replays it).
     if (r.ok || (r.status >= 400 && r.status < 500)) keySig.current = "";
-    if (r.ok) {
+    // Any failure other than "acknowledge first" drops the press: the next Save asks again instead of resending an old one.
+    if (!r.ok && !(r.warnings && s.pop === "PGPROD")) replaceAck.current = [];
+    if (!r.ok && r.warnings && s.pop === "PGPROD") {
+      // The server asks to acknowledge first (nothing was changed): the warning shows with Acknowledge, and the same save goes again.
+      setReplace(r.warnings);
+      setSheet((x) => ({ ...x, busy: false }));
+    } else if (r.ok) {
+      replaceAck.current = [];
+      setReplace(null);
       await after(done);
     } else if (isStale(r)) setSheet((x) => ({ ...x, busy: false, stale: true }));
     else if (s.pop === "PGRATE" && r.status === 400) setSheet((x) => ({ ...x, busy: false, E: { value: r.message } }));
@@ -505,6 +523,21 @@ export function Pricebook({ office, role, timeZone, viewing }: { office: Bag; ro
             <button type="button" id="pg-sup-stale-reload" className="sv-btn sv-pri sv-f" disabled={sheet.busy} onClick={v.pgStaleReload as () => void}>Reload latest</button>
             <button type="button" className="sv-btn sv-f" disabled={sheet.busy} onClick={v.pgStaleKeep as () => void}>Keep my text</button>
           </div>
+        </Box>
+      ) : null}
+      {replace ? (
+        <Box id="pg-ask-replace" title={t("Replace the active product?")} close={() => { replaceAck.current = []; setReplace(null); }} closeAria={t("Close replace the active product")}>
+          <AcknowledgeWarnings
+            warnings={replace.map((w) => (replaceAck.current.includes(w.fingerprint) && !w.acknowledged ? { ...w, acknowledged: { by: "", at: "", pending: true as const } } : w))}
+            busy={sheet.busy}
+            onAcknowledge={(fp) => {
+              replaceAck.current = [...new Set([...replaceAck.current, fp])];
+              if (replace.every((w) => w.acknowledged || replaceAck.current.includes(w.fingerprint))) {
+                setReplace(null);
+                void saveRef.current();
+              } else setReplace([...replace]);
+            }}
+          />
         </Box>
       ) : null}
       {ask?.kind === "restore" ? (

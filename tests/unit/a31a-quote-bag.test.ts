@@ -171,6 +171,23 @@ describe("the version being read", () => {
     expect((b.pgCv as { cap: string }).cap).toBe("Stored copy. Fingerprint cdcd…cdcd is bound to version 1.");
   });
 
+  it("offers Approve on a superseded draft, which the server answers with a warning (2026-12-16); an approved superseded version has none", () => {
+    const draft = ver({ id: V1, number: 1, state: "draft", superseded: true });
+    const b = bag({ data: data({ quote: quote([draft, ver({ id: V2, number: 2 })]), detail: detailOf(draft) }) });
+    expect(b.pgV).toMatchObject({ v: 1, old: true, apActs: true, apOff: false, apWhy: "Version 1 has a newer version. Approving it asks you to acknowledge that.", supLine: "Superseded by version 2. Approving it asks you to acknowledge that, and it can no longer be accepted." });
+    expect(bag({ ui: ui({ sheet: "ap" }), data: data({ quote: quote([draft, ver({ id: V2, number: 2 })]), detail: detailOf(draft) }) }).kitAp).toMatchObject({ on: true, off: false });
+    expect(bag({ role: "estimator", data: data({ quote: quote([draft, ver({ id: V2, number: 2 })], { can: { ...CAN, approve: false } }), detail: detailOf(draft) }) }).pgV).toMatchObject({ apActs: false });
+    expect(bag({ data: data({ detail: detailOf(v1) }) }).pgV).toMatchObject({ apActs: false });
+  });
+
+  it("offers Record acceptance with no valid-until date and says it asks for an Acknowledge (2026-12-16)", () => {
+    const approved = ver({ id: V2, number: 2, state: "approved", approved: person("Owner Tester", "u9"), documentSha256: DOC, validUntil: { known: false, reason: "unset (CLK-10)" }, expired: { known: false, reason: "unset (CLK-10)" } });
+    const b = bag({ data: data({ quote: quote([approved]), detail: detailOf(approved) }) });
+    expect(b).toMatchObject({ pgAccShow: true, pgAccOff: false, pgAccWhy: "This version has no valid-until date. Recording its acceptance asks you to acknowledge that." });
+    expect((b.pgHold as { text: string }).text).toBe("This version has no valid-until date. Recording its acceptance asks you to acknowledge that.");
+    expect(bag({ offline: true, data: data({ quote: quote([approved]), detail: detailOf(approved) }) })).toMatchObject({ pgAccOff: true });
+  });
+
   it("builds the approve sheet P-40 on the shell's generic sheet, with the changed-price list and the date field", () => {
     const closed = bag();
     expect(closed).toMatchObject({ kitSheetS: false, kitOn: {} });
@@ -597,6 +614,28 @@ describe("the calls", () => {
     expect(bodies[1]).toEqual({ revision: 4, snapshotSha256: SHA, validUntil: "2026-12-30", acknowledge: ["f".repeat(64)] });
     const other = vi.fn(async () => new Response(JSON.stringify({ error: "stale_revision", message: "m" }), { status: 409 })) as unknown as typeof fetch;
     expect(warningsOf(await approveVersion({ id: V2, revision: 4, snapshotSha256: SHA }, null, other))).toBeNull();
+  });
+
+  it("sends the acknowledged fingerprints on prepare, accept and the signed copy, and leaves the bodies as they were without any (2026-12-16)", async () => {
+    const f = vi.fn(async () => ok({ version: { number: 3 }, file: {} })) as unknown as typeof fetch;
+    const input = { idempotencyKey: "key-12345678", expectedHeadVersionId: V1, pricing: { mode: "cost-derived" as const }, extras: [], workNotIncluded: [], laborOverrides: [], steepAddOns: [] };
+    await prepareVersion(JOB, input, f);
+    await prepareVersion(JOB, { ...input, acknowledge: ["a".repeat(64)] }, f);
+    const ref = { id: V2, revision: 4, snapshotSha256: SHA, documentSha256: DOC };
+    const how = { way: "Signed paper", note: "n", signed: { attached: false as const }, key: "key-12345678" };
+    await acceptVersion(ref, how, f);
+    await acceptVersion(ref, { ...how, acknowledged: ["b".repeat(64), "c".repeat(64)] }, f);
+    const file = { name: "s.pdf", type: "application/pdf", arrayBuffer: async () => new ArrayBuffer(4) };
+    await uploadSignedCopy(V2, file, "paper_in_person", "key-12345678", f);
+    await uploadSignedCopy(V2, file, "paper_in_person", "key-12345678", f, ["d".repeat(64), "e".repeat(64)]);
+    const calls = (f as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls;
+    const body = (i: number) => JSON.parse(String(calls[i]![1].body));
+    expect("acknowledge" in body(0)).toBe(false);
+    expect(body(1).acknowledge).toEqual(["a".repeat(64)]);
+    expect("acknowledge" in body(2)).toBe(false);
+    expect(body(3).acknowledge).toEqual(["b".repeat(64), "c".repeat(64)]);
+    expect((calls[4]![1].headers as Record<string, string>)["x-rooftec-acknowledge"]).toBeUndefined();
+    expect((calls[5]![1].headers as Record<string, string>)["x-rooftec-acknowledge"]).toBe(`${"d".repeat(64)},${"e".repeat(64)}`);
   });
 
   it("sends return, void, decline and withdraw with their reasons and the revision read", async () => {

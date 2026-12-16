@@ -354,10 +354,11 @@ export function registerCanvassRoutes(api: express.Router, route: Route, binary:
       const check = checkStatusChange(cur.rows[0]?.status ?? null, status, (await myLicence(c)).onFile, dnkReason);
       if (!check.ok && check.code !== "peddler_licence_required") throw new HttpError(409, check.code, check.message);
       // Carson, 2026-12-16 (legal 1, part 3): no peddler licence on file warns and the door-knock outcome is recorded on Acknowledge. Do not knock
-      // (permanent, and its reason) is the homeowner's own request and stays refused.
+      // (permanent, and its reason) is the homeowner's own request and stays refused. The press is the knocker's own: the canvasser is in the
+      // values, so another canvasser without a licence is asked again, and the database guard (343) matches the acknowledgement's author.
       if (!check.ok) {
         await requireAcknowledged(c, { table: "building_index", id: buildingId, projectId: null },
-          [{ key: "legal.canvass.peddler_licence", text: check.message, values: { licenceOnFile: false, status } }], b);
+          [{ key: "legal.canvass.peddler_licence", text: check.message, values: { licenceOnFile: false, status, canvasser: a.userId } }], b);
       }
     }
     await c.query(

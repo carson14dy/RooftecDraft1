@@ -185,6 +185,23 @@ describe.skipIf(!hasDatabase)("legal 1 part 3: signature before delivery and the
       expect([next.status, next.body.error]).toEqual([409, "acknowledge_required"]);
     });
 
+    it("one person's press does not cover another person with no licence, on the route or in the database", async () => {
+      const b = await building(43.84, -96.84);
+      const asked = await knock(b, "come_back");
+      expect((await knock(b, "come_back", { acknowledge: prints(asked) })).status).toBe(201);
+      // The Owner (no licence on file) knocks the same outcome on the same building: asked again, with the Owner as the canvasser.
+      const owner = await w.request(w.ownerA, "POST", events(b), { idempotencyKey: randomUUID(), kind: "status", status: "come_back" });
+      expect([owner.status, owner.body.error], JSON.stringify(owner.body)).toEqual([409, "acknowledge_required"]);
+      expect(owner.body.warnings).toMatchObject([{ key: PEDDLER, values: { canvasser: w.ownerA.userId }, acknowledged: null }]);
+      // And the database guard does not take the estimator's press for the Owner's own raw insert.
+      const raw = await withTenant(w.requests, { companyId: w.companyA, userId: w.ownerA.userId }, (c) =>
+        c
+          .query("insert into canvass_event (company_id, building_id, kind, status, idempotency_key, request_sha256, actor) values (app_company_id(), $1, 'status', 'come_back', $2, repeat('a', 64), app_user_id())", [b, randomUUID()])
+          .then(() => "no error", (e: Error) => e.message),
+      );
+      expect(raw).toMatch(/peddler_licence_required/);
+    });
+
     it("the database guard still refuses a raw door-knock with no licence and no press; Do not knock stays refused after one", async () => {
       const b = await building(43.82, -96.82);
       const rawKnock = (id: string) =>

@@ -192,10 +192,11 @@ begin
             where cur.licence_number is not null
               and (cur.expires_on is null
                    or cur.expires_on >= (now() at time zone area_time_zone(new.company_id, new.area_id))::date))
-         -- 343 (legal 1, part 3): the press is the record. An acknowledgment of legal.canvass.peddler_licence for this building lets it through.
+         -- 343 (legal 1, part 3): the press is the record. This canvasser's own acknowledgment of legal.canvass.peddler_licence for this
+         -- building lets it through; another canvasser's press does not.
          and not exists (select 1 from warning_ack k
                          where k.company_id = new.company_id and k.subject_table = 'building_index' and k.subject_id = new.building_id::text
-                           and k.warning_key = 'legal.canvass.peddler_licence') then
+                           and k.warning_key = 'legal.canvass.peddler_licence' and k.acknowledged_by = app_user_id()) then
         raise exception 'peddler_licence_required: a door-knock outcome needs a City peddler licence on file (W6)' using errcode = 'RT409';
       end if;
     end if;

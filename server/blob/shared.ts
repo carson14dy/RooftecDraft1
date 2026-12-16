@@ -27,6 +27,11 @@ export interface BlobStore {
   read(key: string): Readable;
   /** The first bytes of a blob, enough to check the photo type. */
   readHead(key: string, bytes: number): Promise<Buffer>;
+  /**
+   * Removes one stored original (sample 2: removing the sample job deletes its files, and only those nothing else names). True when it was
+   * there. The S3 store sends DeleteObject, which on the versioned bucket leaves a delete marker; the role may lack the right (it throws then).
+   */
+  delete(key: string): Promise<boolean>;
   /** The stored size and SHA-256 of a blob, or null when it is missing. The S3 store reads them from the bucket. */
   stat(key: string): Promise<BlobStat | null>;
   /**

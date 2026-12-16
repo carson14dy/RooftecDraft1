@@ -1,4 +1,5 @@
 /** JSON calls to the Rooftec API from the browser. The session cookie travels with every call. */
+import { SAMPLE_NO_SEND } from "./sample-send";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -26,7 +27,10 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   } catch {
     data = { message: text };
   }
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? data?.code ?? "error", data?.message ?? `Request failed (${res.status}).`);
+  if (!res.ok) {
+    const code = data?.error ?? data?.code ?? "error";
+    throw new ApiError(res.status, code, res.status === 409 && code === "sample_no_send" ? SAMPLE_NO_SEND : data?.message ?? `Request failed (${res.status}).`);
+  }
   return data as T;
 }
 

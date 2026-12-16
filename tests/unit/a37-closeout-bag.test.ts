@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -7,7 +8,11 @@ import { closeoutBag, type CloseoutInput, NO_ACTIONS, NO_UI, reasonText, usdText
 import { type CloseoutBody, LOADING, type PageData } from "../../app/pages/project/closeout/data";
 import { warrantyBody } from "../../app/pages/project/closeout/save";
 import { wordKey } from "../../app/pages/project/closeout/words";
+import { makeWords } from "../../app/lib/words";
+import { walkWords } from "../../app/shell/words";
+import rules from "../../app/words/rules.json";
 import { Page, PageAfter } from "../../app/ui/generated/_pages/Project-Closeout";
+import { FDoc } from "../support/fake-dom";
 import en from "../../public/words/en.json";
 import es from "../../public/words/es.json";
 // @ts-expect-error: plain JavaScript module without type declarations
@@ -439,6 +444,51 @@ describe("the page's words", () => {
   it("imports nothing from the design's logic, the canvas fixtures or the sample build", () => {
     const src = ["bag", "save", "data", "ui", "words", "repin-keys"].map((f) => read(`app/pages/project/closeout/${f}.ts`)).join("\n") + read("app/pages/project/closeout/Closeout.tsx");
     expect(src).not.toMatch(/from "[^"]*(ui\/legacy|fixtures\/canvas|app\/sample|\/sample\/)/);
+  });
+});
+
+describe("the page in Español", () => {
+  const W = makeWords({ en, es }, rules);
+  const closed = body({ records: { physical: rec("physical"), paperwork: rec("paperwork"), closed: rec("closed") }, closeAllowed: { ok: true }, documents: [DOC("completion_certificate", 1), DOC("warranty", 2)], warranty: WARRANTY });
+  const shownIn = (b: CloseoutBody, language: "en" | "es", role = "owner_admin") => {
+    const v = live(role, b);
+    const doc = new FDoc(`<div data-sh-words>${renderToStaticMarkup(createElement(Fragment, null, Page(v), PageAfter(v)))}</div>`);
+    const gaps = walkWords(doc as unknown as Document, W, language);
+    return { shown: doc.texts(), gaps };
+  };
+  const FIXED = ["Physical work", "Record paperwork completion…", "Paid status is tracked separately. A finished, unpaid job is a real state.", "Closing moves the job to Paid and adds a follow-up task 30 days out.", "Mark done…", "Record the walkthrough…", "A stage with no uploaded photo holds back physical completion. Photos still on a phone do not count.", "Add punch item…", "An open punch item holds back physical completion. Resolving takes a photo of the fix.", "Workmanship wording:", "A stored copy never changes. Replace stores a new version and the old one reads Superseded. No document prints a dollar amount.", "Warranty pack", "Export the pack…", "Log the call…", "Ask for a review", "Review link:", "Draft the request…", "Log the result…", "Lien dates"];
+  const row = (english: string) => (es as Record<string, string>)[Object.entries(en as Record<string, string>).find(([, v]) => v === english)![0]]!;
+
+  it("turns the design's fixed words and the page's server and stage lines, and leaves what was typed as it is", () => {
+    const { shown } = shownIn(body(), "es");
+    for (const w of FIXED) {
+      expect(shown, w).toContain(row(w));
+      expect(shown, w).not.toContain(w);
+    }
+    // "Before work has no uploaded photo." is the stage word and a sentence with a value: the sentence is a row of its own (with its period).
+    expect(shown.filter((x) => /no tiene ninguna foto subida\.$/.test(x))).toHaveLength(1);
+    expect(shown.filter((x) => /has no uploaded photo/.test(x))).toEqual([]);
+    for (const typed of ["Loose strap, north corner", "Ridge cap gap", "“Magnet sweep done”"]) expect(shown, typed).toContain(typed);
+  });
+
+  it("turns the lien line the server words, and the open Español page leaves no fixed English behind", () => {
+    const v = live("owner_admin", body(), { overview: overview({ known: false, deadline: null, label: "no work day or material delivery recorded", basis: null }) });
+    const doc = new FDoc(`<div data-sh-words>${renderToStaticMarkup(createElement(Fragment, null, Page(v), PageAfter(v)))}</div>`);
+    walkWords(doc as unknown as Document, W, "es");
+    expect(doc.texts()).toContain("no hay día de trabajo ni entrega de materiales registrados");
+    for (const b of [body(), closed]) for (const r of ROLES) {
+      const left = shownIn(b, "es", r).gaps.filter((g) => !["WT", "Loose strap, north corner", "Ridge cap gap", "“Magnet sweep done”", "Synthetic shingle", "Synthetic gray"].includes(g));
+      expect(left, r).toEqual([]);
+    }
+  });
+
+  it("leaves English exactly as the page draws it", () => {
+    const v = live("owner_admin", body());
+    const html = renderToStaticMarkup(createElement(Fragment, null, Page(v), PageAfter(v)));
+    const doc = new FDoc(`<div data-sh-words>${html}</div>`);
+    const before = doc.texts().join("|");
+    walkWords(doc as unknown as Document, W, "en");
+    expect(doc.texts().join("|")).toBe(before);
   });
 });
 

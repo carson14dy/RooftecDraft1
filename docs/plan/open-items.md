@@ -701,3 +701,48 @@ Open questions from this lane:
 2. **Who clears it.** Carson, 2026-12-14: build with the recommended option; he may change it later. The Owner clears every lock from "Sign-in locks" (below Settings), or on the server with `node server/cli.js clear-sign-in-locks [--email …]` (runbook, `infra/aws/README.md`). A used set-password token (`cli reset-password`) also clears the account's lock. Two-factor codes and set-password are never refused by this lock; two-factor keeps its own.
 3. **What is recorded.** Carson, 2026-12-14: build with the recommended option; he may change it later. The audit history gets one row when a lock starts and one when the Owner clears, never one per failed try (a stranger controls how many there are). No address and no password are recorded.
 4. **Open for Carson: someone who knows his email can keep his account paused**, 15 minutes at a time, by typing wrong passwords. The short cap keeps this small: signed-in devices stay signed in, and the CLI clear and a set-password token get him back in. He may raise or lower LCK-1 to LCK-5, or ask for the account pause to apply only to unknown addresses.
+
+## Sample 2: the sample Missoula job (2026-12-15)
+
+Brief: [sample2-missoula-job](../briefs/sample2-missoula-job.md). Each line: Carson, 2026-12-15: build with the recommended option; he may change it later.
+
+1. **The address.** 409 Woodford St, Missoula, MT 59801, a house number the City's address points do not hold (checked 2026-12-15, count 0; 401 and 411 exist). The point (46.861041, -114.002366) is on Woodford St's right-of-way inside the city limits. Neither the City's parcel layer nor the Montana Cadastral layer has a parcel with an ID there, so no owner on record joins to the sample. Every person on the job is fictional (Sam and Sasha Sample, 406-555-0142 and 0143, sam.sample@example.com).
+2. **Tagged at birth, never after.** Every sample record is tagged when it is made, by the Add's own requests, and the tag can never be changed. So no real job can be turned into a sample and removed.
+3. **Remove deletes the sample's history rows too.** The audit rows that record sample records hold only fictional events. Remove deletes them and writes one row saying the sample job was removed, with the counts. The other choice is to keep them, as the Index's delete for good does.
+4. **Sample job numbers start at 90001.** So the real numbering has no gap after a Remove.
+5. **The sample stops where a real Missoula job stops.** The Montana rule set (MTR-1 to MTR-5) is unset, so the agreement is held (`rule_set_unknown`). The payment schedule, change order, material order and closeout need an executed agreement, so their screens show held or not ready on the sample. No Montana value is invented, and none is borrowed from South Dakota. Those steps come to the sample by themselves once Carson and counsel sign MTR-1 to MTR-5.
+6. **No canvass visit on the sample.** A visit needs a building from the shared building index, and the one nearest the sample point is a real house. Open for Carson: allow a sample visit on a real footprint, or leave it out (chosen).
+7. **Sample 1's house is wired in (resolved 2026-12-15).** Add uses sample 1's `fixtures/sample-missoula/house/` (merged as #275, then part 2): the measurements come through the studio importer and the 57 photos through the photo upload, by the manifest.
+8. **Household member held.** No API adds a second contact to a job, so the sample job has Sam Sample only; Sasha Sample waits for such a route.
+9. **The page address is `/account/practice-job`.** The route table keeps the word "sample" for the design's sample test build; the page and its link read "Sample job".
+10. **Sample 1's files in the production image (resolved 2026-12-15).** They ride inside the server build (`server/sample-house-files.ts`), and `.dockerignore` lets only `fixtures/sample-missoula/house/` into the build stage; a real `docker build` of the context showed exactly that folder.
+11. **Found and fixed:** quoting a roof whose area came from a Roof Layer Studio confirm answered 500 on main (the quote snapshot refused `roofWholeRoofStudio`); fixed in this lane with existing snapshot hashes unchanged.
+12. **The cul-de-sac (Carson, 2026-12-15, through the coordinator: "an entire culdesac of different generated homes of about 12").** Carson, 2026-12-15: build with the recommended option; he may change it later.
+    - **Place.** The twelve sample homes move to one fictional street, **Sample Court**, laid around a cul-de-sac centred at 46.8995, -114.081. That is open field in west Missoula, off the Mullan area, so no made-up house sits on a real person's home.
+    - **Checks, 2026-12-15 22:06 UTC (counts and IDs only, no owner field):**
+      - `City_Limits_mso`: the block -114.0835,46.8980 to -114.0785,46.9010 lies within the city limits (envelope "within", count 1).
+      - City `Missoula Address Points_mso`: no address point in that block (count 0); the nearest is about 412 m away.
+      - FEMA/ORNL `USA_Structures_View`: no structure within a 500 m box of the centre.
+      - The field is one large private parcel. So sample properties must never join to a parcel, an owner on record or a permit, and the follow-up makes the readers skip those joins for a sample property.
+    - **Follow-up PR.** The move of the main job from 409 Woodford St, the eleven neighbours and the canvass walk come in a follow-up PR once sample 1's cul-de-sac manifest is on main. It also switches #277's job.
+13. **Neighbour stages a Missoula job cannot reach.** "Signed", "in production" and "completed" need an executed agreement, and the Montana rule set is unset (`packages/domain/src/rule-sets.ts:40-46` returns a known rule set only for South Dakota). So those neighbours stop at "quoted" and say held, like the main job.
+    - **Open for Carson:** wait for counsel on MTR-1 to MTR-5, or decide otherwise. No sample-only exemption was built.
+14. **Canvass states need buildings.** A canvass visit needs a building in the shared building index, and the field has none. The recommended way is sample buildings through the buildings importer's own write path, tagged sample and removed with the rest. This is in the follow-up.
+15. **A sample job cannot be signed or executed, even in person (found 2026-12-15).** This holds even once MTR-1 to MTR-5 are signed.
+    - The signature needs a delivery already `sent` (`server/agreements.ts:1391`), and execute queues an executed copy for each signer (`:1691`). The no-send guard refuses both.
+    - Delivery drafts, payment receipts, the change order, permits, schedule, completion, warranty and closeout papers work for a sample job; `tests/integration/sample-walk.test.ts` walks them on a South Dakota test company.
+    - Open for Carson: let an in-person hand-over through for a sample job (it sends nothing outward), or keep the stop. Kept for now.
+16. **The review request has no draft state.** Its insert records who it was handed to, so for a sample job it is held as "nothing leaves the app".
+17. **The sample quote stays a draft (2026-12-15).** With the real constants its total is unknown, so it is held as `total_unknown` and never approved; unknown is not zero, and nothing is filled in. The causes:
+    - QTY-3 (waste), PRC-5 (overhead), PRC-6 (margin), PRC-7 and PRC-10 (hidden-condition unit prices) are unset in constants.md;
+    - a new company's price book is empty;
+    - vent, ice-and-water, nail and deck-sheet counts are not read from a Roof Layer Studio file (`packages/domain/src/studio-intake.ts:306`; the file format carries them).
+    - Open for Carson: set those constants and price-book lines. Reading the extra studio counts is a change for the studio-intake owner.
+18. **Remove leaves the photo files in S3 (production).**
+    - The server's role has no `s3:DeleteObject` (`infra/aws/iam.tf:34-36`, "No delete"), and the photo bucket is versioned (`infra/aws/storage.tf:55-65`). So Remove deletes every sample record, but its photo files stay in the bucket, unreferenced, and Remove reports them as not deleted.
+    - On local disk the files are deleted.
+    - Open for Carson: grant delete on the photos bucket with a noncurrent-version expiry (an infra PR), or accept the leftover files.
+19. **A real job at the sample's exact address would open the sample job (found 2026-12-15).**
+    - `POST /projects` reuses an existing property and its open project at the same normalized address (`server/projects.ts:307`, `:370`). So while the sample exists, a real lead typed as "409 Woodford St" would land in the sample job, and Remove would take it out.
+    - The house number does not exist in Missoula, so this is unlikely.
+    - Fix for a later lane: refuse a real create at a sample property's address with a sentence ("the sample job holds this address; remove it first").

@@ -147,7 +147,7 @@ export interface LockedV {
   acceptedAt: string;
   /** pitch is text as the server writes it ("6.00/12", or "a-b/12" for a range). A section's customerPrice is the takeoff line's shape: cash and insurance, or unknown. */
   /** `scope` "out" is a section left out of the scope: shown on the card, never added to its totals. Missing reads as in. */
-  sections: Array<{ id: string; structureId: string; name: string; scope?: "in" | "out"; pitch: Maybe<string>; squares: Maybe<string>; customerPrice?: { cash: Money; insurance: Money } | { known: false; reason: string } }>;
+  sections: Array<{ id: string; structureId: string; name: string; scope?: "in" | "out"; pitch: Maybe<string>; squares: Maybe<string>; /** How the area was measured: the area chain's method ("sloped_area_on_roof", "typed_report_total", "footprint", "studio_model_total"). Missing reads as no method word. */ method?: string | null; customerPrice?: { cash: Money; insurance: Money } | { known: false; reason: string } }>;
   total?: { customerPrice: Money };
 }
 export interface MayV {
@@ -382,7 +382,7 @@ function frameOf(i: MeasureInput, head: JobHead): Bag {
   const retired = head.status === "retired";
   const address = head.address_line ? [head.address_line, head.unit].filter(Boolean).join(", ") : null;
   const frame = frameValues({
-    jobId: i.jobId, jobNumber: head.jobNumber, address,
+    sample: head.sample === true, jobId: i.jobId, jobNumber: head.jobNumber, address,
     sub: [head.jobNumber, wordOf(head.work_type), head.lead_source ? `Source: ${headSourceWord(head, wordOf)}` : ""],
     step: { id: retired ? "lost-dead" : step.id, label: retired ? "Lost & Dead" : step.label },
     accountable: step.accountable ?? null, next: step.next ?? null, due: step.due ?? null,
@@ -432,6 +432,8 @@ function loaded(i: MeasureInput, head: JobHead, b: InspectionBody): Bag {
       name: s.name,
       pitch: !s.pitch.known ? t("unknown") : s.pitch.value.includes("/") ? s.pitch.value : `${riseText(s.pitch.value)}/12`,
       sq: left(s) ? t("not in this scope") : s.squares.known ? s.squares.value : t("unknown"),
+      // Sample 4 re-pin: the design wrote "on the roof" for every row; live is the row's own method word, nothing when it has none (never a guess).
+      how: left(s) || !s.squares.known ? "" : s.method === "studio_model_total" ? t("Studio model total") : (METHOD_WORD[s.method ?? ""] ?? ""),
       price: s.customerPrice === undefined ? "" : left(s) ? t("not in this scope") : "cash" in s.customerPrice && s.customerPrice.cash.known ? fileValueText(s.customerPrice.cash.value) : t("unknown"),
     }));
     const inScope = locked.sections.filter((s) => !left(s));

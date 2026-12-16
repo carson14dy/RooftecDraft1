@@ -177,7 +177,7 @@ if (lockV) {
 const rate = J.rate || this.pgRate('PRC-1');
 out.pgLockFind = 'Measurements are frozen in accepted Quote v' + lockV + '. A change makes a change order.';
 out.pgLockLine = 'Measured values behind version ' + lockV + ' are locked. A change goes through a change order.';
-out.pgLockRows = (J.sections || []).map((s) => ({ name: s.name, pitch: s.pitch, sq: n2(s.sq), price: usd(Math.round(s.sq * rate * 100) / 100) }));
+out.pgLockRows = (J.sections || []).map((s) => ({ name: s.name, pitch: s.pitch, sq: n2(s.sq), how: 'on the roof', price: usd(Math.round(s.sq * rate * 100) / 100) }));
 out.pgLockTotal = n2((J.sections || []).reduce((a, s) => a + s.sq, 0)) + ' billable squares';
 out.pgLockPrice = usd(Math.round((J.sections || []).reduce((a, s) => a + s.sq, 0) * rate * 100) / 100) + ' at ' + usd(rate) + ' per square' + (job === 'P-1036' ? ' (roof only; extras are on the Quote tab)' : '');
 out.pgLockMoney = money; out.pgLockCo = !gc; out.pgLockCoHref = 'Project-Production.dc.html#job=' + job + '&s=changes'; out.pgLockQHref = 'Survey2-Quote.dc.html#job=' + job;

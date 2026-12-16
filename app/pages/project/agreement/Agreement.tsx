@@ -20,6 +20,7 @@ import { LateCancellation } from "./LateCancellation";
 import { SendPanel } from "./Send";
 import type { HandedMsg } from "./ui";
 import { t } from "./words";
+import { isSampleHead, SAMPLE_NO_SEND } from "../../../lib/sample-send";
 
 // The company identity (P-60) is the shell's own sheet and the void's reason (K6) the shell's reason dialog: both are generated blocks (app/ui/generated/_shell) that also hold the design's sample text for other
 // sheets, so each loads on demand, when its sheet opens, and not with the route (client-bundle.test.ts reads static imports only).
@@ -249,7 +250,7 @@ export function Agreement({ office, toast, jobId, role, timeZone }: { office: Ba
         const m = shownRef.current[id];
         if (m?.uri) window.location.href = m.uri;
       },
-      openSend: (purpose) => setSending(purpose ?? "agreement"),
+      openSend: (purpose) => (isSampleHead(dataRef.current.head) ? say(SAMPLE_NO_SEND) : setSending(purpose ?? "agreement")),
       openRetire: () => setRetiring(true),
       clearRefuse: () => setUi((u) => ({ ...u, refuse: "" })),
       notice: say,

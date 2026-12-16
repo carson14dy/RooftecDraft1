@@ -76,7 +76,7 @@ export function registerStormRoutes(api: express.Router, route: Route): void {
       `select id, source, kind, occurred_at as "occurredAt", magnitude::float8 as magnitude, unit, f_scale as "fScale",
               st_y(location::geometry) as lat, st_x(location::geometry) as lon,
               st_y(end_location::geometry) as "endLat", st_x(end_location::geometry) as "endLon",
-              place, county, state, office, preliminary,
+              place, county, state, office, preliminary, sample,
               to_char(${REPORT_DAY}, 'YYYY-MM-DD') as "stormDay"
        from storm_report
        where location && st_makeenvelope($1, $2, $3, $4, 4326)::geography
@@ -159,7 +159,7 @@ export function registerStormRoutes(api: express.Router, route: Route): void {
     const point = `SRID=4326;POINT(${lng} ${lat})`;
     const reports = await c.query(
       `select id, source, kind, occurred_at as "occurredAt", magnitude::float8 as magnitude, unit, f_scale as "fScale",
-              place, office, preliminary, round(st_distance(location, $1::geography))::int as "metres",
+              place, office, preliminary, sample, round(st_distance(location, $1::geography))::int as "metres",
               to_char(${REPORT_DAY}, 'YYYY-MM-DD') as "stormDay"
        from storm_report
        where st_dwithin(location, $1::geography, $2) and ${REPORT_DAY} >= $3::date

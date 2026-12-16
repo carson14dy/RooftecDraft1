@@ -12,8 +12,8 @@ Task record: [docs/tasks/sample2-practice-sign.md](../tasks/sample2-practice-sig
 - Document numbers: payment documents carry no number yet (NUM-1 unset, migration 018) and job numbers for a sample come from 90001, so the real counter is untouched; the test proves it.
 - No clock, legal or price value was added anywhere. The test uses the real constants (no `engineSettings` or `rulesPack` seam): the Missoula warnings are acknowledged, and the approver types the valid-until day because CLK-10 is not in the machine-readable constants.
 
-### Merge order
-Merge after #312 (the executed papers' SAMPLE line comes from #312's `sampleNote`).
+### SAMPLE line on the papers
+- #312 is merged. A practice-executed sample job's contract, notice, execution record, invoice and deposit receipt all carry the SAMPLE line (`SAMPLE_PRICES_NOTE`, through `sampleNote`); a real job's do not. `tests/integration/sample-practice-sign.test.ts` asserts both.
 
 ### Checks
-See the task record. Execution and receipt papers carry the SAMPLE line only after PR 312 (`sampleNote`) merges; main did not have it when this was built.
+See the task record. The execution record and the deposit receipt carry the SAMPLE line (#312's `sampleNote`), proven in the integration test.

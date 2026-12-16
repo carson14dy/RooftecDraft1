@@ -4,7 +4,8 @@ import { acknowledging, backdateExecution, execute, localDay, oralNotice, prepar
 import { createWorld, hasDatabase, type World } from "./helpers";
 import { asMember } from "./payment-sql-helpers";
 import { invoice, pay, postSchedule, settled, today } from "./payment-api-helpers";
-import { approveAcknowledging, key, oneSection, prepared } from "./quote-helpers";
+import { approveAcknowledging, flat, key, oneSection, pdfText, prepared } from "./quote-helpers";
+import { SAMPLE_PRICES_NOTE } from "../../server/sample-prices";
 
 // Sample 2d (migration 313; Carson, 2026-12-16: "Yes, practice only (Recommended)"): a sample job can be signed IN PERSON as a practice signature
 // labelled SAMPLE. It never counts as a real executed agreement, never sends anything outward, and is removed with the sample.
@@ -208,6 +209,34 @@ describe.skipIf(!hasDatabase)("sample 2d: a sample job is signed in person as a 
     // A practice signature carries the job's own sample tag: the agreement screen's frame label reads project.sample.
     expect((await w.request(owner(), "GET", `/api/projects/${s.projectId}`)).body.sample).toBe(true);
   }, 240_000);
+
+  it("the practice-executed sample job's papers (contract, notice, execution record, invoice, deposit receipt) carry the SAMPLE line; the real job's do not", async () => {
+    const agreementText = async (id: string, file: string) => {
+      const r = await w.fetchBytes(owner(), `/api/agreements/${id}/documents/${file}.pdf`);
+      expect(r.status, file).toBe(200);
+      return flat(pdfText(r.bytes));
+    };
+    const paymentTexts = async (agreementId: string) => {
+      const docs = await q("select id, kind from payment_document where agreement_id = $1 order by kind", [agreementId]);
+      const out: Record<string, string> = {};
+      for (const d of docs) {
+        const r = await w.fetchBytes(owner(), `/api/payment-documents/${d.id}/pdf`);
+        expect(r.status, d.kind).toBe(200);
+        out[d.kind as string] = flat(pdfText(r.bytes));
+      }
+      return out;
+    };
+    for (const file of ["contract", "notice", "execution_record"]) {
+      expect(await agreementText(sample.agreementId, file), `sample ${file}`).toContain(SAMPLE_PRICES_NOTE);
+      expect(await agreementText(real.agreementId, file), `real ${file}`).not.toContain("SAMPLE");
+    }
+    const sampleDocs = await paymentTexts(sample.agreementId);
+    expect(Object.keys(sampleDocs)).toEqual(expect.arrayContaining(["invoice", "receipt"]));
+    for (const [kind, text] of Object.entries(sampleDocs)) expect(text, `sample ${kind}`).toContain(SAMPLE_PRICES_NOTE);
+    const realDocs = await paymentTexts(real.agreementId);
+    expect(Object.keys(realDocs)).toEqual(expect.arrayContaining(["invoice", "receipt"]));
+    for (const [kind, text] of Object.entries(realDocs)) expect(text, `real ${kind}`).not.toContain("SAMPLE");
+  });
 
   it("the real job's numbers are the same while the practice-signed, paid sample job exists (it counts for nothing)", async () => {
     const during = await aggregates();

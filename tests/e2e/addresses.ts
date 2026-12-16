@@ -60,6 +60,7 @@ export const SPECS = [
   "design-cream-review-lead",
   "design-cream-shell",
   "f12-wiring",
+  "legal1-warn-acknowledge",
   "mx2-map",
   "mx4-canvass",
   "owner6-late-cancellation",

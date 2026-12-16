@@ -1,0 +1,39 @@
+# Legal 1, warn with Acknowledge (2026-12-16)
+
+- Mission: legal 1 (Rooftec). Tier L. Who: coordinator; 4 builders; 3 fixers; 3 reviewers; 3 Explore scouts; advisor gates (plan, done; one strike-free run).
+- What: legal rules now warn and never block. A warning is cleared with an Acknowledge button. The Owner is never blocked by a legal rule.
+- Decisions (with who and when):
+  - Carson, 2026-12-16: "We don't need legal rules. It's just a personal use private app" (chose "Warn, don't block (Recommended)").
+  - Carson, 2026-12-16: "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge."
+  - Carson, 2026-12-16: "I want that for the entire rooftec app as well. Nothing for the owner should be blocked."
+  - Carson, 2026-12-16: "Keep the exceptions" (sign-in security; signed or accepted versions never overwritten; impossible actions warn with what to add).
+  - Coordinator: federal window counted on CLK-1 Central (the clock guard's zone).
+  - Coordinator: the Owner override no longer waits for windows, oral notice or acknowledgment (each is a warning now).
+  - Coordinator: storm notice never required on an unknown rule set.
+  - Coordinator: lien days kept.
+  - Coordinator: permanent "Do not knock" kept (open for Carson).
+  - Coordinator: canvass peddler pass in migration 370 (after gates 3's 364, outside block 340-349).
+- PRs:
+  - #306 shared block (migration 341): merged.
+  - #309 agreement area (migrations 340, 342): merged.
+  - #318 signature before delivery and peddler licence (migrations 343, 370): ready, not merged.
+- Where: repo `RooftecDraft1`, branch `claude/legal1-state`. Files: unchecked here (see the task record).
+- How:
+  - Pattern: a route converts a stop by computing its warnings and calling `requireAcknowledged(c, subject, warnings, body)` inside its transaction. It answers 409 `acknowledge_required` with `warnings`. The client resends with `acknowledge: [fingerprints]`.
+  - A database guard twin passes on a `warning_ack` row, or on `warning_acknowledged()` from migration 360.
+  - Spec: docs/spec/acknowledge.md.
+  - Checks and results: not reported in the summary (unchecked).
+- Lessons:
+  - When copying a whole SQL function into a new migration, diff against its TRUE latest body. A sample migration had patched agreement_guard, and the copy lost the patch.
+  - Two lanes redefining one function must order their migrations.
+  - A tracked node_modules symlink came in from a worktree. `.gitignore` `node_modules/` does not match a symlink, so the entry is now `node_modules`.
+- Open items:
+  - Sample job cannot execute (sample no-send).
+  - Federal date is on Central time.
+  - Montana paper prints SD lines.
+  - Canvass phone holds a result with no licence.
+  - Spanish words unreviewed.
+  - MTR-1..5 optional.
+- Links: Task record at `docs/tasks/legal1-warn-dont-block.md`; change notes `docs/changes/2026-12-16-legal1-*.md`; `docs/plan/open-items.md` section "Legal 1".
+- Vault: DYT Brain (`../dyt-brain`) not reachable this session; this note is parked in `docs/brain-inbox/`. Finish steps skipped. Carry this note into `00 Inbox` when the vault is back.
+- Cost: $0 (not measured).

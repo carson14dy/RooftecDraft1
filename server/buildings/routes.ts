@@ -5,6 +5,7 @@ import { BUILDING_INDEX_WORDS, classCheckWords, matchWords, type PropertyMatch, 
 import { type Action, HttpError } from "../authorize";
 import { isUuid } from "../db";
 import type { Handler } from "../http";
+import { sampleVisible } from "../sample-scope";
 import { USA_STRUCTURES_CREDIT } from "./import";
 
 /**
@@ -52,7 +53,7 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
       const { rows } = await c.query<{ mvt: Buffer }>(
         `with env as (select st_tileenvelope($1, $2, $3) as e),
               cell as (select (st_xmax(e) - st_xmin(e)) / ${CLUSTER_GRID} as size, e from env),
-              b as (select location_3857 as g, residential from building_index, env where gone_at is null and location_3857 && env.e),
+              b as (select location_3857 as g, residential from building_index bx, env where gone_at is null and ${sampleVisible("bx")} and location_3857 && env.e),
               grouped as (
                 select st_centroid(st_collect(b.g)) as g, count(*)::int as n, count(*) filter (where b.residential)::int as nr
                 from b, cell group by st_snaptogrid(b.g, cell.size))
@@ -67,7 +68,7 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
        select coalesce(st_asmvt(t, 'buildings', 4096, 'geom'), '') as mvt
        from (select st_asmvtgeom(b.location_3857, env.e, 4096, 64, true) as geom, b.id::text as id, b.residential::int as r,
                     coalesce(b.primary_use, b.occupancy, 'Unclassified') as u
-             from building_index b, env where b.gone_at is null and b.location_3857 && env.e) t`,
+             from building_index b, env where b.gone_at is null and ${sampleVisible("b")} and b.location_3857 && env.e) t`,
       [z, x, y],
     );
     return { body: rows[0]?.mvt ?? EMPTY, ...headers };
@@ -85,15 +86,15 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
     const { rows } = await c.query(
       `select id, occupancy, primary_use as "primaryUse", residential, sq_feet as "sqFeet",
               st_y(location) as lat, st_x(location) as lng
-       from building_index
-       where gone_at is null and location && st_makeenvelope($1, $2, $3, $4, 4326) and ($5 or residential)
+       from building_index b
+       where gone_at is null and ${sampleVisible("b")} and location && st_makeenvelope($1, $2, $3, $4, 4326) and ($5 or residential)
        order by location <-> st_setsrid(st_makepoint(($1 + $3) / 2, ($2 + $4) / 2), 4326)
        limit 300`,
       [west, south, east, north, all],
     );
     const total = await c.query<{ n: number }>(
-      `select count(*)::int as n from building_index
-       where gone_at is null and location && st_makeenvelope($1, $2, $3, $4, 4326) and ($5 or residential)`,
+      `select count(*)::int as n from building_index b
+       where gone_at is null and ${sampleVisible("b")} and location && st_makeenvelope($1, $2, $3, $4, 4326) and ($5 or residential)`,
       [west, south, east, north, all],
     );
     return { body: { buildings: rows, total: total.rows[0]!.n, shown: rows.length, credit: USA_STRUCTURES_CREDIT, words: BUILDING_INDEX_WORDS } };
@@ -109,7 +110,7 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
               to_char(image_date, 'YYYY-MM-DD') as "imageDate", to_char(production_date, 'YYYY-MM-DD') as "productionDate",
               release, gone_at as "goneAt", st_y(location) as lat, st_x(location) as lng,
               st_asgeojson(footprint, 6)::json as footprint
-       from building_index where id = $1`,
+       from building_index b where id = $1 and ${sampleVisible("b")}`,
       [id],
     );
     const b = rows[0];
@@ -146,8 +147,8 @@ export function registerBuildingRoutes(api: express.Router, route: Route, binary
   api.get("/buildings-source", route("property.read", async (_req, _a, c) => {
     const { rows } = await c.query(
       `select source, release, checked_at as "checkedAt", ok, reason, stored, refused, credit,
-              (select count(*)::int from building_index where gone_at is null) as "shown",
-              (select count(*)::int from building_index where gone_at is null and residential) as "residential"
+              (select count(*)::int from building_index b where gone_at is null and ${sampleVisible("b")}) as "shown",
+              (select count(*)::int from building_index b where gone_at is null and residential and ${sampleVisible("b")}) as "residential"
        from building_source`,
     );
     return { body: { sources: rows, words: BUILDING_INDEX_WORDS } };

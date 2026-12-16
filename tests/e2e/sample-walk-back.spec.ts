@@ -9,7 +9,7 @@ import { clientFor } from "./addresses";
 // Sample 5: the back half of the Owner's job flow, walked in order on the screens, for a full tear-off and re-roof that is signed with its deposit paid.
 // Track A walks every back-half step on a job under the recorded rules (a company with no area): materials, permit, schedule and crew day, production with
 // photos and a decking change order, final inspection, closeout, payments and balance, warranty and certificate, the review request (drafted, never sent) and
-// the job's history. Track B is sample 2's Missoula sample job (409 Woodford St, P-90001 and on): Montana's rules (MTR-1 to MTR-5) are unset, so its agreement cannot be made and every back-half tab says why
+// the job's history. Track B is sample 2's Missoula sample job (107 Sample Ct, P-90001 and on): Montana's rules (MTR-1 to MTR-5) are unset, so its agreement cannot be made and every back-half tab says why
 // it is held, in Mountain time, with no South Dakota rule. Only the front half up to the paid deposit is seeded through the API (sample 4 walks it).
 // Synthetic data only. Needs DATABASE_URL (CI's e2e job starts PostgreSQL with PostGIS). Record: docs/tasks/sample5-walk.md.
 test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL: CI's e2e job starts PostgreSQL with PostGIS");
@@ -144,7 +144,7 @@ test.beforeAll(async ({ baseURL: base }) => {
   m = await company("M", 3, ["--area", "Missoula, MT", "--area-state", "MT", "--area-time-zone", "America/Denver", "--area-centre", "-113.994,46.872", "--area-zoom", "11.5", "--area-box", "-114.75,45.95,-113.65,48.45"], { address: "200 Example St, Missoula, MT 59801", phone: "406-555-0100" });
   jobA = await approvedJob(a, { street: "Walk Ave", city: "Sioux Falls", lat: 43.55, lng: -96.74, phone: "605-555-0172" });
   await signedWithDeposit(a, jobA);
-  // Track B is sample 2's sample job (409 Woodford St, Missoula), added through the Owner's own Add route, as Settings does.
+  // Track B is sample 2's sample job (107 Sample Ct, Missoula), added through the Owner's own Add route, as Settings does.
   const added = await call(m, "POST", "/api/sample-job");
   expect([200, 201], JSON.stringify(added.body)).toContain(added.status);
   jobM = added.body.projectId as string;

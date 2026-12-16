@@ -90,6 +90,7 @@ export function registerPhoneRoutes(api: express.Router, route: Route, licenceOf
       const parcels = await c.query<{ door: string; object_id: string; parcel_id: string | null; address: string | null }>(
         `select d.id as door, v.object_id, v.parcel_id, v.address
            from unnest($1::uuid[], $2::float8[], $3::float8[]) as d(id, lat, lng)
+           join building_index bi on bi.id = d.id and not bi.sample -- sample 2b: a sample door never takes a real parcel's address
            cross join lateral city_parcel_keys_at(d.lng, d.lat) as o(region_key, object_id)
            join ${viewOf(a)} v on v.region_key = o.region_key and v.object_id = o.object_id`,
         [found.rows.map((r) => r.id), found.rows.map((r) => r.lat), found.rows.map((r) => r.lng)],

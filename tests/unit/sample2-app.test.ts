@@ -12,6 +12,9 @@ describe("sample 2 app words", () => {
   it("names the Missoula area when it is missing", () => {
     expect(sampleFailure(409, "sample_needs_missoula")).toBe("Add the Missoula area first (Settings, Areas).");
   });
+  it("tells the person to remove an older sample job first", () => {
+    expect(sampleFailure(409, "sample_legacy_job", "x")).toBe("Remove the old sample job first, then Add.");
+  });
   it("shows the server's own words when a real record blocks Remove or sits at the sample's address", () => {
     const words = "A real job (job 1023) is on the sample property; delete or move it first.";
     expect(sampleFailure(409, "sample_purge_refused", words)).toBe(words);

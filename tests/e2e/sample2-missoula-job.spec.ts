@@ -41,7 +41,8 @@ test("the Owner adds the sample job, sees it labelled everywhere, and removes it
   await expect(page.getByTestId("sample-lots").locator("> li")).toHaveCount(12);
   await expect(page.getByTestId("sample-lot-1")).toContainText("Lot 1, 101 Sample Ct, Missoula, MT 59808: New lead.");
   await expect(page.getByTestId("sample-lot-4")).toContainText("Measured");
-  await expect(page.getByTestId("sample-lot-6")).toContainText("Inspected with storm damage");
+  await expect(page.getByTestId("sample-lot-3")).toContainText("Inspected with storm damage");
+  await expect(page.getByTestId("sample-lot-6")).toContainText("Quoted");
   await expect(page.getByTestId("sample-lot-9")).toContainText("Signed: held back");
   // The Owner has no peddler licence on file, and the sample never enters one: lot 11's knock is held, in words.
   await expect(page.getByTestId("sample-lot-11")).toContainText("no peddler licence is on file");

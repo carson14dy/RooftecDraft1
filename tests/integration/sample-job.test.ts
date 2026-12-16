@@ -609,6 +609,49 @@ describe.skipIf(!hasDatabase)("sample court: twelve homes at their stages (docs/
     expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
   }, 240_000);
 
+  it("a failed price-book step fails every quote and marks no quoting lot complete; a second Add makes the price book, approves the quotes and completes the lots", async () => {
+    const cookie = await rt.cookieFor(w.ownerA);
+    let failedOnce = false;
+    const first = await withRequester(rt.runtime.router, cookie, (request) => {
+      const flaky: Requester = async (method, path, body, headers) => {
+        if (!failedOnce && method === "POST" && path === "/api/pricebook/products") {
+          failedOnce = true;
+          return { status: 500, body: { error: "boom", message: "A server error." } };
+        }
+        return request(method, path, body, headers);
+      };
+      return addSampleJob(flaky, { ownerPool: w.pool });
+    });
+    expect(failedOnce).toBe(true);
+    const lots = first.lots as Lot[];
+    expect(step(lots, 1, "price_book")).toMatchObject({ step: "price_book", result: "failed" });
+    const quoting = lots.filter((l) => l.steps.some((s) => s.step === "quote" && s.reason === "waiting_for_price_book"));
+    expect(quoting.map((l) => l.lot)).toContain(7);
+    expect(quoting.length).toBeGreaterThan(1);
+    for (const l of quoting) {
+      expect(step(lots, l.lot, "quote"), `lot ${l.lot}`).toEqual({ step: "quote", result: "failed", reason: "waiting_for_price_book" });
+      expect(step(lots, l.lot, "note"), `lot ${l.lot}: no closing note`).toBeUndefined();
+    }
+    expect(first.failedSteps).toEqual(expect.arrayContaining([{ lot: 1, step: "price_book", reason: expect.any(String) }, ...quoting.map((l) => ({ lot: l.lot, step: "quote", reason: "waiting_for_price_book" }))]));
+    expect(first.hint).toMatch(/failed/);
+    const status = await api("GET", "/api/sample-job");
+    for (const l of quoting) expect(status.body.lots.find((x: { lot: number }) => x.lot === l.lot).complete, `lot ${l.lot}`).toBe(false);
+    expect((await q("select count(*)::int as n from estimate_version qv join project p on p.id = qv.project_id where p.sample"))[0].n).toBe(0);
+
+    const again = await api("POST", "/api/sample-job");
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body.failedSteps).toBeUndefined();
+    const second = again.body.lots as Lot[];
+    expect(step(second, 1, "price_book")).toEqual({ step: "price_book", result: expect.stringMatching(/^added/) });
+    for (const l of quoting) {
+      expect(step(second, l.lot, "quote"), `lot ${l.lot}`).toEqual({ step: "quote", result: "added, approved" });
+      expect(step(second, l.lot, "note"), `lot ${l.lot}`).toEqual({ step: "note", result: "added" });
+    }
+    const after = await api("GET", "/api/sample-job");
+    for (const l of quoting) expect(after.body.lots.find((x: { lot: number }) => x.lot === l.lot).complete, `lot ${l.lot}`).toBe(true);
+    expect((await api("DELETE", "/api/sample-job")).status).toBe(200);
+  }, 240_000);
+
   it("with recorded prices the approved quotes of lots 9, 10 and 12 get a real drafted agreement (a legal warning acknowledged); signing stays held as practice_signature_pending", async () => {
     await addPrices(w, w.ownerA, ODD_PRICES);
     await setS49(w);

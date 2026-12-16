@@ -372,6 +372,7 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     }
   });
 
+  const priceBookFailed = priceStep.some((s) => s.result === FAILED);
   const lots: LotResult[] = [];
   let main: MainResult | null = null;
   for (const info of infos) {
@@ -385,12 +386,12 @@ export async function addSampleJob(request: Requester, options: AddOptions = {})
     }
     const steps: StepResult[] = [];
     if (info.lot === MAIN_LOT) {
-      const out = await addMainJob(request, { now, area, source, info, buildingId: buildingIds.get(info.lot) ?? null, options, steps });
+      const out = await addMainJob(request, { now, area, source, info, buildingId: buildingIds.get(info.lot) ?? null, options, steps, priceBookFailed });
       main = out;
     } else {
       // Lots 1 to 6 are new leads: each takes the Owner's lead sources in turn; lots 8 to 12 keep sample 2's one source.
       const own = info.lot <= 6 && live.length > 0 ? live[(info.lot - 1) % live.length] : source;
-      await addNeighbour(request, { now, area, source: own, info, buildingId: buildingIds.get(info.lot) ?? null, steps });
+      await addNeighbour(request, { now, area, source: own, info, buildingId: buildingIds.get(info.lot) ?? null, steps, priceBookFailed });
     }
     if (info.lot === 1) steps.unshift(...buildingStep, ...priceStep);
     lots.push({ lot: info.lot, address, stage, steps });
@@ -459,6 +460,8 @@ interface LotEnv {
   info: LotInfo;
   buildingId: string | null;
   steps: StepResult[];
+  /** The price-book step failed this run: every quote waits (a failed step), so no lot is marked complete without its priced quote and a re-run retries it. */
+  priceBookFailed?: boolean;
 }
 
 /** The lead for a lot: the real project route, the building named when there is one (so the property and project inherit the sample tag). */
@@ -560,8 +563,13 @@ async function quoteOption(
 }
 
 /** The draft quote at the SAMPLE direct rate; an unknown total needs the Owner's acknowledgement before approval, which Add leaves to the Owner, so it stays a draft (held). Returns the prepared version's id (a draft when the approval is held) or null. */
-async function quoteJob(request: Requester, steps: StepResult[], projectId: string, keyBase: string, basis: "cash" | "insurance" = "cash"): Promise<{ id: string | null; approved: boolean }> {
+async function quoteJob(request: Requester, steps: StepResult[], projectId: string, keyBase: string, basis: "cash" | "insurance" = "cash", priceBookFailed = false): Promise<{ id: string | null; approved: boolean }> {
   let out: { id: string | null; approved: boolean } = { id: null, approved: false };
+  // Without the price book every material line is unknown and the approval would be held for acknowledgement; that hold is final, so the lot would be marked complete. A failed step keeps it open.
+  if (priceBookFailed) {
+    steps.push({ step: "quote", result: FAILED, reason: "waiting_for_price_book" });
+    return out;
+  }
   await attemptTo(steps, "quote", async () => {
     const r = await quoteOption(request, projectId, keyBase, { optionId: null, basis });
     out = { id: r.id, approved: r.approved };
@@ -756,7 +764,7 @@ async function addNeighbour(request: Requester, env: LotEnv & { steps: StepResul
   if (plan.quote) {
     if (sectionId === null) steps.push({ step: "quote", result: "waiting_for_measurements" });
     else {
-      quoted = await quoteJob(request, steps, lead.projectId, keyBase, plan.basis ?? "cash");
+      quoted = await quoteJob(request, steps, lead.projectId, keyBase, plan.basis ?? "cash", env.priceBookFailed);
       if (plan.secondOption && quoted.approved) await secondOption(request, steps, lead.projectId, keyBase, info.lot);
     }
   }
@@ -935,7 +943,7 @@ async function addMainJob(request: Requester, env: LotEnv & { options: AddOption
   // The quote: only what the app prices from the recorded rates (direct rate, cash); no price is entered and an unset value stays unknown.
   let versionId: string | null = null;
   if (!measured) steps.push({ step: "quote", result: "waiting_for_measurements" });
-  else versionId = (await quoteJob(request, steps, projectId, keyBase)).id;
+  else versionId = (await quoteJob(request, steps, projectId, keyBase, "cash", env.priceBookFailed)).id;
 
   // g. The agreement: the real read route; a Montana job's rule set is unknown, which no longer stops it (it prepares and executes with the federal rule only),
   // so the step reads that the page loads and records that the quote is ready for the agreement. Preparing needs a signer chosen by a person.

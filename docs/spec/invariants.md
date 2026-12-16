@@ -45,6 +45,7 @@ Every build task tests the invariants its work touches. Each invariant below lis
   - an unknown section leaves the total incomplete (FX04);
   - a missing cost shows "floor not checked" (FX05);
   - an unknown price never becomes $0 (FX08).
+- **Never a stop for the Owner (Carson, 2026-12-16):** "For legal things I want an acknowledge button but nevers stops you. Only warns with acknowledge" and "I want that for the entire rooftec app as well. Nothing for the owner should be blocked". An unknown value warns with Acknowledge for the Owner and the action goes on; the value stays unknown and a customer document prints "not set" in its place (approving a quote with an unknown total: `quote.approve_total_unknown`, FX06). Arithmetic that needs the value (an installment schedule or a change order on an unknown contract total) still stops and says to set the total first, because nothing may be made up ([acknowledge.md](acknowledge.md), exception 3).
 - **First enforced:** T3. **Fixtures:** FX04, FX05, FX08.
 
 ## 7. Expected revision (CG19)

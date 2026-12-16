@@ -87,7 +87,7 @@ import type { RequestPool } from "./db-logins";
 import { type Handler, headersOf, idParam, oneOf, revision, staleOrMissing, text } from "./http";
 import { getProjectRef } from "./measurements";
 import { createExecutionDraftOrder, registerMaterialRoutes } from "./materials";
-import { loadLedger } from "./payment-ledger";
+import { loadLedgerIfKnown } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
 import { acknowledgedOn, requireAcknowledged, type Subject, type Warning, type WarningView, warningStates } from "./warnings";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, type VersionRow, versionHeader } from "./quotes";
@@ -1221,7 +1221,7 @@ export function registerAgreementRoutes(api: express.Router, route: Route, optio
           [project.id],
         )).rows[0] ?? null
       : null;
-    const summary = paid !== null ? (await loadLedger(c, paid)).summary : null;
+    const summary = paid !== null ? ((await loadLedgerIfKnown(c, paid))?.summary ?? null) : null; // null too while the contract total is unknown (no figure, never 0)
     const payments = summary === null ? null : { collected: formatDollars(summary.collected), outstanding: formatDollars(summary.outstanding), refunded: formatDollars(summary.refunded), reversed: formatDollars(summary.reversed), state: paid!.state as "executed" | "cancelled" };
     // A33c2: the job's sales language (before any agreement exists, the page names a Spanish sale's refusal) and, for attaching a signed copy, whether this person may: the Owner or an Admin,
     // or a Sales member who may hand over and sold this job (the returns route's own check, assertSalesMayAttach).

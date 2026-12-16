@@ -25,6 +25,9 @@ import { lockedAgreement } from "./agreements";
 import { HttpError } from "./authorize";
 import { sha256Hex } from "./quote-pdf";
 
+/** What a person is told when the contract version was approved with an unknown total (acknowledged on the quote, 2026-12-16): there is no amount to schedule or invoice yet. */
+export const CONTRACT_TOTAL_UNKNOWN = "The contract total is unknown, so there is nothing to schedule yet: add the missing prices and prepare a new quote version with a known total.";
+
 // T14 (P04; C.3, C.4, CG11, invariants 6 and 10): the installment schedule and the ledger read. Money is bigint cents,
 // read from SQL as text. Collected comes only from payment_event rows (through ledgerSummary), never from payment_document.
 // Lock order, as in the SQL guards: lockedAgreement (the quote chain), then lockPayments.
@@ -160,10 +163,12 @@ export async function createSchedule(
   if (a.state !== "executed") throw new HttpError(409, "not_executed", "Only an executed agreement takes an installment schedule.");
 
   // The contract is the agreement's contract version (the accepted change when there is one), read from the database.
-  const bound = (await c.query<{ version_id: string; total: string }>(
+  const bound = (await c.query<{ version_id: string; total: string | null }>(
     "select agreement_contract_version(app_company_id(), $1) as version_id, contract_total_cents(app_company_id(), $1)::text as total",
     [a.id],
   )).rows[0]!;
+  // An approved version may have an unknown total (it was approved with an acknowledgement): there is no contract amount to schedule yet.
+  if (bound.total === null) throw new HttpError(409, "contract_total_unknown", CONTRACT_TOTAL_UNKNOWN);
   const contract = BigInt(bound.total);
   const checked = checkSchedule({ contract, amounts: input.amounts, rule: settings.depositRule });
   if (!checked.ok) {
@@ -284,10 +289,21 @@ export interface LedgerFacts {
 
 /** The ledger's facts and summary for one agreement. Collected comes only from payment_event rows, never from payment_document. */
 export async function loadLedger(c: pg.PoolClient, agreement: { id: string; version_id: string }): Promise<LedgerFacts> {
+  const facts = await loadLedgerIfKnown(c, agreement);
+  if (facts === null) throw new HttpError(409, "contract_total_unknown", CONTRACT_TOTAL_UNKNOWN);
+  return facts;
+}
+
+/**
+ * The read form of loadLedger: null when the agreement has no schedule and its contract total is unknown (an accepted version whose
+ * total was left unknown). A read shows the contract and balance as unknown, never 0 and never a refusal; only a write that needs the
+ * arithmetic (loadLedger, createSchedule, a change order's contract) refuses with 409 contract_total_unknown.
+ */
+export async function loadLedgerIfKnown(c: pg.PoolClient, agreement: { id: string; version_id: string }): Promise<LedgerFacts | null> {
   const schedule = await currentSchedule(c, agreement.id);
-  const contractCents: Cents = schedule
-    ? schedule.contractCents
-    : BigInt((await c.query<{ t: string }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t);
+  const unscheduled = schedule ? null : (await c.query<{ t: string | null }>("select contract_total_cents(app_company_id(), $1)::text as t", [agreement.id])).rows[0]!.t;
+  if (!schedule && unscheduled === null) return null;
+  const contractCents: Cents = schedule ? schedule.contractCents : BigInt(unscheduled!);
   const events = await paymentEvents(c, agreement.id);
 
   let invoicedThrough: InstallmentKind | null = null;

@@ -379,7 +379,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
     ...(approvedPill && ["approved", "issued", "accepted"].includes(x.state) ? [{ cls: "pg-pill is-ok", text: approvedPill }] : []),
   ];
   const blocks = reasons.map((r) => ({ pitch: true, text: ` ${r}` }));
-  const apWhy = !approvable && editable ? (reasons[0] ?? t("An unknown total is never approved.")) : offline && editable ? t("Approving needs a connection. Nothing was saved.") : "";
+  const apWhy = !approvable && editable ? (reasons[0] ?? t("The total is unknown. Approving asks you to acknowledge it.")) : offline && editable ? t("Approving needs a connection. Nothing was saved.") : "";
   const sup = x ? next(x) : null;
 
   const doc = x?.documentSha256 ?? null;
@@ -400,7 +400,8 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
   });
   const apOpen = ui.sheet === "ap" && !!x && editable && can.approve;
   const apDone = false;
-  const apOff = !approvable || offline || busy || apDone;
+  // An unknown total no longer disables Approve (Carson, 2026-12-16): the server asks for an Acknowledge and the page shows it.
+  const apOff = !detail || offline || busy || apDone;
   const kitAp = {
     on: apOpen, isCo: false, version: tp("Quote v{1} · {2}", x?.number ?? "", jobNumber), totalLabel: t("Total") + sampleTag, total: gc ? t("not shown") : !totalKnown ? t("Unknown").toLowerCase() : money((x!.total as { value: string }).value), after: "", unknown: !totalKnown,
     untilLabel: t("Price valid until"), untilHelp, chg, hasChg: chg.length > 0, noChg: chg.length === 0,
@@ -526,7 +527,7 @@ function loaded(i: QuoteInput, head: Exclude<QuoteData["head"], string>, q: Quot
       supLine: x!.superseded && !!sup && !["accepted", "voided", "declined"].includes(x!.state) ? tp("Superseded by version {1}. It can no longer be approved or accepted.", sup.number) : "",
       endLine: x!.state === "voided" ? tp("Voided: {1}. It can no longer be sent or accepted.", x!.stateReason ?? t("no reason recorded")) : x!.state === "declined" ? tp("Declined by the customer: {1}.", x!.stateReason ?? t("no reason recorded")) : "",
       noteLine: !gc && x!.outOfDate?.value === true ? tp("Measurements or prices changed after version {1} was prepared. Prepare version {2} to price the change.", x!.number, x!.number + 1) : "", showBlocks: editable && (blocks.length > 0 || marginWarn), blocks,
-      apActs: can.approve && editable, apOff: !approvable || offline || busy, apWhy,
+      apActs: can.approve && editable, apOff: !detail || offline || busy, apWhy,
       tpOff: offline || busy, tpWhy: offline ? t("Approving needs a connection. Nothing was saved.") : "",
       salesActs: sales && editable && mine && can.prepare, subNot: false, subYes: true, subOff: true, subWhy: "", offLine: t("Withdrawing needs a connection. Nothing was saved."),
     },

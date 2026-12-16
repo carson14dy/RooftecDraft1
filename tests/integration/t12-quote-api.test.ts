@@ -78,7 +78,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(page.body.adjustments).toEqual({ overheadOverride: { allowed: false, reason: "Company maximum unset (PRC-8): overrides are refused" } });
     });
 
-    it("refuses to approve the 25-square case at 7.00/12 (PRC-3 unset): 409 total_unknown naming PRC-3", async () => {
+    it("warns before approving the 25-square case at 7.00/12 (PRC-3 unset): 409 acknowledge_required naming PRC-3, nothing written", async () => {
       const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "7.00"));
       const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
       // The stored reason names the unset constant, so the list, the version and the finding all cite it (review F28).
@@ -88,8 +88,9 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(v.approvable.ok).toBe(false);
       const r = await approve(w, w.ownerA, v.version.id);
       expect(r.status).toBe(409);
-      expect(r.body.error).toBe("total_unknown");
-      expect(r.body.reasons.join(" ")).toContain("PRC-3");
+      expect(r.body.error).toBe("acknowledge_required");
+      expect(r.body.warnings[0].key).toBe("quote.approve_total_unknown");
+      expect(r.body.warnings[0].values.reasons.join(" ")).toContain("PRC-3");
       expect(r.body.message).toContain("PRC-3");
       const { rows } = await w.pool.query("select state, document_sha256 from estimate_version where id = $1", [v.version.id]);
       expect(rows[0]).toEqual({ state: "draft", document_sha256: null });
@@ -321,7 +322,7 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(v.view.total).toEqual(none);
       expect(v.approvable).toEqual({ ok: false, reasons: ["the roof price is not more than zero"] });
       expect(linesOf(v)).toEqual(expect.arrayContaining(["Roof replacement: not set", "Synthetic gutters: $500.00", "Total: not set"]));
-      expect((await approve(w, w.ownerA, v.version.id)).body.error).toBe("total_unknown");
+      expect((await approve(w, w.ownerA, v.version.id)).body.error).toBe("acknowledge_required");
     });
 
     it("approves a section, company name and line typed with a phone's curly quotes and dashes, and prints them", async () => {

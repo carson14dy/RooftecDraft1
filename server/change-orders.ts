@@ -41,7 +41,7 @@ import { getProjectRef } from "./measurements";
 import { renderChangeOrderPdf } from "./change-order-pdf";
 import { SAMPLE_PRICES_NOTE, versionIsSample } from "./sample-prices";
 import { agreementPropertyText, customerDocumentFacts } from "./payment-documents";
-import { currentSchedule, lockPayments, writeChangeSchedule } from "./payment-ledger";
+import { CONTRACT_TOTAL_UNKNOWN, currentSchedule, lockPayments, writeChangeSchedule } from "./payment-ledger";
 import { sha256Hex } from "./quote-pdf";
 import type { DefaultsAsOf } from "./settings";
 import { getVersion, idempotency, lockedVersion, printable, projectHasAcceptedVersion, versionChangedPrices, versionHeader, type VersionRow } from "./quotes";
@@ -78,9 +78,16 @@ export interface ChangeContract {
   oldTotal: Cents;
 }
 
-/** The project's executed agreement, its root version and the contract version now in force; 409 when no agreement is executed. */
+/** The project's executed agreement, its root version and the contract version now in force; 409 when no agreement is executed or its total is unknown (a write needs the arithmetic). */
 export async function changeContract(c: pg.PoolClient, projectId: string): Promise<ChangeContract> {
-  const { rows } = await c.query<{ agreement_id: string; root_id: string; option_id: string; version_number: number; base_id: string; old_total: string }>(
+  const r = await readChangeContract(c, projectId);
+  if (r.oldTotal === null) throw new HttpError(409, "contract_total_unknown", CONTRACT_TOTAL_UNKNOWN);
+  return { ...r, oldTotal: r.oldTotal };
+}
+
+/** The read form of changeContract: the contract total stays null (unknown) instead of refusing; still 409 when no agreement is executed. */
+export async function readChangeContract(c: pg.PoolClient, projectId: string): Promise<Omit<ChangeContract, "oldTotal"> & { oldTotal: Cents | null }> {
+  const { rows } = await c.query<{ agreement_id: string; root_id: string; option_id: string; version_number: number; base_id: string; old_total: string | null }>(
     `select a.id as agreement_id, a.version_id as root_id, v.option_id, a.version_number, b.id as base_id, b.total_cents::text as old_total
        from agreement a
        join estimate_version v on v.company_id = a.company_id and v.id = a.version_id
@@ -91,7 +98,7 @@ export async function changeContract(c: pg.PoolClient, projectId: string): Promi
   );
   const r = rows[0];
   if (!r) throw new HttpError(409, "change_needs_executed_agreement", "A change order needs the executed agreement.");
-  return { agreementId: r.agreement_id, rootId: r.root_id, optionId: r.option_id, rootNumber: r.version_number, baseId: r.base_id, oldTotal: BigInt(r.old_total) };
+  return { agreementId: r.agreement_id, rootId: r.root_id, optionId: r.option_id, rootNumber: r.version_number, baseId: r.base_id, oldTotal: r.old_total === null ? null : BigInt(r.old_total) };
 }
 
 export interface ChangeLineInput {
@@ -527,7 +534,13 @@ export function registerChangeOrderRoutes(api: express.Router, route: Route, dep
     const empty = { root: null, contractVersionId: null, contractTotal: null, changes: [], impact: [] };
     const { rows: ag } = await c.query<{ id: string }>("select id from agreement where project_id = $1 and state = 'executed' order by executed_at desc, id limit 1", [project.id]);
     if (!ag[0]) return { body: empty };
-    const contract = await changeContract(c, project.id);
+    const read = await readChangeContract(c, project.id);
+    // The contract total is unknown: the page shows it unknown (no change order can exist without a known total); only a write refuses.
+    if (read.oldTotal === null) {
+      const { rows: unknownRoot } = await c.query<{ number: number; total: string | null }>("select number, total_cents::text as total from estimate_version where id = $1", [read.rootId]);
+      return { body: { root: { versionId: read.rootId, number: unknownRoot[0]!.number, total: unknownRoot[0]!.total }, contractVersionId: read.baseId, contractTotal: null, changes: [], impact: [] } };
+    }
+    const contract: ChangeContract = { ...read, oldTotal: read.oldTotal };
     const { rows: roots } = await c.query<{ id: string; number: number; total: string | null }>("select id, number, total_cents::text as total from estimate_version where id = $1", [contract.rootId]);
     const { rows: changes } = await c.query<
       ChangeRow & { number: number; state: string; document_sha256: string | null; accepted_at: Date | null; snapshot_json: string; total_cents: string }

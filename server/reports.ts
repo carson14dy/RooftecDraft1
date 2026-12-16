@@ -10,7 +10,7 @@ import { hoursOf } from "./inquiries";
 import { registerCountReports } from "./count-reports";
 import { registerPilotRecords } from "./pilot-records";
 import { loadJobProfit } from "./materials";
-import { loadLedger } from "./payment-ledger";
+import { loadLedgerIfKnown } from "./payment-ledger";
 import type { SettingsFor } from "./settings";
 import { requireRevenueTotals, revenueTotalsOn } from "./visibility";
 
@@ -91,7 +91,8 @@ const LEDGER_UNREADABLE = "ledger cannot be read";
 /** One agreement's receivable by installment, or null when its stored rows break a ledger rule (a RangeError or TypeError). Other errors throw. */
 async function receivableOf(c: pg.PoolClient, a: InvoicedAgreement): Promise<ReturnType<typeof jobReceivable> | null> {
   try {
-    const facts = await loadLedger(c, { id: a.agreementId, version_id: a.versionId });
+    const facts = await loadLedgerIfKnown(c, { id: a.agreementId, version_id: a.versionId });
+    if (facts === null) return null; // contract total unknown: read as an unreadable ledger (an unknown receivable), not a refusal
     return jobReceivable(facts.summary, a.invoices.map((i) => i.kind));
   } catch (e) {
     if (e instanceof RangeError || e instanceof TypeError) return null;

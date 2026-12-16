@@ -214,7 +214,11 @@ test("F10: a 409 on Approve stays on screen when the page was opened without ?ve
     const answer = page.waitForResponse((r) => r.url().endsWith(`/api/quote-versions/${v1}/approve`));
     await ap.getByRole("button", { name: "Approve", exact: true }).click();
     expect((await answer).status()).toBe(409);
-    await expect(ap).toContainText("Version 1 has a newer version; approve the latest one.");
+    // The newer version is a warning with an Acknowledge, not a refusal (2026-12-16): nothing is approved until it is pressed.
+    const warn = page.getByRole("dialog", { name: "Approve" });
+    await expect(warn).toContainText("Version 1 has a newer version");
+    await expect(warn.getByRole("button", { name: "Acknowledge" })).toBeVisible();
+    await warn.getByRole("button", { name: "Cancel" }).click();
     // Version 1 stays shown, now marked superseded, and was not approved.
     await expect(page.getByRole("heading", { name: "Quote, version 1" })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`\\?version=${v1}$`));

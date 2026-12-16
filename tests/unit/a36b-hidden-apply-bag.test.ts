@@ -182,7 +182,7 @@ describe("the hidden condition card", () => {
     expect((sheet({}, photos, { err: { photos: "Choose at least one photo of it." } }).hcPhotos as Record<string, any>).err).toBe("Choose at least one photo of it.");
     const empty = sheet({}, [photos[2], photos[3]]);
     expect(empty.hcPhotos).toMatchObject({ on: true, none: true, noneText: "Add at least one photo of it first. The crew phone takes the photos of the job.", rows: [] });
-    expect(empty.pgSaveOff).toBe(true);
+    expect(empty.pgSaveOff).toBe(false);
     expect(live("owner_admin", { hidden: hidden(null) }).hcPhotos).toEqual({ on: false });
     // Drawn into the sheet by the page, not by the generated markup: no CSS class is added and the words are whole sentences.
     const src = read("app/pages/project/production/hc-photos.tsx");
@@ -258,18 +258,26 @@ describe("what the hidden condition sends", () => {
     expect(calls[1]!.body).toMatchObject({ what: "other", note: "Rotted fascia", sheets: 2, photoIds: ["p-new", "p-old"] });
   });
 
-  it("refuses a missing kind, other-text, count, place or photo choice, and a job with no uploaded photo, before any request", async () => {
+  it("refuses a missing kind, other-text, count or place, and more than 20 photos, before any request; no photo is the server's warning, not a stop", async () => {
     const d = { overview: overview(photos), hidden: hidden(null) };
     const bad = await runHcSave(env({ sheet: "hc", f: { what: "other", n: "0" } }, d));
-    expect(bad).toEqual({ done: false, err: { other: "Say what it is.", n: "Enter how many sheets, as a whole number like 2.", where: "Choose where.", photos: "Choose at least one photo of it." } });
+    expect(bad).toEqual({ done: false, err: { other: "Say what it is.", n: "Enter how many sheets, as a whole number like 2.", where: "Choose where." } });
     expect(await runHcSave(env({ sheet: "hc", f: {} }, d))).toMatchObject({ done: false, err: { what: "Choose what was found." } });
-    // Photos are eligible but none is chosen (or the chosen one is not eligible): nothing is attached on his behalf.
-    for (const photos of ["", "p-phone", "p-other", "p-gone"]) expect(await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION, photos } }, d))).toEqual({ done: false, err: { photos: "Choose at least one photo of it." } });
     const many = Array.from({ length: 21 }, (_v, i) => ({ id: `q${i}`, stage: "inspection", state: "uploaded", by: "A", at: `2026-12-01T10:${String(i).padStart(2, "0")}:00Z` }));
     expect(await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION, photos: many.map((p) => p.id).join(",") } }, { overview: overview(many), hidden: hidden(null) }))).toEqual({ done: false, err: { photos: "Choose 20 photos or fewer." } });
-    const none = await runHcSave(env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION, photos: "p-phone,p-other" } }, { overview: overview([photos[2]!, photos[3]!]), hidden: hidden(null) }));
-    expect(none).toEqual({ done: false, msg: "Add at least one photo of it first. The crew phone takes the photos of the job." });
     expect(calls).toEqual([]);
+  });
+
+  it("sends no photo as it is: the first press shows the server's warning, the next press on the same sheet acknowledges it and records", async () => {
+    const warning = { key: "inspection.hidden_condition_without_photo", text: "A hidden condition is normally reported with at least one photo of it, and this one has none.", values: {}, fingerprint: "fp-hc", acknowledged: null };
+    answer({ status: 409, json: { error: "acknowledge_required", message: warning.text, warnings: [warning] } }, { status: 201, json: {} });
+    const sheet = env({ sheet: "hc", f: { what: "soft_decking", n: "3", where: SECTION, photos: "" } }, { overview: overview([]), hidden: hidden(null) });
+    const first = await runHcSave(sheet);
+    expect(first).toEqual({ done: false, msg: `${warning.text} Press Record again to record it as it is.` });
+    expect(calls[0]!.body).toMatchObject({ what: "soft_decking", sheets: 3, photoIds: [] });
+    expect(calls[0]!.body).not.toHaveProperty("acknowledge");
+    expect(await runHcSave(sheet)).toEqual({ done: true, notice: "What the crew found is recorded." });
+    expect(calls[1]!.body).toMatchObject({ photoIds: [], acknowledge: ["fp-hc"] });
   });
 
   it("sends a hidden_condition request with the current hidden condition's id, and never without one", async () => {

@@ -219,11 +219,16 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
       const total = await count("measurement");
       const refused = await confirm(sales, jobA, set2.id, { lineIds: [line(set2, "roof_area").id] });
       expect(refused.status).toBe(409);
-      expect(refused.body).toMatchObject({ error: "already_measured", headId: before.id });
+      expect(refused.body).toMatchObject({ error: "acknowledge_required" });
+      expect(refused.body.warnings.map((x: { key: string }) => x.key)).toEqual(["studio.already_measured"]);
+      expect(refused.body.warnings[0].values).toMatchObject({ headId: before.id, existing: before.value });
       expect(await count("measurement")).toBe(total);
       expect(Number((await heads(jobA, "roof_area"))[0].value)).toBe(2413);
 
-      expect((await confirm(sales, jobA, set2.id, { lineIds: [line(set2, "roof_area").id], replace: true })).status).toBe(400);
+      const noReason = await confirm(sales, jobA, set2.id, { lineIds: [line(set2, "roof_area").id], replace: true });
+      expect(noReason.status).toBe(409);
+      expect(noReason.body.warnings.map((x: { key: string }) => x.key)).toEqual(["studio.replace_without_reason"]);
+      expect(await count("measurement")).toBe(total);
       const ok = await confirm(sales, jobA, set2.id, { lineIds: [line(set2, "roof_area").id], replace: true, reason: "Synthetic: re-run of the studio with the garage added." });
       expect(ok.status, JSON.stringify(ok.body)).toBe(200);
       const [after] = await heads(jobA, "roof_area");
@@ -291,10 +296,13 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
       const set = (await save(w.ownerA, job, V1)).body.set;
       const r = await confirm(w.ownerA, job, set.id, { lineIds: [line(set, "roof_area").id], sectionId: job.sections.B });
       expect(r.status, JSON.stringify(r.body)).toBe(409);
-      expect(r.body.error).toBe("would_double_count");
+      expect(r.body.error).toBe("acknowledge_required");
+      expect(r.body.warnings.map((x: { key: string }) => x.key)).toEqual(["studio.would_double_count"]);
       expect(await heads(job, "roof_area")).toHaveLength(1);
-      // Onto the section that already holds the area it is a plain "already measured".
-      expect((await confirm(w.ownerA, job, set.id, { lineIds: [line(set, "roof_area").id], sectionId: job.sections.A })).body.error).toBe("already_measured");
+      // Onto the section that already holds the area it is a plain "already measured" warning.
+      const same = await confirm(w.ownerA, job, set.id, { lineIds: [line(set, "roof_area").id], sectionId: job.sections.A });
+      expect(same.body.error).toBe("acknowledge_required");
+      expect(same.body.warnings.map((x: { key: string }) => x.key)).toEqual(["studio.already_measured"]);
       // Another property's section is not found.
       expect((await confirm(w.ownerA, job, set.id, { lineIds: [line(set, "roof_area").id], sectionId: jobA.sections.A })).status).toBe(404);
     });
@@ -390,7 +398,8 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
       const set = (await save(w.ownerA, job, V1)).body.set;
       const r = await confirm(w.ownerA, job, set.id, { lineIds: [line(set, "roof_area").id] });
       expect(r.status, JSON.stringify(r.body)).toBe(409);
-      expect(r.body.error).toBe("would_double_count");
+      expect(r.body.error).toBe("acknowledge_required");
+      expect(r.body.warnings[0].key).toBe("studio.would_double_count");
       const bad = await w.request(w.ownerA, "POST", `/api/projects/${job.projectId}/measurements`, {
         sectionId: job.sections.A, kind: "roof_area", value: "2413", method: "studio_model_total", source: "Synthetic",
       });
@@ -430,7 +439,7 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
       expect(year.body.set.source).toBe("Roof Layer Studio v1, field-confirmed, date unknown");
     });
 
-    it("lets exactly one of two concurrent whole-roof confirms into two sections through", async () => {
+    it("lets exactly one of two concurrent whole-roof confirms into two sections through without an Acknowledge", async () => {
       const spec = oneSection("1", "6");
       const job = await buildRoof(w, w.ownerA, "57 Studio Ave", {
         structures: [{ id: "h", name: "House", kind: "house" }],
@@ -443,7 +452,7 @@ describe.skipIf(!hasDatabase)("Studio intake (migration 140)", () => {
         confirm(w.ownerA, job, two.id, { lineIds: [line(two, "roof_area").id], sectionId: job.sections.B }),
       ]);
       expect(results.map((x) => x.status).sort(), JSON.stringify(results.map((x) => x.body))).toEqual([200, 409]);
-      expect(results.find((x) => x.status === 409)!.body.error).toBe("would_double_count");
+      expect(results.find((x) => x.status === 409)!.body.warnings[0].key).toBe("studio.would_double_count");
       expect(await heads(job, "roof_area")).toHaveLength(1);
     });
   });

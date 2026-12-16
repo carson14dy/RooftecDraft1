@@ -44,6 +44,7 @@ import { type Action, type Actor, HttpError } from "./authorize";
 import { isUuid } from "./db";
 import { changeDetails, type Handler, idParam, oneOf, optionalText, text } from "./http";
 import { type SettingsFor } from "./settings";
+import { requireAcknowledged, type Warning as AckWarning } from "./warnings";
 
 /**
  * Measurements (T11, D1–D4). Rows are append-only on the Property's structures and sections; the Project in the
@@ -555,6 +556,9 @@ export const CHAIN_HEAD_SQL = `select m.id from measurement m
       where m.property_id = $1 and m.structure_id = $2 and m.section_id is not distinct from $3 and m.kind = $4
         and not exists (select 1 from measurement n where n.company_id = m.company_id and n.supersedes_id = m.id)`;
 
+/** What a correction, retraction or replacement records when the person acknowledged the warning and gave no reason (Carson, 2026-12-16). */
+export const NO_REASON_GIVEN = "No reason given (warning acknowledged).";
+
 /** The current head of a chain, or null when the chain is empty. */
 export async function chainHead(c: pg.PoolClient, propertyId: string, structureId: string, sectionId: string | null, kind: MeasurementKind): Promise<string | null> {
   const { rows } = await c.query<{ id: string }>(CHAIN_HEAD_SQL, [propertyId, structureId, sectionId, kind]);
@@ -606,6 +610,14 @@ export async function assertQuoteNotAccepted(c: pg.PoolClient, projectId: string
   if (rows[0]) throw new HttpError(409, "locked_after_acceptance", "This job has an accepted quote version; its checklist and findings no longer change.");
 }
 
+function noReasonWarning(corrections: { kind: string; supersedes: unknown }[], retraction: boolean): AckWarning {
+  return {
+    key: "measurement.correction_without_reason",
+    text: `A ${retraction ? "retraction" : "correction"} is normally given a reason, and none was given. It is recorded as: ${NO_REASON_GIVEN}`,
+    values: { corrections: corrections.map((x) => ({ kind: x.kind, supersedes: String(x.supersedes) })).sort((p, q) => p.kind.localeCompare(q.kind)) },
+  };
+}
+
 export function registerMeasurementRoutes(api: express.Router, route: Route, options: { settingsFor: SettingsFor }): void {
   const { settingsFor } = options;
 
@@ -615,7 +627,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
   }));
 
   /** Records one measurement (or answers its conflict): the body of POST /projects/:id/measurements, and each value of a batch. */
-  const recordMeasurement = async (c: pg.PoolClient, actor: Actor, project: ProjectRef, b: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> => {
+  const recordMeasurement = async (c: pg.PoolClient, actor: Actor, project: ProjectRef, b: Record<string, unknown>, askedAlready = false): Promise<{ status: number; body: Record<string, unknown> }> => {
     const key = b.key === undefined || b.key === null ? null : b.key;
     if (key !== null && (typeof key !== "string" || key.length < 8 || key.length > 200)) throw new HttpError(400, "invalid", "key must be 8 to 200 characters.");
     const kind = oneOf(b, "kind", MEASUREMENT_KINDS);
@@ -648,7 +660,6 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
     const supersedes = b.supersedes === undefined || b.supersedes === null ? null : b.supersedes;
     if (supersedes !== null && !isUuid(supersedes)) throw new HttpError(400, "invalid", "supersedes must be the id of the measurement you are correcting.");
     const reason = optionalText(b, "reason", 1000) ?? null;
-    if (supersedes !== null && !reason) throw new HttpError(400, "invalid", "A correction or retraction needs a reason.");
     if (retract && supersedes === null) throw new HttpError(400, "invalid", "A retraction names the measurement it retracts in supersedes.");
     const value = retract ? null : readValue(kind, b);
     const includesWaste = b.includesWaste === true;
@@ -676,7 +687,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
       footprint_edge: footprintEdge,
       retracted: retract,
       supersedes_id: supersedes,
-      reason,
+      reason: reason ?? (supersedes !== null ? NO_REASON_GIVEN : null),
       measured_at: isoTime(b.measuredAt, "measuredAt"),
     };
 
@@ -738,6 +749,10 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
       return conflict();
     }
 
+    // A correction or retraction is normally given a reason: without one the person is warned, and the record says so (not a block).
+    if (supersedes !== null && !reason && !askedAlready) {
+      await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, [noReasonWarning([{ kind, supersedes }], retract)], b);
+    }
     const label = method === "typed_report_total" ? "entered" : "measured";
     const inserted = await c.query<{ id: string }>(
       `insert into measurement (company_id, property_id, structure_id, section_id, project_id, kind, value, method, label, source, uncertainty,
@@ -745,7 +760,7 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
        values (app_company_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, coalesce($17::timestamptz, now()), $18)
        on conflict do nothing returning id`,
       [project.property_id, structureId, sectionId, project.id, kind, value, method, label, want.source, uncertainty, includesWaste,
-        footprintEdge, retract, supersedes, reason, key, want.measured_at, actor.userId],
+        footprintEdge, retract, supersedes, want.reason, key, want.measured_at, actor.userId],
     );
     if (inserted.rows[0]) return done(inserted.rows[0].id, 201);
     // A concurrent request took the key, the correction or the first row of the chain.
@@ -771,13 +786,16 @@ export function registerMeasurementRoutes(api: express.Router, route: Route, opt
     const items = b.items.map((raw: unknown) => obj(raw));
     const kinds = items.map((i) => oneOf(i, "kind", [...EDGE_KINDS, ...COUNT_KINDS] as const));
     if (new Set(kinds).size !== kinds.length) throw new HttpError(400, "invalid", "Each kind appears once in a batch.");
-    if (items.some((i) => i.supersedes !== undefined && i.supersedes !== null) && !reason) throw new HttpError(400, "invalid", "A correction or retraction needs a reason.");
+    const corrections = items.flatMap((i, n) => (i.supersedes !== undefined && i.supersedes !== null ? [{ kind: kinds[n]!, supersedes: i.supersedes }] : []));
+    if (corrections.length && !reason) {
+      await requireAcknowledged(c, { table: "project", id: project.id, projectId: project.id }, [noReasonWarning(corrections, items.some((i) => i.retract === true))], b);
+    }
     const results: Array<{ status: number; body: Record<string, unknown> }> = [];
     for (const [i, item] of items.entries()) {
       if (item.structureId !== undefined || item.sectionId !== undefined || item.reason !== undefined || item.key !== undefined) {
         throw new HttpError(400, "invalid", "structureId, reason and key are sent once for the batch, not on each value.");
       }
-      results.push(await recordMeasurement(c, actor, project, { ...item, structureId: b.structureId, ...(reason === undefined ? {} : { reason }), ...(key === null ? {} : { key: `${createHash("sha256").update(key).digest("hex")}:${i}` }) }));
+      results.push(await recordMeasurement(c, actor, project, { ...item, structureId: b.structureId, ...(reason === undefined ? {} : { reason }), ...(key === null ? {} : { key: `${createHash("sha256").update(key).digest("hex")}:${i}` }) }, true));
     }
     const failed = results.find((r) => r.status >= 400);
     if (failed) {

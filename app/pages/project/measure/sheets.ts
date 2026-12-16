@@ -15,6 +15,7 @@ import { ANSWER_WORD, FINDING_WORD, fromHundredths, HIDDEN_WORD, hundredths, typ
 import { t, tp } from "./words";
 import type { AreaIn, BatchItem, Done, Fetch, Label, PitchIn, SectionEdit, Ticket } from "./writes-measure";
 import { recordAnswer, recordFinding, reportHidden } from "./writes-inspection";
+import type { WarningView } from "../../../lib/acknowledge";
 import { addSection, addStructure, correctArea, correctPitch, editSection, isStale, retractArea, retractPitch, saveEdges } from "./writes-measure";
 
 export type Pop = "PG-RM" | "PG-SEC" | "PG-COR" | "PG-RET" | "PG-STR" | "PG-EDGE" | "PG-NOTE" | "PG-FIND" | "PG-HC";
@@ -198,7 +199,8 @@ export function planSection(F: Fields, b: InspectionBody): Plan {
   const cP = !!want && !!pitch && !samePitch(pitch, want);
   // Only the toggle changed on a pitch on file: the same pitch with the other label (the server keeps it as a new reading, with its reason).
   const cL = flipped && !!want && !!pitch && samePitch(pitch, want);
-  if ((cSq || cP || cL) && !trim(F.why)) E.why = t("Say why the measured value changes.");
+  // An area's reason is asked for but never required: without one the server warns and Acknowledge records that none was given. A pitch's reason stays asked.
+  if ((cP || cL) && !trim(F.why)) E.why = t("Say why the measured value changes.");
   // The generated sheet draws no line under Roof system, so when that is the only error its sentence goes to the sheet's own message line (pg-msg), which takes focus.
   // With more than one error the page's "Fix the N marked fields" sentence stays, so the count is not lost.
   if (Object.keys(E).length) return { E, ...(E.system && Object.keys(E).length === 1 ? { msg: E.system } : {}) };
@@ -265,7 +267,7 @@ export function planCorrect(F: Fields, b: InspectionBody): Plan {
     if (pitch && samePitch(pitch, pitchIn(s))) E.rise = t("That is the current value.");
     if (F.pmode === "range" && !E.rise2 && trim(F.rise2) === "") E.rise2 = t("Enter the second rise.");
   }
-  if (!why) E.why = t("Say why it changes.");
+  if (!why && field !== "sq") E.why = t("Say why it changes.");
   if (Object.keys(E).length) return { E };
   if (field === "sq") {
     const head = ar.head!;
@@ -279,7 +281,7 @@ export function planRetract(F: Fields, b: InspectionBody): Plan {
   const s = findSection(b, F.key ?? "");
   if (!s) return { E: {}, msg: t("This section is not on the job any more. Reload the page.") };
   const why = trim(F.why);
-  if (!why) return { E: { why: t("Say why it is retracted.") } };
+  if (!why && F.field === "pitch") return { E: { why: t("Say why it is retracted.") } };
   if (F.field === "pitch") return { run: (f) => retractPitch(f, s.id, { revision: s.revision ?? 0, reason: why }), done: tp("Pitch retracted on {1}. It reads unknown now; the old value stays in the history.", s.name) };
   const ar = areaChain(s);
   if (!ar.head || !ar.headId) return { E: {}, msg: t("This section has no area to retract.") };
@@ -393,14 +395,14 @@ export function planHidden(F: Fields, b: InspectionBody): Plan {
   else if (F.what === "other" && !trim(F.other)) E.other = t("Say what it is.");
   if (!/^\d{1,6}$/.test(n) || Number(n) < 1 || Number(n) > 100000) E.n = t("Enter how many sheets, as a whole number like 2.");
   const photoIds = idsOf(F);
-  if (!photoIds.length) E.photos = t("Add at least one photo of it first.");
+  // No photo is a warning from the server (Acknowledge records it without one), not a stop here.
   const where = F.where && F.where !== WHOLE_ROOF ? F.where : null;
   if (where && !findSection(b, where)) E.where = t("Choose where it is.");
   if (Object.keys(E).length) return { E, msg: Object.keys(E).length > 1 ? tp("Fix the {1} marked fields. Nothing was saved.", Object.keys(E).length) : "" };
   const cur = hiddenOf(b);
   const sheets = Number(n);
   return {
-    run: (f, projectId) => reportHidden(f, projectId, { what: F.what!, sectionId: where, sheets, note: F.what === "other" ? trim(F.other) : null, photoIds, supersedesId: cur?.id ?? null }),
+    run: (f, projectId, k) => reportHidden(f, projectId, { what: F.what!, sectionId: where, sheets, note: F.what === "other" ? trim(F.other) : null, photoIds, supersedesId: cur?.id ?? null }, k.ack),
     done: tp("{1} recorded. Carson decides what happens next.", sheets === 1 ? t("1 sheet") : tp("{1} sheets", sheets)),
   };
 }
@@ -559,7 +561,9 @@ export type Outcome =
   | { kind: "reason"; plan: Extract<Plan, { run: unknown }> }
   | { kind: "ok"; done: string }
   | { kind: "stale"; stale: Stale }
-  | { kind: "refused"; message: string };
+  | { kind: "refused"; message: string }
+  /** The server answered 409 acknowledge_required: the page shows the warnings, and Acknowledge saves again with their fingerprints in the ticket. */
+  | { kind: "warnings"; warnings: WarningView[] };
 
 /** Save the sheet on the data as it is now: the fields that are wrong, a reason to ask for, a 409 (who and when, as the server gave them), or what went through. */
 export async function saveSheet(s: Sheet, b: InspectionBody, f: Fetch, jobId: string, k: Ticket, reason?: string, zone = "America/Chicago"): Promise<Outcome> {
@@ -570,9 +574,11 @@ export async function saveSheet(s: Sheet, b: InspectionBody, f: Fetch, jobId: st
     const n = Object.values(plan.E).filter(Boolean).length;
     return { kind: "errors", E: plan.E, msg: plan.msg ?? (n > 1 ? tp("Fix the {1} marked fields. Nothing was saved.", n) : "") };
   }
-  if (plan.needsReason && !reason) return { kind: "reason", plan };
+  // The reason may be sent blank (""): that is the person's answer, and the server then warns.
+  if (plan.needsReason && reason === undefined) return { kind: "reason", plan };
   const r = await plan.run(f, jobId, k, reason);
   if (r.ok) return { kind: "ok", done: plan.done };
+  if (r.warnings?.length) return { kind: "warnings", warnings: r.warnings };
   if (isStale(r)) {
     const stale = { changedBy: r.details?.changedBy ?? null, changedAt: r.details?.changedAt ?? null };
     // The hidden-condition sheet has no stale alert on the board: its 409 reads in the sheet's message line.

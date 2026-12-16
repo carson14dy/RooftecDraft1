@@ -200,7 +200,7 @@ This file is entity-level. Column names, types and value lists the plan does not
 
 ### System
 - **Records:**
-  - **AuditEvent:** append-only.
+  - **AuditEvent:** append-only. Its actions are `insert`, `update`, `delete`, `role_change`, `export` (migration 003) and `import` (migration 375, sample 7). An `import` row is written once per project bundle load (`table_name` `bundle`, `record_id` the bundle's export id, the counts in `after`). The bundle's own audit rows keep their times, actors and contents, but take new numbers in their original order.
   - **InboundEvent:** keyed by company, provider and event ID, plus a payload hash (invariant 9).
   - **Outbox:** idempotent sends, committed in the same transaction as the business change (invariant 9).
   - **WorkflowState.**

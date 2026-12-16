@@ -35,7 +35,8 @@ type Dlg =
   | { kind: "failed" | "earlier"; d: DeliveryView }
   | { kind: "signed" }
   | { kind: "send" }
-  | { kind: "ack"; warnings: WarningView[]; ref: VersionRef; day: string | null };
+  // A rule that warns and never stops: the warnings, what to send again with their fingerprints, what to say when it went through, and what to reset.
+  | { kind: "ack"; title: string; warnings: WarningView[]; send: (fingerprints: string[]) => Promise<Result>; doneText: string; after?: () => void };
 
 const MODAL_SHEETS = ["ap", "prep", "tp", "acc", "cmp"];
 
@@ -116,7 +117,7 @@ function ReasonDialog(p: { id: string; title: string; hint: string; label: strin
 }
 
 /** A rule that warns and never stops (docs/spec/acknowledge.md): each warning with its Acknowledge; once every one is acknowledged the same request is sent again with their fingerprints. */
-function AckDialog(p: { warnings: WarningView[]; close: () => void; run: (fingerprints: string[]) => Promise<Result>; done: () => void }) {
+function AckDialog(p: { title: string; warnings: WarningView[]; close: () => void; run: (fingerprints: string[]) => Promise<Result>; done: () => void }) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -136,7 +137,7 @@ function AckDialog(p: { warnings: WarningView[]; close: () => void; run: (finger
     if (pending.every((x) => next.includes(x.fingerprint))) void go(next);
   };
   return (
-    <Box id="kit-k-ack" title={t("Approve")} close={p.close} closeAria={t("Close this dialog")} width="440px">
+    <Box id="kit-k-ack" title={p.title} close={p.close} closeAria={t("Close this dialog")} width="440px">
       {msg ? <p className="kit-refuse" role="alert">{msg}</p> : null}
       <AcknowledgeWarnings warnings={open} onAcknowledge={press} busy={busy} />
       <div className="sh-acts">
@@ -487,7 +488,10 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
           } else if (warningsOf(r)) {
             // A rule that warns and never stops (2026-12-16): the sheet closes, the warning shows with its Acknowledge, and the same request goes again.
             setUi((u) => ({ ...u, sheet: "" }));
-            setDlg({ kind: "ack", warnings: warningsOf(r)!, ref: refOf(det), day });
+            setDlg({
+              kind: "ack", title: t("Approve"), warnings: warningsOf(r)!, doneText: tp("Version {1} was approved.", det.version.number),
+              send: async (fingerprints) => asResult(await approveVersion(refOf(det), day, fetch, fingerprints)),
+            });
             // The page may have been stale (a newer version exists): keep this version on screen, as for any 409 (review F10).
             hold(det.version.id);
           } else {
@@ -573,7 +577,24 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
           keys.current.prepSig = sig;
         }
         void run(async () => {
-          const r = await prepareVersion(jobId, { idempotencyKey: keys.current.prep, expectedHeadVersionId: head, pricing, extras, workNotIncluded, laborOverrides, steepAddOns }, fetch);
+          const input = { idempotencyKey: keys.current.prep, expectedHeadVersionId: head, pricing, extras, workNotIncluded, laborOverrides, steepAddOns };
+          const r = await prepareVersion(jobId, input, fetch);
+          const asked = warningsOf(r);
+          if (asked) {
+            // A rule that warns and never stops (2026-12-16): the sheet closes, the warning shows with its Acknowledge, and the same request (same key) goes again.
+            setUi((u) => ({ ...u, sheet: "" }));
+            setDlg({
+              kind: "ack", title: t("Prepare a version"), warnings: asked,
+              doneText: asked.some((w) => w.key === "quote.prepare_on_accepted") ? t("Prepared as a change order on the accepted version.") : t("The version was prepared."),
+              send: async (fingerprints) => asResult(await prepareVersion(jobId, { ...input, acknowledge: fingerprints }, fetch)),
+              after: () => {
+                keys.current.prep = newKey();
+                setUi((u) => ({ ...u, sheet: "", prep: NO_PREP, prepErr: "" }));
+                setParams({}, { replace: true });
+              },
+            });
+            return;
+          }
           if (!r.ok) {
             patch({ prepErr: r.message });
             if (r.status === 409) reload();
@@ -615,11 +636,21 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
           keys.current.accSig = sig;
         }
         void run(async () => {
-          const r = await acceptVersion({ ...refOf(det), documentSha256: doc }, { way: how, note, signed: det.signedCopy, key: keys.current.acc }, fetch);
+          const acceptWith = (acknowledged: readonly string[]) => acceptVersion({ ...refOf(det), documentSha256: doc }, { way: how, note, signed: det.signedCopy, key: keys.current.acc, acknowledged }, fetch);
+          const r = await acceptWith([]);
           if (r.ok) {
             keys.current.acc = newKey();
             closeAll();
             refreshed(tp("Version {1} was accepted.", det.version.number));
+          } else if (warningsOf(r)) {
+            // No valid-until date is set (CLK-10): the sheet closes, the warning shows with its Acknowledge, and the same request (same key) goes again.
+            setUi((u) => ({ ...u, sheet: "" }));
+            setDlg({
+              kind: "ack", title: t("Record acceptance"), warnings: warningsOf(r)!, doneText: tp("Version {1} was accepted.", det.version.number),
+              send: async (fingerprints) => asResult(await acceptWith(fingerprints)),
+              after: () => { keys.current.acc = newKey(); },
+            });
+            hold(det.version.id);
           } else {
             patch({ accE: r.message });
             if (r.status === 409) hold(det.version.id);
@@ -783,13 +814,25 @@ export function Quote({ office, jobId, userId, role, timeZone }: { office: Bag; 
         return <EarlierDialog zone={zone} close={closeDlg} run={async (at) => asResult(await sentDelivery(dlg.d, at, fetch))} done={finished(t("Marked sent."))} />;
       case "signed":
         return (
-          <SignedDialog close={closeDlg} run={async (file, how) => asResult(await uploadSignedCopy(x.id, file, how, keys.current.signed, fetch))}
+          <SignedDialog close={closeDlg}
+            run={async (file, how) => {
+              const r = await uploadSignedCopy(x.id, file, how, keys.current.signed, fetch);
+              const asked = warningsOf(r);
+              if (!asked) return asResult(r);
+              // A rule that warns and never stops: the same file goes again with the fingerprints, under the same key.
+              setDlg({
+                kind: "ack", title: t("Attach a signed copy"), warnings: asked, doneText: t("The signed copy was attached."),
+                send: async (fingerprints) => asResult(await uploadSignedCopy(x.id, file, how, keys.current.signed, fetch, fingerprints)),
+                after: () => { keys.current.signed = newKey(); },
+              });
+              return { ok: false, message: "" };
+            }}
             done={() => { keys.current.signed = newKey(); finished(t("The signed copy was attached."))(); }} />
         );
       case "ack":
         return (
-          <AckDialog warnings={dlg.warnings} close={closeDlg}
-            run={async (fingerprints) => held(x, asResult(await approveVersion(dlg.ref, dlg.day, fetch, fingerprints)))} done={finished(tp("Version {1} was approved.", x.number))} />
+          <AckDialog title={dlg.title} warnings={dlg.warnings} close={closeDlg}
+            run={async (fingerprints) => held(x, await dlg.send(fingerprints))} done={() => { dlg.after?.(); finished(dlg.doneText)(); }} />
         );
       case "send":
         return <SendDialog versionId={x.id} jobId={jobId} validUntil={x.validUntil.known ? x.validUntil.value : null} close={closeDlg} done={finished(t("The hand-over was recorded."))} />;

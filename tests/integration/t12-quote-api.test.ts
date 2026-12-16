@@ -106,15 +106,20 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(r.validUntil).toEqual({ known: false, reason: "unset (CLK-10)" });
     });
 
-    it("refuses acceptance while CLK-10 is unset: 409 validity_unknown, and nothing is written", async () => {
+    it("warns when CLK-10 is unset (Carson, 2026-12-16): 409 acknowledge_required and nothing written; acknowledged, it is accepted with the valid-until left unset", async () => {
       const built = await buildRoof(w, w.ownerA, nextAddress(), oneSection("2500", "6.00"));
       const v = await prepared(w, w.ownerA, built.projectId, { pricing: CASH });
       await approved(w, w.ownerA, v.version.id);
       const before = (await w.pool.query("select count(*)::int as n from evidence where kind = 'quote_acceptance'")).rows[0].n;
       const r = await accept(w, w.ownerA, v.version.id);
       expect(r.status).toBe(409);
-      expect(r.body.error).toBe("validity_unknown");
+      expect(r.body.error).toBe("acknowledge_required");
+      expect(r.body.warnings.map((x: { key: string }) => x.key)).toEqual(["quote.accept_validity_unknown"]);
       expect((await w.pool.query("select count(*)::int as n from evidence where kind = 'quote_acceptance'")).rows[0].n).toBe(before);
+      const again = await accept(w, w.ownerA, v.version.id, { acknowledge: (r.body.warnings as Array<{ fingerprint: string }>).map((x) => x.fingerprint) });
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      expect(again.body.version.state).toBe("accepted");
+      expect(again.body.version.validUntil).toMatchObject({ known: false });
     });
 
     it("refuses a typed final price of zero (PRC-11) and an overhead override while PRC-8 is unset, writing nothing", async () => {
@@ -571,12 +576,12 @@ describe.skipIf(!hasDatabase)("T12: quote versions through the API", () => {
       expect(onTime.status, JSON.stringify(onTime.body)).toBe(200);
       expect(onTime.body.version.state).toBe("accepted");
       expect(await headOf(w, w.ownerA, built.projectId)).toBe(v.version.id);
-      // A new option or version on an accepted project is refused (changes go through a change order).
+      // A new option or version on an accepted project whose agreement is not executed stops and says what to do first (gates2 follow-up, 2026-12-16).
       const optionId = await newOption(w, w.ownerA, built.projectId, "Later");
       const after = await prepare(w, w.ownerA, built.projectId, { pricing: CASH, optionId, expectedHeadVersionId: null });
       expect(after.status).toBe(409);
       expect(after.body.error).toBe("version_accepted");
-      expect(after.body.message).toBe("This project has an accepted version; changes go through a change order.");
+      expect(after.body.message).toBe("This version is accepted: execute its agreement, then changes come as a change order.");
     });
   });
 
